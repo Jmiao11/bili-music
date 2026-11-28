@@ -143,6 +143,18 @@ fn purge_unavailable_tracks_at(
     let mut playlists: PlaylistsFile = read_json_or_default(guard, playlists_path)?;
 
     let favorites_before = favorites.items.len();
+    let favorite_victims: Vec<String> = favorites
+        .items
+        .iter()
+        .filter(|item| {
+            item.video()
+                .is_some_and(|video| unavailable_bvids.contains(&video.bvid.to_lowercase()))
+        })
+        .map(|item| item.key())
+        .collect();
+    for key in &favorite_victims {
+        favorites.times.remove(key);
+    }
     favorites.items.retain(|item| {
         item.video()
             .is_none_or(|video| !unavailable_bvids.contains(&video.bvid.to_lowercase()))
@@ -150,20 +162,59 @@ fn purge_unavailable_tracks_at(
     let removed_favorites = favorites_before - favorites.items.len();
 
     let mut removed_playlist_items = 0;
+    let mut playlist_item_victims: Vec<(String, String)> = Vec::new();
+    let mut touched_playlists: Vec<String> = Vec::new();
     for playlist in &mut playlists.playlists {
+        let playlist_id = playlist.id.clone();
+        playlist_item_victims.extend(
+            playlist
+                .items
+                .iter()
+                .filter(|item| {
+                    item.video()
+                        .is_some_and(|video| unavailable_bvids.contains(&video.bvid.to_lowercase()))
+                })
+                .map(|item| (playlist_id.clone(), item.key())),
+        );
         let items_before = playlist.items.len();
         playlist.items.retain(|item| {
             item.video()
                 .is_none_or(|video| !unavailable_bvids.contains(&video.bvid.to_lowercase()))
         });
         removed_playlist_items += items_before - playlist.items.len();
+        if items_before != playlist.items.len() {
+            touched_playlists.push(playlist_id);
+        }
+    }
+    let now = super::now_string();
+    for playlist_id in &touched_playlists {
+        playlists
+            .times
+            .insert(super::sync::vault::playlist_time_key(playlist_id), now.clone());
+    }
+    for (playlist_id, key) in &playlist_item_victims {
+        playlists
+            .times
+            .remove(&super::sync::vault::playlist_item_time_key(playlist_id, key));
     }
 
     if removed_favorites > 0 {
         write_favorites(guard, favorites_path, &favorites)?;
+        for key in favorite_victims {
+            super::sync::vault::record_deleted(
+                guard,
+                &super::sync::vault::favorite_delete_key(&key),
+            )?;
+        }
     }
     if removed_playlist_items > 0 {
         write_playlists(guard, playlists_path, &playlists)?;
+        for (playlist_id, key) in playlist_item_victims {
+            super::sync::vault::record_deleted(
+                guard,
+                &super::sync::vault::playlist_item_delete_key(&playlist_id, &key),
+            )?;
+        }
     }
 
     write_json_atomic(guard, unavailable_path, &UnavailableTracksFile::default())?;
@@ -334,6 +385,8 @@ mod tests {
                     track_with_bvid(unavailable_bvid, "失效收藏"),
                     track_with_bvid(kept_bvid, "保留收藏"),
                 ],
+                times: std::collections::BTreeMap::new(),
+                order_at: String::new(),
             },
         )
         .unwrap();
@@ -359,6 +412,8 @@ mod tests {
                         items: vec![track_with_bvid("BV1GF4X6MEB1", "失效二")],
                     },
                 ],
+                times: std::collections::BTreeMap::new(),
+                order_at: String::new(),
             },
         )
         .unwrap();
@@ -448,6 +503,8 @@ mod tests {
             &FavoritesFile {
                 version: VERSION,
                 items: vec![track_with_bvid(bvid, "失效收藏")],
+                times: std::collections::BTreeMap::new(),
+                order_at: String::new(),
             },
         )
         .unwrap();
@@ -462,6 +519,8 @@ mod tests {
                     created_at: "1".into(),
                     items: vec![track_with_bvid(bvid, "失效歌曲")],
                 }],
+                times: std::collections::BTreeMap::new(),
+                order_at: String::new(),
             },
         )
         .unwrap();

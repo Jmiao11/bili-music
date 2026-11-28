@@ -110,7 +110,10 @@ fn export_snapshot(
                 || file_name.starts_with("ai-config.json.bak-")
                 || matches!(
                     file_name.as_str(),
-                    "favorites.v1.bak.json" | "playlists.v1.bak.json"
+                    "favorites.v1.bak.json"
+                        | "playlists.v1.bak.json"
+                        | "sync-config.json"
+                        | "deleted.json"
                 )
             {
                 continue;
@@ -158,6 +161,10 @@ fn import_data_blocking() -> Result<Option<String>, String> {
             format!("导入失败，现有数据未被修改：{error}")
         }
     })?;
+    // 导入视为本地权威：清掉本机删除记录，避免与刚导入的数据互相抵消。
+    if let Ok(guard) = crate::storage::lock_storage() {
+        let _ = super::sync::run::reset_after_import(&guard);
+    }
     Ok(Some(format!(
         "导入了 {imported} 个文件，跳过了 {skipped} 个不认识的条目。"
     )))

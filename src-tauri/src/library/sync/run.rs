@@ -1,0 +1,211 @@
+use super::merge::merge;
+use super::vault::{self, DeletedList};
+use super::webdav::{PutResult, Remote};
+use super::{
+    build_bundle, decode_bundle, encode_bundle, read_config, vault_from_bundle, write_config,
+    SyncConfig, Vault,
+};
+use crate::storage::{lock_storage, StorageGuard};
+use serde::Serialize;
+
+static SYNC_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+
+fn sync_mutex() -> &'static tokio::sync::Mutex<()> {
+    SYNC_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncReport {
+    pub downloaded: bool,
+    pub favorites: usize,
+    pub playlists: usize,
+    pub history: usize,
+    pub revision: u64,
+}
+
+fn empty_vault() -> Vault {
+    Vault {
+        favorites: super::super::favorites::FavoritesFile::default(),
+        playlists: super::super::playlists::PlaylistsFile::default(),
+        history: super::super::history::PlayHistoryFile::default(),
+        deleted: DeletedList::default(),
+    }
+}
+
+fn read_vault(guard: &StorageGuard) -> Result<Vault, String> {
+    Ok(Vault {
+        favorites: super::super::favorites::read_favorites(guard)?,
+        playlists: super::super::playlists::read_playlists(guard)?,
+        history: super::super::history::read_play_history(guard)?,
+        deleted: vault::read_deleted(guard)?,
+    })
+}
+
+fn same<T: Serialize>(left: &T, right: &T) -> bool {
+    match (serde_json::to_vec(left), serde_json::to_vec(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
+fn write_changed(guard: &StorageGuard, local: &Vault, merged: &Vault) -> Result<(), String> {
+    if !same(&local.favorites, &merged.favorites) {
+        let path = super::super::favorites::favorites_path(guard)?;
+        super::super::favorites::write_favorites(guard, &path, &merged.favorites)?;
+    }
+    if !same(&local.playlists, &merged.playlists) {
+        let path = super::super::playlists::playlists_path(guard)?;
+        super::super::playlists::write_playlists(guard, &path, &merged.playlists)?;
+    }
+    if !same(&local.history, &merged.history) {
+        super::super::history::write_play_history(guard, &merged.history)?;
+    }
+    if !same(&local.deleted, &merged.deleted) {
+        vault::write_deleted(guard, &merged.deleted)?;
+    }
+    Ok(())
+}
+
+async fn sync_once() -> Result<SyncReport, String> {
+    let config = {
+        let guard = lock_storage()?;
+        read_config(&guard)?
+    };
+    if !config.configured() {
+        return Err("尚未配置云同步，请先在设置里填写服务器地址与账号。".to_owned());
+    }
+    let remote = Remote::new(&config)?;
+    let now_ms = vault::parse_ms(&super::super::now_string());
+
+    let mut downloaded = false;
+
+    for attempt in 0..2 {
+        let fetch = remote.get().await?;
+        let mut remote_revision = 0;
+        let remote_vault = match &fetch.bytes {
+            Some(bytes) => {
+                downloaded = true;
+                let decoded = decode_bundle(bytes)?;
+                remote_revision = decoded.revision;
+                vault_from_bundle(decoded)
+            }
+            None => empty_vault(),
+        };
+
+        let merged = {
+            let guard = lock_storage()?;
+            let local = read_vault(&guard)?;
+            let (merged, _stats) = merge(&local, &remote_vault, now_ms);
+            write_changed(&guard, &local, &merged)?;
+            merged
+        };
+
+        let revision = remote_revision + 1;
+        let bundle = build_bundle(&merged, &config.device_id, revision);
+        let bytes = encode_bundle(&bundle)?;
+
+        if fetch.bytes.is_none() {
+            remote.ensure_directory().await?;
+        }
+
+        match remote.put(&bytes, fetch.etag.as_deref()).await? {
+            PutResult::Ok(etag) => {
+                let report = SyncReport {
+                    downloaded,
+                    favorites: merged.favorites.items.len(),
+                    playlists: merged.playlists.playlists.len(),
+                    history: merged.history.items.len(),
+                    revision,
+                };
+                let mut next = config.clone();
+                next.revision = revision;
+                next.last_etag = etag.unwrap_or_default();
+                next.last_sync_at = super::super::now_string();
+                next.last_error.clear();
+                let guard = lock_storage()?;
+                write_config(&guard, &next)?;
+                return Ok(report);
+            }
+            PutResult::PreconditionFailed if attempt == 0 => continue,
+            PutResult::PreconditionFailed => {
+                return Err("云端刚被另一台设备更新，请稍后重试。".to_owned())
+            }
+        }
+    }
+
+    Err("同步失败，请稍后重试。".to_owned())
+}
+
+#[tauri::command]
+pub fn get_sync_config() -> Result<SyncConfig, String> {
+    let guard = lock_storage()?;
+    read_config(&guard)
+}
+
+#[tauri::command]
+pub fn save_sync_config(mut config: SyncConfig) -> Result<SyncConfig, String> {
+    config.normalize();
+    let guard = lock_storage()?;
+    write_config(&guard, &config)?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub async fn test_sync_connection(mut config: SyncConfig) -> Result<String, String> {
+    config.normalize();
+    let remote = Remote::new(&config)?;
+    remote.ensure_directory().await?;
+    let fetch = remote.get().await?;
+    Ok(if fetch.bytes.is_some() {
+        "连接成功，云端已有同步文件。"
+    } else {
+        "连接成功，云端还没有同步文件。"
+    }
+    .to_owned())
+}
+
+#[tauri::command]
+pub async fn sync_now() -> Result<SyncReport, String> {
+    let _guard = sync_mutex().lock().await;
+    sync_once().await
+}
+
+fn due_now(config: &SyncConfig) -> bool {
+    let now = vault::parse_ms(&super::super::now_string());
+    let last = vault::parse_ms(&config.last_sync_at);
+    last == 0
+        || now
+            >= last.saturating_add(
+                config.auto_seconds.clamp(30, 600).saturating_mul(1000),
+            )
+}
+
+/// 后台定时同步。默认关闭（autoSeconds = 0）；每 30 秒看一次配置，
+/// 到点就复用与手动按钮完全相同的一次同步。启动后 20 秒先给一次机会，
+/// 这样没有界面时也能靠配置文件完成首次拉取。
+pub(crate) fn spawn_auto_sync() {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        loop {
+            let due = match lock_storage() {
+                Ok(guard) => {
+                    let config = read_config(&guard).unwrap_or_default();
+                    let due = config.configured() && config.auto_seconds > 0 && due_now(&config);
+                    drop(guard);
+                    due
+                }
+                Err(_) => false,
+            };
+            if due {
+                let _ = sync_now().await;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
+    });
+}
+
+/// ZIP 导入视为本地权威：清空本机删除记录，避免与导入的数据互相抵消。
+pub(crate) fn reset_after_import(guard: &StorageGuard) -> Result<(), String> {
+    vault::clear_deleted(guard)
+}

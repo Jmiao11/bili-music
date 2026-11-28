@@ -10,16 +10,25 @@ pub fn toggle_collection_favorite(
     collection.validate()?;
     let guard = crate::storage::lock_storage()?;
     let mut file = read_favorites(&guard)?;
+    let now = super::now_string();
+    let key = format!("collection:{}", collection.collection_id);
     let favorited = if let Some(index) = file
         .items
         .iter()
         .position(|entry| entry.collection_id() == Some(collection.collection_id))
     {
+        super::sync::vault::record_deleted(
+            &guard,
+            &super::sync::vault::favorite_delete_key(&key),
+        )?;
         file.items.remove(index);
+        file.times.remove(&key);
         false
     } else {
         file.items
             .insert(0, LibraryEntry::new_collection(collection)?);
+        file.times.insert(key, now.clone());
+        file.order_at = now;
         true
     };
     write_favorites(&guard, &favorites_path(&guard)?, &file)?;
@@ -185,16 +194,46 @@ pub fn remove_collection_entry(
         let Some(playlist) = file.playlists.iter_mut().find(|p| p.id == id) else {
             return Ok(());
         };
+        let stable_key = playlist
+            .items
+            .iter()
+            .find(|entry| entry.entry_id() == entry_id)
+            .map(|entry| entry.key());
         let before = playlist.items.len();
         remove(&mut playlist.items);
         if before != playlist.items.len() {
+            if let Some(key) = stable_key {
+                super::sync::vault::record_deleted(
+                    &guard,
+                    &super::sync::vault::playlist_item_delete_key(&id, &key),
+                )?;
+                file.times
+                    .remove(&super::sync::vault::playlist_item_time_key(&id, &key));
+            }
+            file.times.insert(
+                super::sync::vault::playlist_time_key(&id),
+                super::now_string(),
+            );
             write_playlists(&guard, &playlists_path(&guard)?, &file)?;
         }
     } else {
         let mut file = read_favorites(&guard)?;
+        let stable_key = file
+            .items
+            .iter()
+            .find(|entry| entry.entry_id() == entry_id)
+            .map(|entry| entry.key());
         let before = file.items.len();
         remove(&mut file.items);
         if before != file.items.len() {
+            if let Some(key) = stable_key {
+                super::sync::vault::record_deleted(
+                    &guard,
+                    &super::sync::vault::favorite_delete_key(&key),
+                )?;
+                file.times.remove(&key);
+            }
+            file.order_at = super::now_string();
             write_favorites(&guard, &favorites_path(&guard)?, &file)?;
         }
     }

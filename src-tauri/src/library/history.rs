@@ -43,9 +43,18 @@ struct SearchHistoryFile {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-struct PlayHistoryFile {
-    version: u32,
-    items: Vec<PlayHistoryItem>,
+pub(crate) struct PlayHistoryFile {
+    pub(crate) version: u32,
+    pub(crate) items: Vec<PlayHistoryItem>,
+}
+
+impl Default for PlayHistoryFile {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            items: Vec::new(),
+        }
+    }
 }
 
 impl Default for SearchHistoryFile {
@@ -266,6 +275,20 @@ fn search_history_path(guard: &crate::storage::StorageGuard) -> Result<PathBuf, 
 
 fn play_history_path(guard: &crate::storage::StorageGuard) -> Result<PathBuf, String> {
     library_file_path(guard, PLAY_HISTORY_FILE)
+}
+
+pub(super) fn read_play_history(
+    guard: &crate::storage::StorageGuard,
+) -> Result<PlayHistoryFile, String> {
+    read_play_history_at(guard, &play_history_path(guard)?)
+}
+
+pub(super) fn write_play_history(
+    guard: &crate::storage::StorageGuard,
+    file: &PlayHistoryFile,
+) -> Result<(), String> {
+    let path = play_history_path(guard)?;
+    write_json_atomic(guard, &path, file)
 }
 
 pub(super) fn validate_search_import_json(file_name: &str, bytes: &[u8]) -> Result<(), String> {

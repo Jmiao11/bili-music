@@ -6,6 +6,7 @@ use super::{
     TrackSnapshotInput, Versioned, FAVORITES_FILE, VERSION,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize)]
@@ -17,15 +18,21 @@ pub struct FavoriteToggleResult {
 
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "FavoritesWire")]
-pub(super) struct FavoritesFile {
-    pub(super) version: u32,
-    pub(super) items: Vec<LibraryEntry>,
+pub(crate) struct FavoritesFile {
+    pub(crate) version: u32,
+    pub(crate) items: Vec<LibraryEntry>,
+    pub(crate) times: BTreeMap<String, String>,
+    pub(crate) order_at: String,
 }
 
 #[derive(Deserialize)]
 struct FavoritesWire {
     version: u32,
     items: Vec<serde_json::Value>,
+    #[serde(default)]
+    times: BTreeMap<String, String>,
+    #[serde(default, rename = "orderAt")]
+    order_at: String,
 }
 impl TryFrom<FavoritesWire> for FavoritesFile {
     type Error = String;
@@ -33,6 +40,8 @@ impl TryFrom<FavoritesWire> for FavoritesFile {
         Ok(Self {
             version: wire.version,
             items: decode_entries(wire.version, wire.items)?,
+            times: wire.times,
+            order_at: wire.order_at,
         })
     }
 }
@@ -40,7 +49,13 @@ impl Serialize for FavoritesFile {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let version = entries_version(&self.items);
         let items = entries_json(&self.items, version).map_err(serde::ser::Error::custom)?;
-        serde_json::json!({"version":version,"items":items}).serialize(serializer)
+        serde_json::json!({
+            "version": version,
+            "items": items,
+            "times": self.times,
+            "orderAt": self.order_at,
+        })
+        .serialize(serializer)
     }
 }
 pub(super) fn write_favorites(
@@ -61,6 +76,8 @@ impl Default for FavoritesFile {
         Self {
             version: VERSION,
             items: Vec::new(),
+            times: BTreeMap::new(),
+            order_at: String::new(),
         }
     }
 }
@@ -98,7 +115,10 @@ fn toggle_favorite_at(
     let mut file: FavoritesFile = read_json_or_default(guard, path)?;
     let bvid = normalize_bvid(&track.bvid)?;
     if let Some(index) = file.items.iter().position(|item| item.is_video(&bvid)) {
+        let key = file.items[index].key();
+        super::sync::vault::record_deleted(guard, &super::sync::vault::favorite_delete_key(&key))?;
         file.items.remove(index);
+        file.times.remove(&key);
         write_favorites(guard, path, &file)?;
         return Ok(FavoriteToggleResult {
             favorited: false,
@@ -106,7 +126,12 @@ fn toggle_favorite_at(
         });
     }
 
-    file.items.insert(0, snapshot_from_input(track)?.into());
+    let entry: LibraryEntry = snapshot_from_input(track)?.into();
+    let now = super::now_string();
+    let key = entry.key();
+    file.times.insert(key, now.clone());
+    file.order_at = now;
+    file.items.insert(0, entry);
     write_favorites(guard, path, &file)?;
     Ok(FavoriteToggleResult {
         favorited: true,
@@ -136,6 +161,7 @@ fn reorder_favorite_at(
     }
     let item = file.items.remove(from_index);
     file.items.insert(to_index, item);
+    file.order_at = super::now_string();
     write_favorites(guard, path, &file)?;
     Ok(file.items)
 }
@@ -199,6 +225,8 @@ mod tests {
             })
             .map(super::LibraryEntry::from)
             .collect(),
+            times: std::collections::BTreeMap::new(),
+            order_at: String::new(),
         };
         let path =
             std::env::temp_dir().join(format!("bili-music-favorites-{}.json", Uuid::new_v4()));

@@ -8,6 +8,7 @@ pub(crate) mod loudness_store;
 pub(crate) mod playback_state;
 pub(crate) mod playlists;
 pub(crate) mod shortcut_config;
+pub(crate) mod sync;
 pub(crate) mod unavailable;
 
 pub(crate) use favorites::list_favorites;

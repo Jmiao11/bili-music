@@ -78,6 +78,19 @@ impl LibraryEntry {
             _ => None,
         }
     }
+    pub fn collection(&self) -> Option<&LibraryCollection> {
+        match self {
+            Self::Collection { collection, .. } => Some(collection),
+            _ => None,
+        }
+    }
+    /// 用指定的本地 entryId 构造合集条目，供同步层原样保留对端的身份。
+    pub fn collection_entry(entry_id: String, collection: LibraryCollection) -> Self {
+        Self::Collection {
+            entry_id,
+            collection,
+        }
+    }
     pub fn key(&self) -> String {
         match self {
             Self::Video { video, .. } => format!("video:{}", video.bvid.to_ascii_lowercase()),

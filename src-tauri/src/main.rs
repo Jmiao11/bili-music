@@ -105,6 +105,7 @@ fn main() {
             main_window::install_watchdog(app.handle().clone());
             taskbar::install(app);
             shortcuts::install(app);
+            library::sync::run::spawn_auto_sync();
             tauri::async_runtime::spawn(async move {
                 let listener = tokio::net::TcpListener::from_std(listener)
                     .expect("failed to start the local audio proxy listener");
@@ -207,7 +208,11 @@ fn main() {
             lyrics::clear_lyrics_binding,
             commands::discovery::get_recommendations,
             library::backup::export_data,
-            library::backup::import_data
+            library::backup::import_data,
+            library::sync::run::get_sync_config,
+            library::sync::run::save_sync_config,
+            library::sync::run::test_sync_connection,
+            library::sync::run::sync_now
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Tauri application");
