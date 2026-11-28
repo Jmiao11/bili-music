@@ -239,7 +239,39 @@ pub(crate) fn spawn_auto_sync() {
     });
 }
 
-/// ZIP 导入视为本地权威：清空本机删除记录，避免与导入的数据互相抵消。
+/// ZIP 导入视为本地权威：清空本机删除记录，并把导入内容的修改时间刷到当前，
+/// 这样即使云端还留着旧墓碑，下次同步也不会把刚恢复的条目再删掉。
 pub(crate) fn reset_after_import(guard: &StorageGuard) -> Result<(), String> {
-    vault::clear_deleted(guard)
+    vault::clear_deleted(guard)?;
+    let now = super::super::now_string();
+
+    let mut favorites = super::super::favorites::read_favorites(guard)?;
+    favorites.times.clear();
+    favorites.order_at = now.clone();
+    for entry in &favorites.items {
+        favorites.times.insert(entry.key(), now.clone());
+    }
+    let favorites_path = super::super::favorites::favorites_path(guard)?;
+    super::super::favorites::write_favorites(guard, &favorites_path, &favorites)?;
+
+    let mut playlists = super::super::playlists::read_playlists(guard)?;
+    playlists.times.clear();
+    playlists.order_at = now.clone();
+    for playlist in &playlists.playlists {
+        playlists
+            .times
+            .insert(vault::playlist_time_key(&playlist.id), now.clone());
+        playlists
+            .times
+            .insert(vault::playlist_items_order_key(&playlist.id), now.clone());
+        for entry in &playlist.items {
+            playlists.times.insert(
+                vault::playlist_item_time_key(&playlist.id, &entry.key()),
+                now.clone(),
+            );
+        }
+    }
+    let playlists_path = super::super::playlists::playlists_path(guard)?;
+    super::super::playlists::write_playlists(guard, &playlists_path, &playlists)?;
+    Ok(())
 }
