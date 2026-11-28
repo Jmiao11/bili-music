@@ -48,15 +48,6 @@ pub(crate) struct PlayHistoryFile {
     pub(crate) items: Vec<PlayHistoryItem>,
 }
 
-impl Default for PlayHistoryFile {
-    fn default() -> Self {
-        Self {
-            version: VERSION,
-            items: Vec::new(),
-        }
-    }
-}
-
 impl Default for SearchHistoryFile {
     fn default() -> Self {
         Self {
