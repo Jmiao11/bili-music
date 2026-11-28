@@ -40,7 +40,7 @@ fn pick(
     remote: Option<&(LibraryEntry, u64)>,
 ) -> Option<LibraryEntry> {
     match (local, remote) {
-        (Some((left, local_time)), Some((_, remote_time)) if *local_time >= *remote_time => {
+        (Some((left, local_time)), Some((_, remote_time))) if *local_time >= *remote_time => {
             Some(LibraryEntry::clone(left))
         }
         (Some(_), Some(right)) => Some(LibraryEntry::clone(&right.0)),
