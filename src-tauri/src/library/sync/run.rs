@@ -68,13 +68,14 @@ fn write_changed(guard: &StorageGuard, local: &Vault, merged: &Vault) -> Result<
 }
 
 async fn sync_once() -> Result<SyncReport, String> {
-    let config = {
+    let mut config = {
         let guard = lock_storage()?;
         read_config(&guard)?
     };
     if !config.configured() {
         return Err("尚未配置云同步，请先在设置里填写服务器地址与账号。".to_owned());
     }
+    config.ensure_device_id();
     let remote = Remote::new(&config)?;
     let now_ms = vault::parse_ms(&super::super::now_string());
 
@@ -100,6 +101,29 @@ async fn sync_once() -> Result<SyncReport, String> {
             write_changed(&guard, &local, &merged)?;
             merged
         };
+
+        // 云端内容与合并结果一致时不再上传，避免每个周期都改一次 revision。
+        if fetch.bytes.is_some()
+            && same(&merged.favorites, &remote_vault.favorites)
+            && same(&merged.playlists, &remote_vault.playlists)
+            && same(&merged.history, &remote_vault.history)
+            && same(&merged.deleted, &remote_vault.deleted)
+        {
+            let report = SyncReport {
+                downloaded,
+                favorites: merged.favorites.items.len(),
+                playlists: merged.playlists.playlists.len(),
+                history: merged.history.items.len(),
+                revision: remote_revision,
+            };
+            let mut next = config.clone();
+            next.last_etag = fetch.etag.unwrap_or_default();
+            next.last_sync_at = super::super::now_string();
+            next.last_error.clear();
+            let guard = lock_storage()?;
+            write_config(&guard, &next)?;
+            return Ok(report);
+        }
 
         let revision = remote_revision + 1;
         let bundle = build_bundle(&merged, &config.device_id, revision);
