@@ -167,20 +167,59 @@ async fn sync_once() -> Result<SyncReport, String> {
 #[tauri::command]
 pub fn get_sync_config() -> Result<SyncConfig, String> {
     let guard = lock_storage()?;
-    read_config(&guard)
+    let mut config = read_config(&guard)?;
+    // 密码不回传前端：界面留空即表示沿用已保存的密码。
+    config.password.clear();
+    Ok(config)
 }
 
-#[tauri::command]
-pub fn save_sync_config(mut config: SyncConfig) -> Result<SyncConfig, String> {
-    config.normalize();
-    let guard = lock_storage()?;
-    write_config(&guard, &config)?;
+/// 表单密码留空时沿用文件里已保存的密码，避免“改个间隔就把密码清掉”。
+fn with_stored_password(mut config: SyncConfig) -> Result<SyncConfig, String> {
+    if config.password.trim().is_empty() {
+        let guard = lock_storage()?;
+        config.password = read_config(&guard)?.password;
+    }
     Ok(config)
 }
 
 #[tauri::command]
-pub async fn test_sync_connection(mut config: SyncConfig) -> Result<String, String> {
+pub fn save_sync_config(mut config: SyncConfig) -> Result<SyncConfig, String> {
+    let guard = lock_storage()?;
+    let stored = read_config(&guard).unwrap_or_default();
+    // 密码与同步游标由后端维护：界面留空就沿用文件里的值。
+    if config.password.trim().is_empty() {
+        config.password = stored.password;
+    }
+    if config.device_id.trim().is_empty() {
+        config.device_id = stored.device_id;
+    }
+    if config.last_etag.is_empty() {
+        config.last_etag = stored.last_etag;
+    }
+    if config.revision == 0 {
+        config.revision = stored.revision;
+    }
+    if config.last_sync_at.is_empty() {
+        config.last_sync_at = stored.last_sync_at;
+    }
     config.normalize();
+    if config.password.is_empty() {
+        return Err("请填写坚果云等 WebDAV 服务的应用密码。".to_owned());
+    }
+    write_config(&guard, &config)?;
+    drop(guard);
+    let mut saved = config;
+    saved.password.clear();
+    Ok(saved)
+}
+
+#[tauri::command]
+pub async fn test_sync_connection(config: SyncConfig) -> Result<String, String> {
+    let mut config = with_stored_password(config)?;
+    config.normalize();
+    if config.password.is_empty() {
+        return Err("请填写坚果云等 WebDAV 服务的应用密码。".to_owned());
+    }
     let remote = Remote::new(&config)?;
     remote.ensure_directory().await?;
     let fetch = remote.get().await?;

@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 155,
+  "firstTrackchange": 158,
   "sequence": [
     {
       "action": "window-set",
@@ -563,6 +563,24 @@
     {
       "action": "listen",
       "target": "#import-data-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#save-sync-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#test-sync-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-now-button",
       "type": "click",
       "options": null
     },

@@ -116,10 +116,12 @@ GET → 校验 → 锁内（重读本地 → 合并 → 原子写回）→ 编�
 
 | 命令 | 说明 |
 | --- | --- |
-| `get_sync_config` | 读取配置 |
-| `save_sync_config` | 规范化并保存（分配设备标识） |
+| `get_sync_config` | 读取配置（密码不回传前端） |
+| `save_sync_config` | 规范化并保存；密码留空则沿用已保存值，设备标识/ETag/revision 由后端维护 |
 | `test_sync_connection` | MKCOL + GET 探测，不写数据 |
 | `sync_now` | 完整同步，返回条目数与被下载标记 |
+
+界面入口：设置 → 数据与隐私 → 云同步（WebDAV）——地址 / 账号 / 应用密码 / 目录 / 自动同步间隔，加“保存配置”“测试连接”“立即同步”三个按钮和一行状态。`get_sync_config` 不返回密码，表单留空表示沿用；保存时即使只改了间隔也不会清掉密码。
 
 ## 8. 已知限制
 
@@ -132,13 +134,13 @@ GET → 校验 → 锁内（重读本地 → 合并 → 原子写回）→ 编�
 
 ## 9. 实施状态
 
-已完成：`times` / `orderAt` 写入与各删除路径的时间戳；`deleted.json`；合并纯函数；WebDAV 客户端；同步编排；4 个命令；后台定时同步（`spawn_auto_sync`，默认关闭）；导出排除；导入后清空删除清单；`types/command-contract.d.ts` 同步。
+已完成：`times` / `orderAt` 写入与各删除路径的时间戳；`deleted.json`；合并纯函数；WebDAV 客户端；同步编排；4 个命令；后台定时同步（`spawn_auto_sync`，默认关闭）；导出排除；导入后清空删除清单并刷新时间；`types/command-contract.d.ts` 同步；设置页“云同步（WebDAV）”面板（保存 / 测试连接 / 立即同步 + 状态行）。
 
-未完成：设置页"云同步"面板、首页"同步"按钮、`contract-fixtures.ts` 补充、手测。
+未完成：首页“同步”入口、`contract-fixtures.ts` 补充、双设备实机手测。
 
 ## 10. 没有界面时怎么验证
 
-本版先用后台定时同步顶替按钮：`autoSeconds` 非 0 时，程序启动 20 秒后查一次是否到期，之后每 30 秒查一次，到期就走一次完整同步。配置文件与 `favorites.json` 同目录（发布版为 `%APPDATA%\bili-music\data\sync-config.json`），可手写：
+界面之外仍可用后台定时同步或直接编辑配置文件：`sync-config.json` 与 `favorites.json` 同目录（发布版为 `%APPDATA%\bili-music\sync-config.json`），可手写：
 
 ```json
 {

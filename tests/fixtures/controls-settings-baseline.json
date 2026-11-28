@@ -2016,6 +2016,270 @@
                         "tag": "h4",
                         "attributes": {},
                         "children": [
+                          "云同步（WebDAV）"
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "settings-field",
+                          "for": "sync-url-input"
+                        },
+                        "children": [
+                          {
+                            "tag": "span",
+                            "attributes": {},
+                            "children": [
+                              "地址"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "settings-input-frame"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "off",
+                                  "class": "settings-input",
+                                  "id": "sync-url-input",
+                                  "placeholder": "https://dav.jianguoyun.com/dav/",
+                                  "spellcheck": "false",
+                                  "type": "text"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "settings-field",
+                          "for": "sync-username-input"
+                        },
+                        "children": [
+                          {
+                            "tag": "span",
+                            "attributes": {},
+                            "children": [
+                              "账号"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "settings-input-frame"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "off",
+                                  "class": "settings-input",
+                                  "id": "sync-username-input",
+                                  "placeholder": "坚果云账号邮箱",
+                                  "spellcheck": "false",
+                                  "type": "text"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "settings-field",
+                          "for": "sync-password-input"
+                        },
+                        "children": [
+                          {
+                            "tag": "span",
+                            "attributes": {},
+                            "children": [
+                              "应用密码"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "settings-input-frame"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "new-password",
+                                  "class": "settings-input",
+                                  "id": "sync-password-input",
+                                  "placeholder": "留空则沿用已保存的密码",
+                                  "type": "password"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "settings-field",
+                          "for": "sync-directory-input"
+                        },
+                        "children": [
+                          {
+                            "tag": "span",
+                            "attributes": {},
+                            "children": [
+                              "目录"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "settings-input-frame"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "off",
+                                  "class": "settings-input",
+                                  "id": "sync-directory-input",
+                                  "placeholder": "bili-music-sync",
+                                  "spellcheck": "false",
+                                  "type": "text"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "settings-field",
+                          "for": "sync-auto-seconds-input"
+                        },
+                        "children": [
+                          {
+                            "tag": "span",
+                            "attributes": {},
+                            "children": [
+                              "自动同步间隔"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "settings-input-frame"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "class": "settings-input",
+                                  "id": "sync-auto-seconds-input",
+                                  "max": "600",
+                                  "min": "0",
+                                  "placeholder": "0 = 关闭",
+                                  "step": "10",
+                                  "type": "number"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "div",
+                        "attributes": {
+                          "class": "setting-actions"
+                        },
+                        "children": [
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "class": "secondary-button",
+                              "id": "save-sync-button",
+                              "type": "button"
+                            },
+                            "children": [
+                              "保存配置"
+                            ]
+                          },
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "class": "small-button quiet",
+                              "id": "test-sync-button",
+                              "type": "button"
+                            },
+                            "children": [
+                              "测试连接"
+                            ]
+                          },
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "class": "small-button quiet",
+                              "id": "sync-now-button",
+                              "type": "button"
+                            },
+                            "children": [
+                              "立即同步"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "small",
+                        "attributes": {
+                          "class": "setting-note",
+                          "id": "sync-status",
+                          "role": "status"
+                        },
+                        "children": []
+                      },
+                      {
+                        "tag": "small",
+                        "attributes": {
+                          "class": "setting-note"
+                        },
+                        "children": [
+                          "只同步收藏、歌单与听歌记录，云端保存为单个文件；两端各自改动都会合并，删除会同步到另一端。间隔 0 表示只在点“立即同步”时同步。"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "div",
+                    "attributes": {
+                      "class": "setting-subgroup"
+                    },
+                    "children": [
+                      {
+                        "tag": "h4",
+                        "attributes": {},
+                        "children": [
                           "搜索历史"
                         ]
                       },

@@ -294,6 +294,36 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
             </div>
           </div>
           <div class="setting-subgroup">
+            <h4>云同步（WebDAV）</h4>
+            <label class="settings-field" for="sync-url-input">
+              <span>地址</span>
+              <span class="settings-input-frame"><input id="sync-url-input" v-field="field('syncUrlInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="https://dav.jianguoyun.com/dav/" /></span>
+            </label>
+            <label class="settings-field" for="sync-username-input">
+              <span>账号</span>
+              <span class="settings-input-frame"><input id="sync-username-input" v-field="field('syncUsernameInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="坚果云账号邮箱" /></span>
+            </label>
+            <label class="settings-field" for="sync-password-input">
+              <span>应用密码</span>
+              <span class="settings-input-frame"><input id="sync-password-input" class="settings-input" type="password" autocomplete="new-password" placeholder="留空则沿用已保存的密码" /></span>
+            </label>
+            <label class="settings-field" for="sync-directory-input">
+              <span>目录</span>
+              <span class="settings-input-frame"><input id="sync-directory-input" v-field="field('syncDirectoryInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="bili-music-sync" /></span>
+            </label>
+            <label class="settings-field" for="sync-auto-seconds-input">
+              <span>自动同步间隔</span>
+              <span class="settings-input-frame"><input id="sync-auto-seconds-input" v-field="field('syncAutoSecondsInput')" class="settings-input" type="number" min="0" max="600" step="10" placeholder="0 = 关闭" /></span>
+            </label>
+            <div class="setting-actions">
+              <button id="save-sync-button" :disabled="field('saveSyncButton').disabled ?? false" @click="callbacks.saveSync()" class="secondary-button" type="button">保存配置</button>
+              <button id="test-sync-button" :disabled="field('testSyncButton').disabled ?? false" @click="callbacks.testSync()" class="small-button quiet" type="button">测试连接</button>
+              <button id="sync-now-button" :disabled="field('syncNowButton').disabled ?? false" @click="callbacks.syncNow()" class="small-button quiet" type="button">立即同步</button>
+            </div>
+            <small id="sync-status" class="setting-note" role="status">{{ field('syncStatus').text ?? "" }}</small>
+            <small class="setting-note">只同步收藏、歌单与听歌记录，云端保存为单个文件；两端各自改动都会合并，删除会同步到另一端。间隔 0 表示只在点“立即同步”时同步。</small>
+          </div>
+          <div class="setting-subgroup">
             <h4>搜索历史</h4>
             <div class="setting-actions">
               <button id="clear-search-history-button" :disabled="state.controls.dataBusy.history" @click="callbacks.clearHistory()" class="small-button quiet" type="button">清空搜索历史</button>

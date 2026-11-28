@@ -30,7 +30,7 @@ function normalizeSettingsNumber(value: unknown, min: number, max: number, fallb
   }
   return Math.min(Math.max(number, min), max);
 }
-type SettingsCommand = "get_yt_dlp_availability" | "get_stream_source" | "set_stream_source" | "choose_background_image" | "load_background_image" | "get_audio_cache_settings" | "set_audio_cache_settings" | "get_audio_cache_usage" | "clear_audio_cache" | "get_shortcuts" | "set_shortcuts" | "get_ai_config" | "set_ai_config" | "delete_ai_key" | "test_ai_connection";
+type SettingsCommand = "get_yt_dlp_availability" | "get_stream_source" | "set_stream_source" | "choose_background_image" | "load_background_image" | "get_audio_cache_settings" | "set_audio_cache_settings" | "get_audio_cache_usage" | "clear_audio_cache" | "get_shortcuts" | "set_shortcuts" | "get_ai_config" | "set_ai_config" | "delete_ai_key" | "test_ai_connection" | "get_sync_config" | "save_sync_config" | "test_sync_connection" | "sync_now";
 type SettingsPlatform = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -48,6 +48,13 @@ type AiInput = {
   baseUrl: string;
   model: string;
   apiKey: string
+};
+type SyncInput = {
+  url: string;
+  username: string;
+  password: string;
+  directory: string;
+  autoSeconds: string | number
 };
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
 type SettingsState = {
@@ -70,6 +77,13 @@ type SettingsState = {
     model: string;
     hasKey: boolean;
     request: "idle" | "loading" | "saving" | "testing"
+  };
+  sync: {
+    url: string;
+    username: string;
+    directory: string;
+    autoSeconds: number;
+    request: "idle" | "loading" | "saving" | "testing" | "syncing"
   };
   session: {
     currentView: string | null;
@@ -123,6 +137,13 @@ type SettingsState = {
       testDisabled: boolean | null;
       placeholderVersion: number
     };
+    sync: {
+      fieldsVersion: number;
+      text: string | null;
+      saveDisabled: boolean | null;
+      testDisabled: boolean | null;
+      syncDisabled: boolean | null
+    };
   };
 };
 type SettingsSnapshot = DeepReadonly<SettingsState>;
@@ -136,6 +157,8 @@ function initialSettingsState(): SettingsState {
     }, recordingShortcutAction: null,
     ai: {
       apiFormat: "openai-chat-completions", baseUrl: "", model: "", hasKey: false, request: "idle"
+    }, sync: {
+      url: "https://dav.jianguoyun.com/dav/", username: "", directory: "bili-music-sync", autoSeconds: 0, request: "idle"
     }, session: {
       currentView: "home", navigationVersion: 0, panelOpen: false, panelVersion: 0
     },
@@ -146,6 +169,8 @@ function initialSettingsState(): SettingsState {
         settingsVersion: 0, disabled: null, status: null, usageText: null, clearDisabled: null
       }, ai: {
         fieldsVersion: 0, clearKeyVersion: 0, text: null, saveDisabled: null, testDisabled: null, placeholderVersion: 0
+      }, sync: {
+        fieldsVersion: 0, text: null, saveDisabled: null, testDisabled: null, syncDisabled: null
       }
     }
   };
@@ -160,6 +185,21 @@ function redactAiText(value: unknown, keys: readonly string[]): string {
   let result = String(value);
   for (const key of keys) if (key) result = result.split(key).join("[已隐藏]");
   return result;
+}
+function syncTimeLabel(value: string): string {
+  const ms = Number(value);
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const date = new Date(ms);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+function syncStatusText(config: { lastSyncAt: string; lastError: string; username: string }): string {
+  const parts: string[] = [];
+  const at = syncTimeLabel(config.lastSyncAt);
+  if (at) parts.push(`上次同步 ${at}`);
+  if (config.lastError) parts.push(`上次失败：${config.lastError}`);
+  if (!parts.length) parts.push(config.username ? "尚未同步过。" : "填写 WebDAV 地址、账号与应用密码后点“立即同步”。");
+  return parts.join("；");
 }
 function createSettingsActions(read: () => SettingsSnapshot, commit: (next: SettingsSnapshot) => void, adapter: SettingsAdapter) {
   const key = (name: string) => "bilibili-music." + name;
@@ -195,6 +235,16 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }, {
     ai: {
       ...read().view.ai, ...fields
+    }
+  });
+  const syncView = (fields: Partial<SettingsSnapshot["view"]["sync"]>, state: Partial<SettingsSnapshot["sync"]> = {
+  }) => update({
+    sync: {
+      ...read().sync, ...state
+    }
+  }, {
+    sync: {
+      ...read().view.sync, ...fields
     }
   });
   function setTheme(value: string | null, persist = true): void {
@@ -682,6 +732,116 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       apiFormat
     });
   }
+  function syncConfigArgs(input: SyncInput) {
+    return {
+      url: input.url, username: input.username, password: input.password, directory: input.directory,
+      deviceId: "", autoSeconds: normalizeSettingsNumber(input.autoSeconds, 0, 600, 0),
+      lastEtag: "", revision: 0, lastSyncAt: "", lastError: ""
+    };
+  }
+  async function restoreSync(): Promise<void> {
+    syncView({
+      text: "正在读取云同步配置…"
+    }, {
+      request: "loading"
+    });
+    try {
+      const config = await adapter.invoke("get_sync_config");
+      syncView({
+        fieldsVersion: read().view.sync.fieldsVersion + 1, text: syncStatusText(config)
+      }, {
+        url: config.url, username: config.username, directory: config.directory, autoSeconds: config.autoSeconds, request: "idle"
+      });
+    } catch (error) {
+      syncView({
+        text: `云同步配置读取失败：${error}`
+      }, {
+        request: "idle"
+      });
+    }
+  }
+  async function saveSync(input: SyncInput): Promise<void> {
+    syncView({
+      saveDisabled: true, text: "正在保存云同步配置…"
+    }, {
+      request: "saving"
+    });
+    try {
+      const config = await adapter.invoke("save_sync_config", { config: syncConfigArgs(input) });
+      syncView({
+        fieldsVersion: read().view.sync.fieldsVersion + 1, text: "云同步配置已保存。"
+      }, {
+        url: config.url, username: config.username, directory: config.directory, autoSeconds: config.autoSeconds, request: "idle"
+      });
+    } catch (error) {
+      syncView({
+        text: `云同步配置保存失败：${error}`
+      });
+    } finally {
+      syncView({
+        saveDisabled: false
+      }, {
+        request: "idle"
+      });
+    }
+  }
+  async function testSync(input: SyncInput): Promise<void> {
+    syncView({
+      testDisabled: true, text: "正在测试 WebDAV 连接…"
+    }, {
+      request: "testing"
+    });
+    try {
+      const message = await adapter.invoke("test_sync_connection", { config: syncConfigArgs(input) });
+      syncView({
+        text: message
+      });
+    } catch (error) {
+      syncView({
+        text: `连接测试失败：${error}`
+      });
+    } finally {
+      syncView({
+        testDisabled: false
+      }, {
+        request: "idle"
+      });
+    }
+  }
+  async function runSync(): Promise<void> {
+    if (read().sync.request !== "idle") {
+      return;
+    }
+    syncView({
+      syncDisabled: true, text: "正在同步…"
+    }, {
+      request: "syncing"
+    });
+    try {
+      const report = await adapter.invoke("sync_now");
+      let tail = "";
+      try {
+        tail = syncStatusText(await adapter.invoke("get_sync_config"));
+      } catch {
+        tail = "";
+      }
+      syncView({
+        text: `同步完成：收藏 ${report.favorites} 条，歌单 ${report.playlists} 个，听歌记录 ${report.history} 条${report.downloaded ? "（本次拉取了云端更新）" : ""}${tail ? "；" + tail : ""}`
+      }, {
+        request: "idle"
+      });
+    } catch (error) {
+      syncView({
+        text: `同步失败：${error}`
+      }, {
+        request: "idle"
+      });
+    } finally {
+      syncView({
+        syncDisabled: false
+      });
+    }
+  }
   function navigate(currentView: string): void {
     update({
       session: {
@@ -698,7 +858,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   function setDataBusy(kind: "backupExport" | "backupImport" | "history", busy: boolean): void { update({controls:{...read().controls,dataBusy:{...read().controls.dataBusy,[kind]:busy}}}); }
   return {
-    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, navigate, panel, setNotice: notice
+    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, runSync, navigate, panel, setNotice: notice
   };
 }
 export { accentChannels, createSettingsActions, initialSettingsState, normalizeSettingsAccent };

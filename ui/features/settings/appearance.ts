@@ -71,6 +71,11 @@ const aiApiKeyInput = document.querySelector<HTMLInputElement>("#ai-api-key-inpu
 const saveAiConfigButton = document.querySelector<HTMLButtonElement>("#save-ai-config-button")!;
 const testAiConnectionButton = document.querySelector<HTMLButtonElement>("#test-ai-connection-button")!;
 const aiConfigStatus = document.querySelector<HTMLElement>("#ai-config-status")!;
+const syncUrlInput = document.querySelector<HTMLInputElement>("#sync-url-input")!;
+const syncUsernameInput = document.querySelector<HTMLInputElement>("#sync-username-input")!;
+const syncPasswordInput = document.querySelector<HTMLInputElement>("#sync-password-input")!;
+const syncDirectoryInput = document.querySelector<HTMLInputElement>("#sync-directory-input")!;
+const syncAutoSecondsInput = document.querySelector<HTMLInputElement>("#sync-auto-seconds-input")!;
 const shortcutRecordButtons = [...document.querySelectorAll<HTMLButtonElement & { dataset: DOMStringMap & { shortcutAction: ShortcutAction } }>("[data-shortcut-action]")];
 
 const playerAudio = document.querySelector<HTMLAudioElement>("#audio")!;
@@ -469,6 +474,7 @@ function openSettings() {
   const { order, limit } = readShuffleCollectionPrefs();
   getSettingsActions().restoreCollection(order, limit === 0 ? "all" : String(limit));
   restoreAiConfig();
+  restoreSyncConfig();
   getSettingsActions().panel(true);
 }
 
@@ -530,6 +536,21 @@ async function restoreAiConfig() {
   if (!aiApiFormatSelect || !aiBaseUrlInput || !aiModelInput || !aiApiKeyInput || !aiConfigStatus) return;
   await getSettingsActions().restoreAi();
 }
+
+function syncInput() {
+  return {
+    url: syncUrlInput.value, username: syncUsernameInput.value, password: syncPasswordInput.value,
+    directory: syncDirectoryInput.value, autoSeconds: syncAutoSecondsInput.value
+  };
+}
+
+async function restoreSyncConfig() { await getSettingsActions().restoreSync(); }
+
+async function saveSyncConfig() { await getSettingsActions().saveSync(syncInput()); }
+
+async function testSyncConnection() { await getSettingsActions().testSync(syncInput()); }
+
+async function runSyncNow() { await getSettingsActions().runSync(); }
 
 async function saveAiConfig() {
   if (!aiApiFormatSelect || !aiBaseUrlInput || !aiModelInput || !aiApiKeyInput || !saveAiConfigButton || !aiConfigStatus) return;
@@ -690,6 +711,7 @@ installSettingsCallbacks({
     }
   },
   saveAi: saveAiConfig, testAi: testAiConnection, aiFormat: updateAiBaseUrlPlaceholder,
+  saveSync: saveSyncConfig, testSync: testSyncConnection, syncNow: runSyncNow,
   source: async value => { await getSettingsActions().changeSource(value); }, quality: changeAudioQuality, cache: saveAudioCacheSettings,
   collection: (kind,value) => getSettingsActions().saveCollection(kind,value), clearCache: async () => { await getSettingsActions().clearCache(); },
 });

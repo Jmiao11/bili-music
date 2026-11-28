@@ -7,6 +7,10 @@ async function settingsReply(command: string, args: Record<string, unknown> = {}
   if (["list_favorites", "list_playlists", "list_unavailable_tracks"].includes(command)) return [];
   if (command === "get_ai_config" || command === "set_ai_config") return aiConfig;
   if (command === "test_ai_connection") return { ok: true, message: "ok" };
+  if (command === "get_sync_config") return { url: "https://dav.jianguoyun.com/dav/", username: "user@example.com", password: "", directory: "bili-music-sync", deviceId: "win-sample", autoSeconds: 0, lastEtag: "", revision: 0, lastSyncAt: "", lastError: "" };
+  if (command === "save_sync_config") return (args as { config?: unknown }).config;
+  if (command === "test_sync_connection") return "连接成功，云端还没有同步文件。";
+  if (command === "sync_now") return { downloaded: false, favorites: 0, playlists: 0, history: 0, revision: 0 };
   if (command === "get_audio_cache_settings") return { enabled: true, maxBytes: 2147483648 };
   if (command === "set_audio_cache_settings") return args;
   if (command === "get_audio_cache_usage") return { bytes: 1048576, items: 2 };

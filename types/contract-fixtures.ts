@@ -100,6 +100,7 @@ const playbackNoneInput: CommandMap["save_playback_state"]["args"] = { state: fi
 const bindingsSomeInput: CommandMap["set_shortcuts"]["args"] = { bindings: fixtureShortcutBindingsSome };
 const bindingsNoneInput: CommandMap["set_shortcuts"]["args"] = { bindings: fixtureShortcutBindingsNone };
 const bindingsOmittedInput: CommandMap["set_shortcuts"]["args"] = { bindings: {} };
+const fixtureSyncConfig: CommandMap["get_sync_config"]["result"] = { url: "https://dav.jianguoyun.com/dav/", username: "user@example.com", password: "", directory: "bili-music-sync", deviceId: "win-sample", autoSeconds: 0, lastEtag: "", revision: 0, lastSyncAt: "", lastError: "" };
 const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   check_for_update: fixtureAvailableUpdate,
   open_update_download: null,
@@ -178,6 +179,10 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   set_ai_config: fixtureAiConfigViewSome,
   test_ai_connection: fixtureAiConnectionTestResult,
   delete_ai_key: fixtureAiConfigViewNone,
+  get_sync_config: fixtureSyncConfig,
+  save_sync_config: fixtureSyncConfig,
+  test_sync_connection: "连接成功，云端还没有同步文件。",
+  sync_now: { downloaded: false, favorites: 1, playlists: 1, history: 1, revision: 1 },
   get_saved_recommendations: {version:1,items:[fixtureSearchVideoSome],generated_at:1},
   get_lyrics_by_id: fixtureLyrics,
   search_lyrics_songs: [fixtureCandidate],

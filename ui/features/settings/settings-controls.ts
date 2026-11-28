@@ -52,6 +52,17 @@ function createSettingsControlsProjection() {
     if (ai.saveDisabled !== null && ai.saveDisabled !== before?.ai.saveDisabled) write("saveAiConfigButton", { disabled: ai.saveDisabled });
     if (ai.testDisabled !== null && ai.testDisabled !== before?.ai.testDisabled) write("testAiConnectionButton", { disabled: ai.testDisabled });
     if (ai.placeholderVersion && ai.placeholderVersion !== before?.ai.placeholderVersion) write("aiBaseUrlInput", {placeholder:state.ai.apiFormat === "anthropic-messages" ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1"});
+    const sync = view.sync;
+    if (sync.fieldsVersion && sync.fieldsVersion !== before?.sync.fieldsVersion) {
+      write("syncUrlInput", { value: state.sync.url });
+      write("syncUsernameInput", { value: state.sync.username });
+      write("syncDirectoryInput", { value: state.sync.directory });
+      write("syncAutoSecondsInput", { value: String(state.sync.autoSeconds) });
+    }
+    if (sync.text !== null && sync.text !== before?.sync.text) write("syncStatus", { text: sync.text });
+    if (sync.saveDisabled !== null && sync.saveDisabled !== before?.sync.saveDisabled) write("saveSyncButton", { disabled: sync.saveDisabled });
+    if (sync.testDisabled !== null && sync.testDisabled !== before?.sync.testDisabled) write("testSyncButton", { disabled: sync.testDisabled });
+    if (sync.syncDisabled !== null && sync.syncDisabled !== before?.sync.syncDisabled) write("syncNowButton", { disabled: sync.syncDisabled });
     previous = state; model = next; return model;
   };
 }
