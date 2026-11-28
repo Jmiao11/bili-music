@@ -120,6 +120,7 @@ async fn sync_once() -> Result<SyncReport, String> {
                 revision: remote_revision,
             };
             let mut next = config.clone();
+            next.revision = remote_revision;
             next.last_etag = fetch.etag.unwrap_or_default();
             next.last_sync_at = super::super::now_string();
             next.last_error.clear();
