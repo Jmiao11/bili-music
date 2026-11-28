@@ -84,11 +84,13 @@ async fn sync_once() -> Result<SyncReport, String> {
     for attempt in 0..2 {
         let fetch = remote.get().await?;
         let mut remote_revision = 0;
+        let mut remote_device = String::new();
         let remote_vault = match &fetch.bytes {
             Some(bytes) => {
                 downloaded = true;
                 let decoded = decode_bundle(bytes)?;
                 remote_revision = decoded.revision;
+                remote_device = decoded.device.clone();
                 vault_from_bundle(decoded)
             }
             None => empty_vault(),
@@ -104,6 +106,7 @@ async fn sync_once() -> Result<SyncReport, String> {
 
         // 云端内容与合并结果一致时不再上传，避免每个周期都改一次 revision。
         if fetch.bytes.is_some()
+            && remote_device == config.device_id
             && same(&merged.favorites, &remote_vault.favorites)
             && same(&merged.playlists, &remote_vault.playlists)
             && same(&merged.history, &remote_vault.history)
@@ -222,7 +225,14 @@ pub(crate) fn spawn_auto_sync() {
                 Err(_) => false,
             };
             if due {
-                let _ = sync_now().await;
+                if let Err(error) = sync_now().await {
+                    // 失败原因写回配置文件，方便没有界面时排查；不覆盖上次成功时间。
+                    if let Ok(guard) = lock_storage() {
+                        let mut config = read_config(&guard).unwrap_or_default();
+                        config.last_error = error;
+                        let _ = write_config(&guard, &config);
+                    }
+                }
             }
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         }
