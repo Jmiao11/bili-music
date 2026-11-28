@@ -108,6 +108,8 @@ fn export_snapshot(
             if file_name.contains(".tmp")
                 || file_name.ends_with(".backup")
                 || file_name.starts_with("ai-config.json.bak-")
+                || file_name.starts_with("sync-config.json")
+                || file_name.starts_with("deleted.json")
                 || matches!(
                     file_name.as_str(),
                     "favorites.v1.bak.json"
