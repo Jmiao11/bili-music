@@ -70,7 +70,7 @@ impl Remote {
             .basic_auth(&self.username, Some(&self.password))
             .header("Depth", "0")
             .header(CONTENT_TYPE, "application/xml; charset=utf-8")
-            .body(PROPFIND_BODY.to_vec())
+            .body(PROPFIND_BODY)
             .send()
             .await
             .map_err(net_error)?;
