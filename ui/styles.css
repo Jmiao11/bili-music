@@ -5357,7 +5357,8 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root #app #settings-modal .sync-section > :is(.settings-field, .checkbox-row, .setting-note, .setting-actions, .sync-backoff-row) { grid-column: 1 / -1; }
 :root #app #settings-modal .sync-section > .checkbox-row { border-bottom: 1px solid var(--line); }
 :root #app #settings-modal .sync-section .sync-backoff-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-:root #app #settings-modal .sync-section .sync-backoff-row .settings-field { margin: 0; }
+:root #app #settings-modal .sync-section .sync-backoff-row .settings-field { margin: 0; min-height: 0; grid-template-columns: minmax(0, 1fr); gap: 6px; align-items: start; padding: 8px 0; }
+:root #app #settings-modal .sync-section .sync-backoff-row .settings-field > span:first-child { white-space: nowrap; font-size: 12px; }
 :root #app #settings-modal .sync-section .setting-actions { padding-top: 4px; }
 :root #app #settings-modal .setting-actions { min-height: 48px; align-items: center; justify-content: flex-end; gap: 8px; }
 :root #app #settings-modal .shortcut-row { grid-template-columns: minmax(0, 1fr) auto; }

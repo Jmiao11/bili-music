@@ -78,6 +78,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
                 <HomeUpdateNotice :model="snapshot.home.update" :on-open="pageCallbacks.update" />
                 <span id="home-cache-note" class="home-cache-note" hidden>{{ shell.homeCache }}</span>
                 <button id="refresh-ranking-button" :ref="element => mainWindowRefs.refreshRankingButton(element as HTMLButtonElement|null)" :title="shell.homeRefreshTitle" :disabled="shell.homeRefreshDisabled" class="secondary-button home-refresh-button" type="button">刷新</button>
+                <button id="home-sync-button" :title="settingsControls.syncStatus?.text || '立即与云端同步一次'" :disabled="settingsControls.syncNowButton?.disabled ?? false" class="secondary-button home-refresh-button" type="button" @click="settingsCallbacks.syncNow()">同步</button>
               </div>
             </header>
 

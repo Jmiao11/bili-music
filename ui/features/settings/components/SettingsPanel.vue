@@ -338,9 +338,10 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
               <input id="sync-on-exit-enabled" v-field="field('syncOnExitEnabled')" type="checkbox" />
             </label>
             <small id="sync-status" class="setting-note" role="status">{{ field('syncStatus').text ?? "" }}</small>
-            <small class="setting-note">只同步收藏、歌单与听歌记录，云端保存为单个文件。检查间隔只读云端元数据（每约 47 字节级别的小请求），本地或云端有变化才真正同步；改动后延迟指本地改动静默多久再上传，0 表示改动后立刻同步；检查间隔 0 表示关闭自动检查，只在点“立即同步”或退出前补同步时同步。</small>
+            <small class="setting-note">只同步收藏、歌单与听歌记录，云端保存为单个文件。检查间隔只读云端元数据（几百字节的小请求），本地或云端有变化才真正同步；改动后延迟指本地改动静默多久再上传，0 表示改动后立刻同步；检查间隔 0 表示关闭自动检查，只在点“立即同步”或退出前补同步时同步。</small>
+            <small class="setting-note">“保存配置”只写入本机设置，不会上传或下载云端数据；传数据请点“立即同步”。</small>
             <div class="setting-actions">
-              <button id="save-sync-button" :disabled="field('saveSyncButton').disabled ?? false" @click="callbacks.saveSync()" class="secondary-button" type="button">保存配置</button>
+              <button id="save-sync-button" :disabled="field('saveSyncButton').disabled ?? false" @click="callbacks.saveSync()" class="secondary-button" type="button">保存设置</button>
               <button id="test-sync-button" :disabled="field('testSyncButton').disabled ?? false" @click="callbacks.testSync()" class="small-button quiet" type="button">测试连接</button>
               <button id="sync-now-button" :disabled="field('syncNowButton').disabled ?? false" @click="callbacks.syncNow()" class="small-button quiet" type="button">立即同步</button>
             </div>
