@@ -124,6 +124,8 @@ async fn sync_once() -> Result<SyncReport, String> {
             next.revision = remote_revision;
             next.last_etag = fetch.etag.unwrap_or_default();
             next.last_sync_at = super::super::now_string();
+            next.last_check_at = next.last_sync_at.clone();
+            next.last_local_mtime = vault_mtime_ms().to_string();
             next.last_error.clear();
             let guard = lock_storage()?;
             write_config(&guard, &next)?;
@@ -151,6 +153,8 @@ async fn sync_once() -> Result<SyncReport, String> {
                 next.revision = revision;
                 next.last_etag = etag.unwrap_or_default();
                 next.last_sync_at = super::super::now_string();
+                next.last_check_at = next.last_sync_at.clone();
+                next.last_local_mtime = vault_mtime_ms().to_string();
                 next.last_error.clear();
                 let guard = lock_storage()?;
                 write_config(&guard, &next)?;
@@ -170,6 +174,8 @@ async fn sync_once() -> Result<SyncReport, String> {
 pub fn get_sync_config() -> Result<SyncConfig, String> {
     let guard = lock_storage()?;
     let mut config = read_config(&guard)?;
+    // 旧配置（地址 + 目录两栏）在读取时就合并成一条地址。
+    config.normalize();
     // 密码不回传前端：界面留空即表示沿用已保存的密码。
     config.password.clear();
     Ok(config)
@@ -203,6 +209,12 @@ pub fn save_sync_config(mut config: SyncConfig) -> Result<SyncConfig, String> {
     }
     if config.last_sync_at.is_empty() {
         config.last_sync_at = stored.last_sync_at;
+    }
+    if config.last_check_at.is_empty() {
+        config.last_check_at = stored.last_check_at;
+    }
+    if config.last_local_mtime.is_empty() {
+        config.last_local_mtime = stored.last_local_mtime;
     }
     config.normalize();
     if config.password.is_empty() {
@@ -239,45 +251,195 @@ pub async fn sync_now() -> Result<SyncReport, String> {
     sync_once().await
 }
 
-fn due_now(config: &SyncConfig) -> bool {
-    let now = vault::parse_ms(&super::super::now_string());
-    let last = vault::parse_ms(&config.last_sync_at);
-    last == 0
-        || now
-            >= last.saturating_add(
-                config.auto_seconds.clamp(30, 600).saturating_mul(1000),
-            )
+/// 四个数据文件里最新的修改时间（毫秒）。写入都是原子替换，mtime 一定会变。
+fn vault_mtime_ms() -> u64 {
+    let Ok(guard) = lock_storage() else {
+        return 0;
+    };
+    let mut newest = 0;
+    let deleted = vault::deleted_path(&guard).ok();
+    let mut paths: Vec<Option<std::path::PathBuf>> = vec![
+        super::super::favorites::favorites_path(&guard).ok(),
+        super::super::playlists::playlists_path(&guard).ok(),
+        Some(super::super::history::play_history_path(&guard).unwrap_or_default())
+            .filter(|path: &std::path::PathBuf| !path.as_os_str().is_empty()),
+        deleted,
+    ];
+    for path in paths.drain(..).flatten() {
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        let Ok(delta) = modified.duration_since(std::time::UNIX_EPOCH) else {
+            continue;
+        };
+        newest = newest.max(delta.as_millis() as u64);
+    }
+    newest
 }
 
-/// 后台定时同步。默认关闭（autoSeconds = 0）；每 30 秒看一次配置，
-/// 到点就复用与手动按钮完全相同的一次同步。启动后 20 秒先给一次机会，
-/// 这样没有界面时也能靠配置文件完成首次拉取。
+/// 单设备请求预算：每 30 分钟最多 120 次，四台设备合计仍在坚果云免费版的 600 次以内。
+struct Budget {
+    window_start: std::time::Instant,
+    count: u32,
+}
+
+const BUDGET_WINDOW: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+const BUDGET_LIMIT: u32 = 120;
+
+static REQUEST_BUDGET: std::sync::OnceLock<std::sync::Mutex<Budget>> = std::sync::OnceLock::new();
+
+fn budget_take(enabled: bool, cost: u32) -> bool {
+    if !enabled {
+        return true;
+    }
+    let budget = REQUEST_BUDGET.get_or_init(|| {
+        std::sync::Mutex::new(Budget {
+            window_start: std::time::Instant::now(),
+            count: 0,
+        })
+    });
+    let Ok(mut budget) = budget.lock() else {
+        return true;
+    };
+    if budget.window_start.elapsed() >= BUDGET_WINDOW {
+        budget.window_start = std::time::Instant::now();
+        budget.count = 0;
+    }
+    if budget.count.saturating_add(cost) > BUDGET_LIMIT {
+        return false;
+    }
+    budget.count += cost;
+    true
+}
+
+/// 检查间隔按空闲次数退避：连续 3 次无变化升到第一档，6 次升到上限。
+fn effective_interval(config: &SyncConfig, idle_streak: u64) -> u64 {
+    if !config.backoff_enabled {
+        return config.check_seconds;
+    }
+    if idle_streak >= 6 {
+        config.backoff_max_seconds
+    } else if idle_streak >= 3 {
+        config.backoff_first_seconds
+    } else {
+        config.check_seconds
+    }
+}
+
+/// ±15% 抖动，避免同账号的多台设备在同一秒一起发请求。
+fn jittered(seconds: u64) -> std::time::Duration {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.subsec_nanos())
+        .unwrap_or(0);
+    let factor = 0.85 + 0.3 * (nanos as f64 / 1_000_000_000.0);
+    std::time::Duration::from_millis((seconds as f64 * 1000.0 * factor) as u64)
+}
+
+fn record_error(error: String) {
+    if let Ok(guard) = lock_storage() {
+        let mut config = read_config(&guard).unwrap_or_default();
+        config.last_error = error;
+        let _ = write_config(&guard, &config);
+    }
+}
+
+fn record_check() {
+    if let Ok(guard) = lock_storage() {
+        let mut config = read_config(&guard).unwrap_or_default();
+        config.last_check_at = super::super::now_string();
+        if !config.last_error.is_empty() {
+            config.last_error.clear();
+        }
+        let _ = write_config(&guard, &config);
+    }
+}
+
+/// 只看云端元数据：ETag 变化或文件消失才算“云端变了”。
+async fn remote_changed(config: &SyncConfig) -> Result<bool, String> {
+    let remote = Remote::new(config)?;
+    let meta = remote.probe().await?;
+    Ok(!meta.exists || meta.etag != config.last_etag)
+}
+
+/// 后台同步循环：每 5 秒看一次状态，真正发请求由检查间隔/改动延迟/限流决定。
+/// 启动后 20 秒先给一次机会，这样没有界面时也能靠配置文件完成首次同步。
 pub(crate) fn spawn_auto_sync() {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        let mut seen_mtime = vault_mtime_ms();
+        let mut last_change_at = std::time::Instant::now();
+        let mut idle_streak: u64 = 0;
         loop {
-            let due = match lock_storage() {
-                Ok(guard) => {
-                    let config = read_config(&guard).unwrap_or_default();
-                    let due = config.configured() && config.auto_seconds > 0 && due_now(&config);
-                    drop(guard);
-                    due
-                }
-                Err(_) => false,
+            let config = match lock_storage() {
+                Ok(guard) => read_config(&guard).unwrap_or_default(),
+                Err(_) => SyncConfig::default(),
             };
-            if due {
-                if let Err(error) = sync_now().await {
-                    // 失败原因写回配置文件，方便没有界面时排查；不覆盖上次成功时间。
-                    if let Ok(guard) = lock_storage() {
-                        let mut config = read_config(&guard).unwrap_or_default();
-                        config.last_error = error;
-                        let _ = write_config(&guard, &config);
+            let mtime = vault_mtime_ms();
+            if mtime != seen_mtime {
+                seen_mtime = mtime;
+                last_change_at = std::time::Instant::now();
+                idle_streak = 0;
+            }
+            let dirty = mtime > vault::parse_ms(&config.last_local_mtime);
+            if !config.configured() {
+                // 没配置时什么都不做，保持安静。
+            } else if dirty {
+                let debounce = config.debounce_seconds;
+                let ready = debounce == 0
+                    || last_change_at.elapsed() >= std::time::Duration::from_secs(debounce);
+                if ready && budget_take(config.throttle_enabled, 2) {
+                    if let Err(error) = sync_now().await {
+                        record_error(error);
+                    }
+                    seen_mtime = vault_mtime_ms();
+                    idle_streak = 0;
+                }
+            } else if config.check_seconds > 0 {
+                let interval = effective_interval(&config, idle_streak);
+                let now = vault::parse_ms(&super::super::now_string());
+                let last = vault::parse_ms(&config.last_check_at);
+                let due = last == 0
+                    || now >= last.saturating_add(jittered(interval).as_millis() as u64);
+                if due && budget_take(config.throttle_enabled, 1) {
+                    match remote_changed(&config).await {
+                        Ok(true) => {
+                            if let Err(error) = sync_now().await {
+                                record_error(error);
+                            }
+                            seen_mtime = vault_mtime_ms();
+                            idle_streak = 0;
+                        }
+                        Ok(false) => {
+                            idle_streak += 1;
+                            record_check();
+                        }
+                        Err(error) => record_error(error),
                     }
                 }
             }
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         }
     });
+}
+
+/// 退出前补同步：开关打开且本地有未上传的改动时返回 true。
+pub(crate) fn exit_sync_wanted() -> bool {
+    let Ok(guard) = lock_storage() else {
+        return false;
+    };
+    let config = read_config(&guard).unwrap_or_default();
+    config.wants_exit_sync() && vault_mtime_ms() > vault::parse_ms(&config.last_local_mtime)
+}
+
+pub(crate) async fn sync_before_exit() {
+    if !exit_sync_wanted() {
+        return;
+    }
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(8), sync_now()).await;
 }
 
 /// ZIP 导入视为本地权威：清空本机删除记录，并把导入内容的修改时间刷到当前，

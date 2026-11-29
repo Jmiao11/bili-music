@@ -10,6 +10,12 @@ pub(crate) struct Fetch {
     pub(crate) etag: Option<String>,
 }
 
+/// 云端文件的元数据（PROPFIND Depth:0 的结果）。
+pub(crate) struct Meta {
+    pub(crate) exists: bool,
+    pub(crate) etag: String,
+}
+
 pub(crate) enum PutResult {
     Ok(Option<String>),
     PreconditionFailed,
@@ -39,9 +45,11 @@ impl Remote {
             .timeout(Duration::from_secs(12))
             .build()
             .map_err(|_| "无法创建网络客户端。".to_owned())?;
-        let base = config.url.trim_end_matches('/');
-        let directory = config.directory.trim_matches('/');
-        let directory_url = format!("{base}/{directory}");
+        let base = config.url.trim().trim_end_matches('/');
+        if base.is_empty() {
+            return Err("请填写云端 WebDAV 地址。".to_owned());
+        }
+        let directory_url = base.to_owned();
         let file_url = format!("{directory_url}/{}", REMOTE_FILE);
         Ok(Self {
             client,
@@ -50,6 +58,39 @@ impl Remote {
             username: config.username.clone(),
             password: config.password.clone(),
         })
+    }
+
+    /// 只取元数据：PROPFIND Depth:0，返回 ETag，不下载正文。
+    /// 坚果云支持这个请求；HEAD 不返回 ETag，条件 GET 也不回 304，所以用它。
+    pub(crate) async fn probe(&self) -> Result<Meta, String> {
+        let method = Method::from_bytes(b"PROPFIND").map_err(|_| "请求方式无效。".to_owned())?;
+        let response = self
+            .client
+            .request(method, &self.file_url)
+            .basic_auth(&self.username, Some(&self.password))
+            .header("Depth", "0")
+            .header(CONTENT_TYPE, "application/xml; charset=utf-8")
+            .body(PROPFIND_BODY.to_vec())
+            .send()
+            .await
+            .map_err(net_error)?;
+        match response.status() {
+            StatusCode::MULTI_STATUS | StatusCode::OK => {
+                let text = response.text().await.map_err(net_error)?;
+                Ok(Meta {
+                    exists: true,
+                    etag: xml_value(&text, "getetag").unwrap_or_default(),
+                })
+            }
+            StatusCode::NOT_FOUND => Ok(Meta {
+                exists: false,
+                etag: String::new(),
+            }),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                Err("账号或应用密码不正确，或没有该目录的权限。".to_owned())
+            }
+            status => Err(format!("云端返回错误：{}。", status.as_u16())),
+        }
     }
 
     pub(crate) async fn get(&self) -> Result<Fetch, String> {
@@ -136,4 +177,20 @@ fn header_etag(response: &reqwest::Response) -> Option<String> {
         .get(ETAG)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned)
+}
+
+const PROPFIND_BODY: &str = concat!(
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+    "<d:propfind xmlns:d=\"DAV:\"><d:prop>",
+    "<d:getetag/><d:getcontentlength/><d:getlastmodified/>",
+    "</d:prop></d:propfind>"
+);
+
+/// 从 Multistatus XML 里取第一个同名标签的文本，够用即可，不引入 XML 依赖。
+fn xml_value(xml: &str, tag: &str) -> Option<String> {
+    let open = format!(":{}>", tag);
+    let start = xml.find(&open)? + open.len();
+    let rest = &xml[start..];
+    let end = rest.find('<')?;
+    Some(rest[..end].trim().to_owned())
 }

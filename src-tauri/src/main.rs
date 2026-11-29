@@ -79,6 +79,25 @@ fn main() {
     tauri::Builder::default()
         .manage(std::sync::Mutex::new(main_window::ReadyGate::default()))
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    static EXIT_SYNCING: AtomicBool = AtomicBool::new(false);
+                    // 退出前补同步：先按住关闭，最多等 8 秒，再真正退出。只尝试一次。
+                    if !EXIT_SYNCING.load(std::sync::atomic::Ordering::SeqCst)
+                        && library::sync::run::exit_sync_wanted()
+                    {
+                        EXIT_SYNCING.store(true, std::sync::atomic::Ordering::SeqCst);
+                        api.prevent_close();
+                        let app = window.app_handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            library::sync::run::sync_before_exit().await;
+                            if let Some(win) = app.get_webview_window("main") {
+                                let _ = win.close();
+                            }
+                        });
+                    }
+                }
+            }
             if window.label() == mini_player::MINI_WINDOW_LABEL
                 && matches!(event, tauri::WindowEvent::CloseRequested { .. })
             {

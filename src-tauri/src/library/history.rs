@@ -264,7 +264,7 @@ fn search_history_path(guard: &crate::storage::StorageGuard) -> Result<PathBuf, 
     library_file_path(guard, SEARCH_HISTORY_FILE)
 }
 
-fn play_history_path(guard: &crate::storage::StorageGuard) -> Result<PathBuf, String> {
+pub(super) fn play_history_path(guard: &crate::storage::StorageGuard) -> Result<PathBuf, String> {
     library_file_path(guard, PLAY_HISTORY_FILE)
 }
 
