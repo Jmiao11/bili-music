@@ -65,7 +65,7 @@
 
 ### 2.4 本地配置 `sync-config.json`
 
-地址、账号、应用密码、目录、设备标识、上次同步时间与 ETag。不进导出、不进日志、不进快照。密码是坚果云单独生成的应用密码。
+地址（含目录）、账号、应用密码、设备标识、检查间隔、改动后上传延迟、退避与限流开关、退出前补同步开关、上次同步/检查时间与 ETag。不进导出、不进日志、不进快照。密码是坚果云单独生成的应用密码。旧的“地址 + 目录”两栏在读取时自动拼接成一条地址并写回。
 
 ## 3. 合并规则
 
@@ -85,27 +85,36 @@
 ## 4. 同步流程
 
 ```
-GET → 校验 → 锁内（重读本地 → 合并 → 原子写回）→ 编码 → PUT(If-Match) → 记录 ETag/revision
+判定本地/云端是否需要动作：
+  本地脏（四个数据文件 mtime > lastLocalMtime）
+      → 静默 debounceSeconds 后 PUT（无需先 GET）
+  本地干净 → PROPFIND Depth:0 取 ETag（约 0.5 KB）
+      ETag 与 lastEtag 相同 → 什么都不做，记 lastCheckAt
+      ETag 变了或文件不存在 → GET → 合并 → 有必要才 PUT
+PUT 冲突（412）：重拉、重合并、重推，最多两轮
 ```
 
 - 云端 404：视为空库，先 `MKCOL` 目录，再 PUT。
 - 412（另一台刚推过）：重新 GET、重新合并、再 PUT，最多两轮。
 - 断网、401、超时：本轮失败，界面显示原因，下次点按钮重试。没有 pending 队列。
-- 合并结果与云端完全一致（含 `device` 头）时跳过 PUT，只更新时间戳，并把云端 `revision` 写回配置，避免空转抬 `revision`、也避免本地版本号长期落后。
-- 后台定时同步失败时把原因写回 `sync-config.json` 的 `lastError`，不覆盖 `lastSyncAt`；成功时自动清空。
+- 合并结果与云端完全一致（含 `device` 头）时跳过 PUT，只更新时间戳，并把云端 `revision` 和 `ETag` 写回配置，避免空转抬 `revision`、也避免本地版本号长期落后。
+- 后台同步失败时把原因写回 `sync-config.json` 的 `lastError`，不覆盖 `lastSyncAt`；成功时自动清空。
 - 锁内必须重新读本地，`StorageGuard` 不跨 await。
 
-一次成功同步 = 1 GET + 1 PUT（无变化时只有 1 GET）。
+单次请求量：无变化时的检查是 1 次 PROPFIND（约 0.5 KB）；真上传时 1 PUT（约 55 KB）；真拉取时 1 GET + 1 PUT。坚果云 `HEAD` 不回 ETag、条件 GET 不回 304，所以元数据检查选 PROPFIND。
 
 ## 5. 触发
 
 | 动作 | 说明 |
 | --- | --- |
-| 首页"同步"按钮 | 主路径，一次完成双向 |
-| 设置页"立即同步" | 同上 |
-| 改动后自动同步 | 设置项 `autoSeconds`，0 表示关闭，默认关闭；开启后前端计时，到点调用同一个命令 |
+| 设置页"立即同步" | 一次完成双向；首页快捷入口本批未做 |
+| 改动后自动上传 | 四个数据文件 mtime 变化后，静默 `debounceSeconds`（默认 600，0 表示立刻）再同步 |
+| 定时检查云端 | 每 `checkSeconds`（默认 300，0 表示关闭）发一次 PROPFIND，ETag 变了才同步 |
+| 空闲退避 | 勾选后，连续 3 次检查无变化把间隔升到第一档（默认 600），6 次升到上限（默认 1200）；一旦有变化立刻回落 |
+| 单设备限流 | 勾选后每 30 分钟最多 120 次请求；超出则跳过本轮，等窗口滚动。四台设备合计仍在免费版 600 次以内 |
+| 退出前补同步 | 勾选（默认不勾）且本地有未上传改动时，关闭主窗先按住退出、最多等 8 秒完成一次同步再退出 |
 
-启动 20 秒后首检，之后按 `autoSeconds` 到期判断，每 30 秒查一次配置。
+后台循环每 5 秒看一次配置与本地 mtime，启动 20 秒后开始。检查间隔带 ±15% 抖动，避免多台设备同一秒发请求。
 
 ## 6. 与 ZIP 导入导出
 
@@ -121,7 +130,7 @@ GET → 校验 → 锁内（重读本地 → 合并 → 原子写回）→ 编�
 | `test_sync_connection` | MKCOL + GET 探测，不写数据 |
 | `sync_now` | 完整同步，返回条目数与被下载标记 |
 
-界面入口：设置 → 数据与隐私 → 云同步（WebDAV）——地址 / 账号 / 应用密码 / 目录 / 自动同步间隔，加“保存配置”“测试连接”“立即同步”三个按钮和一行状态。`get_sync_config` 不返回密码，表单留空表示沿用；保存时即使只改了间隔也不会清掉密码。
+界面入口：设置 → 数据与隐私 → 云同步（WebDAV）——地址（含目录）/ 账号 / 应用密码 / 检查间隔 / 改动后上传延迟 / 空闲退避（两档秒数）/ 单设备限流 / 退出前补同步，三个按钮（保存配置、测试连接、立即同步）同一行，说明文字占整行。`get_sync_config` 不返回密码，表单留空表示沿用；保存时即使只改了间隔也不会清掉密码。
 
 ## 8. 已知限制
 
@@ -134,28 +143,35 @@ GET → 校验 → 锁内（重读本地 → 合并 → 原子写回）→ 编�
 
 ## 9. 实施状态
 
-已完成：`times` / `orderAt` 写入与各删除路径的时间戳；`deleted.json`；合并纯函数；WebDAV 客户端；同步编排；4 个命令；后台定时同步（`spawn_auto_sync`，默认关闭）；导出排除；导入后清空删除清单并刷新时间；`types/command-contract.d.ts` 与 `contract-fixtures.ts` 同步；设置页“云同步（WebDAV）”面板（保存 / 测试连接 / 立即同步 + 状态行）；无变化时跳过 PUT 并把云端 `revision` 写回配置。Windows 单机对真实坚果云已实测首推、拉取、删除墓碑、歌单增删、听歌记录计数、404 自重建、错误密码回显、导出排除、导入后回推。
+已完成：`times` / `orderAt` 写入与各删除路径的时间戳；`deleted.json`；合并纯函数；WebDAV 客户端（GET/PUT/MKCOL/PROPFIND）；元数据对比（ETag）与本地 mtime 脏判断；同步编排；4 个命令；后台循环（检查间隔、改动后延迟、空闲退避、30 分钟 120 次单设备限流、±15% 抖动）；退出前补同步（主窗 CloseRequested，默认关闭）；地址含目录与旧配置自动迁移；导出排除；导入后清空删除清单并刷新时间；`types/command-contract.d.ts` 与 `contract-fixtures.ts` 同步；设置页面板重排（三按钮一行、说明占整行、账号密码分行、退避/限流/退出开关）；无变化时跳过 PUT 并把云端 `revision`/`ETag` 写回配置。Windows 单机对真实坚果云已实测首推、拉取、删除墓碑、歌单增删、听歌记录计数、404 自重建、错误密码回显、导出排除、导入后回推。
 
-未完成：首页“同步”入口（§5 的首选入口，目前只有设置页按钮与定时同步）、双设备同时改动实机手测（仅单机 + 模拟对端）。
+未完成：首页“同步”入口（用户本批明确不做）、双设备同时改动实机手测（仅单机 + 模拟对端）。
 
 ## 10. 没有界面时怎么验证
 
-界面之外仍可用后台定时同步或直接编辑配置文件：`sync-config.json` 与 `favorites.json` 同目录（发布版为 `%APPDATA%\bili-music\sync-config.json`），可手写：
+界面之外仍可用后台同步或直接编辑配置文件：`sync-config.json` 与 `favorites.json` 同目录（发布版为 `%APPDATA%\bili-music\sync-config.json`），可手写：
 
 ```json
 {
   "version": 1,
-  "url": "https://dav.jianguoyun.com/dav/",
+  "url": "https://dav.jianguoyun.com/dav/bili-music-sync",
   "username": "坚果云账号邮箱",
   "password": "坚果云应用密码",
-  "directory": "bili-music",
   "deviceId": "",
-  "autoSeconds": 300,
+  "checkSeconds": 300,
+  "debounceSeconds": 600,
+  "backoffEnabled": true,
+  "backoffFirstSeconds": 600,
+  "backoffMaxSeconds": 1200,
+  "throttleEnabled": true,
+  "syncOnExit": false,
   "lastEtag": "",
   "revision": 0,
   "lastSyncAt": "",
+  "lastCheckAt": "",
+  "lastLocalMtime": "",
   "lastError": ""
 }
 ```
 
-`autoSeconds` 取 30–600；`deviceId` 留空由程序首次同步时自动生成；`lastError` 会写回最后一次失败原因（不含地址与密码）。
+`checkSeconds` / `debounceSeconds` 取 0–3600，0 分别表示关闭自动检查 / 改动后立刻同步；退避两档取 60–86400，上限自动不小于第一档；`deviceId` 留空由程序首次同步时自动生成；`lastLocalMtime` 是上次同步时四个数据文件里最新的 mtime（毫秒），由程序维护；`lastError` 会写回最后一次失败原因（不含地址与密码）。

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "url": "https://dav.jianguoyun.com/dav/bili-music-sync",
+  "username": "",
+  "password": "",
+  "deviceId": "",
+  "checkSeconds": 300,
+  "debounceSeconds": 600,
+  "backoffEnabled": true,
+  "backoffFirstSeconds": 600,
+  "backoffMaxSeconds": 1200,
+  "throttleEnabled": true,
+  "syncOnExit": false,
+  "lastEtag": "",
+  "revision": 0,
+  "lastSyncAt": "",
+  "lastCheckAt": "",
+  "lastLocalMtime": "",
+  "lastError": ""
+}
