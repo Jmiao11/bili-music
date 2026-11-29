@@ -74,8 +74,13 @@ const aiConfigStatus = document.querySelector<HTMLElement>("#ai-config-status")!
 const syncUrlInput = document.querySelector<HTMLInputElement>("#sync-url-input")!;
 const syncUsernameInput = document.querySelector<HTMLInputElement>("#sync-username-input")!;
 const syncPasswordInput = document.querySelector<HTMLInputElement>("#sync-password-input")!;
-const syncDirectoryInput = document.querySelector<HTMLInputElement>("#sync-directory-input")!;
-const syncAutoSecondsInput = document.querySelector<HTMLInputElement>("#sync-auto-seconds-input")!;
+const syncCheckSecondsInput = document.querySelector<HTMLInputElement>("#sync-check-seconds-input")!;
+const syncDebounceSecondsInput = document.querySelector<HTMLInputElement>("#sync-debounce-seconds-input")!;
+const syncBackoffFirstInput = document.querySelector<HTMLInputElement>("#sync-backoff-first-input")!;
+const syncBackoffMaxInput = document.querySelector<HTMLInputElement>("#sync-backoff-max-input")!;
+const syncBackoffEnabled = document.querySelector<HTMLInputElement>("#sync-backoff-enabled")!;
+const syncThrottleEnabled = document.querySelector<HTMLInputElement>("#sync-throttle-enabled")!;
+const syncOnExitEnabled = document.querySelector<HTMLInputElement>("#sync-on-exit-enabled")!;
 const shortcutRecordButtons = [...document.querySelectorAll<HTMLButtonElement & { dataset: DOMStringMap & { shortcutAction: ShortcutAction } }>("[data-shortcut-action]")];
 
 const playerAudio = document.querySelector<HTMLAudioElement>("#audio")!;
@@ -540,7 +545,10 @@ async function restoreAiConfig() {
 function syncInput() {
   return {
     url: syncUrlInput.value, username: syncUsernameInput.value, password: syncPasswordInput.value,
-    directory: syncDirectoryInput.value, autoSeconds: syncAutoSecondsInput.value
+    checkSeconds: syncCheckSecondsInput.value, debounceSeconds: syncDebounceSecondsInput.value,
+    backoffEnabled: syncBackoffEnabled.checked,
+    backoffFirstSeconds: syncBackoffFirstInput.value, backoffMaxSeconds: syncBackoffMaxInput.value,
+    throttleEnabled: syncThrottleEnabled.checked, syncOnExit: syncOnExitEnabled.checked
   };
 }
 

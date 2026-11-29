@@ -100,7 +100,7 @@ const playbackNoneInput: CommandMap["save_playback_state"]["args"] = { state: fi
 const bindingsSomeInput: CommandMap["set_shortcuts"]["args"] = { bindings: fixtureShortcutBindingsSome };
 const bindingsNoneInput: CommandMap["set_shortcuts"]["args"] = { bindings: fixtureShortcutBindingsNone };
 const bindingsOmittedInput: CommandMap["set_shortcuts"]["args"] = { bindings: {} };
-const fixtureSyncConfig: CommandMap["get_sync_config"]["result"] = { url: "https://dav.jianguoyun.com/dav/", username: "user@example.com", password: "", directory: "bili-music-sync", deviceId: "win-sample", autoSeconds: 0, lastEtag: "", revision: 0, lastSyncAt: "", lastError: "" };
+const fixtureSyncConfig: CommandMap["get_sync_config"]["result"] = { url: "https://dav.jianguoyun.com/dav/bili-music-sync", username: "user@example.com", password: "", directory: "", deviceId: "win-sample", autoSeconds: 0, checkSeconds: 300, debounceSeconds: 600, backoffEnabled: true, backoffFirstSeconds: 600, backoffMaxSeconds: 1200, throttleEnabled: true, syncOnExit: false, lastEtag: "", revision: 0, lastSyncAt: "", lastCheckAt: "", lastLocalMtime: "", lastError: "" };
 const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   check_for_update: fixtureAvailableUpdate,
   open_update_download: null,

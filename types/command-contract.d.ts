@@ -51,7 +51,7 @@ declare namespace CommandContract {
   interface ResolveOutcome { status: string; song_id: string; song_name: string; singer: string; lyrics: Lyrics | null; offset_ms: number; used_keyword: string; candidates: ScoredCandidate[]; }
   interface Candidate { song_id: string; name: string; singer: string; duration: number; }
   interface ScoredCandidate { candidate: Candidate; score: number; }
-  interface SyncConfig { url: string; username: string; password: string; directory: string; deviceId: string; autoSeconds: number; lastEtag: string; revision: number; lastSyncAt: string; lastError: string; }
+  interface SyncConfig { url: string; username: string; password: string; directory: string; deviceId: string; autoSeconds: number; checkSeconds: number; debounceSeconds: number; backoffEnabled: boolean; backoffFirstSeconds: number; backoffMaxSeconds: number; throttleEnabled: boolean; syncOnExit: boolean; lastEtag: string; revision: number; lastSyncAt: string; lastCheckAt: string; lastLocalMtime: string; lastError: string; }
   interface SyncReport { downloaded: boolean; favorites: number; playlists: number; history: number; revision: number; }
 }
 

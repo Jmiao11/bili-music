@@ -5352,6 +5352,13 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root #app #settings-modal .slider-row input[type="range"]::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; background: var(--accent); appearance: none; }
 :root #app #settings-modal .settings-field { min-height: 48px; grid-template-columns: minmax(140px, 1fr) minmax(220px, 340px); align-items: center; gap: 16px; margin: 0; padding: 8px 0; border-bottom: 1px solid var(--line); }
 :root #app #settings-modal .settings-field > span { color: var(--text); font-size: 13px; }
+
+/* 云同步：说明与输入各占整行，按钮同一行右对齐。 */
+:root #app #settings-modal .sync-section > :is(.settings-field, .checkbox-row, .setting-note, .setting-actions, .sync-backoff-row) { grid-column: 1 / -1; }
+:root #app #settings-modal .sync-section > .checkbox-row { border-bottom: 1px solid var(--line); }
+:root #app #settings-modal .sync-section .sync-backoff-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+:root #app #settings-modal .sync-section .sync-backoff-row .settings-field { margin: 0; }
+:root #app #settings-modal .sync-section .setting-actions { padding-top: 4px; }
 :root #app #settings-modal .setting-actions { min-height: 48px; align-items: center; justify-content: flex-end; gap: 8px; }
 :root #app #settings-modal .shortcut-row { grid-template-columns: minmax(0, 1fr) auto; }
 :root #app #settings-modal .shortcut-record-button { height: 28px; min-height: 28px; border: 1px solid var(--line2); border-radius: var(--r-xs); color: var(--text); background: var(--input); font-family: ui-monospace, Consolas, monospace; font-size: 12px; }

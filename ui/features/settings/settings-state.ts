@@ -53,8 +53,13 @@ type SyncInput = {
   url: string;
   username: string;
   password: string;
-  directory: string;
-  autoSeconds: string | number
+  checkSeconds: string | number;
+  debounceSeconds: string | number;
+  backoffEnabled: boolean;
+  backoffFirstSeconds: string | number;
+  backoffMaxSeconds: string | number;
+  throttleEnabled: boolean;
+  syncOnExit: boolean
 };
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
 type SettingsState = {
@@ -81,8 +86,13 @@ type SettingsState = {
   sync: {
     url: string;
     username: string;
-    directory: string;
-    autoSeconds: number;
+    checkSeconds: number;
+    debounceSeconds: number;
+    backoffEnabled: boolean;
+    backoffFirstSeconds: number;
+    backoffMaxSeconds: number;
+    throttleEnabled: boolean;
+    syncOnExit: boolean;
     request: "idle" | "loading" | "saving" | "testing" | "syncing"
   };
   session: {
@@ -158,7 +168,10 @@ function initialSettingsState(): SettingsState {
     ai: {
       apiFormat: "openai-chat-completions", baseUrl: "", model: "", hasKey: false, request: "idle"
     }, sync: {
-      url: "https://dav.jianguoyun.com/dav/", username: "", directory: "bili-music-sync", autoSeconds: 0, request: "idle"
+      url: "https://dav.jianguoyun.com/dav/bili-music-sync", username: "",
+      checkSeconds: 300, debounceSeconds: 600, backoffEnabled: true,
+      backoffFirstSeconds: 600, backoffMaxSeconds: 1200,
+      throttleEnabled: true, syncOnExit: false, request: "idle"
     }, session: {
       currentView: "home", navigationVersion: 0, panelOpen: false, panelVersion: 0
     },
@@ -734,9 +747,24 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   function syncConfigArgs(input: SyncInput) {
     return {
-      url: input.url, username: input.username, password: input.password, directory: input.directory,
-      deviceId: "", autoSeconds: normalizeSettingsNumber(input.autoSeconds, 0, 600, 0),
-      lastEtag: "", revision: 0, lastSyncAt: "", lastError: ""
+      url: input.url, username: input.username, password: input.password, directory: "",
+      deviceId: "", autoSeconds: 0,
+      checkSeconds: normalizeSettingsNumber(input.checkSeconds, 0, 3600, 0),
+      debounceSeconds: normalizeSettingsNumber(input.debounceSeconds, 0, 3600, 0),
+      backoffEnabled: input.backoffEnabled,
+      backoffFirstSeconds: normalizeSettingsNumber(input.backoffFirstSeconds, 60, 86400, 600),
+      backoffMaxSeconds: normalizeSettingsNumber(input.backoffMaxSeconds, 60, 86400, 1200),
+      throttleEnabled: input.throttleEnabled,
+      syncOnExit: input.syncOnExit,
+      lastEtag: "", revision: 0, lastSyncAt: "", lastCheckAt: "", lastLocalMtime: "", lastError: ""
+    };
+  }
+  function syncFieldsFrom(config: CommandContract.SyncConfig) {
+    return {
+      url: config.url, username: config.username, checkSeconds: config.checkSeconds,
+      debounceSeconds: config.debounceSeconds, backoffEnabled: config.backoffEnabled,
+      backoffFirstSeconds: config.backoffFirstSeconds, backoffMaxSeconds: config.backoffMaxSeconds,
+      throttleEnabled: config.throttleEnabled, syncOnExit: config.syncOnExit
     };
   }
   async function restoreSync(): Promise<void> {
@@ -750,7 +778,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       syncView({
         fieldsVersion: read().view.sync.fieldsVersion + 1, text: syncStatusText(config)
       }, {
-        url: config.url, username: config.username, directory: config.directory, autoSeconds: config.autoSeconds, request: "idle"
+        ...syncFieldsFrom(config), request: "idle"
       });
     } catch (error) {
       syncView({
@@ -769,9 +797,10 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     try {
       const config = await adapter.invoke("save_sync_config", { config: syncConfigArgs(input) });
       syncView({
-        fieldsVersion: read().view.sync.fieldsVersion + 1, text: "云同步配置已保存。"
+        fieldsVersion: read().view.sync.fieldsVersion + 1,
+        text: `云同步配置已保存。${syncStatusText(config)}`
       }, {
-        url: config.url, username: config.username, directory: config.directory, autoSeconds: config.autoSeconds, request: "idle"
+        ...syncFieldsFrom(config), request: "idle"
       });
     } catch (error) {
       syncView({

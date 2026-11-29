@@ -56,8 +56,13 @@ function createSettingsControlsProjection() {
     if (sync.fieldsVersion && sync.fieldsVersion !== before?.sync.fieldsVersion) {
       write("syncUrlInput", { value: state.sync.url });
       write("syncUsernameInput", { value: state.sync.username });
-      write("syncDirectoryInput", { value: state.sync.directory });
-      write("syncAutoSecondsInput", { value: String(state.sync.autoSeconds) });
+      write("syncCheckSecondsInput", { value: String(state.sync.checkSeconds) });
+      write("syncDebounceSecondsInput", { value: String(state.sync.debounceSeconds) });
+      write("syncBackoffEnabled", { checked: state.sync.backoffEnabled });
+      write("syncBackoffFirstInput", { value: String(state.sync.backoffFirstSeconds) });
+      write("syncBackoffMaxInput", { value: String(state.sync.backoffMaxSeconds) });
+      write("syncThrottleEnabled", { checked: state.sync.throttleEnabled });
+      write("syncOnExitEnabled", { checked: state.sync.syncOnExit });
     }
     if (sync.text !== null && sync.text !== before?.sync.text) write("syncStatus", { text: sync.text });
     if (sync.saveDisabled !== null && sync.saveDisabled !== before?.sync.saveDisabled) write("saveSyncButton", { disabled: sync.saveDisabled });

@@ -293,11 +293,11 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
               <button id="import-data-button" :disabled="state.controls.dataBusy.backupImport" @click="callbacks.importData()" class="secondary-button" type="button">导入数据</button>
             </div>
           </div>
-          <div class="setting-subgroup">
+          <div class="setting-subgroup sync-section">
             <h4>云同步（WebDAV）</h4>
             <label class="settings-field" for="sync-url-input">
-              <span>地址</span>
-              <span class="settings-input-frame"><input id="sync-url-input" v-field="field('syncUrlInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="https://dav.jianguoyun.com/dav/" /></span>
+              <span>地址（含目录）</span>
+              <span class="settings-input-frame"><input id="sync-url-input" v-field="field('syncUrlInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="https://dav.jianguoyun.com/dav/bili-music-sync" /></span>
             </label>
             <label class="settings-field" for="sync-username-input">
               <span>账号</span>
@@ -307,21 +307,43 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
               <span>应用密码</span>
               <span class="settings-input-frame"><input id="sync-password-input" class="settings-input" type="password" autocomplete="new-password" placeholder="留空则沿用已保存的密码" /></span>
             </label>
-            <label class="settings-field" for="sync-directory-input">
-              <span>目录</span>
-              <span class="settings-input-frame"><input id="sync-directory-input" v-field="field('syncDirectoryInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="bili-music-sync" /></span>
+            <label class="settings-field" for="sync-check-seconds-input">
+              <span>检查间隔（秒）</span>
+              <span class="settings-input-frame"><input id="sync-check-seconds-input" v-field="field('syncCheckSecondsInput')" class="settings-input" type="number" min="0" max="3600" step="30" placeholder="300" /></span>
             </label>
-            <label class="settings-field" for="sync-auto-seconds-input">
-              <span>自动同步间隔</span>
-              <span class="settings-input-frame"><input id="sync-auto-seconds-input" v-field="field('syncAutoSecondsInput')" class="settings-input" type="number" min="0" max="600" step="10" placeholder="0 = 关闭" /></span>
+            <label class="settings-field" for="sync-debounce-seconds-input">
+              <span>改动后上传延迟（秒）</span>
+              <span class="settings-input-frame"><input id="sync-debounce-seconds-input" v-field="field('syncDebounceSecondsInput')" class="settings-input" type="number" min="0" max="3600" step="30" placeholder="600" /></span>
             </label>
+            <label class="checkbox-row" for="sync-backoff-enabled">
+              <span>空闲退避（连续几次没变化就把检查间隔拉长）</span>
+              <input id="sync-backoff-enabled" v-field="field('syncBackoffEnabled')" type="checkbox" />
+            </label>
+            <div class="sync-backoff-row">
+              <label class="settings-field" for="sync-backoff-first-input">
+                <span>退避第一档（秒）</span>
+                <span class="settings-input-frame"><input id="sync-backoff-first-input" v-field="field('syncBackoffFirstInput')" class="settings-input" type="number" min="60" max="86400" step="60" placeholder="600" :disabled="!state.sync.backoffEnabled" /></span>
+              </label>
+              <label class="settings-field" for="sync-backoff-max-input">
+                <span>退避上限（秒）</span>
+                <span class="settings-input-frame"><input id="sync-backoff-max-input" v-field="field('syncBackoffMaxInput')" class="settings-input" type="number" min="60" max="86400" step="60" placeholder="1200" :disabled="!state.sync.backoffEnabled" /></span>
+              </label>
+            </div>
+            <label class="checkbox-row" for="sync-throttle-enabled">
+              <span>单设备限流（每 30 分钟最多 120 次请求）</span>
+              <input id="sync-throttle-enabled" v-field="field('syncThrottleEnabled')" type="checkbox" />
+            </label>
+            <label class="checkbox-row" for="sync-on-exit-enabled">
+              <span>退出前补同步（本地有未上传改动时，关闭前先传一次）</span>
+              <input id="sync-on-exit-enabled" v-field="field('syncOnExitEnabled')" type="checkbox" />
+            </label>
+            <small id="sync-status" class="setting-note" role="status">{{ field('syncStatus').text ?? "" }}</small>
+            <small class="setting-note">只同步收藏、歌单与听歌记录，云端保存为单个文件。检查间隔只读云端元数据（每约 47 字节级别的小请求），本地或云端有变化才真正同步；改动后延迟指本地改动静默多久再上传，0 表示改动后立刻同步；检查间隔 0 表示关闭自动检查，只在点“立即同步”或退出前补同步时同步。</small>
             <div class="setting-actions">
               <button id="save-sync-button" :disabled="field('saveSyncButton').disabled ?? false" @click="callbacks.saveSync()" class="secondary-button" type="button">保存配置</button>
               <button id="test-sync-button" :disabled="field('testSyncButton').disabled ?? false" @click="callbacks.testSync()" class="small-button quiet" type="button">测试连接</button>
               <button id="sync-now-button" :disabled="field('syncNowButton').disabled ?? false" @click="callbacks.syncNow()" class="small-button quiet" type="button">立即同步</button>
             </div>
-            <small id="sync-status" class="setting-note" role="status">{{ field('syncStatus').text ?? "" }}</small>
-            <small class="setting-note">只同步收藏、歌单与听歌记录，云端保存为单个文件；两端各自改动都会合并，删除会同步到另一端。间隔 0 表示只在点“立即同步”时同步。</small>
           </div>
           <div class="setting-subgroup">
             <h4>搜索历史</h4>
