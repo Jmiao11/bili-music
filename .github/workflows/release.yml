@@ -1,6 +1,6 @@
 name: Release
 
-# 跨平台产物自动构建流水线（Windows + macOS）：
+# 跨平台产物自动构建流水线（本批只出 Windows）：
 #
 # 触发方式：
 # - push tag v*（显式发版/重建）：校验 tag 与配置版本一致后构建并上传（允许覆盖产物）
@@ -12,11 +12,9 @@ name: Release
 #
 # 产物（命名沿用既有发布规范）：
 # - Bili-Music-v{版本}-windows-x64.zip（zip 根目录单个 bili-music.exe，与 v0.3.4 实测形态一致）
-# - Bili-Music-v{版本}-macos-arm64.dmg（Apple Silicon）
-# - Bili-Music-v{版本}-macos-x64.dmg（Intel）
 #
 # 说明：
-# - macOS 暂不做 Apple 签名/公证（无付费开发者账号），Draft 说明里写明首次打开方式
+# - 本批只支持 Windows；macOS/iOS 构建已移出工作流，后续要恢复按平台文档再加回
 # - 全程只依赖自带 GITHUB_TOKEN，无需配置任何 secrets
 
 "on":
@@ -113,22 +111,13 @@ jobs:
         run: |
           set -euo pipefail
           cat > release-notes.md <<'NOTES'
-          > 本 Release 由 CI 自动构建，产物清单见下方；发布前请核对三份产物完整性。
+          > 本 Release 由 CI 自动构建，产物清单见下方；发布前请核对产物完整性。
 
           ## 下载
 
           | 平台 | 文件 |
           | --- | --- |
           | Windows x64（免安装） | `Bili-Music-v__VERSION__-windows-x64.zip` |
-          | macOS Apple Silicon（M1/M2/M3/M4） | `Bili-Music-v__VERSION__-macos-arm64.dmg` |
-          | macOS Intel | `Bili-Music-v__VERSION__-macos-x64.dmg` |
-
-          ## macOS 首次打开说明
-
-          安装包暂未做 Apple 公证（需要付费开发者账号）。首次打开若提示「无法验证开发者」：
-
-          - 在 Finder 中**右键 App → 打开 → 再点「打开」**；
-          - 或到 系统设置 → 隐私与安全性 → 点击「仍要打开」。
 
           ## 变更内容
 
@@ -208,68 +197,3 @@ jobs:
           TAG_NAME: ${{ needs.release-metadata.outputs.tag_name }}
           ASSET: Bili-Music-v${{ needs.release-metadata.outputs.version }}-windows-x64.zip
         run: gh release upload "$env:TAG_NAME" "$env:ASSET" --repo "$env:GITHUB_REPOSITORY" --clobber
-
-  build-macos:
-    name: macOS ${{ matrix.label }}
-    runs-on: macos-latest
-    needs: release-metadata
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: Apple Silicon
-            target: aarch64-apple-darwin
-            asset_arch: arm64
-          - label: Intel
-            target: x86_64-apple-darwin
-            asset_arch: x64
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: 设置 Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: 安装前端开发依赖
-        run: npm ci
-
-      - name: 安装 Rust 工具链
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: 缓存 Cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: 安装 tauri-cli（官方 npm 预编译渠道）
-        run: npm install -g @tauri-apps/cli@^2
-
-      - name: 构建 ${{ matrix.target }}
-        run: tauri build --target ${{ matrix.target }}
-
-      - name: 按项目规范重命名产物
-        id: rename
-        env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-        run: |
-          set -euo pipefail
-          bundle_dir="target/${{ matrix.target }}/release/bundle/dmg"
-          dmg_file="$(find "${bundle_dir}" -name '*.dmg' -maxdepth 1 | head -1)"
-          if [[ -z "${dmg_file}" ]]; then
-            echo "::error::未找到 dmg 产物：${bundle_dir}"
-            exit 1
-          fi
-          asset="Bili-Music-v${VERSION}-macos-${{ matrix.asset_arch }}.dmg"
-          mv "${dmg_file}" "${asset}"
-          echo "asset=${asset}" >> "${GITHUB_OUTPUT}"
-
-      - name: 上传到 Draft Release
-        if: needs.release-metadata.outputs.allow_upload == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release-metadata.outputs.tag_name }}
-        run: |
-          gh release upload "${TAG_NAME}" "${{ steps.rename.outputs.asset }}" \
-            --repo "${GITHUB_REPOSITORY}" --clobber
