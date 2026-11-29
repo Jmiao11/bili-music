@@ -52,6 +52,9 @@ pub(crate) struct SyncConfig {
     /// 退出前补同步：默认关闭。
     pub(crate) sync_on_exit: bool,
     pub(crate) last_etag: String,
+    /// 云端文件大小与修改时间；坚果云的 PROPFIND 不回 ETag，只能靠这两个。
+    pub(crate) last_modified: String,
+    pub(crate) last_size: u64,
     pub(crate) revision: u64,
     pub(crate) last_sync_at: String,
     /// 最近一次云端元数据检查时间。
@@ -86,6 +89,8 @@ impl Default for SyncConfig {
             throttle_enabled: true,
             sync_on_exit: false,
             last_etag: String::new(),
+            last_modified: String::new(),
+            last_size: 0,
             revision: 0,
             last_sync_at: String::new(),
             last_check_at: String::new(),

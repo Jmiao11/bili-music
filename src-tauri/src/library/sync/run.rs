@@ -83,6 +83,19 @@ async fn sync_once() -> Result<SyncReport, String> {
 
     for attempt in 0..2 {
         let fetch = remote.get().await?;
+        // GET 不返回修改时间，再补一次 PROPFIND，记下服务器的修改时间用于下次比较。
+        let mut known_modified = fetch.modified.clone();
+        let mut known_size = fetch.size;
+        if fetch.bytes.is_some() {
+            if let Ok(meta) = remote.probe().await {
+                if !meta.modified.is_empty() {
+                    known_modified = meta.modified;
+                }
+                if meta.size > 0 {
+                    known_size = meta.size;
+                }
+            }
+        }
         let mut remote_revision = 0;
         let mut remote_device = String::new();
         let remote_vault = match &fetch.bytes {
@@ -122,6 +135,8 @@ async fn sync_once() -> Result<SyncReport, String> {
             };
             let mut next = config.clone();
             next.revision = remote_revision;
+            next.last_modified = known_modified;
+            next.last_size = known_size;
             next.last_etag = fetch.etag.unwrap_or_default();
             next.last_sync_at = super::super::now_string();
             next.last_check_at = next.last_sync_at.clone();
@@ -152,6 +167,17 @@ async fn sync_once() -> Result<SyncReport, String> {
                 let mut next = config.clone();
                 next.revision = revision;
                 next.last_etag = etag.unwrap_or_default();
+                next.last_size = bytes.len() as u64;
+                // 上传成功后补一次元数据，记下服务器给的修改时间，下一次检查才能判断“没变”。
+                if let Ok(meta) = remote.probe().await {
+                    if !meta.etag.is_empty() {
+                        next.last_etag = meta.etag;
+                    }
+                    next.last_modified = meta.modified;
+                    if meta.size > 0 {
+                        next.last_size = meta.size;
+                    }
+                }
                 next.last_sync_at = super::super::now_string();
                 next.last_check_at = next.last_sync_at.clone();
                 next.last_local_mtime = vault_mtime_ms().to_string();
@@ -215,6 +241,12 @@ pub fn save_sync_config(mut config: SyncConfig) -> Result<SyncConfig, String> {
     }
     if config.last_local_mtime.is_empty() {
         config.last_local_mtime = stored.last_local_mtime;
+    }
+    if config.last_modified.is_empty() {
+        config.last_modified = stored.last_modified;
+    }
+    if config.last_size == 0 {
+        config.last_size = stored.last_size;
     }
     config.normalize();
     if config.password.is_empty() {
@@ -358,11 +390,28 @@ fn record_check() {
     }
 }
 
-/// 只看云端元数据：ETag 变化或文件消失才算“云端变了”。
+/// 云端是否变了：优先 ETag，坚果云不给 ETag 时退回修改时间，再退回大小。
+fn cloud_changed(config: &SyncConfig, meta: &super::webdav::Meta) -> bool {
+    if !meta.exists {
+        return true;
+    }
+    if !meta.etag.is_empty() && !config.last_etag.is_empty() && meta.etag != config.last_etag {
+        return true;
+    }
+    if !meta.modified.is_empty() && !config.last_modified.is_empty() {
+        return meta.modified != config.last_modified;
+    }
+    if config.last_size > 0 && meta.size > 0 {
+        return meta.size != config.last_size;
+    }
+    false
+}
+
+/// 只看云端元数据：ETag / 修改时间 / 大小任一变化或文件消失才算“云端变了”。
 async fn remote_changed(config: &SyncConfig) -> Result<bool, String> {
     let remote = Remote::new(config)?;
     let meta = remote.probe().await?;
-    Ok(!meta.exists || meta.etag != config.last_etag)
+    Ok(cloud_changed(config, &meta))
 }
 
 /// 后台同步循环：每 5 秒看一次状态，真正发请求由检查间隔/改动延迟/限流决定。

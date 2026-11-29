@@ -756,7 +756,8 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       backoffMaxSeconds: normalizeSettingsNumber(input.backoffMaxSeconds, 60, 86400, 1200),
       throttleEnabled: input.throttleEnabled,
       syncOnExit: input.syncOnExit,
-      lastEtag: "", revision: 0, lastSyncAt: "", lastCheckAt: "", lastLocalMtime: "", lastError: ""
+      lastEtag: "", revision: 0, lastSyncAt: "", lastCheckAt: "", lastLocalMtime: "",
+      lastModified: "", lastSize: 0, lastError: ""
     };
   }
   function syncFieldsFrom(config: CommandContract.SyncConfig) {

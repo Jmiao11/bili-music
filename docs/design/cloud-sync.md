@@ -88,9 +88,9 @@
 判定本地/云端是否需要动作：
   本地脏（四个数据文件 mtime > lastLocalMtime）
       → 静默 debounceSeconds 后 PUT（无需先 GET）
-  本地干净 → PROPFIND Depth:0 取 ETag（约 0.5 KB）
-      ETag 与 lastEtag 相同 → 什么都不做，记 lastCheckAt
-      ETag 变了或文件不存在 → GET → 合并 → 有必要才 PUT
+  本地干净 → PROPFIND Depth:0 取元数据（约 0.5 KB）
+      修改时间（或 ETag）与 lastModified/lastEtag 相同 → 什么都不做，记 lastCheckAt
+      变了或文件不存在 → GET → 合并 → 有必要才 PUT
 PUT 冲突（412）：重拉、重合并、重推，最多两轮
 ```
 
@@ -101,7 +101,7 @@ PUT 冲突（412）：重拉、重合并、重推，最多两轮
 - 后台同步失败时把原因写回 `sync-config.json` 的 `lastError`，不覆盖 `lastSyncAt`；成功时自动清空。
 - 锁内必须重新读本地，`StorageGuard` 不跨 await。
 
-单次请求量：无变化时的检查是 1 次 PROPFIND（约 0.5 KB）；真上传时 1 PUT（约 55 KB）；真拉取时 1 GET + 1 PUT。坚果云 `HEAD` 不回 ETag、条件 GET 不回 304，所以元数据检查选 PROPFIND。
+单次请求量：无变化时的检查是 1 次 PROPFIND（约 0.5 KB）；真上传时 1 PUT（约 59 KB）+ 1 PROPFIND 记修改时间；真拉取时 1 GET + 1 PROPFIND + 1 PUT。坚果云 `HEAD` 不回 ETag、条件 GET 不回 304，其 PROPFIND 实测也不返回 `getetag`（只有大小和修改时间），所以比较以 `getlastmodified` 为主、大小兜底；GET 返回的 ETag 仍用于 PUT 的 `If-Match`。
 
 ## 5. 触发
 
@@ -170,6 +170,8 @@ PUT 冲突（412）：重拉、重合并、重推，最多两轮
   "lastSyncAt": "",
   "lastCheckAt": "",
   "lastLocalMtime": "",
+  "lastModified": "",
+  "lastSize": 0,
   "lastError": ""
 }
 ```

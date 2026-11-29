@@ -1,5 +1,5 @@
 use super::SyncConfig;
-use reqwest::header::{CONTENT_TYPE, ETAG, IF_MATCH};
+use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_MATCH, LAST_MODIFIED};
 use reqwest::{Client, Method, StatusCode};
 use std::time::Duration;
 
@@ -8,12 +8,17 @@ pub(crate) const REMOTE_FILE: &str = "bili-music-sync.json";
 pub(crate) struct Fetch {
     pub(crate) bytes: Option<Vec<u8>>,
     pub(crate) etag: Option<String>,
+    pub(crate) modified: String,
+    pub(crate) size: u64,
 }
 
 /// 云端文件的元数据（PROPFIND Depth:0 的结果）。
+/// 坚果云的 PROPFIND 不返回 ETag，只给大小和修改时间，所以两者都留着。
 pub(crate) struct Meta {
     pub(crate) exists: bool,
     pub(crate) etag: String,
+    pub(crate) modified: String,
+    pub(crate) size: u64,
 }
 
 pub(crate) enum PutResult {
@@ -80,11 +85,17 @@ impl Remote {
                 Ok(Meta {
                     exists: true,
                     etag: xml_value(&text, "getetag").unwrap_or_default(),
+                    modified: xml_value(&text, "getlastmodified").unwrap_or_default(),
+                    size: xml_value(&text, "getcontentlength")
+                        .and_then(|value| value.parse::<u64>().ok())
+                        .unwrap_or(0),
                 })
             }
             StatusCode::NOT_FOUND => Ok(Meta {
                 exists: false,
                 etag: String::new(),
+                modified: String::new(),
+                size: 0,
             }),
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
                 Err("账号或应用密码不正确，或没有该目录的权限。".to_owned())
@@ -104,15 +115,21 @@ impl Remote {
         match response.status() {
             StatusCode::OK => {
                 let etag = header_etag(&response);
+                let modified = header_text(&response, LAST_MODIFIED);
+                let size = header_size(&response);
                 let bytes = response.bytes().await.map_err(net_error)?;
                 Ok(Fetch {
                     bytes: Some(bytes.to_vec()),
                     etag,
+                    modified,
+                    size,
                 })
             }
             StatusCode::NOT_FOUND => Ok(Fetch {
                 bytes: None,
                 etag: None,
+                modified: String::new(),
+                size: 0,
             }),
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
                 Err("账号或应用密码不正确，或没有该目录的权限。".to_owned())
@@ -177,6 +194,24 @@ fn header_etag(response: &reqwest::Response) -> Option<String> {
         .get(ETAG)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned)
+}
+
+fn header_text(response: &reqwest::Response, name: reqwest::header::HeaderName) -> String {
+    response
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn header_size(response: &reqwest::Response) -> u64 {
+    response
+        .headers()
+        .get(CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
 }
 
 const PROPFIND_BODY: &str = concat!(
