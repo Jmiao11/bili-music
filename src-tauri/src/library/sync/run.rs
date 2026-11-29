@@ -87,8 +87,9 @@ async fn sync_once() -> Result<SyncReport, String> {
         let mut remote_device = String::new();
         let remote_vault = match &fetch.bytes {
             Some(bytes) => {
-                downloaded = true;
                 let decoded = decode_bundle(bytes)?;
+                // 云端仍是我们上次看到的那一版，就不算“拉到了更新”。
+                downloaded = decoded.revision != config.revision;
                 remote_revision = decoded.revision;
                 remote_device = decoded.device.clone();
                 vault_from_bundle(decoded)
