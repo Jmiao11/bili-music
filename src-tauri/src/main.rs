@@ -82,11 +82,11 @@ fn main() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     static EXIT_SYNCING: AtomicBool = AtomicBool::new(false);
-                    // 退出前补同步：先按住关闭，最多等 8 秒，再真正退出。只尝试一次。
-                    if !EXIT_SYNCING.load(std::sync::atomic::Ordering::SeqCst)
-                        && library::sync::run::exit_sync_wanted()
-                    {
+                    // 退出前补同步：先按住关闭，最多等 20 秒，再真正退出。只尝试一次。
+                    let wanted = library::sync::run::exit_sync_wanted();
+                    if !EXIT_SYNCING.load(std::sync::atomic::Ordering::SeqCst) && wanted {
                         EXIT_SYNCING.store(true, std::sync::atomic::Ordering::SeqCst);
+                        eprintln!("[sync] sync before exit");
                         api.prevent_close();
                         let app = window.app_handle().clone();
                         tauri::async_runtime::spawn(async move {

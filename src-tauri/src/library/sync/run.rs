@@ -481,6 +481,7 @@ pub(crate) fn exit_sync_wanted() -> bool {
         return false;
     };
     let config = read_config(&guard).unwrap_or_default();
+    drop(guard);
     config.wants_exit_sync() && vault_mtime_ms() > vault::parse_ms(&config.last_local_mtime)
 }
 
@@ -488,7 +489,17 @@ pub(crate) async fn sync_before_exit() {
     if !exit_sync_wanted() {
         return;
     }
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(8), sync_now()).await;
+    match tokio::time::timeout(std::time::Duration::from_secs(20), sync_now()).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => {
+            eprintln!("[sync] exit sync failed: {error}");
+            record_error(format!("退出前同步失败：{error}"));
+        }
+        Err(_) => {
+            eprintln!("[sync] exit sync timed out");
+            record_error("退出前同步超时，下次启动会自动重试。".to_owned());
+        }
+    }
 }
 
 /// ZIP 导入视为本地权威：清空本机删除记录，并把导入内容的修改时间刷到当前，

@@ -87,7 +87,7 @@
 ```
 判定本地/云端是否需要动作：
   本地脏（四个数据文件 mtime > lastLocalMtime）
-      → 静默 debounceSeconds 后 PUT（无需先 GET）
+      → 静默 debounceSeconds 后走一次完整同步（GET → 合并 → PUT），保证云端新增不丢
   本地干净 → PROPFIND Depth:0 取元数据（约 0.5 KB）
       修改时间（或 ETag）与 lastModified/lastEtag 相同 → 什么都不做，记 lastCheckAt
       变了或文件不存在 → GET → 合并 → 有必要才 PUT
