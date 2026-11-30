@@ -22,7 +22,8 @@ declare namespace CommandContract {
   interface LibraryCollection { collectionId: number; anchorBvid: string; title: string; thumbnailUrl: string; videoCount: number; addedAt: string; snapshot: CollectionSnapshot; sourceStatus: "active" | "invalid"; }
   type LibraryEntry = { kind: "video"; entryId: string; video: TrackSnapshot } | ({ kind: "collection"; entryId: string } & LibraryCollection);
   interface FavoriteToggleResult { favorited: boolean; items: LibraryEntry[]; }
-  interface Playlist { id: string; name: string; createdAt: string; items: LibraryEntry[]; }
+  interface PlaylistSource { kind: string; mediaId: string; url: string; importedAt: string; }
+  interface Playlist { id: string; name: string; createdAt: string; items: LibraryEntry[]; source?: PlaylistSource | null; }
   interface BatchAddResult { playlists: Playlist[]; added: number; duplicates: number; }
   interface ImportPage { mediaId: string; title: string; total: number; items: TrackSnapshot[]; skipped: number; duplicates: number; scanned: number; hasMore: boolean; truncated: boolean; }
   interface SearchHistoryItem { keyword: string; searchedAt: string; count: number; }
@@ -60,7 +61,7 @@ interface CommandMap {
   open_update_download: { args: undefined; result: null };
   main_window_ready: { args: undefined; result: null };
   read_public_favorite_page: { args: { link: string; page: number; existing: string[] }; result: CommandContract.ImportPage };
-  create_imported_playlist: { args: { name: string; tracks: CommandContract.TrackSnapshotInput[] }; result: CommandContract.Playlist };
+  create_imported_playlist: { args: { name: string; tracks: CommandContract.TrackSnapshotInput[]; sourceUrl?: string | null }; result: CommandContract.Playlist };
   set_taskbar_playback_state: { args: { isPlaying: boolean }; result: null };
   open_mini_player: { args: undefined; result: null };
   mini_player_ready: { args: undefined; result: null };

@@ -287,6 +287,12 @@ fn merge_playlists(
             (None, Some((right, _))) => right.created_at.clone(),
             (None, None) => String::new(),
         };
+        // 来源链接与名称取同一侧（时间较新），避免名称与来源错位。
+        let source = if remote_time > local_time {
+            remote_pair.and_then(|(playlist, _)| playlist.source.clone())
+        } else {
+            local_pair.and_then(|(playlist, _)| playlist.source.clone())
+        };
         let (items, item_times) = merge_items(
             id,
             local_pair.map(|(playlist, _)| playlist),
@@ -307,6 +313,7 @@ fn merge_playlists(
                 name,
                 created_at,
                 items,
+                source,
             },
         );
     }

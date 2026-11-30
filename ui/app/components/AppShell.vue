@@ -220,7 +220,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
                   <p class="library-hero-source">歌单</p>
                   <h2 id="playlist-title">{{ shell.playlistTitle }}</h2>
                   <p id="playlist-meta">{{ shell.playlistMeta }}</p>
-                  <PlaylistActions :visible="snapshot.library.playlists.length > 0" :callbacks="pageCallbacks" />
+                  <PlaylistActions :visible="snapshot.library.playlists.length > 0" :has-source="Boolean(snapshot.library.playlists.find(p => p.id === snapshot.library.selectedPlaylistId)?.source?.url)" :callbacks="pageCallbacks" />
                 </div>
               </header>
               <div class="track-surface library-search-surface" :class="{'is-library-filtering': shell.libraryFilter.scope.startsWith('playlist:') && shell.libraryFilter.terms.length}">

@@ -6,7 +6,7 @@ type VideoLibraryCommand = "list_favorites" | "list_playlists" | "list_unavailab
 type LibraryCommand = VideoLibraryCommand | "toggle_collection_favorite" | "add_collection_to_playlist" | "add_collection_videos_to_playlist" | "update_collection_entry" | "remove_collection_entry";
 
 type LibraryAdapter = { invoke: <K extends LibraryCommand>(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>; report: (level: "warn" | "error", message: string, error: unknown) => void };
-type ModalKind = "generic" | "name" | "delete" | "choose" | "favoriteImport" | "purge" | "loudness";
+type ModalKind = "generic" | "name" | "delete" | "choose" | "favoriteImport" | "purge" | "loudness" | "playlistLink";
 type CollectionChoose = { collection: DeepReadonly<CommandContract.LibraryCollection>; split: boolean };
 type LibraryDragKind = "favorites" | "playlistItems" | "playlists";
 type LibraryDragState = { drag: { index: number; playlistId?: string } | null; saving: boolean; suppressClickUntil: number };
@@ -113,6 +113,20 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     catch (error) { modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `删除失败：${error}` }); }
     finally { if (read().session.busy && (read().session.version === version || !read().session.open)) modal({ busy: false }); }
   }
+  function showPlaylistLink(): void {
+    const playlist = read().playlists.find(p => p.id === read().selectedPlaylistId);
+    const url = playlist?.source?.url;
+    if (!playlist || !url) { update({}, { playbackStatus: "该歌单没有保存 B 站收藏夹链接（可能是手动新建或旧版本导入）。" }); return; }
+    open("playlistLink", "收藏夹链接", "该歌单由 B 站公开收藏夹导入，可复制原始链接。", { playlist });
+  }
+  function playlistLinkUrl(): string | null {
+    const url = read().session.data.playlist?.source?.url;
+    if (!url) { modal({ status: "没有可复制的链接。" }); return null; }
+    return url;
+  }
+  function playlistLinkCopyResult(ok: boolean, error?: unknown): void {
+    modal({ status: ok ? "收藏夹链接已复制。" : `复制失败，请手动选择链接复制：${String(error ?? "")}` });
+  }
   function showChoose(video: CommandContract.TrackSnapshotInput | null): void {
     const track = video ? snapshotForLibrary(video) : null;
     if (!track?.bvid) { update({}, { playbackStatus: "请先选择一首歌曲。" }); return; }
@@ -164,7 +178,7 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
       if (!active()) return;
       if (!tracks.length) { modal({ busy: false, status: `没有可导入的视频，已跳过 ${skipped} 条，未创建歌单。` }); return; }
       modal({ busy: true, status: `正在保存 ${tracks.length} 条视频…` });
-      const created = await adapter.invoke("create_imported_playlist", { name: validation.name, tracks });
+      const created = await adapter.invoke("create_imported_playlist", { name: validation.name, tracks, sourceUrl: link });
       update({ playlists: [...read().playlists, created], selectedPlaylistId: created.id, ...(active() ? { session: finishedSession() } : read().session.version === version + 1 && !read().session.open ? { session: { ...read().session, busy: false } } : {}) }, { ...refreshFields(), playlistsStatus: `已创建“${created.name}”，导入 ${created.items.length} 条，跳过失效或无法导入 ${skipped} 条${duplicates ? `，去重 ${duplicates} 条` : ""}。${result.truncated ? "已达到 200 条上限，剩余内容未导入。" : ""}` });
     } catch (error) { if (active()) modal({ busy: false, status: `导入失败：${error}。未创建歌单，可重试。`, data: { ...read().session.data, ...(!firstPage ? { linkDisabled: false } : {}) } }); }
     finally { if (read().session.busy && (active() || read().session.version === version + 1 && !read().session.open)) modal({ busy: false }); }
@@ -270,7 +284,7 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     if (errorText) { if (before.size) values.set(key, before); else values.delete(key); }
     commit({ ...read(), disabledPages: errorText ? values : read().disabledPages, disabledPagePending: completed }, { bvid, error: errorText || null });
   }
-  return { showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink: (link: string) => modalData({ link }), showChoose, showDelete, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
+  return { showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink: (link: string) => modalData({ link }), showChoose, showDelete, showPlaylistLink, playlistLinkUrl, playlistLinkCopyResult, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
 }
 
 export { createLibraryActions, initialLibraryState, isLibraryDragClickSuppressed };

@@ -400,6 +400,7 @@ mod tests {
                         id: "one".into(),
                         name: "歌单一".into(),
                         created_at: "1".into(),
+                        source: None,
                         items: vec![
                             track_with_bvid(unavailable_bvid, "失效一"),
                             track_with_bvid(kept_bvid, "保留歌曲"),
@@ -409,6 +410,7 @@ mod tests {
                         id: "two".into(),
                         name: "歌单二".into(),
                         created_at: "2".into(),
+                        source: None,
                         items: vec![track_with_bvid("BV1GF4X6MEB1", "失效二")],
                     },
                 ],
@@ -517,6 +519,7 @@ mod tests {
                     id: "one".into(),
                     name: "歌单".into(),
                     created_at: "1".into(),
+                    source: None,
                     items: vec![track_with_bvid(bvid, "失效歌曲")],
                 }],
                 times: std::collections::BTreeMap::new(),

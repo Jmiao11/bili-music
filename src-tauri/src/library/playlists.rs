@@ -18,6 +18,18 @@ pub struct Playlist {
     pub name: String,
     pub created_at: String,
     pub items: Vec<LibraryEntry>,
+    /// 导入来源（如 B 站收藏夹）。手动新建/旧数据为 None；随歌单一起云同步。
+    #[serde(default)]
+    pub source: Option<PlaylistSource>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistSource {
+    pub kind: String,
+    pub media_id: String,
+    pub url: String,
+    pub imported_at: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,6 +48,8 @@ struct PlaylistWire {
     name: String,
     created_at: String,
     items: Vec<serde_json::Value>,
+    #[serde(default)]
+    source: Option<PlaylistSource>,
 }
 #[derive(Deserialize)]
 struct PlaylistsWire {
@@ -58,6 +72,7 @@ impl TryFrom<PlaylistsWire> for PlaylistsFile {
                     name: playlist.name,
                     created_at: playlist.created_at,
                     items: decode_entries(wire.version, playlist.items)?,
+                    source: playlist.source,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -82,7 +97,7 @@ impl Serialize for PlaylistsFile {
         };
         let playlists = self.playlists.iter().map(|playlist| {
             let items = entries_json(&playlist.items, version)?;
-            Ok(serde_json::json!({"id":playlist.id,"name":playlist.name,"createdAt":playlist.created_at,"items":items}))
+            Ok(serde_json::json!({"id":playlist.id,"name":playlist.name,"createdAt":playlist.created_at,"items":items,"source":playlist.source}))
         }).collect::<Result<Vec<serde_json::Value>, serde_json::Error>>().map_err(serde::ser::Error::custom)?;
         serde_json::json!({
             "version": version,
@@ -168,6 +183,7 @@ pub fn create_playlist(name: String) -> Result<Vec<Playlist>, String> {
         name,
         created_at: now.clone(),
         items: Vec::new(),
+        source: None,
     });
     file.times
         .insert(super::sync::vault::playlist_time_key(&id), now.clone());
@@ -343,10 +359,11 @@ impl Versioned for PlaylistsFile {
 pub fn create_imported_playlist(
     name: String,
     tracks: Vec<TrackSnapshotInput>,
+    source_url: Option<String>,
 ) -> Result<Playlist, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
-    create_imported_playlist_at(guard, &playlists_path(guard)?, name, tracks)
+    create_imported_playlist_at(guard, &playlists_path(guard)?, name, tracks, source_url)
 }
 
 fn create_imported_playlist_at(
@@ -354,7 +371,24 @@ fn create_imported_playlist_at(
     path: &Path,
     name: String,
     tracks: Vec<TrackSnapshotInput>,
+    source_url: Option<String>,
 ) -> Result<Playlist, String> {
+    // 仅在导入时保存原始收藏夹链接；解析失败直接报错，避免写入无法追溯的来源。
+    let source = match source_url
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+    {
+        Some(url) => {
+            let media_id = crate::fav_import::parse_media_id(&url)?;
+            Some(PlaylistSource {
+                kind: "bili-fav".to_owned(),
+                media_id,
+                url,
+                imported_at: now_string(),
+            })
+        }
+        None => None,
+    };
     let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
     let name = normalize_playlist_name(&name)?;
     if file
@@ -382,6 +416,7 @@ fn create_imported_playlist_at(
         name,
         created_at: now_string(),
         items: items.into_iter().map(LibraryEntry::from).collect(),
+        source,
     };
     file.playlists.push(playlist.clone());
     write_playlists(guard, path, &file)?;
@@ -420,6 +455,7 @@ mod tests {
                     id: "test".to_owned(),
                     name: "排序测试".to_owned(),
                     created_at: "1".to_owned(),
+                    source: None,
                     items: [
                         "BV1rW4y1Q7o7",
                         "BV1gB7m6eEHm",
@@ -438,6 +474,7 @@ mod tests {
                     id: "empty".to_owned(),
                     name: "空歌单".to_owned(),
                     created_at: "2".to_owned(),
+                    source: None,
                     items: Vec::new(),
                 },
             ],
@@ -626,6 +663,7 @@ mod tests {
                     id: id.to_owned(),
                     name: format!("歌单 {id}"),
                     created_at: "1".to_owned(),
+                    source: None,
                     items: if id == "empty" {
                         Vec::new()
                     } else {
@@ -787,6 +825,7 @@ mod tests {
             &path,
             "歌单".into(),
             vec![input("BV1rW4y1Q7o7")],
+            None,
         )
         .unwrap();
         let before = fs::read(&path).unwrap();
@@ -847,6 +886,7 @@ mod tests {
             &path,
             "原歌单".into(),
             vec![input("BV1rW4y1Q7o7")],
+            None,
         )
         .unwrap();
         let created = create_imported_playlist_at(
@@ -854,6 +894,7 @@ mod tests {
             &path,
             "  新歌单  ".into(),
             vec![input("BV1rW4y1Q7o7"), input("BV1RW4Y1Q7O7")],
+            None,
         )
         .unwrap();
         assert_eq!(created.name, "新歌单");
@@ -874,14 +915,16 @@ mod tests {
             &crate::storage::lock_storage().unwrap(),
             &path,
             "新歌单".into(),
-            vec![input("BV1rW4y1Q7o7")]
+            vec![input("BV1rW4y1Q7o7")],
+            None,
         )
         .is_err());
         assert!(create_imported_playlist_at(
             &crate::storage::lock_storage().unwrap(),
             &path,
             "坏输入".into(),
-            vec![input("BV1rW4y1Q7o7"), input("bad")]
+            vec![input("BV1rW4y1Q7o7"), input("bad")],
+            None,
         )
         .is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
@@ -897,7 +940,8 @@ mod tests {
                 &crate::storage::lock_storage().unwrap(),
                 &path,
                 "歌单".into(),
-                vec![input("BV1rW4y1Q7o7")]
+                vec![input("BV1rW4y1Q7o7")],
+                None,
             )
             .is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), contents);
@@ -907,21 +951,24 @@ mod tests {
             &crate::storage::lock_storage().unwrap(),
             &path,
             "歌单".into(),
-            vec![]
+            vec![],
+            None,
         )
         .is_err());
         assert!(create_imported_playlist_at(
             &crate::storage::lock_storage().unwrap(),
             &path,
             "歌单".into(),
-            (0..201).map(|_| input("BV1rW4y1Q7o7")).collect()
+            (0..201).map(|_| input("BV1rW4y1Q7o7")).collect(),
+            None,
         )
         .is_err());
         assert!(create_imported_playlist_at(
             &crate::storage::lock_storage().unwrap(),
             &path,
             " ".into(),
-            vec![input("BV1rW4y1Q7o7")]
+            vec![input("BV1rW4y1Q7o7")],
+            None,
         )
         .is_err());
         assert!(!path.exists());

@@ -124,7 +124,7 @@ function projectLibraryLists(state: ReturnType<ReturnType<typeof getApplicationS
 
 function libraryBindings(): LibraryBindings {
   const actions = getApplicationStore().actions.library;
-  return { choosePlaylist: actions.choosePlaylist, closeModal: actions.closeModal, submitName: actions.submitName, submitDelete: actions.submitDelete, submitChoose: actions.submitChoose, createAndAdd: actions.createAndAdd, submitImport: actions.submitImport, submitPurge: () => actions.submitPurge(), setModalName: actions.setModalName, setModalLink: actions.setModalLink };
+  return { choosePlaylist: actions.choosePlaylist, closeModal: actions.closeModal, submitName: actions.submitName, submitDelete: actions.submitDelete, submitChoose: actions.submitChoose, createAndAdd: actions.createAndAdd, submitImport: actions.submitImport, submitPurge: () => actions.submitPurge(), copyPlaylistLink: copySelectedPlaylistLink, setModalName: actions.setModalName, setModalLink: actions.setModalLink };
 }
 function getLibraryActions() {
   getPlaybackMessagesActions();
@@ -164,6 +164,17 @@ function closeLibraryModal(): void { getLibraryActions().closeModal(); }
 function createPlaylist(): void { getLibraryActions().showName("create"); }
 function renameSelectedPlaylist(): void { const p = getLibrarySnapshot().playlists.find(p => p.id === getLibrarySnapshot().selectedPlaylistId); if (p) getLibraryActions().showName("rename", p); }
 function deleteSelectedPlaylist(): void { getLibraryActions().showDelete(); }
+function viewSelectedPlaylistLink(): void { getLibraryActions().showPlaylistLink(); }
+function copySelectedPlaylistLink(): void {
+  const actions = getLibraryActions();
+  const url = actions.playlistLinkUrl();
+  if (!url) return;
+  if (!navigator.clipboard?.writeText) { actions.playlistLinkCopyResult(false, new Error("clipboard unavailable")); return; }
+  navigator.clipboard.writeText(url).then(
+    () => actions.playlistLinkCopyResult(true),
+    (error: unknown) => actions.playlistLinkCopyResult(false, error),
+  );
+}
 function choosePlaylistAndAdd(video = currentPlayableTrack()): void { getLibraryActions().showChoose(video ?? null); }
 function importFavoritePlaylist(): void { getLibraryActions().showImport(); }
 function openPurgeUnavailableTracksModal(): Promise<void> { return getLibraryActions().showPurge(); }
@@ -175,4 +186,4 @@ function markLibraryUnavailable(bvid: string, reason: string): void { getLibrary
 function clearLibraryUnavailable(bvid: string): boolean { return getLibraryActions().clearUnavailable(bvid); }
 function openLoudnessModal(): void { getLibraryActions().openModal("loudness", "响度归一化", ""); }
 
-export { cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, clearLibraryUnavailable, closeLibraryModal, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };
+export { cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, clearLibraryUnavailable, closeLibraryModal, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite, viewSelectedPlaylistLink };
