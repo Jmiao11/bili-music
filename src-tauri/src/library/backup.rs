@@ -490,6 +490,12 @@ mod backup_tests {
         }
         let excluded = [
             "index.json", // Audio cache index lives in cache/audio/, not the backed-up root.
+            // 云同步配置含 WebDAV 应用密码，仅存本机；export_snapshot 显式排除，不进备份 ZIP。
+            "sync-config.json",
+            // 同步删除墓碑属于运行时状态；export_snapshot 显式排除，避免旧备份恢复后冲突。
+            "deleted.json",
+            // WebDAV 云端同步包的对象名（REMOTE_FILE），不是本地数据目录文件，不进备份。
+            "bili-music-sync.json",
         ];
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut directories = vec![root.clone()];

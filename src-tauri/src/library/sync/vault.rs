@@ -162,6 +162,9 @@ mod tests {
 
     #[test]
     fn prune_drops_expired_records() {
+        // 时间戳使用与生产一致的毫秒量级（TOMBSTONE_TTL_MS 为 180 天）；
+        // 若 now 小于 TTL，cutoff 会饱和为 0，无法区分新旧记录。
+        let now = super::TOMBSTONE_TTL_MS + 1_000_000;
         let mut list = DeletedList::default();
         list.items.push(super::DeletedRecord {
             key: "old".to_owned(),
@@ -169,9 +172,9 @@ mod tests {
         });
         list.items.push(super::DeletedRecord {
             key: "fresh".to_owned(),
-            at: "900000".to_owned(),
+            at: (super::TOMBSTONE_TTL_MS + 2_000_000).to_string(),
         });
-        super::prune(&mut list, 1_000_000);
+        super::prune(&mut list, now);
         assert_eq!(list.items.len(), 1);
         assert_eq!(list.items[0].key, "fresh");
     }
