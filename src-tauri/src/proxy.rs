@@ -457,7 +457,7 @@ pub(crate) fn validate_cdn_url(url: &reqwest::Url) -> Result<(), String> {
 }
 
 pub(crate) fn build_proxy_client() -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
+    crate::net_tls::configure(reqwest::Client::builder())
         .connect_timeout(Duration::from_secs(15))
         .redirect(Policy::none())
         .build()

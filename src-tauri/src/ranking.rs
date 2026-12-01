@@ -33,7 +33,7 @@ pub struct RankingClient {
 
 impl RankingClient {
     pub fn new(guest: Arc<GuestPlayurlClient>) -> Result<Self, String> {
-        let client = reqwest::Client::builder()
+        let client = crate::net_tls::configure(reqwest::Client::builder())
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(30))
             .build()
@@ -89,12 +89,21 @@ impl RankingClient {
             .header(COOKIE, cookie)
             .send()
             .await
-            .map_err(|_| "首页网络请求失败")?;
+            .map_err(|error| {
+                crate::net_tls::log_warn("home-feed", &format!("ranking request failed: {error}"));
+                "首页网络请求失败".to_owned()
+            })?;
         if response.status().as_u16() == 412 {
             return Err("首页请求受限".into());
         }
         let success = response.status().is_success();
-        let body = response.text().await.map_err(|_| "首页响应读取失败")?;
+        let body = response.text().await.map_err(|error| {
+            crate::net_tls::log_warn(
+                "home-feed",
+                &format!("ranking response read failed: {error}"),
+            );
+            "首页响应读取失败".to_owned()
+        })?;
         parse_feed_body(success, &body)
     }
 }

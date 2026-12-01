@@ -638,7 +638,7 @@ fn stream_diag_candidates(audio: &AudioStream, ordered: &[&str]) {
 }
 
 fn build_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::net_tls::configure(reqwest::Client::builder())
         // 健康连接实测 33–819ms，3 秒未建立连接时换下一个候选的期望收益高于继续等待。
         .connect_timeout(Duration::from_secs(3))
         .timeout(Duration::from_secs(30))

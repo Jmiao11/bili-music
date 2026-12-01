@@ -12,7 +12,7 @@ pub(crate) async fn search_videos(
     sort_mode: Option<String>,
     rerank: bool,
 ) -> Result<Vec<SearchVideo>, String> {
-    state
+    let result = state
         .search
         .search_videos_page(
             &keyword,
@@ -22,7 +22,11 @@ pub(crate) async fn search_videos(
             sort_mode.as_deref(),
             rerank,
         )
-        .await
+        .await;
+    if let Err(error) = &result {
+        crate::net_tls::log_error("search", error);
+    }
+    result
 }
 
 #[tauri::command]
@@ -32,10 +36,14 @@ pub(crate) async fn get_music_ranking(
     mode: Mode,
     today: String,
 ) -> Result<FeedResult, String> {
-    state
+    let result = state
         .home_feed
         .load(&state.ranking, source, mode, today)
-        .await
+        .await;
+    if let Err(error) = &result {
+        crate::net_tls::log_error("home-feed", error);
+    }
+    result
 }
 
 #[tauri::command]

@@ -22,6 +22,7 @@ pub struct BackgroundImage {
     height: u32,
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn choose_background_image() -> Result<Option<BackgroundImage>, String> {
     let path = tauri::async_runtime::spawn_blocking(|| {
@@ -197,4 +198,10 @@ mod tests {
             },
         );
     }
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn choose_background_image() -> Result<Option<BackgroundImage>, String> {
+    Err("安卓端暂不支持从本地选择背景图".to_string())
 }

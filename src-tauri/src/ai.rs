@@ -403,7 +403,7 @@ async fn chat_completion_with_purpose(
     }
 
     let built = build_request_for_purpose(config, &messages, max_tokens, purpose);
-    let client = reqwest::Client::builder()
+    let client = crate::net_tls::configure(reqwest::Client::builder())
         .connect_timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECS))
         .timeout(Duration::from_secs(timeout_secs))
         .build()

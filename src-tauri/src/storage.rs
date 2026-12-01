@@ -318,6 +318,7 @@ mod tests {
             ("search.rs", "read_netscape_cookies"), // External cookie file, not stored application data.
             ("library/backup.rs", "export_data_blocking"), // User-selected ZIP output, outside snapshot lock.
             ("library/backup.rs", "import_data_blocking"), // User-selected ZIP input, decompressed outside lock.
+            ("net_tls.rs", "install_panic_logger"), // Android panic diagnostic dump to /data/local/tmp and /sdcard, not app storage.
         ];
         let allowed: BTreeSet<_> = exceptions.into_iter().collect();
         let mut seen = BTreeSet::new();

@@ -418,7 +418,7 @@ pub async fn fetch_lyrics_by_id(song_id: String) -> Result<Lyrics, String> {
     }
 
     let result = async {
-        let client = reqwest::Client::builder()
+        let client = crate::net_tls::configure(reqwest::Client::builder())
             .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
             .build()
             .map_err(|error| format!("无法创建歌词请求客户端：{error}"))?;
@@ -458,7 +458,7 @@ pub async fn fetch_lyrics_by_id(song_id: String) -> Result<Lyrics, String> {
 }
 
 fn video_detail_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::net_tls::configure(reqwest::Client::builder())
         .timeout(Duration::from_secs(8))
         .build()
         .map_err(|error| format!("无法创建视频元数据请求客户端：{error}"))
@@ -825,7 +825,7 @@ impl ViewSeason {
 }
 
 async fn search_songs(keyword: &str) -> Result<Vec<Candidate>, String> {
-    let client = reqwest::Client::builder()
+    let client = crate::net_tls::configure(reqwest::Client::builder())
         .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
         .build()
         .map_err(|error| format!("无法创建歌曲搜索请求客户端：{error}"))?;

@@ -17,7 +17,8 @@ image = { version = "0.25", default-features = false, features = ["bmp", "jpeg",
 md5 = "0.8"
 percent-encoding = "2"
 reqwest = { version = "0.13", features = ["json", "stream"] }
-rfd = "0.15"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "isomp4"] }
@@ -39,3 +40,16 @@ windows = { version = "=0.61.3", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[lib]
+name = "bili_music_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = "0.15"
+
+# Android 专属：系统媒体控制中心（MediaStyle/MediaSession）与电池优化白名单。
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-media-session = "0.2"
+tauri-plugin-android-battery-optimization = "0.1"
+

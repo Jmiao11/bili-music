@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "android",
+  "description": "Android-only native media session (control center / lockscreen) and battery optimization exemption",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": [
+    "media-session:default",
+    "android-battery-optimization:default"
+  ]
+}

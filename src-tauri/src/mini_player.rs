@@ -33,14 +33,17 @@ pub async fn open_mini_player(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    let builder =
+    let mut builder =
         WebviewWindowBuilder::new(&app, MINI_WINDOW_LABEL, WebviewUrl::App("mini.html".into()))
             .title("Bili Music Mini")
             .inner_size(MINI_WINDOW_WIDTH, MINI_WINDOW_HEIGHT)
             .resizable(false)
-            .decorations(false)
-            .always_on_top(true)
             .visible(false);
+
+    #[cfg(not(target_os = "android"))]
+    {
+        builder = builder.decorations(false).always_on_top(true);
+    }
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     let builder = builder.transparent(true);
@@ -75,6 +78,7 @@ pub fn mini_player_ready(app: AppHandle) -> Result<(), String> {
 
 pub fn restore_main_window(app: &AppHandle) -> Result<(), String> {
     let main = main_window(app)?;
+    #[cfg(not(target_os = "android"))]
     let _ = main.unminimize();
     main.show().map_err(|error| error.to_string())?;
     main.set_focus().map_err(|error| error.to_string())?;

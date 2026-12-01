@@ -51,12 +51,33 @@ pub async fn import_data() -> Result<Option<String>, String> {
         .map_err(|error| format!("数据导入任务失败：{error}"))?
 }
 
-fn export_data_blocking() -> Result<Option<String>, String> {
-    let Some(path) = rfd::FileDialog::new()
-        .set_file_name("bili-music-backup.zip")
+#[cfg(not(target_os = "android"))]
+fn pick_backup_save_path(name: &str) -> Option<std::path::PathBuf> {
+    rfd::FileDialog::new()
+        .set_file_name(name)
         .add_filter("Zip", &["zip"])
         .save_file()
-    else {
+}
+
+#[cfg(not(target_os = "android"))]
+fn pick_backup_open_path() -> Option<std::path::PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Zip", &["zip"])
+        .pick_file()
+}
+
+#[cfg(target_os = "android")]
+fn pick_backup_save_path(_name: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(target_os = "android")]
+fn pick_backup_open_path() -> Option<std::path::PathBuf> {
+    None
+}
+
+fn export_data_blocking() -> Result<Option<String>, String> {
+    let Some(path) = pick_backup_save_path("bili-music-backup.zip") else {
         return Ok(None);
     };
 
@@ -139,10 +160,7 @@ fn export_snapshot(
 }
 
 fn import_data_blocking() -> Result<Option<String>, String> {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("Zip", &["zip"])
-        .pick_file()
-    else {
+    let Some(path) = pick_backup_open_path() else {
         return Ok(None);
     };
 

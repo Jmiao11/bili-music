@@ -122,7 +122,7 @@ fn update_client_builder(version: &str) -> reqwest::ClientBuilder {
         "X-GitHub-Api-Version",
         HeaderValue::from_static("2022-11-28"),
     );
-    reqwest::Client::builder()
+    crate::net_tls::configure(reqwest::Client::builder())
         .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(8))
         .redirect(reqwest::redirect::Policy::none())

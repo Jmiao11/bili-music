@@ -46,8 +46,8 @@ fn net_error(error: reqwest::Error) -> String {
 
 impl Remote {
     pub(crate) fn new(config: &SyncConfig) -> Result<Self, String> {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(12))
+        let client = Client::builder().timeout(Duration::from_secs(12));
+        let client = crate::net_tls::configure(client)
             .build()
             .map_err(|_| "无法创建网络客户端。".to_owned())?;
         let base = config.url.trim().trim_end_matches('/');

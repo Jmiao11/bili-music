@@ -1,0 +1,19 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "visible": false,
+        "title": "Bili Music Mobile Preview",
+        "width": 390,
+        "height": 844,
+        "minWidth": 0,
+        "minHeight": 0,
+        "decorations": false,
+        "dragDropEnabled": false,
+        "resizable": true,
+        "shadow": true
+      }
+    ]
+  }
+}

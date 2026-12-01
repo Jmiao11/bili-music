@@ -1,3 +1,7 @@
+#[allow(dead_code)]
+#[path = "../net_tls.rs"]
+mod net_tls;
+
 #[path = "../guest_playurl.rs"]
 mod guest_playurl;
 #[path = "../search.rs"]
