@@ -5,7 +5,9 @@ import path from "node:path";
 import ts from "typescript";
 import { compileTemplate, parse } from "vue/compiler-sfc";
 
-const productSfc = (file: string) => /^ui\/(?:app|mini|features\/[^/]+)\/(?:components\/)?[^/]+\.vue$/.test(file);
+const productRoot = (file: string) => (file.startsWith("ui/") ? "ui" : file.startsWith("ui-frozen/") ? "ui-frozen" : undefined);
+const productSfc = (file: string) => /^(?:ui|ui-frozen)\/(?:app|mini|features\/[^/]+)\/(?:components\/)?[^/]+\.vue$/.test(file);
+const importRegisterKey = (file: string) => file.replace(/^ui-frozen\//, "ui/");
 const fixture = "tests/fixtures/vue/ToolchainSmoke.vue";
 const vueImports: Record<string, string[]> = {
   "ui/features/playback/components/QueueDrawer.vue": ["vue"],
@@ -48,10 +50,10 @@ function checkImports(source: string, file: string) {
     }
     if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) specifier = node.argument.literal.text;
     if (!specifier) return;
-    if (specifier === "vue" || specifier.startsWith("vue/")) assert.ok(vueImports[file]?.includes(specifier), `Unregistered Vue import: ${file} -> ${specifier}`);
+    if (specifier === "vue" || specifier.startsWith("vue/")) assert.ok(vueImports[importRegisterKey(file)]?.includes(specifier), `Unregistered Vue import: ${file} -> ${specifier}`);
     if (specifier.endsWith(".vue")) {
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
-      const product = file.startsWith("ui/") && productSfc(target);
+      const product = productRoot(file) !== undefined && productRoot(target) !== undefined && productSfc(target);
       // The smoke test uses Vite's entry API; only infrastructure can import this exact fixture.
       const testFixture = file === "tests/dom/vue-smoke.dom.ts" && target === fixture;
       assert.ok(product || testFixture, `Unregistered SFC import: ${file} -> ${target}`);

@@ -40,7 +40,7 @@ test("mini capability is scoped to the mini window and only grants required wind
 });
 
 test("backend registers the three mini window commands and close recovery hook", () => {
-  const backend = read("src-tauri/src/main.rs");
+  const backend = read("src-tauri/src/lib.rs");
   const miniBackend = read("src-tauri/src/mini_player.rs");
   assert.match(backend, /mod mini_player;/);
   assert.match(backend, /mini_player::open_mini_player/);

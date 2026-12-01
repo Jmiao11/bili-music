@@ -185,7 +185,7 @@ function checkEsmSources(root: string) {
       const absolute = path.join(directory, entry.name);
       const file = path.relative(root, absolute).replace(/\\/g, "/");
       if (entry.isDirectory()) {
-        if (!["node_modules", "dist", "target", ".git"].includes(entry.name)) visit(absolute);
+        if (!["node_modules", "dist", "dist-shell", "target", ".git", ".tmp-b-preview"].includes(entry.name)) visit(absolute);
       } else {
         if (/\.(?:js|cjs|mjs|cts|mts)$/i.test(entry.name)) throw new Error(`Unsupported source extension: ${file}`);
         if (!entry.name.endsWith(".ts")) continue;

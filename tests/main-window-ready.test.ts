@@ -96,7 +96,7 @@ test("existing platform selection remains Windows or macOS with the startup latc
 
 test("readiness contract and registry expose unit without window show capability", () => {
   const root = path.join(ui, "..");
-  const main = fs.readFileSync(path.join(root, "src-tauri/src/main.rs"), "utf8");
+  const main = fs.readFileSync(path.join(root, "src-tauri/src/lib.rs"), "utf8");
   const contract = fs.readFileSync(path.join(root, "types/command-contract.d.ts"), "utf8");
   const capabilities = JSON.parse(fs.readFileSync(path.join(root, "src-tauri/capabilities/default.json"), "utf8"));
   assert.match(main, /main_window::main_window_ready,/);

@@ -1452,9 +1452,11 @@
                             "tag": "input",
                             "attributes": {
                               "autocomplete": "off",
+                              "autocapitalize": "off",
                               "class": "settings-input",
                               "id": "ai-model-input",
                               "placeholder": "gpt-4o-mini",
+                              "spellcheck": "false",
                               "type": "text"
                             },
                             "value": "",
@@ -1489,9 +1491,11 @@
                             "tag": "input",
                             "attributes": {
                               "autocomplete": "new-password",
+                              "autocapitalize": "off",
                               "class": "settings-input",
                               "id": "ai-api-key-input",
                               "placeholder": "留空则保留已保存的 key",
+                              "spellcheck": "false",
                               "type": "password"
                             },
                             "value": "",
@@ -1624,9 +1628,12 @@
                             "tag": "input",
                             "attributes": {
                               "autocomplete": "off",
+                              "autocapitalize": "off",
                               "class": "settings-input",
                               "id": "ai-base-url-input",
+                              "inputmode": "url",
                               "placeholder": "https://api.openai.com/v1",
+                              "spellcheck": "false",
                               "type": "url"
                             },
                             "value": "",
@@ -2157,6 +2164,7 @@
                                 "attributes": {
                                   "class": "settings-input",
                                   "id": "sync-check-seconds-input",
+                                  "inputmode": "numeric",
                                   "max": "3600",
                                   "min": "0",
                                   "placeholder": "300",
@@ -2196,6 +2204,7 @@
                                 "attributes": {
                                   "class": "settings-input",
                                   "id": "sync-debounce-seconds-input",
+                                  "inputmode": "numeric",
                                   "max": "3600",
                                   "min": "0",
                                   "placeholder": "600",
@@ -2267,6 +2276,7 @@
                                     "attributes": {
                                       "class": "settings-input",
                                       "id": "sync-backoff-first-input",
+                                      "inputmode": "numeric",
                                       "max": "86400",
                                       "min": "60",
                                       "placeholder": "600",
@@ -2306,6 +2316,7 @@
                                     "attributes": {
                                       "class": "settings-input",
                                       "id": "sync-backoff-max-input",
+                                      "inputmode": "numeric",
                                       "max": "86400",
                                       "min": "60",
                                       "placeholder": "1200",

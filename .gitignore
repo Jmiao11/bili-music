@@ -33,3 +33,44 @@ design/bilibili-cover-4x3.jpg
 design/bilibili-cover-4x3.png
 
 .playwright-mcp/
+
+# ---- 安卓 ui51 上传前补强（2026-11-30）----
+# 安装包与签名辅助文件（历史 ui2~ui51 APK、idsig 均不入库）
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
+
+# 前端/构建产物（dist 已忽略，补 shell 构建输出）
+dist-shell/
+build/
+.gradle/
+
+# 安卓前端副本的本地布局对照稿，不进入壳构建与测试
+ui-frozen/__preview/
+
+# 本地预览/自动化临时浏览器配置与截图（约 15GB，严禁入库）
+.tmp-b-preview/
+.edge-cdp-*/
+.edge/
+.edge2/
+.edge3/
+.edge4/
+.edge-dbg/
+
+# Tauri 安卓生成工程（由 tauri android init/build 生成；local.properties 已单独忽略）
+src-tauri/gen/android/
+
+# 本地临时合并样式/构建覆盖配置
+mobile-shell-fix.css
+mobile-styles-merged.css
+tauri.dev-copy.json
+tauri.shell.json
+# tauri.ui47.json 保留提交，用于复现 ui51 APK 构建
+
+# 大体积备份/压缩包（交付目录不在本工作树，这里仅兜底）
+*.zip
+*.7z
+*.rar
+
