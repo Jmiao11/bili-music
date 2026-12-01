@@ -6006,3 +6006,446 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 @media (prefers-reduced-motion: reduce) {
   #app :is(#playlists-list > li, .stacked-cover, .stacked-tile, .playlist-card, .playlist-card-play, .home-feed-card, .home-feed-play, .home-recent-item, .home-recent-cover, .home-recent-cover img, .recent-play-hint, .primary-cta, .search-submit, .secondary-button, .small-button, .music-tab) { transition: none !important; }
 }
+/* Android / 手机竖屏专用布局。桌面宽窗口不进入这些规则。 */
+@media (max-width: 760px) {
+  :root {
+    --sidebar-width: 0px;
+    --shell-inset: 0px;
+    --shell-gap: 0px;
+    --titlebar-height: 0px;
+    --player-height: 128px;
+  }
+
+  /* 桌面窗口壳在手机上全部让位：无标题栏、无缩放热区、无侧栏宽度。 */
+  #window-titlebar,
+  #resize-hotspots,
+  #sidebar-resize,
+  .window-background-overlay {
+    display: none !important;
+  }
+
+  #app,
+  .app-shell {
+    height: 100dvh;
+    padding: 0;
+  }
+
+  .app-shell {
+    display: block;
+    transition: none;
+  }
+
+  /* 侧栏变成底部标签栏；仍复用原有的 data-view 事件与 active 状态。 */
+  #sidebar {
+    position: fixed;
+    z-index: 60;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: block;
+    width: 100%;
+    height: calc(58px + env(safe-area-inset-bottom));
+    min-height: 0;
+    padding: 2px 4px env(safe-area-inset-bottom);
+    border: 0;
+    border-top: 0.5px solid var(--line);
+    border-radius: 0;
+    background: rgba(18, 20, 24, 0.96);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+
+  #sidebar .side-nav {
+    display: flex;
+    width: 100%;
+    height: 54px;
+    flex-direction: row;
+    gap: 0;
+    overflow: visible;
+  }
+
+  #sidebar .nav-group-label,
+  #sidebar .sidebar-playlists {
+    display: none;
+  }
+
+  #sidebar .nav-item {
+    width: auto;
+    min-width: 0;
+    min-height: 50px;
+    height: 50px;
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 2px;
+    border-radius: 10px;
+    font-size: 10.5px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  #sidebar .nav-item svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  #sidebar .nav-item.active::before {
+    display: none;
+  }
+
+  /* 设置入口保留原按钮的事件绑定，改成右上角圆形浮动按钮。 */
+  #sidebar .sidebar-foot {
+    position: fixed;
+    z-index: 70;
+    top: calc(env(safe-area-inset-top) + 8px);
+    right: 10px;
+    display: block;
+    padding: 0;
+    margin: 0;
+    border: 0;
+  }
+
+  #sidebar #sidebar-toggle {
+    display: none;
+  }
+
+  #sidebar #open-settings-button {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    place-items: center;
+    border: 0.5px solid var(--line);
+    border-radius: 50%;
+    background: rgba(20, 22, 26, 0.76);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  #sidebar #open-settings-button span {
+    display: none;
+  }
+
+  .main-panel {
+    height: 100dvh;
+    padding-bottom: calc(112px + env(safe-area-inset-bottom));
+  }
+
+  .main-panel.queue-drawer-open {
+    clip-path: none;
+  }
+
+  .view {
+    padding: calc(env(safe-area-inset-top) + 10px) 14px 6px;
+  }
+
+  #view-home,
+  #view-search {
+    padding-top: calc(env(safe-area-inset-top) + 10px);
+  }
+
+  /* 首页：顶部操作换行，卡片固定两列，竖屏不再被裁掉。 */
+  .home-head {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .home-title-copy h1 {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+
+  .home-subtitle {
+    font-size: 11.5px;
+  }
+
+  .home-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    max-width: 108px;
+  }
+
+  .home-actions .secondary-button {
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .home-feed-grid {
+    --home-card-cap: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+  }
+
+  .home-feed-card {
+    min-width: 0;
+  }
+
+  .home-recent-item {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+
+  .home-recent-uploader {
+    display: none;
+  }
+
+  /* 搜索：标题压缩成一行说明，搜索框与结果全宽纵向排列。 */
+  #view-search .search-stage {
+    gap: 10px;
+  }
+
+  #view-search .search-command-panel {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  #view-search .search-command-copy {
+    display: none;
+  }
+
+  #view-search .searchbar {
+    height: 48px;
+    margin: 0;
+  }
+
+  #view-search .search-submit {
+    min-width: 58px;
+    height: 36px;
+    font-size: 13px;
+  }
+
+  #view-search .search-results-panel {
+    padding: 8px 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .search-tabs,
+  .music-tabs,
+  #view-search .search-tab-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  #view-search .search-tab-group::-webkit-scrollbar {
+    display: none;
+  }
+
+  .list-head {
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .list-head h1 {
+    font-size: 18px;
+  }
+
+  /* 列表行：触碰区域变大，隐藏桌面才看得到的列与悬停按钮。 */
+  .track-row {
+    min-height: 66px;
+    border-radius: 12px;
+  }
+
+  .track {
+    min-height: 64px;
+    gap: 10px;
+    padding: 8px 4px;
+  }
+
+  .track-cover {
+    width: 48px;
+    height: 48px;
+    flex-basis: 48px;
+    border-radius: 10px;
+  }
+
+  .track-title {
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  .track-up,
+  .track-creator {
+    font-size: 11.5px;
+  }
+
+  .track-play,
+  .track-duration,
+  .track-number,
+  .track-hover-play,
+  .track-drag-handle {
+    display: none !important;
+  }
+
+  .track-actions {
+    gap: 2px;
+    padding-right: 0;
+  }
+
+  .track-action,
+  .track-actions .page-count-badge {
+    width: 34px;
+    height: 34px;
+    opacity: 1;
+  }
+
+  /* 资料库头部和歌单详情在手机上改为紧凑纵向。 */
+  .library-hero,
+  .playlist-detail-head {
+    gap: 12px;
+    padding: 4px 0 10px;
+  }
+
+  .library-hero-copy h1,
+  .library-hero-copy h2 {
+    font-size: 20px;
+  }
+
+  .playlist-layout {
+    display: block;
+  }
+
+  .playlist-directory-surface {
+    width: 100%;
+  }
+
+  /* 播放条：压缩成一条常驻迷你条，放在标签栏上方。 */
+  .player-bar {
+    right: 8px;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    left: 8px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 64px;
+    height: 64px;
+    gap: 6px;
+    padding: 0 10px;
+    border-radius: 14px;
+  }
+
+  .player-bar .now-playing {
+    min-width: 0;
+    gap: 10px;
+  }
+
+  .player-bar .player-cover-button,
+  .player-bar .player-cover-button img {
+    width: 44px;
+    height: 44px;
+  }
+
+  .player-bar .track-copy strong {
+    font-size: 13.5px;
+  }
+
+  .player-bar .player-subtitle,
+  .player-bar .player-byline,
+  .player-bar .player-pages-group,
+  .player-bar .timeline,
+  .player-bar .right-tools,
+  .player-bar .mode-button,
+  .player-bar .shuffle-control {
+    display: none !important;
+  }
+
+  .player-bar .transport-area,
+  .player-bar .transport-controls {
+    display: flex;
+    align-items: center;
+  }
+
+  .player-bar .transport-controls {
+    gap: 6px;
+  }
+
+  .player-bar .icon-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .player-bar .play-button {
+    width: 42px;
+    height: 42px;
+  }
+
+  /* 设置、歌单选择、分P 等浮层改为全屏页，不再用桌面小窗。 */
+  .settings-mask {
+    place-items: stretch;
+    padding: 0;
+  }
+
+  .settings-mask .settings-panel {
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 18px);
+    border: 0;
+    border-radius: 0;
+    transform: none;
+  }
+
+  .settings-header {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    padding-bottom: 10px;
+    background: inherit;
+  }
+
+  .settings-content {
+    padding-bottom: 24px;
+  }
+
+  .settings-select,
+  .settings-panel input[type="text"],
+  .settings-panel input[type="password"],
+  .settings-panel input[type="url"] {
+    min-height: 42px;
+    font-size: 16px;
+  }
+
+  .modal-card,
+  .library-modal-panel,
+  .pages-modal-card {
+    width: 100%;
+    max-width: none;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  /* 队列与沉浸页铺满手机屏幕。 */
+  #queue-drawer {
+    top: 0;
+    right: 0;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    left: 0;
+    width: 100%;
+  }
+
+  .immersive-content {
+    padding: calc(env(safe-area-inset-top) + 12px) 18px calc(env(safe-area-inset-bottom) + 18px);
+  }
+
+  .immersive-art {
+    width: min(64vw, 300px);
+  }
+
+  /* 手机上不显示桌面窗口的滚动条占位。 */
+  .tracklist {
+    scrollbar-width: thin;
+  }
+}
+

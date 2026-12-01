@@ -205,11 +205,11 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
           </label>
           <label class="settings-field" for="ai-model-input">
             <span>模型</span>
-            <span class="settings-input-frame"><input id="ai-model-input" v-field="field('aiModelInput')" class="settings-input" type="text" autocomplete="off" placeholder="gpt-4o-mini" /></span>
+            <span class="settings-input-frame"><input id="ai-model-input" v-field="field('aiModelInput')" class="settings-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gpt-4o-mini" /></span>
           </label>
           <label class="settings-field" for="ai-api-key-input">
             <span>API Key</span>
-            <span class="settings-input-frame"><input id="ai-api-key-input" :ref="draftRef" class="settings-input" type="password" autocomplete="new-password" placeholder="留空则保留已保存的 key" /></span>
+            <span class="settings-input-frame"><input id="ai-api-key-input" :ref="draftRef" class="settings-input" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="留空则保留已保存的 key" /></span>
           </label>
           <label class="settings-field" for="ai-base-url-input">
             <span>Base URL<span
@@ -233,7 +233,7 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
                       <li>智谱 Anthropic：open.bigmodel.cn/api/anthropic/v1</li>
                       <li>百炼：dashscope.aliyuncs.com/compatible-mode/v1</li>
                     </ul></span></span></span>
-            <span class="settings-input-frame"><input id="ai-base-url-input" :placeholder="field('aiBaseUrlInput').placeholder ?? 'https://api.openai.com/v1'" v-field="field('aiBaseUrlInput')" class="settings-input" type="url" autocomplete="off" /></span>
+            <span class="settings-input-frame"><input id="ai-base-url-input" inputmode="url" autocapitalize="off" spellcheck="false" :placeholder="field('aiBaseUrlInput').placeholder ?? 'https://api.openai.com/v1'" v-field="field('aiBaseUrlInput')" class="settings-input" type="url" autocomplete="off" /></span>
           </label>
           <small class="setting-note">鼠标悬浮 Base URL 旁的“?”可查看填写说明</small>
           <div class="setting-actions">
@@ -309,11 +309,11 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
             </label>
             <label class="settings-field" for="sync-check-seconds-input">
               <span>检查间隔（秒）</span>
-              <span class="settings-input-frame"><input id="sync-check-seconds-input" v-field="field('syncCheckSecondsInput')" class="settings-input" type="number" min="0" max="3600" step="30" placeholder="300" /></span>
+              <span class="settings-input-frame"><input id="sync-check-seconds-input" v-field="field('syncCheckSecondsInput')" class="settings-input" type="number" inputmode="numeric" min="0" max="3600" step="30" placeholder="300" /></span>
             </label>
             <label class="settings-field" for="sync-debounce-seconds-input">
               <span>改动后上传延迟（秒）</span>
-              <span class="settings-input-frame"><input id="sync-debounce-seconds-input" v-field="field('syncDebounceSecondsInput')" class="settings-input" type="number" min="0" max="3600" step="30" placeholder="600" /></span>
+              <span class="settings-input-frame"><input id="sync-debounce-seconds-input" v-field="field('syncDebounceSecondsInput')" class="settings-input" type="number" inputmode="numeric" min="0" max="3600" step="30" placeholder="600" /></span>
             </label>
             <label class="checkbox-row" for="sync-backoff-enabled">
               <span>空闲退避（连续几次没变化就把检查间隔拉长）</span>
@@ -322,11 +322,11 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
             <div class="sync-backoff-row">
               <label class="settings-field" for="sync-backoff-first-input">
                 <span>退避第一档（秒）</span>
-                <span class="settings-input-frame"><input id="sync-backoff-first-input" v-field="field('syncBackoffFirstInput')" class="settings-input" type="number" min="60" max="86400" step="60" placeholder="600" :disabled="!state.sync.backoffEnabled" /></span>
+                <span class="settings-input-frame"><input id="sync-backoff-first-input" v-field="field('syncBackoffFirstInput')" class="settings-input" type="number" inputmode="numeric" min="60" max="86400" step="60" placeholder="600" :disabled="!state.sync.backoffEnabled" /></span>
               </label>
               <label class="settings-field" for="sync-backoff-max-input">
                 <span>退避上限（秒）</span>
-                <span class="settings-input-frame"><input id="sync-backoff-max-input" v-field="field('syncBackoffMaxInput')" class="settings-input" type="number" min="60" max="86400" step="60" placeholder="1200" :disabled="!state.sync.backoffEnabled" /></span>
+                <span class="settings-input-frame"><input id="sync-backoff-max-input" v-field="field('syncBackoffMaxInput')" class="settings-input" type="number" inputmode="numeric" min="60" max="86400" step="60" placeholder="1200" :disabled="!state.sync.backoffEnabled" /></span>
               </label>
             </div>
             <label class="checkbox-row" for="sync-throttle-enabled">

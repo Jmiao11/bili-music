@@ -1,0 +1,179 @@
+import { rowDragHandlers } from "../../shared/controller-runtime.ts";
+import { installModalBindings } from "../../app/root-modals.ts";
+import { readLibraryFilter, refreshRootLists, setRootPlaylistList } from "../tracks/root-lists.ts";
+import { isLibraryDragClickSuppressed } from "./library-state.ts";
+import type { LibrarySnapshot } from "./library-state.ts";
+import { favoritesList, playlistTracks, playlistsList } from "../../platform/main-window-refs.ts";
+import type { LibraryDragHandlers, LibraryDragVisual, PageSelection, PlaylistRowModel } from "../tracks/track-list-model.ts";
+import { activeLibraryIndex, renderLibraryTrackRows } from "../tracks/track-list-ui.ts";
+import { getApplicationStore } from "../home/home.ts";
+import { renderLibrarySnapshot } from "./library-view.ts";
+import type { LibraryBindings } from "./library-view.ts";
+import { currentPlayableTrack, playListItem } from "../playback/playback-core.ts";
+import { getPlaybackMessagesActions } from "../playback/playback-messages.ts";
+import { libraryQueueEntries } from "../playback/playback-queue-state.ts";
+import type { CollectionEntry } from "./library-entry.ts";
+import { matchesLibraryTerms } from "./library-entry.ts";
+
+let libraryMounted = false;
+type DragKind = keyof LibrarySnapshot["drags"];
+let libraryDragVisuals: Map<DragKind, LibraryDragVisual> | null = null;
+let libraryRowsVersion: number | null = null;
+let favoritesUnavailable: LibrarySnapshot["unavailableBvids"] | null = null;
+let playlistsUnavailable: LibrarySnapshot["unavailableBvids"] | null = null;
+let playlistCards: PlaylistRowModel[] = [];
+let playlistPlaybackInputs: readonly unknown[] | null = null;
+let playlistCardInputs: readonly unknown[] | null = null;
+let emptyLibraryTracks: LibrarySnapshot["favorites"] | null = null;
+
+function setLibraryDragVisual(kind: DragKind, fields: Partial<LibraryDragVisual>): void {
+  const before = libraryDragVisuals?.get(kind) ?? { sourceKey: null, targetKey: null, direction: null, touched: new Set<string>() };
+  const touched = new Set(before.touched);
+  if (fields.sourceKey) touched.add(fields.sourceKey);
+  if (fields.targetKey) touched.add(fields.targetKey);
+  libraryDragVisuals = new Map(libraryDragVisuals); libraryDragVisuals.set(kind, { ...before, ...fields, touched });
+}
+function finishLibraryDrag(kind: DragKind, save = false): void {
+  if (libraryDragVisuals?.has(kind)) setLibraryDragVisual(kind, { sourceKey: null, targetKey: null, direction: null });
+  getLibraryActions().finishDrag(kind, performance.now(), save);
+}
+function cancelLibraryFilterDrag(): void {
+  const { drags } = getLibrarySnapshot();
+  for (const kind of ["favorites", "playlistItems", "playlists"] as const) {
+    if (drags[kind].drag) finishLibraryDrag(kind);
+  }
+}
+function playPlaylistEntry(playlist: LibrarySnapshot["playlists"][number], index: number, selection?: PageSelection): void {
+  if (isLibraryDragClickSuppressed(getLibrarySnapshot(), "playlistItems", performance.now())) return;
+  playListItem("playlist", libraryQueueEntries(playlist.items), index, { playlistId: playlist.id, ...(selection ?? {}) });
+}
+function libraryDragHandlers(kind: DragKind, playlistId = ""): LibraryDragHandlers {
+  return rowDragHandlers({
+    horizontal: kind === "playlists",
+    suppressed: () => isLibraryDragClickSuppressed(getLibrarySnapshot(), kind, performance.now()),
+    blocked: () => {
+      const state = getApplicationStore().getState();
+      const { scope, terms } = readLibraryFilter(state);
+      const inFilter = kind === "playlistItems" ? scope.startsWith("playlist:") : scope === kind;
+      return state.library.drags[kind].saving || Boolean(inFilter && terms.length);
+    },
+    start(index, key) {
+      setLibraryDragVisual(kind, { sourceKey: key, targetKey: null, direction: null });
+      getLibraryActions().startDrag(kind, index, kind === "playlistItems" ? playlistId : undefined);
+    },
+    source() {
+      const { drag, saving } = getLibrarySnapshot().drags[kind];
+      return !drag || saving || kind === "playlistItems" && drag.playlistId !== playlistId ? null : drag.index;
+    },
+    canHover: () => !!libraryDragVisuals?.has(kind),
+    target: () => libraryDragVisuals?.get(kind)?.targetKey ?? null,
+    hover(targetKey, direction) { setLibraryDragVisual(kind, { targetKey, direction }); refreshRootLists(); },
+    finish: save => finishLibraryDrag(kind, save),
+    async move(from, index) {
+      try {
+        const actions = getLibraryActions();
+        if (kind === "favorites") await actions.reorderFavorites(from, index);
+        else if (kind === "playlistItems") await actions.reorderPlaylistItems(playlistId, from, index);
+        else await actions.reorderPlaylists(from, index);
+      } catch (error) { console.warn(kind === "favorites" ? "favorite reorder failed:" : kind === "playlistItems" ? "playlist reorder failed:" : "playlist list reorder failed:", error); }
+      finally { getLibraryActions().finishDragSave(kind); }
+    },
+  });
+}
+function projectLibraryLists(state: ReturnType<ReturnType<typeof getApplicationStore>["getState"]>): void {
+  const library = state.library;
+  if (library.view.rowsVersion !== libraryRowsVersion) {
+    libraryRowsVersion = library.view.rowsVersion;
+    if (library.view.rowsKind === "all") { favoritesUnavailable = library.unavailableBvids; libraryDragVisuals = null; }
+    else if (libraryDragVisuals) { libraryDragVisuals = new Map([...libraryDragVisuals].filter(([kind]) => kind === "favorites")); }
+    playlistsUnavailable = library.unavailableBvids;
+  }
+  if (favoritesList) renderLibraryTrackRows(favoritesList, state, library.favorites, "favorites", "", favoritesUnavailable ?? library.unavailableBvids, libraryDragVisuals?.get("favorites") ?? null, libraryDragHandlers("favorites"), (index, selection) => {
+    if (isLibraryDragClickSuppressed(getLibrarySnapshot(), "favorites", performance.now())) return;
+    playListItem("favorites", libraryQueueEntries(library.favorites), index, selection);
+  });
+  const selected = library.playlists.find(p => p.id === library.selectedPlaylistId) ?? library.playlists[0];
+  if (playlistTracks) renderLibraryTrackRows(playlistTracks, state, selected?.items ?? (emptyLibraryTracks ??= []), "playlist", selected?.id ?? "", playlistsUnavailable ?? library.unavailableBvids, libraryDragVisuals?.get("playlistItems") ?? null, libraryDragHandlers("playlistItems", selected?.id), (index, selection) => {
+    if (selected) playPlaylistEntry(selected, index, selection);
+  });
+  if (!playlistsList) return;
+  const filter = readLibraryFilter(state);
+  const terms = filter.scope === "playlists" && filter.terms.length ? filter.terms : null;
+  const localArtwork = filter.scope === "playlists" && filter.pauseLookups;
+  const visual = libraryDragVisuals?.get("playlists"), inputs = [library.playlists, library.selectedPlaylistId, visual, terms, localArtwork];
+  const queue = state.playbackQueue;
+  const playing = queue.queueSource === "playlist" ? queue.queue[queue.currentIndex] : null;
+  const playbackInputs = [playing && queue.playlistId, playing?.entryId, playing?.bvid];
+  const sameCards = playlistCardInputs && inputs.every((value, index) => Object.is(value, playlistCardInputs?.[index]));
+  if (sameCards && playbackInputs.every((value, index) => value === playlistPlaybackInputs?.[index])) return;
+  playlistCardInputs = inputs;
+  playlistPlaybackInputs = playbackInputs;
+  const handlers = terms ? null : libraryDragHandlers("playlists");
+  playlistCards = library.playlists.map((playlist, index) => {
+    const start = Math.max(0, activeLibraryIndex(queue, "playlist", playlist.id, playlist.items));
+    const before = playlistCards[index];
+    if (sameCards) return before.start === start ? before : { ...before, start };
+    return { key: playlist.id, name: playlist.name, count: playlist.items.length, selected: playlist.id === library.selectedPlaylistId, index, handlers, localArtwork,
+      items: playlist.items, start,
+      onPlay: () => playListItem("playlist", libraryQueueEntries(playlist.items), 0, { playlistId: playlist.id }),
+      onChoose: () => getLibraryActions().choosePlaylist(playlist.id),
+      dragClass: visual?.sourceKey === playlist.id ? "is-dragging" : visual?.targetKey === playlist.id ? "is-drop-" + visual.direction : visual?.touched.has(playlist.id) ? "" : undefined };
+  });
+  setRootPlaylistList(terms ? playlistCards.filter(card => matchesLibraryTerms(terms, card.name)) : playlistCards);
+}
+
+function libraryBindings(): LibraryBindings {
+  const actions = getApplicationStore().actions.library;
+  return { choosePlaylist: actions.choosePlaylist, closeModal: actions.closeModal, submitName: actions.submitName, submitDelete: actions.submitDelete, submitChoose: actions.submitChoose, createAndAdd: actions.createAndAdd, submitImport: actions.submitImport, submitPurge: () => actions.submitPurge(), copyPlaylistLink: actions.copyPlaylistLink, setModalName: actions.setModalName, setModalLink: actions.setModalLink };
+}
+function getLibraryActions() {
+  getPlaybackMessagesActions();
+  const store = getApplicationStore();
+  if (!libraryMounted) {
+    libraryMounted = true; installModalBindings(null, libraryBindings()); let previous: LibrarySnapshot | null = null;
+    const render = (state: ReturnType<typeof store.getState>) => {
+      const before = previous; previous = state.library;
+      if (state.library.view.rowsVersion !== before?.view.rowsVersion) {
+        if (state.library.view.rowsKind === "all" && getLibrarySnapshot().drags.favorites.drag) finishLibraryDrag("favorites");
+        if (getLibrarySnapshot().drags.playlistItems.drag) finishLibraryDrag("playlistItems");
+        if (getLibrarySnapshot().drags.playlists.drag) finishLibraryDrag("playlists");
+      }
+      const bindings = libraryBindings();
+      renderLibrarySnapshot(state.library, before, bindings);
+    };
+    store.subscribe(render); render(store.getState());
+  }
+  return store.actions.library;
+}
+function getLibrarySnapshot() { return getApplicationStore().getState().library; }
+function renderLibraryViews(): void { getLibraryActions().refreshViews(); }
+function loadLibrary(): Promise<void> { return getLibraryActions().loadLibrary(); }
+async function toggleFavorite(video = currentPlayableTrack()) {
+  const result = await getLibraryActions().toggleFavorite(video ?? null); if (!result) return;
+  if ("failed" in result) {
+    window.dispatchEvent(new CustomEvent("bilibili-music-favorite-change", { detail: { bvid: result.track.bvid, title: result.track.title, failed: true } }));
+  } else {
+    window.dispatchEvent(new CustomEvent("bilibili-music-favorite-change", { detail: { bvid: result.track.bvid, title: result.track.title, favorited: result.favorited } }));
+  }
+}
+function toggleCurrentFavorite(): Promise<void> | undefined {
+  const current = currentPlayableTrack();
+  if (current) return toggleFavorite(current);
+}
+function closeLibraryModal(): void { getLibraryActions().closeModal(); }
+function createPlaylist(): void { getLibraryActions().showName("create"); }
+function renameSelectedPlaylist(): void { const p = getLibrarySnapshot().playlists.find(p => p.id === getLibrarySnapshot().selectedPlaylistId); if (p) getLibraryActions().showName("rename", p); }
+function deleteSelectedPlaylist(): void { getLibraryActions().showDelete(); }
+function viewSelectedPlaylistLink(): void { getLibraryActions().showPlaylistLink(); }
+function choosePlaylistAndAdd(video = currentPlayableTrack()): void { getLibraryActions().showChoose(video ?? null); }
+function importFavoritePlaylist(): void { getLibraryActions().showImport(); }
+function openPurgeUnavailableTracksModal(): Promise<void> { return getLibraryActions().showPurge(); }
+function removeTrackFromPlaylist(id: string, bvid: string): Promise<void> { return getLibraryActions().removeTrack(id, bvid); }
+function toggleFavoriteCollection(entry: CollectionEntry): Promise<void> { return getLibraryActions().toggleCollectionFavorite(entry); }
+function choosePlaylistAndAddCollection(entry: CollectionEntry): void { getLibraryActions().showCollectionChoose(entry); }
+function removeCollectionFromPlaylist(id: string, entryId: string): Promise<void> { return getLibraryActions().removeCollection(entryId, id); }
+function markLibraryUnavailable(bvid: string, reason: string): void { getLibraryActions().markUnavailable(bvid, reason); }
+function clearLibraryUnavailable(bvid: string): boolean { return getLibraryActions().clearUnavailable(bvid); }
+function openLoudnessModal(): void { getLibraryActions().openModal("loudness", "响度归一化", ""); }
+
+export { cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, clearLibraryUnavailable, closeLibraryModal, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite, viewSelectedPlaylistLink };

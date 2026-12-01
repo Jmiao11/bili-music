@@ -1,0 +1,81 @@
+import {readPlaybackRevealVersion} from "./shell-stages.ts";
+import type { ApplicationSnapshot } from "../store/application-store.ts";
+import { isHomePopular } from "../store/app-state.ts";
+import type { readLibraryFilter } from "../features/tracks/root-lists.ts";
+
+function restoredSearchLabel(savedAt: number | null, now: number): string {
+  if (savedAt === null) return "";
+  const date = new Date(savedAt);
+  const today = date.toDateString() === new Date(now).toDateString();
+  const day = today ? "今天" : `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+  return `上次搜索 · ${day} ${date.toTimeString().slice(0, 5)}`;
+}
+
+function createShellProjection() {
+  let previous:ApplicationSnapshot|null=null, revealVersion=0;
+  const view={homeMode:"recommendation",homeSource:"",homeTitle:"为你推荐",homeSubtitle:"根据收藏、搜索、歌单和听歌记录生成",homeDay:0,homeCache:"",homeList:"按你的口味生成",homeRefreshTitle:undefined as string|undefined,homeRefreshDisabled:false,homeStatus:"",homeError:"",homeNeedsSetup:false,
+    searchStatus:"搜索结果会显示在这里。",searchRestored:"",resultHidden:false,queueCount:"0 首",favoritesStatus:"收藏的歌曲会显示在这里。",favoritesCount:"0 首",playlistsStatus:"创建歌单，把喜欢的歌放在一起。",playlistTitle:"选择一个歌单",playlistMeta:"歌单里的歌曲会显示在这里。",
+    libraryTitle:"加入歌单",librarySubtitle:"选择一个歌单，或新建后加入。",libraryStatus:"",appearanceStatus:"",purgeBusy:false,pagesTitle:"选择分P",pagesSub:"",pagesStatus:"",restoreHidden:true,restoreDisabled:false,restoreText:"全部恢复",
+    currentView:"home"};
+  return (snapshot:ApplicationSnapshot, now: number, libraryFilter: ReturnType<typeof readLibraryFilter>) => {
+    const {home,search,library,pages,settings}=snapshot;
+    if(home !== previous?.home) {
+      const before=previous?.home, content=home.view.content;
+      if(home.view.status !== null && home.view.status !== before?.view.status) view.homeStatus=home.view.status;
+      if(home.view.rankingError !== null && home.view.rankingError !== before?.view.rankingError) view.homeError=home.view.rankingError.text;
+      if(home.view.refreshDisabled !== null && home.view.refreshDisabled !== before?.view.refreshDisabled) view.homeRefreshDisabled=home.view.refreshDisabled;
+      if(content !== before?.view.content || home.aiHasKey !== before?.aiHasKey) {
+        const popular=isHomePopular(home);
+        view.homeMode=popular ? "popular" : "recommendation";
+        view.homeSource=popular ? "B站音乐区" : "AI 推荐";
+        view.homeTitle=popular ? "发现音乐" : "为你推荐";
+        view.homeSubtitle=popular ? "音乐热门与新歌速递" : "根据收藏、搜索、歌单和听歌记录生成";
+        view.homeCache="";view.homeRefreshTitle=popular ? "每日更新" : "本次会话缓存，手动刷新会重新生成推荐";
+        view.homeList=popular ? "音乐热门" : "推荐列表";
+        if(content.kind !== "mode") {
+          view.homeNeedsSetup=false;
+          if(content.kind === "ranking" && !home.loading) view.homeError=home.error ? "拉取失败，点击重试" : "";
+          if(content.kind === "recommendations" && !home.recommendationLoading) { view.homeError=""; view.homeNeedsSetup=!popular && Boolean(home.recommendationError); }
+        }
+      }
+    }
+    if (isHomePopular(home)) view.homeDay = new Date(now).setHours(0, 0, 0, 0);
+    if(home.aiHasKey!==null || (home.aiHasKey===null && home.view.content.kind==="ranking")) {
+      view.homeRefreshDisabled=home.cooling || Object.values(home.feed).some(section => section.busy);
+      view.homeRefreshTitle=home.cooling?"刚刚更新，请稍后再试":home.forYouAvailable?"刷新为你推荐、音乐热门与新歌速递":"刷新音乐热门与新歌速递";
+    }
+    if(search.view.status !== null && search.view.status !== previous?.search.view.status) view.searchStatus=search.view.status;
+    view.searchRestored=restoredSearchLabel(search.restoredAt, now);
+    if(search.view.resultVisible !== null && search.view.resultVisible !== previous?.search.view.resultVisible) view.resultHidden=!search.view.resultVisible;
+    if(revealVersion !== readPlaybackRevealVersion()) {revealVersion=readPlaybackRevealVersion();view.resultHidden=false;}
+    view.queueCount=`${search.results.length} 首`;
+    if(library.view.rowsVersion !== null && library.view.rowsVersion !== previous?.library.view.rowsVersion) {
+      if(library.view.rowsKind === "all") { const mixed=library.favorites.some(entry=>entry.kind === "collection"); view.favoritesCount=`${library.favorites.length} ${mixed ? "项" : "首"}`;view.favoritesStatus=library.loadError || (mixed ? "点击视频播放，点击合集展开；整体播放暂不包含合集。" : library.favorites.length ? "点击歌曲即可从收藏开始播放。" : "收藏的歌曲会显示在这里。"); }
+      view.playlistsStatus=library.playlists.length ? `${library.playlists.length} 个歌单` : "还没有歌单。";
+      const selected=library.playlists.find(item=>item.id === library.selectedPlaylistId) ?? library.playlists[0];
+      view.playlistTitle=selected?.name ?? "选择一个歌单";view.playlistMeta=selected ? selected.items.some(entry=>entry.kind === "collection") ? `${selected.items.length} 项 · 合集需展开播放` : `${selected.items.length} 首歌曲` : "歌单里的歌曲会显示在这里。";
+    }
+    const session=library.session, prior=previous?.library.session;
+    if(session.open && session.version !== prior?.version) { view.libraryTitle=session.title; view.librarySubtitle=session.subtitle; view.libraryStatus=""; }
+    if(session.status !== prior?.status || session.open && session.version !== prior?.version) view.libraryStatus=session.status;
+    if(library.view.playlistsStatus !== null && library.view.playlistsStatus !== previous?.library.view.playlistsStatus) view.playlistsStatus=library.view.playlistsStatus;
+    // The root used to project settings first; the later library subscriber could overwrite it.
+    if(settings.view.notice && settings.view.notice !== previous?.settings.view.notice && settings.view.notice.text !== (previous?.settings.view.notice?.text ?? "")) view.appearanceStatus=settings.view.notice.text;
+    if(library.view.purgeStatus !== null && library.view.purgeStatus !== previous?.library.view.purgeStatus) view.appearanceStatus=library.view.purgeStatus;
+    if(library.view.purgeBusy !== null) view.purgeBusy=library.view.purgeBusy;
+    if(pages.modal && pages.modal !== previous?.pages.modal) {
+      const modal=pages.modal,key=modal.video.bvid.toLowerCase(),pending=library.disabledPagePending.has(key),cid=library.disabledPagePending.get(key);
+      view.pagesStatus=modal.error;view.pagesTitle="选择分P";view.pagesSub=`${modal.video.title || modal.video.bvid} · 共 ${modal.videos}P`;
+      view.restoreHidden=!library.disabledPages.get(key)?.size && !(pending && cid === null);view.restoreDisabled=pending;view.restoreText=pending && cid === null ? "恢复中…" : "全部恢复";
+    }
+    if(settings.session.navigationVersion && settings.session.navigationVersion !== previous?.settings.session.navigationVersion) {
+      view.currentView=settings.session.currentView ?? "";
+    }
+    if (snapshot.collection.active) view.currentView="collection";
+    else if (previous?.collection.active) view.currentView=settings.session.currentView ?? "home";
+    previous=snapshot;
+    return {...view, libraryFilter};
+  };
+}
+export { createShellProjection };
+export type ShellProjection=ReturnType<ReturnType<typeof createShellProjection>>;

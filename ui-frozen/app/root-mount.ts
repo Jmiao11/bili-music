@@ -1,0 +1,68 @@
+import {pagesModalList,pagesModalRestoreAll,pagesModalClose,mainWindowRefs} from "../platform/main-window-refs.ts";
+import {draftBindings} from "../platform/draft-ports.ts";
+import {createShellProjection} from "./shell-projection.ts";
+import {readShellStages,readSidebarPresentation,readMaximizedPresentation} from "./shell-stages.ts";
+import { installPresentationRender } from "./presentation-refresh.ts";
+import { readDynamicBackgroundPresentation, readImageForegroundPresentation } from "../features/settings/dynamic-background.ts";
+import { pageCallbacks, projectHomeControls } from "./root-controls.ts";
+import { createModalProjection, libraryCallbacks, pagesCallbacks } from "./root-modals.ts";
+import { settingsCallbacks } from "../features/settings/root-settings.ts";
+import { createSettingsControlsProjection } from "../features/settings/settings-controls.ts";
+import App from "./components/App.vue";
+import { playbackCallbacks, projectRootPlayback } from "../features/playback/root-playback.ts";
+import { h, render } from "vue";
+import { initializeStartupPlatform } from "./startup-platform.ts";
+import { initializeApplicationStore, readApplicationStore } from "../store/application-store.ts";
+import type { ApplicationSnapshot } from "../store/application-store.ts";
+import { installRootRefresh, projectRootLists, readLibraryFilter } from "../features/tracks/root-lists.ts";
+import { createSettingsPlatform } from "../features/settings/settings-adapter.ts";
+import { invoke } from "../platform/runtime-api.ts";
+import { collectionCallbacks } from "../features/collections/collection-port.ts";
+import { createQueueDrawerProjection } from "../features/playback/queue-drawer-view.ts";
+import { queueDrawerCallbacks, readQueueDrawerStage, syncQueueDrawer } from "../features/playback/queue-drawer.ts";
+const projectDrawer = createQueueDrawerProjection();
+const projectShell=createShellProjection();
+const projectSettingsControls=createSettingsControlsProjection();
+const projectModals = createModalProjection();
+let lastPages: ReturnType<typeof projectModals>["pages"] = null;
+// Removing a focused node can synchronously commit again through native focus handlers.
+let renderingRoot = false, pendingRender = false;
+function renderRoot(snapshot: ApplicationSnapshot): void {
+  if (renderingRoot) { pendingRender = true; return; }
+  renderingRoot = true;
+  try {
+    do {
+      pendingRender = false;
+      renderSnapshot(snapshot);
+      if (pendingRender) snapshot = readApplicationStore().getState();
+    } while (pendingRender);
+  } finally {
+    renderingRoot = false;
+  }
+}
+function renderSnapshot(snapshot: ApplicationSnapshot): void {
+  const host = document.querySelector("#app");
+  if (!host) throw new Error("Application root host is missing");
+  const lists = projectRootLists(snapshot);
+  const modals = projectModals(snapshot);
+  const pageFocus = snapshot.pages.modal && modals.pages !== lastPages &&
+    (pagesModalList?.contains(document.activeElement) || document.activeElement === pagesModalRestoreAll);
+  lastPages = modals.pages;
+  const drawer = projectDrawer(snapshot.playbackQueue, readQueueDrawerStage());
+  render(h(App, { drawer, drawerCallbacks:queueDrawerCallbacks, mainWindowRefs,draftBindings,shell:projectShell(snapshot, window.Date.now(), readLibraryFilter(snapshot)), stages:readShellStages(),sidebar:readSidebarPresentation(),maximized:readMaximizedPresentation(),background:readDynamicBackgroundPresentation(),foreground:readImageForegroundPresentation(drawer.stage.open), modals, libraryCallbacks, pagesCallbacks, settingsCallbacks, settingsControls:projectSettingsControls(snapshot.settings,document.documentElement.dataset.platform),homeControls: projectHomeControls(snapshot.home), pageCallbacks, snapshot, callbacks: playbackCallbacks, collectionCallbacks, lists, playback: projectRootPlayback(snapshot) }), host);
+  syncQueueDrawer(drawer);
+  if (pageFocus) pagesModalClose?.focus({preventScroll:true});
+}
+function mountApplication(): void {
+  initializeStartupPlatform();
+  initializeApplicationStore({
+    settings: createSettingsPlatform(), now: () => window.Date.now(), invoke, setTimeout: (callback, delay) => window.setTimeout(callback, delay),
+    clearTimeout: id => window.clearTimeout(id), report: (level, message, error) => console[level](message, error),
+  }, renderRoot);
+  installRootRefresh(() => renderRoot(readApplicationStore().getState()));
+  installPresentationRender(() => renderRoot(readApplicationStore().getState()));
+}
+
+mountApplication();
+
+export {};

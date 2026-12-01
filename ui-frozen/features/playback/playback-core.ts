@@ -1,0 +1,1358 @@
+import {revealPlaybackBar} from "../../app/shell-stages.ts";
+import { recentPage } from "../recent/recent-state.ts";
+import { installPageCallbacks } from "../../app/root-controls.ts";
+import { readSearchDraft } from "../../platform/draft-ports.ts";
+import { installPlaybackCallbacks } from "./root-playback.ts";
+import { findEnabledPageIndex, isPageDisabled, pickRandomEnabledPageIndex } from "../pages/page-selection.ts";
+import { buildDisplayTrack, displayThumbnailUrl, formatDuration, isBvId, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, unavailableTrackReason } from "../../shared/track-utils.ts";
+import type { SearchPageCommit } from "../search/search-state.ts";
+import { invoke } from "../../platform/runtime-api.ts";
+import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
+import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLAYBACK_STATE_SAVE_INTERVAL_MS } from "../../shared/controller-runtime.ts";
+import { lufsToGain, readShuffleCollectionPrefs, shouldRecoverAudio } from "./playback-policy.ts";
+import { clearPlaybackNotice, showPlaybackNotice } from "./playback-notice.ts";
+import type { PageSelection } from "../tracks/track-list-model.ts";
+import type { QueueInput } from "./playback-queue-state.ts";
+import { getApplicationStore } from "../home/home.ts";
+import { clearLibraryUnavailable, getLibrarySnapshot, markLibraryUnavailable, openLoudnessModal, renderLibraryViews } from "../library/library-ui.ts";
+import { openCurrentPagesModal } from "../pages/video-pages.ts";
+import { appendSearchDisplay, fillSearchMetadata, getSearchSnapshot, recognizeSearchBv, renderSearchResults, resetSearchForBv, runSearch, setSearchPlaybackBusy } from "../search/search.ts";
+import { getPlaybackCommands, isLoudnessNormalizationEnabled, setNormalizationGain } from "../settings/appearance.ts";
+import { setPlaybackStatus } from "./playback-messages.ts";
+type PlaybackStartPage = Partial<Omit<CommandContract.VideoPage, "page" | "cid"> & Pick<CommandContract.PlaybackState, "page" | "cid">>;
+
+let cacheRequestPromise: Promise<void> | null = null;
+let recoveryPromise: Promise<void> | null = null;
+
+type AudioSource = Pick<CommandContract.AudioResponse, "audioUrl" | "audioId" | "isFallback">;
+type SourcePosition = { position: number; playing: boolean };
+type QualitySourceSwap = {
+  version: number;
+  choice: number;
+  sourceUrl: string;
+  intent: SourcePosition & { duration: number };
+  waitingForPosition: boolean;
+  done: Promise<void>;
+};
+let qualityChoice = 0;
+let qualitySourceSwap: QualitySourceSwap | null = null;
+
+
+function getRequestSnapshot() { return getApplicationStore().getState().playbackRequest; }
+function getRequestActions() { return getApplicationStore().actions.playbackRequest; }
+
+function getSessionSnapshot() { return getApplicationStore().getState().playbackSession; }
+function getSessionActions() { return getApplicationStore().actions.playbackSession; }
+
+function getQueueSnapshot() { return getApplicationStore().getState().playbackQueue; }
+function getQueueActions() { return getApplicationStore().actions.playbackQueue; }
+
+function currentTrackSnapshot() {
+  const displayTrack = getQueueSnapshot().currentDisplayTrack;
+  if (
+    displayTrack &&
+    getSessionSnapshot().currentPages.length > 1 &&
+    getQueueSnapshot().currentIndex >= 0 &&
+    getQueueSnapshot().currentIndex < getQueueSnapshot().queue.length
+  ) {
+    return {
+      ...displayTrack,
+      hasCurrent: true,
+    };
+  }
+
+  const video = getQueueActions().activeTrack();
+  return {
+    bvid: video?.bvid ?? "",
+    title: video?.title ?? "尚未播放",
+    uploader: video?.uploader ?? "—",
+    thumbnailUrl: displayThumbnailUrl(video?.thumbnailUrl ?? ""),
+    durationSeconds: Number(video?.durationSeconds) || 0,
+    hasCurrent:
+      getQueueSnapshot().currentIndex >= 0 &&
+      getQueueSnapshot().currentIndex < getQueueSnapshot().queue.length,
+  };
+}
+
+function currentPlayableTrack(): CommandContract.TrackSnapshotInput | null {
+  if (
+    getQueueSnapshot().currentIndex < 0 ||
+    getQueueSnapshot().currentIndex >= getQueueSnapshot().queue.length
+  ) {
+    return null;
+  }
+  const track = normalizeTrack(getQueueActions().activeTrack());
+  return track.bvid ? track : null;
+}
+
+function resetCurrentPageState() {
+  getSessionActions().setCurrentPages([]);
+  getQueueActions().resetPage();
+
+}
+
+function hasMultipleCurrentPages() {
+  return getSessionSnapshot().currentPages.length > 1;
+}
+
+function currentVideoPage() {
+  if (!hasMultipleCurrentPages()) {
+    return null;
+  }
+  return getSessionSnapshot().currentPages[getQueueSnapshot().currentPageIndex] ?? null;
+}
+
+function currentAudioCacheCid() {
+  return currentVideoPage()?.cid ?? getSessionSnapshot().currentPages[0]?.cid ?? null;
+}
+
+
+async function loadPagesForCurrentVideo(video: CommandContract.TrackSnapshotInput, requestVersion: number, knownPage: PlaybackStartPage | null = null) {
+  resetCurrentPageState();
+  try {
+    const pages = await invoke("get_video_pages", { bvId: video.bvid });
+    if (!getRequestActions().isCurrent(requestVersion)) {
+      return false;
+    }
+    getSessionActions().setCurrentPages((Array.isArray(pages) ? pages : [])
+      .map(normalizeVideoPage)
+      .filter((page) => page.cid > 0));
+    getQueueActions().selectPage(0);
+
+  } catch (error) {
+    let fallback: CommandContract.VideoPage[] = [];
+    try {
+      const cached = await invoke("get_cached_video_pages", { bvids: [video.bvid] });
+      fallback = (cached?.[video.bvid]?.pages ?? []).map((page, index) => normalizeVideoPage({ ...page, durationSeconds: page.duration }, index)).filter(page => page.cid > 0);
+    } catch { /* 磁盘缓存不可用时继续尝试已知分P。 */ }
+    if (getRequestActions().isCurrent(requestVersion)) {
+      if (!fallback.length && knownPage?.cid) {
+        fallback = [normalizeVideoPage({ cid: knownPage.cid, page: knownPage.page ?? 1, part: knownPage.part ?? video.title, durationSeconds: knownPage.durationSeconds ?? video.durationSeconds }, 0)];
+      }
+      if (fallback.length) {
+        getSessionActions().setCurrentPages(fallback);
+        getQueueActions().selectPage(0);
+        return true;
+      }
+      console.warn(`get_video_pages failed for ${video.bvid}; treating as single-P:`, error);
+      resetCurrentPageState();
+      showPlaybackNotice("分P列表获取失败，暂按单个视频播放。");
+    }
+  }
+  return getRequestActions().isCurrent(requestVersion);
+}
+
+function emitCurrentTrackChanged() {
+  const snapshot = currentTrackSnapshot();
+  const cid = currentAudioCacheCid();
+  const identity = JSON.stringify([snapshot.bvid, cid === null ? "page" : "cid", cid ?? getQueueSnapshot().currentPageIndex]);
+  if (identity !== getSessionSnapshot().lastEmittedTrackIdentity) {
+    getSessionActions().setTrackIdentity(identity);
+    getSessionActions().setPlayRecorded(false);
+    getSessionActions().setLoudnessAnalyzed(false);
+    getSessionActions().setCacheRequested(false);
+    cacheRequestPromise = null;
+  }
+  window.dispatchEvent(
+    new CustomEvent("bilibili-music-trackchange", {
+      detail: snapshot,
+    }),
+  );
+}
+
+function resetRandomRemaining() { getQueueActions().resetRandom(Math.random); }
+
+function markRandomIndexPlayed(index: number) { getQueueActions().markPlayed(index); }
+
+function stopAudioElement() {
+  window.recordPlaybackDiag("stopAudioElement", String(new Error().stack ?? "").split("\n").slice(1, 5).join(" | "));
+  getRequestActions().invalidateAudio();
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+}
+
+async function cancelCurrentPlayback() {
+  getRequestActions().beginRequest();
+  stopAudioElement();
+  setSearchPlaybackBusy(false);
+  try {
+    await invoke("cancel_prepare_audio");
+  } catch {
+    // There may be no active resolver to cancel.
+  }
+}
+
+let playbackStateWrite: Promise<void> | null = null;
+let pendingPlaybackClears = 0;
+let closeSaveVersion = 0;
+function enqueuePlaybackStateWrite(write: () => Promise<unknown>, errorMessage: string, immediate = false) {
+  const previous = playbackStateWrite;
+  const operation = previous && !immediate ? previous.then(write) : write();
+  const handled = operation.then(
+    () => {}, error => console.warn(errorMessage, error),
+  );
+  // A later clear must wait for both saves, even if the close save finishes first.
+  const pending = previous && immediate ? Promise.all([previous, handled]).then(() => {}) : handled;
+  playbackStateWrite = pending;
+  void pending.then(() => { if (playbackStateWrite === pending) playbackStateWrite = null; });
+  return pending;
+}
+
+function clearPendingResume() {
+  getSessionActions().setPendingResume(null);
+  getSessionActions().setResumeInProgress(false);
+}
+
+function savePlaybackState() {
+  persistPlaybackState(false);
+}
+
+function savePlaybackStateOnUnload() {
+  persistPlaybackState(true);
+}
+
+function persistPlaybackState(onUnload: boolean) {
+  getSessionActions().setLastSavedAt(Date.now());
+  if (getQueueSnapshot().queue.length === 0) {
+    pendingPlaybackClears++;
+    void enqueuePlaybackStateWrite(() => invoke("clear_playback_state"), "clear playback state failed:")
+      .then(() => { pendingPlaybackClears--; });
+    return;
+  }
+
+  const page = currentVideoPage();
+  const resume = getSessionSnapshot().pendingResume;
+  const currentTime = getQualitySwitchIntent()?.position ?? Number(audio.currentTime);
+  const hasCollections = getQueueSnapshot().queue.some(entry => entry.collection);
+  const state: CommandContract.PlaybackState = {
+    version: hasCollections ? 2 : 1,
+    queue: hasCollections ? getQueueActions().persistedQueue() : getQueueSnapshot().queue.map(playbackTrackSnapshot),
+    ...(hasCollections ? { traversal: getQueueActions().persistedTraversal() } : {}),
+    currentIndex: Math.max(
+      0,
+      Math.min(getQueueSnapshot().currentIndex, getQueueSnapshot().queue.length - 1),
+    ),
+    positionSeconds: resume?.positionSeconds ??
+      (getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection && getRequestSnapshot().activeAudioVersion !== getRequestSnapshot().requestVersion ? 0 : Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0),
+    page: resume?.page ?? page?.page ?? null,
+    cid: resume?.cid ?? page?.cid ?? null,
+    savedAt: Math.floor(Date.now() / 1000),
+  };
+  const immediate = onUnload && pendingPlaybackClears === 0;
+  if (immediate) closeSaveVersion++;
+  const version = closeSaveVersion;
+  enqueuePlaybackStateWrite(async () => {
+    // An immediate close save supersedes snapshots still waiting to be sent.
+    if (version === closeSaveVersion) await invoke("save_playback_state", { state });
+  }, "save playback state failed:", immediate);
+}
+
+function renderPlaybackTrack(track: Pick<CommandContract.TrackSnapshotInput, "title" | "uploader" | "thumbnailUrl">) {
+  const { queue, currentIndex } = getQueueSnapshot();
+  const entry = queue[currentIndex], collection = entry?.collection;
+  const videoTitle = collection ? collection.data.snapshot.items[collection.memberIndex]?.title ?? "" : entry?.title ?? "";
+  getApplicationStore().actions.playbackDisplay.setRenderedTrack({
+    title: track.title, uploader: track.uploader, thumbnailUrl: displayThumbnailUrl(track.thumbnailUrl), videoTitle,
+    actionTrack: currentPlayableTrack(),
+  });
+}
+
+function renderRestoredPlaybackUi(track: CommandContract.TrackSnapshotInput, positionSeconds: number, status = "已恢复上次播放，点击播放继续。") {
+  const totalSeconds = Math.max(0, Number(track.durationSeconds) || 0);
+  const safePosition = Math.max(
+    0,
+    Math.min(Number(positionSeconds) || 0, totalSeconds || Number(positionSeconds) || 0),
+  );
+  const sliderMax = Math.max(totalSeconds, safePosition);
+  renderPlaybackTrack(track);
+  getApplicationStore().actions.playbackDisplay.restoreProgress(safePosition, sliderMax, formatDuration(totalSeconds));
+  setPlaybackStatus(status);
+}
+
+async function restorePlaybackState() {
+  const version = getRequestSnapshot().requestVersion;
+  try {
+    const state = await invoke("get_playback_state");
+    if (
+      !getRequestActions().isCurrent(version) ||
+      !state ||
+      !Array.isArray(state.queue) ||
+      state.queue.length === 0 ||
+      getQueueSnapshot().queue.length > 0 ||
+      getQueueSnapshot().currentIndex >= 0 ||
+      audio.currentSrc
+    ) {
+      return;
+    }
+
+    setQueue(state.queue, { save: false });
+    getQueueActions().restoreSelection(state.currentIndex);
+    if (state.version === 2 && state.traversal) getQueueActions().restoreTraversal(state.traversal);
+    else resetRandomRemaining();
+    updateQueueUi();
+    renderLibraryViews();
+    const track = currentPlayableTrack();
+    if (!track) {
+      return;
+    }
+    const resume = {
+      positionSeconds: Math.max(0, Number(state.positionSeconds) || 0),
+      page: state.page == null ? null : Math.max(1, Math.round(Number(state.page) || 1)),
+      cid: state.cid == null ? null : Math.max(0, Math.round(Number(state.cid) || 0)),
+    };
+    getSessionActions().setPendingResume(resume);
+    renderRestoredPlaybackUi(track, resume.positionSeconds);
+    emitCurrentTrackChanged();
+  } catch (error) {
+    console.warn("restore playback state failed:", error);
+  }
+}
+
+function setQueue(videos: readonly QueueInput[], { save = true } = {}) {
+  clearPendingResume();
+  getQueueActions().replaceQueue(videos);
+  getRequestActions().resetFailures();
+  resetCurrentPageState();
+  clearPlaybackNotice();
+  resetRandomRemaining();
+  updateQueueUi();
+  renderLibraryViews();
+  emitCurrentTrackChanged();
+  if (save) {
+    savePlaybackState();
+  }
+}
+
+function appendSearchResults(videos: readonly CommandContract.SearchVideo[], page?: SearchPageCommit) {
+  const uniqueVideos = appendSearchDisplay(videos, (unique) => {
+    if (getQueueActions().appendSearchQueue(unique, getSearchSnapshot().requestVersion, Math.random)) {
+      savePlaybackState();
+    }
+  }, page);
+  if (uniqueVideos.length === 0) {
+    updateQueueUi();
+    return 0;
+  }
+  updateQueueUi();
+  emitCurrentTrackChanged();
+  return uniqueVideos.length;
+}
+
+function updateQueueUi() {
+  void getSearchSnapshot();
+}
+
+
+function playCurrentVideoPage(page: CommandContract.VideoPage) {
+  clearPendingResume();
+  const pageIndex = getSessionSnapshot().currentPages.findIndex(
+    (candidate) => candidate.cid === page.cid || candidate.page === page.page,
+  );
+  if (pageIndex < 0 || pageIndex === getQueueSnapshot().currentPageIndex) {
+    return;
+  }
+  if (getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection) {
+    getQueueActions().selectCollectionPage(pageIndex, currentAudioCacheCid(), getRequestSnapshot().activeAudioVersion === getRequestSnapshot().requestVersion);
+  } else getQueueActions().selectPage(pageIndex);
+
+  loadCurrentTrack({ keepPage: true });
+}
+
+
+function showLoudnessNormalizationDialog() {
+  openLoudnessModal();
+}
+
+function waitForAudioMetadata() {
+  return waitForRecoveryMetadata(getRequestSnapshot().requestVersion);
+}
+
+function recoveryAttemptsFor(version: number) {
+  if (getSessionSnapshot().recoveryVersion !== version) {
+    getSessionActions().setRecoveryVersion(version);
+    getSessionActions().setRecoveryAttempts(0);
+  }
+  return getSessionSnapshot().recoveryAttempts;
+}
+
+function refundRecoveryAttempt(version: number) {
+  if (getSessionSnapshot().recoveryVersion === version) getSessionActions().setRecoveryAttempts(getSessionSnapshot().recoveryAttempts - 1);
+}
+
+function waitForRecoveryMetadata(version: number, sourceUrl?: string) {
+  const hasSource = () => sourceUrl === undefined || audio.currentSrc === sourceUrl;
+  if (audio.readyState >= HTMLMediaElement.HAVE_METADATA && hasSource()) return Promise.resolve(true);
+  return new Promise<boolean>((resolve, reject) => {
+    const cleanup = () => {
+      audio.removeEventListener("loadedmetadata", loaded);
+      audio.removeEventListener("error", failed);
+      audio.removeEventListener("emptied", emptied);
+      if (timer !== undefined) window.clearTimeout(timer);
+      unsubscribe?.();
+    };
+    const loaded = () => {
+      if (hasSource()) { cleanup(); resolve(true); }
+    };
+    const failed = (event: Event) => {
+      if (sourceUrl !== undefined && (audio.src !== sourceUrl || !audio.error ||
+          (audio.currentSrc && !hasSource()) || event.timeStamp < getRequestSnapshot().audioActivatedAt)) return;
+      cleanup();
+      reject(audio.error ?? new Error("audio metadata load failed"));
+    };
+    const emptied = () => {
+      if (!getRequestActions().isCurrent(version)) { cleanup(); resolve(false); }
+    };
+    const unsubscribe = sourceUrl === undefined ? undefined : getApplicationStore().subscribe(emptied);
+    const timer = sourceUrl === undefined ? undefined : window.setTimeout(() => {
+      cleanup();
+      reject(new Error("audio metadata load timed out"));
+    }, 10_000);
+    audio.addEventListener("loadedmetadata", loaded);
+    audio.addEventListener("error", failed);
+    audio.addEventListener("emptied", emptied);
+  });
+}
+
+async function replaceAudioAndSeek(
+  version: number,
+  info: AudioSource,
+  preference: CommandContract.AudioQuality,
+  resumeAt: () => SourcePosition,
+  ownsSource?: () => boolean,
+) {
+  const isCurrent = ownsSource ?? (() => getRequestActions().isCurrent(version));
+  const previousId = getApplicationStore().getState().playbackDisplay.audioQuality.audioId;
+  getRequestActions().replaceAudio(info.audioUrl, performance.now());
+  getApplicationStore().actions.playbackDisplay.setAudioQuality({ preference, audioId: info.audioId ?? null, isFallback: info.isFallback ?? false });
+  if (previousId !== (info.audioId ?? null)) {
+    getSessionActions().setCacheRequested(false);
+    getSessionActions().setLoudnessAnalyzed(false);
+    refreshTrackLoudness();
+  }
+  audio.src = info.audioUrl;
+  audio.load();
+  const loaded = await waitForRecoveryMetadata(version, ownsSource ? info.audioUrl : undefined);
+  if (!loaded || !isCurrent()) return "while loading metadata";
+  const { position, playing } = resumeAt();
+  const endPadding = ownsSource ? 0 : 1;
+  const maxPosition = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - endPadding) : position;
+  audio.currentTime = Math.min(Math.max(0, position), maxPosition);
+  if (playing) await audio.play();
+  return isCurrent() ? null : "after play";
+}
+
+async function recoverCurrentAudio(version: number, sourceUrl: string, position: number, wasPlaying: boolean) {
+  if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl) {
+    window.recordPlaybackDiag("audio-recovery", "abandoned before prepare_audio");
+    return;
+  }
+  const video = getQueueActions().activeTrack();
+  if (!video) return;
+  const page = currentVideoPage();
+  const quality = getApplicationStore().getState().playbackDisplay.audioQuality;
+  getSessionActions().setRecoveryAttempts(getSessionSnapshot().recoveryAttempts + 1);
+  window.recordPlaybackDiag("audio-recovery", `start attempt=${getSessionSnapshot().recoveryAttempts} position=${position}`);
+  try {
+    const info = await invoke("prepare_audio", {
+      ...(quality.preference !== "highest" ? { quality: quality.preference } : {}),
+      ...(quality.audioId !== null ? { audioId: quality.audioId } : {}),
+      bvId: video.bvid,
+      cid: page?.cid ?? null,
+      cacheCid: currentAudioCacheCid(),
+      page: page?.page ?? null,
+      part: page?.part ?? null,
+      durationSeconds: page?.durationSeconds ?? null,
+    });
+    if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl) {
+      refundRecoveryAttempt(version);
+      window.recordPlaybackDiag("audio-recovery", "abandoned after prepare_audio");
+      return;
+    }
+    const abandoned = await replaceAudioAndSeek(version, info, quality.preference, () => ({ position, playing: wasPlaying }));
+    if (abandoned) {
+      refundRecoveryAttempt(version);
+      window.recordPlaybackDiag("audio-recovery", `abandoned ${abandoned}`);
+      return;
+    }
+    window.recordPlaybackDiag("audio-recovery", `success attempt=${getSessionSnapshot().recoveryAttempts}`);
+  } catch (error) {
+    if (!getRequestActions().isCurrent(version) || String(error).includes("audio resolution was cancelled")) {
+      refundRecoveryAttempt(version);
+      window.recordPlaybackDiag("audio-recovery", `abandoned: ${error}`);
+      return;
+    }
+    window.recordPlaybackDiag("audio-recovery", `failed: ${error}`);
+    showPlaybackNotice(`${playbackFailureMessage(error)}，播放已中断。`, { persistent: true });
+  }
+}
+
+function getQualitySourceSwap() {
+  return qualitySourceSwap && getRequestActions().isCurrent(qualitySourceSwap.version) ? qualitySourceSwap : null;
+}
+
+function getQualitySwitchIntent() {
+  const swap = getQualitySourceSwap();
+  return swap?.waitingForPosition ? swap.intent : null;
+}
+
+async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) {
+  const choice = ++qualityChoice;
+  const { requestVersion: version } = getRequestSnapshot();
+  const previousSwap = getQualitySourceSwap();
+  if (previousSwap) {
+    // The latest choice owns the already-started media handoff until it settles.
+    previousSwap.choice = choice;
+    await previousSwap.done;
+    if (choice !== qualityChoice || !getRequestActions().isCurrent(version)) return;
+  }
+  const { activeAudioVersion, activeAudioUrl: sourceUrl } = getRequestSnapshot();
+  const previousQuality = getApplicationStore().getState().playbackDisplay.audioQuality;
+  const session = getSessionSnapshot();
+  if (recoveryPromise || session.pendingResume || session.resumeInProgress ||
+      getSearchSnapshot().playbackBusy || activeAudioVersion !== version ||
+      !sourceUrl || audio.currentSrc !== sourceUrl || audio.ended ||
+      audio.readyState < HTMLMediaElement.HAVE_METADATA || previousQuality.audioId == null || previousQuality.isFallback || quality === previousQuality.preference) return;
+
+  const video = getQueueActions().activeTrack();
+  if (!video) return;
+  const page = currentVideoPage();
+  const isSameAudio = () => getRequestActions().isCurrent(version) &&
+    getRequestSnapshot().activeAudioUrl === sourceUrl && audio.currentSrc === sourceUrl && !audio.ended;
+  const stillSelected = () => choice === qualityChoice && !recoveryPromise;
+  let info: CommandContract.AudioResponse;
+  try {
+    info = await invoke("prepare_audio", {
+      quality,
+      bvId: video.bvid,
+      cid: page?.cid ?? null,
+      cacheCid: currentAudioCacheCid(),
+      page: page?.page ?? null,
+      part: page?.part ?? null,
+      durationSeconds: page?.durationSeconds ?? null,
+    });
+  } catch (error) {
+    if (stillSelected() && isSameAudio() && !String(error).includes("audio resolution was cancelled")) {
+      showPlaybackNotice("切换音质失败，继续使用当前音质");
+    }
+    return;
+  }
+  if (!stillSelected() || info.audioId == null || info.audioId === previousQuality.audioId) return;
+  if (getApplicationStore().getState().playbackDisplay.isSeeking) {
+    await new Promise<void>(resolve => {
+      const unsubscribe = getApplicationStore().subscribe(state => {
+        if (state.playbackDisplay.isSeeking && isSameAudio() && stillSelected()) return;
+        unsubscribe();
+        resolve();
+      });
+    });
+  }
+  if (!stillSelected() || !isSameAudio()) return;
+
+  const swap: QualitySourceSwap = {
+    version, choice, sourceUrl: info.audioUrl,
+    intent: { position: audio.currentTime, playing: !audio.paused, duration: audio.duration },
+    waitingForPosition: true,
+    done: Promise.resolve(),
+  };
+  const ownsSource = () => swap.choice === qualityChoice && getRequestActions().isCurrent(version) &&
+    getRequestSnapshot().activeAudioUrl === swap.sourceUrl && audio.src === swap.sourceUrl;
+  const seekAndResume = () => {
+    swap.waitingForPosition = false;
+    return swap.intent;
+  };
+  const changeSource = async () => {
+    try {
+      await replaceAudioAndSeek(version, info, quality, seekAndResume, ownsSource);
+    } catch (error) {
+      if (!ownsSource()) return;
+      if (!swap.waitingForPosition && audio.paused && error instanceof DOMException && error.name === "AbortError") return;
+      swap.sourceUrl = sourceUrl;
+      swap.waitingForPosition = true;
+      try {
+        const abandoned = await replaceAudioAndSeek(version, { ...previousQuality, audioUrl: sourceUrl }, previousQuality.preference, seekAndResume, ownsSource);
+        if (!abandoned && choice === qualityChoice) showPlaybackNotice("切换音质失败，已恢复原音质");
+      } catch {
+        if (ownsSource() && choice === qualityChoice) showPlaybackNotice("切换音质失败，播放已中断。", { persistent: true });
+      }
+    } finally {
+      if (qualitySourceSwap === swap) qualitySourceSwap = null;
+    }
+  };
+  qualitySourceSwap = swap;
+  swap.done = changeSource();
+  await swap.done;
+}
+
+function handleAudioRecoveryError(event: Event) {
+  if (getQualitySourceSwap()) return;
+  const version = getRequestSnapshot().requestVersion;
+  const isCurrent = getRequestSnapshot().activeAudioVersion === version &&
+    getRequestSnapshot().activeAudioUrl === audio.currentSrc &&
+    event.timeStamp >= getRequestSnapshot().audioActivatedAt;
+  if (!isCurrent) return;
+  const attempts = recoveryAttemptsFor(version);
+  if (recoveryPromise) {
+    if (audio.error?.code === 2 && isCurrent) {
+      window.recordPlaybackDiag("audio-recovery", "abandoned: recovery already running");
+    }
+    return;
+  }
+  if (!shouldRecoverAudio(audio.error?.code, isCurrent, getSessionSnapshot().playingAudioVersion === version, attempts)) {
+    if (audio.error?.code === 2 && isCurrent && getSessionSnapshot().playingAudioVersion === version && attempts >= MAX_AUDIO_RECOVERIES) {
+      window.recordPlaybackDiag("audio-recovery", "limit reached");
+      showPlaybackNotice(`${playbackFailureMessage("request failed")}，播放已中断。`, { persistent: true });
+    }
+    return;
+  }
+  const sourceUrl = audio.currentSrc;
+  const position = audio.currentTime;
+  const wasPlaying = getSessionSnapshot().playbackIntended;
+  ++qualityChoice;
+  const recovery = Promise.resolve().then(() => recoverCurrentAudio(version, sourceUrl, position, wasPlaying));
+  recoveryPromise = recovery;
+  const clear = () => { if (recoveryPromise === recovery) recoveryPromise = null; };
+  void recovery.then(clear, clear);
+}
+
+
+function refreshTrackLoudness() {
+  const queryVersion = getSessionActions().nextLoudnessQuery();
+  const requestVersion = getRequestSnapshot().requestVersion;
+  setNormalizationGain(1);
+  if (!isLoudnessNormalizationEnabled()) return;
+  const bvid = getQueueActions().activeTrack()?.bvid;
+  const cid = currentVideoPage()?.cid ?? getSessionSnapshot().currentPages[0]?.cid;
+  if (!bvid || !cid) {
+    console.warn("track loudness unavailable: missing bvid/cid");
+    return;
+  }
+  const audioId = getApplicationStore().getState().playbackDisplay.audioQuality.audioId;
+  invoke("get_track_loudness", { key: `${bvid}:${cid}`, ...(audioId !== null ? { audioId } : {}) }).then((lufs) => {
+    if (queryVersion !== getSessionSnapshot().loudnessQueryVersion || !getRequestActions().isCurrent(requestVersion)) return;
+    if (lufs === null || !Number.isFinite(lufs)) {
+      console.warn("track loudness unavailable:", `${bvid}:${cid}`);
+    }
+    setNormalizationGain(lufsToGain(lufs));
+  }).catch((error) => {
+    if (queryVersion !== getSessionSnapshot().loudnessQueryVersion || !getRequestActions().isCurrent(requestVersion)) return;
+    setNormalizationGain(1);
+    console.warn("get_track_loudness failed:", error);
+  });
+}
+
+function analyzeCurrentTrackAtThreshold() {
+  if (getSessionSnapshot().loudnessAnalyzedForCurrentTrack || !isLoudnessNormalizationEnabled()) return;
+  const dur = Number(audio.duration);
+  const threshold = dur > 0 ? Math.min(30, dur * 0.9) : 30;
+  if (audio.currentTime < threshold) return;
+  const bvid = getQueueActions().activeTrack()?.bvid;
+  const cid = currentVideoPage()?.cid ?? getSessionSnapshot().currentPages[0]?.cid;
+  const audioUrl = getRequestSnapshot().activeAudioUrl;
+  const audioId = getApplicationStore().getState().playbackDisplay.audioQuality.audioId;
+  if (!bvid || !cid || !audioUrl) return;
+
+  getSessionActions().setLoudnessAnalyzed(true);
+  const requestVersion = getRequestSnapshot().requestVersion;
+  const startAnalysis = () => {
+    if (!getRequestActions().isCurrent(requestVersion) || audioUrl !== getRequestSnapshot().activeAudioUrl || !isLoudnessNormalizationEnabled()) return;
+    invoke("analyze_track_loudness", { audioUrl, key: `${bvid}:${cid}`, ...(audioId !== null ? { audioId } : {}) }).then((lufs) => {
+      if (!getRequestActions().isCurrent(requestVersion) || audioUrl !== getRequestSnapshot().activeAudioUrl) return;
+      if (lufs === null || !Number.isFinite(lufs)) {
+        console.warn("track loudness analysis unavailable:", `${bvid}:${cid}`);
+        return;
+      }
+      setNormalizationGain(lufsToGain(lufs));
+    }).catch((error) => {
+      console.warn("analyze_track_loudness failed:", error);
+    });
+  };
+  if (cacheRequestPromise) {
+    void cacheRequestPromise.then(startAnalysis);
+  } else {
+    startAnalysis();
+  }
+}
+
+async function loadCurrentTrack({
+  keepPage = false,
+  startPage = !keepPage && getQueueSnapshot().queueSource === "recent" ? recentPage(getApplicationStore().getState().recent.items.find(item => item.bvid.toLowerCase() === getQueueActions().activeTrack()?.bvid.toLowerCase())) : null,
+  resumePosition = null,
+  randomStartPage = false,
+  onRequestStarted,
+}: { onRequestStarted?: (version: number) => void; keepPage?: boolean; startPage?: PlaybackStartPage | null; resumePosition?: number | null; randomStartPage?: boolean } = {}) {
+  let owner = getQueueSnapshot().queue[getQueueSnapshot().currentIndex];
+  let video = getQueueActions().activeTrack();
+  if (!video) {
+    return;
+  }
+
+  const requestVersion = getRequestActions().beginRequest();
+  onRequestStarted?.(requestVersion);
+  const quality = getApplicationStore().getState().settings.audioQuality;
+  const previousAudioId = getApplicationStore().getState().playbackDisplay.audioQuality.audioId;
+  getApplicationStore().actions.playbackDisplay.setAudioQuality({ preference: quality, audioId: null, isFallback: false });
+  stopAudioElement();
+  setSearchPlaybackBusy(true);
+  revealPlaybackBar();
+  setPlaybackStatus("正在解析音频…");
+
+  try {
+    const entry = owner;
+    if (entry.collection && getQueueSnapshot().collectionNeedsRefresh) {
+      const reference = entry.entryId && (getQueueSnapshot().queueSource === "favorites" || getQueueSnapshot().queueSource === "playlist")
+        ? { entryId: entry.entryId, playlistId: getQueueSnapshot().playlistId } : null;
+      const result = await getApplicationStore().actions.collection.resolveForPlayback(entry.collection.data, reference, () => getRequestActions().isCurrent(requestVersion));
+      if (!result) return;
+      const sameOwner = getQueueSnapshot().queue[getQueueSnapshot().currentIndex] === owner;
+      getQueueActions().freezeCollection(result.snapshot, readShuffleCollectionPrefs().order, Math.random);
+      if (sameOwner) owner = getQueueSnapshot().queue[getQueueSnapshot().currentIndex];
+      if (result.notice) showPlaybackNotice(result.notice);
+      video = getQueueActions().activeTrack();
+      if (!video) return;
+      randomStartPage = getQueueSnapshot().shuffle && readShuffleCollectionPrefs().order === "random";
+    }
+    if (!keepPage) {
+      const stillCurrent = await loadPagesForCurrentVideo(video, requestVersion, startPage);
+      if (!stillCurrent) {
+        return;
+      }
+    }
+
+    const selectDefaultPage = (random = false) => {
+      const isDisabled = (page: CommandContract.VideoPage) => isPageDisabled(getLibrarySnapshot().disabledPages, video.bvid, page.cid);
+      const pageIndex = random
+        ? pickRandomEnabledPageIndex(getSessionSnapshot().currentPages, isDisabled, Math.random)
+        : findEnabledPageIndex(getSessionSnapshot().currentPages, 0, 1, isDisabled);
+      if (pageIndex < 0) throw new Error("all pages disabled by user");
+      getQueueActions().selectPage(pageIndex);
+
+    };
+
+    if (!startPage && !keepPage && resumePosition === null && hasMultipleCurrentPages()) {
+      selectDefaultPage(randomStartPage);
+    }
+
+    if (startPage) {
+      const startPageIndex = getSessionSnapshot().currentPages.findIndex(
+        (page) => page.cid === startPage.cid || page.page === startPage.page,
+      );
+      if (startPageIndex >= 0) {
+        getQueueActions().selectPage(startPageIndex);
+
+      } else if (hasMultipleCurrentPages()) {
+        selectDefaultPage();
+      }
+    }
+
+    const page = currentVideoPage();
+    if (recoveryPromise) {
+      const recovery = recoveryPromise;
+      void invoke("cancel_prepare_audio").catch(() => {});
+      await recovery.catch(() => {});
+      if (!getRequestActions().isCurrent(requestVersion)) return;
+    }
+    const info = await invoke("prepare_audio", {
+      ...(quality !== "highest" ? { quality } : {}),
+      bvId: video.bvid,
+      cid: page?.cid ?? null,
+      cacheCid: currentAudioCacheCid(),
+      page: page?.page ?? null,
+      part: page?.part ?? null,
+      durationSeconds: page?.durationSeconds ?? null,
+    });
+    if (!getRequestActions().isCurrent(requestVersion)) {
+      return;
+    }
+
+    getRequestActions().resetFailures();
+    if (previousAudioId !== (info.audioId ?? null)) {
+      getSessionActions().setCacheRequested(false);
+      getSessionActions().setLoudnessAnalyzed(false);
+    }
+    getApplicationStore().actions.playbackDisplay.setAudioQuality({ preference: quality, audioId: info.audioId ?? null, isFallback: info.isFallback ?? false });
+    const unavailableKey = video.bvid.toLowerCase();
+    if (clearLibraryUnavailable(unavailableKey)) {
+      invoke("clear_track_unavailable", { bvid: video.bvid })
+        .catch((error) => console.warn("unavailable track clear failed:", error));
+      renderLibraryViews();
+    }
+
+    const displayTrack = buildDisplayTrack(video, info, page);
+    getQueueActions().setDisplayTrack(displayTrack);
+    const index = getQueueSnapshot().currentIndex;
+    if (!displayTrack && getQueueSnapshot().queue[index] === owner) {
+      getQueueActions().fillTrackMetadata(index, {
+        title: info.title,
+        uploader: info.uploader,
+        thumbnailUrl: displayThumbnailUrl(info.thumbnailUrl),
+        durationSeconds: info.durationSeconds,
+      });
+      if (
+        getQueueSnapshot().queueSearchVersion === getSearchSnapshot().requestVersion &&
+        getSearchSnapshot().results[index]
+      ) {
+        fillSearchMetadata(index, getSearchSnapshot().requestVersion, {
+          title: info.title,
+          uploader: info.uploader,
+          thumbnailUrl: displayThumbnailUrl(info.thumbnailUrl),
+          durationSeconds: info.durationSeconds,
+        });
+      }
+    }
+    const visibleTrack = displayTrack ?? {
+      title: info.title,
+      uploader: info.uploader,
+      thumbnailUrl: displayThumbnailUrl(info.thumbnailUrl),
+      durationSeconds: info.durationSeconds,
+    };
+    renderPlaybackTrack(visibleTrack);
+    getApplicationStore().actions.playbackDisplay.setTrackDuration(formatDuration(visibleTrack.durationSeconds));
+    emitCurrentTrackChanged();
+    (page?.cid ?? getSessionSnapshot().currentPages[0]?.cid) && window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: { bvid: video.bvid, cid: page?.cid ?? getSessionSnapshot().currentPages[0].cid } }));
+    refreshTrackLoudness();
+    getRequestActions().activateAudio(requestVersion, info.audioUrl, performance.now());
+    audio.src = info.audioUrl;
+    audio.load();
+    if (resumePosition !== null) {
+      await waitForAudioMetadata();
+      if (!getRequestActions().isCurrent(requestVersion)) {
+        return;
+      }
+      try {
+        const maxPosition = Math.max(0, Number(audio.duration) - 1);
+        audio.currentTime = Math.min(
+          Math.max(0, Number(resumePosition) || 0),
+          Number.isFinite(maxPosition) ? maxPosition : 0,
+        );
+      } catch (error) {
+        console.warn("restore playback seek failed:", error);
+      }
+      clearPendingResume();
+    }
+    if (!displayTrack) {
+      renderSearchResults();
+      renderLibraryViews();
+    }
+    savePlaybackState();
+
+    try {
+      await audio.play();
+      if (getRequestActions().isCurrent(requestVersion)) {
+        setPlaybackStatus("在线播放中。");
+      }
+    } catch (error) {
+      if (getRequestActions().isCurrent(requestVersion)) {
+        setPlaybackStatus("音频已就绪，点击播放。");
+      }
+      if (resumePosition !== null) {
+        console.warn("restored audio could not start playing:", error);
+      }
+    }
+  } catch (error) {
+    if (!getRequestActions().isCurrent(requestVersion)) {
+      return;
+    }
+
+    if (String(error).includes("audio resolution was cancelled")) return;
+    if (resumePosition !== null) {
+      clearPendingResume();
+      console.warn(`restore playback failed for ${video.bvid}:`, error);
+      void loadCurrentTrack({ keepPage: currentVideoPage() !== null });
+      return;
+    }
+
+    console.error(`prepare_audio failed for ${video.bvid}:`, error);
+
+    const unavailableReason = unavailableTrackReason(error);
+    if (unavailableReason) {
+      markLibraryUnavailable(video.bvid.toLowerCase(), unavailableReason);
+      invoke("mark_track_unavailable", { bvid: video.bvid, reason: unavailableReason })
+        .catch((markError) => console.warn("unavailable track mark failed:", markError));
+      renderLibraryViews();
+    }
+
+    getQueueActions().settleCollectionUnit(currentAudioCacheCid());
+    getRequestActions().recordFailure();
+    if (
+      getRequestSnapshot().consecutiveResolveFailures >=
+      MAX_CONSECUTIVE_RESOLVE_FAILURES
+    ) {
+      const message = "队列中多首无法播放，已停止。";
+      setPlaybackStatus(message);
+      showPlaybackNotice(message, { persistent: true });
+      return;
+    }
+
+    if (advancePageWithinCurrentBv({ automatic: true, skipFailed: true })) {
+      showPlaybackNotice(`${playbackFailureMessage(error, true)}，已自动跳过。`);
+      return;
+    }
+
+    const advanced = playNext({ automatic: true, skipFailed: true });
+    if (advanced) {
+      showPlaybackNotice(`${playbackFailureMessage(error)}，已自动跳过。`);
+    } else {
+      const message = `${playbackFailureMessage(error)}，队列中没有可继续播放的内容。`;
+      setPlaybackStatus(message);
+      showPlaybackNotice(message, { persistent: true });
+    }
+  } finally {
+    if (getRequestActions().isCurrent(requestVersion)) {
+      setSearchPlaybackBusy(false);
+    }
+  }
+}
+
+async function resumePendingPlayback() {
+  if (!getSessionSnapshot().pendingResume || getSessionSnapshot().resumeInProgress || audio.currentSrc) {
+    return;
+  }
+  const resume = { ...getSessionSnapshot().pendingResume };
+  if (resume.startNewTrack) {
+    clearPendingResume();
+    await loadCurrentTrack({ randomStartPage: getQueueSnapshot().shuffle && readShuffleCollectionPrefs().order === "random" });
+    return;
+  }
+  let version = getRequestSnapshot().requestVersion;
+  getSessionActions().setResumeInProgress(true);
+  try {
+    await loadCurrentTrack({
+      startPage: resume, resumePosition: resume.positionSeconds,
+      onRequestStarted: actualVersion => { version = actualVersion; },
+    });
+  } catch (error) {
+    if (getRequestActions().isCurrent(version)) {
+      clearPendingResume();
+      console.warn("resume playback failed:", error);
+    }
+  } finally {
+    if (getRequestActions().isCurrent(version)) getSessionActions().setResumeInProgress(false);
+  }
+}
+
+function playBvId(bvId: string) {
+  const queueIndex = getQueueSnapshot().queue.findIndex(
+    (video) => !video.collection && video.bvid.toLowerCase() === bvId.toLowerCase(),
+  );
+  if (queueIndex >= 0) {
+    playQueueIndex(queueIndex);
+    return;
+  }
+
+  setQueue([
+    {
+      bvid: bvId,
+      title: bvId,
+      uploader: "",
+      thumbnailUrl: "",
+      durationSeconds: 0,
+    },
+  ]);
+  playQueueIndex(0);
+}
+
+function playSearchResult(index: number, pageSelection: PageSelection | null = null) {
+  if (index < 0 || index >= getSearchSnapshot().results.length) {
+    return;
+  }
+
+  playListItem("search", getSearchSnapshot().results, index, {
+    searchVersion: getSearchSnapshot().requestVersion,
+    ...(pageSelection ?? {}),
+  });
+}
+
+function playListItem(
+  source: string,
+  videos: readonly QueueInput[],
+  index: number,
+  { searchVersion = null, playlistId = null, startPage = null, pages = [] }: { searchVersion?: number | null; playlistId?: string | null; startPage?: PlaybackStartPage | null; pages?: CommandContract.VideoPage[] } = {},
+) {
+  if (index < 0 || index >= videos.length) {
+    return;
+  }
+
+  const currentVideo = getQueueSnapshot().queue[getQueueSnapshot().currentIndex];
+  const targetBvid = String(videos[index]?.bvid ?? "").toLowerCase();
+  const isCurrentQueueItem =
+    !startPage &&
+    targetBvid &&
+    getQueueSnapshot().queueSource === source &&
+    getQueueSnapshot().currentIndex === index &&
+    String(currentVideo?.bvid ?? "").toLowerCase() === targetBvid &&
+    currentVideo?.entryId === videos[index]?.entryId &&
+    (source !== "search" && source !== "collection" || getQueueSnapshot().queueSearchVersion === searchVersion) &&
+    (source !== "playlist" || getQueueSnapshot().playlistId === playlistId);
+  if (isCurrentQueueItem) {
+    if (audio.paused) {
+      void audio.play().catch(() => {});
+    }
+    return;
+  }
+
+  getQueueActions().replaceQueue(videos, source, searchVersion, playlistId);
+  getRequestActions().resetFailures();
+  resetCurrentPageState();
+  clearPlaybackNotice();
+  resetRandomRemaining();
+  playQueueIndex(index, { recordCurrent: false, startPage, pages });
+}
+
+function resetEditedPlaybackSelection() {
+  clearPendingResume();
+  getSessionActions().setPendingPastedPages(null);
+  getSessionActions().setCurrentPages([]);
+  getRequestActions().resetFailures();
+  getApplicationStore().actions.collection.setPrompt("", null);
+  clearPlaybackNotice();
+}
+
+function stopEditedQueue() {
+  void cancelCurrentPlayback();
+  getApplicationStore().actions.playbackDisplay.clearRenderedPlayback();
+  setNormalizationGain(1);
+  setPlaybackStatus("");
+  window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: { bvid: "", cid: 0 } }));
+}
+
+function clearPlaybackQueue(): void {
+  getQueueActions().clearQueue();
+  resetEditedPlaybackSelection();
+  stopEditedQueue();
+  emitCurrentTrackChanged();
+  savePlaybackState();
+}
+
+function removeQueueEntry(index: number): void {
+  const queue = getQueueSnapshot();
+  if (index !== queue.currentIndex) {
+    if (getQueueActions().removeNonCurrentEntry(index)) savePlaybackState();
+    return;
+  }
+  if (index < 0) return;
+  const session = getSessionSnapshot();
+  const play = getQualitySwitchIntent()?.playing ??
+    (getSearchSnapshot().playbackBusy || session.resumeInProgress || (!session.pendingResume && !audio.paused));
+  const order = readShuffleCollectionPrefs().order;
+  getQueueActions().removeCurrentEntry(Math.random);
+  resetEditedPlaybackSelection();
+  const { queue: entries, currentIndex } = getQueueSnapshot();
+  const next = entries[currentIndex];
+  if (next && play) {
+    emitCurrentTrackChanged();
+    void loadCurrentTrack({ randomStartPage: queue.shuffle && order === "random" });
+    return;
+  }
+  stopEditedQueue();
+  if (next) {
+    if (next.collection) getQueueActions().freezeCollection(next.collection.data, order, Math.random);
+    const track = currentPlayableTrack();
+    if (track) {
+      getSessionActions().setPendingResume({ positionSeconds: 0, cid: null, page: null, startNewTrack: true });
+      renderRestoredPlaybackUi(track, 0, "已选中下一首，点击播放继续。");
+    } else {
+      getQueueActions().selectIndex(-1, false, null);
+    }
+  }
+  emitCurrentTrackChanged();
+  savePlaybackState();
+}
+
+function queueVideoNext(video: CommandContract.TrackSnapshotInput): void {
+  const state = getQueueSnapshot();
+  if (!state.queue.length) {
+    playListItem("direct", [video], 0);
+    return;
+  }
+
+  const inserted = getQueueActions().insertNextVideo(video);
+  if (state.currentIndex < 0) playQueueIndex(0, { recordCurrent: false });
+  if (inserted) savePlaybackState();
+  if (state.currentIndex < 0) return;
+
+  const message = state.queue[state.currentIndex].collection ? "已加入，将在当前合集播完后播放"
+    : hasMultipleCurrentPages() ? "已加入，将在当前视频播完后播放" : "已加入下一首播放";
+  showPlaybackNotice(message, { kind: "info" });
+}
+
+function playQueueIndex(
+  index: number,
+  {
+    recordCurrent = true,
+    preserveFailureStreak = false,
+    startPage = null,
+    pages = [],
+    randomStartPage = false,
+    historyCid = null,
+    historySelection = false,
+  }: { recordCurrent?: boolean; preserveFailureStreak?: boolean; startPage?: PlaybackStartPage | null; pages?: CommandContract.VideoPage[]; randomStartPage?: boolean; historyCid?: number | null; historySelection?: boolean } = {},
+) {
+  if (index < 0 || index >= getQueueSnapshot().queue.length) {
+    return;
+  }
+  getApplicationStore().actions.collection.setPrompt("", null);
+  clearPendingResume();
+
+  if (!preserveFailureStreak) {
+    getRequestActions().resetFailures();
+    clearPlaybackNotice();
+  }
+
+  const current = getQueueSnapshot().queue[getQueueSnapshot().currentIndex];
+  const recordAudio = !current?.collection || getRequestSnapshot().activeAudioVersion === getRequestSnapshot().requestVersion;
+  const cid = currentVideoPage()?.cid ?? (getQueueSnapshot().queue.some(entry => entry.collection) ? getSessionSnapshot().currentPages[0]?.cid ?? null : null);
+  getQueueActions().selectIndex(index, recordCurrent && recordAudio, cid, !historySelection && historyCid == null);
+  resetCurrentPageState();
+  if (startPage) {
+    const normalizedPages = pages.map(normalizeVideoPage).filter((page) => page.cid > 0);
+    const startPageIndex = normalizedPages.findIndex(
+      (page) => page.cid === startPage.cid || page.page === startPage.page,
+    );
+    if (normalizedPages.length > 1 && startPageIndex >= 0) {
+      getSessionActions().setCurrentPages(normalizedPages);
+      getQueueActions().selectPage(startPageIndex);
+    }
+  }
+
+  markRandomIndexPlayed(index);
+  updateQueueUi();
+  emitCurrentTrackChanged();
+  if (currentVideoPage()) {
+    loadCurrentTrack({ keepPage: true });
+  } else {
+    loadCurrentTrack({ randomStartPage, ...(historyCid != null ? { startPage: { cid: historyCid } } : {}) });
+  }
+}
+
+function takeRandomNext() { return getQueueActions().takeRandomNext(Math.random); }
+
+function advancePageWithinCurrentBv({ automatic = false, skipFailed = false } = {}) {
+  if (getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection) {
+    if (automatic && getQueueSnapshot().loopMode === "single" && !skipFailed) {
+      loadCurrentTrack({ keepPage: true }); return true;
+    }
+    if (automatic) getQueueActions().settleCollectionUnit(getSessionSnapshot().currentPages[getQueueSnapshot().currentPageIndex]?.cid ?? null);
+    const recordCurrent = getRequestSnapshot().activeAudioVersion === getRequestSnapshot().requestVersion;
+    const navigation = getQueueActions().advanceCollection(getSessionSnapshot().currentPages, getLibrarySnapshot().disabledPages, Math.random, readShuffleCollectionPrefs(), getSessionSnapshot().currentPages[getQueueSnapshot().currentPageIndex]?.cid ?? null, recordCurrent);
+    if (!navigation) return false;
+    loadCurrentTrack({ keepPage: navigation === "page", ...(navigation === "member" ? { randomStartPage: getQueueSnapshot().shuffle && readShuffleCollectionPrefs().order === "random" } : {}) }); return true;
+  }
+  if (!hasMultipleCurrentPages()) return false;
+  if (automatic && getQueueSnapshot().loopMode === "single" && !skipFailed) {
+    loadCurrentTrack({ keepPage: true }); return true;
+  }
+  if (!getQueueActions().advancePage(getSessionSnapshot().currentPages, getLibrarySnapshot().disabledPages, Math.random, readShuffleCollectionPrefs)) return false;
+
+  loadCurrentTrack({ keepPage: true });
+  return true;
+}
+
+function retreatPageWithinCurrentBv() {
+  if (getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection) {
+    if (!getQueueSnapshot().history.length) return false;
+    playPrevious(); return true;
+  }
+  if (!getQueueActions().retreatPage(getSessionSnapshot().currentPages, getLibrarySnapshot().disabledPages)) return false;
+
+  loadCurrentTrack({ keepPage: true });
+  return true;
+}
+
+function playNext({ automatic = false, skipFailed = false } = {}) {
+  if (getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection) {
+    const recordCurrent = getRequestSnapshot().activeAudioVersion === getRequestSnapshot().requestVersion;
+    if (getQueueActions().advanceCollection([], getLibrarySnapshot().disabledPages, Math.random, readShuffleCollectionPrefs(), getSessionSnapshot().currentPages[getQueueSnapshot().currentPageIndex]?.cid ?? null, recordCurrent)) {
+      loadCurrentTrack({ randomStartPage: getQueueSnapshot().shuffle && readShuffleCollectionPrefs().order === "random" }); return true;
+    }
+  }
+  const navigation = getQueueActions().nextNavigation(automatic, skipFailed, Math.random);
+  if (navigation.kind === "empty") {
+    if (!automatic) showPlaybackNotice("暂无可播放的歌曲", { kind: "info" });
+    return false;
+  }
+  if (navigation.kind === "queue" && navigation.repeat) {
+    playQueueIndex(navigation.index, { recordCurrent: false });
+    return true;
+  }
+  if (navigation.kind === "end") {
+    if (automatic) setPlaybackStatus("队列播放完毕。");
+    else showPlaybackNotice(getQueueSnapshot().shuffle ? "本轮随机播放已结束" : "已经是最后一首了", { kind: "info" });
+    return false;
+  }
+  playQueueIndex(navigation.index, {
+    preserveFailureStreak: skipFailed,
+    ...(getQueueSnapshot().shuffle && readShuffleCollectionPrefs().order === "random" ? { randomStartPage: true } : {}),
+  });
+  return true;
+}
+
+function playPrevious() {
+  const navigation = getQueueActions().previousNavigation(getSessionSnapshot().currentPages);
+  if (navigation.kind === "empty") {
+    showPlaybackNotice("暂无可播放的歌曲", { kind: "info" }); return;
+  }
+  if (navigation.kind === "page") {
+     loadCurrentTrack({ keepPage: true }); return;
+  }
+  if (navigation.kind === "queue") {
+    playQueueIndex(navigation.index, { recordCurrent: false, ...("cid" in navigation ? { historyCid: navigation.cid, historySelection: true } : {}) }); return;
+  }
+  showPlaybackNotice(getQueueSnapshot().shuffle ? "暂无上一首播放记录" : "已经是第一首了", { kind: "info" });
+}
+
+function initPlaybackSearch() {
+installPageCallbacks({submit: async event => {
+  event.preventDefault();
+  const query = readSearchDraft().trim();
+  if (!query) {
+    return;
+  }
+
+  if (isBvId(query)) {
+    getApplicationStore().actions.collection.setPrompt(query, null);
+    getSessionActions().setPendingPastedPages(null);
+    const pasteVersion = resetSearchForBv();
+    const cancellation = cancelCurrentPlayback();
+    const stopVersion = getRequestSnapshot().requestVersion;
+    await cancellation;
+    if (pasteVersion !== getSearchSnapshot().requestVersion || !getRequestActions().isCurrent(stopVersion)) return;
+    if (pasteVersion === getSearchSnapshot().requestVersion) {
+      getSessionActions().setPendingPastedPages({ bvid: query, requestVersion: getRequestSnapshot().requestVersion + 1 });
+    }
+    playBvId(query);
+    recognizeSearchBv(query);
+    const requestVersion = getRequestSnapshot().requestVersion;
+    void invoke("get_video_meta", { bvid: query }).then(meta => {
+      if (getRequestSnapshot().requestVersion === requestVersion && currentPlayableTrack()?.bvid.toLowerCase() === query.toLowerCase()) {
+        getApplicationStore().actions.collection.setPrompt(query, meta.collection);
+      }
+    }).catch(() => {});
+    return;
+  }
+
+  await runSearch({ userKeyword: query, recordHistory: true });
+  return;
+}});
+}
+
+function initPastedBvPages() {
+window.addEventListener("bili-track-changed", (event) => {
+  const pending = getSessionSnapshot().pendingPastedBvPages;
+  if (!pending) return;
+  const shouldOpen = shouldOpenPastedBvPages(
+    getSessionSnapshot().pendingPastedBvPages,
+    event.detail?.bvid,
+    currentPlayableTrack()?.bvid,
+    getRequestSnapshot().requestVersion,
+    getSessionSnapshot().currentPages.length,
+  );
+  getSessionActions().setPendingPastedPages(null);
+  if (shouldOpen) openCurrentPagesModal();
+});
+
+window.addEventListener("bilibili-music-trackchange", () => {
+  const pending = getSessionSnapshot().pendingPastedBvPages;
+  if (!pending) return;
+  const current = currentPlayableTrack();
+  if (current && (
+    current.bvid.toLowerCase() !== pending.bvid.toLowerCase() ||
+    getRequestSnapshot().requestVersion > pending.requestVersion ||
+    (getRequestSnapshot().requestVersion === pending.requestVersion && getSessionSnapshot().currentPages.length <= 1)
+  )) getSessionActions().setPendingPastedPages(null);
+});
+
+window.addEventListener("bilibili-music-notice-change", () => {
+  if (getSessionSnapshot().pendingPastedBvPages && getRequestSnapshot().consecutiveResolveFailures > 0) getSessionActions().setPendingPastedPages(null);
+});
+}
+
+function initPlaybackResume() {
+resumePlayPauseButton?.addEventListener("click", (event) => {
+  if (!getPlaybackCommands().hasPendingResume()) {
+    return;
+  }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  void getPlaybackCommands().togglePlayPause();
+}, true);
+}
+
+function initPlaybackPersistenceAndCache() {
+audio.addEventListener("timeupdate", () => {
+  const now = Date.now();
+  if (now - getSessionSnapshot().lastPlaybackStateSavedAt >= PLAYBACK_STATE_SAVE_INTERVAL_MS) {
+    savePlaybackState();
+  }
+});
+
+audio.addEventListener("timeupdate", () => {
+  if (getSessionSnapshot().cacheRequestedForCurrentTrack) return;
+  const dur = Number(audio.duration);
+  const threshold = dur > 0 ? Math.min(30, dur * 0.9) : 30;
+  if (audio.currentTime < threshold) return;
+  const snapshot = currentTrackSnapshot();
+  const bvid = snapshot.bvid;
+  const cid = currentAudioCacheCid();
+  const audioUrl = getRequestSnapshot().activeAudioUrl;
+  if (
+    !bvid || !cid || !audioUrl || !snapshot.title || !snapshot.uploader ||
+    !snapshot.thumbnailUrl || !snapshot.durationSeconds ||
+    !getRequestActions().isCurrent(getRequestSnapshot().activeAudioVersion) ||
+    audioUrl !== audio.currentSrc
+  ) return;
+  getSessionActions().setCacheRequested(true);
+  const request = invoke("cache_track_audio", {
+    audioUrl, bvid, cid,
+    audioId: getApplicationStore().getState().playbackDisplay.audioQuality.audioId,
+    title: snapshot.title,
+    uploader: snapshot.uploader,
+    thumbnailUrl: snapshot.thumbnailUrl,
+    durationSeconds: Math.round(Number(snapshot.durationSeconds)),
+  }).then((result) => {
+    console.debug("cache_track_audio:", result);
+    if (result === "cached") window.dispatchEvent(new Event("bilibili-music-audio-cache-updated"));
+  }).catch((error) => console.warn("cache_track_audio failed:", error));
+  cacheRequestPromise = request;
+  void request.then(() => {
+    if (cacheRequestPromise === request) cacheRequestPromise = null;
+  });
+});
+}
+
+function initPlaybackRecord() {
+audio.addEventListener("timeupdate", event => {
+  const request = getRequestSnapshot();
+  if (request.activeAudioVersion !== request.requestVersion || request.activeAudioUrl !== audio.currentSrc ||
+      event.timeStamp < request.audioActivatedAt || getSessionSnapshot().playRecordedForCurrentTrack) return;
+  const dur = Number(audio.duration);
+  const threshold = dur > 0 ? Math.min(30, dur * 0.9) : 30;
+  if (audio.currentTime < threshold) return;
+  const snapshot = currentTrackSnapshot();
+  if (!snapshot.bvid) return;
+  getSessionActions().setPlayRecorded(true);
+  const page = currentVideoPage() ?? getSessionSnapshot().currentPages[0];
+  invoke("record_play", { track: snapshot, lastCid: page?.cid ?? null, lastPage: page?.page ?? null, lastPartName: page?.part ?? null }).catch(() => {});
+});
+}
+
+function initPlaybackAudioIdentity() {
+audio.addEventListener("play", () => { getSessionActions().setPlaybackIntended(true); });
+audio.addEventListener("pause", () => { getSessionActions().setPlaybackIntended(false); });
+audio.addEventListener("playing", () => {
+  if (getRequestActions().isCurrent(getRequestSnapshot().activeAudioVersion) &&
+      getRequestSnapshot().activeAudioUrl === audio.currentSrc) {
+    getSessionActions().setPlayingVersion(getRequestSnapshot().activeAudioVersion);
+  }
+});
+}
+
+function initPlaybackModes() {
+installPlaybackCallbacks({
+  loop: () => { getQueueActions().cycleLoop(LOOP_MODES); updateQueueUi(); },
+  shuffle: checked => { getQueueActions().changeShuffle(checked, Math.random); updateQueueUi(); },
+});
+}
+
+
+export { clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };

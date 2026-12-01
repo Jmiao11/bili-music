@@ -1,0 +1,61 @@
+import type { ApplicationSnapshot } from "../store/application-store.ts";
+import { isHomePopular } from "../store/app-state.ts";
+import type { HomeFeed } from "../features/home/home-view.ts";
+type PageCallbacks = {
+  retryFeed(source:Exclude<HomeFeed,"ai">):void;
+  openFeed(source:HomeFeed|null):void;
+  playFeed(source:HomeFeed):void;
+  openRecent():void;
+  playRecent(index:number):void;
+  update(): void;
+  submit(event: SubmitEvent): void; hint(): void; hintKey(event: KeyboardEvent): void; setup(): void;
+  division(tids: string): void; sort(mode: string): void;
+  showSearchHistory():void; closeSearchHistory(target:EventTarget|null):void;
+  selectSearchHistory(keyword:string):void; deleteSearchHistory(keyword:string):void; clearSearchHistory():void; refreshSearch():void;
+  playlist(id: string): void; playlistOverview(): void; createPlaylist(): void; renamePlaylist(): void; deletePlaylist(): void; importPlaylist(): void; viewPlaylistLink(): void;
+};
+const pageHandlers: Partial<PageCallbacks> = {};
+const pageCallbacks = Object.freeze<PageCallbacks>({
+  retryFeed: source => pageHandlers.retryFeed?.(source),
+  openFeed: source => pageHandlers.openFeed?.(source),
+  playFeed: source => pageHandlers.playFeed?.(source),
+  openRecent: () => pageHandlers.openRecent?.(),
+  playRecent: index => pageHandlers.playRecent?.(index),
+  update: () => pageHandlers.update?.(),
+  submit: event => pageHandlers.submit?.(event), hint: () => pageHandlers.hint?.(), hintKey: event => pageHandlers.hintKey?.(event), setup: () => pageHandlers.setup?.(),
+  division: tids => pageHandlers.division?.(tids), sort: mode => pageHandlers.sort?.(mode),
+  showSearchHistory: () => pageHandlers.showSearchHistory?.(),
+  closeSearchHistory: target => pageHandlers.closeSearchHistory?.(target),
+  selectSearchHistory: keyword => pageHandlers.selectSearchHistory?.(keyword),
+  deleteSearchHistory: keyword => pageHandlers.deleteSearchHistory?.(keyword),
+  clearSearchHistory: () => pageHandlers.clearSearchHistory?.(),
+  refreshSearch: () => pageHandlers.refreshSearch?.(),
+  playlist: id => pageHandlers.playlist?.(id), playlistOverview: () => pageHandlers.playlistOverview?.(), createPlaylist: () => pageHandlers.createPlaylist?.(), renamePlaylist: () => pageHandlers.renamePlaylist?.(), deletePlaylist: () => pageHandlers.deletePlaylist?.(), importPlaylist: () => pageHandlers.importPlaylist?.(), viewPlaylistLink: () => pageHandlers.viewPlaylistLink?.(),
+});
+function installPageCallbacks(handlers: Partial<PageCallbacks>): void { Object.assign(pageHandlers, handlers); }
+
+let homeControls = { hintHidden: true, hintDisabled: false, hintText: "生成推荐", setupHidden: true, setupInline: false, setupSettingsHidden: false, setupTitle: "「为你推荐」需要你自己的大模型 API Key", setupSub: "在「设置 → AI 推荐」填入 API Key，即可根据你的收藏、歌单与听歌记录生成推荐。不配置也能正常搜索与播放。" };
+let previousHome: ApplicationSnapshot["home"] | null = null;
+function projectHomeControls(home: ApplicationSnapshot["home"]): HomeControls {
+  if (home === previousHome) return homeControls;
+  const next = { ...homeControls };
+  if (home.view.hintDisabled !== null) next.hintDisabled = home.view.hintDisabled;
+  if (home.view.content !== previousHome?.view.content) {
+    const popular = isHomePopular(home), kind = home.view.content.kind;
+    next.hintHidden = popular && !home.aiHasKey;
+    if (kind !== "mode") {
+      next.setupHidden = true; next.setupInline = false; next.setupSettingsHidden = false;
+      if (kind === "ranking" && !home.loading && !home.error && popular) Object.assign(next, { setupHidden: false, setupInline: true, setupTitle: "配置 API Key 后可生成专属推荐", setupSub: "" });
+      if (kind === "recommendations" && !home.recommendationLoading && !home.recommendationError) {
+        Object.assign(next, { setupHidden: false, setupInline: home.recommendations.length > 0, setupSettingsHidden: !needsSettings,
+          setupTitle: "推荐生成失败", setupSub: needsSettings ? `${home.recommendationError}｜请在「设置 → AI 推荐」检查 API Key 与模型配置` : home.recommendationError });
+      }
+    }
+  }
+  previousHome = home;
+  if ((Object.keys(next) as (keyof typeof next)[]).some(key => next[key] !== homeControls[key])) homeControls = next;
+  return homeControls;
+}
+export { installPageCallbacks, pageCallbacks, projectHomeControls };
+type HomeControls = Readonly<typeof homeControls>;
+export type { HomeControls, PageCallbacks };
