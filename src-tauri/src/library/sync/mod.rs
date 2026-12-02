@@ -11,7 +11,7 @@ mod webdav;
 
 use crate::library::library_root;
 use config::{SyncConfigView, SyncTarget};
-use credentials::{CredentialStore, KeyringCredentialStore};
+use credentials::{CredentialStore, DefaultCredentialStore};
 use run::{SyncReport, SYNC_LOCK};
 use serde::Serialize;
 use std::path::Path;
@@ -28,7 +28,7 @@ pub(crate) struct SyncConnectionTestResult {
 
 #[tauri::command]
 pub(crate) fn get_sync_config() -> Result<SyncConfigView, String> {
-    config::get_config(&library_root()?, &KeyringCredentialStore)
+    config::get_config(&library_root()?, &DefaultCredentialStore)
 }
 
 #[tauri::command]
@@ -41,7 +41,7 @@ pub(crate) fn save_sync_config(
     let target = SyncTarget::new(&url, &remote_dir, &username)?;
     config::save_config(
         &library_root()?,
-        &KeyringCredentialStore,
+        &DefaultCredentialStore,
         target,
         password.as_deref(),
     )
@@ -55,7 +55,7 @@ pub(crate) async fn test_sync_connection(
     password: Option<String>,
 ) -> Result<SyncConnectionTestResult, String> {
     let target = SyncTarget::new(&url, &remote_dir, &username)?;
-    test_connection_at(&library_root()?, &KeyringCredentialStore, target, password).await
+    test_connection_at(&library_root()?, &DefaultCredentialStore, target, password).await
 }
 
 async fn test_connection_at(
@@ -90,12 +90,12 @@ async fn test_connection_at(
 
 #[tauri::command]
 pub(crate) async fn sync_now() -> Result<SyncReport, String> {
-    run::sync_at(&library_root()?, &KeyringCredentialStore, &SYNC_LOCK).await
+    run::sync_at(&library_root()?, &DefaultCredentialStore, &SYNC_LOCK).await
 }
 
 #[tauri::command]
 pub(crate) fn clear_sync_credentials() -> Result<SyncConfigView, String> {
-    config::clear_credentials(&library_root()?, &KeyringCredentialStore)
+    config::clear_credentials(&library_root()?, &DefaultCredentialStore)
 }
 
 #[tauri::command]

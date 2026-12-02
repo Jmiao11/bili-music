@@ -61,19 +61,26 @@ pub async fn import_data() -> Result<Option<String>, String> {
 }
 
 fn export_data_blocking() -> Result<Option<String>, String> {
-    let Some(path) = rfd::FileDialog::new()
-        .set_file_name("bili-music-backup.zip")
-        .add_filter("Zip", &["zip"])
-        .save_file()
-    else {
-        return Ok(None);
-    };
+    #[cfg(not(target_os = "android"))]
+    {
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name("bili-music-backup.zip")
+            .add_filter("Zip", &["zip"])
+            .save_file()
+        else {
+            return Ok(None);
+        };
 
-    let root = library_root()?;
-    let file = File::create(&path)
-        .map_err(|error| format!("无法创建备份文件 {}：{error}", path.display()))?;
-    export_data_at(&root, file)?;
-    Ok(Some(path.to_string_lossy().into_owned()))
+        let root = library_root()?;
+        let file = File::create(&path)
+            .map_err(|error| format!("无法创建备份文件 {}：{error}", path.display()))?;
+        export_data_at(&root, file)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    }
+    #[cfg(target_os = "android")]
+    {
+        Err("当前平台不支持导出文件选择。".to_owned())
+    }
 }
 
 pub(super) fn export_data_at<W: Write + Seek>(root: &Path, output: W) -> Result<W, String> {
@@ -150,33 +157,41 @@ fn export_snapshot(
 }
 
 fn import_data_blocking() -> Result<Option<String>, String> {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("Zip", &["zip"])
-        .pick_file()
-    else {
-        return Ok(None);
-    };
+    #[cfg(not(target_os = "android"))]
+    {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Zip", &["zip"])
+            .pick_file()
+        else {
+            return Ok(None);
+        };
 
-    let root = library_root().map_err(|error| format!("导入失败，现有数据未被修改：{error}"))?;
-    let file = File::open(&path).map_err(|error| {
-        format!(
-            "导入失败，现有数据未被修改：无法打开备份文件 {}：{error}",
-            path.display()
-        )
-    })?;
-    let (imported, skipped) = import_data_at(&root, file, |guard, path, bytes| {
-        crate::storage::write_bytes_atomic(guard, path, bytes)
-    })
-    .map_err(|error| {
-        if error.starts_with("回滚未完成") || error.starts_with("文件已导入") {
-            format!("导入失败：{error}")
-        } else {
-            format!("导入失败，现有数据未被修改：{error}")
-        }
-    })?;
-    Ok(Some(format!(
-        "导入了 {imported} 个文件，跳过了 {skipped} 个不认识的条目。"
-    )))
+        let root =
+            library_root().map_err(|error| format!("导入失败，现有数据未被修改：{error}"))?;
+        let file = File::open(&path).map_err(|error| {
+            format!(
+                "导入失败，现有数据未被修改：无法打开备份文件 {}：{error}",
+                path.display()
+            )
+        })?;
+        let (imported, skipped) = import_data_at(&root, file, |guard, path, bytes| {
+            crate::storage::write_bytes_atomic(guard, path, bytes)
+        })
+        .map_err(|error| {
+            if error.starts_with("回滚未完成") || error.starts_with("文件已导入") {
+                format!("导入失败：{error}")
+            } else {
+                format!("导入失败，现有数据未被修改：{error}")
+            }
+        })?;
+        Ok(Some(format!(
+            "导入了 {imported} 个文件，跳过了 {skipped} 个不认识的条目。"
+        )))
+    }
+    #[cfg(target_os = "android")]
+    {
+        Err("当前平台不支持导入文件选择。".to_owned())
+    }
 }
 
 fn read_import_files<R: Read + Seek>(input: R) -> Result<(Vec<(String, Vec<u8>)>, usize), String> {

@@ -1,6 +1,6 @@
 use super::bundle::{states_equivalent, SyncBundle};
 use super::config::{read_config, SyncConfigFile, SyncResult, REENTER_PASSWORD, SYNC_CONFIG_FILE};
-use super::credentials::{CredentialStore, KeyringCredentialStore};
+use super::credentials::{CredentialStore, DefaultCredentialStore};
 use super::merge::{
     infer_deletions, max_timestamp_in_state, merge, prune_tombstones, SyncSnapshot, SyncState,
 };
@@ -87,7 +87,7 @@ pub(crate) fn spawn_auto_sync() {
                 Ok(root) => root,
                 Err(_) => continue,
             };
-            match sync_at(&root, &KeyringCredentialStore, &SYNC_LOCK).await {
+            match sync_at(&root, &DefaultCredentialStore, &SYNC_LOCK).await {
                 Ok(report) => {
                     if report.uploaded {
                         idle_streak = 0;

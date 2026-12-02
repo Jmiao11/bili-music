@@ -745,6 +745,10 @@ mod tests {
             ("library/backup.rs", "export_data_blocking"), // User-selected ZIP output, outside snapshot lock.
             ("library/backup.rs", "import_data_blocking"), // User-selected ZIP input, decompressed outside lock.
             ("net_tls.rs", "install_panic_logger"), // Android panic diagnostic dump to /data/local/tmp and /sdcard, not app storage.
+            // Android 无系统钥匙串：WebDAV 凭据只能落在应用私有目录的 AES-GCM 加密文件，不进快照、备份导出或跨窗消息。
+            ("library/sync/credentials.rs", "get_password"),
+            ("library/sync/credentials.rs", "set_password"),
+            ("library/sync/credentials.rs", "delete_password"),
         ];
         let allowed: BTreeSet<_> = exceptions.into_iter().collect();
         let mut seen = BTreeSet::new();

@@ -53,4 +53,6 @@ keyring = "4"
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-media-session = "0.2"
 tauri-plugin-android-battery-optimization = "0.1"
+aes-gcm = "0.10"
+sha2 = "0.10"
 
