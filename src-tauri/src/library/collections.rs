@@ -1,6 +1,14 @@
 use super::entries::{LibraryCollection, LibraryEntry};
-use super::favorites::{favorites_path, read_favorites, write_favorites, FavoriteToggleResult};
-use super::playlists::{playlists_path, read_playlists, write_playlists, Playlist};
+use super::favorites::{
+    favorites_path, prepend_favorite_entry, read_favorites, write_favorites, FavoriteToggleResult,
+};
+use super::playlists::{
+    append_playlist_entry, playlists_path, read_playlists, write_playlists, Playlist,
+};
+use super::sync::meta::{
+    fav_entry_key, fav_pos_key, playlist_item_key, playlist_item_pos_key, read_sync_meta_at,
+    sync_meta_path_beside, write_sync_meta_at,
+};
 use serde::Serialize;
 
 #[tauri::command]
@@ -9,29 +17,32 @@ pub fn toggle_collection_favorite(
 ) -> Result<FavoriteToggleResult, String> {
     collection.validate()?;
     let guard = crate::storage::lock_storage()?;
+    let path = favorites_path(&guard)?;
+    let meta_path = sync_meta_path_beside(&path);
     let mut file = read_favorites(&guard)?;
-    let now = super::now_string();
+    let mut meta = read_sync_meta_at(&guard, &meta_path)?;
+    let ts = meta.tick();
     let key = format!("collection:{}", collection.collection_id);
+    let time_key = fav_entry_key(&key);
     let favorited = if let Some(index) = file
         .items
         .iter()
         .position(|entry| entry.collection_id() == Some(collection.collection_id))
     {
-        super::sync::vault::record_deleted(
-            &guard,
-            &super::sync::vault::favorite_delete_key(&key),
-        )?;
         file.items.remove(index);
-        file.times.remove(&key);
+        file.times.remove(&time_key);
+        file.times.remove(&fav_pos_key(&key));
+        file.positions.remove(&key);
+        meta.record_tombstone(time_key, ts);
         false
     } else {
-        file.items
-            .insert(0, LibraryEntry::new_collection(collection)?);
-        file.times.insert(key, now.clone());
-        file.order_at = now;
+        let entry = LibraryEntry::new_collection_at(collection, ts.to_string())?;
+        prepend_favorite_entry(&mut file, entry, ts);
+        meta.remove_tombstone(&time_key);
         true
     };
-    write_favorites(&guard, &favorites_path(&guard)?, &file)?;
+    write_favorites(&guard, &path, &file)?;
+    write_sync_meta_at(&guard, &meta_path, &meta)?;
     Ok(FavoriteToggleResult {
         favorited,
         items: file.items,
@@ -45,7 +56,11 @@ pub fn add_collection_to_playlist(
 ) -> Result<Vec<Playlist>, String> {
     collection.validate()?;
     let guard = crate::storage::lock_storage()?;
+    let path = playlists_path(&guard)?;
+    let meta_path = sync_meta_path_beside(&path);
     let mut file = read_playlists(&guard)?;
+    let mut meta = read_sync_meta_at(&guard, &meta_path)?;
+    let ts = meta.tick();
     let playlist = file
         .playlists
         .iter_mut()
@@ -58,10 +73,12 @@ pub fn add_collection_to_playlist(
     {
         return Err(format!("合集已在歌单“{}”中。", playlist.name));
     }
-    playlist
-        .items
-        .push(LibraryEntry::new_collection(collection)?);
-    write_playlists(&guard, &playlists_path(&guard)?, &file)?;
+    let entry = LibraryEntry::new_collection_at(collection, ts.to_string())?;
+    let item_key = playlist_item_key(&id, &entry.key());
+    append_playlist_entry(&mut file, &id, entry, ts)?;
+    meta.remove_tombstone(&item_key);
+    write_playlists(&guard, &path, &file)?;
+    write_sync_meta_at(&guard, &meta_path, &meta)?;
     Ok(file.playlists)
 }
 
@@ -80,29 +97,42 @@ pub fn add_collection_videos_to_playlist(
 ) -> Result<BatchAddResult, String> {
     collection.validate()?;
     let guard = crate::storage::lock_storage()?;
+    let path = playlists_path(&guard)?;
+    let meta_path = sync_meta_path_beside(&path);
     let mut file = read_playlists(&guard)?;
-    let playlist = file
-        .playlists
-        .iter_mut()
-        .find(|p| p.id == id)
-        .ok_or("歌单不存在。")?;
-    let mut added = 0;
+    let mut meta = read_sync_meta_at(&guard, &meta_path)?;
+    let ts = meta.tick();
+    let ts_str = ts.to_string();
+    let mut new_entries = Vec::new();
     let mut duplicates = 0;
-    for mut video in collection.snapshot.items {
-        if playlist
-            .items
+    {
+        let playlist = file
+            .playlists
             .iter()
-            .any(|entry| entry.is_video(&video.bvid))
-        {
-            duplicates += 1;
-        } else {
-            video.added_at = super::now_string();
-            playlist.items.push(video.into());
-            added += 1;
+            .find(|p| p.id == id)
+            .ok_or("歌单不存在。")?;
+        for mut video in collection.snapshot.items {
+            if playlist
+                .items
+                .iter()
+                .any(|entry| entry.is_video(&video.bvid))
+            {
+                duplicates += 1;
+            } else {
+                video.added_at = ts_str.clone();
+                new_entries.push(LibraryEntry::from(video));
+            }
         }
     }
+    let added = new_entries.len();
     if added > 0 {
-        write_playlists(&guard, &playlists_path(&guard)?, &file)?;
+        for entry in new_entries {
+            let item_key = playlist_item_key(&id, &entry.key());
+            append_playlist_entry(&mut file, &id, entry, ts)?;
+            meta.remove_tombstone(&item_key);
+        }
+        write_playlists(&guard, &path, &file)?;
+        write_sync_meta_at(&guard, &meta_path, &meta)?;
     }
     Ok(BatchAddResult {
         playlists: file.playlists,
@@ -145,6 +175,8 @@ pub fn update_collection_entry(
     collection.validate()?;
     let guard = crate::storage::lock_storage()?;
     if let Some(id) = playlist_id {
+        let path = playlists_path(&guard)?;
+        let meta_path = sync_meta_path_beside(&path);
         let mut file = read_playlists(&guard)?;
         let Some(entry) = file
             .playlists
@@ -158,12 +190,19 @@ pub fn update_collection_entry(
         else {
             return Ok(false);
         };
+        let key = entry.key();
         let changed = replace_snapshot(entry, &entry_id, collection)?;
         if changed {
-            write_playlists(&guard, &playlists_path(&guard)?, &file)?;
+            let mut meta = read_sync_meta_at(&guard, &meta_path)?;
+            let ts = meta.tick();
+            file.times.insert(playlist_item_key(&id, &key), ts);
+            write_playlists(&guard, &path, &file)?;
+            write_sync_meta_at(&guard, &meta_path, &meta)?;
         }
         Ok(changed)
     } else {
+        let path = favorites_path(&guard)?;
+        let meta_path = sync_meta_path_beside(&path);
         let mut file = read_favorites(&guard)?;
         let Some(entry) = file
             .items
@@ -172,9 +211,14 @@ pub fn update_collection_entry(
         else {
             return Ok(false);
         };
+        let key = entry.key();
         let changed = replace_snapshot(entry, &entry_id, collection)?;
         if changed {
-            write_favorites(&guard, &favorites_path(&guard)?, &file)?;
+            let mut meta = read_sync_meta_at(&guard, &meta_path)?;
+            let ts = meta.tick();
+            file.times.insert(fav_entry_key(&key), ts);
+            write_favorites(&guard, &path, &file)?;
+            write_sync_meta_at(&guard, &meta_path, &meta)?;
         }
         Ok(changed)
     }
@@ -190,51 +234,55 @@ pub fn remove_collection_entry(
         items.retain(|entry| entry.entry_id() != entry_id || entry.collection_id().is_none())
     };
     if let Some(id) = playlist_id {
+        let path = playlists_path(&guard)?;
+        let meta_path = sync_meta_path_beside(&path);
         let mut file = read_playlists(&guard)?;
         let Some(playlist) = file.playlists.iter_mut().find(|p| p.id == id) else {
             return Ok(());
         };
-        let stable_key = playlist
+        let removed_key = playlist
             .items
             .iter()
-            .find(|entry| entry.entry_id() == entry_id)
-            .map(|entry| entry.key());
+            .find(|entry| entry.entry_id() == entry_id && entry.collection_id().is_some())
+            .map(LibraryEntry::key);
         let before = playlist.items.len();
         remove(&mut playlist.items);
         if before != playlist.items.len() {
-            if let Some(key) = stable_key {
-                super::sync::vault::record_deleted(
-                    &guard,
-                    &super::sync::vault::playlist_item_delete_key(&id, &key),
-                )?;
-                file.times
-                    .remove(&super::sync::vault::playlist_item_time_key(&id, &key));
+            let mut meta = read_sync_meta_at(&guard, &meta_path)?;
+            let ts = meta.tick();
+            if let Some(key) = removed_key {
+                let item_key = playlist_item_key(&id, &key);
+                file.times.remove(&item_key);
+                file.times.remove(&playlist_item_pos_key(&id, &key));
+                file.positions.remove(&item_key);
+                meta.record_tombstone(item_key, ts);
             }
-            file.times.insert(
-                super::sync::vault::playlist_time_key(&id),
-                super::now_string(),
-            );
-            write_playlists(&guard, &playlists_path(&guard)?, &file)?;
+            write_playlists(&guard, &path, &file)?;
+            write_sync_meta_at(&guard, &meta_path, &meta)?;
         }
     } else {
+        let path = favorites_path(&guard)?;
+        let meta_path = sync_meta_path_beside(&path);
         let mut file = read_favorites(&guard)?;
-        let stable_key = file
+        let removed_key = file
             .items
             .iter()
-            .find(|entry| entry.entry_id() == entry_id)
-            .map(|entry| entry.key());
+            .find(|entry| entry.entry_id() == entry_id && entry.collection_id().is_some())
+            .map(LibraryEntry::key);
         let before = file.items.len();
         remove(&mut file.items);
         if before != file.items.len() {
-            if let Some(key) = stable_key {
-                super::sync::vault::record_deleted(
-                    &guard,
-                    &super::sync::vault::favorite_delete_key(&key),
-                )?;
-                file.times.remove(&key);
+            let mut meta = read_sync_meta_at(&guard, &meta_path)?;
+            let ts = meta.tick();
+            if let Some(key) = removed_key {
+                let time_key = fav_entry_key(&key);
+                file.times.remove(&time_key);
+                file.times.remove(&fav_pos_key(&key));
+                file.positions.remove(&key);
+                meta.record_tombstone(time_key, ts);
             }
-            file.order_at = super::now_string();
-            write_favorites(&guard, &favorites_path(&guard)?, &file)?;
+            write_favorites(&guard, &path, &file)?;
+            write_sync_meta_at(&guard, &meta_path, &meta)?;
         }
     }
     Ok(())

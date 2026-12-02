@@ -33,6 +33,7 @@ const UNAVAILABLE_TRACKS_FILE: &str = "unavailable-tracks.json";
 const DISABLED_PAGES_FILE: &str = "disabled-pages.json";
 const SHORTCUTS_FILE: &str = "shortcuts.json";
 const LOUDNESS_FILE: &str = "loudness.json";
+pub(crate) const SYNC_META_FILE: &str = "sync-meta.json";
 #[cfg(not(debug_assertions))]
 const DATA_SUBDIR: &str = "data";
 #[cfg(not(debug_assertions))]
@@ -40,7 +41,7 @@ const APP_DATA_DIR: &str = "bili-music";
 #[cfg(debug_assertions)]
 const DEV_LIBRARY_DIR: &str = ".local-data";
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackSnapshot {
     pub bvid: String,
@@ -152,13 +153,20 @@ pub(crate) fn write_json_atomic<T: Serialize>(
 }
 
 pub(crate) fn snapshot_from_input(input: TrackSnapshotInput) -> Result<TrackSnapshot, String> {
+    snapshot_from_input_at(input, now_string())
+}
+
+pub(crate) fn snapshot_from_input_at(
+    input: TrackSnapshotInput,
+    added_at: String,
+) -> Result<TrackSnapshot, String> {
     Ok(TrackSnapshot {
         bvid: normalize_bvid(&input.bvid)?,
         title: clean_text(&input.title, "未命名视频"),
         uploader: clean_text(&input.uploader, "未知 UP 主"),
         thumbnail_url: input.thumbnail_url.trim().to_owned(),
         duration_seconds: input.duration_seconds,
-        added_at: now_string(),
+        added_at,
     })
 }
 
@@ -327,6 +335,10 @@ fn now_millis() -> u128 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
+}
+
+pub(crate) fn now_millis_u64() -> u64 {
+    u64::try_from(now_millis()).unwrap_or(u64::MAX)
 }
 
 pub(crate) fn now_string() -> String {

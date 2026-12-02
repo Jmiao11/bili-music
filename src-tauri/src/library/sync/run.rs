@@ -1,540 +1,322 @@
-use super::merge::merge;
-use super::vault::{self, DeletedList};
-use super::webdav::{PutResult, Remote};
-use super::{
-    build_bundle, decode_bundle, encode_bundle, read_config, vault_from_bundle, write_config,
-    SyncConfig, Vault,
+use super::bundle::{states_equivalent, SyncBundle};
+use super::config::{read_config, SyncConfigFile, SyncResult, REENTER_PASSWORD, SYNC_CONFIG_FILE};
+use super::credentials::{CredentialStore, KeyringCredentialStore};
+use super::merge::{
+    infer_deletions, max_timestamp_in_state, merge, prune_tombstones, SyncSnapshot, SyncState,
 };
-use crate::storage::{lock_storage, StorageGuard};
+use super::meta::{read_sync_meta_at, validate_ts_ms};
+use super::webdav::{PutCondition, PutResult, RemoteMetadata, WebDav};
+use crate::library::entries::backup_before_v2;
+use crate::library::{
+    library_root, now_millis_u64, FAVORITES_FILE, PLAYLISTS_FILE, PLAY_HISTORY_FILE, SYNC_META_FILE,
+};
+use crate::storage::{self, StorageGuard};
 use serde::Serialize;
+use std::collections::VecDeque;
+use std::path::Path;
+use std::sync::Mutex as StdMutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::Mutex;
 
-static SYNC_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+pub(super) static SYNC_LOCK: Mutex<()> = Mutex::const_new(());
+const MAX_SYNC_ROUNDS: usize = 3;
+const CHANGED_CONFIG: &str = "WebDAV 配置已更改，请重新同步。";
+const LOCAL_READ_FAILED: &str = "无法读取本地同步资料库。";
+const LOCAL_WRITE_FAILED: &str = "无法保存本地同步资料库。";
 
-fn sync_mutex() -> &'static tokio::sync::Mutex<()> {
-    SYNC_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+// 本地自动同步周期：基线 5 分钟，连续空闲退避到 10、20 分钟；仅作定时器参数，不进入配置快照。
+const BASE_CHECK_SECS: u64 = 300;
+const BACKOFF_FIRST_SECS: u64 = 600;
+const BACKOFF_MAX_SECS: u64 = 1200;
+const UPLOAD_WINDOW: Duration = Duration::from_secs(30 * 60);
+
+/// 近 30 分钟真正完成 PUT 上传的轮次计数；内存保存、重启清零，不参与限流、合并、远端 bundle 或备份导出。
+static RECENT_UPLOADS: StdMutex<VecDeque<Instant>> = StdMutex::new(VecDeque::new());
+
+pub(crate) fn recent_upload_count() -> usize {
+    let Ok(mut queue) = RECENT_UPLOADS.lock() else {
+        return 0;
+    };
+    prune_uploads(&mut queue);
+    queue.len()
+}
+
+fn record_upload() {
+    let Ok(mut queue) = RECENT_UPLOADS.lock() else {
+        return;
+    };
+    queue.push_back(Instant::now());
+    prune_uploads(&mut queue);
+}
+
+fn prune_uploads(queue: &mut VecDeque<Instant>) {
+    while let Some(front) = queue.front() {
+        if front.elapsed() >= UPLOAD_WINDOW {
+            queue.pop_front();
+        } else {
+            break;
+        }
+    }
+}
+
+/// ±15% 抖动，避免同账号多台设备在同一秒一起发请求。
+fn jittered(seconds: u64) -> Duration {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.subsec_nanos())
+        .unwrap_or(0);
+    let factor = 0.85 + 0.3 * (nanos as f64 / 1_000_000_000.0);
+    Duration::from_millis((seconds as f64 * 1000.0 * factor) as u64)
+}
+
+/// 后台周期自动同步：进程存活期间按退避周期触发；进程被系统或用户杀掉后任务随之结束，不再补发。
+pub(crate) fn spawn_auto_sync() {
+    tauri::async_runtime::spawn(async {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        let mut idle_streak: u64 = 0;
+        loop {
+            let interval = if idle_streak >= 6 {
+                BACKOFF_MAX_SECS
+            } else if idle_streak >= 3 {
+                BACKOFF_FIRST_SECS
+            } else {
+                BASE_CHECK_SECS
+            };
+            tokio::time::sleep(jittered(interval)).await;
+            let root = match library_root() {
+                Ok(root) => root,
+                Err(_) => continue,
+            };
+            match sync_at(&root, &KeyringCredentialStore, &SYNC_LOCK).await {
+                Ok(report) => {
+                    if report.uploaded {
+                        idle_streak = 0;
+                    } else {
+                        idle_streak = idle_streak.saturating_add(1);
+                    }
+                }
+                Err(_) => idle_streak = idle_streak.saturating_add(1),
+            }
+        }
+    });
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SyncReport {
-    pub downloaded: bool,
-    pub favorites: usize,
-    pub playlists: usize,
-    pub history: usize,
-    pub revision: u64,
+pub(crate) struct SyncReport {
+    pub(super) downloaded: bool,
+    pub(super) uploaded: bool,
+    pub(super) favorites: usize,
+    pub(super) playlists: usize,
+    pub(super) history: usize,
+    pub(super) last_synced_at: u64,
 }
 
-fn empty_vault() -> Vault {
-    Vault {
-        favorites: super::super::favorites::FavoritesFile::default(),
-        playlists: super::super::playlists::PlaylistsFile::default(),
-        history: super::super::history::PlayHistoryFile::default(),
-        deleted: DeletedList::default(),
-    }
-}
-
-fn read_vault(guard: &StorageGuard) -> Result<Vault, String> {
-    Ok(Vault {
-        favorites: super::super::favorites::read_favorites(guard)?,
-        playlists: super::super::playlists::read_playlists(guard)?,
-        history: super::super::history::read_play_history(guard)?,
-        deleted: vault::read_deleted(guard)?,
-    })
-}
-
-fn same<T: Serialize>(left: &T, right: &T) -> bool {
-    match (serde_json::to_vec(left), serde_json::to_vec(right)) {
-        (Ok(left), Ok(right)) => left == right,
-        _ => false,
-    }
-}
-
-fn write_changed(guard: &StorageGuard, local: &Vault, merged: &Vault) -> Result<(), String> {
-    if !same(&local.favorites, &merged.favorites) {
-        let path = super::super::favorites::favorites_path(guard)?;
-        super::super::favorites::write_favorites(guard, &path, &merged.favorites)?;
-    }
-    if !same(&local.playlists, &merged.playlists) {
-        let path = super::super::playlists::playlists_path(guard)?;
-        super::super::playlists::write_playlists(guard, &path, &merged.playlists)?;
-    }
-    if !same(&local.history, &merged.history) {
-        super::super::history::write_play_history(guard, &merged.history)?;
-    }
-    if !same(&local.deleted, &merged.deleted) {
-        vault::write_deleted(guard, &merged.deleted)?;
-    }
-    Ok(())
-}
-
-async fn sync_once() -> Result<SyncReport, String> {
-    let mut config = {
-        let guard = lock_storage()?;
-        read_config(&guard)?
+pub(super) async fn sync_at(
+    root: &Path,
+    credentials: &dyn CredentialStore,
+    lock: &Mutex<()>,
+) -> Result<SyncReport, String> {
+    let _sync = lock
+        .try_lock()
+        .map_err(|_| "正在同步，请稍后再试。".to_owned())?;
+    let (config, remote) = {
+        let guard = storage::lock_storage()?;
+        let config = read_config(&guard, root)?
+            .ok_or_else(|| "请先配置 WebDAV 并重新输入密码。".to_owned())?;
+        let target = config.target()?;
+        let password = credentials
+            .get_password(&target.keyring_account())?
+            .ok_or_else(|| REENTER_PASSWORD.to_owned())?;
+        (config, WebDav::new(target, password)?)
     };
-    if !config.configured() {
-        return Err("尚未配置云同步，请先在设置里填写服务器地址与账号。".to_owned());
+
+    match sync_rounds(root, &config, &remote).await {
+        Ok(report) => Ok(report),
+        Err(error) => {
+            if let Err(status_error) = record_error(root, &config.account_id, &error) {
+                return Err(format!("{error} {status_error}"));
+            }
+            Err(error)
+        }
     }
-    config.ensure_device_id();
-    let remote = Remote::new(&config)?;
-    let now_ms = vault::parse_ms(&super::super::now_string());
+}
 
-    let mut downloaded = false;
-
-    for attempt in 0..2 {
-        let fetch = remote.get().await?;
-        // GET 不返回修改时间，再补一次 PROPFIND，记下服务器的修改时间用于下次比较。
-        let mut known_modified = fetch.modified.clone();
-        let mut known_size = fetch.size;
-        if fetch.bytes.is_some() {
-            if let Ok(meta) = remote.probe().await {
-                if !meta.modified.is_empty() {
-                    known_modified = meta.modified;
-                }
-                if meta.size > 0 {
-                    known_size = meta.size;
-                }
-            }
-        }
-        let mut remote_revision = 0;
-        let mut remote_device = String::new();
-        let remote_vault = match &fetch.bytes {
-            Some(bytes) => {
-                let decoded = decode_bundle(bytes)?;
-                // 云端仍是我们上次看到的那一版，就不算“拉到了更新”。
-                downloaded = decoded.revision != config.revision;
-                remote_revision = decoded.revision;
-                remote_device = decoded.device.clone();
-                vault_from_bundle(decoded)
-            }
-            None => empty_vault(),
+async fn sync_rounds(
+    root: &Path,
+    config: &SyncConfigFile,
+    remote: &WebDav,
+) -> Result<SyncReport, String> {
+    for _ in 0..MAX_SYNC_ROUNDS {
+        let fetched = remote.get().await?;
+        let (remote_state, remote_clock) = match &fetched {
+            Some(file) => SyncBundle::decode(&file.bytes)?,
+            None => (SyncState::default(), 0),
+        };
+        let now = now_millis_u64();
+        let has_etag = fetched
+            .as_ref()
+            .is_some_and(|file| file.metadata.etag.is_some());
+        let (merged, clock) = commit_merge(
+            root,
+            &config.account_id,
+            &remote_state,
+            remote_clock,
+            now,
+            has_etag,
+        )?;
+        let mut report = SyncReport {
+            downloaded: fetched.is_some(),
+            uploaded: false,
+            favorites: merged.snapshot.favorites.items.len(),
+            playlists: merged.snapshot.playlists.playlists.len(),
+            history: merged.snapshot.history.items.len(),
+            last_synced_at: clock,
         };
 
-        let merged = {
-            let guard = lock_storage()?;
-            let local = read_vault(&guard)?;
-            let (merged, _stats) = merge(&local, &remote_vault, now_ms);
-            write_changed(&guard, &local, &merged)?;
-            merged
-        };
-
-        // 云端内容与合并结果一致时不再上传，避免每个周期都改一次 revision。
-        if fetch.bytes.is_some()
-            && remote_device == config.device_id
-            && same(&merged.favorites, &remote_vault.favorites)
-            && same(&merged.playlists, &remote_vault.playlists)
-            && same(&merged.history, &remote_vault.history)
-            && same(&merged.deleted, &remote_vault.deleted)
-        {
-            let report = SyncReport {
-                downloaded,
-                favorites: merged.favorites.items.len(),
-                playlists: merged.playlists.playlists.len(),
-                history: merged.history.items.len(),
-                revision: remote_revision,
-            };
-            let mut next = config.clone();
-            next.revision = remote_revision;
-            next.last_modified = known_modified;
-            next.last_size = known_size;
-            next.last_etag = fetch.etag.unwrap_or_default();
-            next.last_sync_at = super::super::now_string();
-            next.last_check_at = next.last_sync_at.clone();
-            next.last_local_mtime = vault_mtime_ms().to_string();
-            next.last_error.clear();
-            let guard = lock_storage()?;
-            write_config(&guard, &next)?;
-            return Ok(report);
-        }
-
-        let revision = remote_revision + 1;
-        let bundle = build_bundle(&merged, &config.device_id, revision);
-        let bytes = encode_bundle(&bundle)?;
-
-        if fetch.bytes.is_none() {
-            remote.ensure_directory().await?;
-        }
-
-        match remote.put(&bytes, fetch.etag.as_deref()).await? {
-            PutResult::Ok(etag) => {
-                let report = SyncReport {
-                    downloaded,
-                    favorites: merged.favorites.items.len(),
-                    playlists: merged.playlists.playlists.len(),
-                    history: merged.history.items.len(),
-                    revision,
+        let metadata = match fetched {
+            Some(file) if states_equivalent(&merged, &remote_state) => file.metadata,
+            fetched => {
+                let bytes = SyncBundle::encode(merged, &config.device_id, now, clock)?;
+                let condition = match fetched.as_ref() {
+                    Some(file) => match file.metadata.etag.as_deref() {
+                        Some(etag) => PutCondition::IfMatch(etag),
+                        None => PutCondition::Unconditional,
+                    },
+                    None => {
+                        remote.ensure_directory().await?;
+                        PutCondition::IfNoneMatch
+                    }
                 };
-                let mut next = config.clone();
-                next.revision = revision;
-                next.last_etag = etag.unwrap_or_default();
-                next.last_size = bytes.len() as u64;
-                // 上传成功后补一次元数据，记下服务器给的修改时间，下一次检查才能判断“没变”。
-                if let Ok(meta) = remote.probe().await {
-                    if !meta.etag.is_empty() {
-                        next.last_etag = meta.etag;
+                match remote.put(bytes, condition).await? {
+                    PutResult::Ok(metadata) => {
+                        report.uploaded = true;
+                        metadata
                     }
-                    next.last_modified = meta.modified;
-                    if meta.size > 0 {
-                        next.last_size = meta.size;
-                    }
+                    PutResult::PreconditionFailed => continue,
                 }
-                next.last_sync_at = super::super::now_string();
-                next.last_check_at = next.last_sync_at.clone();
-                next.last_local_mtime = vault_mtime_ms().to_string();
-                next.last_error.clear();
-                let guard = lock_storage()?;
-                write_config(&guard, &next)?;
-                return Ok(report);
             }
-            PutResult::PreconditionFailed if attempt == 0 => continue,
-            PutResult::PreconditionFailed => {
-                return Err("云端刚被另一台设备更新，请稍后重试。".to_owned())
-            }
+        };
+        finish_sync(
+            root,
+            &config.account_id,
+            remote.redact_cursor(metadata),
+            clock,
+        )?;
+        if report.uploaded {
+            record_upload();
         }
+        return Ok(report);
     }
-
-    Err("同步失败，请稍后重试。".to_owned())
+    Err("云端文件连续发生冲突，请重新同步。".to_owned())
 }
 
-#[tauri::command]
-pub fn get_sync_config() -> Result<SyncConfig, String> {
-    let guard = lock_storage()?;
-    let mut config = read_config(&guard)?;
-    // 旧配置（地址 + 目录两栏）在读取时就合并成一条地址。
-    config.normalize();
-    // 密码不回传前端：界面留空即表示沿用已保存的密码。
-    config.password.clear();
-    Ok(config)
+fn encode_local_file(name: &str, value: &impl Serialize) -> Result<(String, Vec<u8>), String> {
+    let bytes = serde_json::to_vec(value).map_err(|_| LOCAL_WRITE_FAILED.to_owned())?;
+    Ok((name.to_owned(), bytes))
 }
 
-/// 表单密码留空时沿用文件里已保存的密码，避免“改个间隔就把密码清掉”。
-fn with_stored_password(mut config: SyncConfig) -> Result<SyncConfig, String> {
-    if config.password.trim().is_empty() {
-        let guard = lock_storage()?;
-        config.password = read_config(&guard)?.password;
-    }
-    Ok(config)
+fn current_config(
+    guard: &StorageGuard,
+    root: &Path,
+    account: &str,
+) -> Result<Option<SyncConfigFile>, String> {
+    Ok(read_config(guard, root)?.filter(|config| config.account_id == account))
 }
 
-#[tauri::command]
-pub fn save_sync_config(mut config: SyncConfig) -> Result<SyncConfig, String> {
-    let guard = lock_storage()?;
-    let stored = read_config(&guard).unwrap_or_default();
-    // 密码与同步游标由后端维护：界面留空就沿用文件里的值。
-    if config.password.trim().is_empty() {
-        config.password = stored.password;
+fn commit_merge(
+    root: &Path,
+    account: &str,
+    remote: &SyncState,
+    remote_clock: u64,
+    now: u64,
+    has_etag: bool,
+) -> Result<(SyncState, u64), String> {
+    let guard = storage::lock_storage()?;
+    if current_config(&guard, root, account)?.is_none() {
+        return Err(CHANGED_CONFIG.to_owned());
     }
-    if config.device_id.trim().is_empty() {
-        config.device_id = stored.device_id;
+    #[cfg(not(test))]
+    for file in [FAVORITES_FILE, PLAYLISTS_FILE, PLAY_HISTORY_FILE] {
+        crate::library::migrate_legacy_file(&guard, file, &root.join(file))
+            .map_err(|_| LOCAL_READ_FAILED.to_owned())?;
     }
-    if config.last_etag.is_empty() {
-        config.last_etag = stored.last_etag;
-    }
-    if config.revision == 0 {
-        config.revision = stored.revision;
-    }
-    if config.last_sync_at.is_empty() {
-        config.last_sync_at = stored.last_sync_at;
-    }
-    if config.last_check_at.is_empty() {
-        config.last_check_at = stored.last_check_at;
-    }
-    if config.last_local_mtime.is_empty() {
-        config.last_local_mtime = stored.last_local_mtime;
-    }
-    if config.last_modified.is_empty() {
-        config.last_modified = stored.last_modified;
-    }
-    if config.last_size == 0 {
-        config.last_size = stored.last_size;
-    }
-    config.normalize();
-    if config.password.is_empty() {
-        return Err("请填写坚果云等 WebDAV 服务的应用密码。".to_owned());
-    }
-    write_config(&guard, &config)?;
-    drop(guard);
-    let mut saved = config;
-    saved.password.clear();
-    Ok(saved)
-}
-
-#[tauri::command]
-pub async fn test_sync_connection(config: SyncConfig) -> Result<String, String> {
-    let mut config = with_stored_password(config)?;
-    config.normalize();
-    if config.password.is_empty() {
-        return Err("请填写坚果云等 WebDAV 服务的应用密码。".to_owned());
-    }
-    let remote = Remote::new(&config)?;
-    remote.ensure_directory().await?;
-    let fetch = remote.get().await?;
-    Ok(if fetch.bytes.is_some() {
-        "连接成功，云端已有同步文件。"
-    } else {
-        "连接成功，云端还没有同步文件。"
-    }
-    .to_owned())
-}
-
-#[tauri::command]
-pub async fn sync_now() -> Result<SyncReport, String> {
-    let _guard = sync_mutex().lock().await;
-    sync_once().await
-}
-
-/// 四个数据文件里最新的修改时间（毫秒）。写入都是原子替换，mtime 一定会变。
-fn vault_mtime_ms() -> u64 {
-    let Ok(guard) = lock_storage() else {
-        return 0;
+    let mut meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE))
+        .map_err(|_| LOCAL_READ_FAILED.to_owned())?;
+    let local = SyncState {
+        snapshot: SyncSnapshot {
+            favorites: storage::read_json_or_default(&guard, &root.join(FAVORITES_FILE))
+                .map_err(|_| LOCAL_READ_FAILED.to_owned())?,
+            playlists: storage::read_json_or_default(&guard, &root.join(PLAYLISTS_FILE))
+                .map_err(|_| LOCAL_READ_FAILED.to_owned())?,
+            history: storage::read_json_or_default(&guard, &root.join(PLAY_HISTORY_FILE))
+                .map_err(|_| LOCAL_READ_FAILED.to_owned())?,
+        },
+        tombstones: std::mem::take(&mut meta.tombstones),
     };
-    let mut newest = 0;
-    let deleted = vault::deleted_path(&guard).ok();
-    let mut paths: Vec<Option<std::path::PathBuf>> = vec![
-        super::super::favorites::favorites_path(&guard).ok(),
-        super::super::playlists::playlists_path(&guard).ok(),
-        Some(super::super::history::play_history_path(&guard).unwrap_or_default())
-            .filter(|path: &std::path::PathBuf| !path.as_os_str().is_empty()),
-        deleted,
+    let old_last_synced_at = meta.last_synced_at;
+    // A missing resource or an unconditional overwrite cannot prove that a missing item was deleted.
+    let mut merged = if has_etag {
+        let (local, remote) = infer_deletions(&local, remote, old_last_synced_at);
+        merge(&local, &remote)
+    } else {
+        merge(&local, remote)
+    };
+    merged.tombstones = prune_tombstones(merged.tombstones, now, old_last_synced_at);
+    meta.advance_clock(max_timestamp_in_state(&merged));
+    meta.advance_clock(remote_clock);
+    if validate_ts_ms(meta.clock).is_none() {
+        meta.tick();
+    }
+    meta.tombstones.clone_from(&merged.tombstones);
+    if local.snapshot.favorites.version == 1 && merged.snapshot.favorites.version == 2 {
+        backup_before_v2(&guard, &root.join(FAVORITES_FILE))?;
+    }
+    if local.snapshot.playlists.version == 1 && merged.snapshot.playlists.version == 2 {
+        backup_before_v2(&guard, &root.join(PLAYLISTS_FILE))?;
+    }
+    let files = [
+        encode_local_file(FAVORITES_FILE, &merged.snapshot.favorites)?,
+        encode_local_file(PLAYLISTS_FILE, &merged.snapshot.playlists)?,
+        encode_local_file(PLAY_HISTORY_FILE, &merged.snapshot.history)?,
+        encode_local_file(SYNC_META_FILE, &meta)?,
     ];
-    for path in paths.drain(..).flatten() {
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        let Ok(modified) = meta.modified() else {
-            continue;
-        };
-        let Ok(delta) = modified.duration_since(std::time::UNIX_EPOCH) else {
-            continue;
-        };
-        newest = newest.max(delta.as_millis() as u64);
-    }
-    newest
+    storage::staged_commit(&guard, root, &files).map_err(|_| LOCAL_WRITE_FAILED.to_owned())?;
+    Ok((merged, meta.clock))
 }
 
-/// 单设备请求预算：每 30 分钟最多 120 次，四台设备合计仍在坚果云免费版的 600 次以内。
-struct Budget {
-    window_start: std::time::Instant,
-    count: u32,
-}
-
-const BUDGET_WINDOW: std::time::Duration = std::time::Duration::from_secs(30 * 60);
-const BUDGET_LIMIT: u32 = 120;
-
-static REQUEST_BUDGET: std::sync::OnceLock<std::sync::Mutex<Budget>> = std::sync::OnceLock::new();
-
-fn budget_take(enabled: bool, cost: u32) -> bool {
-    if !enabled {
-        return true;
-    }
-    let budget = REQUEST_BUDGET.get_or_init(|| {
-        std::sync::Mutex::new(Budget {
-            window_start: std::time::Instant::now(),
-            count: 0,
-        })
-    });
-    let Ok(mut budget) = budget.lock() else {
-        return true;
+fn finish_sync(
+    root: &Path,
+    account: &str,
+    remote: RemoteMetadata,
+    clock: u64,
+) -> Result<(), String> {
+    let guard = storage::lock_storage()?;
+    let Some(mut config) = current_config(&guard, root, account)? else {
+        return Ok(());
     };
-    if budget.window_start.elapsed() >= BUDGET_WINDOW {
-        budget.window_start = std::time::Instant::now();
-        budget.count = 0;
-    }
-    if budget.count.saturating_add(cost) > BUDGET_LIMIT {
-        return false;
-    }
-    budget.count += cost;
-    true
+    let mut meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE))
+        .map_err(|_| LOCAL_READ_FAILED.to_owned())?;
+    meta.last_synced_at = Some(clock);
+    config.remote_etag = remote.etag;
+    config.remote_last_modified = remote.last_modified;
+    config.remote_size = remote.size;
+    config.last_result = SyncResult::Ok;
+    config.last_error.clear();
+    let files = [
+        config.staged_file()?,
+        encode_local_file(SYNC_META_FILE, &meta)?,
+    ];
+    storage::staged_commit(&guard, root, &files).map_err(|_| LOCAL_WRITE_FAILED.to_owned())
 }
 
-/// 检查间隔按空闲次数退避：连续 3 次无变化升到第一档，6 次升到上限。
-fn effective_interval(config: &SyncConfig, idle_streak: u64) -> u64 {
-    if !config.backoff_enabled {
-        return config.check_seconds;
+fn record_error(root: &Path, account: &str, message: &str) -> Result<(), String> {
+    let guard = storage::lock_storage()?;
+    if let Some(mut config) = current_config(&guard, root, account)? {
+        config.last_result = SyncResult::Error;
+        config.last_error = message.to_owned();
+        storage::write_json_atomic(&guard, &root.join(SYNC_CONFIG_FILE), &config)
+            .map_err(|_| "无法保存 WebDAV 同步结果。".to_owned())?;
     }
-    if idle_streak >= 6 {
-        config.backoff_max_seconds
-    } else if idle_streak >= 3 {
-        config.backoff_first_seconds
-    } else {
-        config.check_seconds
-    }
-}
-
-/// ±15% 抖动，避免同账号的多台设备在同一秒一起发请求。
-fn jittered(seconds: u64) -> std::time::Duration {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.subsec_nanos())
-        .unwrap_or(0);
-    let factor = 0.85 + 0.3 * (nanos as f64 / 1_000_000_000.0);
-    std::time::Duration::from_millis((seconds as f64 * 1000.0 * factor) as u64)
-}
-
-fn record_error(error: String) {
-    if let Ok(guard) = lock_storage() {
-        let mut config = read_config(&guard).unwrap_or_default();
-        config.last_error = error;
-        let _ = write_config(&guard, &config);
-    }
-}
-
-fn record_check() {
-    if let Ok(guard) = lock_storage() {
-        let mut config = read_config(&guard).unwrap_or_default();
-        config.last_check_at = super::super::now_string();
-        if !config.last_error.is_empty() {
-            config.last_error.clear();
-        }
-        let _ = write_config(&guard, &config);
-    }
-}
-
-/// 云端是否变了：优先 ETag，坚果云不给 ETag 时退回修改时间，再退回大小。
-fn cloud_changed(config: &SyncConfig, meta: &super::webdav::Meta) -> bool {
-    if !meta.exists {
-        return true;
-    }
-    if !meta.etag.is_empty() && !config.last_etag.is_empty() && meta.etag != config.last_etag {
-        return true;
-    }
-    if !meta.modified.is_empty() && !config.last_modified.is_empty() {
-        return meta.modified != config.last_modified;
-    }
-    if config.last_size > 0 && meta.size > 0 {
-        return meta.size != config.last_size;
-    }
-    false
-}
-
-/// 只看云端元数据：ETag / 修改时间 / 大小任一变化或文件消失才算“云端变了”。
-async fn remote_changed(config: &SyncConfig) -> Result<bool, String> {
-    let remote = Remote::new(config)?;
-    let meta = remote.probe().await?;
-    Ok(cloud_changed(config, &meta))
-}
-
-/// 后台同步循环：每 5 秒看一次状态，真正发请求由检查间隔/改动延迟/限流决定。
-/// 启动后 20 秒先给一次机会，这样没有界面时也能靠配置文件完成首次同步。
-pub(crate) fn spawn_auto_sync() {
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-        let mut seen_mtime = vault_mtime_ms();
-        let mut last_change_at = std::time::Instant::now();
-        let mut idle_streak: u64 = 0;
-        loop {
-            let config = match lock_storage() {
-                Ok(guard) => read_config(&guard).unwrap_or_default(),
-                Err(_) => SyncConfig::default(),
-            };
-            let mtime = vault_mtime_ms();
-            if mtime != seen_mtime {
-                seen_mtime = mtime;
-                last_change_at = std::time::Instant::now();
-                idle_streak = 0;
-            }
-            let dirty = mtime > vault::parse_ms(&config.last_local_mtime);
-            if !config.configured() {
-                // 没配置时什么都不做，保持安静。
-            } else if dirty {
-                let debounce = config.debounce_seconds;
-                let ready = debounce == 0
-                    || last_change_at.elapsed() >= std::time::Duration::from_secs(debounce);
-                if ready && budget_take(config.throttle_enabled, 2) {
-                    if let Err(error) = sync_now().await {
-                        record_error(error);
-                    }
-                    seen_mtime = vault_mtime_ms();
-                    idle_streak = 0;
-                }
-            } else if config.check_seconds > 0 {
-                let interval = effective_interval(&config, idle_streak);
-                let now = vault::parse_ms(&super::super::now_string());
-                let last = vault::parse_ms(&config.last_check_at);
-                let due = last == 0
-                    || now >= last.saturating_add(jittered(interval).as_millis() as u64);
-                if due && budget_take(config.throttle_enabled, 1) {
-                    match remote_changed(&config).await {
-                        Ok(true) => {
-                            if let Err(error) = sync_now().await {
-                                record_error(error);
-                            }
-                            seen_mtime = vault_mtime_ms();
-                            idle_streak = 0;
-                        }
-                        Ok(false) => {
-                            idle_streak += 1;
-                            record_check();
-                        }
-                        Err(error) => record_error(error),
-                    }
-                }
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        }
-    });
-}
-
-/// 退出前补同步：开关打开且本地有未上传的改动时返回 true。
-pub(crate) fn exit_sync_wanted() -> bool {
-    let Ok(guard) = lock_storage() else {
-        return false;
-    };
-    let config = read_config(&guard).unwrap_or_default();
-    drop(guard);
-    config.wants_exit_sync() && vault_mtime_ms() > vault::parse_ms(&config.last_local_mtime)
-}
-
-pub(crate) async fn sync_before_exit() {
-    if !exit_sync_wanted() {
-        return;
-    }
-    match tokio::time::timeout(std::time::Duration::from_secs(20), sync_now()).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(error)) => {
-            eprintln!("[sync] exit sync failed: {error}");
-            record_error(format!("退出前同步失败：{error}"));
-        }
-        Err(_) => {
-            eprintln!("[sync] exit sync timed out");
-            record_error("退出前同步超时，下次启动会自动重试。".to_owned());
-        }
-    }
-}
-
-/// ZIP 导入视为本地权威：清空本机删除记录，并把导入内容的修改时间刷到当前，
-/// 这样即使云端还留着旧墓碑，下次同步也不会把刚恢复的条目再删掉。
-pub(crate) fn reset_after_import(guard: &StorageGuard) -> Result<(), String> {
-    vault::clear_deleted(guard)?;
-    let now = super::super::now_string();
-
-    let mut favorites = super::super::favorites::read_favorites(guard)?;
-    favorites.times.clear();
-    favorites.order_at = now.clone();
-    for entry in &favorites.items {
-        favorites.times.insert(entry.key(), now.clone());
-    }
-    let favorites_path = super::super::favorites::favorites_path(guard)?;
-    super::super::favorites::write_favorites(guard, &favorites_path, &favorites)?;
-
-    let mut playlists = super::super::playlists::read_playlists(guard)?;
-    playlists.times.clear();
-    playlists.order_at = now.clone();
-    for playlist in &playlists.playlists {
-        playlists
-            .times
-            .insert(vault::playlist_time_key(&playlist.id), now.clone());
-        playlists
-            .times
-            .insert(vault::playlist_items_order_key(&playlist.id), now.clone());
-        for entry in &playlist.items {
-            playlists.times.insert(
-                vault::playlist_item_time_key(&playlist.id, &entry.key()),
-                now.clone(),
-            );
-        }
-    }
-    let playlists_path = super::super::playlists::playlists_path(guard)?;
-    super::super::playlists::write_playlists(guard, &playlists_path, &playlists)?;
     Ok(())
 }

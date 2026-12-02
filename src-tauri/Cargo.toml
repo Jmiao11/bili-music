@@ -47,6 +47,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rfd = "0.15"
+keyring = "4"
 
 # Android 专属：系统媒体控制中心（MediaStyle/MediaSession）与电池优化白名单。
 [target.'cfg(target_os = "android")'.dependencies]

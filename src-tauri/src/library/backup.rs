@@ -1,8 +1,17 @@
+use super::sync::bundle::REMOTE_SYNC_FILE;
+use super::sync::config::SYNC_CONFIG_FILE;
+use super::sync::meta::{
+    fav_entry_key, fav_pos_key, parse_timestamp_ms, playlist_item_key, playlist_item_pos_key,
+    playlist_key, playlist_name_key, playlist_pos_key, playlist_source_key, read_sync_meta_at,
+    validate_ts_ms, HIST_CLEARED_AT_KEY,
+};
+use super::sync::pos::generate_initial_positions;
 use super::{
     library_root, DISABLED_PAGES_FILE, FAVORITES_FILE, PLAYBACK_STATE_FILE, PLAYLISTS_FILE,
-    PLAY_HISTORY_FILE, SEARCH_HISTORY_FILE, SHORTCUTS_FILE, UNAVAILABLE_TRACKS_FILE,
+    PLAY_HISTORY_FILE, SEARCH_HISTORY_FILE, SHORTCUTS_FILE, SYNC_META_FILE,
+    UNAVAILABLE_TRACKS_FILE,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, Write};
 use std::path::Path;
@@ -51,33 +60,12 @@ pub async fn import_data() -> Result<Option<String>, String> {
         .map_err(|error| format!("数据导入任务失败：{error}"))?
 }
 
-#[cfg(not(target_os = "android"))]
-fn pick_backup_save_path(name: &str) -> Option<std::path::PathBuf> {
-    rfd::FileDialog::new()
-        .set_file_name(name)
+fn export_data_blocking() -> Result<Option<String>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .set_file_name("bili-music-backup.zip")
         .add_filter("Zip", &["zip"])
         .save_file()
-}
-
-#[cfg(not(target_os = "android"))]
-fn pick_backup_open_path() -> Option<std::path::PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("Zip", &["zip"])
-        .pick_file()
-}
-
-#[cfg(target_os = "android")]
-fn pick_backup_save_path(_name: &str) -> Option<std::path::PathBuf> {
-    None
-}
-
-#[cfg(target_os = "android")]
-fn pick_backup_open_path() -> Option<std::path::PathBuf> {
-    None
-}
-
-fn export_data_blocking() -> Result<Option<String>, String> {
-    let Some(path) = pick_backup_save_path("bili-music-backup.zip") else {
+    else {
         return Ok(None);
     };
 
@@ -88,7 +76,7 @@ fn export_data_blocking() -> Result<Option<String>, String> {
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-fn export_data_at<W: Write + Seek>(root: &Path, output: W) -> Result<W, String> {
+pub(super) fn export_data_at<W: Write + Seek>(root: &Path, output: W) -> Result<W, String> {
     let files = {
         let guard = crate::storage::lock_storage()?;
         export_snapshot(&guard, root)?
@@ -129,14 +117,16 @@ fn export_snapshot(
             if file_name.contains(".tmp")
                 || file_name.ends_with(".backup")
                 || file_name.starts_with("ai-config.json.bak-")
-                || file_name.starts_with("sync-config.json")
-                || file_name.starts_with("deleted.json")
+                || file_name.starts_with(SYNC_CONFIG_FILE)
+                || file_name.starts_with(crate::storage::STAGED_MANIFEST_FILE)
+                || file_name.contains(".stage-tmp-")
+                || file_name.ends_with(".stage-bak")
                 || matches!(
                     file_name.as_str(),
                     "favorites.v1.bak.json"
                         | "playlists.v1.bak.json"
-                        | "sync-config.json"
-                        | "deleted.json"
+                        | SYNC_META_FILE
+                        | REMOTE_SYNC_FILE
                 )
             {
                 continue;
@@ -160,7 +150,10 @@ fn export_snapshot(
 }
 
 fn import_data_blocking() -> Result<Option<String>, String> {
-    let Some(path) = pick_backup_open_path() else {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Zip", &["zip"])
+        .pick_file()
+    else {
         return Ok(None);
     };
 
@@ -181,10 +174,6 @@ fn import_data_blocking() -> Result<Option<String>, String> {
             format!("导入失败，现有数据未被修改：{error}")
         }
     })?;
-    // 导入视为本地权威：清掉本机删除记录，避免与刚导入的数据互相抵消。
-    if let Ok(guard) = crate::storage::lock_storage() {
-        let _ = super::sync::run::reset_after_import(&guard);
-    }
     Ok(Some(format!(
         "导入了 {imported} 个文件，跳过了 {skipped} 个不认识的条目。"
     )))
@@ -342,13 +331,175 @@ fn validate_backup_json(name: &str, bytes: &[u8]) -> Result<(), String> {
         .map_err(|_| crate::ai::safe_error(&format!("备份条目 {name} 的数据结构或版本无效。"), ""))
 }
 
+fn prepare_sync_import(
+    guard: &crate::storage::StorageGuard,
+    root: &Path,
+    files: &mut [(String, Vec<u8>)],
+) -> Result<Option<Vec<u8>>, String> {
+    let touches_sync_data = files.iter().any(|(name, _)| {
+        matches!(
+            name.as_str(),
+            FAVORITES_FILE | PLAYLISTS_FILE | PLAY_HISTORY_FILE
+        )
+    });
+    if !touches_sync_data {
+        return Ok(None);
+    }
+
+    let meta_path = root.join(SYNC_META_FILE);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+
+    if let Some((_, bytes)) = files.iter().find(|(name, _)| name == PLAY_HISTORY_FILE) {
+        let history: super::history::PlayHistoryFile =
+            serde_json::from_slice(bytes).map_err(|_| "无法解析备份中的播放历史。".to_owned())?;
+        for item in &history.items {
+            if let Some(ms) = parse_timestamp_ms(&item.last_played_at) {
+                meta.advance_clock(ms);
+            }
+        }
+        if let Some(&cleared) = history.times.get(HIST_CLEARED_AT_KEY) {
+            if let Some(valid) = validate_ts_ms(cleared) {
+                meta.advance_clock(valid);
+            }
+        }
+    }
+
+    let ts = meta.tick();
+
+    if let Some((_, bytes)) = files.iter_mut().find(|(name, _)| name == FAVORITES_FILE) {
+        let existing_path = root.join(FAVORITES_FILE);
+        let old_keys: HashSet<String> = if existing_path.exists() {
+            crate::storage::read(guard, &existing_path)
+                .ok()
+                .and_then(|raw| {
+                    serde_json::from_slice::<super::favorites::FavoritesFile>(&raw).ok()
+                })
+                .map(|fav| {
+                    fav.items
+                        .iter()
+                        .map(|entry| fav_entry_key(&entry.key()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            HashSet::new()
+        };
+
+        let mut fav: super::favorites::FavoritesFile =
+            serde_json::from_slice(bytes).map_err(|_| "无法解析备份中的收藏资料库。".to_owned())?;
+        fav.times.clear();
+        fav.positions.clear();
+        let mut new_keys = HashSet::with_capacity(fav.items.len());
+        let positions = generate_initial_positions(fav.items.len());
+        for (entry, pos) in fav.items.iter().zip(positions) {
+            let entry_key = entry.key();
+            let key = fav_entry_key(&entry_key);
+            fav.times.insert(key.clone(), ts);
+            fav.times.insert(fav_pos_key(&entry_key), ts);
+            fav.positions.insert(entry_key, pos);
+            meta.remove_tombstone(&key);
+            new_keys.insert(key);
+        }
+        for old_key in old_keys {
+            if !new_keys.contains(&old_key) {
+                meta.record_tombstone(old_key, ts);
+            }
+        }
+        let mut encoded = serde_json::to_string_pretty(&fav)
+            .map_err(|error| format!("无法编码收藏资料库：{error}"))?;
+        encoded.push('\n');
+        *bytes = encoded.into_bytes();
+        validate_backup_json(FAVORITES_FILE, bytes)?;
+    }
+
+    if let Some((_, bytes)) = files.iter_mut().find(|(name, _)| name == PLAYLISTS_FILE) {
+        let existing_path = root.join(PLAYLISTS_FILE);
+        let old_playlists: HashMap<String, HashSet<String>> = if existing_path.exists() {
+            crate::storage::read(guard, &existing_path)
+                .ok()
+                .and_then(|raw| {
+                    serde_json::from_slice::<super::playlists::PlaylistsFile>(&raw).ok()
+                })
+                .map(|pls| {
+                    pls.playlists
+                        .into_iter()
+                        .map(|pl| {
+                            let keys = pl
+                                .items
+                                .iter()
+                                .map(|entry| playlist_item_key(&pl.id, &entry.key()))
+                                .collect();
+                            (pl.id, keys)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            HashMap::new()
+        };
+
+        let mut pls: super::playlists::PlaylistsFile =
+            serde_json::from_slice(bytes).map_err(|_| "无法解析备份中的歌单资料库。".to_owned())?;
+        pls.times.clear();
+        pls.positions.clear();
+        let mut new_pl_ids = HashSet::with_capacity(pls.playlists.len());
+        let pl_positions = generate_initial_positions(pls.playlists.len());
+        for (pl, pl_pos) in pls.playlists.iter().zip(pl_positions) {
+            new_pl_ids.insert(pl.id.clone());
+            let pl_key = playlist_key(&pl.id);
+            pls.times.insert(pl_key.clone(), ts);
+            pls.times.insert(playlist_name_key(&pl.id), ts);
+            pls.times.insert(playlist_source_key(&pl.id), ts);
+            pls.times.insert(playlist_pos_key(&pl.id), ts);
+            pls.positions.insert(pl_key.clone(), pl_pos);
+            meta.remove_tombstone(&pl_key);
+
+            let mut new_items = HashSet::with_capacity(pl.items.len());
+            let item_positions = generate_initial_positions(pl.items.len());
+            for (entry, item_pos) in pl.items.iter().zip(item_positions) {
+                let entry_key = entry.key();
+                let item_key = playlist_item_key(&pl.id, &entry_key);
+                pls.times.insert(item_key.clone(), ts);
+                pls.times
+                    .insert(playlist_item_pos_key(&pl.id, &entry_key), ts);
+                pls.positions.insert(item_key.clone(), item_pos);
+                meta.remove_tombstone(&item_key);
+                new_items.insert(item_key);
+            }
+            if let Some(old_items) = old_playlists.get(&pl.id) {
+                for old_item in old_items {
+                    if !new_items.contains(old_item) {
+                        meta.record_tombstone(old_item.clone(), ts);
+                    }
+                }
+            }
+        }
+        for old_pid in old_playlists.keys() {
+            if !new_pl_ids.contains(old_pid) {
+                meta.record_tombstone(playlist_key(old_pid), ts);
+            }
+        }
+        let mut encoded = serde_json::to_string_pretty(&pls)
+            .map_err(|error| format!("无法编码歌单资料库：{error}"))?;
+        encoded.push('\n');
+        *bytes = encoded.into_bytes();
+        validate_backup_json(PLAYLISTS_FILE, bytes)?;
+    }
+
+    let mut meta_json = serde_json::to_string_pretty(&meta)
+        .map_err(|error| format!("无法编码同步元数据：{error}"))?;
+    meta_json.push('\n');
+    Ok(Some(meta_json.into_bytes()))
+}
+
 fn import_files_at(
     guard: &crate::storage::StorageGuard,
     root: &Path,
-    files: Vec<(String, Vec<u8>)>,
+    mut files: Vec<(String, Vec<u8>)>,
     skipped: usize,
-    mut write_file: impl FnMut(&crate::storage::StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
+    write_file: impl FnMut(&crate::storage::StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
 ) -> Result<(usize, usize), String> {
+    let imported_count = files.len();
     for (name, _) in &files {
         match fs::symlink_metadata(root.join(name)) {
             Ok(metadata) if !metadata.file_type().is_file() => {
@@ -374,6 +525,9 @@ fn import_files_at(
             super::entries::backup_before_v2(guard, &root.join(name))?;
         }
     }
+    if let Some(meta_bytes) = prepare_sync_import(guard, root, &mut files)? {
+        files.push((SYNC_META_FILE.to_owned(), meta_bytes));
+    }
     let snapshot = root.join(format!(".import-rollback-{}", Uuid::new_v4()));
     fs::create_dir(&snapshot).map_err(|error| format!("无法创建回滚快照：{error}"))?;
     let mut existed = HashSet::new();
@@ -387,43 +541,41 @@ fn import_files_at(
             existed.insert(name.clone());
         }
     }
-    let mut written = Vec::new();
-    for (name, bytes) in &files {
-        written.push(name.as_str());
-        if let Err(error) = write_file(guard, &root.join(name), bytes) {
-            let mut rollback_errors = Vec::new();
-            for written_name in written {
-                let target = root.join(written_name);
-                let restored = if existed.contains(written_name) {
-                    crate::storage::copy(guard, snapshot.join(written_name), &target).map(|_| ())
-                } else {
-                    crate::storage::remove_file(guard, &target).or_else(|remove_error| {
-                        if remove_error.kind() == std::io::ErrorKind::NotFound {
-                            Ok(())
-                        } else {
-                            Err(remove_error)
-                        }
-                    })
-                };
-                if let Err(restore_error) = restored {
-                    rollback_errors.push(format!("{written_name}: {restore_error}"));
-                }
+    if let Err((written, name, error)) =
+        crate::storage::staged_commit_with_replacer(guard, root, &files, write_file)
+    {
+        let mut rollback_errors = Vec::new();
+        for written_name in written {
+            let target = root.join(&written_name);
+            let restored = if existed.contains(&written_name) {
+                crate::storage::copy(guard, snapshot.join(&written_name), &target).map(|_| ())
+            } else {
+                crate::storage::remove_file(guard, &target).or_else(|remove_error| {
+                    if remove_error.kind() == std::io::ErrorKind::NotFound {
+                        Ok(())
+                    } else {
+                        Err(remove_error)
+                    }
+                })
+            };
+            if let Err(restore_error) = restored {
+                rollback_errors.push(format!("{written_name}: {restore_error}"));
             }
-            if !rollback_errors.is_empty() {
-                return Err(format!(
-                    "回滚未完成（快照保留在 {}）：{}；原错误：{error}",
-                    snapshot.display(),
-                    rollback_errors.join("；")
-                ));
-            }
-            fs::remove_dir_all(&snapshot).map_err(|cleanup_error| {
-                format!(
-                    "回滚已完成，但无法删除快照 {}：{cleanup_error}",
-                    snapshot.display()
-                )
-            })?;
-            return Err(format!("写入 {name} 失败并已回滚：{error}"));
         }
+        if !rollback_errors.is_empty() {
+            return Err(format!(
+                "回滚未完成（快照保留在 {}）：{}；原错误：{error}",
+                snapshot.display(),
+                rollback_errors.join("；")
+            ));
+        }
+        fs::remove_dir_all(&snapshot).map_err(|cleanup_error| {
+            format!(
+                "回滚已完成，但无法删除快照 {}：{cleanup_error}",
+                snapshot.display()
+            )
+        })?;
+        return Err(format!("写入 {name} 失败并已回滚：{error}"));
     }
     fs::remove_dir_all(&snapshot).map_err(|error| {
         format!(
@@ -431,7 +583,7 @@ fn import_files_at(
             snapshot.display()
         )
     })?;
-    Ok((files.len(), skipped))
+    Ok((imported_count, skipped))
 }
 
 #[cfg(test)]
@@ -507,13 +659,10 @@ mod backup_tests {
             assert_eq!(declared_json_files(declaration), ["index.json"]);
         }
         let excluded = [
-            "index.json", // Audio cache index lives in cache/audio/, not the backed-up root.
-            // 云同步配置含 WebDAV 应用密码，仅存本机；export_snapshot 显式排除，不进备份 ZIP。
-            "sync-config.json",
-            // 同步删除墓碑属于运行时状态；export_snapshot 显式排除，避免旧备份恢复后冲突。
-            "deleted.json",
-            // WebDAV 云端同步包的对象名（REMOTE_FILE），不是本地数据目录文件，不进备份。
-            "bili-music-sync.json",
+            "index.json",   // Audio cache index lives in cache/audio/, not the backed-up root.
+            SYNC_META_FILE, // Sync tombstones and hybrid clock are device-local runtime state, excluded from backup ZIP.
+            SYNC_CONFIG_FILE,
+            REMOTE_SYNC_FILE,
         ];
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut directories = vec![root.clone()];
@@ -609,14 +758,25 @@ mod backup_tests {
             (BACKUP_JSON_FILES.len(), 0)
         );
         expected.get_mut(AI_CONFIG_FILE).unwrap()["api_key"] = serde_json::json!("");
-        for (name, value) in expected {
-            let restored: serde_json::Value =
+        for (name, mut value) in expected {
+            let mut restored: serde_json::Value =
                 serde_json::from_slice(&fs::read(target.join(name)).unwrap()).unwrap();
+            if name == FAVORITES_FILE || name == PLAYLISTS_FILE {
+                assert!(restored["times"].as_object().is_some_and(|t| !t.is_empty()));
+                assert!(restored["positions"]
+                    .as_object()
+                    .is_some_and(|p| !p.is_empty()));
+                restored.as_object_mut().unwrap().remove("times");
+                restored.as_object_mut().unwrap().remove("positions");
+                value.as_object_mut().unwrap().remove("times");
+                value.as_object_mut().unwrap().remove("positions");
+            }
             assert_eq!(restored, value, "{name}");
         }
+        assert!(target.join(SYNC_META_FILE).is_file());
         assert_eq!(
             fs::read_dir(&target).unwrap().count(),
-            BACKUP_JSON_FILES.len()
+            BACKUP_JSON_FILES.len() + 1
         );
         fs::remove_dir_all(source).unwrap();
         fs::remove_dir_all(target).unwrap();
@@ -725,10 +885,11 @@ mod backup_tests {
             import_data_at(&root, zip, |_guard, path, bytes| fs::write(path, bytes)).unwrap(),
             (2, 2)
         );
-        assert_eq!(
-            fs::read(root.join(FAVORITES_FILE)).unwrap(),
-            br#"{"version":1,"items":[]}"#
-        );
+        let restored: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join(FAVORITES_FILE)).unwrap()).unwrap();
+        assert_eq!(restored["version"], 1);
+        assert_eq!(restored["items"], serde_json::json!([]));
+        assert!(restored.get("times").is_none());
         assert!(!root.join("surprise.json").exists());
         fs::remove_dir_all(root).unwrap();
     }
@@ -815,10 +976,10 @@ mod backup_tests {
         assert!(error.contains(".import-rollback-"));
         assert!(error.contains("favorites.json:"));
         assert!(error.contains("原错误：injected write failure"));
-        assert_eq!(
-            fs::read(root.join(FAVORITES_FILE)).unwrap(),
-            br#"{"version":1,"items":[]}"#
-        );
+        let partial_fav: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join(FAVORITES_FILE)).unwrap()).unwrap();
+        assert_eq!(partial_fav["version"], 1);
+        assert_eq!(partial_fav["items"], serde_json::json!([]));
         assert_eq!(
             fs::read(root.join(PLAYLISTS_FILE)).unwrap(),
             b"old-playlists"
@@ -1259,7 +1420,13 @@ mod backup_tests {
             (BACKUP_JSON_FILES.len() + 1, 0)
         );
         for (name, bytes) in files {
-            assert_eq!(fs::read(root.join(name)).unwrap(), bytes, "{name}");
+            if name == FAVORITES_FILE || name == PLAYLISTS_FILE {
+                let restored: serde_json::Value =
+                    serde_json::from_slice(&fs::read(root.join(name)).unwrap()).unwrap();
+                assert_eq!(restored["version"], 1, "{name}");
+            } else {
+                assert_eq!(fs::read(root.join(name)).unwrap(), bytes, "{name}");
+            }
         }
         assert_eq!(
             fs::read(root.join("background.png")).unwrap(),
@@ -1267,7 +1434,7 @@ mod backup_tests {
         );
         assert_eq!(
             fs::read_dir(&root).unwrap().count(),
-            BACKUP_JSON_FILES.len() + 1
+            BACKUP_JSON_FILES.len() + 2
         );
         fs::remove_dir_all(root).unwrap();
     }
@@ -1321,7 +1488,11 @@ mod backup_tests {
         let bytes = serde_json::to_vec(&serde_json::json!({"version":2,"items":[entry]})).unwrap();
         let zip = backup(&[(FAVORITES_FILE, &bytes)]);
         import_data_at(&root, zip, crate::storage::write_bytes_atomic).unwrap();
-        assert_eq!(fs::read(root.join(FAVORITES_FILE)).unwrap(), bytes);
+        let restored: super::super::favorites::FavoritesFile =
+            serde_json::from_slice(&fs::read(root.join(FAVORITES_FILE)).unwrap()).unwrap();
+        assert_eq!(restored.version, 2);
+        assert_eq!(restored.items, vec![entry.clone()]);
+        assert!(!restored.times.is_empty());
         assert_eq!(fs::read(root.join("favorites.v1.bak.json")).unwrap(), old);
         let exported = export_snapshot(&crate::storage::lock_storage().unwrap(), &root).unwrap();
         assert!(!exported
@@ -1410,7 +1581,11 @@ mod backup_tests {
             crate::storage::write_bytes_atomic,
         )
         .unwrap();
-        assert_eq!(fs::read(root.join(FAVORITES_FILE)).unwrap(), v1);
+        let restored_v1: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join(FAVORITES_FILE)).unwrap()).unwrap();
+        assert_eq!(restored_v1["version"], 1);
+        assert_eq!(restored_v1["items"], serde_json::json!([]));
+        assert!(restored_v1.get("times").is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1503,6 +1678,162 @@ mod backup_tests {
         let invalid = serde_json::to_vec(&invalid).unwrap();
         assert!(read_import_files(backup(&[(PLAYBACK_STATE_FILE, &invalid)])).is_err());
         assert_eq!(fs::read(&state).unwrap(), v1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn export_and_import_preserve_playlist_source() {
+        let source_root = temp_root();
+        let target_root = temp_root();
+        let playlists_json = serde_json::json!({
+            "version": 1,
+            "playlists": [{
+                "id": "p-src",
+                "name": "收藏夹导入",
+                "createdAt": "1700000000000",
+                "items": [],
+                "source": {
+                    "kind": "bili-fav",
+                    "mediaId": "987654",
+                    "url": "https://space.bilibili.com/42/favlist?fid=987654",
+                    "importedAt": "1700000000001"
+                }
+            }]
+        });
+        fs::write(
+            source_root.join(PLAYLISTS_FILE),
+            serde_json::to_vec(&playlists_json).unwrap(),
+        )
+        .unwrap();
+
+        let archive = export_data_at(&source_root, Cursor::new(Vec::new())).unwrap();
+        import_data_at(
+            &target_root,
+            Cursor::new(archive.into_inner()),
+            |_guard, path, bytes| fs::write(path, bytes),
+        )
+        .unwrap();
+
+        let restored: super::super::playlists::PlaylistsFile =
+            serde_json::from_slice(&fs::read(target_root.join(PLAYLISTS_FILE)).unwrap()).unwrap();
+        let source = restored.playlists[0]
+            .source
+            .as_ref()
+            .expect("备份恢复后应保留 source");
+        assert_eq!(source.kind, "bili-fav");
+        assert_eq!(source.media_id, "987654");
+        assert_eq!(
+            source.url,
+            "https://space.bilibili.com/42/favlist?fid=987654"
+        );
+        assert_eq!(source.imported_at, "1700000000001");
+
+        fs::remove_dir_all(source_root).unwrap();
+        fs::remove_dir_all(target_root).unwrap();
+    }
+
+    #[test]
+    fn import_refreshes_backup_entries_writes_diff_tombstones_and_keeps_unrelated_tombstones() {
+        use super::super::sync::meta::{
+            fav_entry_key, playlist_item_key, playlist_key, read_sync_meta_at, write_sync_meta_at,
+            SyncMetaFile,
+        };
+        let root = temp_root();
+        let existing_track_keep = serde_json::json!({
+            "bvid": "BV1rW4y1Q7o7", "title": "保留", "uploader": "u",
+            "thumbnailUrl": "", "durationSeconds": 1, "addedAt": "10"
+        });
+        let existing_track_drop = serde_json::json!({
+            "bvid": "BV1gB7m6eEHm", "title": "仅本机有", "uploader": "u",
+            "thumbnailUrl": "", "durationSeconds": 1, "addedAt": "10"
+        });
+        fs::write(
+            root.join(FAVORITES_FILE),
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1,
+                "items": [existing_track_keep.clone(), existing_track_drop.clone()]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join(PLAYLISTS_FILE),
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1,
+                "playlists": [
+                    {"id": "p-keep", "name": "保留歌单", "createdAt": "10", "items": [existing_track_keep.clone(), existing_track_drop.clone()]},
+                    {"id": "p-drop", "name": "被移除歌单", "createdAt": "10", "items": []}
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        {
+            let guard = crate::storage::lock_storage().unwrap();
+            let mut meta = SyncMetaFile::default();
+            meta.clock = 500;
+            meta.record_tombstone(fav_entry_key("video:bv1rw4y1q7o7"), 300);
+            meta.record_tombstone(fav_entry_key("video:bv0000000000"), 300);
+            meta.record_tombstone(playlist_key("p-unrelated"), 300);
+            meta.record_tombstone(playlist_item_key("p-keep", "video:bv1rw4y1q7o7"), 300);
+            write_sync_meta_at(&guard, &root.join(SYNC_META_FILE), &meta).unwrap();
+        }
+
+        let backup_fav = serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "items": [existing_track_keep.clone()]
+        }))
+        .unwrap();
+        let backup_pls = serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "playlists": [
+                {"id": "p-keep", "name": "保留歌单", "createdAt": "10", "items": [existing_track_keep]}
+            ]
+        }))
+        .unwrap();
+
+        import_data_at(
+            &root,
+            backup(&[(FAVORITES_FILE, &backup_fav), (PLAYLISTS_FILE, &backup_pls)]),
+            crate::storage::write_bytes_atomic,
+        )
+        .unwrap();
+
+        let guard = crate::storage::lock_storage().unwrap();
+        let meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE)).unwrap();
+        assert!(meta.clock > 500);
+        // 备份中有的条目墓碑被移除
+        assert!(!meta
+            .tombstones
+            .iter()
+            .any(|t| t.key == fav_entry_key("video:bv1rw4y1q7o7")));
+        assert!(!meta
+            .tombstones
+            .iter()
+            .any(|t| t.key == playlist_item_key("p-keep", "video:bv1rw4y1q7o7")));
+        // 导入前存在但备份中没有的条目与歌单写入新墓碑
+        assert!(meta
+            .tombstones
+            .iter()
+            .any(|t| t.key == fav_entry_key("video:bv1gb7m6eehm") && t.at == meta.clock));
+        assert!(meta.tombstones.iter().any(|t| t.key
+            == playlist_item_key("p-keep", "video:bv1gb7m6eehm")
+            && t.at == meta.clock));
+        assert!(meta
+            .tombstones
+            .iter()
+            .any(|t| t.key == playlist_key("p-drop") && t.at == meta.clock));
+        // 无关的其他墓碑保留
+        assert!(meta
+            .tombstones
+            .iter()
+            .any(|t| t.key == fav_entry_key("video:bv0000000000") && t.at == 300));
+        assert!(meta
+            .tombstones
+            .iter()
+            .any(|t| t.key == playlist_key("p-unrelated") && t.at == 300));
+        drop(guard);
         fs::remove_dir_all(root).unwrap();
     }
 }

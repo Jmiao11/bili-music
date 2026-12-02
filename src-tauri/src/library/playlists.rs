@@ -1,29 +1,23 @@
 use super::entries::{
-    backup_before_v2, decode_entries, entries_json, entries_version, LibraryEntry,
+    backup_before_v2, decode_entries, entries_json, entries_version, normalize_entry_timestamps,
+    LibraryEntry,
 };
+use super::sync::meta::{
+    normalize_timestamp_str, playlist_item_key, playlist_item_pos_key, playlist_key,
+    playlist_name_key, playlist_pos_key, playlist_prefix, playlist_source_key, read_sync_meta_at,
+    sync_meta_path_beside, write_sync_meta_at,
+};
+use super::sync::pos::{generate_initial_positions, needs_rebalance, pos_after, pos_between};
 use super::{
-    library_file_path, normalize_bvid, normalize_playlist_name, now_millis, now_string,
-    read_json_or_default, snapshot_from_input, TrackSnapshot, TrackSnapshotInput, Versioned,
-    PLAYLISTS_FILE, VERSION,
+    library_file_path, normalize_bvid, normalize_playlist_name, read_json_or_default,
+    snapshot_from_input_at, TrackSnapshot, TrackSnapshotInput, Versioned, PLAYLISTS_FILE, VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Playlist {
-    pub id: String,
-    pub name: String,
-    pub created_at: String,
-    pub items: Vec<LibraryEntry>,
-    /// 导入来源（如 B 站收藏夹）。手动新建/旧数据为 None；随歌单一起云同步。
-    #[serde(default)]
-    pub source: Option<PlaylistSource>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaylistSource {
     pub kind: String,
@@ -32,13 +26,25 @@ pub struct PlaylistSource {
     pub imported_at: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub id: String,
+    pub name: String,
+    pub created_at: String,
+    pub items: Vec<LibraryEntry>,
+    /// 导入来源（如 B 站收藏夹）。手动新建或旧版本数据为 None。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<PlaylistSource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "PlaylistsWire")]
 pub(crate) struct PlaylistsFile {
     pub(crate) version: u32,
     pub(crate) playlists: Vec<Playlist>,
-    pub(crate) times: BTreeMap<String, String>,
-    pub(crate) order_at: String,
+    pub(crate) times: BTreeMap<String, u64>,
+    pub(crate) positions: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -56,9 +62,9 @@ struct PlaylistsWire {
     version: u32,
     playlists: Vec<PlaylistWire>,
     #[serde(default)]
-    times: BTreeMap<String, String>,
-    #[serde(default, rename = "orderAt")]
-    order_at: String,
+    times: BTreeMap<String, u64>,
+    #[serde(default)]
+    positions: BTreeMap<String, String>,
 }
 impl TryFrom<PlaylistsWire> for PlaylistsFile {
     type Error = String;
@@ -67,12 +73,20 @@ impl TryFrom<PlaylistsWire> for PlaylistsFile {
             .playlists
             .into_iter()
             .map(|playlist| {
+                let mut items = decode_entries(wire.version, playlist.items)?;
+                for entry in &mut items {
+                    normalize_entry_timestamps(entry);
+                }
+                let source = playlist.source.map(|mut s| {
+                    s.imported_at = normalize_timestamp_str(&s.imported_at);
+                    s
+                });
                 Ok(Playlist {
                     id: playlist.id,
                     name: playlist.name,
-                    created_at: playlist.created_at,
-                    items: decode_entries(wire.version, playlist.items)?,
-                    source: playlist.source,
+                    created_at: normalize_timestamp_str(&playlist.created_at),
+                    items,
+                    source,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -80,7 +94,7 @@ impl TryFrom<PlaylistsWire> for PlaylistsFile {
             version: wire.version,
             playlists,
             times: wire.times,
-            order_at: wire.order_at,
+            positions: wire.positions,
         })
     }
 }
@@ -97,15 +111,22 @@ impl Serialize for PlaylistsFile {
         };
         let playlists = self.playlists.iter().map(|playlist| {
             let items = entries_json(&playlist.items, version)?;
-            Ok(serde_json::json!({"id":playlist.id,"name":playlist.name,"createdAt":playlist.created_at,"items":items,"source":playlist.source}))
+            let mut value = serde_json::json!({"id":playlist.id,"name":playlist.name,"createdAt":playlist.created_at,"items":items});
+            if let Some(source) = &playlist.source {
+                value["source"] = serde_json::to_value(source).map_err(serde::ser::Error::custom)?;
+            }
+            Ok(value)
         }).collect::<Result<Vec<serde_json::Value>, serde_json::Error>>().map_err(serde::ser::Error::custom)?;
-        serde_json::json!({
-            "version": version,
-            "playlists": playlists,
-            "times": self.times,
-            "orderAt": self.order_at,
-        })
-        .serialize(serializer)
+        let mut object = serde_json::json!({"version": version, "playlists": playlists});
+        if !self.times.is_empty() {
+            object["times"] =
+                serde_json::to_value(&self.times).map_err(serde::ser::Error::custom)?;
+        }
+        if !self.positions.is_empty() {
+            object["positions"] =
+                serde_json::to_value(&self.positions).map_err(serde::ser::Error::custom)?;
+        }
+        object.serialize(serializer)
     }
 }
 pub(super) fn write_playlists(
@@ -131,9 +152,186 @@ impl Default for PlaylistsFile {
             version: VERSION,
             playlists: Vec::new(),
             times: BTreeMap::new(),
-            order_at: String::new(),
+            positions: BTreeMap::new(),
         }
     }
+}
+
+pub(super) fn ensure_playlist_order_positions(file: &mut PlaylistsFile) {
+    if file.playlists.is_empty() {
+        return;
+    }
+    let has_any = file
+        .playlists
+        .iter()
+        .any(|p| file.positions.contains_key(&playlist_key(&p.id)));
+    if !has_any {
+        for (pl, pos) in file
+            .playlists
+            .iter()
+            .zip(generate_initial_positions(file.playlists.len()))
+        {
+            file.positions.insert(playlist_key(&pl.id), pos);
+        }
+        return;
+    }
+    let mut max_pos = file
+        .playlists
+        .iter()
+        .filter_map(|p| file.positions.get(&playlist_key(&p.id)).cloned())
+        .max();
+    for pl in &file.playlists {
+        let key = playlist_key(&pl.id);
+        if !file.positions.contains_key(&key) {
+            let next = pos_after(max_pos.as_deref());
+            max_pos = Some(next.clone());
+            file.positions.insert(key, next);
+        }
+    }
+}
+
+fn rebalance_playlist_order_positions(file: &mut PlaylistsFile, ts: u64) {
+    let fresh = generate_initial_positions(file.playlists.len());
+    for (pl, new_pos) in file.playlists.iter().zip(fresh) {
+        let pos_map_key = playlist_key(&pl.id);
+        let changed = file
+            .positions
+            .get(&pos_map_key)
+            .is_none_or(|old| old != &new_pos);
+        if changed {
+            file.positions.insert(pos_map_key, new_pos);
+            file.times.insert(playlist_pos_key(&pl.id), ts);
+        }
+    }
+}
+
+fn sort_playlists_by_pos(file: &mut PlaylistsFile) {
+    let positions = &file.positions;
+    file.playlists.sort_by(|a, b| {
+        let ka = playlist_key(&a.id);
+        let kb = playlist_key(&b.id);
+        let pa = positions.get(&ka).map(String::as_str).unwrap_or("");
+        let pb = positions.get(&kb).map(String::as_str).unwrap_or("");
+        pa.cmp(pb).then_with(|| a.id.cmp(&b.id))
+    });
+}
+
+pub(super) fn ensure_playlist_item_positions(file: &mut PlaylistsFile, id: &str) {
+    let Some(playlist) = file.playlists.iter().find(|p| p.id == id) else {
+        return;
+    };
+    if playlist.items.is_empty() {
+        return;
+    }
+    let has_any = playlist.items.iter().any(|e| {
+        file.positions
+            .contains_key(&playlist_item_key(id, &e.key()))
+    });
+    if !has_any {
+        for (entry, pos) in playlist
+            .items
+            .iter()
+            .zip(generate_initial_positions(playlist.items.len()))
+        {
+            file.positions
+                .insert(playlist_item_key(id, &entry.key()), pos);
+        }
+        return;
+    }
+    let mut max_pos = playlist
+        .items
+        .iter()
+        .filter_map(|e| {
+            file.positions
+                .get(&playlist_item_key(id, &e.key()))
+                .cloned()
+        })
+        .max();
+    for entry in &playlist.items {
+        let map_key = playlist_item_key(id, &entry.key());
+        if !file.positions.contains_key(&map_key) {
+            let next = pos_after(max_pos.as_deref());
+            max_pos = Some(next.clone());
+            file.positions.insert(map_key, next);
+        }
+    }
+}
+
+pub(super) fn rebalance_playlist_item_positions(file: &mut PlaylistsFile, id: &str, ts: u64) {
+    let Some(items_keys) = file
+        .playlists
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| p.items.iter().map(LibraryEntry::key).collect::<Vec<_>>())
+    else {
+        return;
+    };
+    let fresh = generate_initial_positions(items_keys.len());
+    for (entry_key, new_pos) in items_keys.into_iter().zip(fresh) {
+        let map_key = playlist_item_key(id, &entry_key);
+        let changed = file
+            .positions
+            .get(&map_key)
+            .is_none_or(|old| old != &new_pos);
+        if changed {
+            file.positions.insert(map_key, new_pos);
+            file.times.insert(playlist_item_pos_key(id, &entry_key), ts);
+        }
+    }
+}
+
+pub(super) fn sort_playlist_items_by_pos(file: &mut PlaylistsFile, id: &str) {
+    let positions = &file.positions;
+    if let Some(playlist) = file.playlists.iter_mut().find(|p| p.id == id) {
+        playlist.items.sort_by(|a, b| {
+            let ka = a.key();
+            let kb = b.key();
+            let pa = positions
+                .get(&playlist_item_key(id, &ka))
+                .map(String::as_str)
+                .unwrap_or("");
+            let pb = positions
+                .get(&playlist_item_key(id, &kb))
+                .map(String::as_str)
+                .unwrap_or("");
+            pa.cmp(pb).then_with(|| ka.cmp(&kb))
+        });
+    }
+}
+
+pub(super) fn append_playlist_entry(
+    file: &mut PlaylistsFile,
+    id: &str,
+    entry: LibraryEntry,
+    ts: u64,
+) -> Result<(), String> {
+    ensure_playlist_item_positions(file, id);
+    let max_pos = file
+        .playlists
+        .iter()
+        .find(|p| p.id == id)
+        .and_then(|p| {
+            p.items
+                .iter()
+                .filter_map(|e| file.positions.get(&playlist_item_key(id, &e.key())))
+                .max()
+        })
+        .cloned();
+    let new_pos = pos_after(max_pos.as_deref());
+    let entry_key = entry.key();
+    let map_key = playlist_item_key(id, &entry_key);
+    let playlist = find_playlist_mut(file, id)?;
+    playlist.items.push(entry);
+    file.times.insert(map_key.clone(), ts);
+    if needs_rebalance(&new_pos) {
+        file.positions.insert(map_key, new_pos);
+        rebalance_playlist_item_positions(file, id, ts);
+    } else {
+        file.positions.insert(map_key, new_pos);
+        file.times.insert(playlist_item_pos_key(id, &entry_key), ts);
+    }
+    sort_playlist_items_by_pos(file, id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -156,10 +354,37 @@ fn reorder_playlist_at(
     if from_index == to_index {
         return Ok(file.playlists);
     }
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    ensure_playlist_order_positions(&mut file);
     let playlist = file.playlists.remove(from_index);
+    let moved_id = playlist.id.clone();
     file.playlists.insert(to_index, playlist);
-    file.order_at = super::now_string();
+    let before = (to_index > 0)
+        .then(|| {
+            file.positions
+                .get(&playlist_key(&file.playlists[to_index - 1].id))
+                .cloned()
+        })
+        .flatten();
+    let after = (to_index + 1 < file.playlists.len())
+        .then(|| {
+            file.positions
+                .get(&playlist_key(&file.playlists[to_index + 1].id))
+                .cloned()
+        })
+        .flatten();
+    match pos_between(before.as_deref(), after.as_deref()) {
+        Ok(new_pos) if !needs_rebalance(&new_pos) => {
+            file.positions.insert(playlist_key(&moved_id), new_pos);
+            file.times.insert(playlist_pos_key(&moved_id), ts);
+        }
+        _ => rebalance_playlist_order_positions(&mut file, ts),
+    }
+    sort_playlists_by_pos(&mut file);
     write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(file.playlists)
 }
 
@@ -174,21 +399,49 @@ pub fn list_playlists() -> Result<Vec<Playlist>, String> {
 pub fn create_playlist(name: String) -> Result<Vec<Playlist>, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
-    let mut file = read_playlists(guard)?;
+    create_playlist_at(guard, &playlists_path(guard)?, name)
+}
+
+fn create_playlist_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    name: String,
+) -> Result<Vec<Playlist>, String> {
+    let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
     let name = normalize_playlist_name(&name)?;
-    let now = now_string();
-    let id = format!("{}-{}", now_millis(), Uuid::new_v4().simple());
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    ensure_playlist_order_positions(&mut file);
+    let max_pos = file
+        .playlists
+        .iter()
+        .filter_map(|p| file.positions.get(&playlist_key(&p.id)))
+        .max()
+        .cloned();
+    let new_pos = pos_after(max_pos.as_deref());
+    let id = format!("{ts}-{}", Uuid::new_v4().simple());
     file.playlists.push(Playlist {
         id: id.clone(),
         name,
-        created_at: now.clone(),
+        created_at: ts.to_string(),
         items: Vec::new(),
         source: None,
     });
-    file.times
-        .insert(super::sync::vault::playlist_time_key(&id), now.clone());
-    file.order_at = now;
-    write_playlists(guard, &playlists_path(guard)?, &file)?;
+    file.times.insert(playlist_key(&id), ts);
+    file.times.insert(playlist_name_key(&id), ts);
+    file.times.insert(playlist_source_key(&id), ts);
+    if needs_rebalance(&new_pos) {
+        file.positions.insert(playlist_key(&id), new_pos);
+        rebalance_playlist_order_positions(&mut file, ts);
+    } else {
+        file.positions.insert(playlist_key(&id), new_pos);
+        file.times.insert(playlist_pos_key(&id), ts);
+    }
+    sort_playlists_by_pos(&mut file);
+    meta.remove_tombstone(&playlist_key(&id));
+    write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(file.playlists)
 }
 
@@ -196,14 +449,25 @@ pub fn create_playlist(name: String) -> Result<Vec<Playlist>, String> {
 pub fn rename_playlist(id: String, name: String) -> Result<Vec<Playlist>, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
-    let mut file = read_playlists(guard)?;
+    rename_playlist_at(guard, &playlists_path(guard)?, id, name)
+}
+
+fn rename_playlist_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    id: String,
+    name: String,
+) -> Result<Vec<Playlist>, String> {
+    let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
     let name = normalize_playlist_name(&name)?;
     let playlist = find_playlist_mut(&mut file, &id)?;
     playlist.name = name;
-    let now = super::now_string();
-    file.times
-        .insert(super::sync::vault::playlist_time_key(&id), now);
-    write_playlists(guard, &playlists_path(guard)?, &file)?;
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    file.times.insert(playlist_name_key(&id), ts);
+    write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(file.playlists)
 }
 
@@ -211,18 +475,32 @@ pub fn rename_playlist(id: String, name: String) -> Result<Vec<Playlist>, String
 pub fn delete_playlist(id: String) -> Result<Vec<Playlist>, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
-    let mut file = read_playlists(guard)?;
+    delete_playlist_at(guard, &playlists_path(guard)?, id)
+}
+
+fn delete_playlist_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    id: String,
+) -> Result<Vec<Playlist>, String> {
+    let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
     let original_len = file.playlists.len();
     file.playlists.retain(|playlist| playlist.id != id);
     if file.playlists.len() == original_len {
         return Err("歌单不存在。".to_owned());
     }
-    super::sync::vault::record_deleted(guard, &super::sync::vault::playlist_delete_key(&id))?;
-    let playlist_key = super::sync::vault::playlist_time_key(&id);
-    let item_prefix = super::sync::vault::playlist_item_prefix(&id);
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    let pl_key = playlist_key(&id);
+    let prefix = playlist_prefix(&id);
     file.times
-        .retain(|key, _| key.as_str() != playlist_key && !key.starts_with(&item_prefix));
-    write_playlists(guard, &playlists_path(guard)?, &file)?;
+        .retain(|key, _| key != &pl_key && !key.starts_with(&prefix));
+    file.positions
+        .retain(|key, _| key != &pl_key && !key.starts_with(&prefix));
+    meta.record_tombstone(pl_key, ts);
+    write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(file.playlists)
 }
 
@@ -239,8 +517,11 @@ fn add_to_playlist_at(
     id: String,
     track: TrackSnapshotInput,
 ) -> Result<Vec<Playlist>, String> {
-    let mut file = read_json_or_default(guard, path)?;
-    let snapshot = snapshot_from_input(track)?;
+    let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    let snapshot = snapshot_from_input_at(track, ts.to_string())?;
     let playlist = find_playlist_mut(&mut file, &id)?;
     if playlist
         .items
@@ -250,13 +531,11 @@ fn add_to_playlist_at(
         return Err(format!("歌曲已在歌单“{}”中。", playlist.name));
     }
     let entry: LibraryEntry = snapshot.into();
-    let now = super::now_string();
-    let item_time_key = super::sync::vault::playlist_item_time_key(&id, &entry.key());
-    playlist.items.push(entry);
-    file.times.insert(item_time_key, now.clone());
-    file.times
-        .insert(super::sync::vault::playlist_time_key(&id), now);
+    let item_key = playlist_item_key(&id, &entry.key());
+    append_playlist_entry(&mut file, &id, entry, ts)?;
+    meta.remove_tombstone(&item_key);
     write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(file.playlists)
 }
 
@@ -264,34 +543,41 @@ fn add_to_playlist_at(
 pub fn remove_from_playlist(id: String, bvid: String) -> Result<Vec<Playlist>, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
-    let mut file = read_playlists(guard)?;
+    remove_from_playlist_at(guard, &playlists_path(guard)?, id, bvid)
+}
+
+fn remove_from_playlist_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    id: String,
+    bvid: String,
+) -> Result<Vec<Playlist>, String> {
+    let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
     let bvid = normalize_bvid(&bvid)?;
     let playlist = find_playlist_mut(&mut file, &id)?;
     let removed: Vec<String> = playlist
         .items
         .iter()
         .filter(|item| item.is_video(&bvid))
-        .map(|item| item.key())
+        .map(LibraryEntry::key)
         .collect();
     let original_len = playlist.items.len();
     playlist.items.retain(|item| !item.is_video(&bvid));
     if playlist.items.len() == original_len {
         return Err("歌曲不在这个歌单中。".to_owned());
     }
-    let now = super::now_string();
-    for key in &removed {
-        file.times
-            .remove(&super::sync::vault::playlist_item_time_key(&id, key));
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    for entry_key in removed {
+        let item_key = playlist_item_key(&id, &entry_key);
+        file.times.remove(&item_key);
+        file.times.remove(&playlist_item_pos_key(&id, &entry_key));
+        file.positions.remove(&item_key);
+        meta.record_tombstone(item_key, ts);
     }
-    file.times
-        .insert(super::sync::vault::playlist_time_key(&id), now);
-    write_playlists(guard, &playlists_path(guard)?, &file)?;
-    for key in removed {
-        super::sync::vault::record_deleted(
-            guard,
-            &super::sync::vault::playlist_item_delete_key(&id, &key),
-        )?;
-    }
+    write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(file.playlists)
 }
 
@@ -314,20 +600,58 @@ fn reorder_playlist_item_at(
     to_index: usize,
 ) -> Result<Vec<Playlist>, String> {
     let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
-    let playlist = find_playlist_mut(&mut file, id)?;
-    if from_index >= playlist.items.len() || to_index >= playlist.items.len() {
+    let len = find_playlist_mut(&mut file, id)?.items.len();
+    if from_index >= len || to_index >= len {
         return Err("歌单歌曲下标越界。".to_owned());
     }
     if from_index == to_index {
         return Ok(file.playlists);
     }
-    let item = playlist.items.remove(from_index);
-    playlist.items.insert(to_index, item);
-    file.times.insert(
-        super::sync::vault::playlist_items_order_key(id),
-        super::now_string(),
-    );
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    ensure_playlist_item_positions(&mut file, id);
+    let moved_entry_key = {
+        let playlist = find_playlist_mut(&mut file, id)?;
+        let item = playlist.items.remove(from_index);
+        let key = item.key();
+        playlist.items.insert(to_index, item);
+        key
+    };
+    let (before, after) = {
+        let playlist = file
+            .playlists
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| "歌单不存在。".to_owned())?;
+        let before = (to_index > 0)
+            .then(|| {
+                file.positions
+                    .get(&playlist_item_key(id, &playlist.items[to_index - 1].key()))
+                    .cloned()
+            })
+            .flatten();
+        let after = (to_index + 1 < playlist.items.len())
+            .then(|| {
+                file.positions
+                    .get(&playlist_item_key(id, &playlist.items[to_index + 1].key()))
+                    .cloned()
+            })
+            .flatten();
+        (before, after)
+    };
+    match pos_between(before.as_deref(), after.as_deref()) {
+        Ok(new_pos) if !needs_rebalance(&new_pos) => {
+            file.positions
+                .insert(playlist_item_key(id, &moved_entry_key), new_pos);
+            file.times
+                .insert(playlist_item_pos_key(id, &moved_entry_key), ts);
+        }
+        _ => rebalance_playlist_item_positions(&mut file, id, ts),
+    }
+    sort_playlist_items_by_pos(&mut file, id);
     write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(file.playlists)
 }
 
@@ -373,19 +697,14 @@ fn create_imported_playlist_at(
     tracks: Vec<TrackSnapshotInput>,
     source_url: Option<String>,
 ) -> Result<Playlist, String> {
-    // 仅在导入时保存原始收藏夹链接；解析失败直接报错，避免写入无法追溯的来源。
-    let source = match source_url
+    // 仅在导入时校验并保存原始收藏夹链接，不发起网络请求或做自动同步。
+    let parsed_source = match source_url
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
     {
         Some(url) => {
             let media_id = crate::fav_import::parse_media_id(&url)?;
-            Some(PlaylistSource {
-                kind: "bili-fav".to_owned(),
-                media_id,
-                url,
-                imported_at: now_string(),
-            })
+            Some((media_id, url))
         }
         None => None,
     };
@@ -401,9 +720,19 @@ fn create_imported_playlist_at(
     if tracks.is_empty() || tracks.len() > 200 {
         return Err("导入歌单须包含 1 至 200 条视频。".to_owned());
     }
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    let ts_str = ts.to_string();
+    let source = parsed_source.map(|(media_id, url)| PlaylistSource {
+        kind: "bili-fav".to_owned(),
+        media_id,
+        url,
+        imported_at: ts_str.clone(),
+    });
     let mut items: Vec<TrackSnapshot> = Vec::new();
     for track in tracks {
-        let snapshot = snapshot_from_input(track)?;
+        let snapshot = snapshot_from_input_at(track, ts_str.clone())?;
         if !items
             .iter()
             .any(|item| item.bvid.eq_ignore_ascii_case(&snapshot.bvid))
@@ -411,15 +740,50 @@ fn create_imported_playlist_at(
             items.push(snapshot);
         }
     }
+    let entries: Vec<LibraryEntry> = items.into_iter().map(LibraryEntry::from).collect();
+    let id = format!("{ts}-{}", Uuid::new_v4().simple());
+    ensure_playlist_order_positions(&mut file);
+    let max_pos = file
+        .playlists
+        .iter()
+        .filter_map(|p| file.positions.get(&playlist_key(&p.id)))
+        .max()
+        .cloned();
+    let pl_pos = pos_after(max_pos.as_deref());
+    file.times.insert(playlist_key(&id), ts);
+    file.times.insert(playlist_name_key(&id), ts);
+    file.times.insert(playlist_source_key(&id), ts);
+    if needs_rebalance(&pl_pos) {
+        file.positions.insert(playlist_key(&id), pl_pos);
+        rebalance_playlist_order_positions(&mut file, ts);
+    } else {
+        file.positions.insert(playlist_key(&id), pl_pos);
+        file.times.insert(playlist_pos_key(&id), ts);
+    }
+    meta.remove_tombstone(&playlist_key(&id));
+    for (entry, pos) in entries
+        .iter()
+        .zip(generate_initial_positions(entries.len()))
+    {
+        let entry_key = entry.key();
+        let item_key = playlist_item_key(&id, &entry_key);
+        file.times.insert(item_key.clone(), ts);
+        file.times
+            .insert(playlist_item_pos_key(&id, &entry_key), ts);
+        file.positions.insert(item_key.clone(), pos);
+        meta.remove_tombstone(&item_key);
+    }
     let playlist = Playlist {
-        id: format!("{}-{}", now_millis(), Uuid::new_v4().simple()),
+        id,
         name,
-        created_at: now_string(),
-        items: items.into_iter().map(LibraryEntry::from).collect(),
+        created_at: ts_str,
+        items: entries,
         source,
     };
     file.playlists.push(playlist.clone());
+    sort_playlists_by_pos(&mut file);
     write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(playlist)
 }
 
@@ -446,6 +810,16 @@ mod tests {
     use super::super::test_support::track;
     use super::*;
     use std::fs;
+
+    fn temp_playlist_path(prefix: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir.join("playlists.json")
+    }
+
+    fn cleanup_playlist_dir(path: &PathBuf) {
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
 
     fn reorder_fixture() -> (PathBuf, PlaylistsFile) {
         let file = PlaylistsFile {
@@ -478,11 +852,10 @@ mod tests {
                     items: Vec::new(),
                 },
             ],
-            times: std::collections::BTreeMap::new(),
-            order_at: String::new(),
+            times: BTreeMap::new(),
+            positions: BTreeMap::new(),
         };
-        let path =
-            std::env::temp_dir().join(format!("bili-music-playlist-{}.json", Uuid::new_v4()));
+        let path = temp_playlist_path("bili-music-playlist-dir");
         // Compact JSON makes an unnecessary write via the pretty-printing writer detectable.
         fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
         (path, file)
@@ -515,7 +888,7 @@ mod tests {
             serde_json::to_value(persisted.playlists).unwrap(),
             serde_json::to_value(result).unwrap()
         );
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -540,7 +913,7 @@ mod tests {
             serde_json::to_value(persisted.playlists).unwrap(),
             serde_json::to_value(result).unwrap()
         );
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -560,7 +933,7 @@ mod tests {
             serde_json::to_value(original.playlists).unwrap()
         );
         assert_eq!(fs::read(&path).unwrap(), before);
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -594,7 +967,7 @@ mod tests {
         )
         .is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -618,7 +991,7 @@ mod tests {
         )
         .is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -651,7 +1024,7 @@ mod tests {
                 assert_eq!(actual, expected);
             }
         }
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     fn playlist_order_fixture() -> (PathBuf, PlaylistsFile) {
@@ -678,11 +1051,10 @@ mod tests {
                     },
                 })
                 .collect(),
-            times: std::collections::BTreeMap::new(),
-            order_at: String::new(),
+            times: BTreeMap::new(),
+            positions: BTreeMap::new(),
         };
-        let path =
-            std::env::temp_dir().join(format!("bili-music-playlist-order-{}.json", Uuid::new_v4()));
+        let path = temp_playlist_path("bili-music-playlist-order-dir");
         // Preserve compact bytes so a no-op rewrite through write_json_atomic is detectable.
         fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
         (path, file)
@@ -705,7 +1077,7 @@ mod tests {
             serde_json::to_value(persisted.playlists).unwrap(),
             serde_json::to_value(result).unwrap()
         );
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -724,7 +1096,7 @@ mod tests {
             serde_json::to_value(persisted.playlists).unwrap(),
             serde_json::to_value(result).unwrap()
         );
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -738,7 +1110,7 @@ mod tests {
             serde_json::to_value(original.playlists).unwrap()
         );
         assert_eq!(fs::read(&path).unwrap(), before);
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -765,7 +1137,7 @@ mod tests {
             reorder_playlist_at(&crate::storage::lock_storage().unwrap(), &path, 0, 0).is_err()
         );
         assert_eq!(fs::read(&path).unwrap(), empty);
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -788,7 +1160,7 @@ mod tests {
                 assert_eq!(actual, expected);
             }
         }
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
@@ -814,12 +1186,12 @@ mod tests {
                 }
             }
         }
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
     fn add_to_playlist_rejects_duplicates_without_writing() {
-        let path = std::env::temp_dir().join(format!("bili-add-{}.json", Uuid::new_v4()));
+        let path = temp_playlist_path("bili-add-dir");
         let created = create_imported_playlist_at(
             &crate::storage::lock_storage().unwrap(),
             &path,
@@ -865,7 +1237,7 @@ mod tests {
         let file: PlaylistsFile =
             read_json_or_default(&crate::storage::lock_storage().unwrap(), &path).unwrap();
         assert_eq!(file.playlists[0].items.len(), 2);
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     fn input(bvid: &str) -> TrackSnapshotInput {
@@ -880,7 +1252,7 @@ mod tests {
 
     #[test]
     fn import_normalizes_deduplicates_and_preserves_existing_playlists() {
-        let path = std::env::temp_dir().join(format!("bili-import-{}.json", Uuid::new_v4()));
+        let path = temp_playlist_path("bili-import-dir");
         let first = create_imported_playlist_at(
             &crate::storage::lock_storage().unwrap(),
             &path,
@@ -928,12 +1300,12 @@ mod tests {
         )
         .is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
-        fs::remove_file(path).unwrap();
+        cleanup_playlist_dir(&path);
     }
 
     #[test]
     fn import_rejects_bad_files_and_invalid_sizes_without_writing() {
-        let path = std::env::temp_dir().join(format!("bili-import-{}.json", Uuid::new_v4()));
+        let path = temp_playlist_path("bili-import-dir");
         for contents in ["broken", r#"{"version":999,"playlists":[]}"#] {
             fs::write(&path, contents).unwrap();
             assert!(create_imported_playlist_at(
@@ -972,5 +1344,126 @@ mod tests {
         )
         .is_err());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn playlist_source_round_trip_and_legacy_file_compatibility() {
+        let with_source = Playlist {
+            id: "p1".into(),
+            name: "收藏夹歌单".into(),
+            created_at: "1700000000000".into(),
+            items: vec![track("BV1rW4y1Q7o7").into()],
+            source: Some(PlaylistSource {
+                kind: "bili-fav".into(),
+                media_id: "123456".into(),
+                url: "https://space.bilibili.com/100/favlist?fid=123456".into(),
+                imported_at: "1700000000001".into(),
+            }),
+        };
+        let without_source = Playlist {
+            id: "p2".into(),
+            name: "手动歌单".into(),
+            created_at: "1700000000002".into(),
+            items: Vec::new(),
+            source: None,
+        };
+        let json_with = serde_json::to_value(&with_source).unwrap();
+        assert_eq!(json_with["source"]["kind"], "bili-fav");
+        assert_eq!(json_with["source"]["mediaId"], "123456");
+        assert_eq!(
+            json_with["source"]["url"],
+            "https://space.bilibili.com/100/favlist?fid=123456"
+        );
+        assert_eq!(json_with["source"]["importedAt"], "1700000000001");
+        let decoded_with: Playlist = serde_json::from_value(json_with).unwrap();
+        assert_eq!(decoded_with.source, with_source.source);
+
+        let json_without = serde_json::to_value(&without_source).unwrap();
+        assert!(json_without.get("source").is_none());
+
+        // 旧格式（无 source 字段）playlists.json 可正常反序列化为 source: None
+        let legacy = r#"{"version":1,"playlists":[{"id":"old","name":"旧歌单","createdAt":"1","items":[]}]}"#.as_bytes();
+        let legacy_file: PlaylistsFile = serde_json::from_slice(legacy).unwrap();
+        assert_eq!(legacy_file.version, 1);
+        assert_eq!(legacy_file.playlists.len(), 1);
+        assert_eq!(legacy_file.playlists[0].source, None);
+    }
+
+    #[test]
+    fn imported_playlist_saves_source_and_mutations_preserve_it() {
+        let path = temp_playlist_path("bili-source-dir");
+        let url = "https://space.bilibili.com/42/favlist?fid=987654";
+
+        // 非法来源链接直接报错且不写盘
+        assert!(create_imported_playlist_at(
+            &crate::storage::lock_storage().unwrap(),
+            &path,
+            "非法来源".into(),
+            vec![input("BV1rW4y1Q7o7")],
+            Some("https://example.com/not-bili".into()),
+        )
+        .is_err());
+        assert!(!path.exists());
+
+        let created = create_imported_playlist_at(
+            &crate::storage::lock_storage().unwrap(),
+            &path,
+            "导入歌单".into(),
+            vec![input("BV1rW4y1Q7o7"), input("BV1gB7m6eEHm")],
+            Some(format!("  {url}  ")),
+        )
+        .unwrap();
+        let expected_source = created.source.clone().expect("导入歌单应保存 source");
+        assert_eq!(expected_source.kind, "bili-fav");
+        assert_eq!(expected_source.media_id, "987654");
+        assert_eq!(expected_source.url, url);
+        assert!(!expected_source.imported_at.is_empty());
+
+        // 改名、加歌、排序、删歌后均保留 source
+        let renamed = rename_playlist_at(
+            &crate::storage::lock_storage().unwrap(),
+            &path,
+            created.id.clone(),
+            "新名字".into(),
+        )
+        .unwrap();
+        assert_eq!(renamed[0].source.as_ref(), Some(&expected_source));
+
+        let added = add_to_playlist_at(
+            &crate::storage::lock_storage().unwrap(),
+            &path,
+            created.id.clone(),
+            input("BV1cs411f7ZC"),
+        )
+        .unwrap();
+        assert_eq!(added[0].source.as_ref(), Some(&expected_source));
+
+        let reordered = reorder_playlist_item_at(
+            &crate::storage::lock_storage().unwrap(),
+            &path,
+            &created.id,
+            0,
+            2,
+        )
+        .unwrap();
+        assert_eq!(reordered[0].source.as_ref(), Some(&expected_source));
+
+        let removed = remove_from_playlist_at(
+            &crate::storage::lock_storage().unwrap(),
+            &path,
+            created.id.clone(),
+            "BV1gB7m6eEHm".into(),
+        )
+        .unwrap();
+        assert_eq!(removed[0].source.as_ref(), Some(&expected_source));
+
+        let persisted: PlaylistsFile =
+            read_json_or_default(&crate::storage::lock_storage().unwrap(), &path).unwrap();
+        assert_eq!(persisted.version, 1);
+        assert_eq!(
+            persisted.playlists[0].source.as_ref(),
+            Some(&expected_source)
+        );
+        cleanup_playlist_dir(&path);
     }
 }

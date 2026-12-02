@@ -83,6 +83,13 @@ pub fn run() {
         cookie_path.display(),
         yt_dlp.display()
     );
+    if let Ok(root) = library::library_root() {
+        if let Ok(guard) = storage::lock_storage() {
+            if let Err(error) = storage::recover_staged_commit(&guard, &root) {
+                eprintln!("[storage] staged commit recovery failed: {error}");
+            }
+        }
+    }
     let guest =
         Arc::new(GuestPlayurlClient::new().expect("failed to create the guest playurl client"));
     let search = SearchClient::new(cookie_path, Arc::clone(&guest))
@@ -96,25 +103,6 @@ pub fn run() {
     builder
         .manage(std::sync::Mutex::new(main_window::ReadyGate::default()))
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
-                    static EXIT_SYNCING: AtomicBool = AtomicBool::new(false);
-                    // 退出前补同步：先按住关闭，最多等 20 秒，再真正退出。只尝试一次。
-                    let wanted = library::sync::run::exit_sync_wanted();
-                    if !EXIT_SYNCING.load(std::sync::atomic::Ordering::SeqCst) && wanted {
-                        EXIT_SYNCING.store(true, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("[sync] sync before exit");
-                        api.prevent_close();
-                        let app = window.app_handle().clone();
-                        tauri::async_runtime::spawn(async move {
-                            library::sync::run::sync_before_exit().await;
-                            if let Some(win) = app.get_webview_window("main") {
-                                let _ = win.close();
-                            }
-                        });
-                    }
-                }
-            }
             if window.label() == mini_player::MINI_WINDOW_LABEL
                 && matches!(event, tauri::WindowEvent::CloseRequested { .. })
             {
@@ -148,7 +136,7 @@ pub fn run() {
             main_window::install_watchdog(app.handle().clone());
             taskbar::install(app);
             shortcuts::install(app);
-            library::sync::run::spawn_auto_sync();
+            library::sync::spawn_auto_sync();
             tauri::async_runtime::spawn(async move {
                 let listener = tokio::net::TcpListener::from_std(listener)
                     .expect("failed to start the local audio proxy listener");
@@ -193,6 +181,7 @@ pub fn run() {
             commands::runtime::get_yt_dlp_availability,
             commands::runtime::set_stream_source,
             commands::runtime::open_bilibili_video,
+            commands::runtime::open_bilibili_favorite,
             commands::updates::check_for_update,
             commands::updates::open_update_download,
             choose_background_image,
@@ -252,10 +241,12 @@ pub fn run() {
             commands::discovery::get_recommendations,
             library::backup::export_data,
             library::backup::import_data,
-            library::sync::run::get_sync_config,
-            library::sync::run::save_sync_config,
-            library::sync::run::test_sync_connection,
-            library::sync::run::sync_now
+            library::sync::get_sync_config,
+            library::sync::save_sync_config,
+            library::sync::test_sync_connection,
+            library::sync::sync_now,
+            library::sync::clear_sync_credentials,
+            library::sync::get_recent_sync_uploads
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Tauri application");

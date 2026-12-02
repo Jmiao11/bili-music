@@ -1,231 +1,298 @@
-use super::SyncConfig;
-use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_MATCH, LAST_MODIFIED};
-use reqwest::{Client, Method, StatusCode};
+use super::bundle::REMOTE_SYNC_FILE;
+use super::config::SyncTarget;
+use reqwest::header::{
+    HeaderName, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH, LAST_MODIFIED,
+};
+use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
 use std::time::Duration;
 
-pub(crate) const REMOTE_FILE: &str = "bili-music-sync.json";
+const WEBDAV_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const WEBDAV_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_WEBDAV_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+const RESPONSE_TOO_LARGE: &str = "WebDAV 响应超过 8 MB。";
+const PROPFIND_BODY: &str = concat!(
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+    "<propfind xmlns=\"DAV:\"><prop>",
+    "<getetag/><getcontentlength/><getlastmodified/>",
+    "</prop></propfind>"
+);
 
-pub(crate) struct Fetch {
-    pub(crate) bytes: Option<Vec<u8>>,
-    pub(crate) etag: Option<String>,
-    pub(crate) modified: String,
-    pub(crate) size: u64,
+#[derive(Default)]
+pub(super) struct RemoteMetadata {
+    pub(super) etag: Option<String>,
+    pub(super) last_modified: Option<String>,
+    pub(super) size: Option<u64>,
 }
 
-/// 云端文件的元数据（PROPFIND Depth:0 的结果）。
-/// 坚果云的 PROPFIND 不返回 ETag，只给大小和修改时间，所以两者都留着。
-pub(crate) struct Meta {
-    pub(crate) exists: bool,
-    pub(crate) etag: String,
-    pub(crate) modified: String,
-    pub(crate) size: u64,
+pub(super) struct RemoteFile {
+    pub(super) bytes: Vec<u8>,
+    pub(super) metadata: RemoteMetadata,
 }
 
-pub(crate) enum PutResult {
-    Ok(Option<String>),
+pub(super) enum PutResult {
+    Ok(RemoteMetadata),
     PreconditionFailed,
 }
 
-pub(crate) struct Remote {
+pub(super) enum PutCondition<'a> {
+    IfMatch(&'a str),
+    IfNoneMatch,
+    Unconditional,
+}
+
+pub(super) struct WebDav {
     client: Client,
-    directory_url: String,
-    file_url: String,
+    directories: Vec<Url>,
+    directory_url: Url,
+    file_url: Url,
     username: String,
     password: String,
 }
 
-fn net_error(error: reqwest::Error) -> String {
-    if error.is_timeout() {
-        "连接云端超时。".to_owned()
-    } else if error.is_connect() {
-        "无法连接云端，请检查网络与服务器地址。".to_owned()
-    } else {
-        "请求云端失败。".to_owned()
-    }
-}
-
-impl Remote {
-    pub(crate) fn new(config: &SyncConfig) -> Result<Self, String> {
-        let client = Client::builder().timeout(Duration::from_secs(12));
-        let client = crate::net_tls::configure(client)
+impl WebDav {
+    pub(super) fn new(target: SyncTarget, password: String) -> Result<Self, String> {
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(WEBDAV_CONNECT_TIMEOUT)
+            .timeout(WEBDAV_REQUEST_TIMEOUT);
+        #[cfg(test)]
+        let client = client.no_proxy();
+        let client = client
             .build()
-            .map_err(|_| "无法创建网络客户端。".to_owned())?;
-        let base = config.url.trim().trim_end_matches('/');
-        if base.is_empty() {
-            return Err("请填写云端 WebDAV 地址。".to_owned());
+            .map_err(|_| "无法创建 WebDAV 客户端。".to_owned())?;
+        let mut directory_url = target.base_url;
+        let mut directories = Vec::new();
+        for part in target.remote_dir.split('/').filter(|part| !part.is_empty()) {
+            directory_url
+                .path_segments_mut()
+                .expect("validated WebDAV URL")
+                .pop_if_empty()
+                .push(part);
+            directories.push(directory_url.clone());
         }
-        let directory_url = base.to_owned();
-        let file_url = format!("{directory_url}/{}", REMOTE_FILE);
+        let mut file_url = directory_url.clone();
+        file_url
+            .path_segments_mut()
+            .expect("validated WebDAV URL")
+            .pop_if_empty()
+            .push(REMOTE_SYNC_FILE);
         Ok(Self {
             client,
+            directories,
             directory_url,
             file_url,
-            username: config.username.clone(),
-            password: config.password.clone(),
+            username: target.username,
+            password,
         })
     }
 
-    /// 只取元数据：PROPFIND Depth:0，返回 ETag，不下载正文。
-    /// 坚果云支持这个请求；HEAD 不返回 ETag，条件 GET 也不回 304，所以用它。
-    pub(crate) async fn probe(&self) -> Result<Meta, String> {
-        let method = Method::from_bytes(b"PROPFIND").map_err(|_| "请求方式无效。".to_owned())?;
-        let response = self
-            .client
-            .request(method, &self.file_url)
+    fn request(&self, method: Method, url: &Url) -> RequestBuilder {
+        self.client
+            .request(method, url.clone())
             .basic_auth(&self.username, Some(&self.password))
+    }
+
+    pub(super) async fn get(&self) -> Result<Option<RemoteFile>, String> {
+        let response = self
+            .request(Method::GET, &self.file_url)
+            .send()
+            .await
+            .map_err(network_error)?;
+        match response.status() {
+            StatusCode::NOT_FOUND => Ok(None),
+            StatusCode::OK => {
+                let mut metadata = self.metadata(&response);
+                let bytes = bounded_body(response).await?;
+                metadata.size = Some(bytes.len() as u64);
+                Ok(Some(RemoteFile { bytes, metadata }))
+            }
+            status => Err(http_error(status)),
+        }
+    }
+
+    pub(super) async fn put(
+        &self,
+        bytes: Vec<u8>,
+        condition: PutCondition<'_>,
+    ) -> Result<PutResult, String> {
+        let size = bytes.len() as u64;
+        let request = self
+            .request(Method::PUT, &self.file_url)
+            .header(CONTENT_TYPE, "application/json")
+            .body(bytes);
+        let request = match condition {
+            PutCondition::IfMatch(etag) => request.header(IF_MATCH, etag),
+            PutCondition::IfNoneMatch => request.header(IF_NONE_MATCH, "*"),
+            PutCondition::Unconditional => request,
+        };
+        let response = request.send().await.map_err(network_error)?;
+        match response.status() {
+            StatusCode::OK | StatusCode::CREATED | StatusCode::NO_CONTENT => {
+                let mut metadata = self.metadata(&response);
+                bounded_body(response).await?;
+                metadata.size = Some(size);
+                Ok(PutResult::Ok(metadata))
+            }
+            StatusCode::PRECONDITION_FAILED => Ok(PutResult::PreconditionFailed),
+            status => Err(http_error(status)),
+        }
+    }
+
+    pub(super) async fn ensure_directory(&self) -> Result<(), String> {
+        for directory in &self.directories {
+            let response = self
+                .request(
+                    Method::from_bytes(b"MKCOL").expect("valid MKCOL method"),
+                    directory,
+                )
+                .send()
+                .await
+                .map_err(network_error)?;
+            match response.status() {
+                StatusCode::OK
+                | StatusCode::CREATED
+                | StatusCode::NO_CONTENT
+                | StatusCode::METHOD_NOT_ALLOWED => {}
+                status => return Err(http_error(status)),
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn probe(&self) -> Result<Option<RemoteMetadata>, String> {
+        let response = self
+            .request(
+                Method::from_bytes(b"PROPFIND").expect("valid PROPFIND method"),
+                &self.directory_url,
+            )
             .header("Depth", "0")
             .header(CONTENT_TYPE, "application/xml; charset=utf-8")
             .body(PROPFIND_BODY)
             .send()
             .await
-            .map_err(net_error)?;
+            .map_err(network_error)?;
         match response.status() {
-            StatusCode::MULTI_STATUS | StatusCode::OK => {
-                let text = response.text().await.map_err(net_error)?;
-                Ok(Meta {
-                    exists: true,
-                    etag: xml_value(&text, "getetag").unwrap_or_default(),
-                    modified: xml_value(&text, "getlastmodified").unwrap_or_default(),
-                    size: xml_value(&text, "getcontentlength")
-                        .and_then(|value| value.parse::<u64>().ok())
-                        .unwrap_or(0),
-                })
+            StatusCode::NOT_FOUND => Ok(None),
+            StatusCode::OK | StatusCode::MULTI_STATUS => {
+                let bytes = bounded_body(response).await?;
+                let xml = std::str::from_utf8(&bytes)
+                    .map_err(|_| "WebDAV 元数据格式无效。".to_owned())?;
+                Ok(Some(xml_metadata(xml)))
             }
-            StatusCode::NOT_FOUND => Ok(Meta {
-                exists: false,
-                etag: String::new(),
-                modified: String::new(),
-                size: 0,
-            }),
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-                Err("账号或应用密码不正确，或没有该目录的权限。".to_owned())
-            }
-            status => Err(format!("云端返回错误：{}。", status.as_u16())),
+            status => Err(http_error(status)),
         }
     }
 
-    pub(crate) async fn get(&self) -> Result<Fetch, String> {
-        let response = self
-            .client
-            .get(&self.file_url)
-            .basic_auth(&self.username, Some(&self.password))
-            .send()
-            .await
-            .map_err(net_error)?;
-        match response.status() {
-            StatusCode::OK => {
-                let etag = header_etag(&response);
-                let modified = header_text(&response, LAST_MODIFIED);
-                let size = header_size(&response);
-                let bytes = response.bytes().await.map_err(net_error)?;
-                Ok(Fetch {
-                    bytes: Some(bytes.to_vec()),
-                    etag,
-                    modified,
-                    size,
-                })
-            }
-            StatusCode::NOT_FOUND => Ok(Fetch {
-                bytes: None,
-                etag: None,
-                modified: String::new(),
-                size: 0,
-            }),
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-                Err("账号或应用密码不正确，或没有该目录的权限。".to_owned())
-            }
-            status => Err(format!("云端返回错误：{}。", status.as_u16())),
-        }
+    pub(super) fn redact_cursor(&self, mut metadata: RemoteMetadata) -> RemoteMetadata {
+        metadata.etag = metadata
+            .etag
+            .filter(|value| !value.contains(&self.password));
+        metadata.last_modified = metadata
+            .last_modified
+            .filter(|value| !value.contains(&self.password));
+        metadata
     }
 
-    /// 创建同步目录；已存在时服务器返回 405，视为成功。
-    pub(crate) async fn ensure_directory(&self) -> Result<(), String> {
-        let method = Method::from_bytes(b"MKCOL").map_err(|_| "请求方式无效。".to_owned())?;
-        let response = self
-            .client
-            .request(method, &self.directory_url)
-            .basic_auth(&self.username, Some(&self.password))
-            .send()
-            .await
-            .map_err(net_error)?;
-        match response.status() {
-            StatusCode::CREATED | StatusCode::OK | StatusCode::NO_CONTENT
-            | StatusCode::METHOD_NOT_ALLOWED => Ok(()),
-            StatusCode::CONFLICT => Err("云端路径无效：请检查服务器地址与目录名。".to_owned()),
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-                Err("账号或应用密码不正确，或没有该目录的权限。".to_owned())
-            }
-            status => Err(format!("创建云端目录失败：{}。", status.as_u16())),
-        }
-    }
-
-    pub(crate) async fn put(
-        &self,
-        bytes: &[u8],
-        if_match: Option<&str>,
-    ) -> Result<PutResult, String> {
-        let mut request = self
-            .client
-            .put(&self.file_url)
-            .basic_auth(&self.username, Some(&self.password))
-            .header(CONTENT_TYPE, "application/json")
-            .body(bytes.to_vec());
-        if let Some(tag) = if_match {
-            request = request.header(IF_MATCH, tag);
-        }
-        let response = request.send().await.map_err(net_error)?;
-        match response.status() {
-            StatusCode::OK | StatusCode::CREATED | StatusCode::NO_CONTENT => {
-                Ok(PutResult::Ok(header_etag(&response)))
-            }
-            StatusCode::PRECONDITION_FAILED => Ok(PutResult::PreconditionFailed),
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-                Err("账号或应用密码不正确，或没有该目录的权限。".to_owned())
-            }
-            StatusCode::INSUFFICIENT_STORAGE => Err("云端空间不足，无法上传。".to_owned()),
-            status => Err(format!("上传云端失败：{}。", status.as_u16())),
+    fn metadata(&self, response: &Response) -> RemoteMetadata {
+        RemoteMetadata {
+            etag: header_text(response, ETAG),
+            last_modified: header_text(response, LAST_MODIFIED),
+            size: header_length(response),
         }
     }
 }
 
-fn header_etag(response: &reqwest::Response) -> Option<String> {
+fn header_text(response: &Response, name: HeaderName) -> Option<String> {
     response
         .headers()
-        .get(ETAG)
-        .and_then(|value| value.to_str().ok())
+        .get(name)?
+        .to_str()
+        .ok()
+        .filter(|value| !value.is_empty())
         .map(str::to_owned)
 }
 
-fn header_text(response: &reqwest::Response, name: reqwest::header::HeaderName) -> String {
+fn header_length(response: &Response) -> Option<u64> {
     response
         .headers()
-        .get(name)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_owned()
+        .get(CONTENT_LENGTH)?
+        .to_str()
+        .ok()?
+        .parse()
+        .ok()
 }
 
-fn header_size(response: &reqwest::Response) -> u64 {
-    response
-        .headers()
-        .get(CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(0)
+async fn bounded_body(mut response: Response) -> Result<Vec<u8>, String> {
+    if header_length(&response).is_some_and(|size| size > MAX_WEBDAV_RESPONSE_BYTES as u64) {
+        return Err(RESPONSE_TOO_LARGE.to_owned());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(network_error)? {
+        if chunk.len() > MAX_WEBDAV_RESPONSE_BYTES - bytes.len() {
+            return Err(RESPONSE_TOO_LARGE.to_owned());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
-const PROPFIND_BODY: &str = concat!(
-    "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
-    "<d:propfind xmlns:d=\"DAV:\"><d:prop>",
-    "<d:getetag/><d:getcontentlength/><d:getlastmodified/>",
-    "</d:prop></d:propfind>"
-);
+fn xml_metadata(mut xml: &str) -> RemoteMetadata {
+    let mut metadata = RemoteMetadata::default();
+    while let Some((_, after_open)) = xml.split_once('<') {
+        if let Some(comment) = after_open.strip_prefix("!--") {
+            let Some((_, rest)) = comment.split_once("-->") else {
+                break;
+            };
+            xml = rest;
+            continue;
+        }
+        let Some((tag, after_tag)) = after_open.split_once('>') else {
+            break;
+        };
+        xml = after_tag;
+        if tag.starts_with(['/', '!', '?']) || tag.ends_with('/') {
+            continue;
+        }
+        let Some(name) = tag.split_ascii_whitespace().next() else {
+            continue;
+        };
+        let local_name = name.rsplit(':').next().expect("tag has a local name");
+        let Some((value, close)) = after_tag.split_once('<') else {
+            continue;
+        };
+        let Some((closing_tag, _)) = close.strip_prefix('/').and_then(|tag| tag.split_once('>'))
+        else {
+            continue;
+        };
+        if !closing_tag.trim_end().eq_ignore_ascii_case(name) {
+            continue;
+        }
+        if local_name.eq_ignore_ascii_case("getetag") {
+            metadata.etag = Some(html_escape::decode_html_entities(value.trim()).into_owned());
+        } else if local_name.eq_ignore_ascii_case("getlastmodified") {
+            metadata.last_modified = Some(value.trim().to_owned());
+        } else if local_name.eq_ignore_ascii_case("getcontentlength") {
+            metadata.size = value.trim().parse().ok();
+        }
+    }
+    metadata
+}
 
-/// 从 Multistatus XML 里取第一个同名标签的文本，够用即可，不引入 XML 依赖。
-fn xml_value(xml: &str, tag: &str) -> Option<String> {
-    let open = format!(":{}>", tag);
-    let start = xml.find(&open)? + open.len();
-    let rest = &xml[start..];
-    let end = rest.find('<')?;
-    Some(rest[..end].trim().to_owned())
+fn network_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "WebDAV 请求超时。".to_owned()
+    } else {
+        "WebDAV 请求失败，请检查连接。".to_owned()
+    }
+}
+
+fn http_error(status: StatusCode) -> String {
+    let reason = if status.is_redirection() {
+        "WebDAV 服务器返回重定向"
+    } else if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+        "WebDAV 用户名或密码无效，或没有访问权限"
+    } else {
+        "WebDAV 服务器返回错误"
+    };
+    format!("{reason}（HTTP {}）。", status.as_u16())
 }
