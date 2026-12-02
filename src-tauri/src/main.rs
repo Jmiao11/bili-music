@@ -67,6 +67,13 @@ fn main() {
         cookie_path.display(),
         yt_dlp.display()
     );
+    if let Ok(root) = library::library_root() {
+        if let Ok(guard) = storage::lock_storage() {
+            if let Err(error) = storage::recover_staged_commit(&guard, &root) {
+                eprintln!("[storage] staged commit recovery failed: {error}");
+            }
+        }
+    }
     let guest =
         Arc::new(GuestPlayurlClient::new().expect("failed to create the guest playurl client"));
     let search = SearchClient::new(cookie_path, Arc::clone(&guest))
