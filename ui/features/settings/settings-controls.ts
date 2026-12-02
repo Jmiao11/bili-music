@@ -1,5 +1,6 @@
 import { accentChannels } from "./settings-state.ts";
 import type { SettingsSnapshot } from "./settings-state.ts";
+import { formatLocalDateTime, parseTimestampMs } from "../../shared/timestamp.ts";
 type SettingsControl = Readonly<{ text?: string; placeholder?: string; value?: string; valueVersion?: number; checked?: boolean; checkedVersion?: number; disabled?: boolean; title?: string | null; selected?: boolean; color?: string }>;
 type SettingsControls = Readonly<Record<string, SettingsControl>>;
 function shortcutDisplayLabel(binding: string | null | undefined, platform: string): string {
@@ -57,8 +58,14 @@ function createSettingsControlsProjection() {
       write("syncUrlInput", { value: state.sync.url });
       write("syncRemoteDirInput", { value: state.sync.remoteDir });
       write("syncUsernameInput", { value: state.sync.username });
+    } else if (!previous) {
+      write("syncRemoteDirInput", { value: state.sync.remoteDir });
     }
-    if (sync.statusText !== null && sync.statusText !== before?.sync.statusText) write("syncConfigStatus", { text: sync.statusText });
+    if (sync.statusText !== before?.sync.statusText || state.sync.nextCheckAt !== previous?.sync.nextCheckAt || state.sync.autoSync !== previous?.sync.autoSync) {
+      const nextCheckAt = state.sync.autoSync ? parseTimestampMs(state.sync.nextCheckAt) : null;
+      const status = sync.statusText ?? "尚未配置云同步";
+      write("syncConfigStatus", { text: nextCheckAt === null ? status : `${status} · 下次检查：${formatLocalDateTime(nextCheckAt)}` });
+    }
     previous = state; model = next; return model;
   };
 }

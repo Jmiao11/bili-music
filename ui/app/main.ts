@@ -239,6 +239,94 @@ installSyncCompletedCallback(() => {
 updateMusicTabs();
 updateQueueUi();
 void Promise.resolve().then(initializeSearchState);
+
+function installSyncEvents(): void {
+  const store = readApplicationStore();
+  const { settings, recent } = store.actions;
+  type SyncRegistration = { stopped: boolean; unlisten: (() => void)[] };
+  let registration: SyncRegistration | null = null;
+  let pendingRefresh = false, refreshQueued = false, refreshing = false;
+
+  function refreshBlocked(): boolean {
+    const { library, pages, settings } = store.getState();
+    return library.session.open || pages.modal !== null || settings.session.panelOpen ||
+      Object.values(library.drags).some(({ drag, saving }) => drag !== null || saving);
+  }
+
+  function scheduleRefresh(): void {
+    if (!pendingRefresh || refreshQueued || refreshing || refreshBlocked()) return;
+    refreshQueued = true;
+    queueMicrotask(async () => {
+      refreshQueued = false;
+      if (!pendingRefresh || refreshBlocked()) return;
+      pendingRefresh = false;
+      refreshing = true;
+      try {
+        await Promise.all([
+          loadLibrary(),
+          recent.load(() => store.getState().settings.audioQuality, Date.now(), store.getState().settings.session.currentView === "recent"),
+        ]);
+      } finally {
+        refreshing = false;
+        scheduleRefresh();
+      }
+    });
+  }
+
+  function subscribeSync(): void {
+    if (!store.getState().settings.sync.configured) {
+      pendingRefresh = false;
+      if (registration) {
+        registration.stopped = true;
+        registration.unlisten.forEach(stop => stop());
+        registration = null;
+      }
+      return;
+    }
+    if (registration) return;
+    const current: SyncRegistration = { stopped: false, unlisten: [] };
+    registration = current;
+    const keep = async (listener: Promise<() => void>) => {
+      const stop = await listener;
+      if (current.stopped) stop();
+      else current.unlisten.push(stop);
+    };
+    const events = window.__TAURI__.event;
+    void Promise.all([
+      keep(events.listen("sync-status-changed", ({ payload }) => {
+        if (current.stopped) return;
+        settings.applySyncStatus(payload.view);
+        if (payload.view.configured && payload.libraryUpdated) {
+          pendingRefresh = true;
+          scheduleRefresh();
+        }
+      })),
+      keep(events.listen("sync-exit-notice", ({ payload }) => {
+        if (!current.stopped) settings.setExitSyncing(payload.active);
+      })),
+    ]).then(async () => {
+      if (current.stopped) return;
+      const before = store.getState().settings.sync;
+      const view = await invoke("get_sync_status").catch(() => null);
+      if (view && !current.stopped && before === store.getState().settings.sync) settings.applySyncStatus(view);
+    }, () => {
+      current.stopped = true;
+      current.unlisten.splice(0).forEach(stop => stop());
+      console.warn("无法订阅云同步状态。");
+    });
+  }
+
+  store.subscribe(() => {
+    subscribeSync();
+    scheduleRefresh();
+  });
+  const before = store.getState().settings.sync;
+  void invoke("get_sync_status").then(view => {
+    if (view?.configured && before === store.getState().settings.sync) settings.applySyncStatus(view);
+  }, () => {});
+}
+
+queueMicrotask(installSyncEvents);
 emitCurrentTrackChanged();
 
 export {};

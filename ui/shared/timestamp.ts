@@ -52,11 +52,18 @@ function formatLocalDate(raw: string | number | null | undefined): string {
   return ms === null ? "—" : new Date(ms).toLocaleDateString("zh-CN");
 }
 
+const localTime = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function formatLocalTime(raw: string | number | null | undefined): string {
+  const ms = parseTimestampMs(raw);
+  return ms === null ? "—" : localTime.format(ms);
+}
+
 export {
   MAX_VALID_TS_MS,
   MIN_VALID_TS_MS,
   compareTimestampsDesc,
   formatLocalDate,
   formatLocalDateTime,
+  formatLocalTime,
   parseTimestampMs,
 };

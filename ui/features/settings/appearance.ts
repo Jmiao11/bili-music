@@ -722,6 +722,7 @@ installSettingsCallbacks({
   },
   saveAi: saveAiConfig, testAi: testAiConnection, aiFormat: updateAiBaseUrlPlaceholder,
   saveSync: saveSyncConfig, testSync: testSyncConnection, syncNow: runSyncNow, clearSync: clearSyncConfig,
+  syncAutoSettings: (enabled, minutes) => getSettingsActions().setSyncAutoSettings(enabled, minutes),
   source: async value => { await getSettingsActions().changeSource(value); }, quality: changeAudioQuality, cache: saveAudioCacheSettings,
   collection: (kind,value) => getSettingsActions().saveCollection(kind,value), clearCache: async () => { await getSettingsActions().clearCache(); },
 });

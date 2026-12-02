@@ -2,13 +2,17 @@ import { fixture, responses } from "./tracks-fixture.ts";
 import { playbackStructure } from "./playback-ui-fixture.ts";
 
 const aiConfig = { apiFormat: "openai-chat-completions", baseUrl: "https://example.test/v1", model: "test-model", hasKey: true, keyHint: "••••1234" };
-const syncConfig = { url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "", lastSyncedAt: null, lastResult: "idle", lastError: "" };
+const syncConfig: CommandContract.SyncConfigView = {
+  url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "",
+  lastSyncedAt: null, lastResult: "idle", lastError: "", autoSync: true, checkIntervalMinutes: 10,
+  status: "unconfigured", hasPendingChanges: false, nextCheckAt: null,
+};
 // ai.rs:182-191; audio_cache.rs:60-67; appearance.rs:16-23; shortcut_config.rs:31.
 async function settingsReply(command: string, args: Record<string, unknown> = {}): Promise<unknown> {
   if (["list_favorites", "list_playlists", "list_unavailable_tracks"].includes(command)) return [];
   if (command === "get_ai_config" || command === "set_ai_config") return aiConfig;
   if (command === "test_ai_connection") return { ok: true, message: "ok" };
-  if (command === "get_sync_config" || command === "save_sync_config" || command === "clear_sync_credentials") return syncConfig;
+  if (["get_sync_config", "get_sync_status", "save_sync_config", "set_sync_auto_settings", "clear_sync_credentials"].includes(command)) return syncConfig;
   if (command === "test_sync_connection") return { ok: true, message: "ok" };
   if (command === "sync_now") return { downloaded: false, uploaded: false, favorites: 0, playlists: 0, history: 0, lastSyncedAt: 1700000000000 };
   if (command === "get_audio_cache_settings") return { enabled: true, maxBytes: 2147483648 };
@@ -20,8 +24,8 @@ async function settingsReply(command: string, args: Record<string, unknown> = {}
   if (command === "choose_background_image") return { path: "X:/test/背景.jpg", displayName: "背景.jpg", dataUrl: "data:image/jpeg;base64,/9j/2Q==", width: 2, height: 3 };
   return responses()(command);
 }
-async function controlsSettingsFixture(options: {privacy?:boolean;displayCounters?:boolean;shortcutReply?:Promise<unknown>;normalizationFailure?:boolean} = {}) {
-  const h = await fixture({ playback: true, settingsPrivacy: options.privacy, displayCounters: options.displayCounters, shortcutReply:options.shortcutReply, normalizationFailure:options.normalizationFailure });
+async function controlsSettingsFixture(options: {privacy?:boolean;displayCounters?:boolean;shortcutReply?:Promise<unknown>;normalizationFailure?:boolean;initialSync?:CommandContract.SyncConfigView} = {}) {
+  const h = await fixture({ playback: true, settingsPrivacy: options.privacy, displayCounters: options.displayCounters, shortcutReply:options.shortcutReply, normalizationFailure:options.normalizationFailure, initialSync:options.initialSync });
   const node = <T extends HTMLElement = HTMLElement>(id: string) => h.doc.getElementById(id) as T;
   h.reply(settingsReply);
   const input = async (id: string, value: string, event = "input") => { node<HTMLInputElement>(id).value = value; await h.fire(node(id), event); };
@@ -29,4 +33,4 @@ async function controlsSettingsFixture(options: {privacy?:boolean;displayCounter
   return { ...h, node, input, open };
 }
 const controlsStructure = playbackStructure;
-export { aiConfig, controlsSettingsFixture, controlsStructure, settingsReply };
+export { aiConfig, controlsSettingsFixture, controlsStructure, settingsReply, syncConfig };

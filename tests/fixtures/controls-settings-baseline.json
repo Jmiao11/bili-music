@@ -1987,7 +1987,7 @@
                               "autocomplete": "off",
                               "class": "settings-input",
                               "id": "sync-url-input",
-                              "placeholder": "https://dav.jianguoyun.com/dav",
+                              "placeholder": "https://你的 WebDAV 地址",
                               "spellcheck": "false",
                               "type": "url"
                             },
@@ -2029,7 +2029,7 @@
                               "spellcheck": "false",
                               "type": "text"
                             },
-                            "value": "",
+                            "value": "bili-music-sync",
                             "checked": false,
                             "children": []
                           }
@@ -2063,7 +2063,7 @@
                               "autocomplete": "off",
                               "class": "settings-input",
                               "id": "sync-username-input",
-                              "placeholder": "坚果云账号邮箱",
+                              "placeholder": "WebDAV 用户名",
                               "spellcheck": "false",
                               "type": "text"
                             },
@@ -2101,12 +2101,156 @@
                               "autocomplete": "new-password",
                               "class": "settings-input",
                               "id": "sync-password-input",
-                              "placeholder": "请输入应用密码",
+                              "placeholder": "应用密码或 WebDAV 密码",
                               "type": "password"
                             },
                             "value": "",
                             "checked": false,
                             "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "small",
+                    "attributes": {
+                      "class": "setting-note"
+                    },
+                    "children": [
+                      "支持任意 WebDAV 服务，例如坚果云、Nextcloud、群晖 NAS。"
+                    ]
+                  },
+                  {
+                    "tag": "details",
+                    "attributes": {
+                      "class": "sync-service-examples"
+                    },
+                    "children": [
+                      {
+                        "tag": "summary",
+                        "attributes": {},
+                        "children": [
+                          "常见服务的地址格式"
+                        ]
+                      },
+                      {
+                        "tag": "ul",
+                        "attributes": {},
+                        "children": [
+                          {
+                            "tag": "li",
+                            "attributes": {},
+                            "children": [
+                              "坚果云",
+                              {
+                                "tag": "code",
+                                "attributes": {},
+                                "children": [
+                                  "https://dav.jianguoyun.com/dav"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "li",
+                            "attributes": {},
+                            "children": [
+                              "Nextcloud",
+                              {
+                                "tag": "code",
+                                "attributes": {},
+                                "children": [
+                                  "https://你的域名/remote.php/dav/files/用户名"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "li",
+                            "attributes": {},
+                            "children": [
+                              "群晖",
+                              {
+                                "tag": "code",
+                                "attributes": {},
+                                "children": [
+                                  "https://NAS地址:5006"
+                                ]
+                              },
+                              "（需在 WebDAV Server 套件中开启 HTTPS）"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "label",
+                    "attributes": {
+                      "class": "checkbox-row",
+                      "for": "sync-auto-enabled"
+                    },
+                    "children": [
+                      {
+                        "tag": "input",
+                        "attributes": {
+                          "id": "sync-auto-enabled",
+                          "type": "checkbox"
+                        },
+                        "value": "on",
+                        "checked": true,
+                        "children": []
+                      },
+                      {
+                        "tag": "span",
+                        "attributes": {},
+                        "children": [
+                          "自动同步"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "label",
+                    "attributes": {
+                      "class": "settings-field",
+                      "for": "sync-check-interval"
+                    },
+                    "children": [
+                      {
+                        "tag": "span",
+                        "attributes": {},
+                        "children": [
+                          "检查间隔"
+                        ]
+                      },
+                      {
+                        "tag": "select",
+                        "attributes": {
+                          "id": "sync-check-interval"
+                        },
+                        "children": [
+                          {
+                            "tag": "option",
+                            "attributes": {},
+                            "children": [
+                              "5 分钟"
+                            ]
+                          },
+                          {
+                            "tag": "option",
+                            "attributes": {},
+                            "children": [
+                              "10 分钟"
+                            ]
+                          },
+                          {
+                            "tag": "option",
+                            "attributes": {},
+                            "children": [
+                              "30 分钟"
+                            ]
                           }
                         ]
                       }

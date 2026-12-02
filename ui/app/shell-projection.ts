@@ -3,6 +3,7 @@ import type { ApplicationSnapshot } from "../store/application-store.ts";
 import type { DeepReadonly } from "../store/state-store.ts";
 import { isHomePopular } from "../store/app-state.ts";
 import type { readLibraryFilter } from "../features/tracks/root-lists.ts";
+import { formatLocalTime } from "../shared/timestamp.ts";
 
 function restoredSearchLabel(savedAt: number | null, now: number): string {
   if (savedAt === null) return "";
@@ -19,7 +20,7 @@ function createShellProjection() {
     playlistSource: null as DeepReadonly<CommandContract.PlaylistSource> | null,
     playlistSourceFeedback: null as { readonly text: string; readonly fallback: boolean; readonly version: number } | null,
     libraryTitle:"加入歌单",librarySubtitle:"选择一个歌单，或新建后加入。",libraryStatus:"",appearanceStatus:"",purgeBusy:false,pagesTitle:"选择分P",pagesSub:"",pagesStatus:"",restoreHidden:true,restoreDisabled:false,restoreText:"全部恢复",
-    currentView:"home"};
+    currentView:"home", sync: { configured: false, text: "", busy: false }};
   return (snapshot:ApplicationSnapshot, now: number, libraryFilter: ReturnType<typeof readLibraryFilter>) => {
     const {home,search,library,pages,settings}=snapshot;
     if(home !== previous?.home) {
@@ -72,6 +73,18 @@ function createShellProjection() {
     if(settings.view.notice && settings.view.notice !== previous?.settings.view.notice && settings.view.notice.text !== (previous?.settings.view.notice?.text ?? "")) view.appearanceStatus=settings.view.notice.text;
     if(library.view.purgeStatus !== null && library.view.purgeStatus !== previous?.library.view.purgeStatus) view.appearanceStatus=library.view.purgeStatus;
     if(library.view.purgeBusy !== null) view.purgeBusy=library.view.purgeBusy;
+    if (settings.sync !== previous?.settings.sync) {
+      const { configured, status, request, lastSyncedAt } = settings.sync;
+      const labels: Record<CommandContract.SyncScheduleStatus, string> = {
+        unconfigured: "", synced: `已同步 · ${formatLocalTime(lastSyncedAt)}`, syncing: "同步中…",
+        dirty: "有未同步的修改", error: "同步失败 · 点击重试", paused_auth: "自动同步已暂停（账号或密码错误）"
+      };
+      const text = request === "syncing" ? labels.syncing : labels[status];
+      const busy = request !== "idle" || status === "syncing";
+      if (configured !== view.sync.configured || text !== view.sync.text || busy !== view.sync.busy) {
+        view.sync = { configured, text, busy };
+      }
+    }
     if(pages.modal && pages.modal !== previous?.pages.modal) {
       const modal=pages.modal,key=modal.video.bvid.toLowerCase(),pending=library.disabledPagePending.has(key),cid=library.disabledPagePending.get(key);
       view.pagesStatus=modal.error;view.pagesTitle="选择分P";view.pagesSub=`${modal.video.title || modal.video.bvid} · 共 ${modal.videos}P`;

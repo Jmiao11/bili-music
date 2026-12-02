@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { SidebarPresentation } from "../shell-stages.ts";
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
-defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void}>();
+import type { ShellProjection } from "../shell-projection.ts";
+import Icon from "./Icon.vue";
+defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;sync:ShellProjection["sync"];onSync:()=>void}>();
 </script>
 <template>
 <aside id="sidebar" class="sidebar panel" aria-label="侧边栏">
@@ -35,6 +37,10 @@ defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationS
         </nav>
 
         <div class="sidebar-foot">
+          <button v-if="sync.configured" id="sidebar-sync-status" type="button" :disabled="sync.busy" :title="sync.text" :aria-label="sync.text" @click="onSync">
+            <Icon v-if="model.collapsed" name="repeat" :size="14" />
+            <span v-else>{{sync.text}}</span>
+          </button>
           <button id="sidebar-toggle" class="nav-item" type="button" aria-controls="sidebar" :aria-expanded="!model.collapsed" :aria-label="model.collapsed ? '展开侧栏' : '收起侧栏'" :title="model.collapsed ? '展开侧栏' : '收起侧栏'">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4Zm2 2v12h12V6Zm3 0h2v12H9Zm7 3-3 3 3 3 1.4-1.4-1.6-1.6 1.6-1.6Z" /></svg>
             <span>{{model.collapsed ? "展开侧栏" : "收起侧栏"}}</span>

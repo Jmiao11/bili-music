@@ -31,7 +31,7 @@ function normalizeSettingsNumber(value: unknown, min: number, max: number, fallb
   }
   return Math.min(Math.max(number, min), max);
 }
-type SettingsCommand = "get_yt_dlp_availability" | "get_stream_source" | "set_stream_source" | "choose_background_image" | "load_background_image" | "get_audio_cache_settings" | "set_audio_cache_settings" | "get_audio_cache_usage" | "clear_audio_cache" | "get_shortcuts" | "set_shortcuts" | "get_ai_config" | "set_ai_config" | "delete_ai_key" | "test_ai_connection" | "get_sync_config" | "save_sync_config" | "test_sync_connection" | "sync_now" | "clear_sync_credentials";
+type SettingsCommand = "get_yt_dlp_availability" | "get_stream_source" | "set_stream_source" | "choose_background_image" | "load_background_image" | "get_audio_cache_settings" | "set_audio_cache_settings" | "get_audio_cache_usage" | "clear_audio_cache" | "get_shortcuts" | "set_shortcuts" | "get_ai_config" | "set_ai_config" | "delete_ai_key" | "test_ai_connection" | "get_sync_config" | "save_sync_config" | "set_sync_auto_settings" | "test_sync_connection" | "sync_now" | "clear_sync_credentials";
 type SettingsPlatform = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -56,6 +56,7 @@ type SyncInput = {
   username: string;
   password: string;
 };
+const DEFAULT_SYNC_DIRECTORY = "bili-music-sync";
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
 type SettingsState = {
   controls: { dataBusy: { backupExport: boolean; backupImport: boolean; history: boolean } };
@@ -87,6 +88,12 @@ type SettingsState = {
     lastSyncedAt: number | null;
     lastResult: "idle" | "ok" | "error";
     lastError: string;
+    autoSync: boolean;
+    checkIntervalMinutes: CommandContract.SyncCheckInterval;
+    status: CommandContract.SyncScheduleStatus;
+    hasPendingChanges: boolean;
+    nextCheckAt: number | null;
+    exitSyncing: boolean;
     request: "idle" | "loading" | "saving" | "testing" | "syncing" | "clearing";
   };
   session: {
@@ -161,7 +168,9 @@ function initialSettingsState(): SettingsState {
       apiFormat: "openai-chat-completions", baseUrl: "", model: "", hasKey: false, request: "idle"
     },
     sync: {
-      url: "", remoteDir: "", username: "", hasPassword: false, configured: false, lastSyncedAt: null, lastResult: "idle", lastError: "", request: "idle"
+      url: "", remoteDir: DEFAULT_SYNC_DIRECTORY, username: "", hasPassword: false, configured: false,
+      lastSyncedAt: null, lastResult: "idle", lastError: "", request: "idle",
+      autoSync: true, checkIntervalMinutes: 10, status: "unconfigured", hasPendingChanges: false, nextCheckAt: null, exitSyncing: false
     },
     session: {
       currentView: "home", navigationVersion: 0, panelOpen: false, panelVersion: 0
@@ -719,6 +728,8 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   function formatSyncStatus(config: CommandContract.SyncConfigView): string {
     const timeLabel = formatLocalDateTime(config.lastSyncedAt);
     if (!config.configured) return config.lastResult === "error" && config.lastError ? `同步失败：${config.lastError}` : "尚未配置云同步";
+    if (config.status === "syncing") return "同步中…";
+    if (config.status === "dirty") return "有未同步的修改";
     if (config.lastResult === "error") return `上次同步：${timeLabel} · 失败：${config.lastError || "未知错误"}`;
     if (config.lastResult === "ok") return `上次同步：${timeLabel} · 成功`;
     return `已配置 · 上次同步：${timeLabel}`;
@@ -726,16 +737,46 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   function publicSync(config: CommandContract.SyncConfigView) {
     return {
       url: config.url,
-      remoteDir: config.remoteDir,
+      remoteDir: config.configured ? config.remoteDir : config.remoteDir || DEFAULT_SYNC_DIRECTORY,
       username: config.username,
       hasPassword: config.hasPassword,
       configured: config.configured,
       lastSyncedAt: config.lastSyncedAt,
       lastResult: config.lastResult,
       lastError: config.lastError,
+      autoSync: config.autoSync,
+      checkIntervalMinutes: config.checkIntervalMinutes,
+      status: config.status,
+      hasPendingChanges: config.hasPendingChanges,
+      nextCheckAt: config.nextCheckAt,
+      exitSyncing: config.configured && read().sync.exitSyncing,
     };
   }
+  function applySyncStatus(config: CommandContract.SyncConfigView): void {
+    syncView(read().sync.request === "idle" ? { statusText: formatSyncStatus(config) } : {}, publicSync(config));
+  }
+  function setExitSyncing(active: boolean): void {
+    if (read().sync.exitSyncing !== active) syncView({}, { exitSyncing: active });
+  }
+  async function setSyncAutoSettings(autoSync: boolean, checkIntervalMinutes: CommandContract.SyncCheckInterval): Promise<void> {
+    const before = read().sync;
+    if (before.request !== "idle" || (before.autoSync === autoSync && before.checkIntervalMinutes === checkIntervalMinutes)) return;
+    if (!before.configured) {
+      syncView({}, { autoSync, checkIntervalMinutes });
+      return;
+    }
+    syncView({ statusText: "正在保存自动同步设置…" }, { autoSync, checkIntervalMinutes, request: "saving" });
+    try {
+      const config = await adapter.invoke("set_sync_auto_settings", { autoSync, checkIntervalMinutes });
+      syncView({ statusText: formatSyncStatus(config) }, { ...publicSync(config), request: "idle" });
+    } catch (error) {
+      syncView({ statusText: `自动同步设置保存失败：${error}` }, {
+        autoSync: before.autoSync, checkIntervalMinutes: before.checkIntervalMinutes, request: "idle",
+      });
+    }
+  }
   async function restoreSync(): Promise<void> {
+    if (read().sync.request !== "idle") return;
     syncView({ statusText: "正在读取云同步配置…" }, { request: "loading" });
     try {
       const config = await adapter.invoke("get_sync_config");
@@ -750,6 +791,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   async function saveSync(input: SyncInput): Promise<boolean> {
     const secrets = [input.password];
+    const { autoSync, checkIntervalMinutes } = read().sync;
     syncView({ statusText: "正在保存云同步配置…" }, {
       url: redactAiText(input.url, secrets),
       remoteDir: redactAiText(input.remoteDir, secrets),
@@ -762,6 +804,8 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
         remoteDir: input.remoteDir,
         username: input.username,
         password: input.password || null,
+        autoSync,
+        checkIntervalMinutes,
       });
       syncView({
         fieldsVersion: read().view.sync.fieldsVersion + 1,
@@ -792,6 +836,8 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     }
   }
   async function syncNow(onSynced: () => void = () => {}): Promise<boolean> {
+    const { configured, request, status } = read().sync;
+    if (!configured || request !== "idle" || status === "syncing") return false;
     syncView({ statusText: "正在同步资料库…" }, { request: "syncing" });
     try {
       const report = await adapter.invoke("sync_now");
@@ -801,7 +847,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       syncView({
         statusText: `同步成功（${formatLocalDateTime(syncedAt)}）：收藏 ${report.favorites} · 歌单 ${report.playlists} · 记录 ${report.history}`,
       }, {
-        ...(config ? publicSync(config) : { lastSyncedAt: syncedAt, lastResult: "ok" as const, lastError: "" }),
+        ...(config ? publicSync(config) : { lastSyncedAt: syncedAt, lastResult: "ok" as const, lastError: "", status: "synced" as const }),
         request: "idle",
       });
       onSynced();
@@ -812,7 +858,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       syncView({
         statusText: `同步失败：${error}`,
       }, {
-        ...(config ? publicSync(config) : { lastResult: "error" as const, lastError: String(error) }),
+        ...(config ? publicSync(config) : { lastResult: "error" as const, lastError: String(error), status: "error" as const }),
         request: "idle",
       });
       return false;
@@ -847,7 +893,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   function setDataBusy(kind: "backupExport" | "backupImport" | "history", busy: boolean): void { update({controls:{...read().controls,dataBusy:{...read().controls.dataBusy,[kind]:busy}}}); }
   return {
-    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, navigate, panel, setNotice: notice
+    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, navigate, panel, setNotice: notice
   };
 }
 export { accentChannels, createSettingsActions, initialSettingsState, normalizeSettingsAccent };

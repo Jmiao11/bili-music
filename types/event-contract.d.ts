@@ -35,6 +35,8 @@ interface MiniPlayerStatePayload {
 interface TauriAppEventMap {
   "taskbar-media-control": "previous" | "play_pause" | "next";
   "global-shortcut": "previous" | "play_pause" | "next" | "volume_up" | "volume_down";
+  "sync-status-changed": CommandContract.SyncStatusEvent;
+  "sync-exit-notice": CommandContract.SyncExitNotice;
   "mini-player-state": MiniPlayerStatePayload;
   "mini-player-command": { action: "previous" | "toggle_play" | "next" } | { action: "toggle_favorite"; bvid: string };
   // The event plugin receives Option<JsonValue> and emits None as JSON null.

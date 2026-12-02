@@ -11,6 +11,13 @@ import type {SettingsSnapshot} from '../settings-state.ts';
 import type {SettingsCallbacks} from '../root-settings.ts';
 const props=defineProps<{draftBindings:typeof draftBindings;surfaceVisible?:boolean;background?:DynamicBackgroundPresentation;onGeometry?:(element:HTMLElement)=>()=>void;appearanceStatus:string;purgeBusy:boolean;state:SettingsSnapshot;model:SettingsControls;callbacks:SettingsCallbacks;normalization:boolean;normalizationVersion:number}>();
 const changeQuality = (event: Event) => props.callbacks.quality((event.target as HTMLSelectElement).value);
+function changeSyncAuto(event: Event): void {
+ props.callbacks.syncAutoSettings((event.target as HTMLInputElement).checked, props.state.sync.checkIntervalMinutes);
+}
+function changeSyncInterval(event: Event): void {
+ const minutes = +(event.target as HTMLSelectElement).value;
+ if (minutes === 5 || minutes === 10 || minutes === 30) props.callbacks.syncAutoSettings(props.state.sync.autoSync, minutes);
+}
 const empty:SettingsControl={};
 const field=(name:string)=>props.model[name]??empty;
 const vField:ObjectDirective<HTMLInputElement|HTMLSelectElement,SettingsControl>={mounted:(element,binding)=>applySettingsField(element,binding.value),updated:(element,binding)=>applySettingsField(element,binding.value,binding.oldValue ?? undefined)};
@@ -301,7 +308,7 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
           <summary><h3>云同步（WebDAV）</h3></summary>
           <label class="settings-field" for="sync-url-input">
             <span>WebDAV 地址</span>
-            <span class="settings-input-frame"><input id="sync-url-input" v-field="field('syncUrlInput')" class="settings-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://dav.jianguoyun.com/dav" /></span>
+            <span class="settings-input-frame"><input id="sync-url-input" v-field="field('syncUrlInput')" class="settings-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://你的 WebDAV 地址" /></span>
           </label>
           <label class="settings-field" for="sync-remote-dir-input">
             <span>远端目录</span>
@@ -309,16 +316,37 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
           </label>
           <label class="settings-field" for="sync-username-input">
             <span>用户名</span>
-            <span class="settings-input-frame"><input id="sync-username-input" v-field="field('syncUsernameInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="坚果云账号邮箱" /></span>
+            <span class="settings-input-frame"><input id="sync-username-input" v-field="field('syncUsernameInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="WebDAV 用户名" /></span>
           </label>
           <label class="settings-field" for="sync-password-input">
             <span>应用密码</span>
-            <span class="settings-input-frame"><input id="sync-password-input" :ref="syncPasswordRef" class="settings-input" type="password" autocomplete="new-password" :placeholder="state.sync.hasPassword ? '已保存（留空沿用，改地址或用户名需重填）' : '请输入应用密码'" /></span>
+            <span class="settings-input-frame"><input id="sync-password-input" :ref="syncPasswordRef" class="settings-input" type="password" autocomplete="new-password" :placeholder="state.sync.hasPassword ? '已保存（留空沿用，改地址或用户名需重填）' : '应用密码或 WebDAV 密码'" /></span>
+          </label>
+          <small class="setting-note">支持任意 WebDAV 服务，例如坚果云、Nextcloud、群晖 NAS。</small>
+          <details class="sync-service-examples">
+            <summary>常见服务的地址格式</summary>
+            <ul>
+              <li>坚果云 <code>https://dav.jianguoyun.com/dav</code></li>
+              <li>Nextcloud <code>https://你的域名/remote.php/dav/files/用户名</code></li>
+              <li>群晖 <code>https://NAS地址:5006</code>（需在 WebDAV Server 套件中开启 HTTPS）</li>
+            </ul>
+          </details>
+          <label class="checkbox-row" for="sync-auto-enabled">
+            <input id="sync-auto-enabled" type="checkbox" :checked="state.sync.autoSync" :disabled="state.sync.request !== 'idle'" :onChange="(surfaceVisible ?? state.session.panelOpen) ? changeSyncAuto : undefined" />
+            <span>自动同步</span>
+          </label>
+          <label class="settings-field" for="sync-check-interval">
+            <span>检查间隔</span>
+            <select id="sync-check-interval" :value="state.sync.checkIntervalMinutes" :disabled="!state.sync.autoSync || state.sync.request !== 'idle'" :onChange="(surfaceVisible ?? state.session.panelOpen) ? changeSyncInterval : undefined">
+              <option value="5">5 分钟</option>
+              <option value="10">10 分钟</option>
+              <option value="30">30 分钟</option>
+            </select>
           </label>
           <div class="setting-actions" :onClick="(surfaceVisible ?? state.session.panelOpen) ? onSyncActionClick : undefined">
             <button id="save-sync-config-button" data-sync-action="save" class="secondary-button" type="button" :disabled="state.sync.request !== 'idle'">保存</button>
             <button id="test-sync-connection-button" data-sync-action="test" class="small-button quiet" type="button" :disabled="state.sync.request !== 'idle'">测试连接</button>
-            <button id="sync-now-button" data-sync-action="sync" class="secondary-button" type="button" :disabled="state.sync.request !== 'idle' || !state.sync.configured">立即同步</button>
+            <button id="sync-now-button" data-sync-action="sync" class="secondary-button" type="button" :disabled="state.sync.request !== 'idle' || state.sync.status === 'syncing' || !state.sync.configured">立即同步</button>
             <button id="clear-sync-credentials-button" data-sync-action="clear" class="small-button quiet" type="button" :disabled="state.sync.request !== 'idle'">清除凭据</button>
           </div>
           <small id="sync-config-status" role="status" aria-live="polite">{{ field('syncConfigStatus').text ?? "尚未配置云同步" }}</small>
