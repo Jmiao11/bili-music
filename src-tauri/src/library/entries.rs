@@ -4,14 +4,14 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::path::Path;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionSnapshot {
     pub fetched_at: String,
     pub items: Vec<TrackSnapshot>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryCollection {
     pub collection_id: i64,
@@ -24,14 +24,14 @@ pub struct LibraryCollection {
     pub source_status: CollectionSourceStatus,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum CollectionSourceStatus {
     Active,
     Invalid,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LibraryEntry {
     Video {
@@ -86,13 +86,43 @@ impl LibraryEntry {
             }
         }
     }
-    pub fn new_collection(mut collection: LibraryCollection) -> Result<Self, String> {
+    #[allow(dead_code)]
+    pub fn added_at(&self) -> &str {
+        match self {
+            Self::Video { video, .. } => &video.added_at,
+            Self::Collection { collection, .. } => &collection.added_at,
+        }
+    }
+    #[allow(dead_code)]
+    pub fn new_collection(collection: LibraryCollection) -> Result<Self, String> {
+        Self::new_collection_at(collection, now_string())
+    }
+    pub fn new_collection_at(
+        mut collection: LibraryCollection,
+        added_at: String,
+    ) -> Result<Self, String> {
         collection.validate()?;
-        collection.added_at = now_string();
+        collection.added_at = added_at;
         Ok(Self::Collection {
             entry_id: uuid::Uuid::new_v4().to_string(),
             collection,
         })
+    }
+}
+
+pub(super) fn normalize_entry_timestamps(entry: &mut LibraryEntry) {
+    match entry {
+        LibraryEntry::Video { video, .. } => {
+            video.added_at = super::sync::meta::normalize_timestamp_str(&video.added_at);
+        }
+        LibraryEntry::Collection { collection, .. } => {
+            collection.added_at = super::sync::meta::normalize_timestamp_str(&collection.added_at);
+            collection.snapshot.fetched_at =
+                super::sync::meta::normalize_timestamp_str(&collection.snapshot.fetched_at);
+            for item in &mut collection.snapshot.items {
+                item.added_at = super::sync::meta::normalize_timestamp_str(&item.added_at);
+            }
+        }
     }
 }
 

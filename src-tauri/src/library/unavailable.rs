@@ -1,5 +1,9 @@
 use super::favorites::{favorites_path, write_favorites, FavoritesFile};
 use super::playlists::{playlists_path, write_playlists, PlaylistsFile};
+use super::sync::meta::{
+    fav_entry_key, fav_pos_key, playlist_item_key, playlist_item_pos_key, read_sync_meta_at,
+    sync_meta_path_beside, write_sync_meta_at,
+};
 use super::{
     library_file_path, normalize_bvid, now_millis, read_json_or_default, write_json_atomic,
     Versioned, UNAVAILABLE_TRACKS_FILE, VERSION,
@@ -143,6 +147,20 @@ fn purge_unavailable_tracks_at(
     let mut playlists: PlaylistsFile = read_json_or_default(guard, playlists_path)?;
 
     let favorites_before = favorites.items.len();
+    let favorite_victims: Vec<String> = favorites
+        .items
+        .iter()
+        .filter(|item| {
+            item.video()
+                .is_some_and(|video| unavailable_bvids.contains(&video.bvid.to_lowercase()))
+        })
+        .map(super::entries::LibraryEntry::key)
+        .collect();
+    for key in &favorite_victims {
+        favorites.times.remove(&fav_entry_key(key));
+        favorites.times.remove(&fav_pos_key(key));
+        favorites.positions.remove(key);
+    }
     favorites.items.retain(|item| {
         item.video()
             .is_none_or(|video| !unavailable_bvids.contains(&video.bvid.to_lowercase()))
@@ -150,7 +168,19 @@ fn purge_unavailable_tracks_at(
     let removed_favorites = favorites_before - favorites.items.len();
 
     let mut removed_playlist_items = 0;
+    let mut playlist_victims: Vec<(String, String)> = Vec::new();
     for playlist in &mut playlists.playlists {
+        let playlist_id = playlist.id.clone();
+        playlist_victims.extend(
+            playlist
+                .items
+                .iter()
+                .filter(|item| {
+                    item.video()
+                        .is_some_and(|video| unavailable_bvids.contains(&video.bvid.to_lowercase()))
+                })
+                .map(|item| (playlist_id.clone(), item.key())),
+        );
         let items_before = playlist.items.len();
         playlist.items.retain(|item| {
             item.video()
@@ -158,12 +188,33 @@ fn purge_unavailable_tracks_at(
         });
         removed_playlist_items += items_before - playlist.items.len();
     }
+    for (playlist_id, key) in &playlist_victims {
+        let item_key = playlist_item_key(playlist_id, key);
+        playlists.times.remove(&item_key);
+        playlists
+            .times
+            .remove(&playlist_item_pos_key(playlist_id, key));
+        playlists.positions.remove(&item_key);
+    }
 
+    let meta_path = sync_meta_path_beside(favorites_path);
     if removed_favorites > 0 {
         write_favorites(guard, favorites_path, &favorites)?;
+        let mut meta = read_sync_meta_at(guard, &meta_path)?;
+        let ts = meta.tick();
+        for key in favorite_victims {
+            meta.record_tombstone(fav_entry_key(&key), ts);
+        }
+        write_sync_meta_at(guard, &meta_path, &meta)?;
     }
     if removed_playlist_items > 0 {
         write_playlists(guard, playlists_path, &playlists)?;
+        let mut meta = read_sync_meta_at(guard, &meta_path)?;
+        let ts = meta.tick();
+        for (playlist_id, key) in playlist_victims {
+            meta.record_tombstone(playlist_item_key(&playlist_id, &key), ts);
+        }
+        write_sync_meta_at(guard, &meta_path, &meta)?;
     }
 
     write_json_atomic(guard, unavailable_path, &UnavailableTracksFile::default())?;
@@ -334,6 +385,8 @@ mod tests {
                     track_with_bvid(unavailable_bvid, "失效收藏"),
                     track_with_bvid(kept_bvid, "保留收藏"),
                 ],
+                times: std::collections::BTreeMap::new(),
+                positions: std::collections::BTreeMap::new(),
             },
         )
         .unwrap();
@@ -361,6 +414,8 @@ mod tests {
                         items: vec![track_with_bvid("BV1GF4X6MEB1", "失效二")],
                     },
                 ],
+                times: std::collections::BTreeMap::new(),
+                positions: std::collections::BTreeMap::new(),
             },
         )
         .unwrap();
@@ -450,6 +505,8 @@ mod tests {
             &FavoritesFile {
                 version: VERSION,
                 items: vec![track_with_bvid(bvid, "失效收藏")],
+                times: std::collections::BTreeMap::new(),
+                positions: std::collections::BTreeMap::new(),
             },
         )
         .unwrap();
@@ -465,6 +522,8 @@ mod tests {
                     source: None,
                     items: vec![track_with_bvid(bvid, "失效歌曲")],
                 }],
+                times: std::collections::BTreeMap::new(),
+                positions: std::collections::BTreeMap::new(),
             },
         )
         .unwrap();

@@ -1,9 +1,14 @@
+use super::sync::meta::{
+    hist_entry_key, normalize_timestamp_str, read_sync_meta_at, sync_meta_path_beside,
+    write_sync_meta_at, HIST_CLEARED_AT_KEY,
+};
 use super::{
     clean_text, library_file_path, normalize_bvid, now_string, read_json_or_default,
     write_json_atomic, TrackSnapshotInput, Versioned, PLAY_HISTORY_FILE, SEARCH_HISTORY_FILE,
     VERSION,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const MAX_SEARCH_HISTORY_ITEMS: usize = 100;
@@ -18,7 +23,7 @@ pub struct SearchHistoryItem {
     pub count: u64,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayHistoryItem {
     pub bvid: String,
@@ -42,10 +47,12 @@ struct SearchHistoryFile {
     items: Vec<SearchHistoryItem>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-struct PlayHistoryFile {
-    version: u32,
-    items: Vec<PlayHistoryItem>,
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct PlayHistoryFile {
+    pub(crate) version: u32,
+    pub(crate) items: Vec<PlayHistoryItem>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) times: BTreeMap<String, u64>,
 }
 
 impl Default for SearchHistoryFile {
@@ -62,6 +69,7 @@ impl Default for PlayHistoryFile {
         Self {
             version: VERSION,
             items: Vec::new(),
+            times: BTreeMap::new(),
         }
     }
 }
@@ -178,9 +186,13 @@ fn record_play_with_page_at(
     track: TrackSnapshotInput,
     position: (Option<u64>, Option<u32>, Option<String>),
 ) -> Result<(), String> {
-    let mut file = read_play_history_at(guard, &path()?)?;
+    let read_path = path()?;
+    let mut file = read_play_history_at(guard, &read_path)?;
     let bvid = normalize_bvid(&track.bvid)?;
-    let now = now_string();
+    let meta_path = sync_meta_path_beside(&read_path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    let now = ts.to_string();
 
     if let Some(index) = file
         .items
@@ -220,7 +232,9 @@ fn record_play_with_page_at(
     if file.items.len() > MAX_PLAY_HISTORY_ITEMS {
         file.items.truncate(MAX_PLAY_HISTORY_ITEMS);
     }
-    write_json_atomic(guard, &path()?, &file)
+    let write_path = path()?;
+    write_json_atomic(guard, &write_path, &file)?;
+    write_sync_meta_at(guard, &sync_meta_path_beside(&write_path), &meta)
 }
 #[tauri::command]
 pub fn get_play_history() -> Result<Vec<PlayHistoryItem>, String> {
@@ -246,7 +260,48 @@ fn read_play_history_at(
     guard: &crate::storage::StorageGuard,
     path: &Path,
 ) -> Result<PlayHistoryFile, String> {
-    read_json_or_default(guard, path)
+    let mut file: PlayHistoryFile = read_json_or_default(guard, path)?;
+    for item in &mut file.items {
+        item.last_played_at = normalize_timestamp_str(&item.last_played_at);
+    }
+    Ok(file)
+}
+
+#[allow(dead_code)]
+pub(crate) fn delete_play_history_item_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    bvid: &str,
+) -> Result<(), String> {
+    let bvid = normalize_bvid(bvid)?;
+    let mut file = read_play_history_at(guard, path)?;
+    let before = file.items.len();
+    file.items
+        .retain(|item| !item.bvid.eq_ignore_ascii_case(&bvid));
+    if file.items.len() == before {
+        return Ok(());
+    }
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    meta.record_tombstone(hist_entry_key(&bvid), ts);
+    write_json_atomic(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)
+}
+
+#[allow(dead_code)]
+pub(crate) fn clear_play_history_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+) -> Result<(), String> {
+    let mut file = read_play_history_at(guard, path)?;
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    file.items.clear();
+    file.times.insert(HIST_CLEARED_AT_KEY.to_owned(), ts);
+    write_json_atomic(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)
 }
 
 fn normalize_search_keyword(value: &str) -> Result<String, String> {
@@ -609,6 +664,7 @@ mod tests {
             items: (0..205)
                 .map(|i| history_play_item(&format!("BV{i:010}"), 1))
                 .collect(),
+            times: BTreeMap::new(),
         };
         write_json_atomic(&crate::storage::lock_storage().unwrap(), &path, &file).unwrap();
         let before = super::get_play_history_at(&crate::storage::lock_storage().unwrap(), || {
@@ -640,6 +696,7 @@ mod tests {
         let mut file = super::PlayHistoryFile {
             version: VERSION,
             items: vec![history_play_item("BV1GF4X6MEb1", u64::MAX)],
+            times: BTreeMap::new(),
         };
         write_json_atomic(&crate::storage::lock_storage().unwrap(), &path, &file).unwrap();
         super::record_play_at(

@@ -531,6 +531,7 @@ fn replace_file_from_temp(temp: &Path, target: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
 pub(crate) fn staged_commit(
     guard: &StorageGuard,
     root: &Path,
