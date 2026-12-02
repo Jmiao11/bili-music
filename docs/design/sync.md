@@ -3,7 +3,7 @@
 ## 1. 范围与分批规划
 
 - **SY-1a（本批，纯数据层）**：修改时间字段（`times`）、每条目分数索引位置键（`positions`）、时间戳校验与 14 位旧格式规范化、`sync-meta.json`（混合时钟 `clock`、删除墓碑 `tombstones`、`lastSyncedAt`）、全部修改入口记录（含听歌记录单条删除与清空时间键）、纯函数合并与位置键算法（`src-tauri/src/library/sync/merge.rs`、`pos.rs`）、多文件分阶段提交与崩溃恢复（`src-tauri/src/storage.rs`）、备份导入刷新与差量墓碑语义。不联网、不新增依赖、不写界面与 IPC 命令；`merge.rs` 与 `pos.rs` 不依赖 Tauri、文件系统或桌面专有库，供后续 Android 复用。
-- **SY-1b（下一批，传输与调度）**：WebDAV 客户端、同步配置与凭据存储、连接测试、拉取/合并/推断/清理/上传调度与退出补同步，向前端暴露只读状态/触发命令，并替换前端对时间戳的直接解析。
+- **SY-1b（传输与调度，已实现手动同步）**：WebDAV 客户端、同步配置与凭据存储、连接测试、手动拉取/合并/推断/清理/上传调度，向前端暴露只读状态与触发命令，并替换前端对时间戳的直接解析。
 - **SY-2（界面批）**：设置页云同步表单、同步状态提示、手动同步按钮与错误反馈。
 
 ## 2. 数据模型、时间戳规范与每条目位置键
@@ -83,7 +83,108 @@
 
 ## 7. SY-1b 必须遵守的约定
 
+以下约定已在 SY-1b 实现中落实（实现细节见第 8–13 节）：
+
 1. 上传远端成功后才能写入新的 `lastSyncedAt`；失败保持旧值不变；
 2. 合并结果写回本地 `favorites.json`、`playlists.json`、`play-history.json` 与 `sync-meta.json` 时，必须先更新 `clock >= max_timestamp_in_state(merged)`，并通过 `storage::staged_commit` 原子落盘；
 3. 删除推断必须在 `merge` 之前以本机旧 `lastSyncedAt` 执行，墓碑清理只能在同步完成且已安全持新 `lastSyncedAt` 时执行；
-4. 前端不得再直接用 `Number()` 或 `new Date()` 解析原始时间戳字符串（本次审计发现的 4 处：`ui/features/recent/recent-state.ts:13`、`ui/features/recent/recent-state.ts:20`、`ui/features/collections/components/CollectionToolbar.vue:6`、`ui/features/tracks/components/TrackRow.vue:9`），须在 SY-1b 统一使用规范化后的毫秒值并在无效时间时显示 `—`。
+4. 前端不得再直接用 `Number()` 或 `new Date()` 解析原始时间戳字符串；SY-1b 已统一改用 `ui/shared/timestamp.ts` 的规范化毫秒值，并在无效时间时显示 `—`（见第 13 节）。
+
+## 8. 凭据存储接口
+
+凭据存取定义在 `src-tauri/src/library/sync/credentials.rs`，由 `CredentialStore` trait 统一抽象：
+
+```rust
+pub(crate) trait CredentialStore: Send + Sync {
+    fn get_password(&self, account: &str) -> Result<Option<String>, String>;
+    fn set_password(&self, account: &str, password: &str) -> Result<(), String>;
+    fn delete_password(&self, account: &str) -> Result<(), String>;
+}
+```
+
+- **桌面端 `KeyringCredentialStore`**：使用 `keyring`，服务名固定为 `"bili-music-webdav"`；条目按“服务名 + 账号标识”区分，账号标识由 WebDAV 地址的主机名（带非默认端口时含端口）与用户名拼接而成，因此不同服务器、不同用户的密码互不覆盖。Windows 写入凭据管理器，macOS 写入系统钥匙串。读取到 `NoEntry` 视为未保存，删除不存在的条目视为成功。
+- **测试用 `MemoryCredentialStore`**（`#[cfg(test)]`）：以 `Mutex<HashMap>` 在内存中模拟同一接口，测试不触碰系统钥匙串。
+- **Android 端将来使用 Keystore 实现同一 `CredentialStore` 接口**，配置读取、连接测试与同步调度逻辑保持不变，不感知平台差异。
+- 密码只经命令参数传入、经钥匙串读写：**不写入 `sync-config.json` 或任何数据目录文件，不进入日志与错误文案，不回传前端**。前端只能读到 `hasPassword` 布尔值；测试连接允许传入尚未保存的密码。清除凭据会同时删除钥匙串条目与 `sync-config.json`，不会删除远端同步文件。
+
+## 9. 同步配置与导出备份排除
+
+`sync-config.json`（`SYNC_CONFIG_FILE`）版本为 1，只保存非机密信息：`url`、`remoteDir`、`username`、`deviceId`、`accountId`、`remoteEtag`、`remoteLastModified`、`remoteSize`、`lastResult`（`idle` / `ok` / `error`）与 `lastError`。密码不在其中。
+
+- **地址与字段校验**：WebDAV 地址必须是 HTTPS（仅回环测试允许 `http://127.0.0.1` 等本机地址），拒绝内嵌用户名/密码、查询串与片段；远端目录拒绝 `.`、`..`、反斜杠与控制字符；用户名去除首尾空白后不得为空、不得含 `:` 或控制字符。
+- **修改地址或用户名须重填密码**：钥匙串账号标识由主机与用户名组成，二者任一变化后旧条目不再匹配；保存时若未提供新密码，返回“请重新输入密码。”且不写配置。仅修改远端目录不需要重填密码。
+- **账号变化重置同步基线**：同步账号标识 `accountId` 由完整地址、远端目录与用户名组成。标识变化时清空远端游标（`remoteEtag`、`remoteLastModified`、`remoteSize`），把 `sync-meta.json` 的 `lastSyncedAt` 重置为 `None`，避免把旧账号的远端状态当作本账号基线；本机 `deviceId` 沿用原值。
+- **损坏配置报错不覆盖**：版本不是 1、`deviceId` 不是合法 UUID、字段无法反序列化（含未知字段）或 `accountId` 与当前地址/目录/用户名不一致时，读取返回“WebDAV 同步配置损坏或版本不受支持。”，保存流程同样中止，不会用默认值覆盖坏文件。
+- **备份排除**：导出备份跳过 `sync-config.json*`、`bili-music-sync.json` 与 `sync-meta.json`；导入备份不会恢复这些运行时同步文件，因此备份中不含密码、远端游标或同步历史。
+
+## 10. WebDAV 客户端
+
+客户端封装在 `src-tauri/src/library/sync/webdav.rs`，基于 `reqwest`，使用 Basic Auth：
+
+- **禁止跟随重定向**：构建客户端时设置 `redirect::Policy::none()`；任何 3xx 都按错误处理，返回“WebDAV 服务器返回重定向（HTTP 3xx）”，避免凭据被转发到其他主机。
+- **超时**：连接超时 10 秒，单次请求总超时 60 秒。
+- **响应体上限**：GET 与 PROPFIND 的响应体均以流式读取，先检查 `Content-Length`，再在逐块读取时累计校验，超过 8 MB 立即中止；PUT 的响应体也走同一上限。
+- **PUT 条件**：
+  - 远端已有 ETag：带 `If-Match: <etag>`；
+  - 远端不存在（404）：先按目录层级 `MKCOL`，再带 `If-None-Match: *` 新建；
+  - 远端存在但没有 ETag：不带条件头，直接覆盖。
+  - 200/201/204 视为成功，412 作为“前置条件失败”交由调度重试。
+- **MKCOL**：逐级创建远端目录；200/201/204 与 405（`Method Not Allowed`，视为目录已存在）都算成功。
+- **PROPFIND**：`Depth: 0` 请求 `getetag`、`getcontentlength`、`getlastmodified`；404 表示路径不存在，200/207 解析元数据。
+- **XML 解析**：不依赖命名空间前缀与标签大小写——取标签名最后一个 `:` 之后的本地名并做大小写不敏感比较；ETag 值解码 HTML 实体。
+- **错误脱敏**：错误文案只包含通用描述与 HTTP 状态码，不拼接响应体、完整 URL、用户名或密码；超时与连接失败分别给出固定文案。写入游标前还会剔除包含密码的 ETag / Last-Modified 值。
+
+## 11. 同步文件格式
+
+远端文件固定为 `bili-music-sync.json`（`REMOTE_SYNC_FILE`），内容由 `SyncBundle` 序列化：
+
+```json
+{
+  "format": "bili-music-sync",
+  "version": 1,
+  "deviceId": "<上传设备 UUID>",
+  "generatedAt": 0,
+  "clock": 0,
+  "favorites": {},
+  "playlists": {},
+  "history": {},
+  "tombstones": []
+}
+```
+
+- `favorites`、`playlists`、`history` 为当前快照的三份资料库内容（平铺），`tombstones` 为删除墓碑；`clock` 为本次合并后的混合时钟，`generatedAt` 为生成时的墙上毫秒。
+- **编码上限 8 MB**：通过带计数的流式 writer 边序列化边检查，超限返回“同步文件超过 8 MB，无法传输。”。
+- **解码上限 8 MB**：先检查字节长度，再校验 `format` 与 `version`，并要求内嵌的收藏、歌单与播放历史均为受支持版本；任一不符即报错，不接纳该远端文件。
+- `states_equivalent` 用规范化 JSON 比较快照、对墓碑排序后比较，用于判断合并结果是否与远端完全一致。
+
+## 12. 手动立即同步流程
+
+`sync_now` 命令调用 `run::sync_at`，以静态 `SYNC_LOCK`（`tokio::sync::Mutex<()>`）互斥：使用 `try_lock`，已有同步在运行时立即返回“正在同步，请稍后再试。”，不排队。开始前在存储锁内读取 `sync-config.json`、从钥匙串取密码并构建客户端；未配置或密码缺失直接报错。
+
+每轮同步最多执行 3 轮（`MAX_SYNC_ROUNDS`），流程为：
+
+- **a. 拉取与解码**：GET 远端文件；404 视为空状态（clock 0），存在则解码 bundle，并记录远端是否有 ETag。
+- **b. 合并并写回本地**：在存储锁内再次校验 `accountId` 未变化（否则返回“WebDAV 配置已更改，请重新同步。”）；读取三份本地资料库与 `sync-meta.json` 的墓碑，取旧 `lastSyncedAt`。有 ETag 时先按旧 `lastSyncedAt` 执行 `infer_deletions` 再 `merge`；无 ETag 时直接 `merge`。随后 `prune_tombstones`，把 `meta.clock` 推进到合并状态最大时间戳与远端 clock 的较大者，必要时保留 v1→v2 备份，并通过 `storage::staged_commit` 原子写入收藏、歌单、历史与同步元数据。**合并结果在此时已落盘；后续上传失败也保留该本地结果，旧 `lastSyncedAt` 不变。**
+- **c. 内容等价则跳过 PUT**：远端文件存在且 `states_equivalent(merged, remote_state)` 为真时，不上传，直接复用本次 GET 得到的远端元数据。
+- **d. 条件上传**：否则编码 bundle 并 PUT——远端有 ETag 用 `If-Match`，远端存在但无 ETag 用无条件 PUT，远端不存在则先 `MKCOL` 再用 `If-None-Match: *`。收到 412 则进入下一轮（重新 GET、重新合并），连续 3 轮冲突后返回“云端文件连续发生冲突，请重新同步。”。
+- **e. 完成与游标更新**：再次校验账号未变化后，写入 `lastSyncedAt = Some(clock)`——这里的 `clock` 是本次合并快照的混合时钟（已推进到快照最大时间戳与远端 clock 的较大者），**不是墙上时间**；同时保存脱敏后的远端 ETag、Last-Modified、大小，置 `lastResult = ok` 并清空 `lastError`，与同步元数据一起原子提交。任一步失败时只把 `lastResult = error` 与 `lastError` 写回配置（账号未变化时），本地合并结果与旧 `lastSyncedAt` 均保留。
+
+**404 或无 ETag 的删除推断特例**：当远端返回 404 或远端文件没有 ETag 时，跳过 `infer_deletions`，只应用双方显式墓碑，并保留旧 `lastSyncedAt` 供 `prune_tombstones` 使用。原因是这类场景下的写入是无条件覆盖，无法证明“对端缺失的条目等于被删除”；若仍按旧基线推断，会把对端刚新增、本机尚未见过的条目误判为删除。远端有 ETag 时仍按旧 `lastSyncedAt` 正常执行 `infer_deletions`。
+
+SY-1b 只提供设置面板的手动触发，不含退出补同步与定时任务。
+
+## 13. 前端时间戳规范化
+
+`ui/shared/timestamp.ts` 提供统一的时间戳解析与显示函数，规则与 Rust 侧 `parse_timestamp_ms` / `validate_ts_ms` 对齐：
+
+- `parseTimestampMs`：接受 13 位毫秒或 14 位 `YYYYMMDDHHmmss`（按 UTC+8 换算），校验 `[2015-01-01, 2100-01-01)` 范围，非法值返回 `null`；
+- `compareTimestampsDesc`：降序比较，无效时间排在最后；
+- `formatLocalDateTime` / `formatLocalDate`：按本地时区格式化，无效时间显示 `—`。
+
+SY-1b 已用该模块替换以下直接解析点：
+
+- `ui/features/recent/recent-state.ts` 的排序比较与 `formatPlayedAt` 展示（2 处）；
+- `ui/features/collections/components/CollectionToolbar.vue` 的合集日期；
+- `ui/features/tracks/components/TrackRow.vue` 的日期列。
+
+无效时间在列表排序中置后、在界面上显示 `—`，不再出现 `Invalid Date` 或把原始字符串直接交给 `new Date()` / `Number()`。
