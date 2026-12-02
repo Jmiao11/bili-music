@@ -20,6 +20,7 @@ import type {SettingsControls} from "../../features/settings/settings-controls.t
 import type {SettingsCallbacks} from "../../features/settings/root-settings.ts";
 import PlaylistActions from "../../features/library/components/PlaylistActions.vue";
 import PlaylistCreateActions from "../../features/library/components/PlaylistCreateActions.vue";
+import PlaylistSource from "../../features/library/components/PlaylistSource.vue";
 import { playlistTone } from "../../features/library/cover-art.ts";
 import LibraryCover from "../../features/library/components/LibraryCover.vue";
 import SearchTabs from "../../features/search/components/SearchTabs.vue";
@@ -219,6 +220,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
                   <p class="library-hero-source">歌单</p>
                   <h2 id="playlist-title">{{ shell.playlistTitle }}</h2>
                   <p id="playlist-meta">{{ shell.playlistMeta }}</p>
+                  <PlaylistSource v-if="shell.playlistSource" :source="shell.playlistSource" :feedback="shell.playlistSourceFeedback" :callbacks="pageCallbacks" />
                   <PlaylistActions :visible="snapshot.library.playlists.length > 0" :callbacks="pageCallbacks" />
                 </div>
               </header>

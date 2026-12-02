@@ -174,5 +174,19 @@ function removeCollectionFromPlaylist(id: string, entryId: string): Promise<void
 function markLibraryUnavailable(bvid: string, reason: string): void { getLibraryActions().markUnavailable(bvid, reason); }
 function clearLibraryUnavailable(bvid: string): boolean { return getLibraryActions().clearUnavailable(bvid); }
 function openLoudnessModal(): void { getLibraryActions().openModal("loudness", "响度归一化", ""); }
+function copySelectedPlaylistSource(): void {
+  const { playlists, selectedPlaylistId } = getLibrarySnapshot();
+  const playlist = playlists.find(p => p.id === selectedPlaylistId) ?? playlists[0];
+  const url = playlist?.source?.url;
+  if (!playlist || !url) return;
+  const actions = getLibraryActions();
+  const fallback = () => actions.setSourceFeedback(playlist.id, "剪贴板不可用，已选中链接，请手动复制", true);
+  if (!navigator.clipboard?.writeText) { fallback(); return; }
+  navigator.clipboard.writeText(url).then(
+    () => actions.setSourceFeedback(playlist.id, "已复制链接"),
+    () => fallback(),
+  );
+}
+function openSelectedPlaylistSource(): void { void getLibraryActions().openPlaylistSource(); }
 
-export { cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, clearLibraryUnavailable, closeLibraryModal, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };
+export { cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, clearLibraryUnavailable, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };

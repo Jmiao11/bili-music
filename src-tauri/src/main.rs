@@ -149,6 +149,7 @@ fn main() {
             commands::runtime::get_yt_dlp_availability,
             commands::runtime::set_stream_source,
             commands::runtime::open_bilibili_video,
+            commands::runtime::open_bilibili_favorite,
             commands::updates::check_for_update,
             commands::updates::open_update_download,
             choose_background_image,

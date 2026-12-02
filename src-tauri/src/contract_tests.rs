@@ -106,6 +106,7 @@ mod tests {
                 id: "playlist-1".into(),
                 name: "歌单".into(),
                 created_at: "1700000000000".into(),
+                source: None,
                 items: vec![track().into()],
             },
         );

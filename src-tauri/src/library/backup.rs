@@ -1472,4 +1472,55 @@ mod backup_tests {
         assert_eq!(fs::read(&state).unwrap(), v1);
         fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn export_and_import_preserve_playlist_source() {
+        let source_root = temp_root();
+        let target_root = temp_root();
+        let playlists_json = serde_json::json!({
+            "version": 1,
+            "playlists": [{
+                "id": "p-src",
+                "name": "收藏夹导入",
+                "createdAt": "1700000000000",
+                "items": [],
+                "source": {
+                    "kind": "bili-fav",
+                    "mediaId": "987654",
+                    "url": "https://space.bilibili.com/42/favlist?fid=987654",
+                    "importedAt": "1700000000001"
+                }
+            }]
+        });
+        fs::write(
+            source_root.join(PLAYLISTS_FILE),
+            serde_json::to_vec(&playlists_json).unwrap(),
+        )
+        .unwrap();
+
+        let archive = export_data_at(&source_root, Cursor::new(Vec::new())).unwrap();
+        import_data_at(
+            &target_root,
+            Cursor::new(archive.into_inner()),
+            |_guard, path, bytes| fs::write(path, bytes),
+        )
+        .unwrap();
+
+        let restored: super::super::playlists::PlaylistsFile =
+            serde_json::from_slice(&fs::read(target_root.join(PLAYLISTS_FILE)).unwrap()).unwrap();
+        let source = restored.playlists[0]
+            .source
+            .as_ref()
+            .expect("备份恢复后应保留 source");
+        assert_eq!(source.kind, "bili-fav");
+        assert_eq!(source.media_id, "987654");
+        assert_eq!(
+            source.url,
+            "https://space.bilibili.com/42/favlist?fid=987654"
+        );
+        assert_eq!(source.imported_at, "1700000000001");
+
+        fs::remove_dir_all(source_root).unwrap();
+        fs::remove_dir_all(target_root).unwrap();
+    }
 }

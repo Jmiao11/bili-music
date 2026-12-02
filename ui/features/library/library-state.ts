@@ -2,7 +2,7 @@ import type { DeepReadonly } from "../../store/state-store.ts";
 import { snapshotForLibrary } from "../../shared/track-utils.ts";
 import { normalizeLibraryEntry, libraryVideos, libraryVideoBvids, sameCollection, collectionInput } from "./library-entry.ts";
 
-type VideoLibraryCommand = "list_favorites" | "list_playlists" | "list_unavailable_tracks" | "list_disabled_pages" | "toggle_favorite" | "create_playlist" | "rename_playlist" | "delete_playlist" | "add_to_playlist" | "remove_from_playlist" | "reorder_favorite" | "reorder_playlist_item" | "reorder_playlist" | "read_public_favorite_page" | "create_imported_playlist" | "purge_unavailable_tracks" | "set_page_disabled" | "clear_disabled_pages";
+type VideoLibraryCommand = "list_favorites" | "list_playlists" | "list_unavailable_tracks" | "list_disabled_pages" | "toggle_favorite" | "create_playlist" | "rename_playlist" | "delete_playlist" | "add_to_playlist" | "remove_from_playlist" | "reorder_favorite" | "reorder_playlist_item" | "reorder_playlist" | "read_public_favorite_page" | "create_imported_playlist" | "purge_unavailable_tracks" | "set_page_disabled" | "clear_disabled_pages" | "open_bilibili_favorite";
 type LibraryCommand = VideoLibraryCommand | "toggle_collection_favorite" | "add_collection_to_playlist" | "add_collection_videos_to_playlist" | "update_collection_entry" | "remove_collection_entry";
 
 type LibraryAdapter = { invoke: <K extends LibraryCommand>(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>; report: (level: "warn" | "error", message: string, error: unknown) => void };
@@ -16,13 +16,13 @@ type LibraryState = {
   favorites: CommandContract.LibraryEntry[]; favoriteBvids: Set<string>; playlists: CommandContract.Playlist[]; selectedPlaylistId: string; unavailableBvids: Map<string, string>; loadError: string;
   session: { kind: ModalKind; open: boolean; title: string; subtitle: string; version: number; busy: boolean; status: string;
     data: { collectionChoose?: CollectionChoose; mode?: string; playlist?: CommandContract.Playlist | null; track?: CommandContract.TrackSnapshotInput | null; unavailable?: CommandMap["list_unavailable_tracks"]["result"]; firstPage?: CommandMap["read_public_favorite_page"]["result"] | null; name?: string; link?: string; nameVisible?: boolean; linkDisabled?: boolean; focusName?: number; primaryLabel?: string } };
-  view: { playlistDetail: boolean; rowsVersion: number | null; rowsKind: "all" | "playlists"; playbackVersion: number; playbackStatus: string | null; playlistsStatus: string | null; purgeStatus: string | null; purgeBusy: boolean | null };
+  view: { playlistDetail: boolean; rowsVersion: number | null; rowsKind: "all" | "playlists"; playbackVersion: number; playbackStatus: string | null; playlistsStatus: string | null; purgeStatus: string | null; purgeBusy: boolean | null; sourceFeedback: { playlistId: string; text: string; fallback: boolean; version: number } | null };
 };
 type LibrarySnapshot = DeepReadonly<LibraryState>;
 function initialLibraryState(): LibraryState {
   return { disabledPages: new Map(), disabledPagePending: new Map(), drags: { favorites: { drag: null, saving: false, suppressClickUntil: 0 }, playlistItems: { drag: null, saving: false, suppressClickUntil: 0 }, playlists: { drag: null, saving: false, suppressClickUntil: 0 } }, favorites: [], favoriteBvids: new Set(), playlists: [], selectedPlaylistId: "", unavailableBvids: new Map(), loadError: "",
     session: { kind: "generic", open: false, title: "", subtitle: "", version: 0, busy: false, status: "", data: {} },
-    view: { playlistDetail: false, rowsVersion: null, rowsKind: "all", playbackVersion: 0, playbackStatus: null, playlistsStatus: null, purgeStatus: null, purgeBusy: null } };
+    view: { playlistDetail: false, rowsVersion: null, rowsKind: "all", playbackVersion: 0, playbackStatus: null, playlistsStatus: null, purgeStatus: null, purgeBusy: null, sourceFeedback: null } };
 }
 function isLibraryDragClickSuppressed(state: LibrarySnapshot, kind: LibraryDragKind, now: number): boolean { return state.drags[kind].drag !== null || now < state.drags[kind].suppressClickUntil; }
 function createLibraryActions(read: () => LibrarySnapshot, commit: (next: LibrarySnapshot, disabledResult?: { bvid: string; error: string | null }) => void, adapter: LibraryAdapter) {
@@ -164,7 +164,7 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
       if (!active()) return;
       if (!tracks.length) { modal({ busy: false, status: `没有可导入的视频，已跳过 ${skipped} 条，未创建歌单。` }); return; }
       modal({ busy: true, status: `正在保存 ${tracks.length} 条视频…` });
-      const created = await adapter.invoke("create_imported_playlist", { name: validation.name, tracks });
+      const created = await adapter.invoke("create_imported_playlist", { name: validation.name, tracks, sourceUrl: link });
       update({ playlists: [...read().playlists, created], selectedPlaylistId: created.id, ...(active() ? { session: finishedSession() } : read().session.version === version + 1 && !read().session.open ? { session: { ...read().session, busy: false } } : {}) }, { ...refreshFields(), playlistsStatus: `已创建“${created.name}”，导入 ${created.items.length} 条，跳过失效或无法导入 ${skipped} 条${duplicates ? `，去重 ${duplicates} 条` : ""}。${result.truncated ? "已达到 200 条上限，剩余内容未导入。" : ""}` });
     } catch (error) { if (active()) modal({ busy: false, status: `导入失败：${error}。未创建歌单，可重试。`, data: { ...read().session.data, ...(!firstPage ? { linkDisabled: false } : {}) } }); }
     finally { if (read().session.busy && (active() || read().session.version === version + 1 && !read().session.open)) modal({ busy: false }); }
@@ -270,7 +270,18 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     if (errorText) { if (before.size) values.set(key, before); else values.delete(key); }
     commit({ ...read(), disabledPages: errorText ? values : read().disabledPages, disabledPagePending: completed }, { bvid, error: errorText || null });
   }
-  return { showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink: (link: string) => modalData({ link }), showChoose, showDelete, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
+  function setSourceFeedback(playlistId: string, text: string, fallback = false): void {
+    const version = (read().view.sourceFeedback?.version ?? 0) + 1;
+    update({}, { sourceFeedback: { playlistId, text, fallback, version } });
+  }
+  async function openPlaylistSource(): Promise<void> {
+    const playlist = read().playlists.find(p => p.id === read().selectedPlaylistId) ?? read().playlists[0];
+    const url = playlist?.source?.url;
+    if (!playlist || !url) return;
+    try { await adapter.invoke("open_bilibili_favorite", { url }); }
+    catch (error) { setSourceFeedback(playlist.id, `打开失败：${error}`); }
+  }
+  return { showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, openPlaylistSource, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink: (link: string) => modalData({ link }), setSourceFeedback, showChoose, showDelete, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
 }
 
 export { createLibraryActions, initialLibraryState, isLibraryDragClickSuppressed };

@@ -46,6 +46,19 @@ pub(crate) fn open_bilibili_video(bv_id: String) -> Result<(), String> {
     open_url_in_system_browser(&url)
 }
 
+#[tauri::command]
+pub(crate) fn open_bilibili_favorite(url: String) -> Result<(), String> {
+    let validated = validate_bilibili_favorite_url(&url)?;
+    open_url_in_system_browser(&validated)
+}
+
+fn validate_bilibili_favorite_url(input: &str) -> Result<String, String> {
+    crate::fav_import::parse_media_id(input)?;
+    let parsed =
+        reqwest::Url::parse(input.trim()).map_err(|_| "收藏夹链接格式无效。".to_owned())?;
+    Ok(parsed.into())
+}
+
 fn is_valid_bvid(value: &str) -> bool {
     value.len() == 12
         && value.starts_with("BV")
@@ -82,7 +95,7 @@ pub(super) fn open_url_in_system_browser(url: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_valid_bvid;
+    use super::{is_valid_bvid, validate_bilibili_favorite_url};
 
     #[test]
     fn validates_bvid_before_opening_external_browser() {
@@ -91,6 +104,19 @@ mod tests {
         assert!(!is_valid_bvid(
             "https://www.bilibili.com/video/BV1faGX65EgK"
         ));
+    }
+
+    #[test]
+    fn validates_favorite_url_before_opening_external_browser() {
+        assert_eq!(
+            validate_bilibili_favorite_url("  https://space.bilibili.com/123/favlist?fid=456  ")
+                .unwrap(),
+            "https://space.bilibili.com/123/favlist?fid=456"
+        );
+        assert!(validate_bilibili_favorite_url("https://www.bilibili.com/list/ml456").is_ok());
+        assert!(validate_bilibili_favorite_url("https://example.com/favlist?fid=456").is_err());
+        assert!(validate_bilibili_favorite_url("javascript:alert(1)").is_err());
+        assert!(validate_bilibili_favorite_url("file:///C:/Windows/win.ini").is_err());
     }
 
     #[test]

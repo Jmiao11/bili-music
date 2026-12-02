@@ -138,6 +138,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   get_yt_dlp_availability: fixtureYtDlpAvailability,
   set_stream_source: "sample",
   open_bilibili_video: null,
+  open_bilibili_favorite: null,
   choose_background_image: fixtureBackgroundImage,
   load_background_image: fixtureBackgroundImage,
   list_favorites: [fixtureLibraryVideo, fixtureLibraryCollectionEntry],

@@ -103,7 +103,7 @@ for (const success of [true, false]) test("library import reads then saves " + (
     assert.equal(h.nodes.libraryModalStatus.textContent, "收藏夹共 1 条，可修改歌单名称后导入。");
     const save = deferred(); h.reply(() => save.promise); await h.fire(name, "keydown", { key: "Enter" });
     assert.equal(name.disabled, true); assert.equal(h.primary().disabled, true); await h.click(h.primary());
-    assert.equal(h.calls.length, 2); assert.deepEqual(h.calls[1], { command: "create_imported_playlist", args: { name: "公开收藏夹", tracks: importPage.items } });
+    assert.equal(h.calls.length, 2); assert.deepEqual(h.calls[1], { command: "create_imported_playlist", args: { name: "公开收藏夹", tracks: importPage.items, sourceUrl: link.value } });
     if (success) save.resolve(playlist("imported", "公开收藏夹", [track(2)])); else save.reject(Error("保存错误")); await h.microtasks();
     assert.equal(h.state().session.open, !success); assert.equal(h.state().session.busy, false);
     if (success) { assert.equal(h.state().selectedPlaylistId, "imported"); assert.equal(h.nodes.playlistsStatus.textContent, "已创建“公开收藏夹”，导入 1 条，跳过失效或无法导入 0 条。"); }

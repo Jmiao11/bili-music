@@ -12,7 +12,7 @@ type PageCallbacks = {
   division(tids: string): void; sort(mode: string): void;
   showSearchHistory():void; closeSearchHistory(target:EventTarget|null):void;
   selectSearchHistory(keyword:string):void; deleteSearchHistory(keyword:string):void; clearSearchHistory():void; refreshSearch():void;
-  playlist(id: string): void; createPlaylist(): void; renamePlaylist(): void; deletePlaylist(): void; importPlaylist(): void;
+  playlist(id: string): void; createPlaylist(): void; renamePlaylist(): void; deletePlaylist(): void; importPlaylist(): void; copyPlaylistSource(): void; openPlaylistSource(): void;
 };
 const pageHandlers: Partial<PageCallbacks> = {};
 const pageCallbacks = Object.freeze<PageCallbacks>({
@@ -30,7 +30,7 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   deleteSearchHistory: keyword => pageHandlers.deleteSearchHistory?.(keyword),
   clearSearchHistory: () => pageHandlers.clearSearchHistory?.(),
   refreshSearch: () => pageHandlers.refreshSearch?.(),
-  playlist: id => pageHandlers.playlist?.(id), createPlaylist: () => pageHandlers.createPlaylist?.(), renamePlaylist: () => pageHandlers.renamePlaylist?.(), deletePlaylist: () => pageHandlers.deletePlaylist?.(), importPlaylist: () => pageHandlers.importPlaylist?.(),
+  playlist: id => pageHandlers.playlist?.(id), createPlaylist: () => pageHandlers.createPlaylist?.(), renamePlaylist: () => pageHandlers.renamePlaylist?.(), deletePlaylist: () => pageHandlers.deletePlaylist?.(), importPlaylist: () => pageHandlers.importPlaylist?.(), copyPlaylistSource: () => pageHandlers.copyPlaylistSource?.(), openPlaylistSource: () => pageHandlers.openPlaylistSource?.(),
 });
 function installPageCallbacks(handlers: Partial<PageCallbacks>): void { Object.assign(pageHandlers, handlers); }
 
