@@ -4,7 +4,7 @@
 
 - **SY-1a（本批，纯数据层）**：修改时间字段（`times`）、每条目分数索引位置键（`positions`）、时间戳校验与 14 位旧格式规范化、`sync-meta.json`（混合时钟 `clock`、删除墓碑 `tombstones`、`lastSyncedAt`）、全部修改入口记录（含听歌记录单条删除与清空时间键）、纯函数合并与位置键算法（`src-tauri/src/library/sync/merge.rs`、`pos.rs`）、多文件分阶段提交与崩溃恢复（`src-tauri/src/storage.rs`）、备份导入刷新与差量墓碑语义。不联网、不新增依赖、不写界面与 IPC 命令；`merge.rs` 与 `pos.rs` 不依赖 Tauri、文件系统或桌面专有库，供后续 Android 复用。
 - **SY-1b（传输与调度，已实现手动同步）**：WebDAV 客户端、同步配置与凭据存储、连接测试、手动拉取/合并/推断/清理/上传调度，向前端暴露只读状态与触发命令，并替换前端对时间戳的直接解析。
-- **SY-2（界面批）**：设置页云同步表单、同步状态提示、手动同步按钮与错误反馈。
+- **SY-2（自动同步）**：在已有手动同步和设置页基础上，增加自动调度、请求预算、错误退避和退出前补同步。界面接入使用第 14 节的 IPC 契约。
 
 ## 2. 数据模型、时间戳规范与每条目位置键
 
@@ -109,7 +109,7 @@ pub(crate) trait CredentialStore: Send + Sync {
 
 ## 9. 同步配置与导出备份排除
 
-`sync-config.json`（`SYNC_CONFIG_FILE`）版本为 1，只保存非机密信息：`url`、`remoteDir`、`username`、`deviceId`、`accountId`、`remoteEtag`、`remoteLastModified`、`remoteSize`、`lastResult`（`idle` / `ok` / `error`）与 `lastError`。密码不在其中。
+`sync-config.json`（`SYNC_CONFIG_FILE`）版本为 1，保存 `url`、`remoteDir`、`username`、`deviceId`、`accountId`、`remoteEtag`、`remoteLastModified`、`remoteSize`、`lastResult`（`idle` / `ok` / `error`）、`lastError`、`autoSync` 和 `checkIntervalMinutes`。旧配置缺少两个自动同步字段时分别采用 `true` 和 `10`，检查间隔仅接受 5、10、30 分钟。
 
 - **地址与字段校验**：WebDAV 地址必须是 HTTPS（仅回环测试允许 `http://127.0.0.1` 等本机地址），拒绝内嵌用户名/密码、查询串与片段；远端目录拒绝 `.`、`..`、反斜杠与控制字符；用户名去除首尾空白后不得为空、不得含 `:` 或控制字符。
 - **修改地址或用户名须重填密码**：钥匙串账号标识由主机与用户名组成，二者任一变化后旧条目不再匹配；保存时若未提供新密码，返回“请重新输入密码。”且不写配置。仅修改远端目录不需要重填密码。
@@ -130,7 +130,7 @@ pub(crate) trait CredentialStore: Send + Sync {
   - 远端存在但没有 ETag：不带条件头，直接覆盖。
   - 200/201/204 视为成功，412 作为“前置条件失败”交由调度重试。
 - **MKCOL**：逐级创建远端目录；200/201/204 与 405（`Method Not Allowed`，视为目录已存在）都算成功。
-- **PROPFIND**：`Depth: 0` 请求 `getetag`、`getcontentlength`、`getlastmodified`；404 表示路径不存在，200/207 解析元数据。
+- **PROPFIND**：`Depth: 0` 请求 `getetag`、`getcontentlength`、`getlastmodified`。连接测试请求目录，自动检查请求 `bili-music-sync.json`。404 表示请求的资源不存在，200/207 解析元数据。
 - **XML 解析**：不依赖命名空间前缀与标签大小写——取标签名最后一个 `:` 之后的本地名并做大小写不敏感比较；ETag 值解码 HTML 实体。
 - **错误脱敏**：错误文案只包含通用描述与 HTTP 状态码，不拼接响应体、完整 URL、用户名或密码；超时与连接失败分别给出固定文案。写入游标前还会剔除包含密码的 ETag / Last-Modified 值。
 
@@ -169,9 +169,7 @@ pub(crate) trait CredentialStore: Send + Sync {
 - **d. 条件上传**：否则编码 bundle 并 PUT——远端有 ETag 用 `If-Match`，远端存在但无 ETag 用无条件 PUT，远端不存在则先 `MKCOL` 再用 `If-None-Match: *`。收到 412 则进入下一轮（重新 GET、重新合并），连续 3 轮冲突后返回“云端文件连续发生冲突，请重新同步。”。
 - **e. 完成与游标更新**：再次校验账号未变化后，写入 `lastSyncedAt = Some(clock)`——这里的 `clock` 是本次合并快照的混合时钟（已推进到快照最大时间戳与远端 clock 的较大者），**不是墙上时间**；同时保存脱敏后的远端 ETag、Last-Modified、大小，置 `lastResult = ok` 并清空 `lastError`，与同步元数据一起原子提交。任一步失败时只把 `lastResult = error` 与 `lastError` 写回配置（账号未变化时），本地合并结果与旧 `lastSyncedAt` 均保留。
 
-**404 或无 ETag 的删除推断特例**：当远端返回 404 或远端文件没有 ETag 时，跳过 `infer_deletions`，只应用双方显式墓碑，并保留旧 `lastSyncedAt` 供 `prune_tombstones` 使用。原因是这类场景下的写入是无条件覆盖，无法证明“对端缺失的条目等于被删除”；若仍按旧基线推断，会把对端刚新增、本机尚未见过的条目误判为删除。远端有 ETag 时仍按旧 `lastSyncedAt` 正常执行 `infer_deletions`。
-
-SY-1b 只提供设置面板的手动触发，不含退出补同步与定时任务。
+**404 或无 ETag 的删除推断特例**：远端文件不存在，或服务未返回 ETag（例如坚果云）时，跳过 `infer_deletions`，只应用显式墓碑，并保留旧 `lastSyncedAt` 供 `prune_tombstones` 使用。这两种情况都无法用旧版本的 ETag 条件更新，按旧基线推断可能误删对端刚新增的条目。已删除条目的墓碑在符合清理条件时会于 180 天后清除。离线超过 180 天的设备再次同步时，仍存于该设备上的已删除条目可能复活。远端有 ETag 时继续按旧 `lastSyncedAt` 执行删除推断。
 
 ## 13. 前端时间戳规范化
 
@@ -188,3 +186,38 @@ SY-1b 已用该模块替换以下直接解析点：
 - `ui/features/tracks/components/TrackRow.vue` 的日期列。
 
 无效时间在列表排序中置后、在界面上显示 `—`，不再出现 `Invalid Date` 或把原始字符串直接交给 `new Date()` / `Number()`。
+
+## 14. SY-2 自动同步与前端契约
+
+启动 15 秒后执行首次远端检查，随后按所选间隔检查。比较同步文件的 ETag、Last-Modified 和大小，任一发生变化、游标全空、文件 404 且本地有资料，或本地存在未上传修改时，执行完整同步。本地修改以最后一次写入为准防抖 30 秒。手动同步持锁时跳过当轮自动检查。
+
+网络及可重试错误按 1、2、4、8、16、30 分钟等待，成功后复位。401 或 403 会在本次运行中暂停自动同步，成功保存配置、修改自动同步设置或成功执行手动同步后恢复。GET、PUT、PROPFIND、MKCOL 各计一次尝试，复用 30 分钟滑动预算。达到 60 次时暂停自动请求，手动同步和连接测试仍可发请求，且计入同一预算。
+
+| 命令 | 前端参数 | 成功返回 |
+| --- | --- | --- |
+| `get_sync_config`、`get_sync_status` | 无 | `SyncConfigView` |
+| `save_sync_config` | `url`、`remoteDir`、`username` 为字符串，`password` 为可选字符串，`autoSync` 为可选布尔值，`checkIntervalMinutes` 为可选的 `5 \| 10 \| 30` | `SyncConfigView`。省略自动同步字段时沿用已有值，首次配置使用默认值。 |
+| `set_sync_auto_settings` | `autoSync: boolean`、`checkIntervalMinutes: 5 \| 10 \| 30` | `SyncConfigView` |
+| `clear_sync_credentials` | 无 | `SyncConfigView` |
+| `test_sync_connection` | `url`、`remoteDir`、`username` 为字符串，`password` 为可选字符串 | `{ ok: boolean, message: string }` |
+| `sync_now` | 无 | `{ downloaded, uploaded, favorites, playlists, history, lastSyncedAt }`，前两项为布尔值，其余为数字。 |
+
+命令失败时以脱敏字符串拒绝。连接测试的 WebDAV 请求失败通过 `ok: false` 返回。
+
+`SyncConfigView` 字段如下。
+
+| 字段 | 类型与含义 |
+| --- | --- |
+| `url`、`remoteDir`、`username`、`deviceId` | 字符串 |
+| `hasPassword`、`configured`、`autoSync` | 布尔值 |
+| `checkIntervalMinutes` | `5 \| 10 \| 30` |
+| `lastSyncedAt` | 上次完成同步的混合时钟毫秒数，或 `null` |
+| `lastResult`、`lastError` | `idle \| ok \| error` 和脱敏错误字符串。认证暂停时错误文案为「账号或密码错误，自动同步已暂停」。 |
+| `status` | `unconfigured \| synced \| syncing \| dirty \| error \| paused_auth` |
+| `hasPendingChanges` | 本地有效 `clock` 是否大于 `lastSyncedAt`，后者为空时按 0 比较 |
+| `nextCheckAt` | 下次自动检查或同步的 Unix 毫秒时间戳。未配置、关闭自动同步、认证暂停或预算暂停时为 `null`。 |
+
+- 主窗在确认配置可用后订阅两个同步事件，订阅完成后用 `get_sync_status` 获取最新视图。清除凭据时取消订阅。侧栏在已配置时显示同步状态，可以点击立即同步。
+- 主窗事件 `sync-status-changed` 的 payload 为 `{ view: SyncConfigView, libraryUpdated: boolean }`。仅当自动拉取改变了本地收藏、歌单或听歌记录时，`libraryUpdated` 为 `true`。前端刷新这三项资料，遇到资料库拖动排序、排序保存或打开的资料库、分 P、设置弹窗时，合并为一次刷新，等操作全部结束后执行。已在播放的曲目、队列和进度继续使用当前状态。
+- 主窗事件 `sync-exit-notice` 的 payload 为 `{ active: boolean }`。已配置、启用自动同步且有待上传修改时，首次关闭主窗发出 `active: true`，显示「正在同步，最多 10 秒…」。任务完成、出错、超时或异常结束均发出 `active: false` 并关闭。期间再次关闭会立即放行。认证和预算暂停期间保留待上传修改，由后续同步处理。
+- 迷你窗关闭继续恢复主窗。系统注销或关机时，待上传修改由下次启动检查补同步。
