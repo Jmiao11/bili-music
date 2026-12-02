@@ -1,3 +1,5 @@
+use super::sync::bundle::REMOTE_SYNC_FILE;
+use super::sync::config::SYNC_CONFIG_FILE;
 use super::sync::meta::{
     fav_entry_key, fav_pos_key, parse_timestamp_ms, playlist_item_key, playlist_item_pos_key,
     playlist_key, playlist_name_key, playlist_pos_key, playlist_source_key, read_sync_meta_at,
@@ -74,7 +76,7 @@ fn export_data_blocking() -> Result<Option<String>, String> {
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-fn export_data_at<W: Write + Seek>(root: &Path, output: W) -> Result<W, String> {
+pub(super) fn export_data_at<W: Write + Seek>(root: &Path, output: W) -> Result<W, String> {
     let files = {
         let guard = crate::storage::lock_storage()?;
         export_snapshot(&guard, root)?
@@ -115,12 +117,16 @@ fn export_snapshot(
             if file_name.contains(".tmp")
                 || file_name.ends_with(".backup")
                 || file_name.starts_with("ai-config.json.bak-")
+                || file_name.starts_with(SYNC_CONFIG_FILE)
                 || file_name.starts_with(crate::storage::STAGED_MANIFEST_FILE)
                 || file_name.contains(".stage-tmp-")
                 || file_name.ends_with(".stage-bak")
                 || matches!(
                     file_name.as_str(),
-                    "favorites.v1.bak.json" | "playlists.v1.bak.json" | SYNC_META_FILE
+                    "favorites.v1.bak.json"
+                        | "playlists.v1.bak.json"
+                        | SYNC_META_FILE
+                        | REMOTE_SYNC_FILE
                 )
             {
                 continue;
@@ -655,6 +661,8 @@ mod backup_tests {
         let excluded = [
             "index.json",   // Audio cache index lives in cache/audio/, not the backed-up root.
             SYNC_META_FILE, // Sync tombstones and hybrid clock are device-local runtime state, excluded from backup ZIP.
+            SYNC_CONFIG_FILE,
+            REMOTE_SYNC_FILE,
         ];
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut directories = vec![root.clone()];

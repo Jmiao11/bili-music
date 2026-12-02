@@ -1,0 +1,1070 @@
+use super::bundle::{states_equivalent, SyncBundle, MAX_SYNC_BODY_BYTES, REMOTE_SYNC_FILE};
+use super::config::{self, SyncTarget, SYNC_CONFIG_FILE};
+use super::credentials::{CredentialStore, MemoryCredentialStore};
+use super::merge::{SyncSnapshot, SyncState};
+use super::meta::{fav_entry_key, fav_pos_key, read_sync_meta_at, SyncMetaFile};
+use super::run::{sync_at, SyncReport};
+use super::webdav::{PutCondition, WebDav};
+use crate::library::entries::{
+    CollectionSnapshot, CollectionSourceStatus, LibraryCollection, LibraryEntry,
+};
+use crate::library::{
+    now_millis_u64, TrackSnapshot, TrackSnapshotInput, FAVORITES_FILE, PLAYLISTS_FILE,
+    PLAY_HISTORY_FILE, SYNC_META_FILE,
+};
+use crate::storage::{lock_storage, read_json_or_default, staged_commit};
+use axum::body::{to_bytes, Body};
+use axum::extract::{Request, State};
+use axum::http::header::{
+    AUTHORIZATION, CONTENT_LENGTH, ETAG, IF_MATCH, IF_NONE_MATCH, LAST_MODIFIED, LOCATION,
+};
+use axum::http::{Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use serde_json::{json, Value};
+use std::collections::VecDeque;
+use std::io::{Cursor, Read, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpListener;
+use tokio::sync::{Mutex, Notify};
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+use tokio_util::io::ReaderStream;
+use uuid::Uuid;
+
+const USER: &str = "test@example.test";
+const PASSWORD: &str = "synthetic-webdav-secret";
+const DIRECTORY: &str = "sync";
+const LAST_CHANGE: &str = "Wed, 21 Oct 2015 07:28:00 GMT";
+const A: &str = "BV1rW4y1Q7o7";
+const B: &str = "BV1GF4X6MEb1";
+const WAIT: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+struct PutGate {
+    arrived: Notify,
+    release: Notify,
+}
+
+impl PutGate {
+    async fn wait(&self) {
+        timeout(WAIT, self.arrived.notified()).await.unwrap();
+    }
+}
+
+#[derive(Debug)]
+struct SeenPut {
+    if_match: Option<String>,
+    if_none_match: Option<String>,
+}
+
+#[derive(Default)]
+struct DavState {
+    remote: Option<Vec<u8>>,
+    revision: u64,
+    omit_etag: bool,
+    propfind_not_found: bool,
+    gets: usize,
+    puts: Vec<SeenPut>,
+    mkcols: Vec<String>,
+    conflicts: usize,
+    gates: VecDeque<Arc<PutGate>>,
+    disconnect_put: bool,
+    reject: bool,
+    redirect: Option<String>,
+    oversize: Option<(&'static str, bool)>,
+}
+
+struct DavServer {
+    url: String,
+    state: Arc<Mutex<DavState>>,
+    task: JoinHandle<()>,
+}
+
+impl DavServer {
+    async fn start() -> Self {
+        let state = Arc::new(Mutex::new(DavState::default()));
+        let app = axum::Router::new()
+            .fallback(handle_dav)
+            .with_state(state.clone());
+        let (url, task) = serve(app).await;
+        Self { url, state, task }
+    }
+
+    fn target(&self) -> SyncTarget {
+        SyncTarget::loopback(&self.url, DIRECTORY, USER).unwrap()
+    }
+
+    fn client(&self) -> WebDav {
+        WebDav::new(self.target(), PASSWORD.to_owned()).unwrap()
+    }
+
+    async fn gate_put(&self) -> Arc<PutGate> {
+        let gate = Arc::new(PutGate::default());
+        self.state.lock().await.gates.push_back(gate.clone());
+        gate
+    }
+
+    async fn remote_state(&self) -> SyncState {
+        let state = self.state.lock().await;
+        SyncBundle::decode(state.remote.as_ref().unwrap())
+            .unwrap()
+            .0
+    }
+}
+
+impl Drop for DavServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn serve(app: axum::Router) -> (String, JoinHandle<()>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, task)
+}
+
+async fn handle_dav(State(shared): State<Arc<Mutex<DavState>>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let mut state = shared.lock().await;
+    let auth = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(format!("{USER}:{PASSWORD}")),
+    );
+    if state.reject
+        || parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            != Some(auth.as_str())
+    {
+        return (StatusCode::UNAUTHORIZED, PASSWORD).into_response();
+    }
+    if let Some(location) = &state.redirect {
+        return (
+            StatusCode::TEMPORARY_REDIRECT,
+            [(LOCATION, location.as_str())],
+            PASSWORD,
+        )
+            .into_response();
+    }
+    if let Some((method, with_length)) = state.oversize {
+        if parts.method.as_str() == method {
+            return oversized_response(with_length);
+        }
+    }
+    let path = parts.uri.path();
+    let remote_file = format!("/{DIRECTORY}/{REMOTE_SYNC_FILE}");
+
+    match parts.method.as_str() {
+        "PROPFIND" => {
+            assert_eq!(parts.headers.get("Depth").unwrap(), "0");
+            if state.propfind_not_found {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            let xml = format!(
+                "<multistatus xmlns=\"DAV:\" xmlns:d=\"DAV:\" xmlns:D=\"DAV:\"><response>+                 <propstat><prop><!-- <getetag>bad</getetag> -->+                 <getetag>&quot;probe-tag&quot;</getetag><d:getlastmodified>{LAST_CHANGE}</d:getlastmodified>+                 <D:getContentLength>123</D:getContentLength></prop></propstat></response></multistatus>"
+            );
+            (StatusCode::MULTI_STATUS, xml).into_response()
+        }
+        "GET" => {
+            assert_eq!(path, remote_file);
+            state.gets += 1;
+            let Some(bytes) = state.remote.clone() else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            response_with_cursor(&state, (StatusCode::OK, bytes).into_response())
+        }
+        "MKCOL" => {
+            state.mkcols.push(path.to_owned());
+            StatusCode::METHOD_NOT_ALLOWED.into_response()
+        }
+        "PUT" => {
+            assert_eq!(path, remote_file);
+            let condition = SeenPut {
+                if_match: parts
+                    .headers
+                    .get(IF_MATCH)
+                    .map(|value| value.to_str().unwrap().to_owned()),
+                if_none_match: parts
+                    .headers
+                    .get(IF_NONE_MATCH)
+                    .map(|value| value.to_str().unwrap().to_owned()),
+            };
+            let gate = state.gates.pop_front();
+            drop(state);
+            let bytes = to_bytes(body, MAX_SYNC_BODY_BYTES).await.unwrap();
+            if let Some(gate) = gate {
+                gate.arrived.notify_one();
+                gate.release.notified().await;
+            }
+            let mut state = shared.lock().await;
+            let mismatch = condition
+                .if_match
+                .as_ref()
+                .is_some_and(|tag| *tag != remote_etag(&state))
+                || condition.if_none_match.as_deref() == Some("*") && state.remote.is_some();
+            state.puts.push(condition);
+            if state.disconnect_put {
+                let (mut writer, reader) = tokio::io::duplex(8);
+                writer.write_all(b"x").await.unwrap();
+                drop(writer);
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header(CONTENT_LENGTH, 100)
+                    .body(Body::from_stream(ReaderStream::new(reader)))
+                    .unwrap();
+            }
+            if state.conflicts > 0 {
+                state.conflicts -= 1;
+                return StatusCode::PRECONDITION_FAILED.into_response();
+            }
+            if mismatch {
+                return StatusCode::PRECONDITION_FAILED.into_response();
+            }
+            state.remote = Some(bytes.to_vec());
+            state.revision += 1;
+            response_with_cursor(&state, StatusCode::NO_CONTENT.into_response())
+        }
+        _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+    }
+}
+
+fn remote_etag(state: &DavState) -> String {
+    format!("\"rev-{}\"", state.revision)
+}
+
+fn response_with_cursor(state: &DavState, mut reply: Response) -> Response {
+    if !state.omit_etag {
+        reply
+            .headers_mut()
+            .insert(ETAG, remote_etag(state).parse().unwrap());
+    }
+    reply
+        .headers_mut()
+        .insert(LAST_MODIFIED, LAST_CHANGE.parse().unwrap());
+    reply
+}
+
+fn oversized_response(with_length: bool) -> Response {
+    let (mut writer, reader) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(async move {
+        let block = vec![b'x'; 64 * 1024];
+        // Never finish the response, so an unchecked client would wait until timeout.
+        while writer.write_all(&block).await.is_ok() {}
+    });
+    let mut response = Response::new(Body::from_stream(ReaderStream::new(reader)));
+    if with_length {
+        response
+            .headers_mut()
+            .insert(CONTENT_LENGTH, (MAX_SYNC_BODY_BYTES + 1).into());
+    }
+    response
+}
+
+struct Device {
+    root: PathBuf,
+    credentials: MemoryCredentialStore,
+    lock: Mutex<()>,
+}
+
+impl Device {
+    fn new(server: &DavServer) -> Self {
+        let root = std::env::temp_dir().join(format!("bili-music-webdav-test-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let device = Self {
+            root,
+            credentials: MemoryCredentialStore::default(),
+            lock: Mutex::new(()),
+        };
+        device.save(server.target(), Some(PASSWORD)).unwrap();
+        device
+    }
+
+    fn save(&self, target: SyncTarget, password: Option<&str>) -> Result<Value, String> {
+        config::save_config(&self.root, &self.credentials, target, password)
+            .map(|view| serde_json::to_value(view).unwrap())
+    }
+
+    fn view(&self) -> Value {
+        serde_json::to_value(config::get_config(&self.root, &self.credentials).unwrap()).unwrap()
+    }
+
+    fn read(&self, name: &str) -> Value {
+        serde_json::from_slice(&self.read_bytes(name)).unwrap()
+    }
+
+    fn read_bytes(&self, name: &str) -> Vec<u8> {
+        crate::storage::read(&lock_storage().unwrap(), self.root.join(name)).unwrap()
+    }
+
+    fn write_bytes(&self, name: &str, bytes: &[u8]) {
+        let guard = lock_storage().unwrap();
+        crate::storage::create_file(&guard, self.root.join(name))
+            .unwrap()
+            .write_all(bytes)
+            .unwrap();
+    }
+
+    fn library_bytes(&self) -> [Vec<u8>; 4] {
+        let guard = lock_storage().unwrap();
+        [
+            FAVORITES_FILE,
+            PLAYLISTS_FILE,
+            PLAY_HISTORY_FILE,
+            SYNC_META_FILE,
+        ]
+        .map(|file| crate::storage::read(&guard, self.root.join(file)).unwrap())
+    }
+
+    fn cursor(&self) -> [Value; 3] {
+        let config = self.read(SYNC_CONFIG_FILE);
+        [
+            config["remoteEtag"].clone(),
+            config["remoteLastModified"].clone(),
+            config["remoteSize"].clone(),
+        ]
+    }
+
+    fn meta(&self) -> SyncMetaFile {
+        read_sync_meta_at(&lock_storage().unwrap(), &self.root.join(SYNC_META_FILE)).unwrap()
+    }
+
+    async fn sync(&self) -> Result<SyncReport, String> {
+        sync_at(&self.root, &self.credentials, &self.lock).await
+    }
+
+    fn favorites(&self) -> Vec<String> {
+        let guard = lock_storage().unwrap();
+        let favorites: crate::library::favorites::FavoritesFile =
+            read_json_or_default(&guard, &self.root.join(FAVORITES_FILE)).unwrap();
+        favorites.items.iter().map(|item| item.key()).collect()
+    }
+
+    fn toggle_favorite(&self, bvid: &str) {
+        crate::storage::set_test_root(self.root.clone());
+        crate::library::favorites::toggle_favorite(TrackSnapshotInput {
+            bvid: bvid.to_owned(),
+            title: bvid.to_owned(),
+            uploader: "test".to_owned(),
+            thumbnail_url: String::new(),
+            duration_seconds: 0,
+        })
+        .unwrap();
+    }
+
+    fn write_snapshot(&self, state: &SyncState, clock: u64) {
+        let snapshot = &state.snapshot;
+        let meta = SyncMetaFile {
+            clock,
+            tombstones: state.tombstones.clone(),
+            ..Default::default()
+        };
+        let files = [
+            (
+                FAVORITES_FILE.to_owned(),
+                serde_json::to_vec(&snapshot.favorites).unwrap(),
+            ),
+            (
+                PLAYLISTS_FILE.to_owned(),
+                serde_json::to_vec(&snapshot.playlists).unwrap(),
+            ),
+            (
+                PLAY_HISTORY_FILE.to_owned(),
+                serde_json::to_vec(&snapshot.history).unwrap(),
+            ),
+            (
+                SYNC_META_FILE.to_owned(),
+                serde_json::to_vec(&meta).unwrap(),
+            ),
+        ];
+        staged_commit(&lock_storage().unwrap(), &self.root, &files).unwrap();
+    }
+}
+
+impl Drop for Device {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.root).unwrap();
+    }
+}
+
+fn one_favorite(bvid: &str, title: String, clock: u64) -> SyncState {
+    let mut state = SyncState::default();
+    let item: LibraryEntry = TrackSnapshot {
+        bvid: bvid.to_owned(),
+        title,
+        uploader: "test".to_owned(),
+        thumbnail_url: String::new(),
+        duration_seconds: 0,
+        added_at: clock.to_string(),
+    }
+    .into();
+    let key = item.key();
+    state.snapshot.favorites.items.push(item);
+    state
+        .snapshot
+        .favorites
+        .times
+        .insert(fav_entry_key(&key), clock);
+    state
+        .snapshot
+        .favorites
+        .times
+        .insert(fav_pos_key(&key), clock);
+    state
+        .snapshot
+        .favorites
+        .positions
+        .insert(key, "A000".to_owned());
+    state
+}
+
+fn remote_bvids(state: &SyncState) -> Vec<String> {
+    let mut keys: Vec<_> = state
+        .snapshot
+        .favorites
+        .items
+        .iter()
+        .map(LibraryEntry::key)
+        .collect();
+    keys.sort();
+    keys
+}
+
+fn expected_keys(bvids: &[&str]) -> Vec<String> {
+    let mut result: Vec<_> = bvids
+        .iter()
+        .map(|key| format!("video:{}", key.to_ascii_lowercase()))
+        .collect();
+    result.sort();
+    result
+}
+
+#[tokio::test]
+async fn favorite_added_while_put_is_paused_is_uploaded_next_time() {
+    let server = DavServer::start().await;
+    let device = Arc::new(Device::new(&server));
+    let now = now_millis_u64();
+    device.write_snapshot(&SyncState::default(), now);
+    let previous = device.sync().await.unwrap();
+    device.toggle_favorite(A);
+    let snapshot_clock = device.meta().clock;
+    let gate = server.gate_put().await;
+    let running = tokio::spawn({
+        let device = device.clone();
+        async move { device.sync().await }
+    });
+    gate.wait().await;
+    assert!(device.sync().await.unwrap_err().contains("正在同步"));
+    device.toggle_favorite(B);
+    let after_edit = device.meta();
+    assert_eq!(after_edit.last_synced_at, Some(previous.last_synced_at));
+    assert!(after_edit.clock > snapshot_clock);
+    timeout(WAIT, async {
+        while now_millis_u64() <= after_edit.clock {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    gate.release.notify_one();
+    let first = running.await.unwrap().unwrap();
+    assert_eq!(first.last_synced_at, snapshot_clock);
+    assert_eq!(device.meta().last_synced_at, Some(snapshot_clock));
+    assert_eq!(device.meta().clock, after_edit.clock);
+    assert_eq!(
+        server.state.lock().await.puts[1].if_match.as_deref(),
+        Some("\"rev-1\"")
+    );
+    assert_eq!(
+        remote_bvids(&server.remote_state().await),
+        expected_keys(&[A])
+    );
+    let second = device.sync().await.unwrap();
+    assert!(second.uploaded);
+    let remote = server.remote_state().await;
+    assert_eq!(remote_bvids(&remote), expected_keys(&[A, B]));
+    assert!(remote.tombstones.is_empty());
+}
+
+#[tokio::test]
+async fn concurrent_clients_without_etag_eventually_converge() {
+    let server = DavServer::start().await;
+    server.state.lock().await.omit_etag = true;
+    let a = Arc::new(Device::new(&server));
+    let b = Arc::new(Device::new(&server));
+    let now = now_millis_u64();
+    a.write_snapshot(&SyncState::default(), now);
+    a.sync().await.unwrap();
+    b.sync().await.unwrap();
+    a.toggle_favorite(A);
+    b.toggle_favorite(B);
+    server.state.lock().await.puts.clear();
+    let a_gate = server.gate_put().await;
+    let b_gate = server.gate_put().await;
+    let a_round = tokio::spawn({
+        let a = a.clone();
+        async move { a.sync().await }
+    });
+    a_gate.wait().await;
+    let b_round = tokio::spawn({
+        let b = b.clone();
+        async move { b.sync().await }
+    });
+    b_gate.wait().await;
+    a_gate.release.notify_one();
+    a_round.await.unwrap().unwrap();
+    b_gate.release.notify_one();
+    b_round.await.unwrap().unwrap();
+    for request in &server.state.lock().await.puts {
+        assert!(request.if_match.is_none() && request.if_none_match.is_none());
+    }
+    a.sync().await.unwrap();
+    b.sync().await.unwrap();
+    assert_eq!(
+        remote_bvids(&server.remote_state().await),
+        expected_keys(&[A, B])
+    );
+    for device in [&a, &b] {
+        let mut favorites = device.favorites();
+        favorites.sort();
+        assert_eq!(favorites, expected_keys(&[A, B]));
+    }
+    b.toggle_favorite(B);
+    assert!(b.sync().await.unwrap().uploaded);
+    a.sync().await.unwrap();
+    assert_eq!(a.favorites(), expected_keys(&[A]));
+    assert_eq!(server.remote_state().await.tombstones.len(), 1);
+}
+
+#[tokio::test]
+async fn missing_remote_file_is_recreated_without_inferring_deletions() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let now = now_millis_u64();
+    device.write_snapshot(&one_favorite(A, "A".to_owned(), now), now);
+    device.sync().await.unwrap();
+    server.state.lock().await.remote = None;
+    let report = device.sync().await.unwrap();
+    assert!(!report.downloaded && report.uploaded);
+    assert_eq!(device.favorites(), expected_keys(&[A]));
+    let remote = server.remote_state().await;
+    assert_eq!(remote_bvids(&remote), expected_keys(&[A]));
+    assert!(remote.tombstones.is_empty());
+    assert_eq!(
+        server.state.lock().await.puts[1].if_none_match.as_deref(),
+        Some("*")
+    );
+}
+
+#[tokio::test]
+async fn thirty_equal_syncs_skip_every_put() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let now = now_millis_u64();
+    let state = one_favorite(A, "A".to_owned(), now);
+    let merged = super::merge::merge(&state, &state);
+    server.state.lock().await.remote =
+        Some(SyncBundle::encode(merged, "different-device", now + 1, now + 2).unwrap());
+    for _ in 0..30 {
+        assert!(!device.sync().await.unwrap().uploaded);
+    }
+    let state = server.state.lock().await;
+    assert_eq!(state.gets, 30);
+    assert!(state.puts.is_empty());
+}
+
+#[tokio::test]
+async fn first_sync_on_new_device_downloads_all_library_types() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let now = now_millis_u64();
+    let mut original = one_favorite(A, "track".to_owned(), now);
+    original
+        .snapshot
+        .playlists
+        .playlists
+        .push(crate::library::playlists::Playlist {
+            id: "playlist-1".to_owned(),
+            name: "test list".to_owned(),
+            created_at: now.to_string(),
+            items: original.snapshot.favorites.items.clone(),
+            source: None,
+        });
+    original
+        .snapshot
+        .history
+        .items
+        .push(crate::library::history::PlayHistoryItem {
+            bvid: A.to_owned(),
+            title: "track".to_owned(),
+            uploader: "test".to_owned(),
+            thumbnail_url: String::new(),
+            duration_seconds: 0,
+            last_played_at: now.to_string(),
+            count: 3,
+            last_cid: Some(12),
+            last_page: Some(2),
+            last_part_name: None,
+        });
+    let original = super::merge::merge(&original, &original);
+    let wire = SyncBundle::encode(original.clone(), "remote-device", now, now + 17).unwrap();
+    let json: Value = serde_json::from_slice(&wire).unwrap();
+    assert_eq!(json["format"], "bili-music-sync");
+    assert_eq!(json["deviceId"], "remote-device");
+    assert_eq!(json["generatedAt"], now);
+    assert!(json.get("snapshot").is_none());
+    server.state.lock().await.remote = Some(wire);
+    let report = device.sync().await.unwrap();
+    assert!(report.downloaded && !report.uploaded);
+    assert_eq!(
+        (report.favorites, report.playlists, report.history),
+        (1, 1, 1)
+    );
+    assert_eq!(report.last_synced_at, now + 17);
+    let disk = SyncState {
+        snapshot: SyncSnapshot {
+            favorites: serde_json::from_value(device.read(FAVORITES_FILE)).unwrap(),
+            playlists: serde_json::from_value(device.read(PLAYLISTS_FILE)).unwrap(),
+            history: serde_json::from_value(device.read(PLAY_HISTORY_FILE)).unwrap(),
+        },
+        tombstones: device.meta().tombstones,
+    };
+    assert!(states_equivalent(&original, &disk));
+}
+
+#[tokio::test]
+async fn cloud_collection_upgrade_requires_valid_v1_backups() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let now = now_millis_u64();
+    let local = one_favorite(A, "local".to_owned(), now);
+    device.write_snapshot(&local, now);
+    let favorite_backup = "favorites.v1.bak.json";
+    let playlist_backup = "playlists.v1.bak.json";
+    let original = device.library_bytes();
+    let track = local.snapshot.favorites.items[0].video().unwrap().clone();
+    let collection = LibraryEntry::new_collection_at(
+        LibraryCollection {
+            collection_id: 7,
+            anchor_bvid: A.to_owned(),
+            title: "collection".to_owned(),
+            thumbnail_url: String::new(),
+            video_count: 1,
+            added_at: now.to_string(),
+            snapshot: CollectionSnapshot {
+                fetched_at: now.to_string(),
+                items: vec![track],
+            },
+            source_status: CollectionSourceStatus::Active,
+        },
+        now.to_string(),
+    )
+    .unwrap();
+    let mut remote = SyncState::default();
+    remote.snapshot.favorites.items.push(collection.clone());
+    remote
+        .snapshot
+        .playlists
+        .playlists
+        .push(crate::library::playlists::Playlist {
+            id: "remote-playlist".to_owned(),
+            name: "collection playlist".to_owned(),
+            created_at: now.to_string(),
+            items: vec![collection],
+            source: None,
+        });
+    server.state.lock().await.remote =
+        Some(SyncBundle::encode(remote, "remote", now, now).unwrap());
+
+    device.write_bytes(favorite_backup, b"invalid backup");
+    assert!(device.sync().await.unwrap_err().contains("v1 自动备份无效"));
+    assert_eq!(device.library_bytes(), original);
+    assert_eq!(device.read_bytes(favorite_backup), b"invalid backup");
+    assert!(server.state.lock().await.puts.is_empty());
+    crate::storage::remove_file(&lock_storage().unwrap(), device.root.join(favorite_backup))
+        .unwrap();
+
+    device.sync().await.unwrap();
+    assert_eq!(device.read(FAVORITES_FILE)["version"], 2);
+    assert_eq!(device.read(PLAYLISTS_FILE)["version"], 2);
+    assert_eq!(device.read_bytes(favorite_backup), original[0]);
+    assert_eq!(device.read_bytes(playlist_backup), original[1]);
+}
+
+#[tokio::test]
+async fn put_412_retries_from_get_and_succeeds_in_round_two() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    server.state.lock().await.conflicts = 1;
+    let report = device.sync().await.unwrap();
+    assert!(report.uploaded);
+    let state = server.state.lock().await;
+    assert_eq!(state.gets, 2);
+    assert_eq!(state.puts.len(), 2);
+    assert_eq!(state.mkcols, ["/sync", "/sync"]);
+    for put in &state.puts {
+        assert_eq!(put.if_none_match.as_deref(), Some("*"));
+        assert!(put.if_match.is_none());
+    }
+}
+
+#[tokio::test]
+async fn put_412_exhausts_three_rounds_without_advancing_the_cursor() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    device.sync().await.unwrap();
+    device.toggle_favorite(A);
+    let old = device.meta().last_synced_at;
+    let cursor = device.cursor();
+    {
+        let mut state = server.state.lock().await;
+        state.conflicts = 4;
+        state.gets = 0;
+        state.puts.clear();
+    }
+    assert!(device.sync().await.unwrap_err().contains("连续发生冲突"));
+    let state = server.state.lock().await;
+    assert_eq!(state.gets, 3);
+    assert_eq!(state.puts.len(), 3);
+    assert!(state
+        .puts
+        .iter()
+        .all(|put| put.if_match.as_deref() == Some("\"rev-1\"")));
+    assert_eq!(device.meta().last_synced_at, old);
+    assert_eq!(device.cursor(), cursor);
+}
+
+#[tokio::test]
+async fn interrupted_upload_keeps_merged_local_data_and_previous_cursor() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    device.sync().await.unwrap();
+    let old = device.meta().last_synced_at.unwrap();
+    let cursor = device.cursor();
+    device.toggle_favorite(A);
+    {
+        let mut state = server.state.lock().await;
+        let remote = one_favorite(B, "B".to_owned(), old + 1);
+        state.remote = Some(SyncBundle::encode(remote, "other-device", old + 1, old + 1).unwrap());
+        state.revision += 1;
+        state.disconnect_put = true;
+    }
+    assert!(device.sync().await.unwrap_err().contains("WebDAV 请求失败"));
+    let mut favorites = device.favorites();
+    favorites.sort();
+    assert_eq!(favorites, expected_keys(&[A, B]));
+    assert_eq!(device.meta().last_synced_at, Some(old));
+    assert_eq!(device.cursor(), cursor);
+    assert_eq!(device.view()["lastResult"], "error");
+}
+
+#[test]
+fn production_url_validation_rejects_http_and_userinfo() {
+    for url in [
+        "http://127.0.0.1",
+        "http://localhost",
+        "http://[::1]",
+        "ftp://host.test",
+    ] {
+        assert!(config::validate_webdav_url(url).is_err());
+    }
+    for url in [
+        "https://user:synthetic-webdav-secret@host.test",
+        "https://@host.test",
+    ] {
+        let error = config::validate_webdav_url(url).unwrap_err();
+        assert!(error.contains("用户名或密码"));
+        assert!(!error.contains(PASSWORD));
+    }
+    for url in ["http://127.0.0.1", "http://localhost", "http://[::1]"] {
+        assert!(SyncTarget::loopback(url, DIRECTORY, USER).is_ok());
+    }
+    assert!(SyncTarget::loopback("http://host.test", DIRECTORY, USER).is_err());
+    let url = config::validate_webdav_url("HTTPS://HOST.test:443/dav///").unwrap();
+    assert_eq!(url.as_str(), "https://host.test/dav");
+}
+
+#[tokio::test]
+async fn redirect_never_forwards_authorization_or_put_body() {
+    let server = DavServer::start().await;
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let receiver = axum::Router::new().fallback({
+        let received = received.clone();
+        move |request: Request| {
+            let received = received.clone();
+            async move {
+                let (parts, body) = request.into_parts();
+                let body = to_bytes(body, 1024).await.unwrap();
+                received
+                    .lock()
+                    .await
+                    .push((parts.method, parts.headers, body));
+                StatusCode::OK
+            }
+        }
+    });
+    let (location, task) = serve(receiver).await;
+    server.state.lock().await.redirect = Some(location);
+    let client = server.client();
+    let error = client
+        .put(b"private library".to_vec(), PutCondition::IfNoneMatch)
+        .await
+        .err()
+        .unwrap();
+    for error in [
+        error,
+        client.get().await.err().unwrap(),
+        client.probe().await.err().unwrap(),
+    ] {
+        assert!(error.contains("重定向") && error.contains("307"));
+        assert!(!error.contains(PASSWORD) && !error.contains("private library"));
+    }
+    task.abort();
+    assert!(received.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn get_and_propfind_reject_both_advertised_and_streamed_oversize_bodies() {
+    let server = DavServer::start().await;
+    let client = server.client();
+    for with_length in [true, false] {
+        server.state.lock().await.oversize = Some((Method::GET.as_str(), with_length));
+        let error = timeout(WAIT, client.get()).await.unwrap().err().unwrap();
+        assert!(error.contains("超过 8 MB"));
+        server.state.lock().await.oversize = Some(("PROPFIND", with_length));
+        let error = timeout(WAIT, client.probe()).await.unwrap().err().unwrap();
+        assert!(error.contains("超过 8 MB"));
+    }
+}
+
+#[tokio::test]
+async fn changing_address_or_username_requires_password_and_switch_resets_cursor() {
+    let server = DavServer::start().await;
+    let new_server = DavServer::start().await;
+    let device = Device::new(&server);
+    device.sync().await.unwrap();
+    let device_id = device.view()["deviceId"].clone();
+    let old = device.meta().last_synced_at;
+    let cursor = device.cursor();
+    let same_host_new_path =
+        SyncTarget::loopback(&format!("{}/new", server.url), DIRECTORY, USER).unwrap();
+    assert!(device
+        .save(same_host_new_path, None)
+        .unwrap_err()
+        .contains("请重新输入密码"));
+    let different_user = SyncTarget::loopback(&server.url, DIRECTORY, "other-user").unwrap();
+    assert!(device
+        .save(different_user, Some(" "))
+        .unwrap_err()
+        .contains("请重新输入密码"));
+    assert!(device
+        .save(new_server.target(), None)
+        .unwrap_err()
+        .contains("请重新输入密码"));
+    assert_eq!(device.meta().last_synced_at, old);
+    assert_eq!(device.cursor(), cursor);
+    let draft = SyncTarget::loopback(&server.url, "different-dir", USER).unwrap();
+    let error = super::test_connection_at(&device.root, &device.credentials, draft, None)
+        .await
+        .unwrap_err();
+    assert!(error.contains("请重新输入密码"));
+    let switched = device.save(new_server.target(), Some(PASSWORD)).unwrap();
+    assert_eq!(switched["deviceId"], device_id);
+    assert_eq!(switched["lastResult"], "idle");
+    assert!(switched["lastSyncedAt"].is_null());
+    assert_eq!(switched["lastError"], "");
+    assert_eq!(device.meta().last_synced_at, None);
+    assert_eq!(device.cursor(), [Value::Null, Value::Null, Value::Null]);
+}
+
+#[tokio::test]
+async fn changing_config_while_put_is_paused_leaves_new_config_untouched() {
+    let server = DavServer::start().await;
+    let next = DavServer::start().await;
+    let device = Arc::new(Device::new(&server));
+    let gate = server.gate_put().await;
+    let task = tokio::spawn({
+        let device = device.clone();
+        async move { device.sync().await }
+    });
+    gate.wait().await;
+    let saved = device.save(next.target(), Some(PASSWORD)).unwrap();
+    let cursor = device.cursor();
+    gate.release.notify_one();
+    assert!(task.await.unwrap().unwrap().uploaded);
+    assert_eq!(device.view(), saved);
+    assert_eq!(device.cursor(), cursor);
+    assert!(device.meta().last_synced_at.is_none());
+}
+
+#[tokio::test]
+async fn corrupt_config_is_reported_and_never_overwritten() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let damaged = format!("{{\"unexpected\":\"{PASSWORD}\"");
+    device.write_bytes(SYNC_CONFIG_FILE, damaged.as_bytes());
+    for error in [
+        config::get_config(&device.root, &device.credentials)
+            .err()
+            .unwrap(),
+        device.save(server.target(), Some(PASSWORD)).unwrap_err(),
+        device.sync().await.unwrap_err(),
+        config::clear_credentials(&device.root, &device.credentials)
+            .err()
+            .unwrap(),
+    ] {
+        assert!(error.contains("配置损坏"));
+        assert!(!error.contains(PASSWORD));
+    }
+    assert_eq!(device.read_bytes(SYNC_CONFIG_FILE), damaged.as_bytes());
+}
+
+#[tokio::test]
+async fn unknown_format_or_version_cannot_change_local_library() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let now = now_millis_u64();
+    let state = one_favorite(A, "local".to_owned(), now);
+    device.write_snapshot(&state, now);
+    let original = device.library_bytes();
+    for (key, value) in [("format", json!("different-format")), ("version", json!(2))] {
+        let remote = one_favorite(B, "remote".to_owned(), now);
+        let bytes = SyncBundle::encode(remote, "remote", now, now).unwrap();
+        let mut wire: Value = serde_json::from_slice(&bytes).unwrap();
+        wire[key] = value;
+        server.state.lock().await.remote = Some(serde_json::to_vec(&wire).unwrap());
+        assert!(device
+            .sync()
+            .await
+            .unwrap_err()
+            .contains("格式或版本不受支持"));
+        assert_eq!(device.library_bytes(), original);
+    }
+    assert!(server.state.lock().await.puts.is_empty());
+}
+
+#[tokio::test]
+async fn backup_config_and_error_messages_exclude_credentials() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    device.sync().await.unwrap();
+    server.state.lock().await.reject = true;
+    let error = device.sync().await.unwrap_err();
+    assert!(error.contains("401"));
+    assert!(!error.contains(PASSWORD));
+    assert_eq!(device.view()["lastError"], error);
+    let config = device.read(SYNC_CONFIG_FILE);
+    assert!(config.get("password").is_none());
+    assert!(!config.to_string().contains(PASSWORD));
+    for suffix in [".tmp", ".bak", ".obscure-copy", ".stage-bak"] {
+        device.write_bytes(&format!("{SYNC_CONFIG_FILE}{suffix}"), PASSWORD.as_bytes());
+    }
+    let zip =
+        crate::library::backup::export_data_at(&device.root, Cursor::new(Vec::new())).unwrap();
+    let mut archive = zip::ZipArchive::new(zip).unwrap();
+    assert!(archive.file_names().any(|name| name == FAVORITES_FILE));
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).unwrap();
+        assert!(!file.name().starts_with(SYNC_CONFIG_FILE));
+        let mut bytes = String::new();
+        file.read_to_string(&mut bytes).unwrap();
+        assert!(!bytes.contains(PASSWORD));
+    }
+}
+
+#[tokio::test]
+async fn credential_store_round_trip_and_clear_removes_connection_password() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let account = server.target().keyring_account();
+    assert_eq!(
+        device
+            .credentials
+            .get_password(&account)
+            .unwrap()
+            .as_deref(),
+        Some(PASSWORD)
+    );
+    device
+        .credentials
+        .set_password("another-account", "another-secret")
+        .unwrap();
+    assert_eq!(
+        device
+            .credentials
+            .get_password("another-account")
+            .unwrap()
+            .as_deref(),
+        Some("another-secret")
+    );
+    assert!(
+        super::test_connection_at(&device.root, &device.credentials, server.target(), None)
+            .await
+            .unwrap()
+            .ok
+    );
+    let cleared = config::clear_credentials(&device.root, &device.credentials).unwrap();
+    assert_eq!(serde_json::to_value(cleared).unwrap()["hasPassword"], false);
+    assert!(!device.root.join(SYNC_CONFIG_FILE).exists());
+    assert!(device.credentials.get_password(&account).unwrap().is_none());
+    assert!(device
+        .credentials
+        .get_password("another-account")
+        .unwrap()
+        .is_some());
+    let error = super::test_connection_at(&device.root, &device.credentials, server.target(), None)
+        .await
+        .unwrap_err();
+    assert!(error.contains("请重新输入密码"));
+    assert!(device.sync().await.unwrap_err().contains("重新输入密码"));
+}
+
+#[tokio::test]
+async fn propfind_reads_default_namespace_and_mixed_case_properties() {
+    let server = DavServer::start().await;
+    let metadata = server.client().probe().await.unwrap().unwrap();
+    assert_eq!(metadata.etag.as_deref(), Some("\"probe-tag\""));
+    assert_eq!(metadata.last_modified.as_deref(), Some(LAST_CHANGE));
+    assert_eq!(metadata.size, Some(123));
+}
+
+#[tokio::test]
+async fn upload_over_eight_megabytes_is_rejected_before_sending_a_put() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let now = now_millis_u64();
+    let state = one_favorite(A, "x".repeat(MAX_SYNC_BODY_BYTES), now);
+    device.write_snapshot(&state, now);
+    assert!(device
+        .sync()
+        .await
+        .unwrap_err()
+        .contains("同步文件超过 8 MB"));
+    let state = server.state.lock().await;
+    assert!(state.puts.is_empty() && state.mkcols.is_empty());
+    assert_eq!(device.favorites(), expected_keys(&[A]));
+    assert!(device.meta().last_synced_at.is_none());
+}
+
+#[tokio::test]
+async fn test_connection_creates_missing_remote_directory() {
+    let server = DavServer::start().await;
+    server.state.lock().await.propfind_not_found = true;
+    let device = Device::new(&server);
+    let result =
+        super::test_connection_at(&device.root, &device.credentials, server.target(), None)
+            .await
+            .unwrap();
+    assert!(result.ok);
+    assert!(result.message.contains("已创建远端目录"));
+    assert_eq!(
+        server.state.lock().await.mkcols,
+        vec![format!("/{DIRECTORY}")]
+    );
+}

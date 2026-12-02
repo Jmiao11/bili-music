@@ -215,7 +215,12 @@ fn main() {
             lyrics::clear_lyrics_binding,
             commands::discovery::get_recommendations,
             library::backup::export_data,
-            library::backup::import_data
+            library::backup::import_data,
+            library::sync::get_sync_config,
+            library::sync::save_sync_config,
+            library::sync::test_sync_connection,
+            library::sync::sync_now,
+            library::sync::clear_sync_credentials
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Tauri application");
