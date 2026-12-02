@@ -3799,6 +3799,7 @@ input[type="range"]::-webkit-slider-thumb {
 #background-name,
 #stream-source-status,
 #ai-config-status,
+#sync-config-status,
 .appearance-status {
   display: block;
   max-width: 100%;

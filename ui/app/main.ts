@@ -5,7 +5,7 @@ import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/roo
 import { readApplicationStore } from "../store/application-store.ts";
 import {finishPagesTransition} from "../features/pages/pages-view.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
-import { installSettingsCallbacks } from "../features/settings/root-settings.ts";
+import { installSettingsCallbacks, installSyncCompletedCallback } from "../features/settings/root-settings.ts";
 import { openAiSettingsDetails, readHomeHintDraft, readSearchDraft, writeSearchDraft } from "../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../features/playback/root-playback.ts";
 import { DEFAULT_MUSIC_TIDS } from "../features/search/search-state.ts";
@@ -229,6 +229,13 @@ if (restoreKeyword && !readSearchDraft().trim()) {
   writeSearchDraft(restoreKeyword);
 }
 loadLibrary();
+installSyncCompletedCallback(() => {
+  loadLibrary();
+  const state = getApplicationStore().getState();
+  if (state.settings.session.currentView === "recent") {
+    void getApplicationStore().actions.recent.load(() => state.settings.audioQuality, Date.now());
+  }
+});
 updateMusicTabs();
 updateQueueUi();
 void Promise.resolve().then(initializeSearchState);

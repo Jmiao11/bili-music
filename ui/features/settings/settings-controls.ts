@@ -52,6 +52,13 @@ function createSettingsControlsProjection() {
     if (ai.saveDisabled !== null && ai.saveDisabled !== before?.ai.saveDisabled) write("saveAiConfigButton", { disabled: ai.saveDisabled });
     if (ai.testDisabled !== null && ai.testDisabled !== before?.ai.testDisabled) write("testAiConnectionButton", { disabled: ai.testDisabled });
     if (ai.placeholderVersion && ai.placeholderVersion !== before?.ai.placeholderVersion) write("aiBaseUrlInput", {placeholder:state.ai.apiFormat === "anthropic-messages" ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1"});
+    const sync = view.sync;
+    if (sync.fieldsVersion && sync.fieldsVersion !== before?.sync.fieldsVersion) {
+      write("syncUrlInput", { value: state.sync.url });
+      write("syncRemoteDirInput", { value: state.sync.remoteDir });
+      write("syncUsernameInput", { value: state.sync.username });
+    }
+    if (sync.statusText !== null && sync.statusText !== before?.sync.statusText) write("syncConfigStatus", { text: sync.statusText });
     previous = state; model = next; return model;
   };
 }

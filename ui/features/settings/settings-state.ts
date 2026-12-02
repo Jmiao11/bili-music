@@ -1,5 +1,6 @@
 import type { DeepReadonly } from "../../store/state-store.ts";
 import { normalizeShuffleCollectionPrefs } from "../pages/page-selection.ts";
+import { formatLocalDateTime } from "../../shared/timestamp.ts";
 const ACCENT_COLORS = {
   pink: {
     dark: [251, 114, 153], light: [164, 41, 76]
@@ -30,7 +31,7 @@ function normalizeSettingsNumber(value: unknown, min: number, max: number, fallb
   }
   return Math.min(Math.max(number, min), max);
 }
-type SettingsCommand = "get_yt_dlp_availability" | "get_stream_source" | "set_stream_source" | "choose_background_image" | "load_background_image" | "get_audio_cache_settings" | "set_audio_cache_settings" | "get_audio_cache_usage" | "clear_audio_cache" | "get_shortcuts" | "set_shortcuts" | "get_ai_config" | "set_ai_config" | "delete_ai_key" | "test_ai_connection";
+type SettingsCommand = "get_yt_dlp_availability" | "get_stream_source" | "set_stream_source" | "choose_background_image" | "load_background_image" | "get_audio_cache_settings" | "set_audio_cache_settings" | "get_audio_cache_usage" | "clear_audio_cache" | "get_shortcuts" | "set_shortcuts" | "get_ai_config" | "set_ai_config" | "delete_ai_key" | "test_ai_connection" | "get_sync_config" | "save_sync_config" | "test_sync_connection" | "sync_now" | "clear_sync_credentials";
 type SettingsPlatform = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -48,6 +49,12 @@ type AiInput = {
   baseUrl: string;
   model: string;
   apiKey: string
+};
+type SyncInput = {
+  url: string;
+  remoteDir: string;
+  username: string;
+  password: string;
 };
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
 type SettingsState = {
@@ -70,6 +77,17 @@ type SettingsState = {
     model: string;
     hasKey: boolean;
     request: "idle" | "loading" | "saving" | "testing"
+  };
+  sync: {
+    url: string;
+    remoteDir: string;
+    username: string;
+    hasPassword: boolean;
+    configured: boolean;
+    lastSyncedAt: number | null;
+    lastResult: "idle" | "ok" | "error";
+    lastError: string;
+    request: "idle" | "loading" | "saving" | "testing" | "syncing" | "clearing";
   };
   session: {
     currentView: string | null;
@@ -123,6 +141,11 @@ type SettingsState = {
       testDisabled: boolean | null;
       placeholderVersion: number
     };
+    sync: {
+      fieldsVersion: number;
+      clearPasswordVersion: number;
+      statusText: string | null;
+    };
   };
 };
 type SettingsSnapshot = DeepReadonly<SettingsState>;
@@ -136,7 +159,11 @@ function initialSettingsState(): SettingsState {
     }, recordingShortcutAction: null,
     ai: {
       apiFormat: "openai-chat-completions", baseUrl: "", model: "", hasKey: false, request: "idle"
-    }, session: {
+    },
+    sync: {
+      url: "", remoteDir: "", username: "", hasPassword: false, configured: false, lastSyncedAt: null, lastResult: "idle", lastError: "", request: "idle"
+    },
+    session: {
       currentView: "home", navigationVersion: 0, panelOpen: false, panelVersion: 0
     },
     view: {
@@ -146,6 +173,8 @@ function initialSettingsState(): SettingsState {
         settingsVersion: 0, disabled: null, status: null, usageText: null, clearDisabled: null
       }, ai: {
         fieldsVersion: 0, clearKeyVersion: 0, text: null, saveDisabled: null, testDisabled: null, placeholderVersion: 0
+      }, sync: {
+        fieldsVersion: 0, clearPasswordVersion: 0, statusText: null
       }
     }
   };
@@ -196,6 +225,11 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     ai: {
       ...read().view.ai, ...fields
     }
+  });
+  const syncView = (fields: Partial<SettingsSnapshot["view"]["sync"]>, state: Partial<SettingsSnapshot["sync"]> = {}) => update({
+    sync: { ...read().sync, ...state }
+  }, {
+    sync: { ...read().view.sync, ...fields }
   });
   function setTheme(value: string | null, persist = true): void {
     const theme = ["dark", "light", "image", "dynamic"].includes(value ?? "") ? String(value) : "dark";
@@ -682,6 +716,121 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       apiFormat
     });
   }
+  function formatSyncStatus(config: CommandContract.SyncConfigView): string {
+    const timeLabel = formatLocalDateTime(config.lastSyncedAt);
+    if (!config.configured) return config.lastResult === "error" && config.lastError ? `同步失败：${config.lastError}` : "尚未配置云同步";
+    if (config.lastResult === "error") return `上次同步：${timeLabel} · 失败：${config.lastError || "未知错误"}`;
+    if (config.lastResult === "ok") return `上次同步：${timeLabel} · 成功`;
+    return `已配置 · 上次同步：${timeLabel}`;
+  }
+  function publicSync(config: CommandContract.SyncConfigView) {
+    return {
+      url: config.url,
+      remoteDir: config.remoteDir,
+      username: config.username,
+      hasPassword: config.hasPassword,
+      configured: config.configured,
+      lastSyncedAt: config.lastSyncedAt,
+      lastResult: config.lastResult,
+      lastError: config.lastError,
+    };
+  }
+  async function restoreSync(): Promise<void> {
+    syncView({ statusText: "正在读取云同步配置…" }, { request: "loading" });
+    try {
+      const config = await adapter.invoke("get_sync_config");
+      syncView({
+        fieldsVersion: read().view.sync.fieldsVersion + 1,
+        clearPasswordVersion: read().view.sync.clearPasswordVersion + 1,
+        statusText: formatSyncStatus(config),
+      }, { ...publicSync(config), request: "idle" });
+    } catch (error) {
+      syncView({ statusText: `云同步配置读取失败：${error}` }, { request: "idle" });
+    }
+  }
+  async function saveSync(input: SyncInput): Promise<boolean> {
+    const secrets = [input.password];
+    syncView({ statusText: "正在保存云同步配置…" }, {
+      url: redactAiText(input.url, secrets),
+      remoteDir: redactAiText(input.remoteDir, secrets),
+      username: redactAiText(input.username, secrets),
+      request: "saving",
+    });
+    try {
+      const config = await adapter.invoke("save_sync_config", {
+        url: input.url,
+        remoteDir: input.remoteDir,
+        username: input.username,
+        password: input.password || null,
+      });
+      syncView({
+        fieldsVersion: read().view.sync.fieldsVersion + 1,
+        clearPasswordVersion: read().view.sync.clearPasswordVersion + 1,
+        statusText: "云同步配置已保存。" + (config.lastSyncedAt ? `（上次同步：${formatLocalDateTime(config.lastSyncedAt)}）` : ""),
+      }, { ...publicSync(config), request: "idle" });
+      return true;
+    } catch (error) {
+      syncView({ statusText: "保存失败：" + redactAiText(error, secrets) }, { request: "idle" });
+      return false;
+    }
+  }
+  async function testSync(input: SyncInput): Promise<void> {
+    const secrets = [input.password];
+    syncView({ statusText: "正在测试 WebDAV 连接…" }, { request: "testing" });
+    try {
+      const result = await adapter.invoke("test_sync_connection", {
+        url: input.url,
+        remoteDir: input.remoteDir,
+        username: input.username,
+        password: input.password || null,
+      });
+      syncView({
+        statusText: (result.ok ? "连接成功：" : "连接失败：") + redactAiText(result.message, secrets),
+      }, { request: "idle" });
+    } catch (error) {
+      syncView({ statusText: "连接测试失败：" + redactAiText(error, secrets) }, { request: "idle" });
+    }
+  }
+  async function syncNow(onSynced: () => void = () => {}): Promise<boolean> {
+    syncView({ statusText: "正在同步资料库…" }, { request: "syncing" });
+    try {
+      const report = await adapter.invoke("sync_now");
+      let config: CommandContract.SyncConfigView | null = null;
+      try { config = await adapter.invoke("get_sync_config"); } catch {}
+      const syncedAt = config?.lastSyncedAt ?? report.lastSyncedAt;
+      syncView({
+        statusText: `同步成功（${formatLocalDateTime(syncedAt)}）：收藏 ${report.favorites} · 歌单 ${report.playlists} · 记录 ${report.history}`,
+      }, {
+        ...(config ? publicSync(config) : { lastSyncedAt: syncedAt, lastResult: "ok" as const, lastError: "" }),
+        request: "idle",
+      });
+      onSynced();
+      return true;
+    } catch (error) {
+      let config: CommandContract.SyncConfigView | null = null;
+      try { config = await adapter.invoke("get_sync_config"); } catch {}
+      syncView({
+        statusText: `同步失败：${error}`,
+      }, {
+        ...(config ? publicSync(config) : { lastResult: "error" as const, lastError: String(error) }),
+        request: "idle",
+      });
+      return false;
+    }
+  }
+  async function clearSyncCredentials(): Promise<void> {
+    syncView({ statusText: "正在清除 WebDAV 凭据…" }, { request: "clearing" });
+    try {
+      const config = await adapter.invoke("clear_sync_credentials");
+      syncView({
+        fieldsVersion: read().view.sync.fieldsVersion + 1,
+        clearPasswordVersion: read().view.sync.clearPasswordVersion + 1,
+        statusText: "已清除 WebDAV 凭据与配置，本地资料库数据保留不变。",
+      }, { ...publicSync(config), request: "idle" });
+    } catch (error) {
+      syncView({ statusText: `清除凭据失败：${error}` }, { request: "idle" });
+    }
+  }
   function navigate(currentView: string): void {
     update({
       session: {
@@ -698,11 +847,11 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   function setDataBusy(kind: "backupExport" | "backupImport" | "history", busy: boolean): void { update({controls:{...read().controls,dataBusy:{...read().controls.dataBusy,[kind]:busy}}}); }
   return {
-    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, navigate, panel, setNotice: notice
+    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, navigate, panel, setNotice: notice
   };
 }
 export { accentChannels, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
-export type { AiInput, SettingsCommand, SettingsPlatform, SettingsSnapshot };
+export type { AiInput, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
 
 let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">) => void) | undefined;
 function installImageForegroundPort(port: NonNullable<typeof imageForegroundPort>): void { imageForegroundPort = port; }

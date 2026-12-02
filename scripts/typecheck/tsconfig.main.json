@@ -25,6 +25,7 @@
     "../../ui/features/playback/playback-display-state.ts",
     "../../ui/features/playback/playback-settings-state.ts",
     "../../ui/features/settings/settings-state.ts",
+    "../../ui/shared/timestamp.ts",
     "../../ui/features/pages/pages-state.ts",
     "../../ui/features/recent/recent-state.ts",
     "../../ui/store/state-store.ts",

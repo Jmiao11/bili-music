@@ -18,6 +18,19 @@ function draftRef(value:Element|ComponentPublicInstance|null):void {
  const input=value as HTMLInputElement|null;
  props.draftBindings.key(input ? {read:()=>input.value,write:value=>{input.value=value;}} : null);
 }
+function syncPasswordRef(value:Element|ComponentPublicInstance|null):void {
+ const input=value as HTMLInputElement|null;
+ props.draftBindings.syncPassword(input ? {read:()=>input.value,write:value=>{input.value=value;}} : null);
+}
+function onSyncActionClick(event:Event):void {
+ const button=(event.target as Element|null)?.closest?.("button[data-sync-action]") as HTMLButtonElement|null;
+ const action=button?.dataset.syncAction;
+ if (!action || button?.disabled) return;
+ if (action==="save") props.callbacks.saveSync();
+ else if (action==="test") props.callbacks.testSync();
+ else if (action==="sync") props.callbacks.syncNow();
+ else if (action==="clear") props.callbacks.clearSync();
+}
 function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
  const details=value as HTMLDetailsElement|null;
  props.draftBindings.aiDetails(details ? ()=>{details.open=true;} : null);
@@ -282,6 +295,33 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
             </div>
           </div>
           <small class="setting-note">系统级快捷键在软件处于后台时也会生效，支持 Windows 与 macOS。</small>
+        </details>
+
+        <details class="setting-group sync-settings collapsible-group">
+          <summary><h3>云同步（WebDAV）</h3></summary>
+          <label class="settings-field" for="sync-url-input">
+            <span>WebDAV 地址</span>
+            <span class="settings-input-frame"><input id="sync-url-input" v-field="field('syncUrlInput')" class="settings-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://dav.jianguoyun.com/dav" /></span>
+          </label>
+          <label class="settings-field" for="sync-remote-dir-input">
+            <span>远端目录</span>
+            <span class="settings-input-frame"><input id="sync-remote-dir-input" v-field="field('syncRemoteDirInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="bili-music-sync" /></span>
+          </label>
+          <label class="settings-field" for="sync-username-input">
+            <span>用户名</span>
+            <span class="settings-input-frame"><input id="sync-username-input" v-field="field('syncUsernameInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="坚果云账号邮箱" /></span>
+          </label>
+          <label class="settings-field" for="sync-password-input">
+            <span>应用密码</span>
+            <span class="settings-input-frame"><input id="sync-password-input" :ref="syncPasswordRef" class="settings-input" type="password" autocomplete="new-password" :placeholder="state.sync.hasPassword ? '已保存（留空沿用，改地址或用户名需重填）' : '请输入应用密码'" /></span>
+          </label>
+          <div class="setting-actions" :onClick="(surfaceVisible ?? state.session.panelOpen) ? onSyncActionClick : undefined">
+            <button id="save-sync-config-button" data-sync-action="save" class="secondary-button" type="button" :disabled="state.sync.request !== 'idle'">保存</button>
+            <button id="test-sync-connection-button" data-sync-action="test" class="small-button quiet" type="button" :disabled="state.sync.request !== 'idle'">测试连接</button>
+            <button id="sync-now-button" data-sync-action="sync" class="secondary-button" type="button" :disabled="state.sync.request !== 'idle' || !state.sync.configured">立即同步</button>
+            <button id="clear-sync-credentials-button" data-sync-action="clear" class="small-button quiet" type="button" :disabled="state.sync.request !== 'idle'">清除凭据</button>
+          </div>
+          <small id="sync-config-status" role="status" aria-live="polite">{{ field('syncConfigStatus').text ?? "尚未配置云同步" }}</small>
         </details>
 
         <details class="setting-group collapsible-group">

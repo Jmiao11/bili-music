@@ -16,10 +16,10 @@ function fixture() {
   return { store, calls, reply(fn: typeof reply) { reply = fn; } };
 }
 test("recent history sorts by last play, keeps one BV and the existing cap", () => {
-  const rows = recentItems([item("BV1234567890", "10", 11), item("BV9999999999", "20"), item("bv1234567890", "30")]);
-  assert.deepEqual(rows.map(row => [row.bvid, row.lastCid]), [["bv1234567890", 22], ["BV9999999999", 22]]);
-  assert.equal(recentItems(Array.from({ length: 210 }, (_, i) => item(`BV${i}`))).length, 200);
-  assert.equal(recentPage(item("BV1234567890", "1", null)), null);
+  const rows = recentItems([item("BV1234567890", "1700000000010", 11), item("BV9999999999", "1700000000020"), item("bv1234567890", "1700000000030"), item("BV8888888888", "bad")]);
+  assert.deepEqual(rows.map(row => [row.bvid, row.lastCid]), [["bv1234567890", 22], ["BV9999999999", 22], ["BV8888888888", 22]]);
+  assert.equal(recentItems(Array.from({ length: 210 }, (_, i) => item(`BV${i}`, "1700000000000"))).length, 200);
+  assert.equal(recentPage(item("BV1234567890", "1700000000000", null)), null);
   assert.deepEqual(recentPage(rows[0]), { cid: 22, page: 2, part: "第二P", durationSeconds: 90 });
 });
 test("recent time labels use local calendar days across year and DST boundaries", () => {

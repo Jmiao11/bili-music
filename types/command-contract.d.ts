@@ -41,6 +41,9 @@ declare namespace CommandContract {
   interface Shortcuts { version: number; bindings: ShortcutBindings; }
   interface AiConfigView { apiFormat: string; baseUrl: string; model: string; hasKey: boolean; keyHint: string | null; }
   interface AiConnectionTestResult { ok: boolean; message: string; }
+  interface SyncConfigView { url: string; remoteDir: string; username: string; hasPassword: boolean; configured: boolean; deviceId: string; lastSyncedAt: number | null; lastResult: "idle" | "ok" | "error"; lastError: string; }
+  interface SyncConnectionTestResult { ok: boolean; message: string; }
+  interface SyncReport { downloaded: boolean; uploaded: boolean; favorites: number; playlists: number; history: number; lastSyncedAt: number; }
   interface Lyrics { lrc: string; trans: string; hasLyric: boolean; }
   interface PageMeta { cid: number; page: number; part: string; duration: number; }
   interface CachedVideoPages { videos: number; pages: PageMeta[]; cached_at: number; owner?: { mid: number }; }
@@ -145,6 +148,11 @@ interface CommandMap {
   get_recommendations: { args: { userHint?: string | null }; result: CommandContract.SavedRecommendations };
   export_data: { args: undefined; result: string | null };
   import_data: { args: undefined; result: string | null };
+  get_sync_config: { args: undefined; result: CommandContract.SyncConfigView };
+  save_sync_config: { args: { url: string; remoteDir: string; username: string; password?: string | null }; result: CommandContract.SyncConfigView };
+  test_sync_connection: { args: { url: string; remoteDir: string; username: string; password?: string | null }; result: CommandContract.SyncConnectionTestResult };
+  sync_now: { args: undefined; result: CommandContract.SyncReport };
+  clear_sync_credentials: { args: undefined; result: CommandContract.SyncConfigView };
 }
 
 type CommandArguments<K extends keyof CommandMap> = CommandMap[K]["args"] extends undefined
