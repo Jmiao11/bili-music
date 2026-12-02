@@ -3,7 +3,8 @@ use super::config::{self, SyncTarget, SYNC_CONFIG_FILE};
 use super::credentials::{CredentialStore, MemoryCredentialStore};
 use super::merge::{SyncSnapshot, SyncState};
 use super::meta::{fav_entry_key, fav_pos_key, read_sync_meta_at, SyncMetaFile};
-use super::run::{sync_at, SyncReport};
+use super::run::SyncReport;
+use super::scheduler::{Clock, Scheduler};
 use super::webdav::{PutCondition, WebDav};
 use crate::library::entries::{
     CollectionSnapshot, CollectionSourceStatus, LibraryCollection, LibraryEntry,
@@ -34,6 +35,9 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
+
+#[path = "scheduler_tests.rs"]
+mod scheduler_tests;
 
 const USER: &str = "test@example.test";
 const PASSWORD: &str = "synthetic-webdav-secret";
@@ -67,6 +71,10 @@ struct DavState {
     revision: u64,
     omit_etag: bool,
     propfind_not_found: bool,
+    file_probes: usize,
+    requests: usize,
+    probe_error: Option<StatusCode>,
+    disconnect_probe: bool,
     gets: usize,
     puts: Vec<SeenPut>,
     mkcols: Vec<String>,
@@ -98,7 +106,7 @@ impl DavServer {
         SyncTarget::loopback(&self.url, DIRECTORY, USER).unwrap()
     }
 
-    fn client(&self) -> WebDav {
+    fn client(&self) -> WebDav<'_> {
         WebDav::new(self.target(), PASSWORD.to_owned()).unwrap()
     }
 
@@ -132,6 +140,7 @@ async fn serve(app: axum::Router) -> (String, JoinHandle<()>) {
 async fn handle_dav(State(shared): State<Arc<Mutex<DavState>>>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
     let mut state = shared.lock().await;
+    state.requests += 1;
     let auth = format!(
         "Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!("{USER}:{PASSWORD}")),
@@ -164,6 +173,28 @@ async fn handle_dav(State(shared): State<Arc<Mutex<DavState>>>, request: Request
     match parts.method.as_str() {
         "PROPFIND" => {
             assert_eq!(parts.headers.get("Depth").unwrap(), "0");
+            if path == remote_file {
+                state.file_probes += 1;
+                if state.disconnect_probe {
+                    return interrupted_response().await;
+                }
+                if let Some(error) = state.probe_error {
+                    return error.into_response();
+                }
+                let Some(bytes) = &state.remote else {
+                    return StatusCode::NOT_FOUND.into_response();
+                };
+                let etag = if state.omit_etag {
+                    String::new()
+                } else {
+                    format!("<getetag>{}</getetag>", remote_etag(&state))
+                };
+                let xml = format!(
+                    "<multistatus xmlns=\"DAV:\"><response><propstat><prop>{etag}<getlastmodified>{LAST_CHANGE}</getlastmodified><getcontentlength>{}</getcontentlength></prop></propstat></response></multistatus>",
+                    bytes.len()
+                );
+                return (StatusCode::MULTI_STATUS, xml).into_response();
+            }
             if state.propfind_not_found {
                 return StatusCode::NOT_FOUND.into_response();
             }
@@ -211,14 +242,7 @@ async fn handle_dav(State(shared): State<Arc<Mutex<DavState>>>, request: Request
                 || condition.if_none_match.as_deref() == Some("*") && state.remote.is_some();
             state.puts.push(condition);
             if state.disconnect_put {
-                let (mut writer, reader) = tokio::io::duplex(8);
-                writer.write_all(b"x").await.unwrap();
-                drop(writer);
-                return Response::builder()
-                    .status(StatusCode::OK)
-                    .header(CONTENT_LENGTH, 100)
-                    .body(Body::from_stream(ReaderStream::new(reader)))
-                    .unwrap();
+                return interrupted_response().await;
             }
             if state.conflicts > 0 {
                 state.conflicts -= 1;
@@ -267,27 +291,44 @@ fn oversized_response(with_length: bool) -> Response {
     response
 }
 
+async fn interrupted_response() -> Response {
+    let (mut writer, reader) = tokio::io::duplex(8);
+    writer.write_all(b"x").await.unwrap();
+    drop(writer);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_LENGTH, 100)
+        .body(Body::from_stream(ReaderStream::new(reader)))
+        .unwrap()
+}
+
 struct Device {
     root: PathBuf,
     credentials: MemoryCredentialStore,
     lock: Mutex<()>,
+    scheduler: Scheduler,
 }
 
 impl Device {
     fn new(server: &DavServer) -> Self {
+        Self::with_clock(server, Clock::Real)
+    }
+
+    fn with_clock(server: &DavServer, clock: Clock) -> Self {
         let root = std::env::temp_dir().join(format!("bili-music-webdav-test-{}", Uuid::new_v4()));
         std::fs::create_dir(&root).unwrap();
         let device = Self {
             root,
             credentials: MemoryCredentialStore::default(),
             lock: Mutex::new(()),
+            scheduler: Scheduler::new(clock),
         };
         device.save(server.target(), Some(PASSWORD)).unwrap();
         device
     }
 
     fn save(&self, target: SyncTarget, password: Option<&str>) -> Result<Value, String> {
-        config::save_config(&self.root, &self.credentials, target, password)
+        config::save_config(&self.root, &self.credentials, target, password, None, None)
             .map(|view| serde_json::to_value(view).unwrap())
     }
 
@@ -336,7 +377,9 @@ impl Device {
     }
 
     async fn sync(&self) -> Result<SyncReport, String> {
-        sync_at(&self.root, &self.credentials, &self.lock).await
+        self.scheduler
+            .manual(&self.root, &self.credentials, &self.lock, &|_| {})
+            .await
     }
 
     fn favorites(&self) -> Vec<String> {
@@ -822,6 +865,7 @@ async fn redirect_never_forwards_authorization_or_put_body() {
         client.get().await.err().unwrap(),
         client.probe().await.err().unwrap(),
     ] {
+        let error = error.to_string();
         assert!(error.contains("重定向") && error.contains("307"));
         assert!(!error.contains(PASSWORD) && !error.contains("private library"));
     }
@@ -836,9 +880,11 @@ async fn get_and_propfind_reject_both_advertised_and_streamed_oversize_bodies() 
     for with_length in [true, false] {
         server.state.lock().await.oversize = Some((Method::GET.as_str(), with_length));
         let error = timeout(WAIT, client.get()).await.unwrap().err().unwrap();
+        let error = error.to_string();
         assert!(error.contains("超过 8 MB"));
         server.state.lock().await.oversize = Some(("PROPFIND", with_length));
         let error = timeout(WAIT, client.probe()).await.unwrap().err().unwrap();
+        let error = error.to_string();
         assert!(error.contains("超过 8 MB"));
     }
 }
@@ -870,9 +916,15 @@ async fn changing_address_or_username_requires_password_and_switch_resets_cursor
     assert_eq!(device.meta().last_synced_at, old);
     assert_eq!(device.cursor(), cursor);
     let draft = SyncTarget::loopback(&server.url, "different-dir", USER).unwrap();
-    let error = super::test_connection_at(&device.root, &device.credentials, draft, None)
-        .await
-        .unwrap_err();
+    let error = super::test_connection_at(
+        &device.root,
+        &device.credentials,
+        draft,
+        None,
+        &device.scheduler.budget,
+    )
+    .await
+    .unwrap_err();
     assert!(error.contains("请重新输入密码"));
     let switched = device.save(new_server.target(), Some(PASSWORD)).unwrap();
     assert_eq!(switched["deviceId"], device_id);
@@ -1004,10 +1056,16 @@ async fn credential_store_round_trip_and_clear_removes_connection_password() {
         Some("another-secret")
     );
     assert!(
-        super::test_connection_at(&device.root, &device.credentials, server.target(), None)
-            .await
-            .unwrap()
-            .ok
+        super::test_connection_at(
+            &device.root,
+            &device.credentials,
+            server.target(),
+            None,
+            &device.scheduler.budget
+        )
+        .await
+        .unwrap()
+        .ok
     );
     let cleared = config::clear_credentials(&device.root, &device.credentials).unwrap();
     assert_eq!(serde_json::to_value(cleared).unwrap()["hasPassword"], false);
@@ -1018,9 +1076,15 @@ async fn credential_store_round_trip_and_clear_removes_connection_password() {
         .get_password("another-account")
         .unwrap()
         .is_some());
-    let error = super::test_connection_at(&device.root, &device.credentials, server.target(), None)
-        .await
-        .unwrap_err();
+    let error = super::test_connection_at(
+        &device.root,
+        &device.credentials,
+        server.target(),
+        None,
+        &device.scheduler.budget,
+    )
+    .await
+    .unwrap_err();
     assert!(error.contains("请重新输入密码"));
     assert!(device.sync().await.unwrap_err().contains("重新输入密码"));
 }
@@ -1028,7 +1092,7 @@ async fn credential_store_round_trip_and_clear_removes_connection_password() {
 #[tokio::test]
 async fn propfind_reads_default_namespace_and_mixed_case_properties() {
     let server = DavServer::start().await;
-    let metadata = server.client().probe().await.unwrap().unwrap();
+    let metadata = server.client().probe_directory().await.unwrap().unwrap();
     assert_eq!(metadata.etag.as_deref(), Some("\"probe-tag\""));
     assert_eq!(metadata.last_modified.as_deref(), Some(LAST_CHANGE));
     assert_eq!(metadata.size, Some(123));
@@ -1057,10 +1121,15 @@ async fn test_connection_creates_missing_remote_directory() {
     let server = DavServer::start().await;
     server.state.lock().await.propfind_not_found = true;
     let device = Device::new(&server);
-    let result =
-        super::test_connection_at(&device.root, &device.credentials, server.target(), None)
-            .await
-            .unwrap();
+    let result = super::test_connection_at(
+        &device.root,
+        &device.credentials,
+        server.target(),
+        None,
+        &device.scheduler.budget,
+    )
+    .await
+    .unwrap();
     assert!(result.ok);
     assert!(result.message.contains("已创建远端目录"));
     assert_eq!(

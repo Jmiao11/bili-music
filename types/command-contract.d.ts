@@ -41,7 +41,26 @@ declare namespace CommandContract {
   interface Shortcuts { version: number; bindings: ShortcutBindings; }
   interface AiConfigView { apiFormat: string; baseUrl: string; model: string; hasKey: boolean; keyHint: string | null; }
   interface AiConnectionTestResult { ok: boolean; message: string; }
-  interface SyncConfigView { url: string; remoteDir: string; username: string; hasPassword: boolean; configured: boolean; deviceId: string; lastSyncedAt: number | null; lastResult: "idle" | "ok" | "error"; lastError: string; }
+  type SyncCheckInterval = 5 | 10 | 30;
+  type SyncScheduleStatus = "unconfigured" | "synced" | "syncing" | "dirty" | "error" | "paused_auth";
+  interface SyncConfigView {
+    url: string;
+    remoteDir: string;
+    username: string;
+    hasPassword: boolean;
+    configured: boolean;
+    deviceId: string;
+    lastSyncedAt: number | null;
+    lastResult: "idle" | "ok" | "error";
+    lastError: string;
+    autoSync: boolean;
+    checkIntervalMinutes: SyncCheckInterval;
+    status: SyncScheduleStatus;
+    hasPendingChanges: boolean;
+    nextCheckAt: number | null;
+  }
+  interface SyncStatusEvent { view: SyncConfigView; libraryUpdated: boolean; }
+  interface SyncExitNotice { active: boolean; }
   interface SyncConnectionTestResult { ok: boolean; message: string; }
   interface SyncReport { downloaded: boolean; uploaded: boolean; favorites: number; playlists: number; history: number; lastSyncedAt: number; }
   interface Lyrics { lrc: string; trans: string; hasLyric: boolean; }
@@ -149,7 +168,9 @@ interface CommandMap {
   export_data: { args: undefined; result: string | null };
   import_data: { args: undefined; result: string | null };
   get_sync_config: { args: undefined; result: CommandContract.SyncConfigView };
-  save_sync_config: { args: { url: string; remoteDir: string; username: string; password?: string | null }; result: CommandContract.SyncConfigView };
+  get_sync_status: { args: undefined; result: CommandContract.SyncConfigView };
+  save_sync_config: { args: { url: string; remoteDir: string; username: string; password?: string | null; autoSync?: boolean | null; checkIntervalMinutes?: CommandContract.SyncCheckInterval | null }; result: CommandContract.SyncConfigView };
+  set_sync_auto_settings: { args: { autoSync: boolean; checkIntervalMinutes: CommandContract.SyncCheckInterval }; result: CommandContract.SyncConfigView };
   test_sync_connection: { args: { url: string; remoteDir: string; username: string; password?: string | null }; result: CommandContract.SyncConnectionTestResult };
   sync_now: { args: undefined; result: CommandContract.SyncReport };
   clear_sync_credentials: { args: undefined; result: CommandContract.SyncConfigView };

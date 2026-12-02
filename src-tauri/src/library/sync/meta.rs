@@ -181,6 +181,11 @@ impl Versioned for SyncMetaFile {
 }
 
 impl SyncMetaFile {
+    pub(super) fn has_pending_changes(&self) -> bool {
+        validate_ts_ms(self.clock)
+            .is_some_and(|clock| clock > self.last_synced_at.and_then(validate_ts_ms).unwrap_or(0))
+    }
+
     pub(crate) fn tick_at(&mut self, now_ms: u64) -> u64 {
         let next = next_clock_value(now_ms, self.clock);
         self.clock = next;
@@ -234,7 +239,13 @@ pub(crate) fn write_sync_meta_at(
     path: &Path,
     meta: &SyncMetaFile,
 ) -> Result<(), String> {
-    write_json_atomic(guard, path, meta)
+    write_json_atomic(guard, path, meta)?;
+    notify_library_dirty();
+    Ok(())
+}
+
+pub(crate) fn notify_library_dirty() {
+    super::scheduler::SCHEDULER.library_dirty();
 }
 
 #[allow(dead_code)]

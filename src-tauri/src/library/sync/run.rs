@@ -5,7 +5,8 @@ use super::merge::{
     infer_deletions, max_timestamp_in_state, merge, prune_tombstones, SyncSnapshot, SyncState,
 };
 use super::meta::{read_sync_meta_at, validate_ts_ms};
-use super::webdav::{PutCondition, PutResult, RemoteMetadata, WebDav};
+use super::scheduler::RequestBudget;
+use super::webdav::{PutCondition, PutResult, RemoteMetadata, SyncError, WebDav};
 use crate::library::entries::backup_before_v2;
 use crate::library::{
     now_millis_u64, FAVORITES_FILE, PLAYLISTS_FILE, PLAY_HISTORY_FILE, SYNC_META_FILE,
@@ -13,9 +14,10 @@ use crate::library::{
 use crate::storage::{self, StorageGuard};
 use serde::Serialize;
 use std::path::Path;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 
 pub(super) static SYNC_LOCK: Mutex<()> = Mutex::const_new(());
+pub(super) const SYNC_BUSY: &str = "正在同步，请稍后再试。";
 const MAX_SYNC_ROUNDS: usize = 3;
 const CHANGED_CONFIG: &str = "WebDAV 配置已更改，请重新同步。";
 const LOCAL_READ_FAILED: &str = "无法读取本地同步资料库。";
@@ -35,27 +37,39 @@ pub(crate) struct SyncReport {
 pub(super) async fn sync_at(
     root: &Path,
     credentials: &dyn CredentialStore,
-    lock: &Mutex<()>,
-) -> Result<SyncReport, String> {
-    let _sync = lock
-        .try_lock()
-        .map_err(|_| "正在同步，请稍后再试。".to_owned())?;
+    _lock: &MutexGuard<'_, ()>,
+    budget: &RequestBudget,
+    limited: bool,
+    library_updated: &mut bool,
+    expected_account_id: Option<&str>,
+) -> Result<SyncReport, SyncError> {
     let (config, remote) = {
         let guard = storage::lock_storage()?;
         let config = read_config(&guard, root)?
             .ok_or_else(|| "请先配置 WebDAV 并重新输入密码。".to_owned())?;
+        if expected_account_id.is_some_and(|account| config.account_id != account) {
+            return Err(CHANGED_CONFIG.to_owned().into());
+        }
         let target = config.target()?;
         let password = credentials
             .get_password(&target.keyring_account())?
             .ok_or_else(|| REENTER_PASSWORD.to_owned())?;
-        (config, WebDav::new(target, password)?)
+        (
+            config,
+            WebDav::new(target, password)?.with_budget(budget, limited),
+        )
     };
 
-    match sync_rounds(root, &config, &remote).await {
+    match sync_rounds(root, &config, &remote, library_updated).await {
         Ok(report) => Ok(report),
+        Err(error)
+            if matches!(error, SyncError::BudgetExhausted) || (limited && error.is_auth()) =>
+        {
+            Err(error)
+        }
         Err(error) => {
-            if let Err(status_error) = record_error(root, &config.account_id, &error) {
-                return Err(format!("{error} {status_error}"));
+            if let Err(status_error) = record_error(root, &config.account_id, &error.to_string()) {
+                return Err(format!("{error} {status_error}").into());
             }
             Err(error)
         }
@@ -65,8 +79,9 @@ pub(super) async fn sync_at(
 async fn sync_rounds(
     root: &Path,
     config: &SyncConfigFile,
-    remote: &WebDav,
-) -> Result<SyncReport, String> {
+    remote: &WebDav<'_>,
+    library_updated: &mut bool,
+) -> Result<SyncReport, SyncError> {
     for _ in 0..MAX_SYNC_ROUNDS {
         let fetched = remote.get().await?;
         let (remote_state, remote_clock) = match &fetched {
@@ -77,7 +92,7 @@ async fn sync_rounds(
         let has_etag = fetched
             .as_ref()
             .is_some_and(|file| file.metadata.etag.is_some());
-        let (merged, clock) = commit_merge(
+        let (merged, clock, content_changed) = commit_merge(
             root,
             &config.account_id,
             &remote_state,
@@ -85,6 +100,7 @@ async fn sync_rounds(
             now,
             has_etag,
         )?;
+        *library_updated |= fetched.is_some() && content_changed;
         let mut report = SyncReport {
             downloaded: fetched.is_some(),
             uploaded: false,
@@ -125,7 +141,7 @@ async fn sync_rounds(
         )?;
         return Ok(report);
     }
-    Err("云端文件连续发生冲突，请重新同步。".to_owned())
+    Err("云端文件连续发生冲突，请重新同步。".to_owned().into())
 }
 
 fn encode_local_file(name: &str, value: &impl Serialize) -> Result<(String, Vec<u8>), String> {
@@ -148,7 +164,7 @@ fn commit_merge(
     remote_clock: u64,
     now: u64,
     has_etag: bool,
-) -> Result<(SyncState, u64), String> {
+) -> Result<(SyncState, u64, bool), String> {
     let guard = storage::lock_storage()?;
     if current_config(&guard, root, account)?.is_none() {
         return Err(CHANGED_CONFIG.to_owned());
@@ -198,8 +214,11 @@ fn commit_merge(
         encode_local_file(PLAY_HISTORY_FILE, &merged.snapshot.history)?,
         encode_local_file(SYNC_META_FILE, &meta)?,
     ];
+    let content_changed = local.snapshot.favorites.items != merged.snapshot.favorites.items
+        || local.snapshot.playlists.playlists != merged.snapshot.playlists.playlists
+        || local.snapshot.history.items != merged.snapshot.history.items;
     storage::staged_commit(&guard, root, &files).map_err(|_| LOCAL_WRITE_FAILED.to_owned())?;
-    Ok((merged, meta.clock))
+    Ok((merged, meta.clock, content_changed))
 }
 
 fn finish_sync(

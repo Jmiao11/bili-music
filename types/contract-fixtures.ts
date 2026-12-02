@@ -100,6 +100,12 @@ const playbackNoneInput: CommandMap["save_playback_state"]["args"] = { state: fi
 const bindingsSomeInput: CommandMap["set_shortcuts"]["args"] = { bindings: fixtureShortcutBindingsSome };
 const bindingsNoneInput: CommandMap["set_shortcuts"]["args"] = { bindings: fixtureShortcutBindingsNone };
 const bindingsOmittedInput: CommandMap["set_shortcuts"]["args"] = { bindings: {} };
+const fixtureSyncConfig: CommandContract.SyncConfigView = {
+  url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user",
+  hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000,
+  lastResult: "ok", lastError: "", autoSync: true, checkIntervalMinutes: 10,
+  status: "synced", hasPendingChanges: false, nextCheckAt: 1700000600000,
+};
 const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   check_for_update: fixtureAvailableUpdate,
   open_update_download: null,
@@ -192,11 +198,17 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   get_recommendations: {version:1,items:[fixtureSearchVideoSome],generated_at:1,description:"合成"},
   export_data: "sample",
   import_data: "sample",
-  get_sync_config: { url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user", hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000, lastResult: "ok", lastError: "" },
-  save_sync_config: { url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user", hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000, lastResult: "ok", lastError: "" },
+  get_sync_config: fixtureSyncConfig,
+  get_sync_status: fixtureSyncConfig,
+  save_sync_config: fixtureSyncConfig,
+  set_sync_auto_settings: { ...fixtureSyncConfig, autoSync: false, nextCheckAt: null },
   test_sync_connection: { ok: true, message: "WebDAV 连接成功。" },
   sync_now: { downloaded: true, uploaded: false, favorites: 1, playlists: 1, history: 1, lastSyncedAt: 1700000000000 },
-  clear_sync_credentials: { url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "", lastSyncedAt: null, lastResult: "idle", lastError: "" },
+  clear_sync_credentials: {
+    ...fixtureSyncConfig, url: "", remoteDir: "", username: "", hasPassword: false,
+    configured: false, deviceId: "", lastSyncedAt: null, lastResult: "idle",
+    status: "unconfigured", nextCheckAt: null,
+  },
 } satisfies { [K in keyof CommandMap]: CommandMap[K]["result"] };
 declare const invoke: CommandInvoke;
 invoke("toggle_collection_favorite", { collection: fixtureLibraryCollection });

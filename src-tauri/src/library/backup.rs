@@ -1,9 +1,9 @@
 use super::sync::bundle::REMOTE_SYNC_FILE;
 use super::sync::config::SYNC_CONFIG_FILE;
 use super::sync::meta::{
-    fav_entry_key, fav_pos_key, parse_timestamp_ms, playlist_item_key, playlist_item_pos_key,
-    playlist_key, playlist_name_key, playlist_pos_key, playlist_source_key, read_sync_meta_at,
-    validate_ts_ms, HIST_CLEARED_AT_KEY,
+    fav_entry_key, fav_pos_key, notify_library_dirty, parse_timestamp_ms, playlist_item_key,
+    playlist_item_pos_key, playlist_key, playlist_name_key, playlist_pos_key, playlist_source_key,
+    read_sync_meta_at, validate_ts_ms, HIST_CLEARED_AT_KEY,
 };
 use super::sync::pos::generate_initial_positions;
 use super::{
@@ -525,7 +525,9 @@ fn import_files_at(
             super::entries::backup_before_v2(guard, &root.join(name))?;
         }
     }
-    if let Some(meta_bytes) = prepare_sync_import(guard, root, &mut files)? {
+    let sync_meta = prepare_sync_import(guard, root, &mut files)?;
+    let library_updated = sync_meta.is_some();
+    if let Some(meta_bytes) = sync_meta {
         files.push((SYNC_META_FILE.to_owned(), meta_bytes));
     }
     let snapshot = root.join(format!(".import-rollback-{}", Uuid::new_v4()));
@@ -576,6 +578,9 @@ fn import_files_at(
             )
         })?;
         return Err(format!("写入 {name} 失败并已回滚：{error}"));
+    }
+    if library_updated {
+        notify_library_dirty();
     }
     fs::remove_dir_all(&snapshot).map_err(|error| {
         format!(

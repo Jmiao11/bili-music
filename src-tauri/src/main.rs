@@ -86,11 +86,15 @@ fn main() {
     tauri::Builder::default()
         .manage(std::sync::Mutex::new(main_window::ReadyGate::default()))
         .on_window_event(|window, event| {
-            if window.label() == mini_player::MINI_WINDOW_LABEL
-                && matches!(event, tauri::WindowEvent::CloseRequested { .. })
-            {
-                if let Err(error) = mini_player::restore_main_window(window.app_handle()) {
-                    eprintln!("[mini-player] close recovery failed: {error}");
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                match window.label() {
+                    "main" => library::sync::on_main_close(window, api),
+                    mini_player::MINI_WINDOW_LABEL => {
+                        if let Err(error) = mini_player::restore_main_window(window.app_handle()) {
+                            eprintln!("[mini-player] close recovery failed: {error}");
+                        }
+                    }
+                    _ => {}
                 }
             }
         })
@@ -112,6 +116,7 @@ fn main() {
             main_window::install_watchdog(app.handle().clone());
             taskbar::install(app);
             shortcuts::install(app);
+            library::sync::start_scheduler(app.handle().clone());
             tauri::async_runtime::spawn(async move {
                 let listener = tokio::net::TcpListener::from_std(listener)
                     .expect("failed to start the local audio proxy listener");
@@ -218,6 +223,8 @@ fn main() {
             library::backup::import_data,
             library::sync::get_sync_config,
             library::sync::save_sync_config,
+            library::sync::set_sync_auto_settings,
+            library::sync::get_sync_status,
             library::sync::test_sync_connection,
             library::sync::sync_now,
             library::sync::clear_sync_credentials

@@ -1,9 +1,11 @@
 use super::bundle::REMOTE_SYNC_FILE;
 use super::config::SyncTarget;
+use super::scheduler::RequestBudget;
 use reqwest::header::{
     HeaderName, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH, LAST_MODIFIED,
 };
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
+use std::fmt;
 use std::time::Duration;
 
 const WEBDAV_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -17,7 +19,7 @@ const PROPFIND_BODY: &str = concat!(
     "</prop></propfind>"
 );
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub(super) struct RemoteMetadata {
     pub(super) etag: Option<String>,
     pub(super) last_modified: Option<String>,
@@ -40,19 +42,53 @@ pub(super) enum PutCondition<'a> {
     Unconditional,
 }
 
-pub(super) struct WebDav {
+#[derive(Debug)]
+pub(super) enum SyncError {
+    Other(String),
+    Http(StatusCode),
+    BudgetExhausted,
+}
+
+impl SyncError {
+    pub(super) fn is_auth(&self) -> bool {
+        matches!(
+            self,
+            Self::Http(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+        )
+    }
+}
+
+impl From<String> for SyncError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+impl fmt::Display for SyncError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Other(message) => formatter.write_str(message),
+            Self::Http(status) => formatter.write_str(&http_error(*status)),
+            Self::BudgetExhausted => formatter.write_str("自动同步请求已达到上限。"),
+        }
+    }
+}
+
+pub(super) struct WebDav<'a> {
     client: Client,
     directories: Vec<Url>,
     directory_url: Url,
     file_url: Url,
     username: String,
     password: String,
+    budget: Option<(&'a RequestBudget, bool)>,
 }
 
-impl WebDav {
+impl<'a> WebDav<'a> {
     pub(super) fn new(target: SyncTarget, password: String) -> Result<Self, String> {
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
             .connect_timeout(WEBDAV_CONNECT_TIMEOUT)
             .timeout(WEBDAV_REQUEST_TIMEOUT);
         #[cfg(test)]
@@ -83,7 +119,21 @@ impl WebDav {
             file_url,
             username: target.username,
             password,
+            budget: None,
         })
+    }
+
+    pub(super) fn with_budget(mut self, budget: &'a RequestBudget, limited: bool) -> Self {
+        self.budget = Some((budget, limited));
+        self
+    }
+
+    async fn send(&self, request: RequestBuilder) -> Result<Response, SyncError> {
+        let request = request.build().map_err(network_error)?;
+        if let Some((budget, limited)) = self.budget {
+            budget.charge(limited)?;
+        }
+        Ok(self.client.execute(request).await.map_err(network_error)?)
     }
 
     fn request(&self, method: Method, url: &Url) -> RequestBuilder {
@@ -92,12 +142,8 @@ impl WebDav {
             .basic_auth(&self.username, Some(&self.password))
     }
 
-    pub(super) async fn get(&self) -> Result<Option<RemoteFile>, String> {
-        let response = self
-            .request(Method::GET, &self.file_url)
-            .send()
-            .await
-            .map_err(network_error)?;
+    pub(super) async fn get(&self) -> Result<Option<RemoteFile>, SyncError> {
+        let response = self.send(self.request(Method::GET, &self.file_url)).await?;
         match response.status() {
             StatusCode::NOT_FOUND => Ok(None),
             StatusCode::OK => {
@@ -106,7 +152,7 @@ impl WebDav {
                 metadata.size = Some(bytes.len() as u64);
                 Ok(Some(RemoteFile { bytes, metadata }))
             }
-            status => Err(http_error(status)),
+            status => Err(SyncError::Http(status)),
         }
     }
 
@@ -114,7 +160,7 @@ impl WebDav {
         &self,
         bytes: Vec<u8>,
         condition: PutCondition<'_>,
-    ) -> Result<PutResult, String> {
+    ) -> Result<PutResult, SyncError> {
         let size = bytes.len() as u64;
         let request = self
             .request(Method::PUT, &self.file_url)
@@ -125,7 +171,7 @@ impl WebDav {
             PutCondition::IfNoneMatch => request.header(IF_NONE_MATCH, "*"),
             PutCondition::Unconditional => request,
         };
-        let response = request.send().await.map_err(network_error)?;
+        let response = self.send(request).await?;
         match response.status() {
             StatusCode::OK | StatusCode::CREATED | StatusCode::NO_CONTENT => {
                 let mut metadata = self.metadata(&response);
@@ -134,43 +180,49 @@ impl WebDav {
                 Ok(PutResult::Ok(metadata))
             }
             StatusCode::PRECONDITION_FAILED => Ok(PutResult::PreconditionFailed),
-            status => Err(http_error(status)),
+            status => Err(SyncError::Http(status)),
         }
     }
 
-    pub(super) async fn ensure_directory(&self) -> Result<(), String> {
+    pub(super) async fn ensure_directory(&self) -> Result<(), SyncError> {
         for directory in &self.directories {
             let response = self
-                .request(
+                .send(self.request(
                     Method::from_bytes(b"MKCOL").expect("valid MKCOL method"),
                     directory,
-                )
-                .send()
-                .await
-                .map_err(network_error)?;
+                ))
+                .await?;
             match response.status() {
                 StatusCode::OK
                 | StatusCode::CREATED
                 | StatusCode::NO_CONTENT
                 | StatusCode::METHOD_NOT_ALLOWED => {}
-                status => return Err(http_error(status)),
+                status => return Err(SyncError::Http(status)),
             }
         }
         Ok(())
     }
 
-    pub(super) async fn probe(&self) -> Result<Option<RemoteMetadata>, String> {
+    pub(super) async fn probe(&self) -> Result<Option<RemoteMetadata>, SyncError> {
+        self.probe_at(&self.file_url).await
+    }
+
+    pub(super) async fn probe_directory(&self) -> Result<Option<RemoteMetadata>, SyncError> {
+        self.probe_at(&self.directory_url).await
+    }
+
+    async fn probe_at(&self, url: &Url) -> Result<Option<RemoteMetadata>, SyncError> {
         let response = self
-            .request(
-                Method::from_bytes(b"PROPFIND").expect("valid PROPFIND method"),
-                &self.directory_url,
+            .send(
+                self.request(
+                    Method::from_bytes(b"PROPFIND").expect("valid PROPFIND method"),
+                    url,
+                )
+                .header("Depth", "0")
+                .header(CONTENT_TYPE, "application/xml; charset=utf-8")
+                .body(PROPFIND_BODY),
             )
-            .header("Depth", "0")
-            .header(CONTENT_TYPE, "application/xml; charset=utf-8")
-            .body(PROPFIND_BODY)
-            .send()
-            .await
-            .map_err(network_error)?;
+            .await?;
         match response.status() {
             StatusCode::NOT_FOUND => Ok(None),
             StatusCode::OK | StatusCode::MULTI_STATUS => {
@@ -179,7 +231,7 @@ impl WebDav {
                     .map_err(|_| "WebDAV 元数据格式无效。".to_owned())?;
                 Ok(Some(xml_metadata(xml)))
             }
-            status => Err(http_error(status)),
+            status => Err(SyncError::Http(status)),
         }
     }
 

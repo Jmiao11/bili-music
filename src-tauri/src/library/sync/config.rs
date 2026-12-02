@@ -1,5 +1,5 @@
 use super::credentials::CredentialStore;
-use super::meta::read_sync_meta_at;
+use super::meta::{read_sync_meta_at, SyncMetaFile};
 use crate::library::SYNC_META_FILE;
 use crate::storage::{self, StorageGuard};
 use reqwest::Url;
@@ -27,9 +27,28 @@ pub(super) struct SyncConfigFile {
     pub(super) remote_size: Option<u64>,
     pub(super) last_result: SyncResult,
     pub(super) last_error: String,
+    #[serde(default = "default_auto_sync")]
+    pub(super) auto_sync: bool,
+    #[serde(default = "default_check_interval")]
+    pub(super) check_interval_minutes: u32,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+fn default_auto_sync() -> bool {
+    true
+}
+
+fn default_check_interval() -> u32 {
+    10
+}
+
+fn validate_check_interval(minutes: u32) -> Result<u32, String> {
+    match minutes {
+        5 | 10 | 30 => Ok(minutes),
+        _ => Err("自动同步检查间隔仅支持 5、10 或 30 分钟。".to_owned()),
+    }
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum SyncResult {
     #[default]
@@ -38,18 +57,59 @@ pub(super) enum SyncResult {
     Error,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SyncScheduleStatus {
+    #[default]
+    Unconfigured,
+    Synced,
+    Syncing,
+    Dirty,
+    Error,
+    PausedAuth,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SyncConfigView {
+    #[serde(skip)]
+    pub(super) account_id: String,
     url: String,
     remote_dir: String,
     username: String,
     has_password: bool,
-    configured: bool,
+    pub(super) configured: bool,
     device_id: String,
     last_synced_at: Option<u64>,
-    last_result: SyncResult,
-    last_error: String,
+    pub(super) last_result: SyncResult,
+    pub(super) last_error: String,
+    pub(super) auto_sync: bool,
+    pub(super) check_interval_minutes: u32,
+    pub(super) status: SyncScheduleStatus,
+    pub(super) has_pending_changes: bool,
+    pub(super) next_check_at: Option<u64>,
+}
+
+impl SyncConfigView {
+    fn unconfigured(meta: &SyncMetaFile) -> Self {
+        Self {
+            account_id: String::new(),
+            url: String::new(),
+            remote_dir: String::new(),
+            username: String::new(),
+            has_password: false,
+            configured: false,
+            device_id: String::new(),
+            last_synced_at: None,
+            last_result: SyncResult::Idle,
+            last_error: String::new(),
+            auto_sync: default_auto_sync(),
+            check_interval_minutes: default_check_interval(),
+            status: SyncScheduleStatus::Unconfigured,
+            has_pending_changes: meta.has_pending_changes(),
+            next_check_at: None,
+        }
+    }
 }
 
 pub(super) struct SyncTarget {
@@ -180,6 +240,7 @@ pub(super) fn read_config(
     };
     let config: SyncConfigFile =
         serde_json::from_slice(&raw).map_err(|_| INVALID_CONFIG.to_owned())?;
+    validate_check_interval(config.check_interval_minutes)?;
     if config.version != CONFIG_VERSION
         || Uuid::parse_str(&config.device_id).is_err()
         || !config
@@ -191,21 +252,23 @@ pub(super) fn read_config(
     Ok(Some(config))
 }
 
-fn config_view(
-    config: SyncConfigFile,
-    has_password: bool,
-    last_synced_at: Option<u64>,
-) -> SyncConfigView {
+fn config_view(config: SyncConfigFile, has_password: bool, meta: &SyncMetaFile) -> SyncConfigView {
     SyncConfigView {
+        account_id: config.account_id,
         url: config.url,
         remote_dir: config.remote_dir,
         username: config.username,
         has_password,
         configured: has_password,
         device_id: config.device_id,
-        last_synced_at,
+        last_synced_at: meta.last_synced_at,
         last_result: config.last_result,
         last_error: config.last_error,
+        auto_sync: config.auto_sync,
+        check_interval_minutes: config.check_interval_minutes,
+        status: SyncScheduleStatus::Unconfigured,
+        has_pending_changes: meta.has_pending_changes(),
+        next_check_at: None,
     }
 }
 
@@ -214,14 +277,14 @@ pub(super) fn get_config(
     credentials: &dyn CredentialStore,
 ) -> Result<SyncConfigView, String> {
     let guard = storage::lock_storage()?;
+    let meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE))?;
     let Some(config) = read_config(&guard, root)? else {
-        return Ok(SyncConfigView::default());
+        return Ok(SyncConfigView::unconfigured(&meta));
     };
     let has_password = credentials
         .get_password(&config.target()?.keyring_account())?
         .is_some();
-    let meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE))?;
-    Ok(config_view(config, has_password, meta.last_synced_at))
+    Ok(config_view(config, has_password, &meta))
 }
 
 pub(super) fn save_config(
@@ -229,7 +292,12 @@ pub(super) fn save_config(
     credentials: &dyn CredentialStore,
     target: SyncTarget,
     password: Option<&str>,
+    auto_sync: Option<bool>,
+    check_interval_minutes: Option<u32>,
 ) -> Result<SyncConfigView, String> {
+    let check_interval_minutes = check_interval_minutes
+        .map(validate_check_interval)
+        .transpose()?;
     let guard = storage::lock_storage()?;
     let previous = read_config(&guard, root)?;
     let url = target.base_url.as_str();
@@ -246,7 +314,17 @@ pub(super) fn save_config(
     let keyring_account = target.keyring_account();
     let mut files = Vec::new();
     let mut meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE))?;
-    let config = match previous {
+    let auto_sync = auto_sync.unwrap_or_else(|| {
+        previous
+            .as_ref()
+            .map_or_else(default_auto_sync, |c| c.auto_sync)
+    });
+    let check_interval_minutes = check_interval_minutes.unwrap_or_else(|| {
+        previous
+            .as_ref()
+            .map_or_else(default_check_interval, |c| c.check_interval_minutes)
+    });
+    let mut config = match previous {
         Some(config) if config.account_id == account_id => config,
         old => {
             meta.last_synced_at = None;
@@ -267,9 +345,13 @@ pub(super) fn save_config(
                 remote_size: None,
                 last_result: SyncResult::Idle,
                 last_error: String::new(),
+                auto_sync,
+                check_interval_minutes,
             }
         }
     };
+    config.auto_sync = auto_sync;
+    config.check_interval_minutes = check_interval_minutes;
     files.push(config.staged_file()?);
     if let Some(password) = password {
         credentials.set_password(&keyring_account, password)?;
@@ -277,7 +359,26 @@ pub(super) fn save_config(
         return Err(REENTER_PASSWORD.to_owned());
     }
     storage::staged_commit(&guard, root, &files)?;
-    Ok(config_view(config, true, meta.last_synced_at))
+    Ok(config_view(config, true, &meta))
+}
+
+pub(super) fn set_auto_settings(
+    root: &Path,
+    credentials: &dyn CredentialStore,
+    auto_sync: bool,
+    check_interval_minutes: u32,
+) -> Result<SyncConfigView, String> {
+    let check_interval_minutes = validate_check_interval(check_interval_minutes)?;
+    let guard = storage::lock_storage()?;
+    let mut config = read_config(&guard, root)?.ok_or_else(|| "请先配置 WebDAV。".to_owned())?;
+    let has_password = credentials
+        .get_password(&config.target()?.keyring_account())?
+        .is_some();
+    let meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE))?;
+    config.auto_sync = auto_sync;
+    config.check_interval_minutes = check_interval_minutes;
+    storage::write_json_atomic(&guard, &root.join(SYNC_CONFIG_FILE), &config)?;
+    Ok(config_view(config, has_password, &meta))
 }
 
 pub(super) fn clear_credentials(
@@ -285,12 +386,13 @@ pub(super) fn clear_credentials(
     credentials: &dyn CredentialStore,
 ) -> Result<SyncConfigView, String> {
     let guard = storage::lock_storage()?;
+    let meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE))?;
     if let Some(config) = read_config(&guard, root)? {
         credentials.delete_password(&config.target()?.keyring_account())?;
         storage::remove_file(&guard, root.join(SYNC_CONFIG_FILE))
             .map_err(|_| "无法删除 WebDAV 同步配置。".to_owned())?;
     }
-    Ok(SyncConfigView::default())
+    Ok(SyncConfigView::unconfigured(&meta))
 }
 
 pub(super) fn connection_password(
