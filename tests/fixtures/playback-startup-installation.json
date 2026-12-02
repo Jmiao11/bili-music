@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 159,
+  "firstTrackchange": 155,
   "sequence": [
     {
       "action": "window-set",
@@ -13,12 +13,6 @@
       "options": {
         "once": true
       }
-    },
-    {
-      "action": "listen",
-      "target": "#home-sync-button",
-      "type": "click",
-      "options": null
     },
     {
       "action": "listen",
@@ -569,24 +563,6 @@
     {
       "action": "listen",
       "target": "#import-data-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#save-sync-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#test-sync-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#sync-now-button",
       "type": "click",
       "options": null
     },

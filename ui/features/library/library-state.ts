@@ -2,11 +2,11 @@ import type { DeepReadonly } from "../../store/state-store.ts";
 import { snapshotForLibrary } from "../../shared/track-utils.ts";
 import { normalizeLibraryEntry, libraryVideos, libraryVideoBvids, sameCollection, collectionInput } from "./library-entry.ts";
 
-type VideoLibraryCommand = "list_favorites" | "list_playlists" | "list_unavailable_tracks" | "list_disabled_pages" | "toggle_favorite" | "create_playlist" | "rename_playlist" | "delete_playlist" | "add_to_playlist" | "remove_from_playlist" | "reorder_favorite" | "reorder_playlist_item" | "reorder_playlist" | "read_public_favorite_page" | "create_imported_playlist" | "purge_unavailable_tracks" | "set_page_disabled" | "clear_disabled_pages";
+type VideoLibraryCommand = "list_favorites" | "list_playlists" | "list_unavailable_tracks" | "list_disabled_pages" | "toggle_favorite" | "create_playlist" | "rename_playlist" | "delete_playlist" | "add_to_playlist" | "remove_from_playlist" | "reorder_favorite" | "reorder_playlist_item" | "reorder_playlist" | "read_public_favorite_page" | "create_imported_playlist" | "purge_unavailable_tracks" | "set_page_disabled" | "clear_disabled_pages" | "open_bilibili_favorite";
 type LibraryCommand = VideoLibraryCommand | "toggle_collection_favorite" | "add_collection_to_playlist" | "add_collection_videos_to_playlist" | "update_collection_entry" | "remove_collection_entry";
 
 type LibraryAdapter = { invoke: <K extends LibraryCommand>(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>; report: (level: "warn" | "error", message: string, error: unknown) => void };
-type ModalKind = "generic" | "name" | "delete" | "choose" | "favoriteImport" | "purge" | "loudness" | "playlistLink";
+type ModalKind = "generic" | "name" | "delete" | "choose" | "favoriteImport" | "purge" | "loudness";
 type CollectionChoose = { collection: DeepReadonly<CommandContract.LibraryCollection>; split: boolean };
 type LibraryDragKind = "favorites" | "playlistItems" | "playlists";
 type LibraryDragState = { drag: { index: number; playlistId?: string } | null; saving: boolean; suppressClickUntil: number };
@@ -16,13 +16,13 @@ type LibraryState = {
   favorites: CommandContract.LibraryEntry[]; favoriteBvids: Set<string>; playlists: CommandContract.Playlist[]; selectedPlaylistId: string; unavailableBvids: Map<string, string>; loadError: string;
   session: { kind: ModalKind; open: boolean; title: string; subtitle: string; version: number; busy: boolean; status: string;
     data: { collectionChoose?: CollectionChoose; mode?: string; playlist?: CommandContract.Playlist | null; track?: CommandContract.TrackSnapshotInput | null; unavailable?: CommandMap["list_unavailable_tracks"]["result"]; firstPage?: CommandMap["read_public_favorite_page"]["result"] | null; name?: string; link?: string; nameVisible?: boolean; linkDisabled?: boolean; focusName?: number; primaryLabel?: string } };
-  view: { playlistDetail: boolean; rowsVersion: number | null; rowsKind: "all" | "playlists"; playbackVersion: number; playbackStatus: string | null; playlistsStatus: string | null; purgeStatus: string | null; purgeBusy: boolean | null };
+  view: { playlistDetail: boolean; rowsVersion: number | null; rowsKind: "all" | "playlists"; playbackVersion: number; playbackStatus: string | null; playlistsStatus: string | null; purgeStatus: string | null; purgeBusy: boolean | null; sourceFeedback: { playlistId: string; text: string; fallback: boolean; version: number } | null };
 };
 type LibrarySnapshot = DeepReadonly<LibraryState>;
 function initialLibraryState(): LibraryState {
   return { disabledPages: new Map(), disabledPagePending: new Map(), drags: { favorites: { drag: null, saving: false, suppressClickUntil: 0 }, playlistItems: { drag: null, saving: false, suppressClickUntil: 0 }, playlists: { drag: null, saving: false, suppressClickUntil: 0 } }, favorites: [], favoriteBvids: new Set(), playlists: [], selectedPlaylistId: "", unavailableBvids: new Map(), loadError: "",
     session: { kind: "generic", open: false, title: "", subtitle: "", version: 0, busy: false, status: "", data: {} },
-    view: { playlistDetail: false, rowsVersion: null, rowsKind: "all", playbackVersion: 0, playbackStatus: null, playlistsStatus: null, purgeStatus: null, purgeBusy: null } };
+    view: { playlistDetail: false, rowsVersion: null, rowsKind: "all", playbackVersion: 0, playbackStatus: null, playlistsStatus: null, purgeStatus: null, purgeBusy: null, sourceFeedback: null } };
 }
 function isLibraryDragClickSuppressed(state: LibrarySnapshot, kind: LibraryDragKind, now: number): boolean { return state.drags[kind].drag !== null || now < state.drags[kind].suppressClickUntil; }
 function createLibraryActions(read: () => LibrarySnapshot, commit: (next: LibrarySnapshot, disabledResult?: { bvid: string; error: string | null }) => void, adapter: LibraryAdapter) {
@@ -112,20 +112,6 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     try { const playlists = await adapter.invoke("delete_playlist", { id: p.id }); finish({ playlists, selectedPlaylistId: playlists[0]?.id ?? "" }, p.id === read().selectedPlaylistId ? { playlistDetail: false } : {}); }
     catch (error) { modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `删除失败：${error}` }); }
     finally { if (read().session.busy && (read().session.version === version || !read().session.open)) modal({ busy: false }); }
-  }
-  function showPlaylistLink(): void {
-    const playlist = read().playlists.find(p => p.id === read().selectedPlaylistId);
-    const url = playlist?.source?.url;
-    if (!playlist || !url) { update({}, { playbackStatus: "该歌单没有保存 B 站收藏夹链接（可能是手动新建或旧版本导入）。" }); return; }
-    open("playlistLink", "收藏夹链接", "该歌单由 B 站公开收藏夹导入，可复制原始链接。", { playlist });
-  }
-  function playlistLinkUrl(): string | null {
-    const url = read().session.data.playlist?.source?.url;
-    if (!url) { modal({ status: "没有可复制的链接。" }); return null; }
-    return url;
-  }
-  function playlistLinkCopyResult(ok: boolean, error?: unknown): void {
-    modal({ status: ok ? "收藏夹链接已复制。" : `复制失败，请手动选择链接复制：${String(error ?? "")}` });
   }
   function showChoose(video: CommandContract.TrackSnapshotInput | null): void {
     const track = video ? snapshotForLibrary(video) : null;
@@ -284,7 +270,18 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     if (errorText) { if (before.size) values.set(key, before); else values.delete(key); }
     commit({ ...read(), disabledPages: errorText ? values : read().disabledPages, disabledPagePending: completed }, { bvid, error: errorText || null });
   }
-  return { showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink: (link: string) => modalData({ link }), showChoose, showDelete, showPlaylistLink, playlistLinkUrl, playlistLinkCopyResult, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
+  function setSourceFeedback(playlistId: string, text: string, fallback = false): void {
+    const version = (read().view.sourceFeedback?.version ?? 0) + 1;
+    update({}, { sourceFeedback: { playlistId, text, fallback, version } });
+  }
+  async function openPlaylistSource(): Promise<void> {
+    const playlist = read().playlists.find(p => p.id === read().selectedPlaylistId) ?? read().playlists[0];
+    const url = playlist?.source?.url;
+    if (!playlist || !url) return;
+    try { await adapter.invoke("open_bilibili_favorite", { url }); }
+    catch (error) { setSourceFeedback(playlist.id, `打开失败：${error}`); }
+  }
+  return { showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, openPlaylistSource, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink: (link: string) => modalData({ link }), setSourceFeedback, showChoose, showDelete, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
 }
 
 export { createLibraryActions, initialLibraryState, isLibraryDragClickSuppressed };

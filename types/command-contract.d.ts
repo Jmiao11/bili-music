@@ -41,6 +41,9 @@ declare namespace CommandContract {
   interface Shortcuts { version: number; bindings: ShortcutBindings; }
   interface AiConfigView { apiFormat: string; baseUrl: string; model: string; hasKey: boolean; keyHint: string | null; }
   interface AiConnectionTestResult { ok: boolean; message: string; }
+  interface SyncConfigView { url: string; remoteDir: string; username: string; hasPassword: boolean; configured: boolean; deviceId: string; lastSyncedAt: number | null; lastResult: "idle" | "ok" | "error"; lastError: string; }
+  interface SyncConnectionTestResult { ok: boolean; message: string; }
+  interface SyncReport { downloaded: boolean; uploaded: boolean; favorites: number; playlists: number; history: number; lastSyncedAt: number; }
   interface Lyrics { lrc: string; trans: string; hasLyric: boolean; }
   interface PageMeta { cid: number; page: number; part: string; duration: number; }
   interface CachedVideoPages { videos: number; pages: PageMeta[]; cached_at: number; owner?: { mid: number }; }
@@ -52,8 +55,6 @@ declare namespace CommandContract {
   interface ResolveOutcome { status: string; song_id: string; song_name: string; singer: string; lyrics: Lyrics | null; offset_ms: number; used_keyword: string; candidates: ScoredCandidate[]; }
   interface Candidate { song_id: string; name: string; singer: string; duration: number; }
   interface ScoredCandidate { candidate: Candidate; score: number; }
-  interface SyncConfig { url: string; username: string; password: string; directory: string; deviceId: string; autoSeconds: number; checkSeconds: number; debounceSeconds: number; backoffEnabled: boolean; backoffFirstSeconds: number; backoffMaxSeconds: number; throttleEnabled: boolean; syncOnExit: boolean; lastEtag: string; revision: number; lastSyncAt: string; lastCheckAt: string; lastLocalMtime: string; lastModified: string; lastSize: number; lastError: string; }
-  interface SyncReport { downloaded: boolean; favorites: number; playlists: number; history: number; revision: number; }
 }
 
 interface CommandMap {
@@ -93,6 +94,7 @@ interface CommandMap {
   get_yt_dlp_availability: { args: undefined; result: CommandContract.YtDlpAvailability };
   set_stream_source: { args: { source: string }; result: string };
   open_bilibili_video: { args: { bvId: string }; result: null };
+  open_bilibili_favorite: { args: { url: string }; result: null };
   choose_background_image: { args: undefined; result: CommandContract.BackgroundImage | null };
   load_background_image: { args: { path: string }; result: CommandContract.BackgroundImage };
   list_favorites: { args: undefined; result: CommandContract.LibraryEntry[] };
@@ -146,10 +148,12 @@ interface CommandMap {
   get_recommendations: { args: { userHint?: string | null }; result: CommandContract.SavedRecommendations };
   export_data: { args: undefined; result: string | null };
   import_data: { args: undefined; result: string | null };
-  get_sync_config: { args: undefined; result: CommandContract.SyncConfig };
-  save_sync_config: { args: { config: CommandContract.SyncConfig }; result: CommandContract.SyncConfig };
-  test_sync_connection: { args: { config: CommandContract.SyncConfig }; result: string };
+  get_sync_config: { args: undefined; result: CommandContract.SyncConfigView };
+  save_sync_config: { args: { url: string; remoteDir: string; username: string; password?: string | null }; result: CommandContract.SyncConfigView };
+  test_sync_connection: { args: { url: string; remoteDir: string; username: string; password?: string | null }; result: CommandContract.SyncConnectionTestResult };
   sync_now: { args: undefined; result: CommandContract.SyncReport };
+  clear_sync_credentials: { args: undefined; result: CommandContract.SyncConfigView };
+  get_recent_sync_uploads: { args: undefined; result: number };
 }
 
 type CommandArguments<K extends keyof CommandMap> = CommandMap[K]["args"] extends undefined

@@ -4,7 +4,7 @@ import { libraryModal, libraryModalBody } from "../../platform/main-window-refs.
 import { trapFocus } from "../../shared/focus-trap.ts";
 type PageSelection = { startPage?: CommandContract.VideoPage; pages?: CommandContract.VideoPage[] };
 type LibraryBindings = {
-  choosePlaylist(id: string): void; closeModal(): void; submitName(name: string): Promise<void>; submitDelete(): Promise<void>; submitChoose(id: string): Promise<void>; createAndAdd(name: string): Promise<void>; submitImport(link: string, name: string): Promise<void>; submitPurge(): Promise<void>; copyPlaylistLink(): void;
+  choosePlaylist(id: string): void; closeModal(): void; submitName(name: string): Promise<void>; submitDelete(): Promise<void>; submitChoose(id: string): Promise<void>; createAndAdd(name: string): Promise<void>; submitImport(link: string, name: string): Promise<void>; submitPurge(): Promise<void>;
   setModalName(name: string): void; setModalLink(link: string): void;
 };
 let libraryModalReturnFocus: HTMLElement | null = null;

@@ -100,7 +100,6 @@ const playbackNoneInput: CommandMap["save_playback_state"]["args"] = { state: fi
 const bindingsSomeInput: CommandMap["set_shortcuts"]["args"] = { bindings: fixtureShortcutBindingsSome };
 const bindingsNoneInput: CommandMap["set_shortcuts"]["args"] = { bindings: fixtureShortcutBindingsNone };
 const bindingsOmittedInput: CommandMap["set_shortcuts"]["args"] = { bindings: {} };
-const fixtureSyncConfig: CommandMap["get_sync_config"]["result"] = { url: "https://dav.jianguoyun.com/dav/bili-music-sync", username: "user@example.com", password: "", directory: "", deviceId: "win-sample", autoSeconds: 0, checkSeconds: 300, debounceSeconds: 600, backoffEnabled: true, backoffFirstSeconds: 600, backoffMaxSeconds: 1200, throttleEnabled: true, syncOnExit: false, lastEtag: "", revision: 0, lastSyncAt: "", lastCheckAt: "", lastLocalMtime: "", lastModified: "", lastSize: 0, lastError: "" };
 const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   check_for_update: fixtureAvailableUpdate,
   open_update_download: null,
@@ -139,6 +138,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   get_yt_dlp_availability: fixtureYtDlpAvailability,
   set_stream_source: "sample",
   open_bilibili_video: null,
+  open_bilibili_favorite: null,
   choose_background_image: fixtureBackgroundImage,
   load_background_image: fixtureBackgroundImage,
   list_favorites: [fixtureLibraryVideo, fixtureLibraryCollectionEntry],
@@ -179,10 +179,6 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   set_ai_config: fixtureAiConfigViewSome,
   test_ai_connection: fixtureAiConnectionTestResult,
   delete_ai_key: fixtureAiConfigViewNone,
-  get_sync_config: fixtureSyncConfig,
-  save_sync_config: fixtureSyncConfig,
-  test_sync_connection: "连接成功，云端还没有同步文件。",
-  sync_now: { downloaded: false, favorites: 1, playlists: 1, history: 1, revision: 1 },
   get_saved_recommendations: {version:1,items:[fixtureSearchVideoSome],generated_at:1},
   get_lyrics_by_id: fixtureLyrics,
   search_lyrics_songs: [fixtureCandidate],
@@ -196,6 +192,12 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   get_recommendations: {version:1,items:[fixtureSearchVideoSome],generated_at:1,description:"合成"},
   export_data: "sample",
   import_data: "sample",
+  get_sync_config: { url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user", hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000, lastResult: "ok", lastError: "" },
+  save_sync_config: { url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user", hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000, lastResult: "ok", lastError: "" },
+  test_sync_connection: { ok: true, message: "WebDAV 连接成功。" },
+  sync_now: { downloaded: true, uploaded: false, favorites: 1, playlists: 1, history: 1, lastSyncedAt: 1700000000000 },
+  clear_sync_credentials: { url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "", lastSyncedAt: null, lastResult: "idle", lastError: "" },
+  get_recent_sync_uploads: 0,
 } satisfies { [K in keyof CommandMap]: CommandMap[K]["result"] };
 declare const invoke: CommandInvoke;
 invoke("toggle_collection_favorite", { collection: fixtureLibraryCollection });

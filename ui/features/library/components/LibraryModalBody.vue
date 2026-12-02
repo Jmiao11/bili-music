@@ -22,13 +22,10 @@ const props = defineProps<{
   onClose: () => void;
   onSubmitDelete: () => void;
   onSubmitPurge: () => void;
-  onCopyPlaylistLink: () => void;
 }>();
 let active = true;
 onUnmounted(() => { active = false; });
 function close() { if (active) props.onClose(); }
-function copyLink() { if (active) props.onCopyPlaylistLink(); }
-function selectLink(event: FocusEvent) { (event.target as HTMLInputElement).select(); }
 const nameInput = ref<HTMLInputElement | null>(null), linkInput = ref<HTMLInputElement | null>(null), primary = ref<HTMLButtonElement | null>(null);
 onMounted(() => { if (nameInput.value) nameInput.value.value = props.data.name ?? ""; });
 watch(() => props.data.name, value => { if (nameInput.value && nameInput.value.value !== value) nameInput.value.value = value ?? ""; }, { flush: "sync" });
@@ -89,11 +86,6 @@ const rows = (() => {
     <label class="library-name-field"><span>收藏夹链接</span><input ref="linkInput" type="text" maxlength="4096" placeholder="https://space.bilibili.com/…/favlist?fid=…" :disabled="!!data.linkDisabled" @input="inputLink" @keydown="enter"></label>
     <label class="library-name-field" :hidden="!data.nameVisible"><span>歌单名称</span><input ref="nameInput" type="text" maxlength="40" placeholder="输入歌单名称" :disabled="busy && !!data.firstPage" @input="inputName" @keydown="enter"></label>
     <div class="library-modal-actions"><button type="button" class="small-button quiet" @click="close">取消</button><button ref="primary" type="button" class="secondary-button" :disabled="busy" @click="submit">{{ primaryLabel || '读取收藏夹' }}</button></div>
-  </template>
-  <template v-else-if="kind === 'playlistLink'">
-    <p class="library-confirm-copy">该歌单由 B 站公开收藏夹导入，原始链接如下，可复制后在浏览器打开或重新导入。</p>
-    <label class="library-name-field"><span>收藏夹链接</span><input type="text" readonly :value="data.playlist?.source?.url ?? ''" @focus="selectLink"></label>
-    <div class="library-modal-actions"><button type="button" class="small-button quiet" @click="close">关闭</button><button type="button" class="secondary-button" @click="copyLink">复制链接</button></div>
   </template>
   <template v-else>
     <div class="playlist-picker"><p v-if="!choices.length" class="library-empty-copy">还没有歌单。先在下方新建一个，再把这首歌放进去。</p><template v-else><button v-for="playlist in choices" :key="playlist.id" type="button" :class="['playlist-choice', { 'is-added': playlist.alreadyIn }]" :aria-disabled="playlist.alreadyIn ? 'true' : undefined" @click="choose(playlist.id)"><span>{{ playlist.name }}</span><small>{{ playlist.alreadyIn ? '已添加 · ' : '' }}{{ playlist.count }} 首</small></button></template></div>

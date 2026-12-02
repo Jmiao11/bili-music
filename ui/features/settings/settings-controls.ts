@@ -55,19 +55,10 @@ function createSettingsControlsProjection() {
     const sync = view.sync;
     if (sync.fieldsVersion && sync.fieldsVersion !== before?.sync.fieldsVersion) {
       write("syncUrlInput", { value: state.sync.url });
+      write("syncRemoteDirInput", { value: state.sync.remoteDir });
       write("syncUsernameInput", { value: state.sync.username });
-      write("syncCheckSecondsInput", { value: String(state.sync.checkSeconds) });
-      write("syncDebounceSecondsInput", { value: String(state.sync.debounceSeconds) });
-      write("syncBackoffEnabled", { checked: state.sync.backoffEnabled });
-      write("syncBackoffFirstInput", { value: String(state.sync.backoffFirstSeconds) });
-      write("syncBackoffMaxInput", { value: String(state.sync.backoffMaxSeconds) });
-      write("syncThrottleEnabled", { checked: state.sync.throttleEnabled });
-      write("syncOnExitEnabled", { checked: state.sync.syncOnExit });
     }
-    if (sync.text !== null && sync.text !== before?.sync.text) write("syncStatus", { text: sync.text });
-    if (sync.saveDisabled !== null && sync.saveDisabled !== before?.sync.saveDisabled) write("saveSyncButton", { disabled: sync.saveDisabled });
-    if (sync.testDisabled !== null && sync.testDisabled !== before?.sync.testDisabled) write("testSyncButton", { disabled: sync.testDisabled });
-    if (sync.syncDisabled !== null && sync.syncDisabled !== before?.sync.syncDisabled) write("syncNowButton", { disabled: sync.syncDisabled });
+    if (sync.statusText !== null && sync.statusText !== before?.sync.statusText) write("syncConfigStatus", { text: sync.statusText });
     previous = state; model = next; return model;
   };
 }

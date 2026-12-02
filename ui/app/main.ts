@@ -5,7 +5,7 @@ import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/roo
 import { readApplicationStore } from "../store/application-store.ts";
 import {finishPagesTransition} from "../features/pages/pages-view.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
-import { installSettingsCallbacks } from "../features/settings/root-settings.ts";
+import { installSettingsCallbacks, installSyncCompletedCallback } from "../features/settings/root-settings.ts";
 import { openAiSettingsDetails, readHomeHintDraft, readSearchDraft, writeSearchDraft } from "../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../features/playback/root-playback.ts";
 import { DEFAULT_MUSIC_TIDS } from "../features/search/search-state.ts";
@@ -18,7 +18,7 @@ import { initializeRootLists, playHomeTrack } from "../features/tracks/track-lis
 import { checkForUpdate, openUpdateDownload, getApplicationStore, getHomeSnapshot, loadHomeRanking, loadRecommendationHome, loadRecommendations, refreshAiKeyState, setHomeHint } from "../features/home/home.ts";
 import { keepFocusInPagesModal } from "../features/pages/pages-view.ts";
 import { finishLibraryModalTransition, keepFocusInLibraryModal } from "../features/library/library-view.ts";
-import { cancelLibraryFilterDrag, choosePlaylistAndAdd, closeLibraryModal, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, renameSelectedPlaylist, toggleFavorite, viewSelectedPlaylistLink } from "../features/library/library-ui.ts";
+import { cancelLibraryFilterDrag, choosePlaylistAndAdd, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, renameSelectedPlaylist, toggleFavorite } from "../features/library/library-ui.ts";
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
 import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
 import { advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
@@ -110,7 +110,7 @@ installPageCallbacks({
   openRecent: () => setActiveView("recent"),
   playRecent: index => playListItem("recent", getApplicationStore().getState().recent.items, index),
   update: () => { void openUpdateDownload(); },
-  createPlaylist, renamePlaylist: renameSelectedPlaylist, deletePlaylist: deleteSelectedPlaylist, importPlaylist: importFavoritePlaylist, viewPlaylistLink: viewSelectedPlaylistLink,
+  createPlaylist, renamePlaylist: renameSelectedPlaylist, deletePlaylist: deleteSelectedPlaylist, importPlaylist: importFavoritePlaylist, copyPlaylistSource: copySelectedPlaylistSource, openPlaylistSource: openSelectedPlaylistSource,
   hint: () => {
   if (getHomeSnapshot().view.section !== "ai" || !getHomeSnapshot().aiHasKey) return;
   setHomeHint(readHomeHintDraft());
@@ -229,6 +229,13 @@ if (restoreKeyword && !readSearchDraft().trim()) {
   writeSearchDraft(restoreKeyword);
 }
 loadLibrary();
+installSyncCompletedCallback(() => {
+  loadLibrary();
+  const state = getApplicationStore().getState();
+  if (state.settings.session.currentView === "recent") {
+    void getApplicationStore().actions.recent.load(() => state.settings.audioQuality, Date.now());
+  }
+});
 updateMusicTabs();
 updateQueueUi();
 void Promise.resolve().then(initializeSearchState);

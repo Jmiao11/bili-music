@@ -1,4 +1,5 @@
 import type { DeepReadonly } from "../../store/state-store.ts";
+import { compareTimestampsDesc, parseTimestampMs } from "../../shared/timestamp.ts";
 
 type RecentState = {
   items: CommandContract.PlayHistoryItem[]; cached: ReadonlySet<string>; online: boolean;
@@ -10,15 +11,16 @@ type RecentAdapter = { invoke: <K extends "get_play_history" | "check_audio_cach
 function initialRecentState(): RecentState { return { items: [], cached: new Set(), online: true, now: 0, loading: false, error: "" }; }
 function recentItems(items: readonly CommandContract.PlayHistoryItem[]): CommandContract.PlayHistoryItem[] {
   const seen = new Set<string>();
-  return [...items].sort((a, b) => Number(b.lastPlayedAt) - Number(a.lastPlayedAt)).filter(item => {
+  return [...items].sort((a, b) => compareTimestampsDesc(a.lastPlayedAt, b.lastPlayedAt)).filter(item => {
     const key = item.bvid.toLowerCase();
     if (seen.has(key)) return false;
     seen.add(key); return true;
   }).slice(0, 200);
 }
 function formatPlayedAt(timestamp: string, now: Date): string {
-  const date = new Date(Number(timestamp));
-  if (!Number.isFinite(date.getTime())) return "—";
+  const ms = parseTimestampMs(timestamp);
+  if (ms === null) return "—";
+  const date = new Date(ms);
   const pad = (value: number) => String(value).padStart(2, "0");
   const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   if (sameDay(date, now)) return `今天 ${pad(date.getHours())}:${pad(date.getMinutes())}`;

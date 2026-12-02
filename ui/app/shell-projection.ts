@@ -1,5 +1,6 @@
 import {readPlaybackRevealVersion} from "./shell-stages.ts";
 import type { ApplicationSnapshot } from "../store/application-store.ts";
+import type { DeepReadonly } from "../store/state-store.ts";
 import { isHomePopular } from "../store/app-state.ts";
 import type { readLibraryFilter } from "../features/tracks/root-lists.ts";
 
@@ -15,6 +16,8 @@ function createShellProjection() {
   let previous:ApplicationSnapshot|null=null, revealVersion=0;
   const view={homeMode:"recommendation",homeSource:"",homeTitle:"为你推荐",homeSubtitle:"根据收藏、搜索、歌单和听歌记录生成",homeDay:0,homeCache:"",homeList:"按你的口味生成",homeRefreshTitle:undefined as string|undefined,homeRefreshDisabled:false,homeStatus:"",homeError:"",homeNeedsSetup:false,
     searchStatus:"搜索结果会显示在这里。",searchRestored:"",resultHidden:false,queueCount:"0 首",favoritesStatus:"收藏的歌曲会显示在这里。",favoritesCount:"0 首",playlistsStatus:"创建歌单，把喜欢的歌放在一起。",playlistTitle:"选择一个歌单",playlistMeta:"歌单里的歌曲会显示在这里。",
+    playlistSource: null as DeepReadonly<CommandContract.PlaylistSource> | null,
+    playlistSourceFeedback: null as { readonly text: string; readonly fallback: boolean; readonly version: number } | null,
     libraryTitle:"加入歌单",librarySubtitle:"选择一个歌单，或新建后加入。",libraryStatus:"",appearanceStatus:"",purgeBusy:false,pagesTitle:"选择分P",pagesSub:"",pagesStatus:"",restoreHidden:true,restoreDisabled:false,restoreText:"全部恢复",
     currentView:"home"};
   return (snapshot:ApplicationSnapshot, now: number, libraryFilter: ReturnType<typeof readLibraryFilter>) => {
@@ -54,6 +57,12 @@ function createShellProjection() {
       view.playlistsStatus=library.playlists.length ? `${library.playlists.length} 个歌单` : "还没有歌单。";
       const selected=library.playlists.find(item=>item.id === library.selectedPlaylistId) ?? library.playlists[0];
       view.playlistTitle=selected?.name ?? "选择一个歌单";view.playlistMeta=selected ? selected.items.some(entry=>entry.kind === "collection") ? `${selected.items.length} 项 · 合集需展开播放` : `${selected.items.length} 首歌曲` : "歌单里的歌曲会显示在这里。";
+    }
+    if(library !== previous?.library) {
+      const selected=library.playlists.find(item=>item.id === library.selectedPlaylistId) ?? library.playlists[0];
+      view.playlistSource=selected?.source?.url ? selected.source : null;
+      const feedback=library.view.sourceFeedback;
+      view.playlistSourceFeedback=selected && feedback && feedback.playlistId === selected.id ? feedback : null;
     }
     const session=library.session, prior=previous?.library.session;
     if(session.open && session.version !== prior?.version) { view.libraryTitle=session.title; view.librarySubtitle=session.subtitle; view.libraryStatus=""; }

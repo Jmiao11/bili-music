@@ -18,6 +18,19 @@ function draftRef(value:Element|ComponentPublicInstance|null):void {
  const input=value as HTMLInputElement|null;
  props.draftBindings.key(input ? {read:()=>input.value,write:value=>{input.value=value;}} : null);
 }
+function syncPasswordRef(value:Element|ComponentPublicInstance|null):void {
+ const input=value as HTMLInputElement|null;
+ props.draftBindings.syncPassword(input ? {read:()=>input.value,write:value=>{input.value=value;}} : null);
+}
+function onSyncActionClick(event:Event):void {
+ const button=(event.target as Element|null)?.closest?.("button[data-sync-action]") as HTMLButtonElement|null;
+ const action=button?.dataset.syncAction;
+ if (!action || button?.disabled) return;
+ if (action==="save") props.callbacks.saveSync();
+ else if (action==="test") props.callbacks.testSync();
+ else if (action==="sync") props.callbacks.syncNow();
+ else if (action==="clear") props.callbacks.clearSync();
+}
 function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
  const details=value as HTMLDetailsElement|null;
  props.draftBindings.aiDetails(details ? ()=>{details.open=true;} : null);
@@ -205,11 +218,11 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
           </label>
           <label class="settings-field" for="ai-model-input">
             <span>模型</span>
-            <span class="settings-input-frame"><input id="ai-model-input" v-field="field('aiModelInput')" class="settings-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gpt-4o-mini" /></span>
+            <span class="settings-input-frame"><input id="ai-model-input" v-field="field('aiModelInput')" class="settings-input" type="text" autocomplete="off" placeholder="gpt-4o-mini" /></span>
           </label>
           <label class="settings-field" for="ai-api-key-input">
             <span>API Key</span>
-            <span class="settings-input-frame"><input id="ai-api-key-input" :ref="draftRef" class="settings-input" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="留空则保留已保存的 key" /></span>
+            <span class="settings-input-frame"><input id="ai-api-key-input" :ref="draftRef" class="settings-input" type="password" autocomplete="new-password" placeholder="留空则保留已保存的 key" /></span>
           </label>
           <label class="settings-field" for="ai-base-url-input">
             <span>Base URL<span
@@ -233,7 +246,7 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
                       <li>智谱 Anthropic：open.bigmodel.cn/api/anthropic/v1</li>
                       <li>百炼：dashscope.aliyuncs.com/compatible-mode/v1</li>
                     </ul></span></span></span>
-            <span class="settings-input-frame"><input id="ai-base-url-input" inputmode="url" autocapitalize="off" spellcheck="false" :placeholder="field('aiBaseUrlInput').placeholder ?? 'https://api.openai.com/v1'" v-field="field('aiBaseUrlInput')" class="settings-input" type="url" autocomplete="off" /></span>
+            <span class="settings-input-frame"><input id="ai-base-url-input" :placeholder="field('aiBaseUrlInput').placeholder ?? 'https://api.openai.com/v1'" v-field="field('aiBaseUrlInput')" class="settings-input" type="url" autocomplete="off" /></span>
           </label>
           <small class="setting-note">鼠标悬浮 Base URL 旁的“?”可查看填写说明</small>
           <div class="setting-actions">
@@ -284,6 +297,33 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
           <small class="setting-note">系统级快捷键在软件处于后台时也会生效，支持 Windows 与 macOS。</small>
         </details>
 
+        <details class="setting-group sync-settings collapsible-group">
+          <summary><h3>云同步（WebDAV）</h3></summary>
+          <label class="settings-field" for="sync-url-input">
+            <span>WebDAV 地址</span>
+            <span class="settings-input-frame"><input id="sync-url-input" v-field="field('syncUrlInput')" class="settings-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://dav.jianguoyun.com/dav" /></span>
+          </label>
+          <label class="settings-field" for="sync-remote-dir-input">
+            <span>远端目录</span>
+            <span class="settings-input-frame"><input id="sync-remote-dir-input" v-field="field('syncRemoteDirInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="bili-music-sync" /></span>
+          </label>
+          <label class="settings-field" for="sync-username-input">
+            <span>用户名</span>
+            <span class="settings-input-frame"><input id="sync-username-input" v-field="field('syncUsernameInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="坚果云账号邮箱" /></span>
+          </label>
+          <label class="settings-field" for="sync-password-input">
+            <span>应用密码</span>
+            <span class="settings-input-frame"><input id="sync-password-input" :ref="syncPasswordRef" class="settings-input" type="password" autocomplete="new-password" :placeholder="state.sync.hasPassword ? '已保存（留空沿用，改地址或用户名需重填）' : '请输入应用密码'" /></span>
+          </label>
+          <div class="setting-actions" :onClick="(surfaceVisible ?? state.session.panelOpen) ? onSyncActionClick : undefined">
+            <button id="save-sync-config-button" data-sync-action="save" class="secondary-button" type="button" :disabled="state.sync.request !== 'idle'">保存</button>
+            <button id="test-sync-connection-button" data-sync-action="test" class="small-button quiet" type="button" :disabled="state.sync.request !== 'idle'">测试连接</button>
+            <button id="sync-now-button" data-sync-action="sync" class="secondary-button" type="button" :disabled="state.sync.request !== 'idle' || !state.sync.configured">立即同步</button>
+            <button id="clear-sync-credentials-button" data-sync-action="clear" class="small-button quiet" type="button" :disabled="state.sync.request !== 'idle'">清除凭据</button>
+          </div>
+          <small id="sync-config-status" role="status" aria-live="polite">{{ field('syncConfigStatus').text ?? "尚未配置云同步" }}</small>
+        </details>
+
         <details class="setting-group collapsible-group">
           <summary><h3>数据与隐私</h3></summary>
           <div class="setting-subgroup">
@@ -291,59 +331,6 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
             <div class="setting-actions">
               <button id="export-data-button" :disabled="state.controls.dataBusy.backupExport" @click="callbacks.exportData()" class="secondary-button" type="button">导出数据</button>
               <button id="import-data-button" :disabled="state.controls.dataBusy.backupImport" @click="callbacks.importData()" class="secondary-button" type="button">导入数据</button>
-            </div>
-          </div>
-          <div class="setting-subgroup sync-section">
-            <h4>云同步（WebDAV）</h4>
-            <label class="settings-field" for="sync-url-input">
-              <span>地址（含目录）</span>
-              <span class="settings-input-frame"><input id="sync-url-input" v-field="field('syncUrlInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="https://dav.jianguoyun.com/dav/bili-music-sync" /></span>
-            </label>
-            <label class="settings-field" for="sync-username-input">
-              <span>账号</span>
-              <span class="settings-input-frame"><input id="sync-username-input" v-field="field('syncUsernameInput')" class="settings-input" type="text" autocomplete="off" spellcheck="false" placeholder="坚果云账号邮箱" /></span>
-            </label>
-            <label class="settings-field" for="sync-password-input">
-              <span>应用密码</span>
-              <span class="settings-input-frame"><input id="sync-password-input" class="settings-input" type="password" autocomplete="new-password" placeholder="留空则沿用已保存的密码" /></span>
-            </label>
-            <label class="settings-field" for="sync-check-seconds-input">
-              <span>检查间隔（秒）</span>
-              <span class="settings-input-frame"><input id="sync-check-seconds-input" v-field="field('syncCheckSecondsInput')" class="settings-input" type="number" inputmode="numeric" min="0" max="3600" step="30" placeholder="300" /></span>
-            </label>
-            <label class="settings-field" for="sync-debounce-seconds-input">
-              <span>改动后上传延迟（秒）</span>
-              <span class="settings-input-frame"><input id="sync-debounce-seconds-input" v-field="field('syncDebounceSecondsInput')" class="settings-input" type="number" inputmode="numeric" min="0" max="3600" step="30" placeholder="600" /></span>
-            </label>
-            <label class="checkbox-row" for="sync-backoff-enabled">
-              <span>空闲退避（连续几次没变化就把检查间隔拉长）</span>
-              <input id="sync-backoff-enabled" v-field="field('syncBackoffEnabled')" type="checkbox" />
-            </label>
-            <div class="sync-backoff-row">
-              <label class="settings-field" for="sync-backoff-first-input">
-                <span>退避第一档（秒）</span>
-                <span class="settings-input-frame"><input id="sync-backoff-first-input" v-field="field('syncBackoffFirstInput')" class="settings-input" type="number" inputmode="numeric" min="60" max="86400" step="60" placeholder="600" :disabled="!state.sync.backoffEnabled" /></span>
-              </label>
-              <label class="settings-field" for="sync-backoff-max-input">
-                <span>退避上限（秒）</span>
-                <span class="settings-input-frame"><input id="sync-backoff-max-input" v-field="field('syncBackoffMaxInput')" class="settings-input" type="number" inputmode="numeric" min="60" max="86400" step="60" placeholder="1200" :disabled="!state.sync.backoffEnabled" /></span>
-              </label>
-            </div>
-            <label class="checkbox-row" for="sync-throttle-enabled">
-              <span>单设备限流（每 30 分钟最多 120 次请求）</span>
-              <input id="sync-throttle-enabled" v-field="field('syncThrottleEnabled')" type="checkbox" />
-            </label>
-            <label class="checkbox-row" for="sync-on-exit-enabled">
-              <span>退出前补同步（本地有未上传改动时，关闭前先传一次）</span>
-              <input id="sync-on-exit-enabled" v-field="field('syncOnExitEnabled')" type="checkbox" />
-            </label>
-            <small id="sync-status" class="setting-note" role="status">{{ field('syncStatus').text ?? "" }}</small>
-            <small class="setting-note">只同步收藏、歌单与听歌记录，云端保存为单个文件。检查间隔只读云端元数据（几百字节的小请求），本地或云端有变化才真正同步；改动后延迟指本地改动静默多久再上传，0 表示改动后立刻同步；检查间隔 0 表示关闭自动检查，只在点“立即同步”或退出前补同步时同步。</small>
-            <small class="setting-note">“保存配置”只写入本机设置，不会上传或下载云端数据；传数据请点“立即同步”。</small>
-            <div class="setting-actions">
-              <button id="save-sync-button" :disabled="field('saveSyncButton').disabled ?? false" @click="callbacks.saveSync()" class="secondary-button" type="button">保存设置</button>
-              <button id="test-sync-button" :disabled="field('testSyncButton').disabled ?? false" @click="callbacks.testSync()" class="small-button quiet" type="button">测试连接</button>
-              <button id="sync-now-button" :disabled="field('syncNowButton').disabled ?? false" @click="callbacks.syncNow()" class="small-button quiet" type="button">立即同步</button>
             </div>
           </div>
           <div class="setting-subgroup">

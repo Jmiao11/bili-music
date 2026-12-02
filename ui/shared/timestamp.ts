@@ -1,0 +1,62 @@
+const MIN_VALID_TS_MS = 1_420_070_400_000;
+const MAX_VALID_TS_MS = 4_102_444_800_000;
+const UTC8_OFFSET_MS = 8 * 3_600_000;
+
+function validateTimestampMs(value: number): number | null {
+  return Number.isFinite(value) && value >= MIN_VALID_TS_MS && value < MAX_VALID_TS_MS ? Math.trunc(value) : null;
+}
+
+function parseTimestampMs(raw: string | number | null | undefined): number | null {
+  if (typeof raw === "number") return validateTimestampMs(raw);
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  if (trimmed.length === 13) return validateTimestampMs(Number(trimmed));
+  if (trimmed.length === 14) {
+    const year = Number(trimmed.slice(0, 4));
+    const month = Number(trimmed.slice(4, 6));
+    const day = Number(trimmed.slice(6, 8));
+    const hour = Number(trimmed.slice(8, 10));
+    const minute = Number(trimmed.slice(10, 12));
+    const second = Number(trimmed.slice(12, 14));
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+    const probe = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+    if (
+      probe.getUTCFullYear() !== year
+      || probe.getUTCMonth() !== month - 1
+      || probe.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return validateTimestampMs(probe.getTime() - UTC8_OFFSET_MS);
+  }
+  return null;
+}
+
+function compareTimestampsDesc(a: string | number | null | undefined, b: string | number | null | undefined): number {
+  const ta = parseTimestampMs(a);
+  const tb = parseTimestampMs(b);
+  if (ta === null && tb === null) return 0;
+  if (ta === null) return 1;
+  if (tb === null) return -1;
+  return tb - ta;
+}
+
+function formatLocalDateTime(raw: string | number | null | undefined): string {
+  const ms = parseTimestampMs(raw);
+  return ms === null ? "—" : new Date(ms).toLocaleString("zh-CN");
+}
+
+function formatLocalDate(raw: string | number | null | undefined): string {
+  const ms = parseTimestampMs(raw);
+  return ms === null ? "—" : new Date(ms).toLocaleDateString("zh-CN");
+}
+
+export {
+  MAX_VALID_TS_MS,
+  MIN_VALID_TS_MS,
+  compareTimestampsDesc,
+  formatLocalDate,
+  formatLocalDateTime,
+  parseTimestampMs,
+};
