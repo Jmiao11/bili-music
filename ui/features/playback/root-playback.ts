@@ -4,18 +4,19 @@ import type { LyricsCandidate } from "../immersive/lyrics-display-state.ts";
 import { readApplicationStore } from "../../store/application-store.ts";
 import { playerQualityRefs } from "../../platform/main-window-refs.ts";
 
-type PlaybackControls = ReturnType<typeof projectPlaybackControls> & { barFavorited: boolean; immersiveFavorited: boolean };
+type PlaybackControls = ReturnType<typeof projectPlaybackControls> & { barFavorited: boolean; immersiveFavorited: boolean; audioQuality: CommandContract.AudioQuality };
 let rootPlaybackControls: PlaybackControls | null = null;
 let dependencies: readonly unknown[] = [];
 function projectRootPlayback(state: ApplicationSnapshot): PlaybackControls {
   const barBvid = state.playbackDisplay.renderedTrack.actionTrack?.bvid ?? "";
   const immersiveBvid = state.playbackDisplay.currentTrack.actionTrack?.bvid ?? "";
-  const next = [state.playbackQueue, state.playbackSession.currentPages, state.library.favoriteBvids, barBvid, immersiveBvid];
+  const next = [state.playbackQueue, state.playbackSession.currentPages, state.library.favoriteBvids, barBvid, immersiveBvid, state.settings.audioQuality];
   if (rootPlaybackControls && next.every((value, index) => value === dependencies[index])) return rootPlaybackControls;
   const projected = projectPlaybackControls(state.playbackQueue, state.playbackSession, state.library.favoriteBvids);
   rootPlaybackControls = { ...projected,
     barFavorited: state.library.favoriteBvids.has(barBvid.toLowerCase()),
     immersiveFavorited: state.library.favoriteBvids.has(immersiveBvid.toLowerCase()),
+    audioQuality: state.settings.audioQuality,
     ...(projected.pagesHidden && rootPlaybackControls ? { pagesText: rootPlaybackControls.pagesText, pagesLabel: rootPlaybackControls.pagesLabel } : {}),
     ...(projected.loopLabel === null && rootPlaybackControls ? { loopLabel: rootPlaybackControls.loopLabel, loopActive: rootPlaybackControls.loopActive, shuffle: rootPlaybackControls.shuffle } : {}),
   };

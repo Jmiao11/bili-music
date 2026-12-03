@@ -10,7 +10,7 @@ mod tests;
 mod webdav;
 
 use crate::library::library_root;
-use config::{SyncConfigView, SyncTarget};
+use config::{set_auto_sync, SyncConfigView, SyncTarget};
 use credentials::{CredentialStore, DefaultCredentialStore};
 use run::{SyncReport, SYNC_LOCK};
 use serde::Serialize;
@@ -96,6 +96,11 @@ pub(crate) async fn sync_now() -> Result<SyncReport, String> {
 #[tauri::command]
 pub(crate) fn clear_sync_credentials() -> Result<SyncConfigView, String> {
     config::clear_credentials(&library_root()?, &DefaultCredentialStore)
+}
+
+#[tauri::command]
+pub(crate) fn set_sync_auto_sync(enabled: bool) -> Result<SyncConfigView, String> {
+    set_auto_sync(&library_root()?, &DefaultCredentialStore, enabled)
 }
 
 #[tauri::command]

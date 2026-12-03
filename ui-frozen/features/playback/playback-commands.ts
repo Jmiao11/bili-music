@@ -37,7 +37,7 @@ function createPlaybackCommands(ports: PlaybackCommandPorts) {
       const intent = ports.switchIntent?.();
       return intent ? !intent.playing : ports.observe().paused;
     },
-    async togglePlayPause() {
+    async togglePlayPause(source = "external") {
       if (hasPendingResume()) { ports.resume(); return; }
       const intent = ports.switchIntent?.();
       if (intent) {
@@ -52,11 +52,11 @@ function createPlaybackCommands(ports: PlaybackCommandPorts) {
         return;
       }
       if (media.getObservation().paused) {
-        ports.diagnostic("play-pause-button", "play");
+        ports.diagnostic("play-pause-button", `play: ${source}`);
         try { await media.play(); }
         catch { ports.status("音频暂时无法播放，请稍后重试。"); }
       } else {
-        ports.diagnostic("play-pause-button", "pause");
+        ports.diagnostic("play-pause-button", `pause: ${source}`);
         media.pause();
       }
     },

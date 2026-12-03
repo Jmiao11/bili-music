@@ -627,6 +627,44 @@
               {
                 "tag": "button",
                 "attributes": {
+                  "aria-expanded": "false",
+                  "aria-haspopup": "dialog",
+                  "aria-label": "更多播放控制",
+                  "class": "tool-button player-more-button",
+                  "id": "player-more-button",
+                  "type": "button"
+                },
+                "children": [
+                  {
+                    "tag": "svg",
+                    "attributes": {
+                      "aria-hidden": "true",
+                      "class": "ui-icon",
+                      "fill": "none",
+                      "focusable": "false",
+                      "height": "16",
+                      "stroke": "currentColor",
+                      "stroke-linecap": "round",
+                      "stroke-linejoin": "round",
+                      "stroke-width": "1.8",
+                      "viewBox": "0 0 24 24",
+                      "width": "16"
+                    },
+                    "children": [
+                      {
+                        "tag": "path",
+                        "attributes": {
+                          "d": "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"
+                        },
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "tag": "button",
+                "attributes": {
                   "aria-controls": "queue-drawer",
                   "aria-expanded": "false",
                   "aria-label": "播放队列",
@@ -759,6 +797,357 @@
                       "min": "0",
                       "step": "0.01",
                       "style": "--progress: 100%;",
+                      "type": "range"
+                    },
+                    "value": "1",
+                    "checked": false,
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "attributes": {
+          "aria-label": "更多播放控制",
+          "class": "player-more-sheet",
+          "hidden": "",
+          "id": "player-more-sheet",
+          "role": "dialog"
+        },
+        "children": [
+          {
+            "tag": "div",
+            "attributes": {
+              "class": "player-more-sheet-row"
+            },
+            "children": [
+              {
+                "tag": "button",
+                "attributes": {
+                  "aria-label": "关闭循环",
+                  "class": "mode-button sheet-mode-button",
+                  "data-loop-mode": "sequence",
+                  "title": "关闭循环",
+                  "type": "button"
+                },
+                "children": [
+                  {
+                    "tag": "svg",
+                    "attributes": {
+                      "aria-hidden": "true",
+                      "class": "ui-icon",
+                      "fill": "none",
+                      "focusable": "false",
+                      "height": "16",
+                      "stroke": "currentColor",
+                      "stroke-linecap": "round",
+                      "stroke-linejoin": "round",
+                      "stroke-width": "1.8",
+                      "viewBox": "0 0 24 24",
+                      "width": "16"
+                    },
+                    "children": [
+                      {
+                        "tag": "path",
+                        "attributes": {
+                          "d": "M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"
+                        },
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "span",
+                    "attributes": {
+                      "class": "sheet-control-label"
+                    },
+                    "children": [
+                      "循环"
+                    ]
+                  }
+                ]
+              },
+              {
+                "tag": "button",
+                "attributes": {
+                  "aria-label": "随机播放",
+                  "aria-pressed": "false",
+                  "class": "mode-button sheet-shuffle",
+                  "type": "button"
+                },
+                "children": [
+                  {
+                    "tag": "svg",
+                    "attributes": {
+                      "aria-hidden": "true",
+                      "class": "ui-icon",
+                      "fill": "none",
+                      "focusable": "false",
+                      "height": "16",
+                      "stroke": "currentColor",
+                      "stroke-linecap": "round",
+                      "stroke-linejoin": "round",
+                      "stroke-width": "1.8",
+                      "viewBox": "0 0 24 24",
+                      "width": "16"
+                    },
+                    "children": [
+                      {
+                        "tag": "path",
+                        "attributes": {
+                          "d": "M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"
+                        },
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "span",
+                    "attributes": {
+                      "class": "sheet-control-label"
+                    },
+                    "children": [
+                      "随机"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "div",
+            "attributes": {
+              "class": "player-more-sheet-row"
+            },
+            "children": [
+              {
+                "tag": "button",
+                "attributes": {
+                  "aria-label": "收藏当前歌曲",
+                  "class": "mode-button sheet-action-button",
+                  "data-favorite-bvid": "",
+                  "disabled": "",
+                  "title": "♡ 收藏",
+                  "type": "button"
+                },
+                "children": [
+                  {
+                    "tag": "svg",
+                    "attributes": {
+                      "aria-hidden": "true",
+                      "class": "ui-icon",
+                      "fill": "none",
+                      "focusable": "false",
+                      "height": "16",
+                      "stroke": "currentColor",
+                      "stroke-linecap": "round",
+                      "stroke-linejoin": "round",
+                      "stroke-width": "1.8",
+                      "viewBox": "0 0 24 24",
+                      "width": "16"
+                    },
+                    "children": [
+                      {
+                        "tag": "path",
+                        "attributes": {
+                          "d": "M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z"
+                        },
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "span",
+                    "attributes": {
+                      "class": "sheet-control-label"
+                    },
+                    "children": [
+                      "♡ 收藏"
+                    ]
+                  }
+                ]
+              },
+              {
+                "tag": "button",
+                "attributes": {
+                  "aria-label": "加入歌单",
+                  "class": "mode-button sheet-action-button",
+                  "disabled": "",
+                  "title": "加入歌单",
+                  "type": "button"
+                },
+                "children": [
+                  {
+                    "tag": "svg",
+                    "attributes": {
+                      "aria-hidden": "true",
+                      "class": "ui-icon",
+                      "fill": "none",
+                      "focusable": "false",
+                      "height": "16",
+                      "stroke": "currentColor",
+                      "stroke-linecap": "round",
+                      "stroke-linejoin": "round",
+                      "stroke-width": "1.8",
+                      "viewBox": "0 0 24 24",
+                      "width": "16"
+                    },
+                    "children": [
+                      {
+                        "tag": "path",
+                        "attributes": {
+                          "d": "M12 5v14M5 12h14"
+                        },
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "span",
+                    "attributes": {
+                      "class": "sheet-control-label"
+                    },
+                    "children": [
+                      "加入歌单"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "div",
+            "attributes": {
+              "class": "player-more-sheet-row"
+            },
+            "children": [
+              {
+                "tag": "span",
+                "attributes": {
+                  "class": "sheet-row-label"
+                },
+                "children": [
+                  "音质"
+                ]
+              },
+              {
+                "tag": "div",
+                "attributes": {
+                  "class": "player-more-quality-options"
+                },
+                "children": [
+                  {
+                    "tag": "button",
+                    "attributes": {
+                      "aria-checked": "true",
+                      "class": "is-selected",
+                      "data-quality": "highest",
+                      "role": "menuitemradio",
+                      "type": "button"
+                    },
+                    "children": [
+                      "自动"
+                    ]
+                  },
+                  {
+                    "tag": "button",
+                    "attributes": {
+                      "aria-checked": "false",
+                      "class": "",
+                      "data-quality": "192k",
+                      "role": "menuitemradio",
+                      "type": "button"
+                    },
+                    "children": [
+                      "高品质"
+                    ]
+                  },
+                  {
+                    "tag": "button",
+                    "attributes": {
+                      "aria-checked": "false",
+                      "class": "",
+                      "data-quality": "132k",
+                      "role": "menuitemradio",
+                      "type": "button"
+                    },
+                    "children": [
+                      "标准"
+                    ]
+                  },
+                  {
+                    "tag": "button",
+                    "attributes": {
+                      "aria-checked": "false",
+                      "class": "",
+                      "data-quality": "64k",
+                      "role": "menuitemradio",
+                      "type": "button"
+                    },
+                    "children": [
+                      "省流"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "div",
+            "attributes": {
+              "class": "player-more-sheet-row"
+            },
+            "children": [
+              {
+                "tag": "span",
+                "attributes": {
+                  "class": "sheet-row-label"
+                },
+                "children": [
+                  "音量"
+                ]
+              },
+              {
+                "tag": "label",
+                "attributes": {
+                  "class": "volume-control sheet-volume"
+                },
+                "children": [
+                  {
+                    "tag": "svg",
+                    "attributes": {
+                      "aria-hidden": "true",
+                      "class": "ui-icon",
+                      "fill": "none",
+                      "focusable": "false",
+                      "height": "16",
+                      "stroke": "currentColor",
+                      "stroke-linecap": "round",
+                      "stroke-linejoin": "round",
+                      "stroke-width": "1.8",
+                      "viewBox": "0 0 24 24",
+                      "width": "16"
+                    },
+                    "children": [
+                      {
+                        "tag": "path",
+                        "attributes": {
+                          "d": "M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"
+                        },
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "input",
+                    "attributes": {
+                      "max": "1",
+                      "min": "0",
+                      "step": "0.01",
                       "type": "range"
                     },
                     "value": "1",

@@ -20,6 +20,7 @@ import type {SettingsControls} from "../../features/settings/settings-controls.t
 import type {SettingsCallbacks} from "../../features/settings/root-settings.ts";
 import PlaylistActions from "../../features/library/components/PlaylistActions.vue";
 import PlaylistCreateActions from "../../features/library/components/PlaylistCreateActions.vue";
+import PlaylistSource from "../../features/library/components/PlaylistSource.vue";
 import { playlistTone } from "../../features/library/cover-art.ts";
 import LibraryCover from "../../features/library/components/LibraryCover.vue";
 import SearchTabs from "../../features/search/components/SearchTabs.vue";
@@ -78,7 +79,6 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
                 <HomeUpdateNotice :model="snapshot.home.update" :on-open="pageCallbacks.update" />
                 <span id="home-cache-note" class="home-cache-note" hidden>{{ shell.homeCache }}</span>
                 <button id="refresh-ranking-button" :ref="element => mainWindowRefs.refreshRankingButton(element as HTMLButtonElement|null)" :title="shell.homeRefreshTitle" :disabled="shell.homeRefreshDisabled" class="secondary-button home-refresh-button" type="button">刷新</button>
-                <button id="home-sync-button" :title="settingsControls.syncStatus?.text || '立即与云端同步一次'" :disabled="settingsControls.syncNowButton?.disabled ?? false" class="secondary-button home-refresh-button" type="button" @click="settingsCallbacks.syncNow()">同步</button>
               </div>
             </header>
 
@@ -221,7 +221,8 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
                   <p class="library-hero-source">歌单</p>
                   <h2 id="playlist-title">{{ shell.playlistTitle }}</h2>
                   <p id="playlist-meta">{{ shell.playlistMeta }}</p>
-                  <PlaylistActions :visible="snapshot.library.playlists.length > 0" :has-source="Boolean(snapshot.library.playlists.find(p => p.id === snapshot.library.selectedPlaylistId)?.source?.url)" :callbacks="pageCallbacks" />
+                  <PlaylistSource v-if="shell.playlistSource" :source="shell.playlistSource" :feedback="shell.playlistSourceFeedback" :callbacks="pageCallbacks" />
+                  <PlaylistActions :visible="snapshot.library.playlists.length > 0" :callbacks="pageCallbacks" />
                 </div>
               </header>
               <div class="track-surface library-search-surface" :class="{'is-library-filtering': shell.libraryFilter.scope.startsWith('playlist:') && shell.libraryFilter.terms.length}">

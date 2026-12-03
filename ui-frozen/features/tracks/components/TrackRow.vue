@@ -5,8 +5,9 @@ import type { PropType } from "vue";
 import type { TrackRowModel } from "../track-list-model.ts";
 import { displayThumbnailUrl, formatDuration } from "../../../shared/track-utils.ts";
 import { localLibraryArtwork } from "../../library/library-entry.ts";
+import { formatLocalDate } from "../../../shared/timestamp.ts";
 
-function collectionDate(timestamp: string): string { const date = new Date(Number(timestamp)); return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleDateString("zh-CN"); }
+function collectionDate(timestamp: string): string { return formatLocalDate(timestamp); }
 
 export default defineComponent({
   props: { row: { type: Object as PropType<TrackRowModel>, required: true } },

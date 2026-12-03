@@ -109,7 +109,7 @@ pub(crate) async fn prepare_audio(
     quality: Option<AudioQuality>,
     audio_id: Option<i64>,
 ) -> Result<AudioResponse, String> {
-    prepare_audio_with_dependencies(
+    match prepare_audio_with_dependencies(
         &state,
         bv_id,
         cid,
@@ -122,6 +122,15 @@ pub(crate) async fn prepare_audio(
         &RealPrepareDependencies,
     )
     .await
+    {
+        Ok(response) => Ok(response),
+        Err(error) => {
+            if error != AUDIO_RESOLUTION_CANCELLED {
+                crate::net_tls::log_error("prepare", &format!("failed: {error}"));
+            }
+            Err(error)
+        }
+    }
 }
 
 trait PrepareDependencies: Sync {
@@ -261,6 +270,7 @@ async fn prepare_audio_with_dependencies(
             drop(streams);
             #[cfg(debug_assertions)]
             eprintln!("[audio-cache] hit key={}", cached.key);
+            crate::net_tls::log_info("prepare", "cache hit");
 
             // 索引中的封面 URL 来自前端已规范化的值，命中时直接使用。
             return Ok(AudioResponse {
@@ -291,6 +301,10 @@ async fn prepare_audio_with_dependencies(
             "[prepare_audio] begin {bv_id} cid={cid:?} source={}",
             source.as_str()
         );
+        crate::net_tls::log_info(
+            "prepare",
+            &format!("begin {bv_id} cid={cid:?} source={}", source.as_str()),
+        );
         let info = match source {
             StreamSource::Auto => {
                 match dependencies
@@ -306,6 +320,10 @@ async fn prepare_audio_with_dependencies(
                         }
                         eprintln!(
                             "[prepare_audio][auto] guest failed for {bv_id}: {guest_error}; falling back to yt-dlp"
+                        );
+                        crate::net_tls::log_warn(
+                            "prepare",
+                            &format!("guest failed {bv_id}: {guest_error}; fallback ytdlp"),
                         );
                         dependencies.ytdlp(
                             &bv_id,
@@ -337,6 +355,7 @@ async fn prepare_audio_with_dependencies(
                     Err(error) => {
                         if error != AUDIO_RESOLUTION_CANCELLED {
                             eprintln!("[prepare_audio][guest] {bv_id}: {error}");
+                            crate::net_tls::log_error("prepare", &format!("guest {bv_id}: {error}"));
                         }
                         return Err(error);
                     }
@@ -348,6 +367,7 @@ async fn prepare_audio_with_dependencies(
             eprintln!(
                 "[prepare_audio] {bv_id}: no DASH audio for guest (fresh upload?), using muxed durl stream"
             );
+            crate::net_tls::log_info("prepare", &format!("{bv_id} muxed preview"));
         }
 
         if !state.resolver.is_current(job_id) {
@@ -399,6 +419,14 @@ async fn prepare_audio_with_dependencies(
         eprintln!(
             "[prepare_audio] resolved {bv_id} muxed={} host={upstream_host}",
             info.muxed_preview
+        );
+        crate::net_tls::log_info(
+            "prepare",
+            &format!(
+                "resolved {bv_id} muxed={} host={upstream_host} audio_id={:?}",
+                info.muxed_preview,
+                info.audio_id
+            ),
         );
 
         Ok(AudioResponse {

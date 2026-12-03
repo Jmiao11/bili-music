@@ -186,7 +186,7 @@ function createMiniPlayerHost({
       commands().previous();
     } else if (action === "toggle_play") {
       window.recordPlaybackDiag?.("external-control", "mini player toggle_play");
-      void commands().togglePlayPause();
+      void commands().togglePlayPause("mini");
     } else if (action === "next") {
       commands().next();
     } else if (action === "toggle_favorite") {

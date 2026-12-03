@@ -124,7 +124,7 @@ function projectLibraryLists(state: ReturnType<ReturnType<typeof getApplicationS
 
 function libraryBindings(): LibraryBindings {
   const actions = getApplicationStore().actions.library;
-  return { choosePlaylist: actions.choosePlaylist, closeModal: actions.closeModal, submitName: actions.submitName, submitDelete: actions.submitDelete, submitChoose: actions.submitChoose, createAndAdd: actions.createAndAdd, submitImport: actions.submitImport, submitPurge: () => actions.submitPurge(), copyPlaylistLink: actions.copyPlaylistLink, setModalName: actions.setModalName, setModalLink: actions.setModalLink };
+  return { choosePlaylist: actions.choosePlaylist, closeModal: actions.closeModal, submitName: actions.submitName, submitDelete: actions.submitDelete, submitChoose: actions.submitChoose, createAndAdd: actions.createAndAdd, submitImport: actions.submitImport, submitPurge: () => actions.submitPurge(), setModalName: actions.setModalName, setModalLink: actions.setModalLink };
 }
 function getLibraryActions() {
   getPlaybackMessagesActions();
@@ -164,7 +164,6 @@ function closeLibraryModal(): void { getLibraryActions().closeModal(); }
 function createPlaylist(): void { getLibraryActions().showName("create"); }
 function renameSelectedPlaylist(): void { const p = getLibrarySnapshot().playlists.find(p => p.id === getLibrarySnapshot().selectedPlaylistId); if (p) getLibraryActions().showName("rename", p); }
 function deleteSelectedPlaylist(): void { getLibraryActions().showDelete(); }
-function viewSelectedPlaylistLink(): void { getLibraryActions().showPlaylistLink(); }
 function choosePlaylistAndAdd(video = currentPlayableTrack()): void { getLibraryActions().showChoose(video ?? null); }
 function importFavoritePlaylist(): void { getLibraryActions().showImport(); }
 function openPurgeUnavailableTracksModal(): Promise<void> { return getLibraryActions().showPurge(); }
@@ -175,5 +174,38 @@ function removeCollectionFromPlaylist(id: string, entryId: string): Promise<void
 function markLibraryUnavailable(bvid: string, reason: string): void { getLibraryActions().markUnavailable(bvid, reason); }
 function clearLibraryUnavailable(bvid: string): boolean { return getLibraryActions().clearUnavailable(bvid); }
 function openLoudnessModal(): void { getLibraryActions().openModal("loudness", "响度归一化", ""); }
+function copyTextViaExecCommand(text: string): boolean {
+  const textarea = document.createElement("textarea");
+  try {
+    textarea.setAttribute("readonly", "");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.top = "0";
+    textarea.style.left = "0";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.setSelectionRange(0, text.length);
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
+}
+async function copySelectedPlaylistSource(): Promise<void> {
+  const { playlists, selectedPlaylistId } = getLibrarySnapshot();
+  const playlist = playlists.find(p => p.id === selectedPlaylistId) ?? playlists[0];
+  const url = playlist?.source?.url;
+  if (!playlist || !url) return;
+  const actions = getLibraryActions();
+  let copied = false;
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(url); copied = true; } catch { copied = false; }
+  }
+  if (!copied) copied = copyTextViaExecCommand(url);
+  actions.setSourceFeedback(playlist.id, copied ? "已复制链接" : "剪贴板不可用，已选中链接，请手动复制", !copied);
+}
+function openSelectedPlaylistSource(): void { void getLibraryActions().openPlaylistSource(); }
 
-export { cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, clearLibraryUnavailable, closeLibraryModal, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite, viewSelectedPlaylistLink };
+export { cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, clearLibraryUnavailable, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };

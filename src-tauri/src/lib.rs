@@ -246,7 +246,8 @@ pub fn run() {
             library::sync::test_sync_connection,
             library::sync::sync_now,
             library::sync::clear_sync_credentials,
-            library::sync::get_recent_sync_uploads
+            library::sync::get_recent_sync_uploads,
+            library::sync::set_sync_auto_sync
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Tauri application");

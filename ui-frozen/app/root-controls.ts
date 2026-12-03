@@ -12,7 +12,7 @@ type PageCallbacks = {
   division(tids: string): void; sort(mode: string): void;
   showSearchHistory():void; closeSearchHistory(target:EventTarget|null):void;
   selectSearchHistory(keyword:string):void; deleteSearchHistory(keyword:string):void; clearSearchHistory():void; refreshSearch():void;
-  playlist(id: string): void; playlistOverview(): void; createPlaylist(): void; renamePlaylist(): void; deletePlaylist(): void; importPlaylist(): void; viewPlaylistLink(): void;
+  playlist(id: string): void; playlistOverview(): void; createPlaylist(): void; renamePlaylist(): void; deletePlaylist(): void; importPlaylist(): void; copyPlaylistSource(): void; openPlaylistSource(): void;
 };
 const pageHandlers: Partial<PageCallbacks> = {};
 const pageCallbacks = Object.freeze<PageCallbacks>({
@@ -30,7 +30,7 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   deleteSearchHistory: keyword => pageHandlers.deleteSearchHistory?.(keyword),
   clearSearchHistory: () => pageHandlers.clearSearchHistory?.(),
   refreshSearch: () => pageHandlers.refreshSearch?.(),
-  playlist: id => pageHandlers.playlist?.(id), playlistOverview: () => pageHandlers.playlistOverview?.(), createPlaylist: () => pageHandlers.createPlaylist?.(), renamePlaylist: () => pageHandlers.renamePlaylist?.(), deletePlaylist: () => pageHandlers.deletePlaylist?.(), importPlaylist: () => pageHandlers.importPlaylist?.(), viewPlaylistLink: () => pageHandlers.viewPlaylistLink?.(),
+  playlist: id => pageHandlers.playlist?.(id), playlistOverview: () => pageHandlers.playlistOverview?.(), createPlaylist: () => pageHandlers.createPlaylist?.(), renamePlaylist: () => pageHandlers.renamePlaylist?.(), deletePlaylist: () => pageHandlers.deletePlaylist?.(), importPlaylist: () => pageHandlers.importPlaylist?.(), copyPlaylistSource: () => pageHandlers.copyPlaylistSource?.(), openPlaylistSource: () => pageHandlers.openPlaylistSource?.(),
 });
 function installPageCallbacks(handlers: Partial<PageCallbacks>): void { Object.assign(pageHandlers, handlers); }
 
@@ -40,13 +40,15 @@ function projectHomeControls(home: ApplicationSnapshot["home"]): HomeControls {
   if (home === previousHome) return homeControls;
   const next = { ...homeControls };
   if (home.view.hintDisabled !== null) next.hintDisabled = home.view.hintDisabled;
+  if (home.view.hintText !== null) next.hintText = home.view.hintText;
   if (home.view.content !== previousHome?.view.content) {
     const popular = isHomePopular(home), kind = home.view.content.kind;
     next.hintHidden = popular && !home.aiHasKey;
     if (kind !== "mode") {
       next.setupHidden = true; next.setupInline = false; next.setupSettingsHidden = false;
       if (kind === "ranking" && !home.loading && !home.error && popular) Object.assign(next, { setupHidden: false, setupInline: true, setupTitle: "配置 API Key 后可生成专属推荐", setupSub: "" });
-      if (kind === "recommendations" && !home.recommendationLoading && !home.recommendationError) {
+      if (kind === "recommendations" && !home.recommendationLoading && home.recommendationError) {
+        const needsSettings = /API\s*key|密钥|配置|HTTP\s+(?:400|401|403|404)\b|base_url/i.test(home.recommendationError);
         Object.assign(next, { setupHidden: false, setupInline: home.recommendations.length > 0, setupSettingsHidden: !needsSettings,
           setupTitle: "推荐生成失败", setupSub: needsSettings ? `${home.recommendationError}｜请在「设置 → AI 推荐」检查 API Key 与模型配置` : home.recommendationError });
       }

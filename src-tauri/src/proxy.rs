@@ -106,6 +106,7 @@ pub(crate) async fn proxy_audio(
     let Some(entry) = entry else {
         #[cfg(debug_assertions)]
         eprintln!("[audio-proxy] token=...{token_tail} status=404");
+        crate::net_tls::log_warn("proxy", "token not found 404");
         return empty_response(StatusCode::NOT_FOUND);
     };
     if entry.expires_at <= Instant::now() {
@@ -114,6 +115,7 @@ pub(crate) async fn proxy_audio(
             "[audio-proxy] token=...{token_tail} status=410 registered_for_ms={}",
             registered_for_ms(Instant::now(), entry.expires_at, STREAM_SESSION_TTL)
         );
+        crate::net_tls::log_warn("proxy", "token expired 410");
         state.streams.write().await.remove(&token);
         return empty_response(StatusCode::GONE);
     }
@@ -150,6 +152,7 @@ pub(crate) async fn proxy_audio(
         Ok(response) => response,
         Err(error) => {
             eprintln!("[audio-proxy] upstream request failed: {error}");
+            crate::net_tls::log_error("proxy", &format!("upstream send failed: {error}"));
             return empty_response(StatusCode::BAD_GATEWAY);
         }
     };
@@ -169,6 +172,10 @@ pub(crate) async fn proxy_audio(
             "[audio-proxy] upstream returned HTTP {} for {}",
             status.as_u16(),
             upstream_host
+        );
+        crate::net_tls::log_warn(
+            "proxy",
+            &format!("upstream HTTP {} host={upstream_host}", status.as_u16()),
         );
     }
     let mut response = Response::builder()
@@ -203,6 +210,13 @@ pub(crate) async fn proxy_audio(
     let normalized_content_type = if upstream_content_type.is_empty()
         || upstream_content_type.eq_ignore_ascii_case("application/octet-stream")
     {
+        crate::net_tls::log_info(
+            "proxy",
+            &format!(
+                "normalize content-type '{}' host={upstream_host}",
+                upstream_content_type
+            ),
+        );
         if !upstream_content_type.is_empty() {
             eprintln!(
                 "[audio-proxy] normalized content-type '{}' to audio/mp4 for {upstream_host}",
@@ -214,6 +228,21 @@ pub(crate) async fn proxy_audio(
         upstream_content_type
     };
     response = response.header(CONTENT_TYPE, normalized_content_type);
+    let range_header = request
+        .headers()
+        .get(RANGE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("none");
+    crate::net_tls::log_info(
+        "proxy",
+        &format!(
+            "status={} upstream_ct='{}' final_ct='{}' range={}",
+            status.as_u16(),
+            upstream_content_type,
+            normalized_content_type,
+            range_header
+        ),
+    );
 
     let body = if method == Method::HEAD {
         Body::empty()

@@ -174,18 +174,37 @@ function removeCollectionFromPlaylist(id: string, entryId: string): Promise<void
 function markLibraryUnavailable(bvid: string, reason: string): void { getLibraryActions().markUnavailable(bvid, reason); }
 function clearLibraryUnavailable(bvid: string): boolean { return getLibraryActions().clearUnavailable(bvid); }
 function openLoudnessModal(): void { getLibraryActions().openModal("loudness", "响度归一化", ""); }
-function copySelectedPlaylistSource(): void {
+function copyTextViaExecCommand(text: string): boolean {
+  const textarea = document.createElement("textarea");
+  try {
+    textarea.setAttribute("readonly", "");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.top = "0";
+    textarea.style.left = "0";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.setSelectionRange(0, text.length);
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
+}
+async function copySelectedPlaylistSource(): Promise<void> {
   const { playlists, selectedPlaylistId } = getLibrarySnapshot();
   const playlist = playlists.find(p => p.id === selectedPlaylistId) ?? playlists[0];
   const url = playlist?.source?.url;
   if (!playlist || !url) return;
   const actions = getLibraryActions();
-  const fallback = () => actions.setSourceFeedback(playlist.id, "剪贴板不可用，已选中链接，请手动复制", true);
-  if (!navigator.clipboard?.writeText) { fallback(); return; }
-  navigator.clipboard.writeText(url).then(
-    () => actions.setSourceFeedback(playlist.id, "已复制链接"),
-    () => fallback(),
-  );
+  let copied = false;
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(url); copied = true; } catch { copied = false; }
+  }
+  if (!copied) copied = copyTextViaExecCommand(url);
+  actions.setSourceFeedback(playlist.id, copied ? "已复制链接" : "剪贴板不可用，已选中链接，请手动复制", !copied);
 }
 function openSelectedPlaylistSource(): void { void getLibraryActions().openPlaylistSource(); }
 

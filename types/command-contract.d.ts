@@ -41,7 +41,7 @@ declare namespace CommandContract {
   interface Shortcuts { version: number; bindings: ShortcutBindings; }
   interface AiConfigView { apiFormat: string; baseUrl: string; model: string; hasKey: boolean; keyHint: string | null; }
   interface AiConnectionTestResult { ok: boolean; message: string; }
-  interface SyncConfigView { url: string; remoteDir: string; username: string; hasPassword: boolean; configured: boolean; deviceId: string; lastSyncedAt: number | null; lastResult: "idle" | "ok" | "error"; lastError: string; }
+  interface SyncConfigView { url: string; remoteDir: string; username: string; hasPassword: boolean; configured: boolean; deviceId: string; lastSyncedAt: number | null; lastResult: "idle" | "ok" | "error"; lastError: string; autoSync: boolean; }
   interface SyncConnectionTestResult { ok: boolean; message: string; }
   interface SyncReport { downloaded: boolean; uploaded: boolean; favorites: number; playlists: number; history: number; lastSyncedAt: number; }
   interface Lyrics { lrc: string; trans: string; hasLyric: boolean; }
@@ -154,6 +154,7 @@ interface CommandMap {
   sync_now: { args: undefined; result: CommandContract.SyncReport };
   clear_sync_credentials: { args: undefined; result: CommandContract.SyncConfigView };
   get_recent_sync_uploads: { args: undefined; result: number };
+  set_sync_auto_sync: { args: { enabled: boolean }; result: CommandContract.SyncConfigView };
 }
 
 type CommandArguments<K extends keyof CommandMap> = CommandMap[K]["args"] extends undefined

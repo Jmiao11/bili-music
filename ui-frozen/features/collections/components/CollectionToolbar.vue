@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { CollectionSnapshot } from "../collection-state.ts";
 import type { collectionCallbacks } from "../collection-port.ts";
+import { formatLocalDateTime } from "../../../shared/timestamp.ts";
 defineProps<{ state: CollectionSnapshot; favorited: boolean; callbacks: typeof collectionCallbacks }>();
 function dateLabel(timestamp: string): string {
-  const date = new Date(Number(timestamp));
-  return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString("zh-CN");
+  return formatLocalDateTime(timestamp);
 }
 </script>
 <template>

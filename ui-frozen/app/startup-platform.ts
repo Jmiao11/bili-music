@@ -75,6 +75,8 @@ function installSystemBack(): void {
 
   (window as unknown as { __androidBack?: () => boolean }).__androidBack = (): boolean => {
     try {
+      (window as unknown as { recordPlaybackDiag?: (kind: string, message: string) => void })
+        .recordPlaybackDiag?.("system-back", "invoked");
       // 队列抽屉：头部关闭按钮已移除，直接走控制器关闭。
       if (document.querySelector("#queue-drawer.is-open")) {
         queueDrawerCallbacks.close();
@@ -102,6 +104,8 @@ function installSystemBack(): void {
         document.querySelector<HTMLElement>('.nav-item[data-view="home"]')?.click();
         return true;
       }
+      (window as unknown as { recordPlaybackDiag?: (kind: string, message: string) => void })
+        .recordPlaybackDiag?.("system-back", "unhandled -> background");
       return false;
     } catch {
       return false;
@@ -109,10 +113,41 @@ function installSystemBack(): void {
   };
 }
 
+/** 安卓软键盘避让：把键盘高度写入 CSS 变量，设置面板据此让出底部；聚焦输入框时滚到可见。 */
+function installKeyboardAvoidance(): void {
+  const root = document.documentElement;
+  if (root.dataset.platform !== "android") return;
+  const viewport = window.visualViewport;
+  let focused: HTMLInputElement | null = null;
+  const apply = (): void => {
+    const inner = window.innerHeight;
+    const visible = viewport ? viewport.height : inner;
+    const keyboard = Math.max(0, inner - Math.round(visible));
+    root.style.setProperty("--kb-height", `${keyboard}px`);
+  };
+  const revealFocused = (): void => {
+    apply();
+    if (!focused || !document.querySelector("#settings-modal.is-open")) return;
+    focused.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  };
+  apply();
+  viewport?.addEventListener("resize", apply);
+  window.addEventListener("resize", apply);
+  document.addEventListener("focusin", (event) => {
+    if (!(event.target instanceof HTMLInputElement)) return;
+    focused = event.target;
+    revealFocused();
+    window.setTimeout(revealFocused, 120);
+    window.setTimeout(revealFocused, 300);
+  });
+  document.addEventListener("focusout", () => { focused = null; });
+}
+
 function initializeStartupPlatform(): void {
   const agent = navigator.userAgent;
   document.documentElement.dataset.platform = /Android/i.test(agent) ? "android" : /Macintosh|Mac OS X/i.test(agent) ? "macos" : "windows";
   applyLayoutTier();
+  installKeyboardAvoidance();
   window.addEventListener("resize", applyLayoutTier);
   window.addEventListener("orientationchange", applyLayoutTier);
   closeSettingsOnNavigate();

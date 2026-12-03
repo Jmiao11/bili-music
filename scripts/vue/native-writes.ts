@@ -76,7 +76,15 @@ const allowedWrites:Readonly<Record<string,string>>={
   "ui/mini/window-controller.ts:root.dataset.theme = [\"light\", \"image\", \"dynamic\"].includes(state.theme ?? \"\") ? state.theme ?? \"dark\" : \"dark\"": "documentElement 平台、主题与启动属性",
   "ui/mini/window-controller.ts:root.style.setProperty(\"--accent-r\",String(Number(state.accent.r)||0))": "documentElement 平台、主题与启动属性",
   "ui/mini/window-controller.ts:root.style.setProperty(\"--accent-g\",String(Number(state.accent.g)||0))": "documentElement 平台、主题与启动属性",
-  "ui/mini/window-controller.ts:root.style.setProperty(\"--accent-b\",String(Number(state.accent.b)||0))": "documentElement 平台、主题与启动属性"
+  "ui/mini/window-controller.ts:root.style.setProperty(\"--accent-b\",String(Number(state.accent.b)||0))": "documentElement 平台、主题与启动属性",
+  "ui/features/library/library-ui.ts:textarea.setAttribute(\"readonly\", \"\")": "剪贴板降级的临时离屏 textarea：不挂载 Vue 宿主、finally 移除、不进入应用树",
+  "ui/features/library/library-ui.ts:textarea.value = text": "剪贴板降级的临时离屏 textarea：不挂载 Vue 宿主、finally 移除、不进入应用树",
+  "ui/features/library/library-ui.ts:textarea.style.position = \"fixed\"": "剪贴板降级的临时离屏 textarea：不挂载 Vue 宿主、finally 移除、不进入应用树",
+  "ui/features/library/library-ui.ts:textarea.style.top = \"0\"": "剪贴板降级的临时离屏 textarea：不挂载 Vue 宿主、finally 移除、不进入应用树",
+  "ui/features/library/library-ui.ts:textarea.style.left = \"0\"": "剪贴板降级的临时离屏 textarea：不挂载 Vue 宿主、finally 移除、不进入应用树",
+  "ui/features/library/library-ui.ts:textarea.style.opacity = \"0\"": "剪贴板降级的临时离屏 textarea：不挂载 Vue 宿主、finally 移除、不进入应用树",
+  "ui/features/library/library-ui.ts:document.body.appendChild(textarea)": "剪贴板降级的临时离屏 textarea：仅在点击手势内临时选中复制，finally 移除、不进入应用树",
+  "ui/features/library/library-ui.ts:textarea.remove()": "剪贴板降级的临时离屏 textarea：复制后立即移除，不留节点"
 };
 function checkNativeWrites(root:string):void {
   const used=new Set<string>();

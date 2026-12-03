@@ -192,12 +192,13 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   get_recommendations: {version:1,items:[fixtureSearchVideoSome],generated_at:1,description:"合成"},
   export_data: "sample",
   import_data: "sample",
-  get_sync_config: { url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user", hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000, lastResult: "ok", lastError: "" },
-  save_sync_config: { url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user", hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000, lastResult: "ok", lastError: "" },
+  get_sync_config: { url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user", hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000, lastResult: "ok", lastError: "", autoSync: false },
+  save_sync_config: { url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user", hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000, lastResult: "ok", lastError: "", autoSync: false },
   test_sync_connection: { ok: true, message: "WebDAV 连接成功。" },
   sync_now: { downloaded: true, uploaded: false, favorites: 1, playlists: 1, history: 1, lastSyncedAt: 1700000000000 },
-  clear_sync_credentials: { url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "", lastSyncedAt: null, lastResult: "idle", lastError: "" },
+  clear_sync_credentials: { url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "", lastSyncedAt: null, lastResult: "idle", lastError: "", autoSync: false },
   get_recent_sync_uploads: 0,
+  set_sync_auto_sync: { url: "https://dav.jianguoyun.com/dav", remoteDir: "bili-music-sync", username: "user", hasPassword: true, configured: true, deviceId: "device-1", lastSyncedAt: 1700000000000, lastResult: "ok", lastError: "", autoSync: false },
 } satisfies { [K in keyof CommandMap]: CommandMap[K]["result"] };
 declare const invoke: CommandInvoke;
 invoke("toggle_collection_favorite", { collection: fixtureLibraryCollection });

@@ -25,8 +25,8 @@ function onFallbackMounted(vnode: { el?: unknown }): void {
 <template>
   <div id="playlist-source" class="playlist-source">
     <span class="playlist-source-label">来源：B 站收藏夹</span>
-    <button id="copy-playlist-source-button" class="playlist-source-link" type="button" @click="callbacks.copyPlaylistSource()">复制链接</button>
-    <button id="open-playlist-source-button" class="playlist-source-link" type="button" @click="callbacks.openPlaylistSource()">在 B 站打开</button>
+    <button id="copy-playlist-source-button" class="small-button quiet playlist-source-link" type="button" @click="callbacks.copyPlaylistSource()">复制链接</button>
+    <button id="open-playlist-source-button" class="small-button quiet playlist-source-link" type="button" @click="callbacks.openPlaylistSource()">在 B 站打开</button>
     <span v-if="feedback?.text" id="playlist-source-feedback" class="playlist-source-feedback" role="status" aria-live="polite">{{ feedback.text }}</span>
     <input v-if="feedback?.fallback" id="playlist-source-fallback" class="playlist-source-fallback" type="text" readonly :value="source.url" aria-label="B 站收藏夹链接" @vue:mounted="onFallbackMounted" @vue:updated="onFallbackMounted" @focus="selectFallback">
   </div>

@@ -752,6 +752,8 @@ async function loadCurrentTrack({
       await recovery.catch(() => {});
       if (!getRequestActions().isCurrent(requestVersion)) return;
     }
+    const prepareStart = performance.now();
+    window.recordPlaybackDiag("prepare-timing", "prepare-start");
     const info = await invoke("prepare_audio", {
       ...(quality !== "highest" ? { quality } : {}),
       bvId: video.bvid,
@@ -764,6 +766,7 @@ async function loadCurrentTrack({
     if (!getRequestActions().isCurrent(requestVersion)) {
       return;
     }
+    window.recordPlaybackDiag("prepare-timing", `prepare_audio +${Math.round(performance.now() - prepareStart)}ms`);
 
     getRequestActions().resetFailures();
     if (previousAudioId !== (info.audioId ?? null)) {
@@ -812,6 +815,7 @@ async function loadCurrentTrack({
     (page?.cid ?? getSessionSnapshot().currentPages[0]?.cid) && window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: { bvid: video.bvid, cid: page?.cid ?? getSessionSnapshot().currentPages[0].cid } }));
     refreshTrackLoudness();
     getRequestActions().activateAudio(requestVersion, info.audioUrl, performance.now());
+    window.recordPlaybackDiag("prepare-timing", `activate +${Math.round(performance.now() - prepareStart)}ms`);
     audio.src = info.audioUrl;
     audio.load();
     if (resumePosition !== null) {
@@ -1274,7 +1278,7 @@ resumePlayPauseButton?.addEventListener("click", (event) => {
   }
   event.preventDefault();
   event.stopImmediatePropagation();
-  void getPlaybackCommands().togglePlayPause();
+  void getPlaybackCommands().togglePlayPause("pending-resume");
 }, true);
 }
 
@@ -1336,14 +1340,28 @@ audio.addEventListener("timeupdate", event => {
 });
 }
 
+function playbackTimingDiag(event: string): void {
+  const base = getRequestSnapshot().audioActivatedAt;
+  const ms = Number.isFinite(base) && base > 0 ? Math.round(performance.now() - base) : -1;
+  window.recordPlaybackDiag(
+    "audio-timing",
+    `${event} +${ms}ms rs=${audio.readyState} ns=${audio.networkState}`,
+  );
+}
+
 function initPlaybackAudioIdentity() {
 audio.addEventListener("play", () => { getSessionActions().setPlaybackIntended(true); });
 audio.addEventListener("pause", () => { getSessionActions().setPlaybackIntended(false); });
+audio.addEventListener("loadedmetadata", () => playbackTimingDiag("loadedmetadata"));
+audio.addEventListener("canplay", () => playbackTimingDiag("canplay"));
+audio.addEventListener("canplaythrough", () => playbackTimingDiag("canplaythrough"));
+audio.addEventListener("waiting", () => playbackTimingDiag("waiting"));
 audio.addEventListener("playing", () => {
   if (getRequestActions().isCurrent(getRequestSnapshot().activeAudioVersion) &&
       getRequestSnapshot().activeAudioUrl === audio.currentSrc) {
     getSessionActions().setPlayingVersion(getRequestSnapshot().activeAudioVersion);
   }
+  playbackTimingDiag("playing");
 });
 }
 

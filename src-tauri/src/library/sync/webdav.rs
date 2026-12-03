@@ -51,7 +51,7 @@ pub(super) struct WebDav {
 
 impl WebDav {
     pub(super) fn new(target: SyncTarget, password: String) -> Result<Self, String> {
-        let client = Client::builder()
+        let client = crate::net_tls::configure(Client::builder())
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(WEBDAV_CONNECT_TIMEOUT)
             .timeout(WEBDAV_REQUEST_TIMEOUT);

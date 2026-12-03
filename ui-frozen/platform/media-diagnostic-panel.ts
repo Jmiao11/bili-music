@@ -75,9 +75,9 @@ export function installMediaDiagnosticPanel(): void {
     "button",
     {
       position: "fixed",
-      // 下移到系统状态栏与顶部“刷新/同步”按钮之下，避免与状态栏重叠导致点不到。
-      left: "12px",
+      right: "12px",
       top: "52px",
+      left: "auto",
       zIndex: "99999",
       padding: "6px 10px",
       borderRadius: "999px",
@@ -96,24 +96,11 @@ export function installMediaDiagnosticPanel(): void {
   fab.id = BUTTON_ID;
   document.body.appendChild(fab);
 
-  // 把悬浮钮贴到首页“发现音乐”标题右侧同一行（屏幕左半区），避开右侧刷新/同步与系统状态栏。
+  // 悬浮钮固定在右上角，避开左侧导航与系统状态栏。
   const positionFab = (): void => {
-    const title = document.querySelector<HTMLElement>("#view-home .home-head h1");
-    if (title) {
-      const rect = title.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0 && rect.top >= 0) {
-        const fabHeight = fab.getBoundingClientRect().height || 30;
-        const left = Math.round(rect.right + 10);
-        const top = Math.round(rect.top + (rect.height - fabHeight) / 2);
-        fab.style.left = `${left}px`;
-        fab.style.top = `${Math.max(top, 40)}px`;
-        fab.style.right = "auto";
-        return;
-      }
-    }
-    fab.style.left = "12px";
+    fab.style.right = "12px";
+    fab.style.left = "auto";
     fab.style.top = "52px";
-    fab.style.right = "auto";
   };
   positionFab();
   window.addEventListener("resize", positionFab);
@@ -184,23 +171,34 @@ export function installMediaDiagnosticPanel(): void {
     logPre.scrollTop = logPre.scrollHeight;
   };
 
-  const copyReport = async (): Promise<void> => {
+  const copyReport = async (): Promise<boolean> => {
     const text = buildReport();
-    try {
-      if (navigator.clipboard?.writeText) {
+    // 首选标准剪贴板（桌面 WebView2 / 安全上下文）。
+    if (navigator.clipboard?.writeText) {
+      try {
         await navigator.clipboard.writeText(text);
-        return;
+        return true;
+      } catch {
+        // 标准剪贴板被拒或不可用时，继续走 execCommand 降级。
       }
+    }
+    // 安卓 WebView 降级：点击手势内临时文本域选中并命令复制。
+    try {
       const textarea = document.createElement("textarea");
+      textarea.setAttribute("readonly", "");
       textarea.value = text;
       textarea.style.position = "fixed";
+      textarea.style.top = "0";
+      textarea.style.left = "0";
       textarea.style.opacity = "0";
       document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand("copy");
+      textarea.focus();
+      textarea.setSelectionRange(0, textarea.value.length);
+      const copied = document.execCommand("copy");
       textarea.remove();
+      return copied;
     } catch {
-      // 剪贴板不可用时忽略，用户仍可截图面板。
+      return false;
     }
   };
 
@@ -280,6 +278,8 @@ export function installMediaDiagnosticPanel(): void {
       wordBreak: "break-all",
       maxHeight: "30vh",
       overflowY: "auto",
+      userSelect: "text",
+      WebkitUserSelect: "text",
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
     });
     card.appendChild(logPre);
@@ -351,11 +351,14 @@ export function installMediaDiagnosticPanel(): void {
       });
     });
     copyBtn.addEventListener("click", () => {
-      void copyReport();
-      copyBtn.textContent = "已复制 ✓";
-      window.setTimeout(() => {
-        copyBtn.textContent = "复制诊断日志";
-      }, 1800);
+      copyBtn.disabled = true;
+      void copyReport().then((ok) => {
+        copyBtn.disabled = false;
+        copyBtn.textContent = ok ? "已复制 ✓" : "复制失败，可长按日志选择";
+        window.setTimeout(() => {
+          copyBtn.textContent = "复制诊断日志";
+        }, 1800);
+      });
     });
     closeBtn.addEventListener("click", stop);
     overlay.addEventListener("click", (event) => {

@@ -23,6 +23,7 @@ const paths = {
   chevronDown: "M6 9l6 6 6-6",
   check: "M5 12l4 4L19 6",
   grip: "M8 5h.01M16 5h.01M8 12h.01M16 12h.01M8 19h.01M16 19h.01",
+  sliders: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6",
 };
 </script>
 <template>

@@ -1,12 +1,46 @@
 <script setup lang="ts">
+import { ref, onMounted, onUnmounted } from "vue";
 import Icon from "../../../app/components/Icon.vue";
 import type {mainWindowRefs} from "../../../platform/main-window-refs.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../root-playback.ts";
-import { compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackProgress } from "../playback-display-view.ts";
+import { compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackProgress, audioQualityOptions } from "../playback-display-view.ts";
 import type { QueueDrawerView } from "../queue-drawer-view.ts";
 import type { queueDrawerCallbacks } from "../queue-drawer.ts";
 const props = defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks;mainWindowRefs:typeof mainWindowRefs; display: ApplicationSnapshot["playbackDisplay"]; settings: ApplicationSnapshot["playbackSettings"]; queue: ApplicationSnapshot["playbackQueue"]; controls: PlaybackControls; callbacks: PlaybackCallbacks; status: string }>();
+const sheetOpen = ref(false);
+let sheetCloseHandler: ((event: MouseEvent) => void) | null = null;
+let sheetPointerStart: { outside: boolean; x: number; y: number } | null = null;
+const SHEET_SWIPE_CLOSE_PX = 10;
+onMounted(() => {
+  sheetCloseHandler = (event: MouseEvent) => {
+    const target = event.target as Element | null;
+    if (target && target.closest("#player-more-sheet, #player-more-button")) return;
+    sheetOpen.value = false;
+  };
+  const onPointerDown = (event: PointerEvent) => {
+    const target = event.target as Element | null;
+    sheetPointerStart = { outside: !(target && target.closest("#player-more-sheet, #player-more-button")), x: event.clientX, y: event.clientY };
+  };
+  const onPointerMove = (event: PointerEvent) => {
+    if (!sheetPointerStart || !sheetPointerStart.outside) return;
+    const dx = event.clientX - sheetPointerStart.x;
+    const dy = event.clientY - sheetPointerStart.y;
+    if (Math.hypot(dx, dy) >= SHEET_SWIPE_CLOSE_PX) {
+      sheetOpen.value = false;
+      sheetPointerStart = null;
+    }
+  };
+  document.addEventListener("click", sheetCloseHandler, true);
+  document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("pointermove", onPointerMove, true);
+});
+onUnmounted(() => {
+  if (sheetCloseHandler) document.removeEventListener("click", sheetCloseHandler, true);
+  sheetCloseHandler = null;
+  sheetPointerStart = null;
+});
+const closeSheet = () => { sheetOpen.value = false; };
 const timeline = () => projectPlaybackProgress(props.display);
 const entry = () => props.queue.queue[props.queue.currentIndex];
 const group = () => entry()?.collection;
@@ -81,6 +115,7 @@ const qualityAriaLabel = () => {
           <button id="open-bilibili-bar-button" class="tool-button" type="button" aria-label="在 B站打开" @click="callbacks.openVideo(display.renderedTrack.actionTrack?.bvid ?? '')" :disabled="!display.renderedTrack.actionTrack" >
             <Icon name="external" />
           </button>
+          <button id="player-more-button" class="tool-button player-more-button" type="button" aria-label="更多播放控制" :aria-expanded="sheetOpen" aria-haspopup="dialog" @click="sheetOpen = !sheetOpen" ><Icon name="sliders" /></button>
           <button id="queue-position" :ref="element => mainWindowRefs.queueButton(element as HTMLButtonElement|null)" class="queue-position" type="button" aria-label="播放队列" aria-controls="queue-drawer" :aria-expanded="drawer.stage.open" :disabled="drawer.count === 0" @click="drawerCallbacks.toggle"><Icon name="queue" />{{ controls.queuePosition }}</button>
         </div>
         <div class="player-tool-group player-sound-tools">
@@ -88,6 +123,44 @@ const qualityAriaLabel = () => {
           <label class="volume-control" aria-label="音量">
             <Icon name="volume" />
             <input id="volume-slider" type="range" min="0" max="1" step="0.01"  :value="settings.userVolume" :style="settings.view.volumeVersion ? { '--progress': `${settings.userVolume * 100}%` } : undefined" @input="callbacks.volume(($event.target as HTMLInputElement).value)" />
+          </label>
+        </div>
+      </div>
+      <Teleport to="body">
+        <div id="player-more-backdrop" class="player-more-backdrop" :hidden="!sheetOpen" aria-hidden="true" @click="sheetOpen = false"></div>
+      </Teleport>
+      <div id="player-more-sheet" class="player-more-sheet" :hidden="!sheetOpen" role="dialog" aria-label="更多播放控制">
+        <div class="player-more-sheet-row">
+          <button type="button" class="mode-button sheet-mode-button" :class="{ 'is-active': controls.loopActive }" :data-loop-mode="controls.loopMode" :title="controls.loopLabel ?? undefined" :aria-label="controls.loopLabel ?? undefined" @click="callbacks.loop()">
+            <Icon :name="controls.loopMode === 'single' ? 'repeatOne' : 'repeat'" />
+            <span class="sheet-control-label">循环</span>
+          </button>
+          <button type="button" class="mode-button sheet-shuffle" :class="{ 'is-active': controls.shuffle }" :aria-pressed="controls.shuffle" aria-label="随机播放" @click="callbacks.shuffle(!controls.shuffle)">
+            <Icon name="shuffle" />
+            <span class="sheet-control-label">随机</span>
+          </button>
+        </div>
+        <div class="player-more-sheet-row">
+          <button type="button" class="mode-button sheet-action-button" :class="{ 'is-favorited': controls.barFavorited }" :disabled="!display.renderedTrack.actionTrack" :data-favorite-bvid="display.renderedTrack.actionTrack?.bvid ?? ''" :title="controls.barFavorited ? '♥ 已收藏' : '♡ 收藏'" :aria-label="controls.barFavorited ? '取消收藏当前歌曲' : '收藏当前歌曲'" @click="callbacks.favorite(display.renderedTrack.actionTrack)">
+            <Icon name="heart" />
+            <span class="sheet-control-label">{{ controls.barFavorited ? '♥ 已收藏' : '♡ 收藏' }}</span>
+          </button>
+          <button type="button" class="mode-button sheet-action-button" :disabled="!display.renderedTrack.actionTrack" aria-label="加入歌单" title="加入歌单" @click="closeSheet(); callbacks.addPlaylist(display.renderedTrack.actionTrack)">
+            <Icon name="plus" />
+            <span class="sheet-control-label">加入歌单</span>
+          </button>
+        </div>
+        <div class="player-more-sheet-row">
+          <span class="sheet-row-label">音质</span>
+          <div class="player-more-quality-options">
+            <button v-for="(option, value) in audioQualityOptions" :key="value" type="button" role="menuitemradio" :aria-checked="controls.audioQuality === value" :data-quality="value" :class="{ 'is-selected': controls.audioQuality === value }" @click="callbacks.qualityChoose(value)">{{ option.label }}</button>
+          </div>
+        </div>
+        <div class="player-more-sheet-row">
+          <span class="sheet-row-label">音量</span>
+          <label class="volume-control sheet-volume">
+            <Icon name="volume" />
+            <input type="range" min="0" max="1" step="0.01" :value="settings.userVolume" @input="callbacks.volume(($event.target as HTMLInputElement).value)" />
           </label>
         </div>
       </div>

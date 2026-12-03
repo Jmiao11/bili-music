@@ -9083,17 +9083,9 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   opacity: 1 !important;
 }
 
-/* 3) 歌单详情头返回按钮：桌面端默认隐藏（保持原交互），仅安卓显示；紧凑排列。 */
+/* 3) 歌单详情头返回按钮：两端均隐藏（与 ui51 一致，返回走侧栏导航或系统返回键）。 */
 :root #app #view-playlists .playlist-detail-head .playlist-back { display: none; }
 :root[data-platform="android"] #app #view-playlists .playlist-detail-head { flex-wrap: wrap !important; gap: 10px !important; }
-:root[data-platform="android"] #app #view-playlists .playlist-detail-head .playlist-back {
-  display: inline-flex !important;
-  flex: 0 0 auto !important;
-  align-self: center !important;
-  padding: 7px 12px !important;
-  font-size: 13px !important;
-  white-space: nowrap !important;
-}
 
 /* 4) 首页栏目详情顶部「‹ 发现音乐」整行隐藏（安卓靠侧滑/系统返回，DOM 保留供程序化点击）。 */
 :root[data-platform="android"] #app #view-home .home-feed-back { display: none !important; }
@@ -10062,4 +10054,103 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   body:has(#immersive-player.is-open) #app #pages-modal.settings-mask:not([hidden]) {
     bottom: calc(env(safe-area-inset-bottom, 0px) + 224px) !important;
   }
+}
+
+/* 安卓软键盘弹出时，设置面板整体让出键盘高度（高度差由 --kb-height 控制器写入）。 */
+:root[data-platform="android"] #settings-modal.settings-mask {
+  bottom: calc(58px + 20px + var(--kb-height, 0px));
+}
+:root[data-platform="android"] #settings-modal > .settings-panel {
+  max-height: calc(100dvh - var(--kb-height, 0px) - 8px) !important;
+}
+
+/* 歌单来源行：按钮对齐改名/删除次级胶囊；反馈与降级框受限宽度，详情头不被撑开、不换行增高。 */
+.playlist-source { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: nowrap; }
+.playlist-source-label { flex: 0 0 auto; white-space: nowrap; }
+.playlist-source-link { flex: 0 0 auto; }
+.playlist-source-feedback { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.playlist-source-fallback { flex: 0 1 auto; width: 120px; min-width: 0; max-width: 120px; height: 28px; min-height: 28px; overflow: hidden; text-overflow: ellipsis; }
+/* 竖屏“更多播放控制”溢出弹层：横屏隐藏，窄屏收纳循环/随机/音质/音量。 */
+.player-more-button,
+.player-more-sheet,
+.player-more-backdrop { display: none !important; }
+
+@media (max-width: 900px) {
+  :root #app #result .player-more-button {
+    display: inline-flex !important; width: 44px; height: 44px; flex: none; align-items: center; justify-content: center;
+    gap: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text2);
+  }
+  :root #app #result .player-more-button:hover { background: var(--hover); color: var(--text); }
+  :root #app #result .player-more-button[aria-expanded="true"] { color: var(--accent-text); }
+
+  :root body > .player-more-backdrop:not([hidden]) {
+    display: block; position: fixed; inset: 0; z-index: var(--z-modal); background: transparent;
+  }
+
+  :root #app #result .player-more-sheet:not([hidden]) {
+    display: flex !important; flex-direction: column; gap: 10px;
+    position: absolute; bottom: calc(100% + 8px); left: 8px; right: 8px;
+    padding: 12px; border-radius: 16px;
+    background: color-mix(in srgb, var(--floating-surface) 80%, transparent);
+    backdrop-filter: blur(20px) saturate(1.3);
+    -webkit-backdrop-filter: blur(20px) saturate(1.3);
+    border: 1px solid color-mix(in srgb, var(--track-line) 70%, transparent);
+    box-shadow: 0 -12px 34px rgb(0 0 0 / 38%); z-index: 900;
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root #app #result .player-more-sheet:not([hidden]) { background: var(--floating-surface); }
+  }
+
+  .player-more-sheet-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; }
+  .sheet-row-label { width: 40px; flex: none; font-size: 12.5px; color: var(--text2); }
+  .sheet-control-label { font-size: 11px; line-height: 12px; }
+
+  :root #app #result .player-more-sheet .mode-button,
+  :root #app #result .player-more-sheet .sheet-shuffle,
+  :root #app #result .player-more-sheet .sheet-action-button {
+    display: inline-grid !important; flex: 0 0 64px; grid-template-rows: 20px 12px; justify-items: center; align-content: center; row-gap: 4px;
+    padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text2); font: inherit;
+  }
+  .player-more-sheet .ui-icon { width: 20px; height: 20px; }
+
+  /* 收藏 / 加入歌单独占一行，固定宽度靠左排列（与循环/随机同宽），文字不换行；禁用态降透明度。 */
+  :root #app #result .player-more-sheet .sheet-action-button .sheet-control-label { white-space: nowrap; }
+  :root #app #result .player-more-sheet .sheet-action-button:disabled { opacity: 0.35; }
+
+  /* 选中/开启：仅图标与文字高亮，不铺常驻底色；按压反馈由原生 :active 承担。 */
+  :root #app #result .player-more-sheet .mode-button.is-active,
+  :root #app #result .player-more-sheet .sheet-shuffle.is-active,
+  :root #app #result .player-more-sheet .sheet-action-button.is-favorited {
+    color: var(--accent-text); --icon-color: var(--accent-text);
+  }
+
+  .player-more-quality-options { display: flex; flex: 1 1 auto; gap: 6px; flex-wrap: wrap; }
+  .player-more-quality-options button {
+    min-height: 34px; padding: 6px 12px; border: 0.5px solid var(--line); border-radius: 999px;
+    background: transparent; color: var(--text2); font: inherit; font-size: 12.5px;
+  }
+  .player-more-quality-options button.is-selected { color: var(--accent-text); border-color: var(--accent); background: var(--accent-dim); }
+  .sheet-volume { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; }
+  .sheet-volume input[type="range"] { flex: 1 1 auto; }
+}
+/* 触摸设备：运输按钮只清 :hover 残留背景，保留原生 :active 按压反馈（不自定义定时消失、不改按压色）。 */
+:root[data-platform="android"] .player-bar .transport-controls .icon-button:hover,
+:root[data-platform="android"] .player-bar .transport-controls .mode-button:hover,
+:root[data-platform="android"] .player-bar .transport-controls .shuffle-control span:hover {
+  background: transparent !important;
+}
+/* 运输按钮 :active 按压反馈：按住期间显示主题按压底色，抬手即撤；不使用强调色。 */
+:root[data-platform="android"] .player-bar .transport-controls .icon-button:active,
+:root[data-platform="android"] .player-bar .transport-controls .mode-button:active,
+:root[data-platform="android"] .player-bar .transport-controls .shuffle-control span:active {
+  background: var(--track-hover, var(--hover, var(--panel-raised))) !important;
+}
+/* 沉浸页上一首/下一首按压反馈：android 先清 :hover 残留常驻背景，仅保留原生 :active 按压底色（不含播放与分P按钮），与主运输栏同款。 */
+:root[data-platform="android"] #immersive-previous-button:hover,
+:root[data-platform="android"] #immersive-next-button:hover {
+  background: transparent !important;
+}
+:root[data-platform="android"] #immersive-previous-button:active,
+:root[data-platform="android"] #immersive-next-button:active {
+  background: var(--track-hover, var(--hover, var(--panel-raised))) !important;
 }

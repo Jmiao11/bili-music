@@ -24,13 +24,13 @@ test("settings WebDAV sync buttons, privacy, library reload, and import warning"
   t.after(unsubscribe);
 
   const syncedFavorites = [{ kind: "video", entryId: "video:bv1rw4y1q7o7", video: { bvid: "BV1rW4y1Q7o7", title: "云端同步曲目", uploader: "测试UP", thumbnailUrl: "", durationSeconds: 120, addedAt: "1700000000000" } }];
-  let currentSync = { url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "", lastSyncedAt: null as number | null, lastResult: "idle" as "idle" | "ok" | "error", lastError: "" };
+  let currentSync = { url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "", lastSyncedAt: null as number | null, lastResult: "idle" as "idle" | "ok" | "error", lastError: "", autoSync: false };
   let remoteApplied = false;
 
   h.reply(async (command, args) => {
     if (command === "get_sync_config") return currentSync;
     if (command === "save_sync_config") {
-      currentSync = { url: String(args.url), remoteDir: String(args.remoteDir), username: String(args.username), hasPassword: true, configured: true, deviceId: "dev-1", lastSyncedAt: currentSync.lastSyncedAt, lastResult: "idle", lastError: "" };
+      currentSync = { url: String(args.url), remoteDir: String(args.remoteDir), username: String(args.username), hasPassword: true, configured: true, deviceId: "dev-1", lastSyncedAt: currentSync.lastSyncedAt, lastResult: "idle", lastError: "", autoSync: currentSync.autoSync };
       return currentSync;
     }
     if (command === "test_sync_connection") return { ok: true, message: "WebDAV 连接成功。" };
@@ -40,7 +40,11 @@ test("settings WebDAV sync buttons, privacy, library reload, and import warning"
       return { downloaded: true, uploaded: false, favorites: 1, playlists: 0, history: 0, lastSyncedAt: 1700000000000 };
     }
     if (command === "clear_sync_credentials") {
-      currentSync = { url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "", lastSyncedAt: null, lastResult: "idle", lastError: "" };
+      currentSync = { url: "", remoteDir: "", username: "", hasPassword: false, configured: false, deviceId: "", lastSyncedAt: null, lastResult: "idle", lastError: "", autoSync: false };
+      return currentSync;
+    }
+    if (command === "set_sync_auto_sync") {
+      currentSync = { ...currentSync, autoSync: Boolean(args.enabled) };
       return currentSync;
     }
     if (command === "list_favorites") return remoteApplied ? syncedFavorites : [];

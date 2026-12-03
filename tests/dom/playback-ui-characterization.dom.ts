@@ -99,8 +99,11 @@ test("playback real DOM queue modes page group metadata and favorites keep their
   assert.equal(h.node("player-pages-button").hidden, false); assert.equal(h.node("player-pages-button").parentElement?.hidden, false);
   assert.equal(h.node<HTMLButtonElement>("favorite-current-button").disabled, false); assert.equal(h.node("favorite-current-button").dataset.favoriteBvid, track(1).bvid);
   assert.equal(h.node("title").textContent, "一"); assert.equal(h.node("uploader").textContent, "作者");
-  h.dispatch(h.node("loop-mode-button"), "click"); assert.equal(h.node("loop-mode-button").dataset.loopMode, "list"); assert.equal(h.node("loop-mode-button").title, "列表循环");
-  const shuffle = h.node<HTMLInputElement>("shuffle-toggle"); shuffle.checked = true; h.dispatch(shuffle, "change"); assert.equal(h.core.getQueueSnapshot().shuffle, true);
+  const loopModeButton = h.node("loop-mode-button");
+  h.dispatch(loopModeButton, "click"); assert.equal(loopModeButton.dataset.loopMode, "list"); assert.equal(loopModeButton.title, "列表循环"); assert.equal(loopModeButton.classList.contains("is-active"), true);
+  h.dispatch(loopModeButton, "click"); assert.equal(loopModeButton.dataset.loopMode, "single"); assert.equal(loopModeButton.classList.contains("is-active"), true);
+  h.dispatch(loopModeButton, "click"); assert.equal(loopModeButton.dataset.loopMode, "sequence"); assert.equal(loopModeButton.classList.contains("is-active"), false);
+  const shuffle = h.node<HTMLInputElement>("shuffle-toggle"); shuffle.checked = true; h.dispatch(shuffle, "change"); assert.equal(h.core.getQueueSnapshot().shuffle, true); assert.equal(shuffle.checked, true);
 });
 
 test("lyrics real DOM manual draft remains uncontrolled and candidate UI keeps exact messages", async t => {

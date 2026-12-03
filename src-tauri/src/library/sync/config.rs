@@ -27,6 +27,8 @@ pub(super) struct SyncConfigFile {
     pub(super) remote_size: Option<u64>,
     pub(super) last_result: SyncResult,
     pub(super) last_error: String,
+    #[serde(default)]
+    pub(super) auto_sync: Option<bool>,
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
@@ -50,6 +52,7 @@ pub(crate) struct SyncConfigView {
     last_synced_at: Option<u64>,
     last_result: SyncResult,
     last_error: String,
+    auto_sync: bool,
 }
 
 pub(super) struct SyncTarget {
@@ -60,6 +63,9 @@ pub(super) struct SyncTarget {
 
 fn parse_webdav_url(input: &str) -> Result<Url, String> {
     let input = input.trim();
+    if input.is_empty() {
+        return Err("请填写 WebDAV 地址。".to_owned());
+    }
     let (_, remainder) = input
         .split_once("://")
         .ok_or_else(|| "WebDAV 地址无效。".to_owned())?;
@@ -128,7 +134,10 @@ impl SyncTarget {
             return Err("WebDAV 远端目录无效。".to_owned());
         }
         let username = username.trim();
-        if username.is_empty() || username.contains(':') || username.chars().any(char::is_control) {
+        if username.is_empty() {
+            return Err("请填写 WebDAV 用户名。".to_owned());
+        }
+        if username.contains(':') || username.chars().any(char::is_control) {
             return Err("WebDAV 用户名无效。".to_owned());
         }
         Ok(Self {
@@ -206,6 +215,7 @@ fn config_view(
         last_synced_at,
         last_result: config.last_result,
         last_error: config.last_error,
+        auto_sync: config.auto_sync.unwrap_or(false),
     }
 }
 
@@ -267,6 +277,7 @@ pub(super) fn save_config(
                 remote_size: None,
                 last_result: SyncResult::Idle,
                 last_error: String::new(),
+                auto_sync: None,
             }
         }
     };
@@ -291,6 +302,27 @@ pub(super) fn clear_credentials(
             .map_err(|_| "无法删除 WebDAV 同步配置。".to_owned())?;
     }
     Ok(SyncConfigView::default())
+}
+
+pub(super) fn set_auto_sync(
+    root: &Path,
+    credentials: &dyn CredentialStore,
+    enabled: bool,
+) -> Result<SyncConfigView, String> {
+    let guard = storage::lock_storage()?;
+    let Some(config) = read_config(&guard, root)? else {
+        return Ok(SyncConfigView::default());
+    };
+    let target = config.target()?;
+    let has_password = credentials
+        .get_password(&target.keyring_account())?
+        .is_some();
+    let mut updated = config;
+    updated.auto_sync = Some(enabled);
+    let files = [updated.staged_file()?];
+    storage::staged_commit(&guard, root, &files)?;
+    let meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE))?;
+    Ok(config_view(updated, has_password, meta.last_synced_at))
 }
 
 pub(super) fn connection_password(

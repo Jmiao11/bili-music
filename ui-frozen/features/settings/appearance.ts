@@ -1,7 +1,7 @@
 import { installPageCallbacks, pageCallbacks } from "../../app/root-controls.ts";
 import { clearSavedSearchHistory } from "../search/search.ts";
-import { installSettingsCallbacks, initializeTrackColumnPreferences } from "./root-settings.ts";
-import { clearAiKeyDraft, readAiKeyDraft } from "../../platform/draft-ports.ts";
+import { installSettingsCallbacks, initializeTrackColumnPreferences, notifySyncCompleted } from "./root-settings.ts";
+import { clearAiKeyDraft, clearSyncPasswordDraft, readAiKeyDraft, readSyncPasswordDraft } from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { createPlaybackCommands } from "../playback/playback-commands.ts";
 import { effectivePlaybackVolume } from "../playback/playback-settings-state.ts";
@@ -73,21 +73,29 @@ const saveAiConfigButton = document.querySelector<HTMLButtonElement>("#save-ai-c
 const testAiConnectionButton = document.querySelector<HTMLButtonElement>("#test-ai-connection-button")!;
 const aiConfigStatus = document.querySelector<HTMLElement>("#ai-config-status")!;
 const syncUrlInput = document.querySelector<HTMLInputElement>("#sync-url-input")!;
+const syncRemoteDirInput = document.querySelector<HTMLInputElement>("#sync-remote-dir-input")!;
 const syncUsernameInput = document.querySelector<HTMLInputElement>("#sync-username-input")!;
-const syncPasswordInput = document.querySelector<HTMLInputElement>("#sync-password-input")!;
-const syncCheckSecondsInput = document.querySelector<HTMLInputElement>("#sync-check-seconds-input")!;
-const syncDebounceSecondsInput = document.querySelector<HTMLInputElement>("#sync-debounce-seconds-input")!;
-const syncBackoffFirstInput = document.querySelector<HTMLInputElement>("#sync-backoff-first-input")!;
-const syncBackoffMaxInput = document.querySelector<HTMLInputElement>("#sync-backoff-max-input")!;
-const syncBackoffEnabled = document.querySelector<HTMLInputElement>("#sync-backoff-enabled")!;
-const syncThrottleEnabled = document.querySelector<HTMLInputElement>("#sync-throttle-enabled")!;
-const syncOnExitEnabled = document.querySelector<HTMLInputElement>("#sync-on-exit-enabled")!;
 const shortcutRecordButtons = [...document.querySelectorAll<HTMLButtonElement & { dataset: DOMStringMap & { shortcutAction: ShortcutAction } }>("[data-shortcut-action]")];
 
 const playerAudio = document.querySelector<HTMLAudioElement>("#audio")!;
 const openImmersiveButton = document.querySelector<HTMLButtonElement>("#open-immersive-button")!;
 const immersivePlayer = document.querySelector<HTMLElement>("#immersive-player")!;
 const loudnessNormalizationToggle = document.querySelector<HTMLInputElement>("#loudness-normalization-toggle")!;
+
+// 起播旧会话清理时插件可能补发一条迟到的 pause；在新曲 play 后的短窗口内忽略第一条，
+// 避免它打断刚建立的播放意图。窗口外、已抑制后、或播放器本就暂停的 pause 照常转发。
+const STALE_PAUSE_WINDOW_MS = 1500;
+let lastAudioPlayAt = 0;
+let stalePauseSuppressed = false;
+let staleGuardBound = false;
+function bindAudioPlayStaleGuard(): void {
+  if (staleGuardBound || !playerAudio) return;
+  staleGuardBound = true;
+  playerAudio.addEventListener("play", () => {
+    lastAudioPlayAt = Date.now();
+    stalePauseSuppressed = false;
+  });
+}
 
 let playbackDisplayMounted = false;
 
@@ -103,7 +111,7 @@ function getSettingsActions() {
   if (!settingsMounted) {
     settingsMounted = true;
     let previous: SettingsSnapshot | null = null;
-    const render = () => { const current = store.getState().settings; if (current === previous) return; renderSettingsSnapshot(current, previous, settingsDom()); if (current.view.ai.clearKeyVersion && current.view.ai.clearKeyVersion !== previous?.view.ai.clearKeyVersion) clearAiKeyDraft(); previous = current; };
+    const render = () => { const current = store.getState().settings; if (current === previous) return; renderSettingsSnapshot(current, previous, settingsDom()); if (current.view.ai.clearKeyVersion && current.view.ai.clearKeyVersion !== previous?.view.ai.clearKeyVersion) clearAiKeyDraft(); if (current.view.sync.clearPasswordVersion && current.view.sync.clearPasswordVersion !== previous?.view.sync.clearPasswordVersion) clearSyncPasswordDraft(); previous = current; };
     store.subscribe(render);
     render();
   }
@@ -328,6 +336,7 @@ function shouldForwardMediaSessionAction(action: string, paused: boolean) {
 }
 
 function registerMediaSessionActionHandlers() {
+  bindAudioPlayStaleGuard();
   if (isAndroidMediaBridgeAvailable()) {
     androidMediaSession.onAction((event) => {
       window.recordPlaybackDiag?.("external-control", `Android Media Session ${event.action}`);
@@ -336,7 +345,7 @@ function registerMediaSessionActionHandlers() {
           case "play": {
             const pausedForPlay = getPlaybackCommands().isPaused();
             if (shouldForwardMediaSessionAction("play", pausedForPlay)) {
-              void getPlaybackCommands().togglePlayPause();
+              void getPlaybackCommands().togglePlayPause("android-media");
             } else {
               window.recordPlaybackDiag?.("external-control", "play ignored by guard (already playing)");
             }
@@ -344,8 +353,14 @@ function registerMediaSessionActionHandlers() {
           }
           case "pause": {
             const pausedForPause = getPlaybackCommands().isPaused();
+            const sincePlay = lastAudioPlayAt > 0 ? Date.now() - lastAudioPlayAt : Number.POSITIVE_INFINITY;
+            if (!stalePauseSuppressed && !pausedForPause && sincePlay >= 0 && sincePlay < STALE_PAUSE_WINDOW_MS) {
+              stalePauseSuppressed = true;
+              window.recordPlaybackDiag?.("external-control", `pause suppressed: stale ${sincePlay}ms after play`);
+              break;
+            }
             if (shouldForwardMediaSessionAction("pause", pausedForPause)) {
-              void getPlaybackCommands().togglePlayPause();
+              void getPlaybackCommands().togglePlayPause("android-media");
             } else {
               window.recordPlaybackDiag?.("external-control", "pause ignored by guard (already paused)");
             }
@@ -363,7 +378,7 @@ function registerMediaSessionActionHandlers() {
             if (typeof event.seekPosition === "number") getPlaybackCommands().seekTo(event.seekPosition);
             break;
           case "stop":
-            if (!getPlaybackCommands().isPaused()) void getPlaybackCommands().togglePlayPause();
+            if (!getPlaybackCommands().isPaused()) void getPlaybackCommands().togglePlayPause("android-stop");
             break;
         }
       } catch (error) {
@@ -377,7 +392,7 @@ function registerMediaSessionActionHandlers() {
     controls.setActionHandler("play", () => {
       window.recordPlaybackDiag?.("external-control", "Media Session play");
       if (shouldForwardMediaSessionAction("play", getPlaybackCommands().isPaused())) {
-        void getPlaybackCommands().togglePlayPause();
+        void getPlaybackCommands().togglePlayPause("desktop-media");
       } else {
         window.recordPlaybackDiag?.("external-control", "Media Session play ignored: already playing");
       }
@@ -385,7 +400,7 @@ function registerMediaSessionActionHandlers() {
     controls.setActionHandler("pause", () => {
       window.recordPlaybackDiag?.("external-control", "Media Session pause");
       if (shouldForwardMediaSessionAction("pause", getPlaybackCommands().isPaused())) {
-        void getPlaybackCommands().togglePlayPause();
+        void getPlaybackCommands().togglePlayPause("desktop-media");
       } else {
         window.recordPlaybackDiag?.("external-control", "Media Session pause ignored: already paused");
       }
@@ -434,7 +449,7 @@ function initializeTaskbarControls() {
     }
     if (payload === "play_pause") {
       window.recordPlaybackDiag?.("external-control", "taskbar play_pause");
-      void getPlaybackCommands().togglePlayPause();
+      void getPlaybackCommands().togglePlayPause("taskbar");
     } else if (payload === "previous") {
       getPlaybackCommands().previous();
     } else if (payload === "next") {
@@ -481,7 +496,7 @@ function initializeGlobalShortcutControls() {
       getPlaybackCommands().previous();
     } else if (payload === "play_pause") {
       window.recordPlaybackDiag?.("external-control", "global shortcut play_pause");
-      void getPlaybackCommands().togglePlayPause();
+      void getPlaybackCommands().togglePlayPause("shortcut");
     } else if (payload === "next") {
       getPlaybackCommands().next();
     } else if (payload === "volume_up") {
@@ -597,24 +612,6 @@ async function restoreAiConfig() {
   await getSettingsActions().restoreAi();
 }
 
-function syncInput() {
-  return {
-    url: syncUrlInput.value, username: syncUsernameInput.value, password: syncPasswordInput.value,
-    checkSeconds: syncCheckSecondsInput.value, debounceSeconds: syncDebounceSecondsInput.value,
-    backoffEnabled: syncBackoffEnabled.checked,
-    backoffFirstSeconds: syncBackoffFirstInput.value, backoffMaxSeconds: syncBackoffMaxInput.value,
-    throttleEnabled: syncThrottleEnabled.checked, syncOnExit: syncOnExitEnabled.checked
-  };
-}
-
-async function restoreSyncConfig() { await getSettingsActions().restoreSync(); }
-
-async function saveSyncConfig() { await getSettingsActions().saveSync(syncInput()); }
-
-async function testSyncConnection() { await getSettingsActions().testSync(syncInput()); }
-
-async function runSyncNow() { await getSettingsActions().runSync(); }
-
 async function saveAiConfig() {
   if (!aiApiFormatSelect || !aiBaseUrlInput || !aiModelInput || !aiApiKeyInput || !saveAiConfigButton || !aiConfigStatus) return;
   const input = () => ({ apiFormat: selectedAiApiFormat(), baseUrl: aiBaseUrlInput.value, model: aiModelInput.value, apiKey: readAiKeyDraft() });
@@ -624,6 +621,33 @@ async function saveAiConfig() {
 async function testAiConnection() {
   if (!testAiConnectionButton || !aiConfigStatus || !aiApiFormatSelect || !aiBaseUrlInput || !aiModelInput || !aiApiKeyInput) return;
   await getSettingsActions().testAi({ apiFormat: selectedAiApiFormat(), baseUrl: aiBaseUrlInput.value, model: aiModelInput.value, apiKey: readAiKeyDraft() });
+}
+
+function readSyncInput() {
+  return { url: syncUrlInput?.value ?? "", remoteDir: syncRemoteDirInput?.value ?? "", username: syncUsernameInput?.value ?? "", password: readSyncPasswordDraft() };
+}
+
+async function restoreSyncConfig() {
+  if (!syncUrlInput || !syncRemoteDirInput || !syncUsernameInput) return;
+  await getSettingsActions().restoreSync();
+}
+
+async function saveSyncConfig() {
+  if (!syncUrlInput || !syncRemoteDirInput || !syncUsernameInput) return;
+  await getSettingsActions().saveSync(readSyncInput());
+}
+
+async function testSyncConnection() {
+  if (!syncUrlInput || !syncRemoteDirInput || !syncUsernameInput) return;
+  await getSettingsActions().testSync(readSyncInput());
+}
+
+async function runSyncNow() {
+  await getSettingsActions().syncNow(() => notifySyncCompleted());
+}
+
+async function clearSyncConfig() {
+  await getSettingsActions().clearSyncCredentials();
 }
 
 async function openBilibiliVideo(bvid: string) {
@@ -774,7 +798,8 @@ installSettingsCallbacks({
     }
   },
   saveAi: saveAiConfig, testAi: testAiConnection, aiFormat: updateAiBaseUrlPlaceholder,
-  saveSync: saveSyncConfig, testSync: testSyncConnection, syncNow: runSyncNow,
+  saveSync: saveSyncConfig, testSync: testSyncConnection, syncNow: runSyncNow, clearSync: clearSyncConfig,
+  setAutoSync: enabled => { void getSettingsActions().setAutoSync(enabled); },
   source: async value => { await getSettingsActions().changeSource(value); }, quality: changeAudioQuality, cache: saveAudioCacheSettings,
   collection: (kind,value) => getSettingsActions().saveCollection(kind,value), clearCache: async () => { await getSettingsActions().clearCache(); },
 });
@@ -809,7 +834,10 @@ installSettingsCallbacks({exportData: async () => {
 }});
 
 installSettingsCallbacks({importData: async () => {
-  const ok = window.confirm("导入会用所选备份覆盖当前的收藏、歌单、听歌记录、AI 配置与背景，且不可撤销。确定继续？");
+  const syncConfigured = getSettingsSnapshot().sync.configured;
+  const ok = window.confirm(syncConfigured
+    ? "导入会把资料库恢复成备份的样子，下次同步时也会同步到其他设备。导入会覆盖当前的收藏、歌单、听歌记录、AI 配置与背景，且不可撤销。确定继续？"
+    : "导入会用所选备份覆盖当前的收藏、歌单、听歌记录、AI 配置与背景，且不可撤销。确定继续？");
   if (!ok) return;
   getSettingsActions().setDataBusy("backupImport", true);
   try {
@@ -855,10 +883,10 @@ window.addEventListener("bilibili-music-trackchange", (event) => {
 
 installPlaybackCallbacks({
   qualityChoose: changeAudioQuality,
-  toggle: () => { void getPlaybackCommands().togglePlayPause(); },
+  toggle: () => { void getPlaybackCommands().togglePlayPause("play-button"); },
   toggleImmersive: () => {
     window.recordPlaybackDiag?.("external-control", "immersive button");
-    void getPlaybackCommands().togglePlayPause();
+    void getPlaybackCommands().togglePlayPause("immersive");
   },
   previousImmersive: () => { getPlaybackCommands().previous(); },
   nextImmersive: () => { getPlaybackCommands().next(); },

@@ -49,6 +49,20 @@ fn record_upload() {
     prune_uploads(&mut queue);
 }
 
+/// 自动同步开关：配置缺失、损坏或未显式开启时都视为关闭；手动“立即同步”不受此开关影响。
+pub(crate) fn auto_sync_enabled() -> bool {
+    let Ok(root) = library_root() else {
+        return false;
+    };
+    let Ok(guard) = storage::lock_storage() else {
+        return false;
+    };
+    match read_config(&guard, &root) {
+        Ok(Some(config)) => config.auto_sync.unwrap_or(false),
+        _ => false,
+    }
+}
+
 fn prune_uploads(queue: &mut VecDeque<Instant>) {
     while let Some(front) = queue.front() {
         if front.elapsed() >= UPLOAD_WINDOW {
@@ -83,6 +97,9 @@ pub(crate) fn spawn_auto_sync() {
                 BASE_CHECK_SECS
             };
             tokio::time::sleep(jittered(interval)).await;
+            if !auto_sync_enabled() {
+                continue;
+            }
             let root = match library_root() {
                 Ok(root) => root,
                 Err(_) => continue,

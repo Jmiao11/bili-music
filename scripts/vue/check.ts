@@ -11,6 +11,7 @@ const importRegisterKey = (file: string) => file.replace(/^ui-frozen\//, "ui/");
 const fixture = "tests/fixtures/vue/ToolchainSmoke.vue";
 const vueImports: Record<string, string[]> = {
   "ui/features/playback/components/QueueDrawer.vue": ["vue"],
+  "ui/features/playback/components/PlaybackBar.vue": ["vue"],
   "ui/features/playback/components/QueueDrawerRow.vue": ["vue"],
   "ui/features/settings/components/FloatingBackdrop.vue": ["vue"],
   "ui/app/track-columns.ts": ["vue"],
