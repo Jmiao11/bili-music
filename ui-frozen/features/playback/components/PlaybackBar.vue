@@ -140,6 +140,20 @@ const qualityAriaLabel = () => {
             <span class="sheet-control-label">随机</span>
           </button>
         </div>
+        <div class="player-more-sheet-row row-action-mode-row" role="group" aria-label="曲目行操作模式">
+          <button type="button" class="mode-button sheet-mode-button" :class="{ 'is-active': controls.rowActionMode === 'queue' }" :aria-pressed="controls.rowActionMode === 'queue'" aria-label="曲目行显示下一首播放" @click="callbacks.setRowActionMode('queue')">
+            <Icon name="queueNext" />
+            <span class="sheet-control-label">下一首</span>
+          </button>
+          <button type="button" class="mode-button sheet-mode-button" :class="{ 'is-active': controls.rowActionMode === 'favorite' }" :aria-pressed="controls.rowActionMode === 'favorite'" aria-label="曲目行显示收藏" @click="callbacks.setRowActionMode('favorite')">
+            <Icon name="heart" />
+            <span class="sheet-control-label">收藏</span>
+          </button>
+          <button type="button" class="mode-button sheet-mode-button" :class="{ 'is-active': controls.rowActionMode === 'remove' }" :aria-pressed="controls.rowActionMode === 'remove'" :disabled="!controls.rowActionRemoveEnabled" aria-label="曲目行显示从歌单删除" :title="controls.rowActionRemoveEnabled ? '从歌单删除曲目' : '仅歌单内可使用删除模式'" @click="callbacks.setRowActionMode('remove')">
+            <Icon name="minus" />
+            <span class="sheet-control-label">删除</span>
+          </button>
+        </div>
         <div class="player-more-sheet-row">
           <button type="button" class="mode-button sheet-action-button" :class="{ 'is-favorited': controls.barFavorited }" :disabled="!display.renderedTrack.actionTrack" :data-favorite-bvid="display.renderedTrack.actionTrack?.bvid ?? ''" :title="controls.barFavorited ? '♥ 已收藏' : '♡ 收藏'" :aria-label="controls.barFavorited ? '取消收藏当前歌曲' : '收藏当前歌曲'" @click="callbacks.favorite(display.renderedTrack.actionTrack)">
             <Icon name="heart" />

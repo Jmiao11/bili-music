@@ -2,6 +2,7 @@ import { installQueueDrawerPlayback } from "../features/playback/queue-drawer.ts
 import { clearPlaybackQueue, playListItem, playQueueIndex, removeQueueEntry } from "../features/playback/playback-core.ts";
 import { installRecentController } from "../features/recent/recent-controller.ts";
 import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/root-lists.ts";
+import { installRowActionReset, isPlaylistDetail } from "../features/tracks/row-action-state.ts";
 import { readApplicationStore } from "../store/application-store.ts";
 import {finishPagesTransition} from "../features/pages/pages-view.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
@@ -26,6 +27,7 @@ import { getPlaybackCommands, isLoudnessNormalizationEnabled, setActiveView } fr
 initializeRootLists();
 installRecentController(readApplicationStore(), window);
 installLibraryFilter(readApplicationStore(), cancelLibraryFilterDrag);
+installRowActionReset(readApplicationStore());
 initPlaybackDiagnostics();
 initPlaybackNotice();
 
@@ -90,6 +92,7 @@ installQueueDrawerPlayback(playQueueIndex, removeQueueEntry, clearPlaybackQueue,
 initPlaybackModes();
 
 installPlaybackCallbacks({ favorite: track => { if (track) void toggleFavorite(track); }, addPlaylistImmersive: track => { if (track) choosePlaylistAndAdd(track); } });
+installPlaybackCallbacks({ setRowActionMode: mode => { const store = readApplicationStore(); if (mode === "remove" && !isPlaylistDetail(store.getState())) return; store.actions.rowAction.setRowActionMode(mode); } });
 
 
 

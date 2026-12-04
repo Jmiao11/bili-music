@@ -77,6 +77,11 @@ function installSystemBack(): void {
     try {
       (window as unknown as { recordPlaybackDiag?: (kind: string, message: string) => void })
         .recordPlaybackDiag?.("system-back", "invoked");
+      // 更多播放控制弹层：最上层模态，侧滑/返回优先关闭；复用更多按钮切换关闭，不新增监听。
+      if (document.querySelector("#player-more-sheet:not([hidden])")) {
+        document.querySelector("#player-more-button")?.click();
+        return true;
+      }
       // 队列抽屉：头部关闭按钮已移除，直接走控制器关闭。
       if (document.querySelector("#queue-drawer.is-open")) {
         queueDrawerCallbacks.close();

@@ -3,20 +3,24 @@ import { projectPlaybackControls } from "./playback-display-view.ts";
 import type { LyricsCandidate } from "../immersive/lyrics-display-state.ts";
 import { readApplicationStore } from "../../store/application-store.ts";
 import { playerQualityRefs } from "../../platform/main-window-refs.ts";
+import { isPlaylistDetail, type RowActionMode } from "../tracks/row-action-state.ts";
 
-type PlaybackControls = ReturnType<typeof projectPlaybackControls> & { barFavorited: boolean; immersiveFavorited: boolean; audioQuality: CommandContract.AudioQuality };
+type PlaybackControls = ReturnType<typeof projectPlaybackControls> & { barFavorited: boolean; immersiveFavorited: boolean; audioQuality: CommandContract.AudioQuality; rowActionMode: RowActionMode; rowActionRemoveEnabled: boolean };
 let rootPlaybackControls: PlaybackControls | null = null;
 let dependencies: readonly unknown[] = [];
 function projectRootPlayback(state: ApplicationSnapshot): PlaybackControls {
   const barBvid = state.playbackDisplay.renderedTrack.actionTrack?.bvid ?? "";
   const immersiveBvid = state.playbackDisplay.currentTrack.actionTrack?.bvid ?? "";
-  const next = [state.playbackQueue, state.playbackSession.currentPages, state.library.favoriteBvids, barBvid, immersiveBvid, state.settings.audioQuality];
+  const inPlaylist = isPlaylistDetail(state);
+  const rowActionMode: RowActionMode = state.rowAction.mode === "remove" && !inPlaylist ? "queue" : state.rowAction.mode;
+  const next = [state.playbackQueue, state.playbackSession.currentPages, state.library.favoriteBvids, barBvid, immersiveBvid, state.settings.audioQuality, state.rowAction.mode, state.library.view.playlistDetail, state.library.selectedPlaylistId, state.settings.session.currentView];
   if (rootPlaybackControls && next.every((value, index) => value === dependencies[index])) return rootPlaybackControls;
   const projected = projectPlaybackControls(state.playbackQueue, state.playbackSession, state.library.favoriteBvids);
   rootPlaybackControls = { ...projected,
     barFavorited: state.library.favoriteBvids.has(barBvid.toLowerCase()),
     immersiveFavorited: state.library.favoriteBvids.has(immersiveBvid.toLowerCase()),
     audioQuality: state.settings.audioQuality,
+    rowActionMode, rowActionRemoveEnabled: inPlaylist,
     ...(projected.pagesHidden && rootPlaybackControls ? { pagesText: rootPlaybackControls.pagesText, pagesLabel: rootPlaybackControls.pagesLabel } : {}),
     ...(projected.loopLabel === null && rootPlaybackControls ? { loopLabel: rootPlaybackControls.loopLabel, loopActive: rootPlaybackControls.loopActive, shuffle: rootPlaybackControls.shuffle } : {}),
   };
@@ -31,6 +35,7 @@ type PlaybackCallbacks = {
   favorite(track: CommandContract.TrackSnapshotInput | null): void; addPlaylist(track: CommandContract.TrackSnapshotInput | null): void; addPlaylistImmersive(track: CommandContract.TrackSnapshotInput | null): void; openVideo(bvid: string): void;
   pages(): void; skip(): void; openImmersive(): void; closeImmersive(): void;
   qualityToggle(): void; qualityKeydown(event: KeyboardEvent): void; qualityChoose(quality: CommandContract.AudioQuality): void;
+  setRowActionMode(mode: RowActionMode): void;
   immersiveTransition(event: TransitionEvent): void; immersiveBackdrop(event: MouseEvent): void;
   bindLyrics(candidate: LyricsCandidate): void; rejectLyrics(): void; bindManualLyrics(candidate: LyricsCandidate): void;
 };
@@ -48,6 +53,7 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   addPlaylistImmersive: track => playbackHandlers.addPlaylistImmersive?.(track), openVideo: bvid => playbackHandlers.openVideo?.(bvid),
   pages: () => playbackHandlers.pages?.(), skip: () => playbackHandlers.skip?.(),
   qualityToggle: toggleAudioQualityMenu, qualityKeydown: audioQualityButtonKeydown, qualityChoose: chooseAudioQuality,
+  setRowActionMode: mode => playbackHandlers.setRowActionMode?.(mode),
   openImmersive: () => playbackHandlers.openImmersive?.(), closeImmersive: () => playbackHandlers.closeImmersive?.(),
   immersiveTransition: event => playbackHandlers.immersiveTransition?.(event), immersiveBackdrop: event => playbackHandlers.immersiveBackdrop?.(event),
   bindLyrics: candidate => playbackHandlers.bindLyrics?.(candidate), rejectLyrics: () => playbackHandlers.rejectLyrics?.(),

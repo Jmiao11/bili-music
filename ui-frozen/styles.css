@@ -9126,7 +9126,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   :root[data-platform="android"] #app .library-view :is(#favorites-list, #recent-list, #playlist-tracks, #favorites-list-unfiltered, #recent-list-unfiltered, #playlist-tracks-unfiltered) .track-actions {
     display: contents !important;
   }
-  :root[data-platform="android"] #app .library-view :is(#favorites-list, #recent-list, #playlist-tracks, #favorites-list-unfiltered, #recent-list-unfiltered, #playlist-tracks-unfiltered) .track-actions .track-action,
   :root[data-platform="android"] #app .library-view :is(#favorites-list, #recent-list, #playlist-tracks, #favorites-list-unfiltered, #recent-list-unfiltered, #playlist-tracks-unfiltered) .track-actions .track-unavailable {
     display: none !important;
   }
@@ -9214,7 +9213,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   :root[data-platform="android"] #app .library-view :is(#favorites-list, #recent-list, #playlist-tracks, #favorites-list-unfiltered, #recent-list-unfiltered, #playlist-tracks-unfiltered) .track-actions {
     display: contents !important;
   }
-  :root[data-platform="android"] #app .library-view :is(#favorites-list, #recent-list, #playlist-tracks, #favorites-list-unfiltered, #recent-list-unfiltered, #playlist-tracks-unfiltered) .track-actions .track-action,
   :root[data-platform="android"] #app .library-view :is(#favorites-list, #recent-list, #playlist-tracks, #favorites-list-unfiltered, #recent-list-unfiltered, #playlist-tracks-unfiltered) .track-actions .track-unavailable {
     display: none !important;
   }
@@ -9559,7 +9557,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   :root[data-platform="android"] #app #search-results .track-actions {
     display: contents !important;
   }
-  :root[data-platform="android"] #app #search-results .track-actions .track-action,
   :root[data-platform="android"] #app #search-results .track-actions .track-unavailable {
     display: none !important;
   }
@@ -9816,7 +9813,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   :root[data-platform="android"][data-layout="phone"] #app #search-results .track-row,
   :root[data-platform="android"][data-layout="compact"] #app #search-results .track-row {
     display: grid !important;
-    grid-template-columns: 40px minmax(0, 1fr) auto !important;
+    grid-template-columns: 40px minmax(0, 1fr) auto auto !important;
     grid-template-rows: auto auto !important;
     column-gap: 9px !important;
     row-gap: 3px !important;
@@ -9923,7 +9920,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-row,
   :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-row {
     display: grid !important;
-    grid-template-columns: 48px minmax(0, 1fr) auto !important;
+    grid-template-columns: 48px minmax(0, 1fr) auto auto !important;
     grid-template-rows: auto auto !important;
     column-gap: 10px !important;
     row-gap: 4px !important;
@@ -9984,10 +9981,10 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
     line-height: 1.35 !important;
     color: var(--text2) !important;
   }
-  /* 时长：第一行第三列 */
+  /* 时长：第一行第四列（第三列为曲目行操作键） */
   :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-duration,
   :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-duration {
-    grid-column: 3 !important;
+    grid-column: 4 !important;
     grid-row: 1 !important;
     justify-self: end !important;
     align-self: center !important;
@@ -10008,7 +10005,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
     display: inline-flex !important;
     visibility: visible !important;
   }
-  /* 拍平后隐藏不需要的行内元素与操作按钮，避免乱入 grid */
+  /* 拍平后隐藏不需要的行内元素；曲目行操作键按模式露出一个，位于第三列第一行 */
   :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-play,
   :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-play,
   :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-number,
@@ -10022,10 +10019,27 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-unavailable,
   :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-unavailable,
   :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-pubdate,
-  :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-pubdate,
-  :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-actions .track-action,
-  :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-actions .track-action {
+  :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-pubdate {
     display: none !important;
+  }
+  :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-action,
+  :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-action {
+    display: none !important;
+  }
+  :root[data-platform="android"][data-layout="phone"] #app .app-shell:not([data-row-action-mode="favorite"]):not([data-row-action-mode="remove"]) .tracklist .queue-next-button,
+  :root[data-platform="android"][data-layout="compact"] #app .app-shell:not([data-row-action-mode="favorite"]):not([data-row-action-mode="remove"]) .tracklist .queue-next-button,
+  :root[data-platform="android"][data-layout="phone"] #app .app-shell[data-row-action-mode="favorite"] .tracklist .favorite-button,
+  :root[data-platform="android"][data-layout="compact"] #app .app-shell[data-row-action-mode="favorite"] .tracklist .favorite-button,
+  :root[data-platform="android"][data-layout="phone"] #app .app-shell[data-row-action-mode="remove"] .tracklist .track-action[title="从歌单移除"],
+  :root[data-platform="android"][data-layout="compact"] #app .app-shell[data-row-action-mode="remove"] .tracklist .track-action[title="从歌单移除"] {
+    display: inline-flex !important;
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+    justify-self: end !important;
+    align-self: center !important;
+    margin: 0 !important;
+    visibility: visible !important;
+    opacity: 1 !important;
   }
 }
 
@@ -10091,7 +10105,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
     display: flex !important; flex-direction: column; gap: 10px;
     position: absolute; bottom: calc(100% + 8px); left: 8px; right: 8px;
     padding: 12px; border-radius: 16px;
-    background: color-mix(in srgb, var(--floating-surface) 80%, transparent);
+    background: color-mix(in srgb, var(--floating-surface) 95%, transparent); /* WebView 常不渲染 backdrop，@supports 实色回退也可能不落地；抬高底色避免透出底层曲目。 */
     backdrop-filter: blur(20px) saturate(1.3);
     -webkit-backdrop-filter: blur(20px) saturate(1.3);
     border: 1px solid color-mix(in srgb, var(--track-line) 70%, transparent);
@@ -10153,4 +10167,102 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root[data-platform="android"] #immersive-previous-button:active,
 :root[data-platform="android"] #immersive-next-button:active {
   background: var(--track-hover, var(--hover, var(--panel-raised))) !important;
+}
+
+/* ===== ui69 竖屏曲目行操作键最终裁决（置于末尾，压过历史桌面列/order 规则）。
+   手机 phone/compact：两行网格，当前模式按钮独占第 3 列并跨两行垂直居中；时长第 4 列第 1 行、分P角标第 4 列第 2 行。
+   平板 tablet：保持历史单行 flex，顺序为 角标(4) → 当前模式按钮(5) → 时长(6)，按钮不跨两行、不改行结构。
+   未被当前模式选中的按钮仍由既有竖屏 .track-action 规则 display:none、不占位。 */
+@media (max-width: 900px) {
+  /* 未选中操作按钮先整体隐藏、不占位；当前模式露出按钮在后用 inline-flex 压过。
+     藏与露都在本段内按布局裁决，不再依赖历史带列表 id 的 display:none 规则。 */
+  :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-action,
+  :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-action,
+  :root[data-platform="android"][data-layout="tablet"] #app .tracklist .track-action {
+    display: none !important;
+  }
+  /* 手机 phone/compact：时长第 3 列第 1 行、角标第 3 列第 2 行（角标在时长下面）；当前模式按钮独占第 4 列第 1 行，贴最右各行对齐。 */
+  :root[data-platform="android"][data-layout="phone"] #app .app-shell:not([data-row-action-mode="favorite"]):not([data-row-action-mode="remove"]) .tracklist .queue-next-button,
+  :root[data-platform="android"][data-layout="compact"] #app .app-shell:not([data-row-action-mode="favorite"]):not([data-row-action-mode="remove"]) .tracklist .queue-next-button,
+  :root[data-platform="android"][data-layout="phone"] #app .app-shell[data-row-action-mode="favorite"] .tracklist .favorite-button,
+  :root[data-platform="android"][data-layout="compact"] #app .app-shell[data-row-action-mode="favorite"] .tracklist .favorite-button,
+  :root[data-platform="android"][data-layout="phone"] #app .app-shell[data-row-action-mode="remove"] .tracklist .track-action[title="从歌单移除"],
+  :root[data-platform="android"][data-layout="compact"] #app .app-shell[data-row-action-mode="remove"] .tracklist .track-action[title="从歌单移除"] {
+    display: inline-flex !important;
+    grid-column: 4 !important;
+    grid-row: 1 !important;
+    align-self: center !important;
+    justify-self: end !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+  :root[data-platform="android"][data-layout="phone"] #app .tracklist .track-duration,
+  :root[data-platform="android"][data-layout="compact"] #app .tracklist .track-duration,
+  :root[data-platform="android"][data-layout="phone"] #app #search-results .track-duration,
+  :root[data-platform="android"][data-layout="compact"] #app #search-results .track-duration {
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+    justify-self: end !important;
+    align-self: center !important;
+  }
+  :root[data-platform="android"][data-layout="phone"] #app .tracklist .page-count-badge,
+  :root[data-platform="android"][data-layout="compact"] #app .tracklist .page-count-badge,
+  :root[data-platform="android"][data-layout="phone"] #app #search-results .track-actions .page-count-badge,
+  :root[data-platform="android"][data-layout="compact"] #app #search-results .track-actions .page-count-badge {
+    grid-column: 3 !important;
+    grid-row: 2 !important;
+    justify-self: end !important;
+    align-self: center !important;
+  }
+  /* 平板 tablet：单行 flex，顺序 角标(4) → 时长(5) → 当前模式按钮(6)。 */
+  :root[data-platform="android"][data-layout="tablet"] #app .app-shell:not([data-row-action-mode="favorite"]):not([data-row-action-mode="remove"]) .tracklist .queue-next-button,
+  :root[data-platform="android"][data-layout="tablet"] #app .app-shell[data-row-action-mode="favorite"] .tracklist .favorite-button,
+  :root[data-platform="android"][data-layout="tablet"] #app .app-shell[data-row-action-mode="remove"] .tracklist .track-action[title="从歌单移除"] {
+    display: inline-flex !important;
+    order: 6 !important;
+    flex: 0 0 auto !important;
+    align-self: center !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+  :root[data-platform="android"][data-layout="tablet"] #app .tracklist .track-duration { order: 5 !important; }
+
+  /* 右侧三件对齐：按钮 / 角标 / 时长垂直居中、统一按钮尺寸与行内间距，按钮不插进时长与角标之间错位。 */
+  :root[data-platform="android"] #app .tracklist .track-action,
+  :root[data-platform="android"] #app .tracklist .page-count-badge,
+  :root[data-platform="android"] #app .tracklist .track-duration {
+    align-self: center !important;
+  }
+  :root[data-platform="android"][data-layout="phone"] #app .app-shell:not([data-row-action-mode="favorite"]):not([data-row-action-mode="remove"]) .tracklist .queue-next-button,
+  :root[data-platform="android"][data-layout="compact"] #app .app-shell:not([data-row-action-mode="favorite"]):not([data-row-action-mode="remove"]) .tracklist .queue-next-button,
+  :root[data-platform="android"][data-layout="phone"] #app .app-shell[data-row-action-mode="favorite"] .tracklist .favorite-button,
+  :root[data-platform="android"][data-layout="compact"] #app .app-shell[data-row-action-mode="favorite"] .tracklist .favorite-button,
+  :root[data-platform="android"][data-layout="phone"] #app .app-shell[data-row-action-mode="remove"] .tracklist .track-action[title="从歌单移除"],
+  :root[data-platform="android"][data-layout="compact"] #app .app-shell[data-row-action-mode="remove"] .tracklist .track-action[title="从歌单移除"],
+  :root[data-platform="android"][data-layout="tablet"] #app .app-shell:not([data-row-action-mode="favorite"]):not([data-row-action-mode="remove"]) .tracklist .queue-next-button,
+  :root[data-platform="android"][data-layout="tablet"] #app .app-shell[data-row-action-mode="favorite"] .tracklist .favorite-button,
+  :root[data-platform="android"][data-layout="tablet"] #app .app-shell[data-row-action-mode="remove"] .tracklist .track-action[title="从歌单移除"] {
+    width: 32px !important;
+    height: 32px !important;
+    padding: 0 !important;
+    line-height: 1 !important;
+  }
+
+  /* 安卓：操作按钮不保留桌面 hover 实心底色——触摸后 hover 会卡在当前行，
+     常态透明只显图标，仅按压(:active)瞬间给一次淡反馈。 */
+  :root[data-platform="android"] #app .tracklist .track-action:hover,
+  :root[data-platform="android"] #app .tracklist .track-action:focus-visible {
+    background: transparent !important;
+    color: var(--text2) !important;
+  }
+  :root[data-platform="android"] #app .tracklist .track-action:active {
+    background: var(--nav-hover) !important;
+    color: var(--text) !important;
+  }
+
+  /* 安卓：提示气泡避让播放栏（不再压进播放键上沿），宽度按手机视口计，不沿用桌面侧栏余量。 */
+  :root[data-platform="android"] #app .playback-notice {
+    bottom: calc(env(safe-area-inset-bottom) + var(--player-height, 128px) + 16px) !important;
+    max-width: min(460px, calc(100vw - 32px)) !important;
+  }
 }
