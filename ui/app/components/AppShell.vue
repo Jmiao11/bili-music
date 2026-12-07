@@ -130,6 +130,8 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
             <section class="search-results-panel" aria-label="搜索结果">
               <SearchTabs :tids="snapshot.search.tids" :sort="snapshot.search.sortMode" :active="shell.currentView === 'search'" :callbacks="pageCallbacks" />
 
+              <p v-if="shell.searchAlert" id="search-alert" class="search-status search-alert" role="status" aria-live="polite">{{ shell.searchAlert }}</p>
+
               <header class="list-head search-results-head">
                 <div>
                   <h1 id="queue-heading">搜索结果</h1>
@@ -142,6 +144,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
               <div class="track-surface">
               <TrackColumns list="search-results" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
               <ListHost id="search-results" :on-host="mainWindowRefs.searchResults" class="tracklist" aria-label="搜索结果和播放队列" :model="lists.search" />
+              <button v-if="snapshot.search.loadMoreFailed" id="search-retry-button" class="secondary-button search-retry-button" type="button" :disabled="snapshot.search.cooldownRemaining > 0" @click="pageCallbacks.retrySearch">{{ snapshot.search.cooldownRemaining > 0 ? `加载失败，请约 ${snapshot.search.cooldownRemaining} 秒后重试` : "加载失败，点击重试" }}</button>
               </div>
             </section>
           </div>

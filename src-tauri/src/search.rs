@@ -3,10 +3,11 @@ use bilibili_music_core::{BILIBILI_REFERER, DESKTOP_USER_AGENT};
 use reqwest::header::{COOKIE, REFERER, USER_AGENT};
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 
@@ -28,6 +29,21 @@ pub(crate) const NEGATIVE_TITLE_WORDS: &[&str] = &[
 
 const SPI_URL: &str = "https://api.bilibili.com/x/frontend/finger/spi";
 const SEARCH_URL: &str = "https://api.bilibili.com/x/web-interface/wbi/search/type";
+const SEARCH_RESTRICTION_INITIAL_COOLDOWN: Duration = Duration::from_secs(60);
+const SEARCH_RESTRICTION_EXTENDED_COOLDOWN: Duration = Duration::from_secs(300);
+const SEARCH_RESTRICTION_PREFIX: &str = "SEARCH_TEMPORARILY_RESTRICTED:";
+
+#[allow(dead_code)] // AI recommendation consumes this contract.
+pub(crate) fn is_search_restricted_error(error: &str) -> bool {
+    error
+        .strip_prefix(SEARCH_RESTRICTION_PREFIX)
+        .is_some_and(|seconds| seconds.parse::<std::num::NonZeroU64>().is_ok())
+}
+
+fn search_restriction_error(remaining: Duration) -> String {
+    let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() != 0);
+    format!("{SEARCH_RESTRICTION_PREFIX}{}", seconds.max(1))
+}
 
 #[derive(Clone)]
 pub struct SearchClient {
@@ -35,6 +51,17 @@ pub struct SearchClient {
     cookie_path: PathBuf,
     guest: Arc<GuestPlayurlClient>,
     wbi_cache: Arc<RwLock<Option<CachedWbiKey>>>,
+    // Keep an expired deadline until success so the next restriction uses the longer cooldown.
+    restricted_until: Arc<Mutex<Option<Instant>>>,
+    #[cfg(test)]
+    test_server: Option<SearchTestServer>,
+}
+
+#[cfg(test)]
+#[derive(Clone)]
+struct SearchTestServer {
+    origin: String,
+    now: Arc<Mutex<Instant>>,
 }
 
 #[derive(Clone)]
@@ -56,6 +83,7 @@ pub struct SearchVideo {
 }
 
 enum SearchAttemptError {
+    Restricted,
     RefreshWbi(String),
     Fatal(String),
 }
@@ -74,6 +102,9 @@ impl SearchClient {
             cookie_path,
             guest,
             wbi_cache: Arc::new(RwLock::new(None)),
+            restricted_until: Arc::new(Mutex::new(None)),
+            #[cfg(test)]
+            test_server: None,
         })
     }
 
@@ -92,6 +123,7 @@ impl SearchClient {
         sort_mode: Option<&str>,
         rerank: bool,
     ) -> Result<Vec<SearchVideo>, String> {
+        self.check_search_cooldown()?;
         let keyword = keyword.trim();
         if keyword.is_empty() {
             return Err("search keyword cannot be empty".to_owned());
@@ -106,25 +138,67 @@ impl SearchClient {
         let sort_mode = SortMode::parse(sort_mode)?;
 
         let first_keys = self.wbi_key(false).await?;
-        match self
+        let results = match self
             .search_once(keyword, page, tids, order, &first_keys)
             .await
         {
-            Ok(results) => Ok(rank_search_response(keyword, results, rerank, sort_mode)),
-            Err(SearchAttemptError::Fatal(error)) => Err(error),
             Err(SearchAttemptError::RefreshWbi(first_error)) => {
                 let refreshed_keys = self.wbi_key(true).await?;
                 self.search_once(keyword, page, tids, order, &refreshed_keys)
                     .await
-                    .map(|results| rank_search_response(keyword, results, rerank, sort_mode))
                     .map_err(|error| match error {
-                        SearchAttemptError::RefreshWbi(second_error) => format!(
+                        SearchAttemptError::RefreshWbi(second_error) => SearchAttemptError::Fatal(format!(
                             "Bilibili rejected the refreshed WBI signature: {second_error}; first error: {first_error}"
-                        ),
-                        SearchAttemptError::Fatal(error) => error,
+                        )),
+                        error => error,
                     })
             }
+            results => results,
+        };
+        match results {
+            Ok(results) => {
+                *self.restricted_until.lock().unwrap() = None;
+                Ok(rank_search_response(keyword, results, rerank, sort_mode))
+            }
+            Err(SearchAttemptError::Restricted) => Err(self.start_search_cooldown()),
+            Err(SearchAttemptError::Fatal(error) | SearchAttemptError::RefreshWbi(error)) => {
+                Err(error)
+            }
         }
+    }
+
+    fn search_now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(server) = &self.test_server {
+            return *server.now.lock().unwrap();
+        }
+        Instant::now()
+    }
+
+    fn check_search_cooldown(&self) -> Result<(), String> {
+        let restricted_until = self.restricted_until.lock().unwrap();
+        match restricted_until.and_then(|until| until.checked_duration_since(self.search_now())) {
+            Some(remaining) if !remaining.is_zero() => Err(search_restriction_error(remaining)),
+            _ => Ok(()),
+        }
+    }
+
+    fn start_search_cooldown(&self) -> String {
+        let mut restricted_until = self.restricted_until.lock().unwrap();
+        let now = self.search_now();
+        if let Some(until) = *restricted_until {
+            // Concurrent replies from the same window do not extend it.
+            if until > now {
+                return search_restriction_error(until - now);
+            }
+        }
+        let duration = if restricted_until.is_some() {
+            SEARCH_RESTRICTION_EXTENDED_COOLDOWN
+        } else {
+            SEARCH_RESTRICTION_INITIAL_COOLDOWN
+        };
+        *restricted_until = Some(now + duration);
+        search_restriction_error(duration)
     }
 
     async fn search_once(
@@ -149,14 +223,24 @@ impl SearchClient {
             "[search-diag] request keyword={keyword} page={page} order={order} tids={}",
             tids.unwrap_or(0)
         );
+        self.check_search_cooldown()
+            .map_err(SearchAttemptError::Fatal)?;
         let cookie_header = self
             .cookie_header()
             .await
             .map_err(SearchAttemptError::Fatal)?;
+        self.check_search_cooldown()
+            .map_err(SearchAttemptError::Fatal)?;
 
+        let search_url = SEARCH_URL.to_owned();
+        #[cfg(test)]
+        let search_url = self
+            .test_server
+            .as_ref()
+            .map_or(search_url, |server| format!("{}/search", server.origin));
         let response = self
             .client
-            .get(format!("{SEARCH_URL}?{signed_query}"))
+            .get(format!("{search_url}?{signed_query}"))
             .header(USER_AGENT, DESKTOP_USER_AGENT)
             .header(REFERER, BILIBILI_REFERER)
             .header(COOKIE, cookie_header)
@@ -166,30 +250,28 @@ impl SearchClient {
                 SearchAttemptError::Fatal(format!("Bilibili search request failed: {error}"))
             })?;
 
-        if response.status().as_u16() == 412 {
-            return Err(SearchAttemptError::Fatal(
-                "Bilibili search was rejected with HTTP 412. The guest buvid may be stale; retry later or check buvid issuance."
-                    .to_owned(),
-            ));
+        if response.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+            return Err(SearchAttemptError::Restricted);
         }
-        if !response.status().is_success() {
+        let status = response.status();
+        let body = response.json::<Value>().await;
+        if body.as_ref().is_ok_and(has_search_restriction) {
+            return Err(SearchAttemptError::Restricted);
+        }
+        if !status.is_success() {
             return Err(SearchAttemptError::Fatal(format!(
-                "Bilibili search returned HTTP {}",
-                response.status()
+                "Bilibili search returned HTTP {status}"
             )));
         }
 
-        let envelope: SearchEnvelope = response.json().await.map_err(|error| {
+        let body = body.map_err(|error| {
+            SearchAttemptError::Fatal(format!("invalid Bilibili search response: {error}"))
+        })?;
+        let envelope: SearchEnvelope = serde_json::from_value(body).map_err(|error| {
             SearchAttemptError::Fatal(format!("invalid Bilibili search response: {error}"))
         })?;
         #[cfg(debug_assertions)]
         eprintln!("[search-diag] response code={}", envelope.code);
-        if envelope.code == -412 {
-            return Err(SearchAttemptError::Fatal(
-                "Bilibili search returned code -412. The guest buvid may be stale; retry later or check buvid issuance."
-                    .to_owned(),
-            ));
-        }
         if envelope.code != 0 {
             let details = format!("code {}: {}", envelope.code, envelope.message);
             if crate::wbi::should_refresh_wbi(envelope.code, &envelope.message, false) {
@@ -203,7 +285,6 @@ impl SearchClient {
         let data = envelope.data.ok_or_else(|| {
             SearchAttemptError::Fatal("Bilibili search response has no data".to_owned())
         })?;
-        data.check_search_restriction()?;
 
         #[cfg(debug_assertions)]
         {
@@ -255,8 +336,10 @@ impl SearchClient {
             }
         }
 
+        self.check_search_cooldown()?;
         let cookie_header = self.cookie_header().await?;
-        let mixin_key = crate::wbi::fetch_mixin_key(&self.client, Some(&cookie_header)).await?;
+        self.check_search_cooldown()?;
+        let mixin_key = self.fetch_wbi_key(&cookie_header).await?;
 
         *self.wbi_cache.write().await = Some(CachedWbiKey {
             mixin_key: mixin_key.clone(),
@@ -265,7 +348,30 @@ impl SearchClient {
         Ok(mixin_key)
     }
 
+    async fn fetch_wbi_key(&self, cookie_header: &str) -> Result<String, String> {
+        #[cfg(test)]
+        if let Some(server) = &self.test_server {
+            return self
+                .client
+                .get(format!("{}/nav", server.origin))
+                .header(COOKIE, cookie_header)
+                .send()
+                .await
+                .expect("connect to test WBI endpoint")
+                .error_for_status()
+                .expect("test WBI endpoint should respond successfully")
+                .text()
+                .await
+                .map_err(|error| error.to_string());
+        }
+        crate::wbi::fetch_mixin_key(&self.client, Some(cookie_header)).await
+    }
+
     async fn cookie_header(&self) -> Result<String, String> {
+        #[cfg(test)]
+        if self.test_server.is_some() {
+            return Ok("buvid3=synthetic".to_owned());
+        }
         match self.guest.guest_cookie_header().await {
             Ok(header) if header.contains("buvid3=") => return Ok(header),
             Ok(header) => {
@@ -393,23 +499,28 @@ struct SearchEnvelope {
 struct SearchData {
     #[serde(default)]
     result: Vec<RawSearchVideo>,
-    #[serde(default)]
-    v_voucher: Option<String>,
 }
 
-impl SearchData {
-    fn check_search_restriction(&self) -> Result<(), SearchAttemptError> {
-        if self
-            .v_voucher
-            .as_deref()
-            .is_some_and(|value| !value.is_empty())
-        {
-            return Err(SearchAttemptError::Fatal(
-                "SEARCH_TEMPORARILY_RESTRICTED".to_owned(),
-            ));
-        }
-        Ok(())
+fn has_search_restriction(body: &Value) -> bool {
+    if matches!(body.get("code").and_then(Value::as_i64), Some(-412 | -352)) {
+        return true;
     }
+    [Some(body), body.get("data")]
+        .into_iter()
+        .flatten()
+        .any(|scope| {
+            ["v_voucher", "captcha", "geetest", "ga_data"]
+                .into_iter()
+                .filter_map(|name| scope.get(name))
+                .any(|value| match value {
+                    Value::Null => false,
+                    Value::Bool(value) => *value,
+                    Value::String(value) => !value.trim().is_empty(),
+                    Value::Array(value) => !value.is_empty(),
+                    Value::Object(value) => !value.is_empty(),
+                    Value::Number(value) => value.as_f64().is_some_and(|value| value != 0.0),
+                })
+        })
 }
 
 #[derive(Deserialize)]
@@ -1813,3 +1924,227 @@ mod tests {
 #[cfg(test)]
 #[path = "search/evaluation_tests.rs"]
 mod evaluation_tests;
+
+#[cfg(test)]
+mod restriction_tests {
+    use super::*;
+    use axum::{
+        extract::State,
+        http::{StatusCode, Uri},
+        routing::get,
+        Json, Router,
+    };
+    use serde_json::json;
+    use std::collections::VecDeque;
+
+    type SearchReply = (StatusCode, Value);
+
+    #[derive(Clone)]
+    struct Requests {
+        seen: Arc<Mutex<Vec<Uri>>>,
+        replies: Arc<Mutex<VecDeque<SearchReply>>>,
+    }
+
+    impl Requests {
+        fn paths(&self) -> Vec<String> {
+            self.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|uri| uri.path().to_owned())
+                .collect()
+        }
+    }
+
+    async fn loopback(replies: Vec<SearchReply>) -> (SearchClient, Requests) {
+        let requests = Requests {
+            seen: Default::default(),
+            replies: Arc::new(Mutex::new(replies.into())),
+        };
+        let app = Router::new()
+            .route(
+                "/search",
+                get(|State(requests): State<Requests>, uri: Uri| async move {
+                    requests.seen.lock().unwrap().push(uri);
+                    let (status, body) = requests
+                        .replies
+                        .lock()
+                        .unwrap()
+                        .pop_front()
+                        .expect("unexpected search request");
+                    (status, Json(body))
+                }),
+            )
+            .route(
+                "/nav",
+                get(|State(requests): State<Requests>, uri: Uri| async move {
+                    requests.seen.lock().unwrap().push(uri);
+                    "new-key"
+                }),
+            )
+            .with_state(requests.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let mut search =
+            SearchClient::new(PathBuf::new(), Arc::new(GuestPlayurlClient::new().unwrap()))
+                .unwrap();
+        search.client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap();
+        search.test_server = Some(SearchTestServer {
+            origin,
+            now: Arc::new(Mutex::new(Instant::now())),
+        });
+        *search.wbi_cache.write().await = Some(CachedWbiKey {
+            mixin_key: "old-key".to_owned(),
+            fetched_at: Instant::now(),
+        });
+        (search, requests)
+    }
+
+    #[tokio::test]
+    async fn search_restrictions_skip_the_wbi_refresh_and_retry() {
+        let cases = [
+            (StatusCode::PRECONDITION_FAILED, Value::Null),
+            (StatusCode::OK, json!({"code": -412})),
+            (
+                StatusCode::OK,
+                json!({"code": -352, "message": "wbi 签名校验失败"}),
+            ),
+            (
+                StatusCode::OK,
+                json!({"code": 0, "data": {"v_voucher": "test"}}),
+            ),
+            (
+                StatusCode::OK,
+                json!({"code": 0, "data": {"v_voucher": "test", "result": [{"bvid": "BV0000000001"}]}}),
+            ),
+            (
+                StatusCode::OK,
+                json!({"code": -403, "message": "wbi invalid", "data": {"captcha": {"token": "test"}}}),
+            ),
+            (
+                StatusCode::OK,
+                json!({"code": 0, "data": {"geetest": {"gt": "test"}}}),
+            ),
+            (
+                StatusCode::OK,
+                json!({"code": 0, "data": {"ga_data": {"token": "test"}}}),
+            ),
+            (
+                StatusCode::FORBIDDEN,
+                json!({"code": 0, "captcha": {"token": "test"}}),
+            ),
+        ];
+        for (status, body) in cases {
+            let (search, requests) = loopback(vec![(status, body.clone())]).await;
+            let error = search.search_videos("test").await.unwrap_err();
+            assert_eq!(error, "SEARCH_TEMPORARILY_RESTRICTED:60", "{status} {body}");
+            assert!(is_search_restricted_error(&error));
+            assert_eq!(requests.paths(), ["/search"], "{status} {body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn ordinary_wbi_signature_error_refreshes_once_and_retries() {
+        let (search, requests) = loopback(vec![
+            (StatusCode::OK, json!({"code": -403, "message": "wbi invalid"})),
+            (StatusCode::OK, json!({
+                "code": 0, "message": "ok", "captcha": {}, "geetest": false,
+                "data": {"ga_data": [], "result": [{
+                    "type": "video", "bvid": "BV0000000001", "title": "captcha geetest ga_data v_voucher",
+                    "author": "test", "pic": "", "duration": "3:00"
+                }]}
+            })),
+        ]).await;
+
+        let results = search.search_videos("test").await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].title, "captcha geetest ga_data v_voucher");
+        assert_eq!(requests.paths(), ["/search", "/nav", "/search"]);
+        let seen = requests.seen.lock().unwrap();
+        for (index, mixin_key) in [(0, "old-key"), (2, "new-key")] {
+            let query = seen[index].query().unwrap();
+            let mut params: BTreeMap<String, String> =
+                reqwest::Url::parse(&format!("http://127.0.0.1/?{query}"))
+                    .unwrap()
+                    .query_pairs()
+                    .into_owned()
+                    .collect();
+            let wts = params.remove("wts").unwrap().parse().unwrap();
+            let actual = params.remove("w_rid").unwrap();
+            assert_eq!(
+                params,
+                [
+                    ("duration", "0"),
+                    ("keyword", "test"),
+                    ("order", "totalrank"),
+                    ("page", "1"),
+                    ("search_type", "video"),
+                    ("tids", "0")
+                ]
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .collect()
+            );
+            assert!(crate::wbi::sign_parameters(params, mixin_key, wts)
+                .ends_with(&format!("w_rid={actual}")));
+        }
+    }
+
+    #[tokio::test]
+    async fn cooldown_blocks_all_pages_and_success_resets_the_backoff() {
+        let restricted = (StatusCode::OK, json!({"code": -412, "message": "test"}));
+        let (search, requests) = loopback(vec![
+            restricted.clone(),
+            restricted.clone(),
+            restricted.clone(),
+            (
+                StatusCode::OK,
+                json!({"code": 0, "message": "ok", "data": {}}),
+            ),
+            restricted,
+        ])
+        .await;
+        let server = search.test_server.as_ref().unwrap();
+        let clone = search.clone();
+        let advance = |duration| *server.now.lock().unwrap() += duration;
+
+        for (index, seconds) in [60, 300, 300].into_iter().enumerate() {
+            let error = search.search_videos("test").await.unwrap_err();
+            assert_eq!(error, format!("SEARCH_TEMPORARILY_RESTRICTED:{seconds}"));
+            assert_eq!(requests.paths(), vec!["/search"; index + 1]);
+            let cached_wbi = search.wbi_cache.write().await.take();
+
+            advance(Duration::from_millis(1234));
+            let error = clone
+                .search_videos_page("test", 2, None, None, None, true)
+                .await
+                .unwrap_err();
+            assert_eq!(
+                error,
+                format!("SEARCH_TEMPORARILY_RESTRICTED:{}", seconds - 1)
+            );
+
+            advance(Duration::from_secs(seconds - 1) - Duration::from_millis(235));
+            assert_eq!(
+                search.search_videos("test").await.unwrap_err(),
+                "SEARCH_TEMPORARILY_RESTRICTED:1"
+            );
+            assert_eq!(requests.paths(), vec!["/search"; index + 1]);
+            *search.wbi_cache.write().await = cached_wbi;
+            advance(Duration::from_millis(1));
+        }
+
+        assert!(search.search_videos("test").await.unwrap().is_empty());
+        assert_eq!(
+            search.search_videos("test").await.unwrap_err(),
+            "SEARCH_TEMPORARILY_RESTRICTED:60"
+        );
+        assert_eq!(requests.paths(), ["/search"; 5]);
+    }
+}

@@ -135,7 +135,10 @@ test("search actions record history without waiting and restore without recordin
   h.reply(async () => { throw new Error("请求失败"); });
   await h.actions.runSearch({ userKeyword: "不保存", saveKeyword: keyword => saved.push(keyword) });
   assert.deepEqual(saved, ["歌曲", "歌曲"]);
-  assert.equal(h.read().view.status, "搜索失败：Error: 请求失败");
+  assert.equal(h.read().view.status, "搜索失败，请稍后重试");
+  assert.equal(h.read().view.alert, "搜索失败，请稍后重试");
+  assert.equal(h.reports.at(-1)?.[0], "warn");
+  assert.match(String(h.reports.at(-1)?.[1]), /search failed/);
 });
 
 test("search metadata actions copy only the matching result and ignore stale source versions", async () => {
@@ -178,15 +181,87 @@ test("搜索受限时首屏、切分区和翻页都在搜索区域显示同一�
     h.actions.chooseDivision(tids);
     h.reply(reject);
     await h.actions.runSearch({ userKeyword: "歌曲" });
-    assert.equal(h.read().view.status, "搜索暂时受限，请稍后再试");
+    assert.equal(h.read().view.status, "B 站暂时限制了搜索，请约 60 秒后再试");
+    assert.equal(h.read().view.alert, "B 站暂时限制了搜索，请约 60 秒后再试");
+    assert.equal(h.read().cooldownRemaining, 60);
     assert.equal(h.read().view.buttonDisabled, false);
   }
   h.reply(async () => page);
   await h.actions.runSearch({ userKeyword: "歌曲" });
+  assert.equal(h.read().cooldownRemaining, 0);
   h.reply(reject);
   await h.actions.loadMoreSearchResults(() => "歌曲");
-  assert.equal(h.read().view.status, "搜索暂时受限，请稍后再试");
+  assert.equal(h.read().view.status, "B 站暂时限制了搜索，请约 60 秒后再试");
+  assert.equal(h.read().cooldownRemaining, 60);
+  assert.equal(h.read().loadMoreFailed, true);
   assert.equal(h.read().isLoadingMore, false);
   assert.equal(h.read().results.length, page.length);
   assert.equal(h.calls.filter(c => c.command === "search_videos").length, 4);
+  assert.equal(h.reports.length, 3);
+  assert.equal(h.reports.at(-1)?.[2], "SEARCH_TEMPORARILY_RESTRICTED");
+});
+
+test("restricted payload seconds drive the notice and the controller-independent countdown", async () => {
+  const h = fixture();
+  h.reply(async () => { throw "SEARCH_TEMPORARILY_RESTRICTED:300"; });
+  await h.actions.runSearch({ userKeyword: "歌曲" });
+  assert.equal(h.read().view.status, "B 站暂时限制了搜索，请约 300 秒后再试");
+  assert.equal(h.read().cooldownRemaining, 300);
+  h.actions.tickCooldown();
+  assert.equal(h.read().cooldownRemaining, 299);
+  assert.equal(h.read().view.status, "B 站暂时限制了搜索，请约 299 秒后再试");
+  assert.equal(h.read().view.alert, "B 站暂时限制了搜索，请约 299 秒后再试");
+  for (let index = 0; index < 299; index++) h.actions.tickCooldown();
+  assert.equal(h.read().cooldownRemaining, 0);
+  assert.equal(h.read().view.status, "");
+  assert.equal(h.read().view.alert, null);
+  h.actions.showRestrictionNotice();
+  assert.equal(h.read().view.status, "");
+});
+
+test("failed pagination pauses automatic loading until an explicit retry succeeds", async () => {
+  const h = fixture();
+  await h.actions.runSearch({ userKeyword: "歌曲" });
+  h.reply(async () => { throw new Error("Bilibili search request failed: timeout"); });
+  await h.actions.loadMoreSearchResults(() => "歌曲");
+  assert.equal(h.read().view.status, "加载更多失败，请稍后重试");
+  assert.equal(h.read().view.alert, "加载更多失败，请稍后重试");
+  assert.equal(h.read().loadMoreFailed, true);
+  assert.doesNotMatch(h.read().view.status ?? "", /Bilibili|timeout/);
+  assert.equal(h.reports.at(-1)?.[0], "warn");
+  const calls = h.calls.filter(call => call.command === "search_videos").length;
+  await h.actions.loadMoreSearchResults(() => "歌曲");
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, calls);
+  h.actions.chooseDivision(28);
+  assert.equal(h.read().loadMoreFailed, false);
+  h.reply(async () => page);
+  await h.actions.runSearch({ userKeyword: "歌曲" });
+  h.reply(async () => { throw new Error("again"); });
+  await h.actions.loadMoreSearchResults(() => "歌曲");
+  h.reply(async () => [track(50)]);
+  await h.actions.loadMoreSearchResults(() => "歌曲", undefined, undefined, { retry: true });
+  assert.equal(h.read().loadMoreFailed, false);
+  assert.equal(h.read().results.length, page.length + 1);
+});
+
+test("restricted pagination keeps the retry gated until the countdown reaches zero", async () => {
+  const h = fixture();
+  await h.actions.runSearch({ userKeyword: "歌曲" });
+  h.reply(async () => { throw "SEARCH_TEMPORARILY_RESTRICTED:2"; });
+  await h.actions.loadMoreSearchResults(() => "歌曲");
+  assert.equal(h.read().loadMoreFailed, true);
+  assert.equal(h.read().cooldownRemaining, 2);
+  assert.equal(h.read().view.status, "B 站暂时限制了搜索，请约 2 秒后再试");
+  h.actions.tickCooldown();
+  assert.equal(h.read().view.status, "B 站暂时限制了搜索，请约 1 秒后再试");
+  assert.equal(h.read().loadMoreFailed, true);
+  h.actions.tickCooldown();
+  assert.equal(h.read().cooldownRemaining, 0);
+  assert.equal(h.read().loadMoreFailed, true);
+  assert.equal(h.read().view.status, "加载更多失败，请稍后重试");
+  assert.equal(h.read().view.alert, "加载更多失败，请稍后重试");
+  h.reply(async () => [track(50)]);
+  await h.actions.loadMoreSearchResults(() => "歌曲", undefined, undefined, { retry: true });
+  assert.equal(h.read().loadMoreFailed, false);
+  assert.equal(h.read().results.length, page.length + 1);
 });

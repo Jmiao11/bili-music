@@ -161,16 +161,12 @@ fn voucher_is_a_terminal_search_error_even_with_results() {
         serde_json::json!([]),
         serde_json::json!([{"bvid":"BV0000000001"}]),
     ] {
-        let env:SearchEnvelope=serde_json::from_value(serde_json::json!({"code":0,"message":"ok","data":{"v_voucher":"synthetic","result":result}})).unwrap();
-        assert!(
-            matches!(env.data.unwrap().check_search_restriction(), Err(SearchAttemptError::Fatal(message)) if message=="SEARCH_TEMPORARILY_RESTRICTED")
-        );
+        let body = serde_json::json!({"code":0,"message":"ok","data":{"v_voucher":"synthetic","result":result}});
+        assert!(has_search_restriction(&body));
     }
     for data in [r#"{}"#, r#"{"v_voucher":null}"#, r#"{"v_voucher":""}"#] {
-        assert!(serde_json::from_str::<SearchData>(data)
-            .unwrap()
-            .check_search_restriction()
-            .is_ok());
+        let data = serde_json::from_str::<Value>(data).unwrap();
+        assert!(!has_search_restriction(&serde_json::json!({"data": data})));
     }
 }
 

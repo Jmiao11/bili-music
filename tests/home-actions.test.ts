@@ -232,3 +232,17 @@ test("update download deduplicates in-flight clicks and retries a failed launch"
   assert.equal(h.store.getState().home.update.error, false);
   assert.equal(h.store.getState().home.update.version, "0.9.0");
 });
+
+test("recommendation generation translates search restriction errors into the shared Chinese notice", async () => {
+  const h = fixture();
+  h.reply(async command => { if (command === "get_recommendations") throw "SEARCH_TEMPORARILY_RESTRICTED:53"; return [track]; });
+  await h.store.actions.loadRecommendations();
+  const home = h.store.getState().home;
+  assert.equal(home.recommendationError, "B 站暂时限制了搜索，请约 53 秒后再试");
+  assert.equal(home.view.status, "B 站暂时限制了搜索，请约 53 秒后再试");
+  assert.doesNotMatch(home.recommendationError, /SEARCH_TEMPORARILY_RESTRICTED/);
+  assert.equal(home.recommendationLoading, false);
+  assert.equal(home.view.hintText, "生成推荐");
+  assert.equal(h.reports.length, 1);
+  assert.equal(h.reports[0][2], "SEARCH_TEMPORARILY_RESTRICTED:53");
+});

@@ -1585,6 +1585,24 @@ svg {
   text-wrap: pretty;
 }
 
+#view-search .search-alert {
+  margin: 0 4px 8px;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+#view-search .search-retry-button {
+  flex: none;
+  align-self: center;
+  margin: 8px 0 4px;
+}
+
+#view-search .search-retry-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 #view-search #queue-count {
   display: inline-flex;
   align-items: center;

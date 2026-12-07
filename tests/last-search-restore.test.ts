@@ -89,7 +89,7 @@ test("explicit search failure reports the error and preserves the saved draft", 
   const { context, storage } = setup({ keyword: "洛天依" });
   context.invoke = async () => Promise.reject("网络中断");
   await context.__api.runSearch();
-  assert.equal(context.searchStatus.textContent, "搜索失败：网络中断");
+  assert.equal(context.searchStatus.textContent, "搜索失败，请稍后重试");
   assert.equal(storage.get("bilibili-music.last-search"), "洛天依");
 });
 

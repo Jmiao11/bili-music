@@ -205,3 +205,128 @@ test("search return, theme and resize preserve the list and ignore stationary or
   assert.equal(requests().at(-1)?.args.page, 3);
   assert.equal(results.children[40].querySelector("button.track")?.getAttribute("data-bvid"), track(41).bvid);
 });
+
+function fakeIntervals(h: { window: Awaited<ReturnType<typeof realFixture>>["window"] }) {
+  const intervals = new Map<number, () => void>();
+  let nextId = 0;
+  Object.defineProperty(h.window, "setInterval", { configurable: true, writable: true, value: (callback: () => void) => { intervals.set(++nextId, callback); return nextId; } });
+  Object.defineProperty(h.window, "clearInterval", { configurable: true, writable: true, value: (id: number) => { intervals.delete(id); } });
+  return {
+    size: () => intervals.size,
+    tick(times = 1) { for (let index = 0; index < times; index++) for (const callback of [...intervals.values()]) callback(); },
+  };
+}
+
+test("restricted search shows the shared Chinese notice without leaking the backend error", async () => {
+  const h = await fixture(); try {
+    fakeIntervals(h);
+    h.reply(async () => { throw "SEARCH_TEMPORARILY_RESTRICTED:60"; });
+    await h.search.runSearch({ userKeyword: "受限" });
+    assert.equal(h.nodes.searchStatus.textContent, "B 站暂时限制了搜索，请约 60 秒后再试");
+    assert.equal(h.doc.querySelector("#search-alert")?.textContent, "B 站暂时限制了搜索，请约 60 秒后再试");
+    assert.doesNotMatch(h.doc.body.textContent ?? "", /SEARCH_TEMPORARILY_RESTRICTED/);
+    assert.ok(h.warnings.some(args => args.some(arg => String(arg) === "SEARCH_TEMPORARILY_RESTRICTED:60")));
+  } finally { h.dispose(); }
+});
+
+test("ordinary search failures log the raw error and show only the friendly copy", async () => {
+  const h = await fixture(); try {
+    h.reply(async () => { throw "Bilibili search request failed: timeout"; });
+    await h.search.runSearch({ userKeyword: "失败" });
+    assert.equal(h.nodes.searchStatus.textContent, "搜索失败，请稍后重试");
+    assert.equal(h.doc.querySelector("#search-alert")?.textContent, "搜索失败，请稍后重试");
+    assert.doesNotMatch(h.doc.body.textContent ?? "", /timeout|Bilibili/);
+    assert.ok(h.warnings.some(args => args.some(arg => String(arg).includes("timeout"))));
+  } finally { h.dispose(); }
+});
+
+test("failed pagination pauses automatic loading until the retry button is clicked", async t => {
+  const h = await realFixture({ playback: true }); t.after(h.dispose);
+  const list = h.nodes.searchResults;
+  Object.defineProperties(list, { clientWidth: { value: 750 }, clientHeight: { value: 300 }, scrollHeight: { value: 1000 } });
+  h.reply(async (command, args) => {
+    if (command !== "search_videos") return null;
+    if (args.page === 1) return batch();
+    if (args.page === 2) throw new Error("Bilibili search request failed: timeout");
+    return [track(50)];
+  });
+  await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
+  h.nodes.searchKeyword.value = "分页";
+  await h.fire(h.nodes.searchForm, "submit");
+  list.scrollTop = 690; await h.fire(list, "scroll");
+  assert.equal(h.search.getSearchSnapshot().loadMoreFailed, true);
+  assert.equal(h.nodes.searchStatus.textContent, "加载更多失败，请稍后重试");
+  const button = h.doc.querySelector<HTMLButtonElement>("#search-retry-button")!;
+  assert.equal(button.textContent, "加载失败，点击重试");
+  assert.equal(button.disabled, false);
+  const count = h.calls.filter(call => call.command === "search_videos").length;
+  list.scrollTop = 700; await h.fire(list, "scroll");
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, count, "auto loading stays paused");
+  h.reply(async (command, args) => command === "search_videos" && args.page === 2 ? [track(50)] : null);
+  await h.fire(button, "click");
+  await h.microtasks();
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, count + 1);
+  assert.equal(h.search.getSearchSnapshot().loadMoreFailed, false);
+  assert.equal(h.doc.querySelector("#search-retry-button"), null);
+});
+
+test("restricted pagination disables the retry button until the visible countdown ends", async t => {
+  const h = await realFixture({ playback: true }); t.after(h.dispose);
+  const intervals = fakeIntervals(h);
+  const list = h.nodes.searchResults;
+  let restricted = true;
+  Object.defineProperties(list, { clientWidth: { value: 750 }, clientHeight: { value: 300 }, scrollHeight: { value: 1000 } });
+  h.reply(async (command, args) => {
+    if (command !== "search_videos") return null;
+    if (args.page === 1) return batch();
+    if (args.page === 2 && restricted) throw "SEARCH_TEMPORARILY_RESTRICTED:2";
+    return [track(50)];
+  });
+  await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
+  h.nodes.searchKeyword.value = "冷却";
+  await h.fire(h.nodes.searchForm, "submit");
+  list.scrollTop = 690; await h.fire(list, "scroll");
+  const button = h.doc.querySelector<HTMLButtonElement>("#search-retry-button")!;
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, "加载失败，请约 2 秒后重试");
+  assert.equal(h.doc.querySelector("#search-alert")?.textContent, "B 站暂时限制了搜索，请约 2 秒后再试");
+  assert.equal(intervals.size(), 1);
+  const count = h.calls.filter(call => call.command === "search_videos").length;
+  await h.fire(button, "click");
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, count, "disabled retry does not request");
+  intervals.tick();
+  assert.equal(button.textContent, "加载失败，请约 1 秒后重试");
+  intervals.tick();
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, "加载失败，点击重试");
+  assert.equal(h.doc.querySelector("#search-alert")?.textContent, "加载更多失败，请稍后重试");
+  assert.equal(intervals.size(), 0);
+  restricted = false;
+  await h.fire(button, "click");
+  await h.microtasks();
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, count + 1);
+  assert.equal(h.doc.querySelector("#search-retry-button"), null);
+});
+
+test("clicking the active search sidebar item during cooldown only refreshes the notice", async t => {
+  const h = await realFixture({ playback: true }); t.after(h.dispose);
+  const intervals = fakeIntervals(h);
+  h.reply(async command => command === "search_videos" ? (() => { throw "SEARCH_TEMPORARILY_RESTRICTED:60"; })() : null);
+  const sidebar = h.doc.querySelector<HTMLButtonElement>('#sidebar [data-view="search"]')!;
+  await h.fire(sidebar, "click");
+  h.nodes.searchKeyword.value = "受限";
+  await h.search.runSearch({ userKeyword: "受限" });
+  const count = h.calls.filter(call => call.command === "search_videos").length;
+  await h.advance(3000);
+  await h.fire(sidebar, "click");
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, count, "cooldown blocks the sidebar refresh");
+  assert.equal(h.nodes.searchStatus.textContent, "B 站暂时限制了搜索，请约 60 秒后再试");
+  intervals.tick();
+  assert.equal(h.nodes.searchStatus.textContent, "B 站暂时限制了搜索，请约 59 秒后再试");
+  h.reply(async () => [track(1)]);
+  intervals.tick(59);
+  assert.equal(intervals.size(), 0);
+  await h.advance(3000);
+  await h.fire(sidebar, "click");
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, count + 1);
+});

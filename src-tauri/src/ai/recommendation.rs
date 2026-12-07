@@ -2,7 +2,7 @@ use super::{
     build_taste_profile, filter_known_bvids, generate_search_intents, order_videos_by_bvids,
     read_ai_config, rerank_candidates, AiConfig, SearchIntent,
 };
-use crate::search::{SearchClient, SearchVideo};
+use crate::search::{is_search_restricted_error, SearchClient, SearchVideo};
 use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
@@ -131,6 +131,7 @@ async fn generate_with_dependencies(
     let search_started = Instant::now();
     let search_deadline = deadline.min(search_started + budget.search);
     let mut pages = Vec::new();
+    let mut restriction = None;
     for intent in intents.into_iter().take(5) {
         if Instant::now() >= search_deadline {
             break;
@@ -138,6 +139,10 @@ async fn generate_with_dependencies(
         // 所有关键词共享同一个检索截止时间，不能按每个关键词重新领取预算。
         let videos = match timeout_at(search_deadline, dependencies.search(&intent.keyword)).await {
             Ok(Ok(videos)) => videos,
+            Ok(Err(error)) if is_search_restricted_error(&error) => {
+                restriction = Some(error);
+                break;
+            }
             Ok(Err(_)) => continue,
             Err(_) => break,
         };
@@ -162,7 +167,7 @@ async fn generate_with_dependencies(
         baseline.len()
     );
     if baseline.is_empty() {
-        return Err("未能获取推荐候选，请稍后重试。".to_owned());
+        return Err(restriction.unwrap_or_else(|| "未能获取推荐候选，请稍后重试。".to_owned()));
     }
     baseline.sort_by(|left, right| {
         right
@@ -320,6 +325,50 @@ mod tests {
         assert!(
             client.contains("params.insert(\"tids\".to_owned(), tids.unwrap_or(0).to_string())")
         );
+    }
+
+    #[test]
+    fn first_keyword_restriction_returns_the_error_without_more_searches() {
+        let error = "SEARCH_TEMPORARILY_RESTRICTED:53";
+        let fake = fake(
+            vec![
+                Step::Ready(Err(error.into())),
+                Step::Pending,
+                Step::Pending,
+                Step::Pending,
+                Step::Pending,
+            ],
+            Step::Pending,
+        );
+
+        assert_eq!(run(&fake, BUDGET).unwrap_err(), error);
+        assert_eq!(fake.search_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(fake.rerank_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn later_keyword_restriction_reranks_the_candidates_already_found() {
+        let fake = fake(
+            vec![
+                Step::Ready(Ok(vec![video("top", 10), video("first", 1)])),
+                Step::Ready(Err("SEARCH_TEMPORARILY_RESTRICTED:300".into())),
+                Step::Pending,
+                Step::Pending,
+                Step::Pending,
+            ],
+            Step::Ready(Ok(vec!["first".into(), "top".into()])),
+        );
+
+        let results = run(&fake, BUDGET).unwrap();
+        assert_eq!(
+            results
+                .iter()
+                .map(|video| video.bvid.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "top"]
+        );
+        assert_eq!(fake.search_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(fake.rerank_calls.load(Ordering::SeqCst), 1);
     }
 
     #[test]

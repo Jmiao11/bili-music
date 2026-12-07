@@ -14,7 +14,7 @@ import { createRecentActions, initialRecentState } from "../features/recent/rece
 import { createStateStore } from "./state-store.ts";
 import type { DeepReadonly, StoreOptions } from "./state-store.ts";
 import { normalizeTrack } from "../shared/track-utils.ts";
-import { createSearchActions, initialSearchState } from "../features/search/search-state.ts";
+import { createSearchActions, initialSearchState, searchRestrictionMessage, searchRestrictionSeconds } from "../features/search/search-state.ts";
 import { createLibraryActions, initialLibraryState } from "../features/library/library-state.ts";
 import { createCollectionActions, initialCollectionState } from "../features/collections/collection-state.ts";
 import type { LibraryCommand } from "../features/library/library-state.ts";
@@ -278,8 +278,10 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         });
       } catch (error) {
         if (version !== recommendationRequestVersion) return;
-        update({ recommendationError: String((error as { message?: unknown } | null | undefined)?.message ?? error), recommendationLoading: false }, {
-          status: "为你推荐生成失败。", refreshDisabled: false, hintDisabled: false, hintText: "生成推荐", content: content("recommendations"),
+        const restriction = searchRestrictionSeconds(error);
+        const message = restriction !== null ? searchRestrictionMessage(restriction) : String((error as { message?: unknown } | null | undefined)?.message ?? error);
+        update({ recommendationError: message, recommendationLoading: false }, {
+          status: restriction !== null ? message : "为你推荐生成失败。", refreshDisabled: false, hintDisabled: false, hintText: "生成推荐", content: content("recommendations"),
         });
         adapter.report("warn", "recommendations load failed:", error);
       }

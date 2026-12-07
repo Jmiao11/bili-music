@@ -13,6 +13,22 @@ let scrollSample = { top: 0, width: 0, height: 0 };
 let resizeTrackingStarted = false;
 let searchStorage = Promise.resolve();
 let lastSidebarSearch = -Infinity;
+let searchCooldownTimer: number | null = null;
+
+function stopCooldownTimer(): void {
+  if (searchCooldownTimer === null) return;
+  window.clearInterval(searchCooldownTimer);
+  searchCooldownTimer = null;
+}
+
+function syncCooldownTimer(remaining: number): void {
+  if (remaining <= 0) { stopCooldownTimer(); return; }
+  if (searchCooldownTimer !== null) return;
+  searchCooldownTimer = window.setInterval(() => {
+    getSearchActions().tickCooldown();
+    if (getSearchSnapshot().cooldownRemaining <= 0) stopCooldownTimer();
+  }, 1000);
+}
 
 function readLastSearchKeyword(): string {
   try {
@@ -37,6 +53,7 @@ function getSearchActions() {
     searchMounted = true;
     let previous: ReturnType<typeof getSearchSnapshot> | null = null;
     const render = (state: ReturnType<typeof store.getState>) => {
+      syncCooldownTimer(state.search.cooldownRemaining);
       const rendered = renderSearchSnapshot(state.search, previous, { renderRows: () => {} });
       previous = state.search;
       if (rendered) {
@@ -68,6 +85,12 @@ function runSearch({ userKeyword = readSearchDraft().trim(), recordHistory = fal
 }
 function loadMoreSearchResults(): Promise<void> {
   return getSearchActions().loadMoreSearchResults(() => readSearchDraft(), (videos, page) => appendSearchResults(videos, page), persistSearchPage);
+}
+
+function retryLoadMoreSearchResults(): void {
+  const state = getSearchSnapshot();
+  if (!state.loadMoreFailed || state.cooldownRemaining > 0) return;
+  void getSearchActions().loadMoreSearchResults(() => readSearchDraft(), (videos, page) => appendSearchResults(videos, page), persistSearchPage, { retry: true });
 }
 
 function persistHistoryChange(operation: () => Promise<CommandContract.SearchStateHistoryItem[]>): Promise<void> {
@@ -125,8 +148,13 @@ function clearSavedSearchHistory(): Promise<void> {
 
 function refreshSearchFromSidebar(): void {
   const now = performance.now();
-  if (getSearchSnapshot().searchBusy || now - lastSidebarSearch < 3000) return;
+  const state = getSearchSnapshot();
+  if (state.searchBusy || now - lastSidebarSearch < 3000) return;
   lastSidebarSearch = now;
+  if (state.cooldownRemaining > 0) {
+    getSearchActions().showRestrictionNotice();
+    return;
+  }
   searchResults.scrollTop = 0;
   syncSearchScroll();
   void runSearch();
@@ -146,7 +174,8 @@ function enterSearchView(): void {
 }
 
 function onSearchScroll(): void {
-  if (getApplicationStore().getState().settings.session.currentView !== "search") return;
+  const state = getApplicationStore().getState();
+  if (state.settings.session.currentView !== "search" || state.search.loadMoreFailed) return;
   const previous = scrollSample;
   syncSearchScroll();
   const { top, width, height } = scrollSample;
@@ -195,4 +224,4 @@ function onSearchHistoryKey(event: KeyboardEvent): boolean {
   return true;
 }
 
-export { appendSearchDisplay, clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, fillSearchMetadata, getSearchSnapshot, initializeSearchState, loadMoreSearchResults, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, recognizeSearchBv, refreshSearchFromSidebar, renderSearchResults, resetSearchForBv, runSearch, selectSearchHistory, setSearchDivision, setSearchPlaybackBusy, setSearchSort, showSearchHistory, updateMusicTabs };
+export { appendSearchDisplay, clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, fillSearchMetadata, getSearchSnapshot, initializeSearchState, loadMoreSearchResults, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, recognizeSearchBv, refreshSearchFromSidebar, renderSearchResults, resetSearchForBv, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchPlaybackBusy, setSearchSort, showSearchHistory, updateMusicTabs };
