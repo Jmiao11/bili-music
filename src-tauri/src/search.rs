@@ -10,6 +10,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 
+#[path = "search/all_mode.rs"]
+mod all_mode;
+
 pub(crate) const NEGATIVE_TITLE_WORDS: &[&str] = &[
     "教学",
     "教程",
@@ -654,8 +657,145 @@ fn contains_any(text: &str, markers: &[&str]) -> bool {
 fn content_text(text: &str) -> String {
     text.chars()
         .map(search_to_halfwidth)
+        .map(fold_math_latin)
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+fn fold_math_latin(character: char) -> char {
+    let code = character as u32;
+    let (base, alphabet) = match code {
+        // The original letters for these holes are outside this Unicode block.
+        0x1D455 | 0x1D49D | 0x1D4A0 | 0x1D4A1 | 0x1D4A3 | 0x1D4A4 | 0x1D4A7 | 0x1D4A8 | 0x1D4AD
+        | 0x1D4BA | 0x1D4BC | 0x1D4C4 | 0x1D506 | 0x1D50B | 0x1D50C | 0x1D515 | 0x1D51D
+        | 0x1D53A | 0x1D53F | 0x1D545 | 0x1D547 | 0x1D548 | 0x1D549 | 0x1D551 => return character,
+        0x1D7CE..=0x1D7FF => return char::from(b'0' + ((code - 0x1D7CE) % 10) as u8),
+        0x1D6A4 => return 'i',
+        0x1D6A5 => return 'j',
+        0x1D400..=0x1D6A3 => {
+            let offset = code - 0x1D400;
+            if offset % 52 < 26 {
+                (code - offset % 52, b'A')
+            } else {
+                (code - offset % 52 + 26, b'a')
+            }
+        }
+        _ => return character,
+    };
+    char::from(alphabet + (code - base) as u8)
+}
+
+fn track_title_evidence(title: &str) -> (String, usize, bool) {
+    const SOURCE_PREFIXES: &[&str] = &[
+        "专辑",
+        "出自",
+        "选自",
+        "电影",
+        "电视剧",
+        "剧集",
+        "游戏",
+        "动画",
+        "演唱会",
+        "配乐",
+        "原声",
+        "ost",
+        "主题曲",
+        "片头曲",
+        "片尾曲",
+        "配上",
+    ];
+    const SOURCE_SUFFIXES: &[&str] = &[
+        "演唱会",
+        "经典配乐",
+        "配乐",
+        "主题曲",
+        "片头曲",
+        "片尾曲",
+        "原声带",
+        "游戏原声",
+        "电影原声",
+    ];
+    let quotes: Vec<_> = title
+        .match_indices('《')
+        .filter_map(|(start, _)| {
+            let body_start = start + '《'.len_utf8();
+            let (name, _) = title[body_start..].split_once('》')?;
+            (!name.contains('《')).then_some((
+                start,
+                body_start + name.len() + '》'.len_utf8(),
+                name.trim(),
+            ))
+        })
+        .collect();
+    let punctuation =
+        |ch: char| ch.is_whitespace() || matches!(ch, ':' | '-' | '|' | '(' | ')' | '[' | ']');
+    let mut soundtrack_refs = vec![false; quotes.len()];
+    for index in (0..quotes.len()).rev() {
+        let end = quotes[index].1;
+        let next = quotes.get(index + 1).map_or(title.len(), |quote| quote.0);
+        let tail = title[end..next].trim_matches(punctuation);
+        soundtrack_refs[index] = ["经典配乐", "配乐", "电影原声", "游戏原声"]
+            .iter()
+            .any(|suffix| tail.starts_with(suffix))
+            || (matches!(tail, "" | "、") && soundtrack_refs.get(index + 1).copied() == Some(true));
+    }
+    let joined = |gap: &str| {
+        matches!(
+            gap.trim_matches(punctuation),
+            "+" | "&" | "、" | "/" | "串烧"
+        )
+    };
+    let ascii_name = |name: &str| {
+        let latin = name.chars().filter(char::is_ascii_alphabetic).count();
+        latin > 0 && 2 * latin >= name.chars().filter(|ch| ch.is_alphabetic()).count()
+    };
+    let chinese_name = |name: &str| name.chars().any(|ch| matches!(ch, '\u{3400}'..='\u{9fff}'));
+
+    let mut scoring_title = String::with_capacity(title.len());
+    let mut names = HashSet::new();
+    let mut connected = HashSet::new();
+    let mut connected_three = false;
+    let mut previous_name = None;
+    let mut end = 0;
+    for (index, &(start, next_end, name)) in quotes.iter().enumerate() {
+        let before = &title[end..start];
+        let after = &title[next_end..quotes.get(index + 1).map_or(title.len(), |quote| quote.0)];
+        let prefix = before.trim_end_matches(punctuation);
+        let suffix = after.trim_start_matches(punctuation);
+        let source_prefix = SOURCE_PREFIXES.iter().any(|word| prefix.ends_with(word));
+        let source_suffix = SOURCE_SUFFIXES.iter().any(|word| suffix.starts_with(word))
+            && (index + 1 == quotes.len()
+                || !SOURCE_PREFIXES
+                    .iter()
+                    .any(|word| suffix.trim_end_matches(punctuation) == *word));
+        scoring_title.push_str(before);
+        if source_prefix || source_suffix || soundtrack_refs[index] {
+            scoring_title.push(' ');
+            connected.clear();
+            previous_name = None;
+        } else {
+            scoring_title.push_str(&title[start..next_end]);
+            let neighboring_translation = previous_name.is_some_and(|previous: &str| {
+                (before.trim_matches(punctuation).is_empty()
+                    || before.trim_start().starts_with('(')
+                    || (quotes.len() == 2 && before.trim() == "/"))
+                    && ((ascii_name(previous) && chinese_name(name))
+                        || (chinese_name(previous) && ascii_name(name)))
+            });
+            if !joined(before) {
+                connected.clear();
+            }
+            if !neighboring_translation && !name.is_empty() {
+                names.insert(name);
+                connected.insert(name);
+                connected_three |= connected.len() >= 3;
+            }
+            previous_name = Some(name);
+        }
+        end = next_end;
+    }
+    scoring_title.push_str(&title[end..]);
+    (scoring_title, names.len(), connected_three)
 }
 
 // ASCII counts next to a unit distinguish "20 首" or "3 个版本" from a bare numeral.
@@ -742,13 +882,6 @@ fn classify_search_content(
     let tag = content_text(tag);
     let typename = content_text(typename);
     let seconds = video.duration_seconds;
-    let book_titles: HashSet<_> = title
-        .split('《')
-        .skip(1)
-        .filter_map(|part| part.split_once('》').map(|(name, _)| name.trim()))
-        .filter(|name| !name.is_empty())
-        .collect();
-
     // Learning, notation and commentary titles don't establish a playable music format.
     if contains_any(&title, LEARNING_MARKERS)
         || ((typeid == Some(244) || typename.contains("教学"))
@@ -764,23 +897,9 @@ fn classify_search_content(
         return ContentType::Collection;
     }
 
-    let distinct_tracks = book_titles.len() >= 2
-        && !contains_any(
-            &title,
-            &[
-                "主题曲",
-                "片头曲",
-                "片尾曲",
-                "英文版",
-                "中文版",
-                "电影",
-                "剧集",
-                "同名专辑",
-                "书名",
-                "评论",
-                "第三季",
-            ],
-        );
+    let (title, tracks, connected_three) = track_title_evidence(&title);
+    let collection_words = contains_any(&title, COLLECTION_MARKERS) || title.contains("专辑");
+    let distinct_tracks = connected_three || (tracks >= 2 && (collection_words || seconds >= 600));
     let counted_tracks = has_counted_suffix(&title, &["首", "个版本"], 2..=999);
     let multipart =
         contains_any(&title, &["全p", "分p", "多p"]) || has_counted_suffix(&title, &["p"], 2..=300);
@@ -801,12 +920,12 @@ fn classify_search_content(
     // “循环歌单” can mean one recurring song, but multi-track language wins.
     if loop_title
         && seconds >= LOOP_MIN_SECONDS
-        && book_titles.len() <= 1
+        && tracks <= 1
         && !contains_any(
             &title,
             &["合集", "合辑", "全专", "盘点", "串烧", "精选", "专辑"],
         )
-        && (book_titles.len() == 1 || !contains_any(&title, &["歌单", "背景音乐"]))
+        && (tracks == 1 || !contains_any(&title, &["歌单", "背景音乐"]))
     {
         return ContentType::SingleLoop;
     }
@@ -827,7 +946,7 @@ fn classify_search_content(
             ) || contains_any(&title, &["专辑", "演唱会", "原声带", "ost", "套装"])))
         || (seconds >= LONG_PROGRAM_MIN_SECONDS
             && !loop_title
-            && book_titles.is_empty()
+            && tracks == 0
             && contains_any(&typename, &["音乐", "mv", "现场"])
             && !contains_any(&tag, LEARNING_MARKERS))
     {
@@ -836,6 +955,7 @@ fn classify_search_content(
 
     // A normal track length is useful only when the title has no material conflicting evidence.
     if SINGLE_SECONDS.contains(&seconds)
+        && tracks <= 1
         && !collection_title
         && !contains_any(
             &title,
@@ -861,6 +981,9 @@ fn rank_search_response(
     enabled: bool,
     sort_mode: SortMode,
 ) -> Vec<SearchVideo> {
+    if enabled && sort_mode == SortMode::All {
+        return all_mode::rank(keyword, results);
+    }
     let mut content_types = Vec::new();
     let items: Vec<_> = results
         .into_iter()
@@ -870,7 +993,7 @@ fn rank_search_response(
             let typeid = raw.typeid;
             let typename = raw.typename.take();
             let video = SearchVideo::from_raw(raw)?;
-            if enabled && sort_mode != SortMode::All {
+            if enabled {
                 content_types.push(classify_search_content(
                     &video,
                     description.as_deref().unwrap_or_default(),
@@ -1526,6 +1649,56 @@ mod tests {
         );
         assert_eq!(classify("《体面》适合循环播放", 283), ContentType::Single);
         assert_eq!(classify("未经说明的长视频", 3_600), ContentType::Uncertain);
+    }
+
+    #[test]
+    fn folds_mathematical_latin_for_type_classification() {
+        assert_eq!(
+            super::content_text("𝐀𝐳 𝐴𝑧 𝑨𝒛 𝒜𝓏 𝓐𝔃 𝔄𝔷 𝔸𝕫 𝕬𝖟 𝖠𝗓 𝗔𝘇 𝘈𝘻 𝘼𝙯 𝙰𝚣"),
+            "az az az az az az az az az az az az az"
+        );
+        assert_eq!(super::content_text("𝟎𝟗 𝟘𝟡 𝟢𝟫 𝟬𝟵 𝟶𝟿"), "09 09 09 09 09");
+        assert_eq!(super::fold_math_latin('\u{1d455}'), '\u{1d455}');
+        let playlist = test_video("BV1aa411c7mD", "𝙋𝙡𝙖𝙮𝙡𝙞𝙨𝙩 · 午后音乐", 2_000);
+        assert_eq!(
+            classify_search_content(&playlist, "", "", None, ""),
+            ContentType::Collection
+        );
+    }
+
+    #[test]
+    fn quoted_sources_and_translations_are_not_separate_tracks() {
+        let classify = |title, duration| {
+            classify_search_content(
+                &test_video("BV1aa411c7mD", title, duration),
+                "",
+                "",
+                None,
+                "",
+            )
+        };
+        for title in [
+            "《街灯》专辑： 《往日电影金曲精选》",
+            "《街灯》／音乐人《夏夜》演唱会",
+            "《街灯》出自 电影：《夏夜》",
+            "街灯 小提琴演奏 《夏夜》《森林》《雨中》经典配乐",
+        ] {
+            assert_eq!(classify(title, 260), ContentType::Single, "{title}");
+        }
+        assert_eq!(
+            classify("《Night Light》（《夜光》）", 600),
+            ContentType::Single
+        );
+        assert_eq!(
+            classify("《街灯》＋《雨声》＋《夏夜》", 300),
+            ContentType::Collection
+        );
+        assert_eq!(classify("《街灯》／《雨声》", 600), ContentType::Collection);
+        assert_eq!(classify("《街灯》／《雨声》", 599), ContentType::Uncertain);
+        assert_eq!(
+            classify("《街灯》／《雨声》合集", 599),
+            ContentType::Collection
+        );
     }
 
     #[test]
