@@ -114,8 +114,60 @@ test("sticky library headers span both content gutters without changing control 
   assert.match(stickyRules, /width: auto;[^}]*margin-inline: calc\(-1 \* var\(--sticky-side-inset\)\);[^}]*padding-inline: calc\(var\(--space-3\) \+ var\(--sticky-side-inset\)\);/);
 });
 
-test("the sticky separator is hidden with its backing until the header sticks", () => {
-  assert.match(stickyRules, /\.library-sticky-backdrop \{[^}]*visibility: hidden;[^}]*\}/);
-  assert.match(stickyRules, /\.library-sticky-backdrop::after \{[^}]*inset: auto 0 0;[^}]*height: 1px;/);
-  assert.match(stickyRules, /@container library-sticky scroll-state\(stuck: top\) \{\s*\.library-sticky-backdrop \{ visibility: visible; \}/);
+test("sticky backdrop renders unconditionally while only its separator depends on scroll-state", () => {
+  assert.doesNotMatch(stickyRules, /\.library-sticky-backdrop \{[^}]*visibility\s*:\s*hidden/);
+  assert.match(stickyRules, /\.library-sticky-backdrop::after \{[^}]*inset: auto 0 0;[^}]*height: 1px;[^}]*visibility: hidden;/);
+  const scrollStateBlocks = [...stickyRules.matchAll(/@container\s+[^{]*scroll-state\([^)]*\)\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/g)].map(match => match[1]);
+  assert.ok(scrollStateBlocks.length > 0, "expected a scroll-state container query for the sticky separator");
+  for (const block of scrollStateBlocks) {
+    assert.doesNotMatch(block, /\.library-sticky-backdrop\s*\{/, "backdrop style must not be gated by scroll-state");
+    assert.match(block, /\.library-sticky-backdrop::after\s*\{[^}]*visibility\s*:\s*visible;/);
+  }
+});
+
+test("every backdrop-filter declaration in styles.css and mini.css has an identical -webkit-backdrop-filter pair", () => {
+  const miniCss = read("../ui/mini.css");
+  const normalizeValue = (value: string) => value.trim().replace(/\s+/g, " ");
+  let pairedRules = 0;
+  for (const [file, source] of [["ui/styles.css", css], ["ui/mini.css", miniCss]] as const) {
+    const clean = source.replace(/\/\*[\s\S]*?\*\//g, "");
+    const stack: { header: string; own: string }[] = [{ header: "", own: "" }];
+    let pending = "";
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (ch === "{") {
+        stack.push({ header: pending.trim(), own: "" });
+        pending = "";
+      } else if (ch === "}") {
+        const block = stack.pop();
+        if (!block) continue;
+        block.own += pending;
+        pending = "";
+        const standard: string[] = [];
+        const prefixed: string[] = [];
+        for (const decl of block.own.split(";")) {
+          const match = decl.trim().match(/^(-webkit-backdrop-filter|backdrop-filter)\s*:\s*(.+)$/i);
+          if (!match) continue;
+          const prop = match[1].toLowerCase();
+          const val = normalizeValue(match[2]);
+          if (prop === "backdrop-filter") standard.push(val);
+          else prefixed.push(val);
+        }
+        if (standard.length || prefixed.length) {
+          pairedRules++;
+          assert.deepEqual(
+            standard,
+            prefixed,
+            `${file} rule "${block.header}" must pair backdrop-filter and -webkit-backdrop-filter with identical values`,
+          );
+        }
+      } else if (ch === ";") {
+        stack[stack.length - 1].own += pending + ";";
+        pending = "";
+      } else {
+        pending += ch;
+      }
+    }
+  }
+  assert.ok(pairedRules > 0, "expected paired backdrop-filter rules to be verified");
 });

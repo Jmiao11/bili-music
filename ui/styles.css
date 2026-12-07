@@ -4961,7 +4961,7 @@ input[type="range"]::-webkit-slider-thumb {
 :root #app {
   & .app-shell { position: relative; z-index: 1; gap: 0; padding: 0; }
   & :is(.sidebar, .main-panel) { border: 0; border-radius: 0; box-shadow: none; }
-  & .main-panel { background: transparent; backdrop-filter: none; }
+  & .main-panel { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
   & #sidebar { padding: 8px 10px 12px; border-right: 1px solid var(--line); background: var(--bar); }
   & .side-nav { gap: 2px; padding: 0; }
   & .nav-group-label { padding: 8px 12px 2px; color: var(--text3); font-size: var(--fs-xs); }
@@ -5179,7 +5179,6 @@ input[type="range"]::-webkit-slider-thumb {
   inset: 0;
   clip-path: inset(0);
   pointer-events: none;
-  visibility: hidden;
   background: var(--root);
 }
 .library-sticky-backdrop > .dynamic-background, .library-sticky-image { z-index: 0; }
@@ -5191,6 +5190,7 @@ input[type="range"]::-webkit-slider-thumb {
   z-index: 1;
   inset: auto 0 0;
   height: 1px;
+  visibility: hidden;
   background: var(--sticky-divider, var(--line));
 }
 .library-filter-bar:has(+ .track-columns) { --sticky-divider: transparent; }
@@ -5200,11 +5200,7 @@ input[type="range"]::-webkit-slider-thumb {
 :root[data-theme="image"] .library-sticky-backdrop,
 :root[data-theme="image"][data-image-scheme] body:has(.library-search-view.is-active) { background: #0a0a0b; }
 @container library-sticky scroll-state(stuck: top) {
-  .library-sticky-backdrop { visibility: visible; }
-}
-@supports not (container-type: scroll-state) {
-  .library-sticky-backdrop { visibility: visible; }
-  .library-sticky-backdrop::after { display: none; }
+  .library-sticky-backdrop::after { visibility: visible; }
 }
 :root #app .library-search-surface > .library-filter-bar {
   height: calc(var(--library-bar-height) + 8px);
@@ -5317,12 +5313,12 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root #app .immersive-backdrop { inset: -12%; background-position: center; background-size: cover; filter: blur(80px); pointer-events: none; }
 :root #app #immersive-player::before { content: ""; position: absolute; z-index: 1; inset: 0; background: color-mix(in srgb, var(--floating-surface) 75%, transparent); pointer-events: none; }
 :root[data-theme="light"] #app #immersive-player::before { background: color-mix(in srgb, var(--floating-surface) 82%, transparent); }
-:root #app .immersive-sheet { z-index: 2; inset: 0; padding: 52px 20px 20px; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
+:root #app .immersive-sheet { z-index: 2; inset: 0; padding: 52px 20px 20px; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 :root #app .immersive-header { min-height: 28px; }
 :root #app #close-immersive-button { height: 28px; min-height: 28px; padding: 0 10px; border: 1px solid var(--line2); border-radius: var(--r-pill); background: transparent; color: var(--text); font-size: var(--fs-md); }
 :root #app .immersive-player .lyrics-line { color: var(--text3); font-size: 18px; font-weight: 400; }
 :root #app .immersive-player .lyrics-line.is-active { color: var(--text); font-size: 22px; font-weight: 600; }
-:root #app:has(.app-shell.immersive-open) .window-titlebar { background: transparent; border-bottom-color: transparent; backdrop-filter: none; color: var(--text); }
+:root #app:has(.app-shell.immersive-open) .window-titlebar { background: transparent; border-bottom-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text); }
 :root #app:has(.app-shell.immersive-open) .window-titlebar #status:not(.is-error) { color: var(--text3); }
 
 /* UI-3: opaque dialogs and settings; page and immersive surfaces stay independent. */

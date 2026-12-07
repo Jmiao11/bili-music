@@ -205,6 +205,7 @@ B 站搜索的 `totalrank` 优化的是点击率：搜一首歌，几小时的�
 
 - 默认以游客身份搜索和播放公开内容，无需配置 B 站账号。
 - 资料库、缓存和 AI 配置默认保存在系统用户目录。Windows 使用 `%APPDATA%\bili-music\`，macOS 使用 `~/Library/Application Support/bili-music/`。
+- macOS 需要 Safari 17 或更高版本（更新系统 Safari 即可）。
 - macOS 安装包暂未做 Apple 公证。首次打开若提示「无法验证开发者」，在 Finder 中右键 App → 打开 → 再点「打开」。
 
 ### 方式二：从源码构建
