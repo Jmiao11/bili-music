@@ -72,7 +72,7 @@ test("library list DOM unavailable markers and badges retain content refresh tim
   await seed(h); h.store.actions.library.markUnavailable(track(1).bvid, "不可用");
   assert.equal(h.nodes.favoritesList.querySelector(".track-unavailable"), null); h.store.actions.library.refreshViews();
   for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) { assert.equal(host.children[0].classList.contains("is-unavailable"), true); assert.equal(host.querySelector(".track-unavailable")?.textContent, "!"); }
-  h.store.actions.pages.remember(track(1).bvid, videoMeta); for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) assert.equal(host.querySelector(".track-actions")?.firstElementChild?.textContent, "2P");
+  h.store.actions.pages.remember(track(1).bvid, videoMeta); for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) assert.equal(host.querySelector(".track-badges")?.firstElementChild?.textContent, "2P");
 }));
 
 test("playlist grid keeps the tone of each id through reorder and rename", () => run(async h => {

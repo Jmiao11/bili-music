@@ -272,12 +272,12 @@ test("discovery sections render timestamps and start isolated real queues", asyn
   await h.home.refreshAiKeyState();
   const currentLabel = () => h.doc.querySelector(".home-feed-detail .home-feed-copy p:nth-of-type(2)")?.textContent;
   const date = new Date(now);
-  assert.equal(h.doc.querySelector(".home-subtitle")?.textContent,`${date.getMonth()+1} 月 ${date.getDate()} 日 · 每天自动更新`);
+  assert.equal(h.doc.querySelector(".home-subtitle")?.textContent,`${date.getMonth()+1} 月 ${date.getDate()} 日更新`);
   assert.equal(h.doc.querySelectorAll(".home-feed-card").length,2);
   assert.equal(h.doc.querySelector("#home-ranking-list, #home-new-songs"),null);
   assert.match(h.doc.querySelector('[data-feed="ranking"] .home-feed-label')?.textContent ?? "",/12 首 · 更新于 \d\d:\d\d/);
   const cardThumbnail = h.doc.querySelector('[data-feed="ranking"] img')?.getAttribute("src");
-  assert.equal(cardThumbnail,thumbnail+"@64w_64h_1c.webp");
+  assert.equal(cardThumbnail,thumbnail+"@320w_320h_1c.webp");
   const oldLabel = `8 首 · 更新于 ${old.getMonth()+1} 月 ${old.getDate()} 日 ${old.toTimeString().slice(0,5)}`;
   assert.equal(h.doc.querySelector('[data-feed="newSongs"] .home-feed-label span')?.textContent,oldLabel);
   for(const [id,source,items,otherId,otherSource] of [["#home-ranking-list","ranking",ranking,"#home-new-songs","newSongs"],["#home-new-songs","newSongs",newSongs,"#home-ranking-list","ranking"]] as const) {
@@ -287,7 +287,7 @@ test("discovery sections render timestamps and start isolated real queues", asyn
     assert.equal(h.doc.activeElement?.textContent,"‹ 发现音乐");
     const list=h.doc.querySelector<HTMLUListElement>(id)!;
     assert.equal(list.children.length, items.length);
-    if (source === "ranking") assert.equal(list.querySelector("img")?.getAttribute("src"),cardThumbnail);
+    if (source === "ranking") assert.equal(list.querySelector("img")?.getAttribute("src"),thumbnail+"@64w_64h_1c.webp");
     if (source === "newSongs") {
       assert.equal(currentLabel(), oldLabel);
       assert.equal(list.querySelector(".track-duration")?.textContent,"—");
@@ -400,8 +400,9 @@ test("legacy listening records show For You first and use an independent twenty-
   });
   await h.home.refreshAiKeyState();
   assert.deepEqual([...h.doc.querySelectorAll(".home-feed-card")].map(card=>card.getAttribute("data-feed")), ["forYou","ranking","newSongs"]);
-  assert.equal(h.doc.querySelector('[data-feed="forYou"] .home-feed-badge')?.textContent,"根据你的收听");
-  assert.match(h.doc.querySelector('[data-feed="forYou"] .home-feed-label > span')?.textContent ?? "", /^20 首 · 更新于 \d\d:\d\d$/);
+  assert.equal(h.doc.querySelector('[data-feed="forYou"] .home-feed-badge'),null);
+  assert.equal(h.doc.querySelector('[data-feed="forYou"] .home-feed-title')?.textContent,"为你推荐");
+  assert.match(h.doc.querySelector('[data-feed="forYou"] .home-feed-meta')?.textContent ?? "", /^20 首 · 更新于 \d\d:\d\d$/);
   const open = async (name: string) => { await h.fire(h.doc.querySelector(`[data-feed="${name}"] .home-feed-open`)!, "click", {detail:0}); };
   const back = async () => { await h.fire(h.doc.querySelector(".home-feed-back")!, "click"); };
   await open("forYou");
@@ -466,6 +467,7 @@ test("For You failure hints preserve stale tracks and share the request-based co
   const label = () => h.doc.querySelector(".home-feed-copy > p:nth-of-type(2)")?.textContent;
   const timestamp = label();
   assert.match(timestamp ?? "", /更新于 昨天 \d\d:\d\d/);
+  const failedLabel = `更新失败 · 更新于 ${timestamp?.split(" · 更新于 ")[1] ?? ""}`;
   error = "更新失败";
   await h.home.loadHomeRanking();
   assert.equal(retry(),null);
@@ -482,7 +484,7 @@ test("For You failure hints preserve stale tracks and share the request-based co
   await h.microtasks();
   assert.equal(retry()?.textContent,"更新失败，点击重试");
   assert.equal(retry()?.disabled,false);
-  assert.equal(label(),timestamp);
+  assert.equal(label(),failedLabel);
   assert.equal(h.doc.querySelector("#home-for-you .track-title")?.textContent,track.title);
   await h.advance(39000);
   assert.equal(refresh().disabled,true);
@@ -552,7 +554,7 @@ test("AI section restores the saved description, isolates playback and discards 
   const q = (selector: string) => h.doc.querySelector<HTMLElement>(selector)!;
   const open = async (source:string) => h.fire(q('[data-feed="'+source+'"] .home-feed-open'), "click");
   const requests = () => h.calls.filter(c=>c.command === "get_recommendations").length;
-  assert.match(q('[data-feed="ai"] .home-feed-label').textContent!, /1 首 · 生成于/);
+  assert.match(q('[data-feed="ai"] .home-feed-label').textContent!, /1 首 · \d\d:\d\d生成/);
   await open("ai");
   assert.equal(q(".home-feed-seeds").textContent,"描述：上次的描述");
   assert.equal(requests(),0);
@@ -590,7 +592,7 @@ test("AI section restores the saved description, isolates playback and discards 
   assert.equal(requests(),3);
 });
 
-test("all home sections reuse the card cover and the empty AI cover keeps its gradient", async t => {
+test("home cards and detail heads share stacked covers without duplicate titles or badges", async t => {
   const h = await realFixture(); t.after(h.dispose);
   const item = { ...track, thumbnailUrl: "https://i0.hdslb.com/ui13.jpg" };
   h.reply(async (command, args) => {
@@ -602,16 +604,78 @@ test("all home sections reuse the card cover and the empty AI cover keeps its gr
     return responses()(command);
   });
   await h.home.refreshAiKeyState();
-  for (const [source, title, badge] of [["ai", "AI 推荐", "AI 生成"], ["forYou", "为你推荐", "根据你的收听"], ["ranking", "音乐热门", "每日更新"], ["newSongs", "新歌速递", "每日更新"]]) {
-    const card = h.doc.querySelector(`[data-feed="${source}"] .home-feed-open`)!;
-    const cardCover = card.querySelector(".home-feed-cover")!.outerHTML;
-    await h.fire(card, "click");
+  for (const [source, title] of [["ai", "AI 推荐"], ["forYou", "为你推荐"], ["ranking", "音乐热门"], ["newSongs", "新歌速递"]] as const) {
+    const card = h.doc.querySelector<HTMLElement>(`[data-feed="${source}"]`)!;
+    const open = card.querySelector<HTMLButtonElement>(".home-feed-open")!;
+    assert.ok(card.querySelector(".stacked-cover"), source);
+    assert.equal(card.querySelector(".home-feed-cover"), null);
+    assert.equal(card.querySelector(".home-feed-cover-title"), null);
+    assert.equal(card.querySelector(".home-feed-badge"), null);
+    assert.equal(card.querySelector(".home-feed-title")?.textContent, title);
+    assert.equal(card.textContent!.split(title).length - 1, 1, "card title must appear once");
+    const meta = card.querySelector(".home-feed-meta")?.textContent;
+    await h.fire(open, "click");
     const header = h.doc.querySelector(".home-feed-head")!;
-    assert.equal(header.querySelector(":scope > .home-feed-cover")?.outerHTML, cardCover);
+    assert.ok(header.querySelector(":scope > .stacked-cover"), source);
+    assert.equal(header.querySelector(".home-feed-cover-title"), null);
+    assert.equal(header.querySelector(".home-feed-badge"), null);
+    assert.equal(header.querySelector(".home-feed-cover"), null);
     assert.equal(header.querySelector("h1")?.textContent, title);
-    assert.equal(header.querySelector(".home-feed-badge")?.textContent, badge);
-    assert.equal(header.querySelector(".stacked-cover"), null);
-    assert.equal(header.querySelector(".home-feed-cover > img") !== null, source !== "ai");
+    assert.equal(header.querySelector(".home-feed-meta")?.textContent, meta, "detail meta must match the card");
     await h.fire(h.doc.querySelector(".home-feed-back")!, "click");
   }
+});
+
+test("the playing track moves its source cover to the front of the stack", async t => {
+  const h = await realFixture({ playback: true }); t.after(h.dispose);
+  const items = [0, 1, 2].map(index => ({ ...track, bvid: `BV${String(index + 300).padStart(10, "0")}`, title: `封面曲目 ${index}`, thumbnailUrl: `https://i0.hdslb.com/bfs/archive/cover-${index}.jpg` }));
+  const base = responses();
+  let sequence = 0;
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command === "get_music_ranking") {
+      const section = args.source === "ranking"
+        ? { date: args.today, fetchedAt: h.clock(), items }
+        : { date: args.today, fetchedAt: h.clock(), items: [] };
+      return { section, newSongs: [], sequence: ++sequence, error: null, restricted: false, requestAt: null, available: args.source === "forYou" };
+    }
+    return base(command);
+  });
+  await h.home.refreshAiKeyState();
+  h.core.playListItem("ranking", items, 2); await h.microtasks();
+  const sources = [...h.doc.querySelectorAll('[data-feed="ranking"] .stacked-tile')].map(image => image.getAttribute("src"));
+  assert.deepEqual(sources, [
+    items[2].thumbnailUrl + "@320w_320h_1c.webp",
+    items[0].thumbnailUrl + "@320w_320h_1c.webp",
+    items[1].thumbnailUrl + "@320w_320h_1c.webp",
+  ]);
+});
+
+test("home subtitle is hidden when no guest feed has a timestamp", async t => {
+  const h = await realFixture(); t.after(h.dispose);
+  let sequence = 0;
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command === "get_music_ranking") return { section: { date: args.today, fetchedAt: 0, items: [] }, newSongs: [], sequence: ++sequence, error: null, restricted: false, requestAt: null };
+    return responses()(command);
+  });
+  await h.home.refreshAiKeyState();
+  assert.equal(h.doc.querySelector(".home-subtitle"), null);
+});
+
+test("older AI results use the date-only generated label on card and detail head", async t => {
+  const h = await realFixture(); t.after(h.dispose);
+  const generated = new Date(h.clock());
+  generated.setDate(generated.getDate() - 3);
+  h.reply(async command => {
+    if (command === "get_ai_config") return { hasKey: true };
+    if (command === "get_saved_recommendations") return { version: 1, items: [track], generated_at: Math.floor(generated.getTime() / 1000), description: "" };
+    if (command === "get_music_ranking") return { section: { date: "2026-01-01", fetchedAt: 0, items: [] }, newSongs: [], sequence: 1, error: null, restricted: false, requestAt: null };
+    return responses()(command);
+  });
+  await h.home.refreshAiKeyState();
+  const label = `${generated.getMonth() + 1} 月 ${generated.getDate()} 日`;
+  assert.equal(h.doc.querySelector('[data-feed="ai"] .home-feed-meta')?.textContent, `1 首 · ${label}生成`);
+  await h.fire(h.doc.querySelector('[data-feed="ai"] .home-feed-open')!, "click");
+  assert.equal(h.doc.querySelector(".home-feed-head .home-feed-meta")?.textContent, `1 首 · ${label}生成`);
 });

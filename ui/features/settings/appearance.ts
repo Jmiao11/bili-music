@@ -14,6 +14,8 @@ import { clearPlaybackNotice } from "../playback/playback-notice.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { choosePlaylistAndAdd } from "../library/library-ui.ts";
 import { advancePageWithinCurrentBv, clearPendingResume, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
+import { refreshPresentation } from "../../app/presentation-refresh.ts";
+import { cancelDynamicThemePreparation, prepareDynamicTheme, prepareImageTheme } from "./dynamic-background.ts";
 import { finishSettingsPanelTransition, prepareSettingsPanel, renderSettingsSnapshot } from "./settings-view.ts";
 import { renderPlaybackSettingsSnapshot } from "../playback/playback-settings-view.ts";
 import { renderPlaybackMediaSession } from "../playback/playback-display-view.ts";
@@ -712,9 +714,57 @@ settingsModal.addEventListener("click", (event) => {
   }
 });
 
+let backgroundRestoration: Promise<void> | undefined;
+let themeSwitchVersion = 0;
+let themeSwitchFrame: number | null = null;
+
+async function switchTheme(theme: string) {
+  const ticket = ++themeSwitchVersion;
+  cancelDynamicThemePreparation();
+  if (theme === getSettingsSnapshot().theme) {
+    getSettingsActions().setTheme(theme);
+    return;
+  }
+  let image: ((dim: number) => void) | undefined;
+  if (theme === "image") {
+    await backgroundRestoration;
+    if (ticket !== themeSwitchVersion) return;
+    let source = getSettingsSnapshot().background?.dataUrl ?? "";
+    while (true) {
+      const prepare = await prepareImageTheme(source);
+      if (ticket !== themeSwitchVersion) return;
+      const current = getSettingsSnapshot();
+      const next = current.background?.dataUrl ?? "";
+      if (source === next) {
+        image = prepare;
+        break;
+      }
+      source = next;
+    }
+  }
+  if (theme === "dynamic") {
+    while (true) {
+      const prepare = await prepareDynamicTheme();
+      if (!prepare || ticket !== themeSwitchVersion) return;
+      if (prepare()) break;
+    }
+  }
+  if (themeSwitchFrame !== null) cancelAnimationFrame(themeSwitchFrame);
+  root.classList.add("theme-switching");
+  themeSwitchFrame = requestAnimationFrame(() => {
+    themeSwitchFrame = requestAnimationFrame(() => {
+      themeSwitchFrame = null;
+      root.classList.remove("theme-switching");
+    });
+  });
+  getSettingsActions().setTheme(theme, true, image);
+  // Measure the new surface layout after the synchronous settings projection.
+  refreshPresentation();
+}
+
 installSettingsCallbacks({
-  theme: value => applyTheme(value), slider: (kind,value) => { if(kind === "blur") setGlassBlur(value); else setBackgroundDim(value); },
-  chooseBackground: async () => { await getSettingsActions().chooseBackground(); }, resetBackground: () => resetBackground(),
+  theme: switchTheme, slider: (kind,value) => { if(kind === "blur") setGlassBlur(value); else setBackgroundDim(value); },
+  chooseBackground: async () => { await getSettingsActions().chooseBackground(() => switchTheme("image")); }, resetBackground: () => resetBackground(),
   deleteAiKey: () => {
     if (window.confirm("确定删除已保存的 API Key？服务地址、模型配置与历史推荐将保留。")) {
       void getSettingsActions().deleteAiKey(() => window.dispatchEvent(new Event("ai-config-updated")));
@@ -876,7 +926,8 @@ syncImmersiveTrack();
 registerMediaSessionActionHandlers();
 initializeTaskbarControls();
 initializeGlobalShortcutControls();
-void restoreBackground().finally(() => {
+backgroundRestoration = restoreBackground();
+void backgroundRestoration.finally(() => {
   try {
     const importResult = sessionStorage.getItem("bili-music-import-result");
     if (importResult) {

@@ -240,14 +240,21 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }, {
     sync: { ...read().view.sync, ...fields }
   });
-  function setTheme(value: string | null, persist = true): void {
+  function setTheme(value: string | null, persist = true, prepareImage?: (dim: number) => void): void {
     const theme = ["dark", "light", "image", "dynamic"].includes(value ?? "") ? String(value) : "dark";
+    const preparedSliders = prepareImage && theme === "image" ? {
+      glassBlur: normalizeSettingsNumber(adapter.settings?.getItem(key("glass-blur")), 0, 80, 40),
+      backgroundDim: normalizeBackgroundDim(adapter.settings?.getItem(key("background-dim")))
+    } : null;
+    if (preparedSliders) prepareImage?.(preparedSliders.backgroundDim);
     update({
-      theme
+      theme,
+      ...preparedSliders
     }, {
-      themeVersion: read().view.themeVersion + 1
+      themeVersion: read().view.themeVersion + 1,
+      ...(preparedSliders && { sliders: { kind: "all" } })
     });
-    if (theme !== "dynamic") {
+    if (!preparedSliders && theme !== "dynamic") {
       setSlider("blur", adapter.settings?.getItem(key("glass-blur")), false);
       setSlider("dim", adapter.settings?.getItem(key("background-dim")), false);
     }
@@ -269,7 +276,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   function setSlider(kind: "blur" | "dim", value: unknown, persist = true): void {
     const field = kind === "blur" ? "glassBlur" : "backgroundDim";
-    const safe = kind === "blur" ? normalizeSettingsNumber(value, 0, 80, 40) : normalizeSettingsNumber(value, 0, 95, 90);
+    const safe = kind === "blur" ? normalizeSettingsNumber(value, 0, 80, 40) : normalizeBackgroundDim(value);
     update({
       [field]: safe
     }, {
@@ -316,7 +323,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       notice(`背景已回退为默认：${error}`);
     }
   }
-  async function chooseBackground(): Promise<void> {
+  async function chooseBackground(switchToImage: () => void | Promise<void> = () => setTheme("image")): Promise<void> {
     update({
     }, {
       chooseDisabled: true, notice: {
@@ -331,7 +338,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       }
       applyImage(image);
       adapter.settings?.setItem(key("background-path"), image.path);
-      setTheme("image");
+      await switchToImage();
       notice("背景已保存。");
     } catch (error) {
       notice(`背景设置失败：${error}`);
@@ -901,5 +908,6 @@ export type { AiInput, SettingsCommand, SettingsPlatform, SettingsSnapshot, Sync
 
 let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">) => void) | undefined;
 function installImageForegroundPort(port: NonNullable<typeof imageForegroundPort>): void { imageForegroundPort = port; }
+function normalizeBackgroundDim(value: unknown): number { return normalizeSettingsNumber(value, 0, 95, 90); }
 function projectImageForeground(state: SettingsSnapshot): void { imageForegroundPort?.(state); }
 export { installImageForegroundPort, projectImageForeground };

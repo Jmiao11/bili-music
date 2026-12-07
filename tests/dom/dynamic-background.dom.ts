@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { renderApplicationHtml } from "../../scripts/vue/shell-html.ts";
 const mountedApplicationHtml = await renderApplicationHtml(fileURLToPath(new URL("../..", import.meta.url)));
+import { coverCandidates } from "../../ui/features/library/cover-art.ts";
 import { attachSettingsVm } from "../helpers/settings-vm.ts";
 import { sourceSlice } from "../helpers/source-slice.ts";
 import assert from "node:assert/strict";
@@ -11,12 +12,12 @@ import vm from "node:vm";
 
 const source = readFileSync(path.join(import.meta.dirname, "../../ui/features/settings/dynamic-background.ts"), "utf8");
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
-const pixels = (rgb: number[]) => new Uint8ClampedArray(Array.from({ length: 1024 }, () => [...rgb, 255]).flat());
+const pixels = (rgb: number[]) => new Uint8ClampedArray(Array.from({ length: 4096 }, () => [...rgb, 255]).flat());
 
 function setup(theme = "dynamic", reduced = true) {
-  const tasks = new Map<number, { fn: () => void; delay: number | "idle" }>();
+  const tasks = new Map<number, { fn: () => void | Promise<void>; delay: number | "idle" }>();
   let id = 0;
-  const later = (fn: () => void, delay: number | "idle") => { tasks.set(++id, { fn, delay }); return id; };
+  const later = (fn: () => void | Promise<void>, delay: number | "idle") => { tasks.set(++id, { fn, delay }); return id; };
   const cancel: (id: number) => boolean = (id) => tasks.delete(id);
   const classes = () => {
     const values = new Set();
@@ -36,10 +37,20 @@ function setup(theme = "dynamic", reduced = true) {
     hidden: false, documentElement: root,
     querySelector: (selector: string) => selector === ".dynamic-background" ? backdrop : immersive,
     createElement() {
-      return { getContext: () => ({
-        drawImage() { if (app.tainted) throw new Error("SecurityError"); },
-        getImageData: () => ({ data: app.pixels }),
+      const canvas = { width: 0, height: 0, toDataURL: () => "data:image/png;base64,AA==", getContext: () => ({
+        drawImage(_image: unknown, _x: number, _y: number, width: number, height: number) {
+          if (app.tainted) throw new Error("SecurityError");
+          app.drawSize = [width, height];
+        },
+        getImageData: (_x: number, _y: number, width: number, height: number) => {
+          assert.ok(width <= canvas.width && height <= canvas.height, "cover reads must fit the canvas");
+          return { data: app.pixels.slice(0, width * height * 4) };
+        },
+        createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+        putImageData() {},
       }) };
+      app.canvases.push(canvas);
+      return canvas;
     },
   });
   const media = Object.assign(new EventTarget(), { matches: reduced });
@@ -47,19 +58,19 @@ function setup(theme = "dynamic", reduced = true) {
     matchMedia: () => media, requestIdleCallback: (fn: () => void) => later(fn, "idle"), cancelIdleCallback: cancel,
   });
   const observers: (() => void)[] = [];
-  type MockImage = { crossOrigin?: string; referrerPolicy?: string; onload?: () => Promise<void>; onerror?: () => void; decode(): Promise<void> };
+  type MockImage = { src?: string; naturalWidth: number; naturalHeight: number; crossOrigin?: string; referrerPolicy?: string; onload?: () => Promise<void>; onerror?: () => void; decode(): Promise<void> };
   const images: MockImage[] = [];
   const context = vm.createContext({
-    refreshPresentation:()=>{const model=vm.runInContext("readDynamicBackgroundPresentation()",context);backdrop.classList.toggle("is-paused",model.paused);model.palettes.forEach((palette:string[]|null,index:number)=>{layers[index].classList.toggle("is-visible",index === model.front);palette?.forEach((color,colorIndex)=>layers[index].style.setProperty("--dynamic-color-"+(colorIndex+1),color));});},document, window, setTimeout: later, clearTimeout: cancel,
-    Image: class { declare crossOrigin?: string; declare referrerPolicy?: string; declare onload?: () => Promise<void>; declare onerror?: () => void; constructor() { images.push(this); } decode() { return Promise.resolve(); } },
+    refreshPresentation:()=>{const model=vm.runInContext("readDynamicBackgroundPresentation()",context);backdrop.classList.toggle("is-paused",model.paused);model.palettes.forEach((palette:string[]|null,index:number)=>{layers[index].classList.toggle("is-visible",index === model.front);palette?.forEach((color,colorIndex)=>layers[index].style.setProperty("--dynamic-color-"+(colorIndex+1),color));layers[index].style["--dynamic-artwork"] = model.artworks?.[index]?.dataUrl;});},document, window, setTimeout: later, clearTimeout: cancel, coverCandidates,
+    Image: class { get src() { return this.url; } set src(value) { this.url = value; if (value.startsWith("data:")) images.pop(); } private url = ""; naturalWidth = 64; naturalHeight = 64; declare crossOrigin?: string; declare referrerPolicy?: string; declare onload?: () => Promise<void>; declare onerror?: () => void; constructor() { images.push(this); } decode() { return Promise.resolve(); } },
     MutationObserver: class { constructor(fn: () => void) { observers.push(fn); } observe() {} },
   });
   const app = {
     root, document, media, images, layers, tasks, immersive, backdrop,
-    pixels: pixels([230, 60, 35]), tainted: false,
+    pixels: pixels([230, 60, 35]), tainted: false, canvases: [] as { width: number; height: number }[], drawSize: null as [number, number] | null,
     run(delay: number | "idle") {
       for (const [id, task] of [...tasks]) {
-        if (task.delay === delay) { tasks.delete(id); task.fn(); }
+        if (task.delay === delay) { tasks.delete(id); return task.fn(); }
       }
     },
     track(url: string, hasCurrent = true) {
@@ -69,24 +80,27 @@ function setup(theme = "dynamic", reduced = true) {
     palette() { const visible = layers.find((layer) => layer.classList.contains("is-visible"));
       if (!visible) throw new Error("Visible palette layer is missing");
       return visible.style; },
-    extract(data: unknown) { return plain(context.extractDynamicPalette(data)); },
+    extract(data: unknown, width?: number, height?: number) { return plain(context.extractDynamicPalette(data, width, height)); },
   };
   vm.runInContext(source + "\ninitializeDynamicBackground();", context);
   return app;
 }
 
-test("palette keeps distinct dominant colors, bounds brightness and handles empty artwork", () => {
+test("palette keeps the dominant accent, bounds brightness and handles empty artwork", () => {
   const app = setup();
   const mixed = new Uint8ClampedArray([...pixels([230, 40, 20]), ...pixels([20, 220, 40]), ...pixels([30, 50, 230])]);
   const result = app.extract(mixed);
-  assert.equal(new Set(result).size, 3);
+  assert.equal(result.length, 1);
   for (const color of result) {
     const channels = color.match(/\d+/g).map(Number);
     assert.ok(channels.every((value: number) => value >= 0 && value <= 255));
     assert.ok(Math.max(...channels) - Math.min(...channels) >= 35);
     assert.ok(channels.reduce((sum: number, value: number, i: number) => { const n = value / 255; return sum + (n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][i]; }, 0) <= .09);
   }
-  assert.deepEqual(app.extract(new Uint8ClampedArray(4096)), app.extract(pixels([255, 255, 255])));
+  assert.deepEqual(app.extract(new Uint8ClampedArray(4096)), app.extract(new Uint8ClampedArray()));
+  const white = app.extract(pixels([255, 255, 255]));
+  assert.deepEqual(white, ["rgb(24, 24, 24)"]);
+  assert.deepEqual(white, app.extract(new Uint8ClampedArray()));
 });
 
 test("successful extraction is deferred; CORS, image failure, timeout and empty queue silently use defaults", async () => {
@@ -100,15 +114,16 @@ test("successful extraction is deferred; CORS, image failure, timeout and empty 
   if (!image.onload) throw new Error("Artwork load callback is missing");
   await image.onload();
   assert.equal(app.palette()["--dynamic-color-1"], defaultColor);
-  app.run("idle");
+  await app.run("idle");
   assert.equal(app.palette()["--dynamic-color-1"], app.extract(app.pixels)[0]);
+  assert.match(String(app.palette()["--dynamic-artwork"]), /^data:image\/png/);
   app.track("tainted");
   app.tainted = true;
   const artwork1 = app.images.at(-1);
   if (!artwork1) throw new Error("Artwork image is missing");
   if (!artwork1.onload) throw new Error("Artwork load callback is missing");
   await artwork1.onload();
-  app.run("idle");
+  await app.run("idle");
   assert.equal(app.palette()["--dynamic-color-1"], defaultColor);
   app.track("failed");
   const artwork2 = app.images.at(-1);
@@ -159,7 +174,7 @@ test("late artwork cannot win; immersive view keeps the shared background active
   if (!artwork8) throw new Error("Artwork image is missing");
   if (!artwork8.onload) throw new Error("Artwork load callback is missing");
   await artwork8.onload();
-  app.run("idle");
+  await app.run("idle");
   const current = app.palette()["--dynamic-color-1"];
   await lateLoad();
   assert.equal(app.tasks.size, 0);
@@ -177,7 +192,7 @@ test("late artwork cannot win; immersive view keeps the shared background active
   if (!artwork9) throw new Error("Artwork image is missing");
   if (!artwork9.onload) throw new Error("Artwork load callback is missing");
   await artwork9.onload();
-  app.run("idle");
+  await app.run("idle");
   assert.equal(app.palette()["--dynamic-color-1"], app.extract(app.pixels)[0]);
   app.immersive.classList.remove("is-open");
   app.available();
@@ -200,21 +215,21 @@ test("crossfade keeps only latest pending palette; reduced motion removes fade w
   if (!artwork10) throw new Error("Artwork image is missing");
   if (!artwork10.onload) throw new Error("Artwork load callback is missing");
   await artwork10.onload();
-  app.run("idle");
+  await app.run("idle");
   app.track("green");
   app.pixels = pixels([30, 200, 50]);
   const artwork11 = app.images.at(-1);
   if (!artwork11) throw new Error("Artwork image is missing");
   if (!artwork11.onload) throw new Error("Artwork load callback is missing");
   await artwork11.onload();
-  app.run("idle");
+  await app.run("idle");
   app.track("blue");
   app.pixels = pixels([30, 40, 210]);
   const artwork12 = app.images.at(-1);
   if (!artwork12) throw new Error("Artwork image is missing");
   if (!artwork12.onload) throw new Error("Artwork load callback is missing");
   await artwork12.onload();
-  app.run("idle");
+  await app.run("idle");
   app.run(2500);
   assert.equal(app.palette()["--dynamic-color-1"], app.extract(app.pixels)[0]);
   app.media.matches = true;
@@ -320,12 +335,12 @@ test("dynamic texture stays fixed; image retains both sliders and ignores legacy
   const styleMatch3 = css.match(/:root\[data-theme="dynamic"\] \.immersive-sheet \{([^}]+)\}/);
   if (!styleMatch3) throw new Error("Expected stylesheet rule is missing");
   const sheetRule = styleMatch3[1];
-  const alphaFormula = sheetRule.match(/background:\s*rgba\(22, 24, 28, min\(([\d.]+), calc\(var\(--panel-alpha\) \+ ([\d.]+)\)\)\);/);
+  const alphaFormula = sheetRule.match(/background:\s*rgba\(24, 24, 24, min\(([\d.]+), calc\(var\(--panel-alpha\) \+ ([\d.]+)\)\)\);/);
   const blurFormula = sheetRule.match(/backdrop-filter:\s*blur\(min\((\d+)px, calc\(var\(--glass-blur\) \+ (\d+)px\)\)\);/);
   assert.ok(alphaFormula);
   assert.ok(blurFormula);
   assert.ok(sheetRule.includes(`-webkit-${blurFormula[0]}`));
-  assert.ok(dynamicRule.includes("--panel: rgba(22, 24, 28, var(--panel-alpha));"));
+  assert.ok(dynamicRule.includes("--panel: rgba(24, 24, 24, var(--panel-alpha));"));
   assert.match(css, /:root\[data-theme="dynamic"\] \.panel \{[^}]*backdrop-filter: blur\(var\(--glass-blur\)\);/);
   for (const [name, blur, alpha, expected] of [
     ["fixed defaults keep main 0px / 20% and immersive 32px / 55%", 0, 20, [0, 0, 32, 0.35]],
@@ -389,4 +404,66 @@ test("dynamic texture stays fixed; image retains both sliders and ignores legacy
         assert.equal(stored.get(`bilibili-music.${key}`), expected[index]));
     }
   });
+});
+
+test("320 art falls back to the original source and failed loads are retried instead of cached", async () => {
+  const app = setup();
+  const source = "https://i0.hdslb.com/bfs/archive/cover.jpg";
+  const candidate = coverCandidates([{ key: source, url: source }], 320)[0].url;
+  assert.notEqual(candidate, source);
+  const fallbackDefault = app.extract(new Uint8ClampedArray(4096))[0];
+  app.track(source);
+  const primary = app.images.at(-1)!;
+  assert.equal(primary.src, candidate);
+  primary.onerror!();
+  const fallback = app.images.at(-1)!;
+  assert.equal(fallback.src, source);
+  fallback.onerror!();
+  assert.equal(app.palette()["--dynamic-color-1"], fallbackDefault);
+  assert.equal(app.palette()["--dynamic-artwork"], undefined);
+  const afterFailure = app.images.length;
+  app.track("retry-away");
+  app.track(source);
+  assert.ok(app.images.length > afterFailure);
+  assert.equal(app.images.at(-1)!.src, candidate);
+  app.images.at(-1)!.onerror!();
+  const retry = app.images.at(-1)!;
+  assert.equal(retry.src, source);
+  retry.naturalWidth = 64; retry.naturalHeight = 64;
+  await retry.onload!();
+  await app.run("idle");
+  const rendered = app.palette()["--dynamic-artwork"];
+  assert.match(String(rendered), /^data:image\/png/);
+  const extracted = app.extract(app.pixels, 64, 64)[0];
+  assert.equal(app.palette()["--dynamic-color-1"], extracted);
+  app.track("cached-away");
+  const cached = app.images.length;
+  app.track(source);
+  assert.equal(app.images.length, cached, "successful source should be served from palette cache");
+  app.track("", false);
+  assert.equal(app.palette()["--dynamic-color-1"], extracted, "no-cover tracks keep the current color");
+  assert.equal(app.palette()["--dynamic-artwork"], rendered);
+});
+
+test("sampling follows natural aspect ratio and falls back to a 64x64 square", async () => {
+  const app = setup();
+  app.track("wide");
+  const wide = app.images.at(-1)!;
+  wide.naturalWidth = 640; wide.naturalHeight = 400;
+  await wide.onload!();
+  await app.run("idle");
+  assert.deepEqual(app.drawSize, [64, 40]);
+  assert.deepEqual([app.canvases.at(-1)!.width, app.canvases.at(-1)!.height], [96, 54]);
+  app.track("tall");
+  const tall = app.images.at(-1)!;
+  tall.naturalWidth = 400; tall.naturalHeight = 640;
+  await tall.onload!();
+  await app.run("idle");
+  assert.deepEqual(app.drawSize, [40, 64]);
+  app.track("unknown");
+  const unknown = app.images.at(-1)!;
+  unknown.naturalWidth = 0; unknown.naturalHeight = 0;
+  await unknown.onload!();
+  await app.run("idle");
+  assert.deepEqual(app.drawSize, [64, 64]);
 });

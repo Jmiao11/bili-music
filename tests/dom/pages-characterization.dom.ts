@@ -14,7 +14,7 @@ async function fixture() {
   const h = await domFixture();
   return { ...h,
     nodes: h.nodes as unknown as Record<string, LibraryNode>,
-    row: h.row as unknown as (i: number, played?: unknown[]) => { item: LibraryNode; button: LibraryNode; actions: LibraryNode; played: unknown[] },
+    row: h.row as unknown as (i: number, played?: unknown[]) => { item: LibraryNode; button: LibraryNode; actions: LibraryNode; badges: LibraryNode | null; played: unknown[] },
   };
 }
 
@@ -27,13 +27,13 @@ test("pages visible queries keep concurrency two interval 300ms and deduplicate 
     await h.advance(1); assert.equal(index, 2); await h.advance(600); assert.equal(index, 2);
     gates[0].reject(Error("失败")); await h.flush(); assert.equal(index, 3); assert.deepEqual(h.calls.filter(c => c.command === "get_video_meta").map(c => c.at), [0, 300, 900]);
     h.visible(a.item); await h.advance(300); assert.equal(index, 3); assert.equal(h.observed.has(a.item), false);
-    gates[1].resolve(meta); gates[2].resolve(meta); await h.flush(); assert.equal(b.actions.children[0].textContent, "2P");
+    gates[1].resolve(meta); gates[2].resolve(meta); await h.flush(); assert.equal(b.badges?.children[0].textContent, "2P");
   } finally { h.dispose(); }
 });
 test("pages cached metadata precedes visibility lookup and opens without another request", async () => {
   const h = await fixture(); try {
     h.reply(async command => command === "get_cached_video_pages" ? { [track(1).bvid]: meta } : []); const row = h.row(1); await h.advance(0);
-    assert.equal(h.observed.size, 0); assert.equal(row.actions.children[0].textContent, "2P"); await row.actions.children[0].fire("click"); await h.flush();
+    assert.equal(h.observed.size, 0); assert.equal(row.badges?.children[0].textContent, "2P"); await row.badges!.children[0].fire("click"); await h.flush();
     assert.equal(h.calls.filter(c => c.command === "get_video_meta").length, 0); assert.equal(h.nodes.pagesModalList.children.length, 2); assert.equal(h.nodes.pagesModal.hidden, false);
   } finally { h.dispose(); }
 });

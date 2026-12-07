@@ -89,6 +89,7 @@ test("settings WebDAV sync buttons, privacy, library reload, and import warning"
   const auto = h.node<HTMLInputElement>("sync-auto-enabled");
   const interval = h.node<HTMLSelectElement>("sync-check-interval");
   assert.equal(auto.checked, true);
+  assert.equal(interval.classList.contains("settings-select"), true);
   assert.equal(interval.value, "10");
   assert.deepEqual([...interval.options].map(option => option.value), ["5", "10", "30"]);
   await nextDomEventTurn();

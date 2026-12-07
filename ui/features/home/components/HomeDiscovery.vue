@@ -6,26 +6,37 @@ import type { RecentSnapshot } from "../../recent/recent-state.ts";
 import type { TrackListModel } from "../../tracks/root-lists.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import { displayThumbnailUrl } from "../../../shared/track-utils.ts";
-import { formatHomeUpdatedAt, homeFeeds } from "../home-view.ts";
+import { formatAiGeneratedDate, formatHomeUpdatedAt, homeFeeds } from "../home-view.ts";
 import type { HomeFeed } from "../home-view.ts";
-import HomeFeedCover from "./HomeFeedCover.vue";
+import StackedCover from "../../library/components/StackedCover.vue";
+import { coverWindow } from "../../library/cover-art.ts";
+import type { CoverTone, CoverTrack } from "../../library/cover-art.ts";
 
-const props = defineProps<{ home: HomeSnapshot; items: RecentSnapshot["items"]; day: number; list: TrackListModel | null; callbacks: PageCallbacks; focusRefs: Pick<typeof mainWindowRefs, "homeFeedBack" | "homeFeedCardOpen"> }>();
+const props = defineProps<{ home: HomeSnapshot; items: RecentSnapshot["items"]; day: number; list: TrackListModel | null; currentBvid: string; callbacks: PageCallbacks; focusRefs: Pick<typeof mainWindowRefs, "homeFeedBack" | "homeFeedCardOpen"> }>();
 const sources = Object.keys(homeFeeds) as HomeFeed[];
+const feedTones: Record<HomeFeed, CoverTone> = { ai: "green", forYou: "purple", ranking: "coral", newSongs: "teal" };
 
 function feedItems(source: HomeFeed) {
   return source === "ai" ? props.home.recommendations : props.home[source];
 }
 
-function detailsLabel(source: HomeFeed, failed = false): string {
-  const ai = source === "ai";
-  const time = formatHomeUpdatedAt(ai ? props.home.generatedAt : props.home.feed[source].fetchedAt, props.day);
-  const count = failed ? "更新失败" : `${feedItems(source).length} 首`;
-  return time ? `${count} · ${ai ? "生成于" : "更新于"} ${time}` : count;
+function metaLabel(source: HomeFeed): string {
+  const items = feedItems(source);
+  if (source === "ai") {
+    if (!props.home.generatedAt) return "点击生成";
+    return `${items.length} 首 · ${formatAiGeneratedDate(props.home.generatedAt, props.day)}生成`;
+  }
+  if (!items.length) return "暂无内容 · 点击查看";
+  const failed = Boolean(props.home.feed[source].notice);
+  const time = formatHomeUpdatedAt(props.home.feed[source].fetchedAt, props.day);
+  return `${failed ? "更新失败" : `${items.length} 首`}${time ? ` · 更新于 ${time}` : ""}`;
 }
 
-function badge(source: HomeFeed) {
-  return source === "ai" ? "AI 生成" : source === "forYou" ? "根据你的收听" : undefined;
+function sourceTracks(source: HomeFeed): CoverTrack[] {
+  const items = feedItems(source);
+  const current = props.currentBvid.toLowerCase();
+  const start = current ? items.findIndex(item => item.bvid.toLowerCase() === current) : -1;
+  return coverWindow(items, Math.max(0, start), item => ({ key: item.bvid, url: item.thumbnailUrl }));
 }
 
 function seedLabel(): string {
@@ -54,10 +65,10 @@ function activateCard(event: MouseEvent): void {
         </div>
         <template v-else>
           <button :ref="node => focusRefs.homeFeedCardOpen(source, node as HTMLButtonElement | null)" class="home-feed-open" type="button" :aria-label="`打开${homeFeeds[source].title}`">
-            <HomeFeedCover :title="homeFeeds[source].title" :thumbnail="feedItems(source)[0]?.thumbnailUrl ?? ''" :badge="badge(source)" />
+            <StackedCover :tracks="sourceTracks(source)" :tone="feedTones[source]" :shown="true" :nominal-side="220" />
             <span class="home-feed-label">
-              <strong>{{ homeFeeds[source].title }}</strong>
-              <span>{{ source === 'ai' ? (home.generatedAt ? detailsLabel(source) : '点击生成') : home[source].length ? detailsLabel(source, Boolean(home.feed[source].notice)) : '暂无内容 · 点击查看' }}</span>
+              <strong class="home-feed-title">{{ homeFeeds[source].title }}</strong>
+              <span class="home-feed-meta">{{ metaLabel(source) }}</span>
             </span>
           </button>
           <button v-if="feedItems(source).length" class="home-feed-play" type="button" :aria-label="`播放${homeFeeds[source].title}`">
@@ -89,11 +100,11 @@ function activateCard(event: MouseEvent): void {
   <section v-else class="home-feed-detail" :data-feed="home.view.section" aria-labelledby="home-feed-title">
     <button :ref="node => focusRefs.homeFeedBack(node as HTMLButtonElement | null)" class="home-feed-back secondary-button" type="button" @click="callbacks.openFeed(null)">‹ 发现音乐</button>
     <header class="home-feed-head">
-      <HomeFeedCover :title="homeFeeds[home.view.section].title" :thumbnail="feedItems(home.view.section)[0]?.thumbnailUrl ?? ''" :badge="badge(home.view.section)" />
+      <StackedCover :tracks="sourceTracks(home.view.section)" :tone="feedTones[home.view.section]" :shown="true" :nominal-side="160" />
       <div class="home-feed-copy">
         <p>栏目 · {{ homeFeeds[home.view.section].source }}</p>
         <h1 id="home-feed-title">{{ homeFeeds[home.view.section].title }}</h1>
-        <p>{{ detailsLabel(home.view.section) }}</p>
+        <p class="home-feed-meta">{{ metaLabel(home.view.section) }}</p>
         <p v-if="home.view.section === 'forYou' && home.forYouSeeds.length" class="home-feed-seeds" :title="seedLabel()">{{ seedLabel() }}</p>
         <p v-if="home.view.section === 'ai' && home.description" class="home-feed-seeds" :title="home.description">描述：{{ home.description }}</p>
         <div class="home-feed-actions">

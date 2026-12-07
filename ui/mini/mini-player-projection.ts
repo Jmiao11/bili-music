@@ -2,7 +2,7 @@ import { accentChannels } from "../features/settings/settings-state.ts";
 import type { createApplicationStore } from "../store/app-state.ts";
 import { activeQueueTrack } from "../features/playback/playback-queue-state.ts";
 
-function selectMiniPlayerSnapshot(state: ReturnType<ReturnType<typeof createApplicationStore>["getState"]>, dynamicColors?: readonly string[], imageScheme: "light"|"dark" = "dark") {
+function selectMiniPlayerSnapshot(state: ReturnType<ReturnType<typeof createApplicationStore>["getState"]>, dynamicColors?: readonly string[], imageScheme: "light"|"dark" = "dark", dynamicArtwork: DynamicArtwork | null = null) {
   const current = activeQueueTrack(state.playbackQueue);
   const accent = accentChannels(state.settings.accentColor, state.settings.view.accent ? state.settings.view.accent.theme : state.settings.theme);
   const track = state.playbackDisplay.renderedTrack;
@@ -14,7 +14,7 @@ function selectMiniPlayerSnapshot(state: ReturnType<ReturnType<typeof createAppl
     isFavorited: Boolean(favoriteBvid && state.library.favoriteBvids.has(favoriteBvid.toLowerCase())),
     ...(favoriteBvid ? { favoriteBvid } : {}),
     ...(state.settings.theme === "image" ? { imageScheme, backgroundPath: state.settings.background?.path ?? null, backgroundDim: state.settings.backgroundDim, backgroundVersion: state.settings.view.backgroundVersion } : {}),
-    ...(state.settings.theme === "dynamic" && dynamicColors ? { dynamicColors } : {}),
+    ...(state.settings.theme === "dynamic" && dynamicColors ? { dynamicColors, ...(dynamicArtwork ? { dynamicArtwork } : {}) } : {}),
     theme: state.settings.theme || "dark", accent: { r: accent[0], g: accent[1], b: accent[2] },
   };
 }

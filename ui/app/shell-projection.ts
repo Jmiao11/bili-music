@@ -4,6 +4,7 @@ import type { DeepReadonly } from "../store/state-store.ts";
 import { isHomePopular } from "../store/app-state.ts";
 import type { readLibraryFilter } from "../features/tracks/root-lists.ts";
 import { formatLocalTime } from "../shared/timestamp.ts";
+import { formatHomeDate } from "../features/home/home-view.ts";
 
 function restoredSearchLabel(savedAt: number | null, now: number): string {
   if (savedAt === null) return "";
@@ -15,7 +16,7 @@ function restoredSearchLabel(savedAt: number | null, now: number): string {
 
 function createShellProjection() {
   let previous:ApplicationSnapshot|null=null, revealVersion=0;
-  const view={homeMode:"recommendation",homeSource:"",homeTitle:"为你推荐",homeSubtitle:"根据收藏、搜索、歌单和听歌记录生成",homeDay:0,homeCache:"",homeList:"按你的口味生成",homeRefreshTitle:undefined as string|undefined,homeRefreshDisabled:false,homeStatus:"",homeError:"",homeNeedsSetup:false,
+  const view={homeMode:"recommendation",homeSource:"",homeTitle:"为你推荐",homeSubtitle:"根据收藏、搜索、歌单和听歌记录生成",homeGuestUpdated:"",homeDay:0,homeCache:"",homeList:"按你的口味生成",homeRefreshTitle:undefined as string|undefined,homeRefreshDisabled:false,homeStatus:"",homeError:"",homeNeedsSetup:false,
     searchStatus:"搜索结果会显示在这里。",searchRestored:"",resultHidden:false,queueCount:"0 首",favoritesStatus:"收藏的歌曲会显示在这里。",favoritesCount:"0 首",playlistsStatus:"创建歌单，把喜欢的歌放在一起。",playlistTitle:"选择一个歌单",playlistMeta:"歌单里的歌曲会显示在这里。",
     playlistSource: null as DeepReadonly<CommandContract.PlaylistSource> | null,
     playlistSourceFeedback: null as { readonly text: string; readonly fallback: boolean; readonly version: number } | null,
@@ -23,6 +24,10 @@ function createShellProjection() {
     currentView:"home", sync: { configured: false, text: "", busy: false }};
   return (snapshot:ApplicationSnapshot, now: number, libraryFilter: ReturnType<typeof readLibraryFilter>) => {
     const {home,search,library,pages,settings}=snapshot;
+    const latestGuestFetchedAt = [home.feed.ranking.fetchedAt, home.feed.newSongs.fetchedAt, home.feed.forYou.fetchedAt]
+      .filter(value => Number.isFinite(value) && value > 0)
+      .reduce((latest, value) => Math.max(latest, value), 0);
+    view.homeGuestUpdated=latestGuestFetchedAt ? `${formatHomeDate(new Date(latestGuestFetchedAt))}更新` : "";
     if(home !== previous?.home) {
       const before=previous?.home, content=home.view.content;
       if(home.view.status !== null && home.view.status !== before?.view.status) view.homeStatus=home.view.status;

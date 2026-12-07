@@ -337,7 +337,7 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
           </label>
           <label class="settings-field" for="sync-check-interval">
             <span>检查间隔</span>
-            <select id="sync-check-interval" :value="state.sync.checkIntervalMinutes" :disabled="!state.sync.autoSync || state.sync.request !== 'idle'" :onChange="(surfaceVisible ?? state.session.panelOpen) ? changeSyncInterval : undefined">
+            <select id="sync-check-interval" class="settings-select" :value="state.sync.checkIntervalMinutes" :disabled="!state.sync.autoSync || state.sync.request !== 'idle'" :onChange="(surfaceVisible ?? state.session.panelOpen) ? changeSyncInterval : undefined">
               <option value="5">5 分钟</option>
               <option value="10">10 分钟</option>
               <option value="30">30 分钟</option>

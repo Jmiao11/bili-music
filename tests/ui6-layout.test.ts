@@ -90,7 +90,7 @@ test("抽屉透明贴边，主区同步裁剪，其他浮层保留独立表面",
   assert.match(css,/@media \(prefers-reduced-motion: reduce\) \{ :is\(#queue-drawer, \.main-panel\.queue-drawer-sliding\) \{ transition: none/);
   assert.match(css,/:is\(\.settings-panel,\.ai-help-bubble\):has\(> \.floating-backdrop\) \{[^}]*isolation: isolate;[^}]*background: var\(--floating-surface\)/);
   assert.match(css,/\.settings-panel:has\(> \.floating-backdrop\) :is\(\.settings-header,\.modal-actions,\.library-modal-actions\) \{ background: transparent/);
-  assert.match(css,/\.playback-notice \.floating-backdrop \{[^}]*--floating-left[^}]*--floating-top[^}]*width: 100vw; height: 100vh/);
+  assert.match(css,/\.floating-backdrop > :is\(\.floating-image, \.dynamic-background\) \{[^}]*--floating-left[^}]*--floating-top[^}]*width: 100vw; height: 100vh/);
 });
 
 test("抽屉让位只由主区容器门槛和让位阶段控制",()=>{
@@ -133,4 +133,110 @@ test("抽屉低档用同一份像素判定区域前景，互不改变原四区�
   assert.deepEqual(read(true),{...original,queue:"dark"});assert.deepEqual(read(),original);
   project({...state,backgroundDim:60});
   assert.deepEqual(read(true),{});assert.equal(reads,1);
+});
+
+function hexRgb(value: string): [number, number, number] {
+  const parsed = Number.parseInt(value.slice(1), 16);
+  return [parsed >> 16 & 255, parsed >> 8 & 255, parsed & 255];
+}
+function channel(value: number): number {
+  const n = value / 255;
+  return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4;
+}
+function luminance(rgb: readonly number[]): number {
+  return .2126 * channel(rgb[0]) + .7152 * channel(rgb[1]) + .0722 * channel(rgb[2]);
+}
+function contrast(first: readonly number[], second: readonly number[]): number {
+  const a = luminance(first), b = luminance(second);
+  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+}
+type Rgba = { rgb: [number, number, number]; a: number };
+function mixSrgb(first: Rgba, second: Rgba, firstWeight: number): Rgba {
+  const secondWeight = 1 - firstWeight, alpha = firstWeight * first.a + secondWeight * second.a;
+  return { rgb: first.rgb.map((value, index) => (firstWeight * first.a * value + secondWeight * second.a * second.rgb[index]) / alpha) as [number, number, number], a: alpha };
+}
+function composite(first: Rgba, background: readonly number[]): number[] {
+  return first.rgb.map((value, index) => value * first.a + background[index] * (1 - first.a));
+}
+
+test("image light scheme keeps floating surfaces light with high text contrast", () => {
+  const css = readFileSync(fileURLToPath(new URL("../ui/styles.css", import.meta.url)), "utf8");
+  assert.match(css, /:root\[data-theme="image"\]\[data-image-scheme="light"\][^}]+--immersive-base: #fafafa;/);
+  assert.match(css, /:root\[data-theme="image"\]\[data-image-scheme="light"\][^}]+--floating-surface: rgba\(250,250,250,\.90\); --surface: var\(--floating-surface\)/);
+  assert.ok(contrast([0, 0, 0], [250, 250, 250]) > 15);
+  const overBlack = [250, 250, 250].map(value => Math.round(value * .9));
+  assert.ok(contrast([0, 0, 0], overBlack) > 15);
+  assert.match(css, /:root:is\(\[data-theme="image"\], \[data-theme="dynamic"\]\) \{\s*--floating-surface: rgba\(24, 24, 24, \.90\);/);
+  assert.match(css, /:root\[data-theme="image"\]\[data-image-scheme="dark"\][^}]+--floating-surface: rgba\(24,24,24,\.90\); --surface: var\(--floating-surface\)/);
+  assert.match(css, /#sync-exit-notice[\s\S]*?background: var\(--surface\)/);
+  assert.match(css, /\.queue-clear-confirm \{[\s\S]*?background: var\(--surface\)/);
+});
+
+test("settings selects follow the actual image light scheme", () => {
+  const css = readFileSync(fileURLToPath(new URL("../ui/styles.css", import.meta.url)), "utf8");
+  assert.match(css, /:root\[data-theme="image"\]\[data-image-scheme="light"\] \.settings-select,[\s\S]*?\.settings-input-frame[\s\S]*?\{[\s\S]*?color-scheme: light;/);
+  assert.match(css, /:root\[data-theme="light"\] \.settings-select,[\s\S]*?color-scheme: light;/);
+});
+
+test("bare playlist fallback input, scrollbars, and immersive slider use theme tokens", () => {
+  const css = readFileSync(fileURLToPath(new URL("../ui/styles.css", import.meta.url)), "utf8");
+  assert.match(css, /\.library-hero \.playlist-source-fallback \{[\s\S]*?background: var\(--input\);[\s\S]*?border: 1px solid var\(--line2\);[\s\S]*?color: var\(--text\);/);
+  assert.match(css, /\.library-hero \.playlist-source-fallback:focus-visible \{ border-color: var\(--accent\); \}/);
+  for (const selector of [".tracklist", ".library-search-view", ".settings-content", ".search-history ul", "#queue-drawer-list", ".sidebar-playlists", ".lyrics-match"]) assert.ok(css.includes(selector), selector);
+  assert.match(css, /scrollbar-color: var\(--line2\) transparent/);
+  assert.match(css, /#immersive-progress-slider::-webkit-slider-thumb \{[\s\S]*?background: var\(--accent\);[\s\S]*?border: 2px solid var\(--play-bg\);/);
+});
+
+test("list rows reclaim the action column for the title and reveal actions at its right edge", () => {
+  const css=readFileSync(fileURLToPath(new URL("../ui/styles.css",import.meta.url)),"utf8");
+  const tokens=readFileSync(fileURLToPath(new URL("../ui/styles/tokens.css",import.meta.url)),"utf8");
+  const columns=readFileSync(fileURLToPath(new URL("../ui/features/tracks/components/TrackColumns.vue",import.meta.url)),"utf8");
+  assert.match(tokens,/--track-columns: 24px 32px minmax\(240px, 1fr\) 160px 72px 80px 72px;/);
+  assert.doesNotMatch(tokens,/--track-columns(?:-compact|-library)?: [^;]* 68px;/);
+  assert.doesNotMatch(css,/0px 104px/);
+  assert.doesNotMatch(css,/--list-actions-width/);
+  assert.match(css,/--track-columns: 24px 32px minmax\(200px, 1fr\) var\(--fit-up\) var\(--fit-pages\) var\(--fit-plays\) var\(--fit-duration\);/);
+  assert.match(css,/--fit-chrome: calc\(56px \+ 6 \* var\(--track-column-gap\)\);/);
+  assert.doesNotMatch(columns,/column-spacer/);
+  const action=[...css.matchAll(/& \.track-actions \{([^}]*)\}/g)].map(match=>match[1]).find(body=>body.includes("grid-column: 3"));
+  assert.ok(action,"track actions must use the title track");
+  assert.match(action!,/justify-self: end;/);
+  assert.match(action!,/opacity: 0;/);
+  assert.match(action!,/pointer-events: none;/);
+  assert.match(action!,/visibility: hidden;/);
+  const visible=css.match(/& \.track-row:is\(:hover, :focus-within\) \.track-actions \{[^}]*\}/)?.[0]??"";
+  assert.match(visible,/opacity: 1;/);assert.match(visible,/pointer-events: auto;/);assert.match(visible,/visibility: visible;/);
+  const mask=css.match(/& \.track-row:is\(:hover, :focus-within\) \.track-title \{[^}]*\}/)?.[0]??"";
+  assert.match(mask,/-webkit-mask-image: linear-gradient\(to right, #000 calc\(100% - var\(--track-actions-width\) - 12px\), transparent calc\(100% - var\(--track-actions-width\)\)\)/);
+  assert.match(mask,/mask-image: linear-gradient\(/);
+  assert.doesNotMatch(mask,/aria-current/);
+  assert.match(css,/\.tracklist \{[^}]*padding: 6px 8px 24px;/s);
+  assert.match(css,/#view-home \.ranking-list \{[^}]*padding: 8px 2px 24px;/s);
+  assert.match(css,/:root #app \.library-search-view \{[^}]*padding-bottom: 24px;/s);
+  assert.match(css,/:root #app \.library-filter-bar \{[^}]*padding: 0 var\(--space-3\);/s);
+});
+test("dynamic inputs and floating surfaces stay translucent and readable", () => {
+  const tokens = readFileSync(fileURLToPath(new URL("../ui/styles/tokens.css", import.meta.url)), "utf8");
+  const css = readFileSync(fileURLToPath(new URL("../ui/styles.css", import.meta.url)), "utf8");
+  const dynamic = tokens.match(/:root\[data-theme="dynamic"\] \{([^}]*)\}/)![1];
+  assert.match(dynamic, /--input:\s*rgba\(255, 255, 255, \.08\)/);
+  assert.doesNotMatch(dynamic, /#141d22/);
+  assert.match(dynamic, /--search-bg:\s*var\(--input\)/);
+  assert.match(css, /:root:is\(\[data-theme="image"\], \[data-theme="dynamic"\]\) \{\s*--floating-surface: rgba\(24, 24, 24, \.90\);/);
+  assert.equal(css.includes("#16181c"), false);
+  assert.match(css, /:root\[data-theme="dynamic"\] :is\(input, textarea\)::placeholder \{\s*color: var\(--text2\);\s*opacity: 1;/);
+  assert.match(css, /--dynamic-glass: color-mix\(/);
+  const background = hexRgb(dynamic.match(/--root: (#[0-9a-f]{6})/)![1]);
+  const input: Rgba = { rgb: [255, 255, 255], a: .08 };
+  const text = hexRgb(dynamic.match(/--text: (#[0-9a-f]{6})/)![1]);
+  const text2 = hexRgb(dynamic.match(/--text2: (#[0-9a-f]{6})/)![1]);
+  const surface = composite(input, background);
+  assert.ok(contrast(text, surface) >= 7);
+  assert.ok(contrast(text2, surface) >= 4.5);
+  const shell = readFileSync(fileURLToPath(new URL("../ui/app/components/AppShell.vue", import.meta.url)), "utf8");
+  assert.match(shell, /class="app-shell" :style="background\.palettes\[background\.front\]/);
+  assert.match(css, /--dynamic-glass: color-mix\(in srgb, var\(--cover-color, var\(--root\)\) 10%, var\(--floating-surface\)\)/);
+  const glassBase: Rgba = { rgb: [24, 24, 24], a: .90 };
+  const brightestCover: Rgba = { rgb: [255, 255, 255], a: 1 };
+  assert.ok(contrast(text, composite(mixSrgb(brightestCover, glassBase, .10), background)) >= 7);
 });

@@ -261,7 +261,7 @@ test("invalid column storage falls back without overwriting and cover opens the 
 });
 
 
-test("cover color crossfades and presentation refreshes never redraw track rows", async () => {
+test("cover artwork crossfades and presentation refreshes never redraw track rows", async () => {
   const { fixture } = await import("./tracks-fixture.ts");
   const originalImage = Object.getOwnPropertyDescriptor(globalThis, "Image");
   const images: {onload:(()=>Promise<void>)|null;onerror:(()=>void)|null}[] = [];
@@ -271,7 +271,8 @@ test("cover color crossfades and presentation refreshes never redraw track rows"
   try {
     Object.defineProperty(h.doc,"hidden",{value:false,configurable:true});
     let pixel = [220,30,80,255];
-    Object.defineProperty(Object.getPrototypeOf(h.doc.createElement("canvas")),"getContext",{value:()=>({drawImage(){},getImageData(){return {data:new Uint8ClampedArray(pixel)};}}),configurable:true});
+    Object.defineProperty(Object.getPrototypeOf(h.doc.createElement("canvas")),"getContext",{value:()=>({drawImage(){},putImageData(){},createImageData(w:number,h:number){return {data:new Uint8ClampedArray(w*h*4)};},getImageData(_x:number,_y:number,w:number,h:number){return {data:new Uint8ClampedArray(Array.from({length:w*h},()=>pixel).flat())};}}),configurable:true});
+    Object.defineProperty(Object.getPrototypeOf(h.doc.createElement("canvas")),"toDataURL",{value:()=>"data:image/png;base64,AA=="});
     await seed(h, "ranking", [track(1), track(2)]);
     h.store.actions.settings.setTheme("dynamic",false);await h.microtasks();
     h.rowRenders.length=0;h.regions.length=0;
@@ -280,7 +281,7 @@ test("cover color crossfades and presentation refreshes never redraw track rows"
       h.window.dispatchEvent(new h.window.CustomEvent("bilibili-music-trackchange",{detail:{hasCurrent:true,thumbnailUrl:"synthetic-"+index}}));
       await images.at(-1)!.onload!();
       await new Promise(resolve=>setTimeout(resolve,32));
-      assert.ok(h.doc.querySelector(".dynamic-background-layer.is-visible[style]"));
+      assert.ok(h.doc.querySelector(".dynamic-background-layer.is-visible[style*='--dynamic-artwork']"));
       assert.equal(h.rowRenders.length,0);assert.equal(h.regions.length,0);
     }
     const current = h.doc.querySelector(".dynamic-background-layer.is-visible")!.getAttribute("style");

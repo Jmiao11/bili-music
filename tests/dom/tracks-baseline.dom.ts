@@ -52,12 +52,23 @@ test("track DOM unavailable markers retain old home commit timing and search abs
   await h.advance(60000);
   await h.home.loadHomeRanking({ forceRefresh: true });
   assert.equal(home.children[0].classList.contains("is-unavailable"), true); assert.equal(home.querySelector(".track-unavailable")?.getAttribute("aria-label"), "该视频已被删除或设为私密");
+  const before = h.calls.filter(call => call.command === "get_video_meta").length; await h.fire(home.querySelector(".track-unavailable")!, "dblclick", { detail: 2 }); assert.equal(h.calls.filter(call => call.command === "get_video_meta").length, before);
   const search = await seed(h, "search"); assert.equal(search.querySelector(".track-unavailable"), null);
 }));
 test("track DOM badges patch counts and preserve order before favorite and add", () => run(async h => {
   const home = await seed(h, "ranking"), search = await seed(h, "search");
   h.store.actions.pages.remember(track(1).bvid, videoMeta);
-  for (const list of [home, search]) { const actions = list.querySelector(".track-actions")!; assert.equal(actions.firstElementChild?.className, "page-count-badge"); assert.equal(actions.firstElementChild?.textContent, "2P"); assert.equal(actions.firstElementChild?.getAttribute("aria-label"), "查看 2 个分P"); }
+  for (const list of [home, search]) { const badges = list.querySelector(".track-badges")!; assert.equal(badges.firstElementChild?.className, "page-count-badge"); assert.equal(badges.firstElementChild?.textContent, "2P"); assert.equal(badges.firstElementChild?.getAttribute("aria-label"), "查看 2 个分P"); }
+}));
+test("track DOM action rail is separate from badges and contained by the row", () => run(async h => {
+  const list = await seed(h, "search"); h.store.actions.pages.remember(track(1).bvid, videoMeta);
+  const row = list.children[0], trackButton = row.querySelector("button.track")!, actions = row.querySelector(".track-actions")!, badges = row.querySelector(".track-badges")!;
+  assert.equal(row.children[0], trackButton); assert.equal(row.children[1], badges); assert.equal(row.children[2], actions);
+  assert.equal(actions.querySelector(".page-count-badge"), null);
+  assert.equal(actions.querySelectorAll("button").length, 3);
+  assert.equal(actions.querySelector(".queue-next-button")?.parentElement, actions);
+  assert.equal(badges.querySelector(".page-count-badge")?.textContent, "2P");
+  assert.equal(trackButton.contains(actions), false);
 }));
 test("track DOM home loading displays eight skeleton rows", () => run(async h => {
   const pending = deferred();
@@ -102,7 +113,7 @@ test("track DOM keyboard detail-zero click plays immediately", () => run(async h
 }));
 for (const action of ["add", "favorite", "badge"] as const) test(`track DOM ${action} single click does not bubble or play`, () => run(async h => {
   const list = await seed(h, "search"); if (action === "badge") h.store.actions.pages.remember(track(1).bvid, videoMeta);
-  const actions = list.querySelector(".track-actions")!, button = action === "add" ? actions.lastElementChild! : actions.querySelector(action === "favorite" ? ".favorite-button" : ".page-count-badge")!;
+  const actions = list.querySelector(".track-actions")!, button = action === "add" ? actions.lastElementChild! : list.querySelector(action === "favorite" ? ".favorite-button" : ".track-badges .page-count-badge")!;
   let bubbled = 0; h.window.addEventListener("click", () => bubbled++);
   await h.fire(button, "click", { detail: 1 }); await h.advance(250);
   assert.equal(bubbled, 0); assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 0);
@@ -111,7 +122,7 @@ for (const action of ["add", "favorite", "badge"] as const) test(`track DOM ${ac
 }));
 test("track DOM action double clicks do not open pages", () => run(async h => {
   const list = await seed(h, "search"); h.store.actions.pages.remember(track(1).bvid, videoMeta);
-  for (const button of list.querySelectorAll(".track-actions button")) { const before = h.calls.filter(call => call.command === "get_video_meta").length; await h.fire(button, "dblclick", { detail: 2 }); assert.equal(h.calls.filter(call => call.command === "get_video_meta").length, before); }
+  for (const button of list.querySelectorAll(".track-actions button, .track-badges button")) { const before = h.calls.filter(call => call.command === "get_video_meta").length; await h.fire(button, "dblclick", { detail: 2 }); assert.equal(h.calls.filter(call => call.command === "get_video_meta").length, before); }
 }));
 test("track DOM duplicate exact BV results remain separate rows", () => run(async h => {
   const list = await seed(h, "search", [track(1), { ...track(1), title: "第二次出现" }]); assert.equal(list.children.length, 2); assert.equal(list.children[1].querySelector(".track-title")?.textContent, "第二次出现"); assert.notEqual(list.children[0], list.children[1]);

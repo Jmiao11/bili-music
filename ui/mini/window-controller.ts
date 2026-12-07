@@ -171,10 +171,16 @@ function createMiniPlayerController({
         backgroundUrl = image.dataUrl; renderRoot();
       }).catch(() => warn("mini background load failed", "无法读取背景图"));
     }
-    if (state.dynamicColors && state.dynamicColors.some((color, index) => color !== dynamicBackground.palettes[dynamicBackground.front]?.[index])) {
-      const front = 1 - dynamicBackground.front, palettes = [...dynamicBackground.palettes];
+    if (state.theme === "dynamic" && state.dynamicColors && (
+      state.dynamicArtwork?.dataUrl !== dynamicBackground.artworks?.[dynamicBackground.front]?.dataUrl ||
+      state.dynamicColors.some((color, index) => color !== dynamicBackground.palettes[dynamicBackground.front]?.[index])
+    )) {
+      const front = snapshot.theme === "dynamic" ? 1 - dynamicBackground.front : dynamicBackground.front;
+      const palettes = [...dynamicBackground.palettes];
+      const artworks = [...(dynamicBackground.artworks ?? [null, null])];
       palettes[front] = state.dynamicColors;
-      dynamicBackground = { ...dynamicBackground, front, palettes };
+      artworks[front] = state.dynamicArtwork ?? null;
+      dynamicBackground = { ...dynamicBackground, front, palettes, artworks };
     }
     snapshot = state;
     hasSnapshot = true;

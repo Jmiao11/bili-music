@@ -23,6 +23,16 @@ function formatHomeUpdatedAt(fetchedAt: number, today: number): string {
   return `${prefix} ${time}`;
 }
 
+function formatAiGeneratedDate(generatedAt: number, today: number): string {
+  if (!generatedAt) return "";
+  const date = new Date(generatedAt);
+  const time = date.toTimeString().slice(0, 5);
+  const day = new Date(generatedAt).setHours(0, 0, 0, 0);
+  if (day === today) return time;
+  const yesterday = new Date(today);
+  return day === yesterday.setDate(yesterday.getDate() - 1) ? `昨天 ${time}` : formatHomeDate(date);
+}
+
 type HomeRowsRenderer=(videos:HomeSnapshot["ranking"],source:string,skeleton:boolean)=>void;
 function renderHomeSnapshot(home:HomeSnapshot,previous:HomeSnapshot|null,renderRows:HomeRowsRenderer):boolean {
   if(home.view.content === previous?.view.content) return false;
@@ -39,5 +49,5 @@ function renderHomeSnapshot(home:HomeSnapshot,previous:HomeSnapshot|null,renderR
   if(!home.recommendations.length) return false;
   renderRows(home.recommendations,"recommendation",false);return true;
 }
-export { renderHomeSnapshot, homeFeeds, formatHomeDate, formatHomeUpdatedAt };
+export { renderHomeSnapshot, homeFeeds, formatAiGeneratedDate, formatHomeDate, formatHomeUpdatedAt };
 export type { HomeFeed };

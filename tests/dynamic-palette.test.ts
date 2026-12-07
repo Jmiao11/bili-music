@@ -1,4 +1,5 @@
 import { accentChannels } from "../ui/features/settings/settings-state.ts";
+import { FIELD_WIDTH, FIELD_HEIGHT, renderDynamicArtwork, rgbToOklab, extractDominantColor, extractDynamicPalette as extractDynamicPaletteNative } from "../ui/features/settings/dynamic-background.ts";
 import { sourceSlice } from "./helpers/source-slice.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "./helpers/module-syntax.ts";
@@ -9,18 +10,38 @@ import vm from "node:vm";
 const source = readFileSync(path.join(import.meta.dirname, "../ui/features/settings/dynamic-background.ts"), "utf8");
 const colors = vm.createContext({});
 vm.runInContext(sourceSlice(source, "ui/features/settings/dynamic-background.ts", null, "function initializeDynamicBackground"), colors);
-const plain = (value: number) => JSON.parse(JSON.stringify(value));
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 type Area = [number[], number];
 const artwork = (...areas: Area[]) => new Uint8ClampedArray(areas.flatMap(([rgb, count]) =>
   Array.from({ length: count }, () => [...rgb, 255]).flat()));
-const palette = (...areas: Area[]): number[][] => plain(colors.extractDynamicPalette(artwork(...areas)))
-  .map((color: string) => {
-    if (color.includes("var(--accent)")) return [109, 72, 91];
-    const channels = color.match(/\d+/g);
-    if (channels === null) throw new Error("Palette color has no channels");
-    return channels.map(Number);
-  });
+const decode = (result: unknown): number[][] => plain(result).map((color: string) => {
+  const channels = color.match(/\d+/g);
+  if (channels === null) throw new Error("Palette color has no channels");
+  return channels.map(Number);
+});
+const palette = (...areas: Area[]): number[][] => decode(colors.extractDynamicPalette(artwork(...areas)));
+const extract = (pixels: Uint8ClampedArray, width?: number, height?: number): number[][] =>
+  decode(colors.extractDynamicPalette(pixels, width, height));
 const close = (actual: number, expected: number, tolerance = 1e-9) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} ≠ ${expected}`);
+function oklch(rgb: number[]) {
+  const [lightness, a, b] = colors.rgbToOklab(rgb[0], rgb[1], rgb[2]) as [number, number, number];
+  return { lightness, chroma: Math.sqrt(a * a + b * b), hue: ((Math.atan2(b, a) * 180 / Math.PI) + 360) % 360 };
+}
+function image(width: number, height: number, pixel: (x: number, y: number) => number[]): Uint8ClampedArray {
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const [r, g, b, a = 255] = pixel(x, y);
+    const index = (y * width + x) * 4;
+    pixels[index] = r; pixels[index + 1] = g; pixels[index + 2] = b; pixels[index + 3] = a;
+  }
+  return pixels;
+}
+const luminance = (rgb: readonly number[]) => rgb.reduce((sum, value, index) => {
+  const n = value / 255;
+  return sum + (n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][index];
+}, 0);
+const contrast = (a: readonly number[], b: readonly number[]) =>
+  (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
 
 test("RGB to HSL converts primaries, secondary colors and achromatic endpoints", () => {
   for (const [rgb, hsl] of [
@@ -56,68 +77,173 @@ test("hue distance follows the short arc across the red seam", () => {
   assert.equal(colors.hueDistance(0, 360), 0);
 });
 
-test("hue diversity skips populous related shades in favor of real secondary hues", () => {
+test("OKLab keeps the dominant hue when secondary hues compete", () => {
   const result = palette([[210, 25, 25], 400], [[110, 12, 12], 300], [[180, 48, 20], 200],
     [[20, 180, 20], 60], [[20, 20, 180], 40]);
-  const hues = result.map((rgb: number[]) => colors.rgbToHsl(rgb)[0]);
-  hues.forEach((hue: number, index: number) => close(colors.hueDistance(hue, [0, 120, 240][index]), 0, 1));
-  for (let i = 0; i < hues.length; i++) {
-    for (let j = i + 1; j < hues.length; j++) assert.ok(colors.hueDistance(hues[i], hues[j]) > 35);
-  }
+  assert.equal(result.length, 1);
+  close(colors.hueDistance(oklch(result[0]).hue, oklch([210, 25, 25]).hue), 0, 3);
 });
 
-test("one or two hues repeat existing hues with distinct lightness, without inventing colors", () => {
-  for (const areas of [[[[230, 40, 40], 100]], [[[230, 40, 40], 100], [[30, 30, 200], 50]]] as Area[][]) {
-    const result = palette(...areas);
-    assert.equal(new Set(result.map(String)).size, 3);
-    result.forEach((rgb: number[], index: number) => {
-      const [hue, , lightness] = colors.rgbToHsl(rgb);
-      const expectedHue = areas.length === 2 && index === 1 ? 240 : 0;
-      close(colors.hueDistance(hue, expectedHue), 0, 1);
-      close(paletteLuminance(rgb), [0.055, 0.08, 0.045][index], 0.004);
-    });
-  }
+test("single-hue artwork keeps one accent at the mapped lightness", () => {
+  const result = palette([[230, 40, 40], 4096]);
+  assert.equal(result.length, 1);
+  const [primary] = result.map(oklch);
+  close(colors.hueDistance(primary.hue, oklch([230, 40, 40]).hue), 0, 3);
+  close(primary.lightness, .34, .01);
+  assert.ok(primary.chroma >= .055 && primary.chroma <= .135);
 });
 
-test("gray and near-gray covers stay neutral; black-white and empty samples retain the existing fallback", () => {
+test("gray, black-white and empty samples use neutral dark gray", () => {
   const gray = palette([[110, 110, 110], 900], [[112, 111, 110], 100]);
-  assert.equal(new Set(gray.map(String)).size, 3);
-  for (const rgb of gray) assert.equal(new Set(rgb).size, 3);
-  assert.deepEqual(palette([[0, 0, 0], 512], [[255, 255, 255], 512]), palette());
+  assert.deepEqual(gray, [[24, 24, 24]]);
+  assert.deepEqual(palette([[0, 0, 0], 512], [[255, 255, 255], 512]), gray);
+  assert.deepEqual(palette(), gray);
 });
 
-test("muted chromatic covers gain saturation while preserving their original hue", () => {
-  const original = colors.rgbToHsl([170, 110, 90]);
-  for (const rgb of palette([[170, 110, 90], 1024])) {
-    const toned = colors.rgbToHsl(rgb);
-    close(colors.hueDistance(toned[0], original[0]), 0, 2);
-    assert.ok(toned[1] > original[1]);
+test("muted chromatic artwork preserves OKLCH hue inside the mapping envelope", () => {
+  const original = oklch([170, 110, 90]);
+  const [primary] = palette([[170, 110, 90], 4096]).map(oklch);
+  close(colors.hueDistance(primary.hue, original.hue), 0, 3);
+  assert.ok(primary.chroma >= .055 && primary.chroma <= .135);
+  close(primary.lightness, .34, .01);
+});
+
+function fieldLightness(pixels: Uint8ClampedArray): number[] {
+  return Array.from({ length: pixels.length / 4 }, (_, i) => rgbToOklab(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2])[0]);
+}
+
+test("low-frequency field keeps OKLab lightness standard deviation at or below 0.03", () => {
+  const cover = image(64, 56, x => x < 21 ? [255, 255, 255] : [0, 0, 0]);
+  const { pixels } = renderDynamicArtwork(cover, 64, 56);
+  const lightness = fieldLightness(pixels);
+  const mean = lightness.reduce((sum, value) => sum + value, 0) / lightness.length;
+  const deviation = Math.sqrt(lightness.reduce((sum, value) => sum + (value - mean) ** 2, 0) / lightness.length);
+  assert.ok(deviation <= .03, String(deviation));
+});
+
+test("low-frequency field caps generated OKLab chroma at 0.07", () => {
+  const cover = image(64, 40, () => [0, 0, 255]);
+  const { pixels } = renderDynamicArtwork(cover, 64, 40);
+  let maximum = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const [, a, b] = rgbToOklab(pixels[i], pixels[i + 1], pixels[i + 2]);
+    maximum = Math.max(maximum, Math.hypot(a, b));
   }
+  assert.ok(maximum > 0 && maximum <= .07, String(maximum));
 });
 
-test("toned colors keep the channel envelope below the previous worst-case contrast bound", () => {
-  for (let r = 0; r <= 255; r += 51) {
-    for (let g = 0; g <= 255; g += 51) {
-      for (let b = 0; b <= 255; b += 51) {
-        for (const rgb of palette([[r, g, b], 1])) assert.ok(rgb.every((value: number) => value >= 0 && value <= 255) && paletteLuminance(rgb) <= 0.095);
-      }
+test("clearly chromatic covers keep a mean encoded chroma of at least 0.035 after masking", () => {
+  for (const color of [[0, 0, 255], [230, 40, 40], [170, 110, 90]]) {
+    const cover = image(64, 40, () => color);
+    const dominant = extractDominantColor(cover, 64, 40);
+    assert.ok(dominant && dominant.chroma >= .08);
+    const { pixels } = renderDynamicArtwork(cover, 64, 40);
+    let total = 0, maximum = 0;
+    const ratios: number[] = [];
+    for (let i = 0; i < pixels.length; i += 4) {
+      const rgb = [pixels[i], pixels[i + 1], pixels[i + 2]];
+      const [, a, b] = rgbToOklab(rgb[0], rgb[1], rgb[2]);
+      const chroma = Math.hypot(a, b);
+      total += chroma;
+      maximum = Math.max(maximum, chroma);
+      ratios.push(contrast([247, 249, 252], rgb));
     }
+    const mean = total / ratios.length;
+    assert.ok(mean >= .035 && maximum <= .07, JSON.stringify({ color, mean, maximum }));
+    ratios.sort((a, b) => a - b);
+    assert.ok(ratios[0] >= 7);
+    assert.ok(ratios[Math.floor(ratios.length * .1)] >= 7.5 && ratios[ratios.length >> 1] <= 9);
   }
-  const mix = (front: number[], back: number[], alpha: number) => front.map((value: number, i: number) => value * alpha + back[i] * (1 - alpha));
-  const luminance = (rgb: number[]) => rgb.map((value: number) => {
-    const channel = value / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  }).reduce((sum: number, value: number, i: number) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
-  const contrast = (text: number[], background: number[]) => (luminance(text) + 0.05) / (luminance(background) + 0.05);
-  const surfaces = (ceiling: number) => {
-    const panel = mix([22, 24, 28], [ceiling, ceiling, ceiling], 0.2);
-    const selected = mix([251, 114, 153], panel, 0.14);
-    return [panel, mix([255, 255, 255], panel, 0.04), mix([251, 114, 153], selected, 0.14)];
-  };
-  const before = surfaces(110);
-  const after = surfaces(101);
-  for (const text of [[245, 245, 247], [199, 199, 205], [168, 168, 176], [251, 114, 153]]) {
-    after.forEach((background, i) => assert.ok(contrast(text, background) >= contrast(text, before[i])));
+});
+
+test("a bright central subject stays within 0.04 OKLab lightness of every corner", () => {
+  const cover = image(64, 56, (x,y) => Math.abs(x - 32) < 12 && Math.abs(y - 28) < 13 ? [249, 200, 50] : [12, 12, 12]);
+  const { pixels } = renderDynamicArtwork(cover, 64, 56);
+  const lightness = fieldLightness(pixels);
+  const center = lightness[(FIELD_HEIGHT >> 1) * FIELD_WIDTH + (FIELD_WIDTH >> 1)];
+  for (const corner of [0, FIELD_WIDTH - 1, FIELD_WIDTH * (FIELD_HEIGHT - 1), lightness.length - 1]) {
+    assert.ok(Math.abs(center - lightness[corner]) <= .04, String(center - lightness[corner]));
+  }
+});
+
+test("intra-region details vanish and the bottom stays darker", () => {
+  const byColumn = image(60, 40, (x,y) => Array(3).fill(x % 20 < 10 ? 40 : 100 + 45 * Math.floor(x / 20) + 25 * Math.floor(y / 20)));
+  const byRow = image(60, 40, (x,y) => Array(3).fill(y % 20 < 10 ? 40 : 100 + 45 * Math.floor(x / 20) + 25 * Math.floor(y / 20)));
+  const { pixels } = renderDynamicArtwork(byColumn, 60, 40);
+  assert.deepEqual(pixels, renderDynamicArtwork(byRow, 60, 40).pixels);
+  const neutralCover = image(64, 40, () => [103, 100, 99]);
+  const neutral = renderDynamicArtwork(neutralCover, 64, 40).pixels;
+  const lightness = fieldLightness(neutral);
+  assert.ok(lightness[0] > lightness[lightness.length - 1]);
+  const faintChroma = oklch([...neutral.slice(0, 3)]).chroma;
+  assert.ok(faintChroma > 0 && faintChroma < .02);
+});
+
+test("bright, dark and mixed fields adapt the neutral scrim and keep 7.5–9:1", () => {
+  const text = [247, 249, 252];
+  const bright = renderDynamicArtwork(image(64, 40, () => [255, 252, 248]), 64, 40);
+  const dark = renderDynamicArtwork(image(64, 40, () => [0, 0, 0]), 64, 40);
+  const seam = renderDynamicArtwork(image(64, 40, x => x < 32 ? [250, 80, 0] : [0, 130, 220]), 64, 40);
+  assert.ok(bright.opacity > dark.opacity);
+  assert.equal(new Set(dark.pixels.slice(0, 3)).size, 1);
+  for (const { pixels } of [bright, dark, seam]) {
+    let minimum = Infinity;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const ratio = contrast(text, [...pixels.slice(i, i + 3)]);
+      minimum = Math.min(minimum, ratio);
+      assert.ok(ratio >= 7.5 && ratio <= 9, String(ratio));
+      assert.equal(pixels[i + 3], 255);
+    }
+    assert.ok(minimum >= 7, String(minimum));
+  }
+});
+
+test("OKLab conversion and aspect-preserving sample dimensions are deterministic", () => {
+  const white = colors.rgbToOklab(255, 255, 255) as number[];
+  const black = colors.rgbToOklab(0, 0, 0) as number[];
+  const red = oklch([255, 0, 0]);
+  close(white[0], 1, 1e-3); close(white[1], 0, 1e-3); close(white[2], 0, 1e-3);
+  close(black[0], 0, 1e-3); close(black[1], 0, 1e-3); close(black[2], 0, 1e-3);
+  assert.ok(red.chroma > .2 && red.hue > 20 && red.hue < 40);
+  assert.deepEqual(plain(colors.sampleDimensions(640, 400)), { width: 64, height: 40 });
+  assert.deepEqual(plain(colors.sampleDimensions(400, 640)), { width: 40, height: 64 });
+  assert.deepEqual(plain(colors.sampleDimensions(0, 0)), { width: 64, height: 64 });
+});
+
+test("representative artwork keeps the core hue or falls back to neutral gray", () => {
+  const yellow = [245, 220, 40];
+  const yellowHue = oklch(yellow).hue;
+  const cases: { name: string; pixels: Uint8ClampedArray; accept: (color: ReturnType<typeof oklch>) => boolean }[] = [
+    { name: "blue sky with yellow subtitles", pixels: image(64, 40, (x, y) => y < 6 || y >= 34 ? yellow : [35, 110, 220]), accept: color => color.hue > 180 && color.hue < 300 },
+    { name: "pink artwork with yellow subtitles", pixels: image(64, 40, (x, y) => y < 6 || y >= 34 ? yellow : [235, 110, 165]), accept: color => color.hue > 300 || color.hue < 25 },
+    { name: "dark scene with centered gold light", pixels: image(64, 40, (x, y) => Math.hypot(x - 32, y - 20) < 12 ? [240, 190, 60] : [18, 18, 22]), accept: color => color.hue > 60 && color.hue < 110 },
+  ];
+  for (const example of cases) {
+    const primary = oklch(extract(example.pixels, 64, 40)[0]);
+    assert.ok(example.accept(primary), `${example.name}: ${primary.hue}`);
+  }
+  assert.ok(colors.hueDistance(oklch(extract(cases[0].pixels, 64, 40)[0]).hue, yellowHue) > 35);
+  assert.ok(colors.hueDistance(oklch(extract(cases[1].pixels, 64, 40)[0]).hue, yellowHue) > 35);
+  const ink = extract(image(64, 40, (x, y) => {
+    if (y >= 36) return yellow;
+    const value = 40 + ((x + y) % 20);
+    return [value, value + 3, value + 8];
+  }), 64, 40);
+  assert.deepEqual(ink, [[24, 24, 24]]);
+  const bars = extract(image(64, 40, (_x, y) => y < 8 || y >= 32 ? [0, 0, 0] : [35, 110, 220]), 64, 40);
+  const barsPrimary = oklch(bars[0]);
+  assert.ok(barsPrimary.hue > 180 && barsPrimary.hue < 300);
+  assert.ok(barsPrimary.chroma > .06);
+});
+
+test("64x40 and 64x64 palette extraction stays below 2ms after warmup", () => {
+  for (const [width, height] of [[64, 40], [64, 64]] as const) {
+    const pixels = image(width, height, (x, y) => [35, 110 + (x % 60), 220 - (y % 30)]);
+    for (let i = 0; i < 10; i++) extractDynamicPaletteNative(pixels, width, height);
+    const started = performance.now();
+    for (let i = 0; i < 20; i++) extractDynamicPaletteNative(pixels, width, height);
+    const average = (performance.now() - started) / 20;
+    assert.ok(average < 2, `${width}x${height}: ${average.toFixed(3)}ms`);
   }
 });
 
@@ -126,12 +252,12 @@ function paletteLuminance(rgb: number[]): number {
 }
 
 
-test("three-color extraction is deterministic including tied quantized populations", () => {
+test("dominant color extraction is deterministic including tied quantized populations", () => {
   const samples: Area[] = [[[216,30,75],200],[[22,150,210],200],[[190,170,30],200]];
   const first = palette(...samples);
   for(let i=0;i<5;i++) assert.deepEqual(palette(...samples), first);
-  assert.equal(new Set(first.map(String)).size, 3);
-  assert.deepEqual(plain(colors.extractDynamicPalette(new Uint8ClampedArray())), ["rgb(48, 54, 64)", "color-mix(in srgb, var(--accent) 30%, #303640)", "rgb(58, 62, 70)"]);
+  assert.equal(first.length, 1);
+  assert.deepEqual(plain(colors.extractDynamicPalette(new Uint8ClampedArray())), ["rgb(24, 24, 24)"]);
 });
 
 
@@ -141,14 +267,35 @@ test("dynamic text tokens and all six accents meet contrast on palette and gray 
   const text=["text","text2","text3","danger"].map(name=>{const hex=rule.match(new RegExp("--"+name+": #([0-9a-f]{6})"))![1];return [0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));});
   const weight=Number(rule.match(/--accent-text: color-mix\(in srgb, var\(--accent\) (\d+)%/)![1])/100;
   const covers:number[][]=[];
-  for(let r=0;r<=255;r+=51)for(let g=0;g<=255;g+=51)for(let b=0;b<=255;b+=51)if(Math.max(r,g,b)-Math.min(r,g,b)>=12)covers.push(...palette([[r,g,b],1]));
+  for(let r=0;r<=255;r+=51)for(let g=0;g<=255;g+=51)for(let b=0;b<=255;b+=51){
+    const { pixels } = renderDynamicArtwork(artwork([[r,g,b],1]), 1, 1);
+    covers.push([...pixels.slice(0, 3)]);
+  }
   for(const accent of ["pink","blue","purple","green","orange","cyan"]){
     const rgb=accentChannels(accent,"dynamic");
     const foreground=[...text,rgb.map(v=>v*weight+255*(1-weight))];
-    const fallback=rgb.map((v,i)=>v*.3+[48,54,64][i]*.7);
-    for(const background of [...covers,[48,54,64],[58,62,70],fallback]){
-      const surface=background.map((v,i)=>(v*.96+[10,10,11][i]*.04)*.955+255*.045);
+    for(const background of [...covers,[24,24,24]]){
+      const surface=background.map(v=>v*.955+255*.045);
       for(const color of foreground)assert.ok((paletteLuminance(color)+.05)/(paletteLuminance(surface)+.05)>=4.5,JSON.stringify({accent,color,surface}));
     }
   }
+});
+
+test("dynamic translucent inputs and glass surfaces keep text and placeholder contrast", () => {
+  const tokens = readFileSync(path.join(import.meta.dirname, "../ui/styles/tokens.css"), "utf8");
+  const css = readFileSync(path.join(import.meta.dirname, "../ui/styles.css"), "utf8");
+  const dynamic = tokens.match(/:root\[data-theme="dynamic"\] \{([^}]+)\}/)![1];
+  const alpha = Number(/--input:\s*rgba\(255, 255, 255, (\.\d+)\)/.exec(dynamic)![1]);
+  const glassAlpha = Number(/--floating-surface: rgba\(24, 24, 24, (\.\d+)\)/.exec(css)![1]);
+  const tint = Number(/--dynamic-glass: color-mix\(in srgb, var\(--cover-color, var\(--root\)\) (\d+)%,/.exec(css)![1]) / 100;
+  const text = dynamic.match(/--text: #([a-f0-9]{6})/)![1].match(/../g)!.map(value => parseInt(value, 16));
+  const text2 = [225, 230, 236];
+  const { pixels: sampled } = renderDynamicArtwork(artwork([[39, 84, 37], 1]), 1, 1);
+  const middle = ((FIELD_HEIGHT >> 1) * FIELD_WIDTH + (FIELD_WIDTH >> 1)) * 4;
+  const background = [...sampled.slice(middle, middle + 3)];
+  const input = background.map(value => 255 * alpha + value * (1 - alpha));
+  const glass = background.map(value => 255 * tint + 24 * glassAlpha * (1 - tint) + value * (1 - glassAlpha) * (1 - tint));
+  assert.ok(contrast(text, input) >= 7);
+  assert.ok(contrast(text2, input) >= 4.5);
+  assert.ok(contrast(text, glass) >= 7);
 });

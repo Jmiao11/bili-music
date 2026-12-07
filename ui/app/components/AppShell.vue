@@ -32,7 +32,7 @@ import HomeSetupHint from "../../features/home/components/HomeSetupHint.vue";
 import HomeHint from "../../features/home/components/HomeHint.vue";
 import HomeUpdateNotice from "../../features/home/components/HomeUpdateNotice.vue";
 import HomeDiscovery from "../../features/home/components/HomeDiscovery.vue";
-import { formatHomeDate, homeFeeds } from "../../features/home/home-view.ts";
+import { homeFeeds } from "../../features/home/home-view.ts";
 import QueueDrawer from "../../features/playback/components/QueueDrawer.vue";
 import PlaybackBar from "../../features/playback/components/PlaybackBar.vue";
 import AudioQualityMenu from "../../features/playback/components/AudioQualityMenu.vue";
@@ -62,7 +62,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
     <WindowTitlebar :data-image-region-scheme="snapshot.playbackDisplay.presentation.immersiveOpen ? undefined : foreground?.regions.titlebar" :maximized="maximized" :status="snapshot.playbackMessages.status" :error="snapshot.playbackMessages.notice.kind === 'error' && snapshot.playbackMessages.notice.visible" />
     <div v-if="snapshot.settings.sync.exitSyncing" id="sync-exit-notice" role="status">正在同步，最多 10 秒…</div>
     <ResizeHotspots />
-    <div class="app-shell" :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
+    <div class="app-shell" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
       <Sidebar :data-image-region-scheme="foreground?.regions.sidebar" :model="sidebar" :current-view="shell.currentView" :playlists="snapshot.library.playlists" :selected-playlist-id="snapshot.library.selectedPlaylistId" :playlist-detail="snapshot.library.view.playlistDetail" :on-playlist="pageCallbacks.playlist" :sync="shell.sync" :on-sync="settingsCallbacks.syncNow" />
 
       <main :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'queue-drawer-sliding': !drawer.stage.hidden, 'queue-drawer-open': drawer.stage.open, 'queue-drawer-reserved': drawer.stage.opening || drawer.stage.open }" aria-labelledby="queue-heading">
@@ -73,7 +73,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
                 <div class="home-title-copy">
                   <span id="home-source-label" class="home-source-label" hidden>{{ shell.homeSource }}</span>
                   <h1 id="home-title">{{ shell.homeTitle }}</h1>
-                  <p class="home-subtitle">{{ snapshot.home.aiHasKey !== null ? `${formatHomeDate(new Date(shell.homeDay))} · 每天自动更新` : shell.homeSubtitle }}</p>
+                  <p v-if="snapshot.home.aiHasKey !== null ? shell.homeGuestUpdated : shell.homeSubtitle" class="home-subtitle">{{ snapshot.home.aiHasKey !== null ? shell.homeGuestUpdated : shell.homeSubtitle }}</p>
                 </div>
               </div>
               <div class="home-actions">
@@ -100,7 +100,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
             </section>
             <template v-else>
               <p id="home-ranking-status" class="sr-only" role="status" aria-live="polite">{{ shell.homeStatus }}</p>
-              <HomeDiscovery :home="snapshot.home" :items="snapshot.recent.items" :day="shell.homeDay" :list="snapshot.home.view.section === null ? null : lists[snapshot.home.view.section === 'ranking' || snapshot.home.view.section === 'ai' ? 'home' : snapshot.home.view.section]" :callbacks="pageCallbacks" :focus-refs="mainWindowRefs">
+              <HomeDiscovery :home="snapshot.home" :items="snapshot.recent.items" :day="shell.homeDay" :current-bvid="snapshot.playbackQueue.currentIndex >= 0 ? snapshot.playbackQueue.queue[snapshot.playbackQueue.currentIndex]?.bvid ?? '' : ''" :list="snapshot.home.view.section === null ? null : lists[snapshot.home.view.section === 'ranking' || snapshot.home.view.section === 'ai' ? 'home' : snapshot.home.view.section]" :callbacks="pageCallbacks" :focus-refs="mainWindowRefs">
                 <template #ai-feedback><HomeSetupHint :model="homeControls" :callbacks="pageCallbacks" /></template>
                 <template #ai-input><HomeHint :main-window-refs="mainWindowRefs" :draft-bindings="draftBindings" :model="homeControls" :callbacks="pageCallbacks" /></template>
                 <template #default="{list, source}">
@@ -158,8 +158,8 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
             </div>
           </header>
           <div class="track-surface library-search-surface" :class="{'is-library-filtering': shell.libraryFilter.scope === 'favorites' && shell.libraryFilter.terms.length}">
-          <LibraryFilterBar v-if="shell.currentView === 'favorites'" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :count="shell.libraryFilter.terms.length ? lists.favoritesFiltered.rows.length : lists.favorites.rows.length" placeholder="在收藏中搜索" :callbacks="libraryFilterCallbacks" />
-          <TrackColumns list="favorites-list" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
+          <LibraryFilterBar :backdrop="background" v-if="shell.currentView === 'favorites'" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :count="shell.libraryFilter.terms.length ? lists.favoritesFiltered.rows.length : lists.favorites.rows.length" placeholder="在收藏中搜索" :callbacks="libraryFilterCallbacks" />
+          <TrackColumns :backdrop="background" list="favorites-list" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
               <ListHost :id="shell.libraryFilter.scope === 'favorites' && shell.libraryFilter.terms.length ? 'favorites-list-unfiltered' : 'favorites-list'" :hidden="shell.libraryFilter.scope === 'favorites' && Boolean(shell.libraryFilter.terms.length)" :on-host="mainWindowRefs.favoritesList" class="tracklist library-list" aria-label="我的收藏" :model="lists.favorites" />
               <template v-if="shell.libraryFilter.scope === 'favorites' && shell.libraryFilter.terms.length">
                 <ListHost id="favorites-list" :first-row="shell.libraryFilter.firstRow" class="tracklist library-list library-filter-results" aria-label="筛选收藏" :model="lists.favoritesFiltered" />
@@ -181,8 +181,8 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
           <p v-else-if="snapshot.recent.loading" class="search-status" role="status">正在读取播放记录…</p>
           <p v-else-if="!snapshot.recent.items.length" class="recent-empty">还没有播放记录</p>
           <div class="track-surface library-search-surface">
-            <LibraryFilterBar v-if="shell.currentView === 'recent'" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :count="shell.libraryFilter.terms.length ? lists.recentFiltered.rows.length : lists.recent.rows.length" placeholder="在最近播放中搜索" :callbacks="libraryFilterCallbacks" />
-            <TrackColumns v-if="shell.currentView === 'recent'" list="recent-list" plays-label="播放时间" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
+            <LibraryFilterBar :backdrop="background" v-if="shell.currentView === 'recent'" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :count="shell.libraryFilter.terms.length ? lists.recentFiltered.rows.length : lists.recent.rows.length" placeholder="在最近播放中搜索" :callbacks="libraryFilterCallbacks" />
+            <TrackColumns :backdrop="background" v-if="shell.currentView === 'recent'" list="recent-list" plays-label="播放时间" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
             <ListHost :id="shell.libraryFilter.scope === 'recent' && shell.libraryFilter.terms.length ? 'recent-list-unfiltered' : 'recent-list'" :hidden="shell.libraryFilter.scope === 'recent' && Boolean(shell.libraryFilter.terms.length)" class="tracklist" aria-label="最近播放" :model="lists.recent" />
             <template v-if="shell.libraryFilter.scope === 'recent' && shell.libraryFilter.terms.length">
               <ListHost id="recent-list" :first-row="shell.libraryFilter.firstRow" class="tracklist library-filter-results" aria-label="筛选最近播放" :model="lists.recentFiltered" />
@@ -199,7 +199,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
             </div>
             <PlaylistCreateActions :callbacks="pageCallbacks" />
           </header>
-          <LibraryFilterBar v-if="shell.currentView === 'playlists' && !snapshot.library.view.playlistDetail" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :playlist-count="lists.directories.rows.length" :count="shell.libraryFilter.terms.length ? lists.playlistSearch.total ?? 0 : snapshot.library.playlists.reduce((sum, playlist) => sum + playlist.items.length, 0)" placeholder="搜索歌单和歌曲" :callbacks="libraryFilterCallbacks" />
+          <LibraryFilterBar :backdrop="background" v-if="shell.currentView === 'playlists' && !snapshot.library.view.playlistDetail" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :playlist-count="lists.directories.rows.length" :count="shell.libraryFilter.terms.length ? lists.playlistSearch.total ?? 0 : snapshot.library.playlists.reduce((sum, playlist) => sum + playlist.items.length, 0)" placeholder="搜索歌单和歌曲" :callbacks="libraryFilterCallbacks" />
           <div class="playlist-layout">
             <div class="playlist-directory-surface" :class="{'playlist-directory-filtered':shell.libraryFilter.scope === 'playlists' && shell.libraryFilter.terms.length}" :hidden="snapshot.library.view.playlistDetail || shell.libraryFilter.scope === 'playlists' && Boolean(shell.libraryFilter.terms.length) && !lists.directories.rows.length">
               <h2 v-if="shell.libraryFilter.scope === 'playlists' && shell.libraryFilter.terms.length && lists.directories.rows.length" class="playlist-filter-heading">歌单</h2>
@@ -208,7 +208,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
             <section v-if="shell.libraryFilter.scope === 'playlists' && shell.libraryFilter.terms.length" class="playlist-song-results">
               <h2 class="playlist-filter-heading">歌单中的歌曲 {{ lists.playlistSearch.total ?? 0 }} 首</h2>
               <div v-if="lists.playlistSearch.rows.length" class="track-surface library-search-surface">
-                <TrackColumns list="playlist-search-tracks" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
+                <TrackColumns :backdrop="background" list="playlist-search-tracks" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
                 <ListHost id="playlist-search-tracks" class="tracklist library-list" aria-label="歌单中的歌曲" :model="lists.playlistSearch" />
               </div>
               <LibraryFilterEmpty v-else-if="!lists.directories.rows.length" :query="shell.libraryFilter.query" :clear="libraryFilterCallbacks.clear" />
@@ -226,8 +226,8 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
                 </div>
               </header>
               <div class="track-surface library-search-surface" :class="{'is-library-filtering': shell.libraryFilter.scope.startsWith('playlist:') && shell.libraryFilter.terms.length}">
-              <LibraryFilterBar v-if="shell.currentView === 'playlists' && snapshot.library.view.playlistDetail" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :count="shell.libraryFilter.terms.length ? lists.playlistFiltered.rows.length : lists.playlist.rows.length" placeholder="在歌单中搜索" :callbacks="libraryFilterCallbacks" />
-              <TrackColumns list="playlist-tracks" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
+              <LibraryFilterBar :backdrop="background" v-if="shell.currentView === 'playlists' && snapshot.library.view.playlistDetail" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :count="shell.libraryFilter.terms.length ? lists.playlistFiltered.rows.length : lists.playlist.rows.length" placeholder="在歌单中搜索" :callbacks="libraryFilterCallbacks" />
+              <TrackColumns :backdrop="background" list="playlist-tracks" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
               <ListHost :id="shell.libraryFilter.scope.startsWith('playlist:') && shell.libraryFilter.terms.length ? 'playlist-tracks-unfiltered' : 'playlist-tracks'" :hidden="shell.libraryFilter.scope.startsWith('playlist:') && Boolean(shell.libraryFilter.terms.length)" :on-host="mainWindowRefs.playlistTracks" class="tracklist library-list" aria-label="歌单歌曲" :model="lists.playlist" />
               <template v-if="shell.libraryFilter.scope.startsWith('playlist:') && shell.libraryFilter.terms.length">
                 <ListHost id="playlist-tracks" :first-row="shell.libraryFilter.firstRow" class="tracklist library-list library-filter-results" aria-label="筛选歌单歌曲" :model="lists.playlistFiltered" />

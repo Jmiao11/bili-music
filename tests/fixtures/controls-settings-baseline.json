@@ -2228,6 +2228,7 @@
                       {
                         "tag": "select",
                         "attributes": {
+                          "class": "settings-select",
                           "id": "sync-check-interval"
                         },
                         "children": [

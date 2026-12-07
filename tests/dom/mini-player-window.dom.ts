@@ -454,7 +454,7 @@ test("both image sliders update stored values and their document CSS variables",
     }
   }
   const css = fs.readFileSync(new URL("../../ui/styles.css", import.meta.url), "utf8");
-  assert.match(css, /:root\[data-theme="image"\] body::before \{ filter: blur\(var\(--glass-blur\)\)/);
+  assert.match(css, /:root\[data-theme="image"\] body::before,\s*:root\[data-theme="image"\] \.library-sticky-image \{ filter: blur\(var\(--glass-blur\)\)/);
   assert.match(css, /:is\(#sidebar, #result\) \{ background: transparent/);
 });
 
@@ -483,22 +483,31 @@ test("mini receives image and palette variables synchronously and ignores late i
   assert.ok(shell().style.getPropertyValue("--mini-background").includes("second"));
   controller.render({ theme: "image", backgroundPath: "second.png", backgroundVersion: 2, backgroundDim: 90 });
   assert.equal(shell().style.getPropertyValue("--mini-background"), "");
-  const colors = ["rgb(20, 40, 60)", "rgb(50, 25, 35)", "rgb(35, 55, 25)"];
-  controller.render({ theme: "dynamic", dynamicColors: colors });
+  const color = "rgb(20, 40, 60)";
+  const dynamicArtwork = { dataUrl: "data:image/png;base64,AA==", opacity: .8 };
+  controller.render({ theme: "dynamic", dynamicColors: [color], dynamicArtwork });
   pending.get("second.png")!({ dataUrl: "data:image/png;base64,replacement" }); await Promise.resolve();
   assert.equal(dom.window.document.documentElement.dataset.theme, "dynamic");
-  colors.forEach((color, index) => assert.equal(shell().style.getPropertyValue("--dynamic-color-" + (index + 1)), color));
+  assert.equal(shell().style.getPropertyValue("--dynamic-color-1"), color);
+  assert.equal(shell().querySelector<HTMLElement>(".dynamic-background-layer.is-visible")?.style.getPropertyValue("--dynamic-artwork"), "url(" + dynamicArtwork.dataUrl + ")");
   assert.equal(shell().style.getPropertyValue("--mini-background"), "");
 });
 
 
-test("mini color crossfade shares three colors and pauses when hidden", async () => {
+test("mini crossfade shares the cover bitmap and pauses when hidden", async () => {
   const app = await setup();await app.controller.start();
-  const colors=["rgb(40, 70, 60)","rgb(100, 60, 50)","rgb(45, 50, 80)"];
-  app.controller.render({theme:"dynamic",dynamicColors:colors});
+  const color="rgb(40, 70, 60)";
+  const first = { dataUrl: "data:image/png;base64,AA==", opacity: .8 };
+  const second = { dataUrl: "data:image/png;base64,AQ==", opacity: .9 };
+  app.controller.render({theme:"dynamic",dynamicColors:[color],dynamicArtwork:first});
   const backdrop=()=>app.window.document.querySelector(".dynamic-background")!;
+  const initial=app.window.document.querySelector<HTMLElement>(".dynamic-background-layer.is-visible")!;
+  assert.equal(initial.style.getPropertyValue("--dynamic-artwork"), "url(" + first.dataUrl + ")");
+  app.controller.render({theme:"dynamic",dynamicColors:[color],dynamicArtwork:second});
   const current=app.window.document.querySelector<HTMLElement>(".dynamic-background-layer.is-visible")!;
-  colors.forEach((color,i)=>assert.equal(current.style.getPropertyValue("--dynamic-color-"+(i+1)),color));
+  assert.notEqual(current, initial);
+  assert.equal(current.style.getPropertyValue("--dynamic-color-1"), color);
+  assert.equal(current.style.getPropertyValue("--dynamic-artwork"), "url(" + second.dataUrl + ")");
   Object.defineProperty(app.document,"hidden",{value:true,configurable:true});app.document.dispatchEvent(new Event("visibilitychange"));
   assert.equal(backdrop().classList.contains("is-paused"),true);
   Object.defineProperty(app.document,"hidden",{value:false,configurable:true});app.document.dispatchEvent(new Event("visibilitychange"));

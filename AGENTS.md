@@ -13,7 +13,7 @@
 - 子组件只接切片 props、稳定显示模型与回调，不访问 window、__TAURI__、invoke、actions，不订阅 store。未变切片靠结构共享与浅比较跳过。列表高亮只重绘旧、新行，收藏变化只重绘受影响行，纯进度不重绘列表或行。
 - store 公开 getState、subscribe（返回取消订阅函数）、领域 actions；subscribe 不立即回调，首屏显式 getState。快照深只读，只复制改变路径；Map/Set 写入新集合。测试开启深冻结，生产不冻结。订阅者异常须报告并隔离，不能阻断其他订阅者及动作后续阶段。
 - 状态与纯投影不引用 DOM、window、Tauri 或平台时钟；副作用经适配器/控制器。同步完整阶段提交一次，异步开始、成功、失败分别提交。不提供任意运行期写状态接口。
-- 两个窗口的界面全部由 Vue 渲染。Vue宿主内节点只有组件一个写入方，控制器/投影不得写textContent、innerHTML、classList、style、属性或增删节点；原生读取/事件端口通过类型化ref回传，逐项登记于架构文档。焦点、几何测量、滚动、RAF/transitionend、窗口与媒体副作用保持控制器所有权。
+- 两个窗口的界面全部由 Vue 渲染。Vue宿主内节点只有组件一个写入方，控制器/投影不得写textContent、innerHTML、classList、style、属性或增删节点；原生读取/事件端口通过类型化ref回传，逐项登记于架构文档。焦点、几何测量、滚动、RAF/transitionend、窗口与媒体副作用保持控制器所有权。交互式主题切换在背景准备完成后同步投影；主题平台端口仅在提交前后临时写入 html 的 theme-switching 类，不改冷启动接线。FloatingBackdrop 由 Vue 按浮层自身的包含块裁剪，定位测量通过既有几何端口。
 - 精确例外：Vue宿主外的唯一audio；html/body的文档级属性、dataset和CSS变量；原生窗口拖动/缩放与指针捕获；控制器的焦点/选择、测量、滚动和observer；不挂载的Image/canvas取色。非受控输入只由组件内部directive/ref端口写入，Key不经props或store。scripts/vue/native-writes.ts按文件和完整表达式检查原生写入例外，新增项须说明理由并配反例；不能以宽泛文件白名单绕过。
 - audio 永久在 index.html 的 Vue 宿主外；不得重建、复制或重复监听。不建立第二套播放器。分P列表每次投影整体替换并保留重绘焦点规则；资料库内容按 session.version 替换，同 session 输入框复用，generic 为空。隐藏设置、沉浸页与歌词继续投影，保留 hidden/is-open/aria-hidden 的阶段，不用 v-if/Transition 重写开关阶段。
 - 搜索、首页提示、歌词手动搜索使用非受控草稿读写端口；保留各调用方 trim、恢复与分页执行时回读的时机。恢复不发 input、不提交、不记历史；切歌不写搜索草稿。API Key 不绑定任何来自 store/props 的 value。

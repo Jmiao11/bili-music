@@ -20,7 +20,7 @@ test("image-only ink maintains contrast on both worst-case pixels and active ove
     const weight=Number(mix[1])/100, worstAccent=scheme==="light" ? 255*weight : 255*(1-weight);
     tokens.push(relativeLuminance(worstAccent,worstAccent,worstAccent));
     for(const dim of [40,70,90,95]) for(const pixel of [0,255]) for(const overlay of [0,scheme==="light"?.08:.09]) {
-      const alpha=effectiveImageMask(dim,scheme), mask=scheme==="light"?[250,250,251]:[10,12,16];
+      const alpha=effectiveImageMask(dim,scheme), mask=scheme==="light"?[250,250,250]:[12,12,12];
       const background=mask.map(n=>(n*alpha+pixel*(1-alpha))*(1-overlay)+(scheme==="light"?0:255)*overlay);
       for(const ink of tokens) assert.ok(contrast(ink,relativeLuminance(...background as [number,number,number]))>=4.5,`${scheme}/${dim}/${pixel}/${overlay}`);
     }

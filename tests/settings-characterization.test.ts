@@ -61,7 +61,7 @@ async function fixture(saved: [string, string][] = []) {
   const records = actions.map(shortcutAction => Object.assign(new LibraryNode("button"), { dataset: { shortcutAction } }));
   const clears = actions.map(shortcutClear => Object.assign(new LibraryNode("button"), { dataset: { shortcutClear } }));
   const groups: Record<string, LibraryNode[]> = { ".nav-item[data-view]": nav, "[data-theme-option]": themes, "[data-accent-color]": accents, "[data-shortcut-action]": records, "[data-shortcut-clear]": clears, ".image-only": [new LibraryNode()] };
-  const win = new LibraryNode(), doc = { documentElement: node("root"), activeElement: new LibraryNode(), querySelector: node, querySelectorAll: (selector: string) => groups[selector] ?? [], createElement: (tag: string) => new LibraryNode(tag), hidden: false };
+  const win = new LibraryNode(), doc = { documentElement: node("root"), activeElement: new LibraryNode(), querySelector: node, querySelectorAll: (selector: string) => groups[selector] ?? [], createElement: (tag: string) => new LibraryNode(tag), addEventListener: win.addEventListener.bind(win), hidden: false };
   const css = new Map<string, string>(); doc.documentElement.style = { setProperty(key: string, value: string) { css.set(key, value); }, removeProperty(key: string) { css.delete(key); } };
   const auto = new LibraryNode("option"); node("#stream-source-select").append(auto); const query = node("#stream-source-select").querySelector.bind(node("#stream-source-select")); node("#stream-source-select").querySelector = selector => selector === 'option[value="auto"]' ? auto : query(selector);
   const calls: { command: string; args: Record<string, unknown> }[] = [], events: { type: string; detail?: unknown }[] = [];
@@ -71,7 +71,7 @@ async function fixture(saved: [string, string][] = []) {
   const invoke = (command: string, args: Record<string, unknown> = {}) => { calls.push({ command, args }); return reply(command, args); };
   const setTimer = (callback: () => void, delay: number) => { const id = ++serial; timers.set(id, { callback, delay }); return id; };
   install("document", doc); install("HTMLElement", LibraryNode); install("MutationObserver", class { constructor(callback: () => void) { mutations.push(callback); } observe() {} });
-  install("window", { __TAURI__: { core: { invoke }, event: { listen: () => new Promise(() => {}) } }, addEventListener: win.addEventListener.bind(win), removeEventListener(type: string, callback: unknown) { win.listeners.set(type, (win.listeners.get(type) ?? []).filter(h => h.callback !== callback)); }, dispatchEvent(event: { type: string; detail?: unknown }) { events.push(event); return true; }, setTimeout: setTimer, clearTimeout: (id: number) => timers.delete(id), recordPlaybackDiag() {} });
+  install("window", { __TAURI__: { core: { invoke }, event: { listen: () => new Promise(() => {}) } }, matchMedia: () => ({ matches:false, addEventListener() {} }), addEventListener: win.addEventListener.bind(win), removeEventListener(type: string, callback: unknown) { win.listeners.set(type, (win.listeners.get(type) ?? []).filter(h => h.callback !== callback)); }, dispatchEvent(event: { type: string; detail?: unknown }) { events.push(event); return true; }, setTimeout: setTimer, clearTimeout: (id: number) => timers.delete(id), recordPlaybackDiag() {} });
   install("localStorage", { getItem(key: string) { reads.push(key); return storage.get(key) ?? null; }, setItem(key: string, value: string) { writes.push([key, value]); storage.set(key, value); }, removeItem(key: string) { writes.push([key, null]); storage.delete(key); } });
   install("sessionStorage", { getItem: () => null }); install("setTimeout", setTimer); install("clearTimeout", (id: number) => timers.delete(id)); install("requestAnimationFrame", (callback: () => void) => { frames.push(callback); return frames.length; }); install("navigator", {});
   const warn = console.warn; console.warn = () => {};
@@ -88,6 +88,8 @@ async function fixture(saved: [string, string][] = []) {
     const drafts=await import(pathToFileURL(path.join(rootPath,"platform/draft-ports.ts")).href);drafts.draftBindings.key({read:()=>node("#ai-api-key-input").value,write:(value:string)=>{node("#ai-api-key-input").value=value;}});
     const stageModule=await import(pathToFileURL(path.join(rootPath,"app/shell-stages.ts")).href);
     (await import(pathToFileURL(path.join(rootPath,"app/presentation-refresh.ts")).href)).installPresentationRender(()=>{const stage=stageModule.readShellStages().settings;const modal=node("#settings-modal");modal.hidden=stage.hidden;modal.classList.toggle("is-open",stage.open);modal.setAttribute("aria-hidden",String(!stage.open));});
+    const { initializeDynamicBackground } = await import(pathToFileURL(path.join(rootPath, "features/settings/dynamic-background.ts")).href);
+    initializeDynamicBackground();
     const appearance = await import(pathToFileURL(path.join(rootPath, "features/settings/appearance.ts")).href) as { startAppearance(): void }; appearance.startAppearance();
     const policy = await import(pathToFileURL(path.join(rootPath, "features/playback/playback-policy.ts")).href) as { readShuffleCollectionPrefs(): { order: string; limit: number } };
     const h = { node, doc, css, storage, writes, reads, calls, events, themes, accents, nav, records, clears, auto, policy, dispose,

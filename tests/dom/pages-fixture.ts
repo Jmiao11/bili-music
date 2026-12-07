@@ -115,7 +115,7 @@ async function fixture() {
       resolve: { alias: { vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js") } },
       build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } },
     });
-    const compiled = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as { nodes: PageNodes; pages: Pages; library: { loadLibrary(): Promise<void> }; home: { getApplicationStore(): Store }; disposeVue(): void; mountFixtureRow(video:ReturnType<typeof track>,play:(selection?:unknown)=>void,store:Store):{item:HTMLElement;button:HTMLButtonElement;actions:HTMLElement};disposeFixtureRows():void };
+    const compiled = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as { nodes: PageNodes; pages: Pages; library: { loadLibrary(): Promise<void> }; home: { getApplicationStore(): Store }; disposeVue(): void; mountFixtureRow(video:ReturnType<typeof track>,play:(selection?:unknown)=>void,store:Store):{item:HTMLElement;button:HTMLButtonElement;actions:HTMLElement;badges:HTMLElement|null};disposeFixtureRows():void };
     const { nodes, pages, library, home } = compiled;
     disposeVue = compiled.disposeVue;
     const store = home.getApplicationStore(); store.actions.playbackSession.setCurrentPages(bridge.pages);
@@ -134,7 +134,7 @@ async function fixture() {
       raf() { const pending = [...frames]; frames.clear(); for (const [id, callback] of pending) { platform.push({ operation: "animationFrame", detail: id }); callback(now); } },
       async flush() { await microtasks(); while (frames.size) h.raf(); },
       async advance(delay: number) { const end = now + delay; while (true) { const next = [...timers].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0]; if (!next) break; now = next[1].at; timers.delete(next[0]); next[1].callback(); await h.flush(); } now = end; await h.flush(); },
-      row(i:number,played:unknown[]=[]){return {...compiled.mountFixtureRow(track(i),selection=>played.push(selection ?? "play"),store),played};},
+      row(i:number,played:unknown[]=[]){const row=compiled.mountFixtureRow(track(i),selection=>played.push(selection ?? "play"),store);return {...row,played,get badges(){return row.badges;}};},
       escape: () => fire(window, "keydown", { key: "Escape" }),
     };
     await h.flush(); calls.length = 0; platform.length = 0; return h;

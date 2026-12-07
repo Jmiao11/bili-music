@@ -258,7 +258,7 @@ function createTrackActivationSession(item: HTMLElement, playButton: HTMLButtonE
     }, 250);
   };
   const doubleClick = (event: MouseEvent) => {
-    if ((event.target as Element).closest(".track-actions")) {
+    if ((event.target as Element).closest(".track-actions, .track-badges")) {
       return;
     }
     event.preventDefault();

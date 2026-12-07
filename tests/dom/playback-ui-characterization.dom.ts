@@ -155,7 +155,8 @@ test("opened immersive root stays opaque independently of page surfaces in all t
     const surface = h.window.getComputedStyle(h.doc.documentElement).getPropertyValue("--floating-surface").trim();
     assert.notEqual(surface, "", theme);
     // jsdom does not resolve custom properties in background declarations.
-    style.textContent = css.replaceAll("var(--floating-surface)", surface);
+    const base = h.window.getComputedStyle(h.doc.documentElement).getPropertyValue("--immersive-base").trim() || surface;
+    style.textContent = css.replace("var(--immersive-base, var(--floating-surface))", base);
     h.doc.documentElement.style.setProperty("--panel", "transparent");
     const player = h.node("immersive-player");
     assert.equal(player.hidden, false, theme);

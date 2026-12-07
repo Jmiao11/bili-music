@@ -13,7 +13,7 @@ export function mountFixtureRow(video,onPlay,store){
  onBadgeNode(node){badge=node;},onClick(event){activation?.handleClick(event);},onDoubleClick(event){activation?.doubleClick(event);},onBadge(){if(badge)activation?.badge(badge);},onFavorite(){},onAdd(){}};
  const draw=()=>render(h(TrackRow,{row:{key:video.bvid,index:0,search:false,video,playCountText:"",pubdateText:"",active:false,favorited:false,pageCount:store.getState().pages.videoPageCounts.get(video.bvid)??0,unavailableReason:"",playPagesVersion:pagesTriggerVersion(button),badgePagesVersion:pagesTriggerVersion(badge),pageCountBvid:observedPagesBvid(item),...callbacks}}),host);
  draw();const unsubscribe=store.subscribe(draw);rows.push({draw,dispose(){unsubscribe();render(null,host);host.remove();}});
- return {item,button,actions:item.querySelector(".track-actions")};
+ return {item,button,actions:item.querySelector(".track-actions"),get badges(){return item?.querySelector(".track-badges")??null;}};
 }
 export function disposeFixtureRows(){for(const row of rows)row.dispose();rows.length=0;}
 `;

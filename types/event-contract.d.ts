@@ -9,6 +9,8 @@ type MiniPlayerProgress = { seq: number } | {
   sentAtMs: number;
 };
 
+type DynamicArtwork = Readonly<{ dataUrl: string; opacity: number }>;
+
 interface MiniPlayerStatePayload {
   progress: MiniPlayerProgress;
   imageScheme?: "light" | "dark";
@@ -28,6 +30,7 @@ interface MiniPlayerStatePayload {
   backgroundVersion?: number;
   backgroundVersion?: number;
   dynamicColors?: readonly string[];
+  dynamicArtwork?: DynamicArtwork;
   accent: { r: number; g: number; b: number };
   notice: string;
 }

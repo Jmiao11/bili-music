@@ -35,7 +35,8 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 - audio唯一且在宿主外；原生播放恢复capture监听、媒体身份保护、系统命令仍走commands/adapter。bindTrackActivation保留给现有特征测试，真实行使用生命周期会话，保证计时器、observer、拖拽与ref释放。
 - 页面文案、导航与外壳由 app/shell-projection.ts 根据现有快照投影。app/shell-stages.ts 只保留动画阶段、侧栏几何和系统最大化的显示值，不建立第二个业务store。控制器保留原RAF/transitionend/焦点时序，通过 presentation-refresh.ts 请求公开render同步投影本地阶段。
 - 主窗键盘与指针的轮廓样式由文档根 `data-pointer-focus` 切换。首次键盘输入后才注册指针监听，监听只更新 CSS 标记。
-- 动态背景由 features/settings/components/DynamicBackground.vue 生成双层颜色/交叉淡化/暂停class；dynamic-background.ts只负责Image/canvas取色、任务身份、计时与显示模型。
+- 动态背景由 features/settings/components/DynamicBackground.vue 显示双层位图，切歌时进行500ms交叉淡化。设置浮层、资料库吸顶栏及迷你窗复用已生成的位图。dynamic-background.ts 将封面的3×2区域平均色扩展成96×54低频色场，在离屏完成高斯模糊、OKLab颜色调整和基于P90亮度的中性遮罩。主色彩度达到0.08时，遮罩后恢复适量彩度并保持线性亮度。
+- 资料库吸顶栏使用 DynamicBackground.vue 的 sticky 包装提供视口对齐的背景。支持 CSS scroll-state 时只在吸顶状态显示背板及分隔线；不支持时始终覆盖同位背景，分隔线隐藏。布局及显示均由 Vue 和 CSS 负责。
 - appearance-status只有SettingsPanel写入；shell投影按原settings文本实际变化与后续purgeStatus写入的先后保留可见值。重复相同外观文案不覆盖后来出现的清理结果，这与旧实现一致。
 - 分P请求忙态与观察器data标记由pages-ui-state.ts保存节点关联的本地显示值，再进入稳定行props；每次仅受影响行变化。bindTrackActivation仍保留原生事件接线兼容接口，旧badge原生增删路径与注册表已删除；相关测试挂载真实TrackRow。
 
@@ -141,7 +142,7 @@ settings-view.ts 沿既有回调将外观状态交给 dynamic-background.ts，�
 
 ### UI-6 浮层与列宽原生端口
 
-AppShell装配稳定observeFloatingSurface回调，FloatingBackdrop以typed ref交回自己的节点。几何控制器仅观察parentElement，以同一个捕获阶段scroll监听处理自身及正文后代滚动并调用既有refreshPresentation；不提交store、不改FIX-1、不新增启动阶段。背景装饰只在浮层打开时挂载，隐藏时清理；浮层背景沿视口定位，不再单独采样前景；浮层clip仅为Vue style属性，不由控制器写宿主。新增条件ResizeObserver和局部scroll经UI-6单项授权；dark启动未挂载背景，G0事件不增减。Image/canvas离屏端口未新增。
+AppShell装配稳定observeFloatingSurface回调，FloatingBackdrop以typed ref交回自己的节点。几何控制器仅观察parentElement，以同一个捕获阶段scroll监听处理自身及正文后代滚动并调用既有refreshPresentation；不提交store、不改FIX-1、不新增启动阶段。背景装饰只在浮层打开时挂载，隐藏时清理；浮层背板相对已定位的宿主绝对定位，裁剪为宿主可绘制区域；即使祖先带单位 transform，也不会用视口 inset 裁宿主坐标。测量后由 Vue 投影视口背景偏移与可见性，不再单独采样前景，也不由控制器写宿主。交互式主题切换准备离屏图片/封面后同步提交，html 的 theme-switching 类只保留一次绘制，启动初态沿用同步入口。新增条件ResizeObserver和局部scroll经UI-6单项授权；dark启动未挂载背景，G0事件不增减。Image/canvas离屏端口未新增。
 
 UI-12 起，track-columns.ts 读取所选固定列的实际宽度作为拖动起点，复用指针捕获、表头委托事件及拖动期间的 window 监听。松开后保存所选列，沿用既有偏好格式。标题和其他列的宽度由共享 CSS 模板计算。
 
