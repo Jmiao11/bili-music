@@ -107,13 +107,13 @@ impl SearchClient {
             .search_once(keyword, page, tids, order, &first_keys)
             .await
         {
-            Ok(results) => Ok(rerank_search_results(keyword, results, rerank, sort_mode)),
+            Ok(results) => Ok(rank_search_response(keyword, results, rerank, sort_mode)),
             Err(SearchAttemptError::Fatal(error)) => Err(error),
             Err(SearchAttemptError::RefreshWbi(first_error)) => {
                 let refreshed_keys = self.wbi_key(true).await?;
                 self.search_once(keyword, page, tids, order, &refreshed_keys)
                     .await
-                    .map(|results| rerank_search_results(keyword, results, rerank, sort_mode))
+                    .map(|results| rank_search_response(keyword, results, rerank, sort_mode))
                     .map_err(|error| match error {
                         SearchAttemptError::RefreshWbi(second_error) => format!(
                             "Bilibili rejected the refreshed WBI signature: {second_error}; first error: {first_error}"
@@ -131,7 +131,7 @@ impl SearchClient {
         tids: Option<u32>,
         order: &str,
         mixin_key: &str,
-    ) -> Result<Vec<SearchVideo>, SearchAttemptError> {
+    ) -> Result<Vec<RawSearchVideo>, SearchAttemptError> {
         let mut params = BTreeMap::new();
         params.insert("duration".to_owned(), "0".to_owned());
         params.insert("keyword".to_owned(), keyword.to_owned());
@@ -239,14 +239,7 @@ impl SearchClient {
             }
         }
 
-        let results: Vec<_> = data
-            .result
-            .into_iter()
-            .filter_map(SearchVideo::from_raw)
-            .collect();
-        #[cfg(debug_assertions)]
-        eprintln!("[search-diag] filtered result count={}", results.len());
-        Ok(results)
+        Ok(data.result)
     }
 
     async fn wbi_key(&self, force_refresh: bool) -> Result<String, String> {
@@ -429,6 +422,24 @@ struct RawSearchVideo {
     play: Option<u64>,
     #[serde(default, deserialize_with = "deserialize_optional_u64_lossy")]
     pubdate: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_optional_string_lossy")]
+    description: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_string_lossy")]
+    tag: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_u64_lossy")]
+    typeid: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_optional_string_lossy")]
+    typename: Option<String>,
+}
+
+fn deserialize_optional_string_lossy<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::String(value) => Ok(Some(value)),
+        _ => Ok(None),
+    }
 }
 
 fn deserialize_optional_u64_lossy<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
@@ -582,11 +593,309 @@ impl SortMode {
 }
 
 struct ScoredSearchVideo {
-    // Read by debug-only search diagnostics and stable-order tests.
-    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     original_index: usize,
     score: SearchScore,
     item: SearchVideo,
+}
+
+const SINGLE_SECONDS: std::ops::RangeInclusive<u64> = 90..=600;
+const LOOP_MIN_SECONDS: u64 = 900;
+const COLLECTION_TITLE_MIN_SECONDS: u64 = 660;
+const COLLECTION_METADATA_MIN_SECONDS: u64 = 1_200;
+const LONG_PROGRAM_MIN_SECONDS: u64 = 1_500;
+const LEARNING_MARKERS: &[&str] = &[
+    "教学",
+    "教程",
+    "讲解",
+    "指法",
+    "广场舞",
+    "光遇",
+    "扒谱",
+    "扒带",
+    "乐评",
+    "解说",
+    "音高测量",
+    "总谱",
+    "曲谱",
+    "鼓谱",
+    "学不会",
+    "零基础",
+    "0基础",
+    "网课",
+];
+const COLLECTION_MARKERS: &[&str] = &[
+    "合集", "合辑", "全集", "曲集", "串烧", "组曲", "精选", "歌单", "盘点", "playlist",
+];
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum ContentType {
+    Uncertain,
+    Single,
+    Collection,
+    SingleLoop,
+}
+
+impl ContentType {
+    fn priority(self, mode: SortMode) -> u8 {
+        match (mode, self) {
+            (SortMode::Single, Self::Single) | (SortMode::Collection, Self::Collection) => 0,
+            (_, Self::Uncertain) => 1,
+            (_, Self::SingleLoop) => 2,
+            _ => 3,
+        }
+    }
+}
+
+fn contains_any(text: &str, markers: &[&str]) -> bool {
+    markers.iter().any(|marker| text.contains(marker))
+}
+
+fn content_text(text: &str) -> String {
+    text.chars()
+        .map(search_to_halfwidth)
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+// ASCII counts next to a unit distinguish "20 首" or "3 个版本" from a bare numeral.
+fn has_counted_suffix(text: &str, units: &[&str], limits: std::ops::RangeInclusive<u32>) -> bool {
+    for (index, ch) in text.char_indices() {
+        if !ch.is_ascii_digit() || index > 0 && text.as_bytes()[index - 1].is_ascii_digit() {
+            continue;
+        }
+        let digits = text[index..].bytes().take_while(u8::is_ascii_digit).count();
+        let suffix = text[index + digits..].trim_start();
+        if units.iter().any(|unit| {
+            let Some(rest) = suffix.strip_prefix(unit) else {
+                return false;
+            };
+            if *unit != "p" {
+                return true;
+            }
+            let preceded_by_ascii_word = text[..index]
+                .chars()
+                .next_back()
+                .is_some_and(|ch| ch.is_ascii_alphanumeric());
+            !preceded_by_ascii_word && !rest.starts_with(|ch: char| ch.is_ascii_alphanumeric())
+        }) && text[index..index + digits]
+            .parse()
+            .is_ok_and(|value| limits.contains(&value))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+// P1/P2 and numbered part counts are separate from common resolution/frame-rate tokens.
+fn has_numbered_part(text: &str, first_part: u8) -> bool {
+    text.match_indices('p').any(|(index, _)| {
+        let before = text[..index].chars().next_back();
+        let after = text.as_bytes().get(index + 1);
+        !before.is_some_and(|ch| ch.is_ascii_alphanumeric())
+            && after.is_some_and(|digit| (first_part..=b'9').contains(digit))
+    })
+}
+
+fn has_track_timestamps(description: &str) -> bool {
+    let mut timestamps = HashSet::new();
+    for line in description.lines() {
+        let line = line.trim_start_matches(|ch: char| ch.is_whitespace() || "[【(".contains(ch));
+        let Some((minutes, tail)) = line.split_once(':') else {
+            continue;
+        };
+        let (Ok(minutes), Some(seconds), Some(track)) =
+            (minutes.parse::<u32>(), tail.get(..2), tail.get(2..))
+        else {
+            continue;
+        };
+        let Ok(seconds) = seconds.parse::<u32>() else {
+            continue;
+        };
+        let track_name =
+            track.trim_start_matches(|ch: char| ch.is_whitespace() || "]】).-—:、".contains(ch));
+        // Require the timestamp and a separated name, not a chapter time or a clock alone.
+        if minutes <= 999
+            && seconds < 60
+            && track_name.len() < track.len()
+            && track_name.starts_with(|ch: char| ch.is_alphabetic() || ch == '《')
+        {
+            timestamps.insert(minutes * 60 + seconds);
+            if timestamps.len() >= 3 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn classify_search_content(
+    video: &SearchVideo,
+    description: &str,
+    tag: &str,
+    typeid: Option<u64>,
+    typename: &str,
+) -> ContentType {
+    let title = content_text(&video.title);
+    let description = content_text(description);
+    let tag = content_text(tag);
+    let typename = content_text(typename);
+    let seconds = video.duration_seconds;
+    let book_titles: HashSet<_> = title
+        .split('《')
+        .skip(1)
+        .filter_map(|part| part.split_once('》').map(|(name, _)| name.trim()))
+        .filter(|name| !name.is_empty())
+        .collect();
+
+    // Learning, notation and commentary titles don't establish a playable music format.
+    if contains_any(&title, LEARNING_MARKERS)
+        || ((typeid == Some(244) || typename.contains("教学"))
+            && contains_any(&tag, LEARNING_MARKERS))
+    {
+        return ContentType::Uncertain;
+    }
+
+    // A real tracklist or an explicit upload describing added parts is stronger than duration.
+    if has_track_timestamps(&description)
+        || (contains_any(&description, &["更新", "新增"]) && has_numbered_part(&description, b'2'))
+    {
+        return ContentType::Collection;
+    }
+
+    let distinct_tracks = book_titles.len() >= 2
+        && !contains_any(
+            &title,
+            &[
+                "主题曲",
+                "片头曲",
+                "片尾曲",
+                "英文版",
+                "中文版",
+                "电影",
+                "剧集",
+                "同名专辑",
+                "书名",
+                "评论",
+                "第三季",
+            ],
+        );
+    let counted_tracks = has_counted_suffix(&title, &["首", "个版本"], 2..=999);
+    let multipart =
+        contains_any(&title, &["全p", "分p", "多p"]) || has_counted_suffix(&title, &["p"], 2..=300);
+    let collection_title = contains_any(&title, COLLECTION_MARKERS)
+        || has_numbered_part(&title, b'1')
+        || has_counted_suffix(&title, &["首", "个版本"], 1..=999)
+        || (title.contains("top") && title.chars().any(|ch| ch.is_ascii_digit()));
+    // Explicit tracks/parts beat descriptions such as “每首值得循环”.
+    if distinct_tracks
+        || ((counted_tracks || multipart || contains_any(&title, &["串烧", "组曲"]))
+            && seconds >= 420)
+    {
+        return ContentType::Collection;
+    }
+
+    let loop_title = contains_any(&title, &["循环", "单循", "一小时", "一个小时", "loop"])
+        || has_counted_suffix(&title, &["小时"], 1..=999);
+    // “循环歌单” can mean one recurring song, but multi-track language wins.
+    if loop_title
+        && seconds >= LOOP_MIN_SECONDS
+        && book_titles.len() <= 1
+        && !contains_any(
+            &title,
+            &["合集", "合辑", "全专", "盘点", "串烧", "精选", "专辑"],
+        )
+        && (book_titles.len() == 1 || !contains_any(&title, &["歌单", "背景音乐"]))
+    {
+        return ContentType::SingleLoop;
+    }
+
+    // Advertising terms alone are weak, so require a longer recording or corroborating metadata.
+    if (seconds >= COLLECTION_TITLE_MIN_SECONDS && collection_title)
+        || (seconds >= COLLECTION_METADATA_MIN_SECONDS
+            && (contains_any(
+                &tag,
+                &[
+                    "歌曲合集",
+                    "音乐合集",
+                    "精选合集",
+                    "优质歌单",
+                    "专辑",
+                    "串烧",
+                ],
+            ) || contains_any(&title, &["专辑", "演唱会", "原声带", "ost", "套装"])))
+        || (seconds >= LONG_PROGRAM_MIN_SECONDS
+            && !loop_title
+            && book_titles.is_empty()
+            && contains_any(&typename, &["音乐", "mv", "现场"])
+            && !contains_any(&tag, LEARNING_MARKERS))
+    {
+        return ContentType::Collection;
+    }
+
+    // A normal track length is useful only when the title has no material conflicting evidence.
+    if SINGLE_SECONDS.contains(&seconds)
+        && !collection_title
+        && !contains_any(
+            &title,
+            &[
+                "ニコカラ",
+                "纯k投屏",
+                "剪辑",
+                "片段",
+                "现场花絮",
+                "慢速练习",
+            ],
+        )
+        && !(title.contains("前奏") && title.contains("示范"))
+    {
+        return ContentType::Single;
+    }
+    ContentType::Uncertain
+}
+
+fn rank_search_response(
+    keyword: &str,
+    results: Vec<RawSearchVideo>,
+    enabled: bool,
+    sort_mode: SortMode,
+) -> Vec<SearchVideo> {
+    let mut content_types = Vec::new();
+    let items: Vec<_> = results
+        .into_iter()
+        .filter_map(|mut raw| {
+            let description = raw.description.take();
+            let tag = raw.tag.take();
+            let typeid = raw.typeid;
+            let typename = raw.typename.take();
+            let video = SearchVideo::from_raw(raw)?;
+            if enabled && sort_mode != SortMode::All {
+                content_types.push(classify_search_content(
+                    &video,
+                    description.as_deref().unwrap_or_default(),
+                    tag.as_deref().unwrap_or_default(),
+                    typeid,
+                    typename.as_deref().unwrap_or_default(),
+                ));
+            }
+            Some(video)
+        })
+        .collect();
+    #[cfg(debug_assertions)]
+    eprintln!("[search-diag] filtered result count={}", items.len());
+
+    if content_types.is_empty() {
+        return rerank_search_results(keyword, items, enabled, sort_mode);
+    }
+    score_search_results_with_types(
+        keyword,
+        items,
+        enabled,
+        sort_mode,
+        penalize_search_titles(keyword),
+        &content_types,
+    )
 }
 
 fn rerank_search_results(
@@ -595,9 +904,18 @@ fn rerank_search_results(
     enabled: bool,
     sort_mode: SortMode,
 ) -> Vec<SearchVideo> {
+    score_search_results(
+        keyword,
+        items,
+        enabled,
+        sort_mode,
+        penalize_search_titles(keyword),
+    )
+}
+
+fn penalize_search_titles(keyword: &str) -> bool {
     const INTENT: [&str; 6] = ["教程", "教学", "乐评", "解说", "解析", "讲解"];
-    let penalize_titles = !INTENT.iter().any(|word| keyword.contains(word));
-    score_search_results(keyword, items, enabled, sort_mode, penalize_titles)
+    !contains_any(keyword, &INTENT)
 }
 
 fn score_search_results(
@@ -606,6 +924,17 @@ fn score_search_results(
     enabled: bool,
     sort_mode: SortMode,
     penalize_titles: bool,
+) -> Vec<SearchVideo> {
+    score_search_results_with_types(keyword, items, enabled, sort_mode, penalize_titles, &[])
+}
+
+fn score_search_results_with_types(
+    keyword: &str,
+    items: Vec<SearchVideo>,
+    enabled: bool,
+    sort_mode: SortMode,
+    penalize_titles: bool,
+    content_types: &[ContentType],
 ) -> Vec<SearchVideo> {
     #[cfg(debug_assertions)]
     eprintln!("[search-diag] rerank sort_mode={sort_mode:?}");
@@ -659,6 +988,10 @@ fn score_search_results(
         .collect();
 
     stable_sort_scored_results(&mut scored);
+    if !content_types.is_empty() {
+        // Stable grouping preserves each mode's existing score and tie order within a type.
+        scored.sort_by_key(|entry| content_types[entry.original_index].priority(sort_mode));
+    }
     #[cfg(debug_assertions)]
     for (final_index, entry) in scored.iter().enumerate() {
         let title_preview: String = entry.item.title.chars().take(20).collect();
@@ -767,10 +1100,10 @@ fn unix_timestamp() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        clean_title, duration_score, exact_phrase_match_score, normalize_search_order,
-        normalize_search_text, parse_duration, read_optional_buvid_cookies, rerank_search_results,
-        stable_sort_scored_results, RawSearchVideo, ScoredSearchVideo, SearchScore, SearchVideo,
-        SortMode,
+        classify_search_content, clean_title, duration_score, exact_phrase_match_score,
+        normalize_search_order, normalize_search_text, parse_duration, rank_search_response,
+        read_optional_buvid_cookies, rerank_search_results, stable_sort_scored_results,
+        ContentType, RawSearchVideo, ScoredSearchVideo, SearchScore, SearchVideo, SortMode,
     };
     use crate::wbi::{gen_mixin_key, sign_parameters};
     use std::collections::BTreeMap;
@@ -1152,6 +1485,139 @@ mod tests {
             "bilibili-music-search-{label}-{}-{nanos}.txt",
             std::process::id()
         ))
+    }
+
+    fn raw_content_item(
+        bvid: &str,
+        title: &str,
+        seconds: u64,
+        description: &str,
+    ) -> RawSearchVideo {
+        serde_json::from_value(serde_json::json!({
+            "type": "video",
+            "bvid": bvid,
+            "title": title,
+            "author": "",
+            "pic": "",
+            "duration": seconds.to_string(),
+            "description": description,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn recognizes_one_track_loop_without_swallowing_compilations() {
+        let classify = |title, duration| {
+            classify_search_content(
+                &test_video("BV1aa411c7mD", title, duration),
+                "",
+                "",
+                None,
+                "",
+            )
+        };
+        assert_eq!(
+            classify("《晴天》10 小时循环", 36_002),
+            ContentType::SingleLoop
+        );
+        assert_eq!(
+            classify("50 首经典歌曲合集，每首都值得单曲循环", 12_084),
+            ContentType::Collection
+        );
+        assert_eq!(classify("《体面》适合循环播放", 283), ContentType::Single);
+        assert_eq!(classify("未经说明的长视频", 3_600), ContentType::Uncertain);
+    }
+
+    #[test]
+    fn description_track_timestamps_promote_a_compilation() {
+        let video = test_video("BV1aa411c7mD", "午后音乐", 563);
+        let classify = |description| classify_search_content(&video, description, "", None, "");
+        assert_eq!(
+            classify("00:00 稻香\n[03:45] 轨迹\n【06:00】《晴天》"),
+            ContentType::Collection
+        );
+        assert_eq!(
+            classify("00:00 稻香\n00:00 重复\n03:45\n06:66 无效"),
+            ContentType::Single
+        );
+        assert_eq!(
+            classify("00:00 稻香\n03:45轨迹\n06:00"),
+            ContentType::Single
+        );
+    }
+
+    #[test]
+    fn classifies_search_metadata_and_distinguishes_parts_from_resolution() {
+        let video = test_video("BV1aa411c7mD", "一首练唱版本", 527);
+        let classify_title = |title, seconds| {
+            classify_search_content(
+                &test_video("BV1aa411c7mD", title, seconds),
+                "",
+                "",
+                None,
+                "",
+            )
+        };
+        assert_eq!(
+            classify_search_content(&video, "应小伙伴需要，更新P2女生版本~", "", None, ""),
+            ContentType::Collection
+        );
+        assert_eq!(
+            classify_title("一首歌曲 1080P 4K60P 720P", 527),
+            ContentType::Single
+        );
+        assert_eq!(classify_title("旧录音（P1）", 780), ContentType::Collection);
+        assert_eq!(classify_title("片段", 45), ContentType::Uncertain);
+        assert_eq!(classify_title("一首曲子", 601), ContentType::Uncertain);
+        assert_eq!(
+            classify_search_content(&video, "", "钢琴教程", Some(244), "音乐教学"),
+            ContentType::Uncertain
+        );
+
+        let raw: RawSearchVideo = serde_json::from_value(serde_json::json!({
+            "description": {"unexpected": 1}, "tag": [1], "typeid": "193", "typename": 2,
+        }))
+        .unwrap();
+        assert_eq!(raw.typeid, Some(193));
+        assert!(raw.description.is_none() && raw.tag.is_none() && raw.typename.is_none());
+    }
+
+    #[test]
+    fn soft_type_order_keeps_every_result_and_existing_in_class_rank() {
+        let raw = || {
+            vec![
+                raw_content_item("BV1aa411c7mD", "合集 A 30 首", 3_600, ""),
+                raw_content_item("BV1bb411c7mD", "暂存一段", 40, ""),
+                raw_content_item("BV1cc411c7mD", "晴天", 260, ""),
+                raw_content_item("BV1dd411c7mD", "《晴天》一小时循环", 3_600, ""),
+                raw_content_item("BV1ee411c7mD", "其他", 200, ""),
+                raw_content_item("BV1cc411c7mD", "晴天", 260, ""),
+            ]
+        };
+        let bvids =
+            |videos: Vec<SearchVideo>| videos.into_iter().map(|v| v.bvid).collect::<Vec<_>>();
+        let original = bvids(
+            raw()
+                .into_iter()
+                .filter_map(SearchVideo::from_raw)
+                .collect(),
+        );
+        for (mode, order) in [
+            (SortMode::Single, [2, 5, 4, 1, 3, 0]),
+            (SortMode::Collection, [0, 1, 3, 2, 5, 4]),
+        ] {
+            let after = bvids(rank_search_response("晴天", raw(), true, mode));
+            let mut actual = after.clone();
+            actual.sort_unstable();
+            let mut expected = original.clone();
+            expected.sort_unstable();
+            assert_eq!(actual, expected, "soft sorting removed or added a result");
+            assert_eq!(after, order.map(|i| original[i].clone()));
+            assert_eq!(
+                bvids(rank_search_response("晴天", raw(), false, mode)),
+                original
+            );
+        }
     }
 
     fn test_video(bvid: &str, title: &str, duration_seconds: u64) -> SearchVideo {
