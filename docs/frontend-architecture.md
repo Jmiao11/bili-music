@@ -78,6 +78,7 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 | 宿主外唯一audio、MediaSession | 原播放器及系统媒体接口；不得复制audio或监听 |
 | html/body的dataset、属性与CSS变量 | 平台、主题、强调色、背景、侧栏宽度、窗口最大化、启动标记；不写应用树节点 |
 | 原生窗口拖动/缩放、指针捕获 | 系统窗口行为，不属于组件界面投影 |
+| 设置内联清除播放进度 | `appearance.ts` 在同步投影后从设置容器查询按钮，确认打开时聚焦取消，取消或清除结束后归还焦点 |
 | focus/select、几何读取、scrollTop/scrollTo/scrollIntoView、observer | 保留原焦点与歌词居中算法；节点由ref或ref容器的当前子节点查询取得，controller执行 |
 | 未挂载的Image/canvas | 封面采样与请求取消；不会进入Vue宿主，不是界面节点 |
 | 组件内部的非受控输入directive/ref闭包 | 组件是唯一写入方；不绑定Key到快照/props，不在控制器写DOM |

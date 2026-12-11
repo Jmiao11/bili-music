@@ -9,7 +9,10 @@ import { createPlaybackQueueActions, initialPlaybackQueueState } from "../../ui/
 import { initialPlaybackRequestState } from "../../ui/features/playback/playback-request-state.ts";
 import { initialPlaybackSessionState } from "../../ui/features/playback/playback-session-state.ts";
 import { createPlaybackCommands } from "../../ui/features/playback/playback-commands.ts";
-import { createMediaAdapter } from "../../ui/platform/media-adapter.ts";
+import { createMediaAdapter, seekToRememberedProgress } from "../../ui/platform/media-adapter.ts";
+import { createProgressRecorder, progressPageMatches, remembersProgress } from "../../ui/features/playback/playback-policy.ts";
+import { isBvId } from "../../ui/shared/track-utils.ts";
+import { recentPage } from "../../ui/features/recent/recent-state.ts";
 import { mountPlaybackFixtureRoot } from "./playback-root-fixture.ts";
 import {sourceSlice} from "./source-slice.ts";
 import { stripModuleSyntax } from "./module-syntax.ts";
@@ -42,6 +45,13 @@ function createControllerContext(seed: vm.Context, options?: vm.CreateContextOpt
   seed.getRequestSnapshot=()=>store.getState().playbackRequest; seed.getRequestActions=()=>store.actions.playbackRequest;
   seed.getSessionSnapshot=()=>store.getState().playbackSession; seed.getSessionActions=()=>store.actions.playbackSession;
   const context=vm.createContext(seed,options);
+  Object.assign(context, {
+    createProgressRecorder, progressPageMatches, remembersProgress, seekToRememberedProgress, isBvId, recentPage,
+    performance: seed.performance ?? performance,
+    progressRevision: 0,
+    readRememberedProgress: async () => null,
+    saveRememberedProgress: () => {},
+  });
   queueStore.subscribe(()=>context.__renderFixtureRoot?.());
   context.seedQueue=prepareQueue;
   if(!context.clearPendingResume) vm.runInContext(clearResumeSource,context);

@@ -5138,7 +5138,7 @@ input[type="range"]::-webkit-slider-thumb {
   flex: none;
   overflow: visible;
 }
-:root #app .library-search-view .library-search-surface > :is(.track-columns, .tracklist) {
+:root #app .library-search-view :is(.library-search-surface, .library-sticky-header) > :is(.track-columns, .tracklist) {
   flex: none;
   max-height: none;
   overflow: visible;
@@ -5185,7 +5185,7 @@ input[type="range"]::-webkit-slider-thumb {
   top: var(--library-bar-height);
 }
 /* The clip keeps an opaque viewport replica behind the sticky controls without sampling scrolling rows. */
-:root #app .library-search-view :is(.library-filter-bar, .library-search-surface > .track-columns) {
+:root #app .library-search-view :is(.library-filter-bar:not(.library-sticky-header > *), .library-search-surface > .track-columns) {
   container: library-sticky / scroll-state;
   width: auto;
   margin-inline: calc(-1 * var(--sticky-side-inset));
@@ -5211,7 +5211,6 @@ input[type="range"]::-webkit-slider-thumb {
   visibility: hidden;
   background: var(--sticky-divider, var(--line));
 }
-.library-filter-bar:has(+ .track-columns) { --sticky-divider: transparent; }
 :root:not([data-theme="light"], [data-theme="image"]) { --sticky-divider: rgba(255, 255, 255, .08); }
 :root[data-theme="light"] { --sticky-divider: rgba(0, 0, 0, .06); }
 :root[data-theme="dynamic"] .library-sticky-backdrop { background: transparent; }
@@ -5220,12 +5219,21 @@ input[type="range"]::-webkit-slider-thumb {
 @container library-sticky scroll-state(stuck: top) {
   .library-sticky-backdrop::after { visibility: visible; }
 }
-:root #app .library-search-surface > .library-filter-bar {
+:root #app .library-search-surface > .library-sticky-header {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  flex: none;
+  container: library-sticky / scroll-state;
+  margin-inline: calc(-1 * var(--sticky-side-inset));
+}
+:root #app .library-sticky-header > :is(.library-filter-bar, .track-columns) {
+  position: static;
+  padding-inline: calc(var(--space-3) + var(--sticky-side-inset));
+}
+:root #app .library-sticky-header > .library-filter-bar {
   height: calc(var(--library-bar-height) + 8px);
   padding-block-end: 8px;
-}
-:root #app .library-search-view .library-search-surface > .library-filter-bar + .track-columns {
-  top: calc(var(--library-bar-height) + 8px);
 }
 .library-filter-empty { padding: 25px 8px; color: var(--text2); text-align: center; }
 .library-filter-empty p { margin: 0 0 12px; }
@@ -5252,8 +5260,8 @@ input[type="range"]::-webkit-slider-thumb {
 :root #app .track-surface { position: relative; display: flex; min-height: 0; flex: 0 1 auto; flex-direction: column; container: track-list-surface / inline-size; }
 :root #app .track-surface > .tracklist { min-height: 0; flex: 0 1 auto; }
 :root #app .track-surface > :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) { container-type: normal; }
-:root #app .track-surface > :is(.track-columns, .tracklist) { scrollbar-gutter: stable; scrollbar-width: thin; }
-:root #app .track-surface > .track-columns { overflow-y: hidden; }
+:root #app :is(.track-surface, .track-surface > .library-sticky-header) > :is(.track-columns, .tracklist) { scrollbar-gutter: stable; scrollbar-width: thin; }
+:root #app :is(.track-surface, .track-surface > .library-sticky-header) > .track-columns { overflow-y: hidden; }
 :root #app #view-home { --track-columns: 24px 32px minmax(0, 1fr) auto 140px 64px 64px; }
 
 :root[data-theme="image"] #app :is(.window-titlebar, #sidebar, .home-head, .home-hint-row, .list-head, .search-command-panel, .search-tabs-row, .playlist-detail-head, .playlist-directory-surface, .track-surface, #result) {
@@ -5458,7 +5466,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root[data-theme="image"] #app :is(#sidebar, #result) { background: transparent; }
 /* UI-12 fit: each fixed column has an independent, viewport-sized limit. */
 :root #app .track-surface { min-width: 0; overflow-x: hidden; }
-:root #app .track-surface > :is(.track-columns, .tracklist) {
+:root #app :is(.track-surface, .track-surface > .library-sticky-header) > :is(.track-columns, .tracklist) {
   --track-column-gap: 8px;
   --fit-up-min: 80px;
   --fit-pages-min: 48px;
@@ -5483,29 +5491,31 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   --track-columns: 24px 32px minmax(200px, 1fr) var(--fit-up) var(--fit-pages) var(--fit-plays) var(--fit-duration);
   min-width: 0; width: 100%;
 }
-:root #app .track-surface:has(#recent-list-columns) > :is(.track-columns, .tracklist) { --fit-plays-min: 72px; --fit-plays-capacity: 48; }
-:root #app .track-surface:has(#favorites-list-columns, #playlist-tracks-columns, #playlist-search-tracks-columns):not(:has(.track-play)) > :is(.track-columns, .tracklist) { --fit-plays-min: 0px; --fit-plays-capacity: 0; }
+:root #app .track-surface:has(#recent-list-columns) > :is(.track-columns, .tracklist),
+:root #app .track-surface:has(#recent-list-columns) > .library-sticky-header > .track-columns { --fit-plays-min: 72px; --fit-plays-capacity: 48; }
+:root #app .track-surface:has(#favorites-list-columns, #playlist-tracks-columns, #playlist-search-tracks-columns):not(:has(.track-play)) > :is(.track-columns, .tracklist),
+:root #app .track-surface:has(#favorites-list-columns, #playlist-tracks-columns, #playlist-search-tracks-columns):not(:has(.track-play)) > .library-sticky-header > .track-columns { --fit-plays-min: 0px; --fit-plays-capacity: 0; }
 :root #app .home-feed-no-pages > :is(.track-columns, .tracklist) { --fit-pages-min: 0px; --fit-pages-capacity: 0; }
 /* Thresholds include content padding and the stable scrollbar gutter. */
 @container track-list-surface (max-width: 740px) {
-  :root #app .track-surface > :is(.track-columns, .tracklist) { --track-column-gap: 4px; }
+  :root #app :is(.track-surface, .track-surface > .library-sticky-header) > :is(.track-columns, .tracklist) { --track-column-gap: 4px; }
 }
 @container track-list-surface (max-width: 684px) {
-  :root #app .track-surface > :is(.track-columns, .tracklist),
-  :root #app .track-surface:has(#recent-list-columns) > :is(.track-columns, .tracklist) { --fit-plays-min: 0px; --fit-plays-capacity: 0; }
+  :root #app :is(.track-surface, .track-surface > .library-sticky-header) > :is(.track-columns, .tracklist),
+  :root #app :is(.track-surface:has(#recent-list-columns), .track-surface:has(#recent-list-columns) > .library-sticky-header) > :is(.track-columns, .tracklist) { --fit-plays-min: 0px; --fit-plays-capacity: 0; }
   :root #app .track-surface :is(.column-play, .track-play) { visibility: hidden; }
 }
 @container track-list-surface (max-width: 616px) {
   :root #app #search-results .track-pubdate { display: none; }
-  :root #app .track-surface > :is(.track-columns, .tracklist) { --fit-pages-min: 0px; --fit-pages-capacity: 0; }
+  :root #app :is(.track-surface, .track-surface > .library-sticky-header) > :is(.track-columns, .tracklist) { --fit-pages-min: 0px; --fit-pages-capacity: 0; }
   :root #app .track-surface :is(.column-pages, .page-count-badge, .track-unavailable) { visibility: hidden; }
 }
 @container track-list-surface (max-width: 568px) {
-  :root #app .track-surface > :is(.track-columns, .tracklist) { --fit-up-min: 0px; --fit-up-capacity: 0; }
+  :root #app :is(.track-surface, .track-surface > .library-sticky-header) > :is(.track-columns, .tracklist) { --fit-up-min: 0px; --fit-up-capacity: 0; }
   :root #app .track-surface :is(.column-uploader, .track-up, .track-creator) { visibility: hidden; }
 }
 @container track-list-surface (max-width: 486px) {
-  :root #app .track-surface > :is(.track-columns, .tracklist) { --fit-duration-min: 0px; --fit-duration-capacity: 0; }
+  :root #app :is(.track-surface, .track-surface > .library-sticky-header) > :is(.track-columns, .tracklist) { --fit-duration-min: 0px; --fit-duration-capacity: 0; }
   :root #app .track-surface :is(.column-duration, .track-duration) { visibility: hidden; }
 }
 :root #app .column-resize::after { inset: 50% auto auto 4.5px; height: 12px; background: transparent; transform: translateY(-50%); }
@@ -5561,7 +5571,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root[data-theme="image"] #app :is(h1,h2,h3,strong,.track-title,.nav-item.active,input:not([type="range"]),textarea,select) { color: var(--text) !important; }
 :root[data-theme="image"] #app :is(.track-up,.track-creator,.track-play,.track-duration,.player-subtitle,#uploader,.sidebar-playlist,.music-tab:not(.is-active),.secondary-button,.small-button,.tool-button,.icon-button,.mode-button,.shuffle-control span,.queue-position,.player-pages-button,.player-skip-video-button,.player-collection-position,.volume-control) { color: var(--text2) !important; }
 :root[data-theme="image"] #app :is(.track-columns,.track-columns > span,.track-columns > span > span:first-child,.track-pubdate,.track-number,.nav-group-label,.sidebar-playlist small,#current-time,#duration,.titlebar-status,.home-subtitle,.search-status,.modal-sub,.appearance-status) { color: var(--text3) !important; }
-:root #app .library-search-view .library-search-surface > .track-columns { --text3: var(--text); color: var(--text); }
+:root #app .library-search-view :is(.library-search-surface, .library-sticky-header) > .track-columns { --text3: var(--text); color: var(--text); }
 :root[data-theme="image"] #app :is(input,textarea)::placeholder { color: var(--text3) !important; opacity: 1; }
 :root[data-theme="image"] #app .play-button { --icon-color: var(--play-fg); }
 :root[data-theme="image"] #app :is(.window-titlebar-mark,.nav-item.active,.mode-button.is-active,.shuffle-control:has(input:checked)) { --icon-color: var(--accent-text); }

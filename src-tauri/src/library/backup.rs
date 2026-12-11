@@ -6,6 +6,7 @@ use super::sync::meta::{
     read_sync_meta_at, validate_ts_ms, HIST_CLEARED_AT_KEY,
 };
 use super::sync::pos::generate_initial_positions;
+use super::PLAYBACK_PROGRESS_FILE;
 use super::{
     library_root, DISABLED_PAGES_FILE, FAVORITES_FILE, PLAYBACK_STATE_FILE, PLAYLISTS_FILE,
     PLAY_HISTORY_FILE, SEARCH_HISTORY_FILE, SHORTCUTS_FILE, SYNC_META_FILE,
@@ -125,6 +126,7 @@ fn export_snapshot(
                     file_name.as_str(),
                     "favorites.v1.bak.json"
                         | "playlists.v1.bak.json"
+                        | PLAYBACK_PROGRESS_FILE
                         | SYNC_META_FILE
                         | REMOTE_SYNC_FILE
                 )
@@ -668,6 +670,7 @@ mod backup_tests {
             SYNC_META_FILE, // Sync tombstones and hybrid clock are device-local runtime state, excluded from backup ZIP.
             SYNC_CONFIG_FILE,
             REMOTE_SYNC_FILE,
+            PLAYBACK_PROGRESS_FILE,
         ];
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut directories = vec![root.clone()];
@@ -821,6 +824,20 @@ mod backup_tests {
                 .windows(secret.len())
                 .any(|bytes| bytes == secret.as_bytes()));
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn export_excludes_playback_progress_and_damage_backup() {
+        let root = temp_root();
+        fs::write(root.join(PLAYBACK_PROGRESS_FILE), b"private progress").unwrap();
+        fs::write(
+            root.join("playback-progress.json.corrupt-test.backup"),
+            b"damaged progress",
+        )
+        .unwrap();
+        let output = export_data_at(&root, Cursor::new(Vec::new())).unwrap();
+        assert!(zip::ZipArchive::new(output).unwrap().is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 

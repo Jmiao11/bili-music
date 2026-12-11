@@ -1,3 +1,4 @@
+type PlaybackProgressMode = "long_or_multipart" | "all" | "off";
 import type { DeepReadonly } from "../../store/state-store.ts";
 import { normalizeShuffleCollectionPrefs } from "../pages/page-selection.ts";
 import { formatLocalDateTime } from "../../shared/timestamp.ts";
@@ -68,6 +69,8 @@ type SettingsState = {
   ytDlpAvailable: boolean;
   streamSource: string;
   audioQuality: CommandContract.AudioQuality;
+  playbackProgressMode: PlaybackProgressMode;
+  progressClear: "idle" | "confirm" | "clearing";
   audioCacheSettings: CommandContract.AudioCacheSettings | null;
   collection: ReturnType<typeof normalizeShuffleCollectionPrefs>;
   shortcutBindings: CommandContract.ShortcutBindings;
@@ -159,7 +162,7 @@ type SettingsSnapshot = DeepReadonly<SettingsState>;
 function initialSettingsState(): SettingsState {
   return {
     controls: {dataBusy: {backupExport:false, backupImport:false, history:false}},
-    theme: null, accentColor: "pink", glassBlur: 40, backgroundDim: 90, background: null, ytDlpAvailable: false, streamSource: "auto", audioQuality: "highest", audioCacheSettings: null, collection: {
+    theme: null, accentColor: "pink", glassBlur: 40, backgroundDim: 90, background: null, ytDlpAvailable: false, streamSource: "auto", audioQuality: "highest", playbackProgressMode: "long_or_multipart", progressClear: "idle", audioCacheSettings: null, collection: {
       order: "random", limit: 0
     }, shortcutBindings: {
       previous: null, playPause: null, next: null, volumeUp: null, volumeDown: null
@@ -372,6 +375,22 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     } catch (error) {
       notice(`音质设置保存失败：${error}`);
     }
+  }
+  function setPlaybackProgressMode(value: unknown, persist = true): void {
+    const playbackProgressMode = value === "off" || value === "all" ? value : "long_or_multipart";
+    if (read().playbackProgressMode !== playbackProgressMode) update({ playbackProgressMode });
+    if (persist) try {
+      adapter.settings?.setItem(key("playback-progress-mode"), playbackProgressMode);
+    } catch (error) {
+      notice(`记忆播放进度设置保存失败：${error}`);
+    }
+  }
+  function restorePlaybackProgressMode(): void {
+    try { setPlaybackProgressMode(adapter.settings?.getItem(key("playback-progress-mode")), false); }
+    catch (error) { adapter.report("warn", "playback progress setting read failed:", error); }
+  }
+  function setProgressClear(progressClear: SettingsSnapshot["progressClear"]): void {
+    update({ progressClear });
   }
   function restoreAudioQuality(): void {
     try { setAudioQuality(adapter.settings?.getItem(key("audio-quality")), false); }
@@ -893,6 +912,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   function panel(open: boolean): void {
     update({
+      ...(!open && read().progressClear === "confirm" && { progressClear: "idle" as const }),
       session: {
         ...read().session, panelOpen: open, panelVersion: read().session.panelVersion + 1
       }
@@ -900,11 +920,11 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   function setDataBusy(kind: "backupExport" | "backupImport" | "history", busy: boolean): void { update({controls:{...read().controls,dataBusy:{...read().controls.dataBusy,[kind]:busy}}}); }
   return {
-    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, navigate, panel, setNotice: notice
+    setPlaybackProgressMode, restorePlaybackProgressMode, setProgressClear, setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, navigate, panel, setNotice: notice
   };
 }
 export { accentChannels, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
-export type { AiInput, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
+export type { AiInput, PlaybackProgressMode, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
 
 let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">) => void) | undefined;
 function installImageForegroundPort(port: NonNullable<typeof imageForegroundPort>): void { imageForegroundPort = port; }

@@ -21,13 +21,15 @@ import { finishLibraryModalTransition, keepFocusInLibraryModal } from "../featur
 import { cancelLibraryFilterDrag, choosePlaylistAndAdd, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, renameSelectedPlaylist, toggleFavorite } from "../features/library/library-ui.ts";
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
 import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
-import { advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
+import { installPlaybackCloseFlush } from "./window-controls.ts";
+import { flushPlaybackProgressOnClose, restartRememberedPlayback, saveRememberedProgress, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, setActiveView } from "../features/settings/appearance.ts";
 initializeRootLists();
 installRecentController(readApplicationStore(), window);
 installLibraryFilter(readApplicationStore(), cancelLibraryFilterDrag);
 initPlaybackDiagnostics();
 initPlaybackNotice();
+installPlaybackCloseFlush(flushPlaybackProgressOnClose);
 
 initPlaybackSearch();
 
@@ -37,6 +39,7 @@ initPastedBvPages();
 
 installPlaybackCallbacks({
   pages: () => openCurrentPagesModal(),
+  restart: () => restartRememberedPlayback(),
   skip: () => { if (playNext()) { clearPendingResume(); clearPlaybackNotice(); } },
   previous: () => { getPlaybackCommands().previous(); }, next: () => { getPlaybackCommands().next(); },
 });
@@ -48,6 +51,7 @@ audio.addEventListener("ended", (event) => {
     getRequestSnapshot().activeAudioUrl === audio.currentSrc &&
     event.timeStamp >= getRequestSnapshot().audioActivatedAt;
   if (belongsToCurrentAudio && audio.ended) {
+    saveRememberedProgress("ended", event);
     const bvid = currentPlayableTrack()?.bvid;
     const cid = currentVideoPage()?.cid ?? getSessionSnapshot().currentPages[0]?.cid;
     const audioUrl = getRequestSnapshot().activeAudioUrl;
@@ -69,7 +73,10 @@ audio.addEventListener("timeupdate", analyzeCurrentTrackAtThreshold);
 
 initPlaybackRecord();
 
-audio.addEventListener("pause", savePlaybackState);
+audio.addEventListener("pause", event => {
+  saveRememberedProgress("flush", event);
+  savePlaybackState();
+});
 initPlaybackAudioIdentity();
 
 audio.addEventListener("error", handleAudioRecoveryError);

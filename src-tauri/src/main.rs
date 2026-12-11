@@ -194,6 +194,8 @@ fn main() {
             library::shortcut_config::set_shortcuts,
             library::history::record_play,
             library::history::get_play_history,
+            library::playback_progress::get_playback_progress,
+            library::playback_progress::update_playback_progress,
             library::playback_state::get_playback_state,
             library::playback_state::save_playback_state,
             library::playback_state::clear_playback_state,

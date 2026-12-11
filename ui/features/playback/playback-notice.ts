@@ -24,7 +24,7 @@ positionPlaybackNotice();
 new ResizeObserver(positionPlaybackNotice).observe(playbackBarNode);
 }
 
-function showPlaybackNotice(message: string, { persistent = false, kind = "error" }: { persistent?: boolean; kind?: "error" | "info" } = {}): void {
+function showPlaybackNotice(message: string, { persistent = false, kind = "error", restart = false }: { persistent?: boolean; kind?: "error" | "info"; restart?: boolean } = {}): void {
   positionPlaybackNotice();
   const notice = getPlaybackMessages().notice;
   if (kind === "info" && notice.visible && notice.kind === "error") return;
@@ -32,11 +32,11 @@ function showPlaybackNotice(message: string, { persistent = false, kind = "error
     clearTimeout(playbackNoticeTimer);
     playbackNoticeTimer = null;
   }
-  getPlaybackMessagesActions().showNotice(message, kind);
+  getPlaybackMessagesActions().showNotice(message, kind, restart);
   window.dispatchEvent(new Event("bilibili-music-notice-change"));
   if (!persistent) {
     playbackNoticeTimer = window.setTimeout(clearPlaybackNotice,
-      kind === "info" ? 2000 : SKIP_NOTICE_DURATION_MS);
+      restart ? 5000 : kind === "info" ? 2000 : SKIP_NOTICE_DURATION_MS);
   }
 }
 

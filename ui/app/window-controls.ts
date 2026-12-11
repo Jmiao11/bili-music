@@ -1,4 +1,7 @@
 import {setMaximizedPresentation} from "./shell-stages.ts";
+let playbackCloseFlush: (() => Promise<void> | undefined) | undefined;
+function installPlaybackCloseFlush(flush: () => Promise<void> | undefined): void { playbackCloseFlush = flush; }
+
 function initializeWindowControls() {
 const tauriWindowApi = window.__TAURI__?.window;
 const appWindow = tauriWindowApi?.getCurrentWindow?.();
@@ -105,6 +108,8 @@ maximizeButton?.addEventListener("click", toggleWindowMaximize);
 
 closeButton?.addEventListener("click", async () => {
   try {
+    const flush = playbackCloseFlush?.();
+    if (flush) await flush;
     await appWindow?.close?.();
   } catch (error) {
     console.warn("window close failed:", error);
@@ -161,4 +166,4 @@ appWindow?.onResized?.(() => {
 updateMaximizedState();
 }
 
-export { initializeWindowControls };
+export { initializeWindowControls, installPlaybackCloseFlush };

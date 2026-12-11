@@ -1,6 +1,8 @@
 
 type SettingsCallbacks = {
   quality(value: string): void;
+  playbackProgressMode(value: string): void;
+  playbackProgressClear(action: "ask" | "cancel" | "confirm"): void;
   theme(value: string): void; accent(value: string): void;
   slider(kind: "blur" | "dim", value: string): void;
   chooseBackground(): void; resetBackground(): void; saveAi(): void; deleteAiKey(): void; testAi(): void; aiFormat(): void;
@@ -13,6 +15,8 @@ type SettingsCallbacks = {
 const settingsHandlers: Partial<SettingsCallbacks> = {};
 const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   quality: value => settingsHandlers.quality?.(value),
+  playbackProgressMode: value => settingsHandlers.playbackProgressMode?.(value),
+  playbackProgressClear: action => settingsHandlers.playbackProgressClear?.(action),
   theme: value => settingsHandlers.theme?.(value), accent: value => settingsHandlers.accent?.(value), slider: (kind, value) => settingsHandlers.slider?.(kind, value),
   chooseBackground: () => settingsHandlers.chooseBackground?.(), resetBackground: () => settingsHandlers.resetBackground?.(), saveAi: () => settingsHandlers.saveAi?.(), deleteAiKey: () => settingsHandlers.deleteAiKey?.(), testAi: () => settingsHandlers.testAi?.(), aiFormat: () => settingsHandlers.aiFormat?.(),
   saveSync: () => settingsHandlers.saveSync?.(), testSync: () => settingsHandlers.testSync?.(), syncNow: () => settingsHandlers.syncNow?.(), clearSync: () => settingsHandlers.clearSync?.(),

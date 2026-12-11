@@ -27,6 +27,14 @@ declare namespace CommandContract {
   interface BatchAddResult { playlists: Playlist[]; added: number; duplicates: number; }
   interface ImportPage { mediaId: string; title: string; total: number; items: TrackSnapshot[]; skipped: number; duplicates: number; scanned: number; hasMore: boolean; truncated: boolean; }
   interface SearchHistoryItem { keyword: string; searchedAt: string; count: number; }
+  interface PlaybackProgressPage { page: number; cid: number | null; }
+  interface PlaybackProgressPosition extends PlaybackProgressPage { positionSeconds: number; durationSeconds: number; updatedAt: number; }
+  interface VideoPlaybackProgress { lastPage: number; lastCid: number | null; pages: PlaybackProgressPosition[]; updatedAt: number; }
+  type PlaybackProgressChange =
+    | { kind: "checkpoint"; bvid: string; page: PlaybackProgressPage; positionSeconds: number; durationSeconds: number }
+    | { kind: "complete"; bvid: string; page: PlaybackProgressPage; next: PlaybackProgressPage | null }
+    | { kind: "restart"; bvid: string; page: PlaybackProgressPage }
+    | { kind: "clear" };
   interface PlayHistoryItem { lastCid: number | null; lastPage: number | null; lastPartName: string | null; bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; lastPlayedAt: string; count: number; }
   interface PlaybackCollection { data: LibraryCollection; memberIndex: number; remaining: number[]; playedCount: number; unitCharged: boolean; chargedUnits: string[]; historyTrack?: TrackSnapshot; }
   interface PlaybackQueueEntry extends TrackSnapshot { entryId?: string; collection?: PlaybackCollection; }
@@ -140,6 +148,8 @@ interface CommandMap {
   set_shortcuts: { args: { bindings: CommandContract.ShortcutBindingsInput }; result: null };
   record_play: { args: { track: CommandContract.TrackSnapshotInput; lastCid?: number | null; lastPage?: number | null; lastPartName?: string | null }; result: null };
   get_play_history: { args: undefined; result: CommandContract.PlayHistoryItem[] };
+  get_playback_progress: { args: { bvid: string }; result: CommandContract.VideoPlaybackProgress | null };
+  update_playback_progress: { args: { change: CommandContract.PlaybackProgressChange }; result: null };
   get_playback_state: { args: undefined; result: CommandContract.PlaybackState | null };
   save_playback_state: { args: { state: CommandContract.PlaybackStateInput }; result: null };
   clear_playback_state: { args: undefined; result: null };

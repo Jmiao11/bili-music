@@ -13,7 +13,7 @@ import { readShuffleCollectionPrefs } from "../playback/playback-policy.ts";
 import { clearPlaybackNotice } from "../playback/playback-notice.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { choosePlaylistAndAdd } from "../library/library-ui.ts";
-import { advancePageWithinCurrentBv, clearPendingResume, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
+import { advancePageWithinCurrentBv, clearPendingResume, clearRememberedProgress, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import { cancelDynamicThemePreparation, prepareDynamicTheme, prepareImageTheme } from "./dynamic-background.ts";
 import { finishSettingsPanelTransition, prepareSettingsPanel, renderSettingsSnapshot } from "./settings-view.ts";
@@ -780,6 +780,41 @@ window.addEventListener("bilibili-music-audio-cache-updated", () => {
   if (settingsModal.classList.contains("is-open")) refreshAudioCacheUsage();
 });
 
+installSettingsCallbacks({
+  playbackProgressMode: value => {
+    getSettingsActions().setPlaybackProgressMode(value);
+    if (value === "off" && getApplicationStore().getState().playbackMessages.notice.restart) clearPlaybackNotice();
+  },
+  playbackProgressClear: async action => {
+    const state = getSettingsSnapshot();
+    const settings = getSettingsActions();
+    if (!state.session.panelOpen || state.progressClear === "clearing") return;
+    const focusClearButton = () => settingsModal.querySelector<HTMLButtonElement>("#clear-playback-progress-button")?.focus();
+    if (action === "ask") {
+      settings.setProgressClear("confirm");
+      settingsModal.querySelector<HTMLButtonElement>("#cancel-clear-playback-progress-button")?.focus();
+      return;
+    }
+    if (state.progressClear !== "confirm") return;
+    if (action === "cancel") {
+      settings.setProgressClear("idle");
+      focusClearButton();
+      return;
+    }
+    settings.setProgressClear("clearing");
+    settings.setNotice("正在清除播放进度…");
+    try {
+      await clearRememberedProgress();
+      settings.setNotice("已清除全部播放进度。");
+    } catch {
+      settings.setNotice("清除播放进度失败，请重试。");
+    } finally {
+      settings.setProgressClear("idle");
+      if (getSettingsSnapshot().session.panelOpen) focusClearButton();
+    }
+  },
+});
+
 installSettingsCallbacks({clearHistory: async () => {
   getSettingsActions().setDataBusy("history", true);
   getSettingsActions().setNotice("正在清空搜索历史…");
@@ -917,6 +952,7 @@ initializeAccentColor();
 initializeTrackColumnPreferences();
 initializeShortcutSettings();
 getSettingsActions().restoreAudioQuality();
+getSettingsActions().restorePlaybackProgressMode();
 applyTheme(readSettingsPreference(THEME_KEY), false);
 applyVolume(localStorage.getItem(VOLUME_KEY), false);
 initializeLoudnessNormalization();

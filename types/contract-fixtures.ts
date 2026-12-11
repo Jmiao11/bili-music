@@ -171,6 +171,8 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   set_shortcuts: null,
   record_play: null,
   get_play_history: [fixturePlayHistoryItem],
+  get_playback_progress: null,
+  update_playback_progress: null,
   get_playback_state: fixturePlaybackStateSome,
   save_playback_state: null,
   clear_playback_state: null,

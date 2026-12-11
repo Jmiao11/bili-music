@@ -2,7 +2,7 @@ import type { DeepReadonly } from "../../store/state-store.ts";
 
 type PlaybackMessagesState = {
   status: string; statusVersion: number; noticeX: number | null;
-  notice: { text: string; kind: "error" | "info" | null; visible: boolean; version: number };
+  notice: { text: string; kind: "error" | "info" | null; visible: boolean; version: number; restart?: boolean };
 };
 type PlaybackMessagesSnapshot = DeepReadonly<PlaybackMessagesState>;
 function initialPlaybackMessagesState(): PlaybackMessagesState {
@@ -13,15 +13,15 @@ function messagesWithStatus(state: PlaybackMessagesSnapshot, text: string): Play
 }
 function createPlaybackMessagesActions(read: () => PlaybackMessagesSnapshot, commit: (next: PlaybackMessagesSnapshot) => void) {
   function setStatus(text: string): void { commit(messagesWithStatus(read(), text)); }
-  function showNotice(text: string, kind: "error" | "info"): boolean {
+  function showNotice(text: string, kind: "error" | "info", restart = false): boolean {
     const state = read();
     if (kind === "info" && state.notice.visible && state.notice.kind === "error") return false;
-    commit({ ...state, notice: { text, kind, visible: true, version: state.notice.version + 1 } });
+    commit({ ...state, notice: { text, kind, visible: true, version: state.notice.version + 1, ...(restart && { restart }) } });
     return true;
   }
   function clearNotice(): void {
     const state = read();
-    commit({ ...state, notice: { ...state.notice, text: "", visible: false, version: state.notice.version + 1 } });
+    commit({ ...state, notice: { kind: state.notice.kind, text: "", visible: false, version: state.notice.version + 1 } });
   }
   function positionNotice(noticeX: number): void { if (read().noticeX !== noticeX) commit({ ...read(), noticeX }); }
   return { setStatus, showNotice, clearNotice, positionNotice };

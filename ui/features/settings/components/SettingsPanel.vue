@@ -10,6 +10,7 @@ import type {SettingsControl,SettingsControls} from '../settings-controls.ts';
 import type {SettingsSnapshot} from '../settings-state.ts';
 import type {SettingsCallbacks} from '../root-settings.ts';
 const props=defineProps<{draftBindings:typeof draftBindings;surfaceVisible?:boolean;background?:DynamicBackgroundPresentation;onGeometry?:(element:HTMLElement)=>()=>void;appearanceStatus:string;purgeBusy:boolean;state:SettingsSnapshot;model:SettingsControls;callbacks:SettingsCallbacks;normalization:boolean;normalizationVersion:number}>();
+const changePlaybackProgressMode = (event: Event) => props.callbacks.playbackProgressMode((event.target as HTMLSelectElement).value);
 const changeQuality = (event: Event) => props.callbacks.quality((event.target as HTMLSelectElement).value);
 function changeSyncAuto(event: Event): void {
  props.callbacks.syncAutoSettings((event.target as HTMLInputElement).checked, props.state.sync.checkIntervalMinutes);
@@ -111,6 +112,26 @@ function aiDetailsRef(value:Element|ComponentPublicInstance|null):void {
             </label>
             <small id="audio-quality-description" class="setting-note">{{ audioQualityOptions[state.audioQuality].description }}</small>
             <small id="audio-quality-note" class="setting-note">切换后立即生效。{{ compatibilityQualityHint }}</small>
+          </div>
+          <div v-if="surfaceVisible" class="setting-subgroup">
+            <label class="setting-row" for="playback-progress-mode">
+              <span>记忆播放进度</span>
+              <select id="playback-progress-mode" class="settings-select" :value="state.playbackProgressMode" :onChange="surfaceVisible ? changePlaybackProgressMode : undefined">
+                <option value="long_or_multipart">仅长视频和多 P</option>
+                <option value="all">所有歌曲</option>
+                <option value="off">关闭</option>
+              </select>
+            </label>
+            <div class="setting-actions">
+              <button id="clear-playback-progress-button" class="small-button quiet" type="button" :disabled="state.progressClear !== 'idle'" :onClick="surfaceVisible ? () => callbacks.playbackProgressClear('ask') : undefined">清除全部播放进度</button>
+            </div>
+            <div v-if="state.progressClear !== 'idle'" class="setting-subgroup" role="group" aria-labelledby="clear-playback-progress-label">
+              <p id="clear-playback-progress-label" class="setting-note">清除所有歌曲和分 P 的本地播放进度？</p>
+              <div class="setting-actions">
+                <button class="secondary-button" type="button" :disabled="state.progressClear === 'clearing'" :onClick="surfaceVisible ? () => callbacks.playbackProgressClear('confirm') : undefined">确认清除</button>
+                <button id="cancel-clear-playback-progress-button" class="small-button quiet" type="button" :disabled="state.progressClear === 'clearing'" :onClick="surfaceVisible ? () => callbacks.playbackProgressClear('cancel') : undefined">取消</button>
+              </div>
+            </div>
           </div>
           <div class="setting-subgroup audio-source-section">
             <label class="select-row audio-source-row" for="stream-source-select">
