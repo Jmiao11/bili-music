@@ -3178,10 +3178,24 @@ input[type="range"]::-webkit-slider-thumb {
 
 /* UI-14: the immersive slider keeps a high-contrast thumb on light image schemes. */
 #immersive-progress-slider {
+  --immersive-progress-track-height: 4px;
+  --immersive-progress-thumb-size: 12px;
+  height: var(--immersive-progress-track-height);
+  -webkit-appearance: none;
+  appearance: none;
   background: linear-gradient(to right, var(--accent) var(--progress, 0%), var(--line2) var(--progress, 0%));
 }
-#immersive-progress-slider::-webkit-slider-runnable-track { height: 4px; background: transparent; }
+#immersive-progress-slider::-webkit-slider-runnable-track {
+  height: var(--immersive-progress-track-height);
+  background: transparent;
+}
 #immersive-progress-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: var(--immersive-progress-thumb-size);
+  height: var(--immersive-progress-thumb-size);
+  margin-top: calc((var(--immersive-progress-track-height) - var(--immersive-progress-thumb-size)) / 2);
   background: var(--accent);
   border: 2px solid var(--play-bg);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 2px 7px rgba(0, 0, 0, .28);
