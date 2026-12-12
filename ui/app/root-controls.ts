@@ -1,10 +1,17 @@
 import type { ApplicationSnapshot } from "../store/application-store.ts";
 import { isHomePopular } from "../store/app-state.ts";
+import type { DiscoverySection } from "../store/app-state.ts";
 import type { HomeFeed } from "../features/home/home-view.ts";
 type PageCallbacks = {
   retryFeed(source:Exclude<HomeFeed,"ai">):void;
   openFeed(source:HomeFeed|null):void;
-  playFeed(source:HomeFeed):void;
+  playFeed(source:HomeFeed,index?:number):void;
+  playPlaylist(id:string):void;
+  discoverSearch(keyword:string,tids?:number):void;
+  discoverJump(section:DiscoverySection):void;
+  favoriteTrack(track:CommandContract.TrackSnapshotInput):void;
+  shareTrack(bvid:string):void;
+  openVideo(bvid:string):void;
   openRecent():void;
   playRecent(index:number):void;
   update(): void;
@@ -18,7 +25,13 @@ const pageHandlers: Partial<PageCallbacks> = {};
 const pageCallbacks = Object.freeze<PageCallbacks>({
   retryFeed: source => pageHandlers.retryFeed?.(source),
   openFeed: source => pageHandlers.openFeed?.(source),
-  playFeed: source => pageHandlers.playFeed?.(source),
+  playFeed: (source, index) => pageHandlers.playFeed?.(source, index),
+  playPlaylist: id => pageHandlers.playPlaylist?.(id),
+  discoverSearch: (keyword, tids) => pageHandlers.discoverSearch?.(keyword, tids),
+  discoverJump: section => pageHandlers.discoverJump?.(section),
+  favoriteTrack: track => pageHandlers.favoriteTrack?.(track),
+  shareTrack: bvid => pageHandlers.shareTrack?.(bvid),
+  openVideo: bvid => pageHandlers.openVideo?.(bvid),
   openRecent: () => pageHandlers.openRecent?.(),
   playRecent: index => pageHandlers.playRecent?.(index),
   update: () => pageHandlers.update?.(),

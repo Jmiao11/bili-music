@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createHeaderSearchActions, initialHeaderSearch, visibleHeaderTracks } from "../ui/features/search/header-search-state.ts";
+import type { HeaderSearchSnapshot } from "../ui/features/search/header-search-state.ts";
+
+function setup() {
+  let state: HeaderSearchSnapshot = initialHeaderSearch();
+  let now = 0;
+  let timerId = 0;
+  const timers = new Map<number, { at: number; task: () => void }>();
+  const requests: { keyword: string; resolve: (tracks: CommandContract.SearchVideo[]) => void; reject: (error: string) => void }[] = [];
+  const actions = createHeaderSearchActions(() => state, next => { state = next; }, {
+    now: () => now,
+    setTimeout(task, delay) {
+      timers.set(++timerId, { at: now + delay, task });
+      return timerId;
+    },
+    clearTimeout: id => { timers.delete(id); },
+    search: keyword => new Promise((resolve, reject) => { requests.push({ keyword, resolve, reject }); }),
+    searchCooldown: () => 0,
+  });
+  function advance(ms: number): void {
+    const end = now + ms;
+    for (;;) {
+      const due = [...timers].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      const [id, timer] = due;
+      now = timer.at;
+      timers.delete(id);
+      timer.task();
+    }
+    now = end;
+  }
+  return { actions, requests, advance, read: () => state };
+}
+
+function track(index: number, title: string): CommandContract.SearchVideo {
+  return { bvid: "BV" + String(1000000000 + index), title, uploader: "测试 UP 主", thumbnailUrl: "", durationSeconds: 180, playCount: null, pubdate: null };
+}
+
+test("即时搜索防抖，并忽略比当前查询晚返回的结果", async () => {
+  const { actions, requests, advance, read } = setup();
+  actions.query("中间稿");
+  advance(100);
+  actions.query("第一次请求");
+  advance(199);
+  assert.equal(requests.length, 0);
+  advance(1);
+  actions.query("第二次请求");
+  advance(200);
+  assert.deepEqual(requests.map(request => request.keyword), ["第一次请求", "第二次请求"]);
+  requests[1].resolve([track(1, "第二次结果")]);
+  await Promise.resolve();
+  requests[0].resolve([track(2, "旧结果")]);
+  await Promise.resolve();
+  assert.equal(read().results[0].title, "第二次结果");
+  actions.close();
+  actions.open();
+  advance(200);
+  assert.equal(requests.length, 2);
+});
+
+test("关闭浮层使未完成的查询失效，BV 输入直接走播放入口", async () => {
+  const { actions, requests, advance, read } = setup();
+  actions.query("普通搜索");
+  advance(200);
+  actions.close();
+  requests[0].resolve([track(1, "迟到的结果")]);
+  await Promise.resolve();
+  assert.equal(read().open, false);
+  assert.deepEqual(read().results, []);
+  actions.query("BV1000000001");
+  advance(200);
+  assert.equal(requests.length, 1);
+  assert.equal(read().loading, false);
+});
+
+test("风控冷却期间不发新请求，方向键在当前分类的结果内循环", async () => {
+  const { actions, requests, advance, read } = setup();
+  actions.query("音乐");
+  advance(200);
+  requests[0].reject("SEARCH_TEMPORARILY_RESTRICTED:3");
+  await Promise.resolve();
+  actions.query("现场音乐");
+  advance(200);
+  assert.equal(requests.length, 1);
+  assert.match(read().error, /限制了搜索/);
+  advance(3000);
+  actions.query("歌手");
+  advance(200);
+  requests[1].resolve([track(1, "晚风"), track(2, "晚风 Live"), track(3, "山谷")]);
+  await Promise.resolve();
+  actions.selectTab("songs");
+  actions.move(-1);
+  assert.equal(visibleHeaderTracks(read())[read().selected].title, "山谷");
+  actions.move(1);
+  assert.equal(visibleHeaderTracks(read())[read().selected].title, "晚风");
+});
+
+test("状态胶囊在鼠标或焦点停留时保持，恢复剩余计时后收起", () => {
+  const { actions, advance, read } = setup();
+  actions.showPill({ kind: "resume", text: "已恢复上次播放", duration: 6000, action: "resume" });
+  advance(2000);
+  actions.pausePill("pointer", true);
+  actions.pausePill("focus", true);
+  advance(9000);
+  actions.pausePill("pointer", false);
+  assert.equal(read().pill?.action, "resume");
+  actions.pausePill("focus", false);
+  advance(3999);
+  assert.equal(read().pill?.kind, "resume");
+  advance(1);
+  assert.equal(read().pill, null);
+  assert.equal(read().pillText, "已恢复上次播放");
+});

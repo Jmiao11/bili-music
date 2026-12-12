@@ -1,6 +1,11 @@
 import {setMaximizedPresentation} from "./shell-stages.ts";
 let playbackCloseFlush: (() => Promise<void> | undefined) | undefined;
 function installPlaybackCloseFlush(flush: () => Promise<void> | undefined): void { playbackCloseFlush = flush; }
+let maximizeCurrentWindow: (() => Promise<void>) | undefined;
+
+function toggleMainWindowMaximize(): void {
+  void maximizeCurrentWindow?.();
+}
 
 function initializeWindowControls() {
 const tauriWindowApi = window.__TAURI__?.window;
@@ -42,7 +47,7 @@ async function updateMaximizedState() {
 
 function isWindowControlTarget(target: EventTarget | null) {
   if (!target) return false;
-  return Boolean((target as Element).closest(".window-controls, .window-control-button"));
+  return Boolean((target as Element).closest(".window-controls, .window-control-button, .header-discover-search, .titlebar-status-action"));
 }
 
 function isTitlebarDragTarget(event: MouseEvent) {
@@ -95,6 +100,7 @@ async function toggleWindowMaximize() {
     console.warn("window maximize toggle failed:", error);
   }
 }
+maximizeCurrentWindow = toggleWindowMaximize;
 
 minimizeButton?.addEventListener("click", async () => {
   try {
@@ -166,4 +172,4 @@ appWindow?.onResized?.(() => {
 updateMaximizedState();
 }
 
-export { initializeWindowControls, installPlaybackCloseFlush };
+export { initializeWindowControls, installPlaybackCloseFlush, toggleMainWindowMaximize };

@@ -11,8 +11,12 @@ import { installPlaybackCallbacks } from "../features/playback/root-playback.ts"
 import { DEFAULT_MUSIC_TIDS } from "../features/search/search-state.ts";
 import { invoke } from "../platform/runtime-api.ts";
 import { windowReady } from "./main-window-ready.ts";
+import { headerCallbacks, headerShortcut, initializeDiscoveryHeader } from "./header-discovery.ts";
+import { installHeaderDiscovery } from "./header-discovery-port.ts";
 import { audio, closeLibraryModalButton, homeFeedRefs, homeHintApply, installHomeRankingRetry, libraryModal, pagesModal, pagesModalClose, pagesModalRestoreAll, refreshRankingButton, searchResults } from "../platform/main-window-refs.ts";
 import { clearPlaybackNotice, initPlaybackNotice } from "../features/playback/playback-notice.ts";
+import { libraryQueueEntries } from "../features/playback/playback-queue-state.ts";
+import { isBvId } from "../shared/track-utils.ts";
 import { initPlaybackDiagnostics } from "../features/playback/playback-diagnostics.ts";
 import { initializeRootLists, playHomeTrack } from "../features/tracks/track-list-ui.ts";
 import { checkForUpdate, openUpdateDownload, getApplicationStore, getHomeSnapshot, loadHomeRanking, loadRecommendationHome, loadRecommendations, refreshAiKeyState, setHomeHint } from "../features/home/home.ts";
@@ -104,6 +108,19 @@ installPlaybackCallbacks({ favorite: track => { if (track) void toggleFavorite(t
 refreshRankingButton?.addEventListener("click", () => {
   if (getHomeSnapshot().aiHasKey !== null) void loadHomeRanking({ forceRefresh: true });
 });
+function openDiscoverSearch(keyword: string, tids = DEFAULT_MUSIC_TIDS): void {
+  const draft = keyword.trim();
+  if (!draft) return;
+  setActiveView("search");
+  writeSearchDraft(draft);
+  setSearchDivision(tids);
+  if (isBvId(draft)) {
+    document.querySelector<HTMLFormElement>("#search-form")?.requestSubmit();
+    return;
+  }
+  void runSearch({ userKeyword: draft, recordHistory: true });
+}
+
 installPageCallbacks({
   retryFeed: source => { void getApplicationStore().actions.retryHomeSection(source); },
   openFeed: source => {
@@ -113,7 +130,30 @@ installPageCallbacks({
     if (source) homeFeedRefs.back?.focus();
     else if (previous) homeFeedRefs.open[previous]?.focus();
   },
-  playFeed: source => playHomeTrack(source, 0),
+  playFeed: (source, index = 0) => playHomeTrack(source, index),
+  playPlaylist: id => {
+    const playlist = getApplicationStore().getState().library.playlists.find(item => item.id === id);
+    if (playlist?.items.length) playListItem("playlist", libraryQueueEntries(playlist.items), 0, { playlistId: id });
+  },
+  discoverSearch: openDiscoverSearch,
+  discoverJump: section => {
+    getApplicationStore().actions.selectDiscoverySection(section);
+    const target = document.getElementById("discover-" + section);
+    target?.scrollIntoView({ block: "start" });
+    target?.focus({ preventScroll: true });
+  },
+  favoriteTrack: track => { void toggleFavorite(track); },
+  shareTrack: bvid => {
+    if (!isBvId(bvid)) return;
+    const report = getApplicationStore().actions.playbackMessages.setStatus;
+    if (!navigator.clipboard?.writeText) { report("剪贴板不可用"); return; }
+    void navigator.clipboard.writeText(`https://www.bilibili.com/video/${bvid}`).then(
+      () => report("已复制 B 站视频链接"), () => report("复制链接失败"),
+    );
+  },
+  openVideo: bvid => {
+    if (isBvId(bvid)) void invoke("open_bilibili_video", { bvId: bvid }).catch(() => getApplicationStore().actions.playbackMessages.setStatus("无法打开 B 站视频"));
+  },
   openRecent: () => setActiveView("recent"),
   playRecent: index => playListItem("recent", getApplicationStore().getState().recent.items, index),
   update: () => { void openUpdateDownload(); },
@@ -199,6 +239,7 @@ window.addEventListener("keydown", (event) => {
     watchingPointerFocus = true;
     window.addEventListener("pointerdown", () => setPointerFocus(true), { capture: true, passive: true });
   }
+  if (headerShortcut(event)) return;
   keepFocusInLibraryModal(event);
   if (focusLibraryFilter(event)) return;
   if (onSearchHistoryKey(event)) return;
@@ -215,6 +256,7 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("bilibili-music-viewchange", (event) => {
   if (event.detail?.view === "home") {
     getApplicationStore().actions.openHomeSection(null);
+    getApplicationStore().actions.selectDiscoverySection("featured");
     if (getHomeSnapshot().aiHasKey !== null) void loadRecommendationHome();
   }
   if (["favorites", "playlists"].includes(event.detail?.view)) {
@@ -228,6 +270,8 @@ window.addEventListener("ai-config-updated", refreshAiKeyState);
 getApplicationStore();
 void checkForUpdate();
 const initialHome = getApplicationStore().actions.refreshAiKeyState(true);
+installHeaderDiscovery(headerCallbacks);
+void windowReady.then(() => window.requestAnimationFrame(initializeDiscoveryHeader));
 void Promise.all([initialHome,windowReady]).then(() => {
   if (getHomeSnapshot().aiHasKey !== null && getApplicationStore().getState().settings.session.currentView === "home") void loadHomeRanking();
 });
