@@ -3,24 +3,12 @@ import type { DeepReadonly } from "../../store/state-store.ts";
 import { normalizeShuffleCollectionPrefs } from "../pages/page-selection.ts";
 import { formatLocalDateTime } from "../../shared/timestamp.ts";
 const ACCENT_COLORS = {
-  pink: {
-    dark: [251, 114, 153], light: [164, 41, 76]
-  },
-  blue: {
-    dark: [122, 166, 231], light: [40, 88, 161]
-  },
-  purple: {
-    dark: [189, 145, 236], light: [120, 48, 194]
-  },
-  green: {
-    dark: [87, 185, 65], light: [40, 102, 25]
-  },
-  orange: {
-    dark: [224, 146, 77], light: [128, 77, 32]
-  },
-  cyan: {
-    dark: [73, 178, 191], light: [27, 98, 106]
-  },
+  pink: { label: "粉", accent: "#f28bae", ink: "#7f4659" },
+  orange: { label: "橙", accent: "#f0a35e", ink: "#7e532d" },
+  green: { label: "绿", accent: "#5ed3a8", ink: "#2d6e56" },
+  cyan: { label: "青", accent: "#30c2d8", ink: "#146471" },
+  blue: { label: "蓝", accent: "#70b3f7", ink: "#375c82" },
+  purple: { label: "紫", accent: "#a594ff", ink: "#544b86" },
 };
 function normalizeSettingsNumber(value: unknown, min: number, max: number, fallback: number) {
   if (value === null || value === undefined || value === "") {
@@ -194,8 +182,14 @@ function initialSettingsState(): SettingsState {
 function normalizeSettingsAccent(value: unknown): keyof typeof ACCENT_COLORS {
   return typeof value === "string" && Object.hasOwn(ACCENT_COLORS, value) ? value as keyof typeof ACCENT_COLORS : "pink";
 }
+function accentValues(color: unknown, theme: string | null | undefined) {
+  const preset = ACCENT_COLORS[normalizeSettingsAccent(color)];
+  return { accent: preset.accent, ink: theme === "light" ? preset.ink : preset.accent };
+}
+
 function accentChannels(color: unknown, theme: string | null | undefined) {
-  return ACCENT_COLORS[normalizeSettingsAccent(color)][theme === "light" ? "light" : "dark"];
+  const { ink } = accentValues(color, theme);
+  return [1, 3, 5].map(index => parseInt(ink.slice(index, index + 2), 16));
 }
 function redactAiText(value: unknown, keys: readonly string[]): string {
   let result = String(value);
@@ -923,7 +917,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     setPlaybackProgressMode, restorePlaybackProgressMode, setProgressClear, setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, navigate, panel, setNotice: notice
   };
 }
-export { accentChannels, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
+export { ACCENT_COLORS, accentChannels, accentValues, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
 export type { AiInput, PlaybackProgressMode, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
 
 let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">) => void) | undefined;

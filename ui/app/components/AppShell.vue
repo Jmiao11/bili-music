@@ -79,7 +79,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
               <div class="home-actions">
                 <HomeUpdateNotice :model="snapshot.home.update" :on-open="pageCallbacks.update" />
                 <span id="home-cache-note" class="home-cache-note" hidden>{{ shell.homeCache }}</span>
-                <button id="refresh-ranking-button" :ref="element => mainWindowRefs.refreshRankingButton(element as HTMLButtonElement|null)" :title="shell.homeRefreshTitle" :disabled="shell.homeRefreshDisabled" class="secondary-button home-refresh-button" type="button">刷新</button>
+                <button id="refresh-ranking-button" :ref="element => mainWindowRefs.refreshRankingButton(element as HTMLButtonElement|null)" :title="shell.homeRefreshTitle" :disabled="shell.homeRefreshDisabled" class="ds-btn ds-body home-refresh-button" type="button">刷新</button>
               </div>
             </header>
 
@@ -144,7 +144,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
               <div class="track-surface">
               <TrackColumns list="search-results" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
               <ListHost id="search-results" :on-host="mainWindowRefs.searchResults" class="tracklist" aria-label="搜索结果和播放队列" :model="lists.search" />
-              <button v-if="snapshot.search.loadMoreFailed" id="search-retry-button" class="secondary-button search-retry-button" type="button" :disabled="snapshot.search.cooldownRemaining > 0" @click="pageCallbacks.retrySearch">{{ snapshot.search.cooldownRemaining > 0 ? `加载失败，请约 ${snapshot.search.cooldownRemaining} 秒后重试` : "加载失败，点击重试" }}</button>
+              <button v-if="snapshot.search.loadMoreFailed" id="search-retry-button" class="ds-btn ds-body search-retry-button" type="button" :disabled="snapshot.search.cooldownRemaining > 0" @click="pageCallbacks.retrySearch">{{ snapshot.search.cooldownRemaining > 0 ? `加载失败，请约 ${snapshot.search.cooldownRemaining} 秒后重试` : "加载失败，点击重试" }}</button>
               </div>
             </section>
           </div>
@@ -253,14 +253,14 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
         <section v-if="snapshot.collection.active" id="view-collection" class="view library-view is-active" :hidden="shell.currentView !== 'collection'">
           <header class="list-head">
             <div>
-              <button type="button" class="secondary-button" @click="collectionCallbacks.close">返回</button>
+              <button type="button" class="ds-btn ds-body" @click="collectionCallbacks.close">返回</button>
               <h1>{{ snapshot.collection.title }}</h1>
               <p class="search-status" role="status">{{ snapshot.collection.error || (snapshot.collection.loading ? '正在加载…' : snapshot.collection.hasMore ? `已加载 ${snapshot.collection.items.length} 个视频` : '没有更多了') }}</p>
             </div>
             <span class="queue-count">{{ snapshot.collection.total }} 个视频</span>
           </header>
           <CollectionToolbar :state="snapshot.collection" :favorited="snapshot.library.favorites.some(entry => entry.kind === 'collection' && entry.collectionId === snapshot.collection.fullSnapshot?.collectionId)" :callbacks="collectionCallbacks" />
-          <button v-if="snapshot.collection.error" type="button" class="secondary-button" @click="collectionCallbacks.retry">重试</button>
+          <button v-if="snapshot.collection.error" type="button" class="ds-btn ds-body" @click="collectionCallbacks.retry">重试</button>
           <div class="track-surface">
           <TrackColumns list="collection-results" :widths="trackColumnWidths" :drag="trackColumnDrag" :callbacks="trackColumnCallbacks" />
               <ListHost id="collection-results" class="tracklist library-list" aria-label="合集视频列表" :model="lists.collection" @scroll="collectionCallbacks.scroll" />
@@ -304,13 +304,13 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
         <FloatingBackdrop v-if="!stages.pages.hidden && (snapshot.settings.theme === 'image' || snapshot.settings.theme === 'dynamic')" :model="background" :on-geometry="observeFloatingSurface" />
         <div class="pages-modal-heading">
           <h2 id="pages-modal-title">{{ shell.pagesTitle }}</h2>
-          <button id="pages-modal-restore-all" :ref="element => mainWindowRefs.pagesModalRestoreAll(element as HTMLButtonElement|null)" class="small-button quiet" type="button" :hidden="shell.restoreHidden" :disabled="shell.restoreDisabled">{{ shell.restoreText }}</button>
+          <button id="pages-modal-restore-all" :ref="element => mainWindowRefs.pagesModalRestoreAll(element as HTMLButtonElement|null)" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" :hidden="shell.restoreHidden" :disabled="shell.restoreDisabled">{{ shell.restoreText }}</button>
         </div>
         <p id="pages-modal-sub" class="modal-sub">{{ shell.pagesSub }}</p>
         <p id="pages-modal-status" class="pages-modal-status" role="alert" aria-live="assertive">{{ shell.pagesStatus }}</p>
         <ul id="pages-modal-list" :ref="element => mainWindowRefs.pagesModalList(element as HTMLUListElement|null)" class="pages-list"><PagesList v-for="model in modals.pages ? [modals.pages] : []" v-bind="model" :key="model.key" v-bind.prop="pagesCallbacks" /></ul>
         <div class="modal-actions">
-          <button id="pages-modal-close" :ref="element => mainWindowRefs.pagesModalClose(element as HTMLButtonElement|null)" class="small-button" type="button">关闭</button>
+          <button id="pages-modal-close" :ref="element => mainWindowRefs.pagesModalClose(element as HTMLButtonElement|null)" class="ds-btn ds-btn--sm ds-caption" type="button">关闭</button>
         </div>
       </div>
     </div>

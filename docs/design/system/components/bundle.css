@@ -9,9 +9,21 @@
 .bm-btn { height: var(--control-md); padding: 0 16px; border-radius: var(--radius-pill); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; background: var(--hover); transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), filter var(--t-fast); }
 .bm-btn:hover { background: var(--sel); }
 .bm-btn:active { transform: scale(.96); }
-.bm-btn--primary { background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 0 18px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.bm-btn--primary { background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 0 18px; box-shadow: var(--shadow-button); }
 .bm-btn--primary:hover { background: var(--accent); filter: brightness(1.06); }
-.bm-btn:focus-visible, .bm-ib:focus-visible, .bm-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bm-btn--quiet { background: transparent; color: var(--text-2); }
+.bm-btn--quiet:hover { background: var(--hover); color: var(--text); }
+.bm-btn--danger { color: var(--danger); background: color-mix(in oklab, var(--danger) 12%, transparent); }
+.bm-btn--danger:hover { background: color-mix(in oklab, var(--danger) 20%, transparent); }
+.bm-btn--quiet.bm-btn--danger { background: transparent; }
+.bm-btn--quiet.bm-btn--danger:hover { background: color-mix(in oklab, var(--danger) 12%, transparent); }
+.bm-btn--sm { height: var(--control-sm); padding: 0 12px; font-size: 12px; gap: 4px; }
+.bm-btn--sm svg { width: 14px; height: 14px; }
+.bm-btn:disabled, .bm-btn[aria-disabled="true"] { opacity: .4; cursor: default; pointer-events: none; }
+.bm-btn.is-recording { color: var(--ink); background: color-mix(in oklab, var(--ink) 12%, transparent); box-shadow: inset 0 0 0 1px var(--ink); }
+.bm-btn.is-recording::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); animation: bm-pulse 1.2s var(--ease) infinite alternate; }
+@keyframes bm-pulse { from { opacity: .35; } }
+.bm-btn:focus-visible, .bm-ib:focus-visible, .bm-seg button:focus-visible, .bm-swatch input:focus-visible + span, .bm-switch input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* 图标按钮 */
 .bm-ib { width: var(--hit); height: var(--hit); flex: none; display: inline-grid; place-items: center; border-radius: var(--radius-pill); color: var(--text-2); transition: background var(--t-fast) var(--ease), color var(--t-fast), transform var(--t-fast) var(--ease); }
@@ -25,15 +37,91 @@
 /* 分段选择器 */
 .bm-seg { display: inline-flex; padding: 3px; border-radius: var(--radius-pill); background: var(--hover); }
 .bm-seg button { height: var(--control-sm); padding: 0 14px; border-radius: var(--radius-pill); font-size: 12px; color: var(--text-2); transition: background var(--t-base) var(--ease), color var(--t-base), box-shadow var(--t-base); }
-.bm-seg button[aria-pressed="true"] { background: var(--paper); color: var(--text); font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.bm-seg button[aria-pressed="true"], .bm-seg button[aria-selected="true"] { background: var(--paper); color: var(--text); font-weight: 500; box-shadow: var(--shadow-control); }
 
 /* 滑块（进度、音量）：静止 3px，悬停与拖动 6px，拇指只在悬停时出现 */
 .bm-range { -webkit-appearance: none; appearance: none; height: 3px; margin: 0; border-radius: 2px; outline: none; cursor: pointer; background: linear-gradient(to right, var(--text) var(--p, 30%), var(--line) var(--p, 30%)); transition: height var(--t-fast) var(--ease); }
 .bm-range:hover, .bm-range:active { height: 6px; }
-.bm-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); transform: scale(0); transition: transform var(--t-fast) var(--spring); }
+.bm-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--thumb); box-shadow: var(--shadow-thumb); transform: scale(0); transition: transform var(--t-fast) var(--spring); }
 .bm-range:hover::-webkit-slider-thumb { transform: scale(1); }
 .bm-range:active::-webkit-slider-thumb { transform: scale(1.3); }
-.bm-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.bm-range:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+
+/* 设置滑块：拇指常显，轨道 4px，填充用 ink，右侧显示数值 */
+.bm-range--setting { height: 4px; background: linear-gradient(to right, var(--ink) var(--p, 30%), var(--track) var(--p, 30%)); }
+.bm-range--setting:hover, .bm-range--setting:active { height: 4px; }
+.bm-range--setting::-webkit-slider-thumb { width: 16px; height: 16px; transform: none; }
+.bm-range--setting:hover::-webkit-slider-thumb { transform: none; }
+.bm-range--setting:active::-webkit-slider-thumb { transform: scale(1.12); }
+.bm-range-value { min-width: 40px; text-align: right; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* 输入框：表单字段（圆角 12）与工具栏搜索框（胶囊） */
+.bm-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bm-field-label { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-2); }
+.bm-field-help { font-size: 12px; line-height: 16px; color: var(--text-3); }
+.bm-field-help.is-error { color: var(--danger); }
+.bm-input { display: flex; align-items: center; gap: 8px; height: var(--control-md); padding: 0 12px; border-radius: var(--radius-md); background: var(--hover); box-shadow: inset 0 0 0 1px var(--field-line); color: var(--text); transition: box-shadow var(--t-fast) var(--ease), background var(--t-fast); }
+.bm-input:hover { background: var(--sel); }
+.bm-input:focus-within { background: var(--hover); box-shadow: inset 0 0 0 1px var(--ink), 0 0 0 3px color-mix(in oklab, var(--ink) 24%, transparent); }
+.bm-input.is-invalid { box-shadow: inset 0 0 0 1px var(--danger); }
+.bm-input.is-invalid:focus-within { box-shadow: inset 0 0 0 1px var(--danger), 0 0 0 3px color-mix(in oklab, var(--danger) 24%, transparent); }
+.bm-input.is-disabled { opacity: .4; pointer-events: none; }
+.bm-input.is-readonly { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2); }
+.bm-input input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; padding: 0; font-size: 13px; }
+.bm-input input::placeholder { color: var(--text-3); }
+.bm-input > svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+.bm-input:focus-within > svg { color: var(--text-2); }
+.bm-input-clear { width: 22px; height: 22px; flex: none; display: grid; place-items: center; margin-right: -6px; border-radius: 50%; color: var(--text-3); }
+.bm-input-clear:hover { background: var(--hover); color: var(--text); }
+.bm-input-clear svg { width: 12px; height: 12px; }
+.bm-input--pill { border-radius: var(--radius-pill); padding: 0 14px; }
+.bm-input--lg { height: var(--control-lg); font-size: 14px; }
+.bm-input-count { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; flex: none; }
+
+/* 下拉框：收起态与输入框同形，展开列表复用菜单的玻璃与生长动效 */
+.bm-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--control-md); min-width: 160px; padding: 0 10px 0 12px; border-radius: var(--radius-md); background: var(--hover); box-shadow: inset 0 0 0 1px var(--field-line); font-size: 13px; text-align: left; transition: background var(--t-fast), box-shadow var(--t-fast) var(--ease); }
+.bm-select:hover { background: var(--sel); }
+.bm-select[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--ink); }
+.bm-select:focus-visible { outline: 0; box-shadow: inset 0 0 0 1px var(--ink), 0 0 0 3px color-mix(in oklab, var(--ink) 24%, transparent); }
+.bm-select:disabled { opacity: .4; cursor: default; }
+.bm-select svg { width: 14px; height: 14px; flex: none; color: var(--text-3); transition: transform var(--t-base) var(--ease-emph); }
+.bm-select[aria-expanded="true"] svg { transform: rotate(180deg); }
+.bm-listbox { max-height: var(--listbox-max); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.bm-option { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; min-height: 34px; padding: 6px 10px; border-radius: var(--radius-sm); font-size: 13px; text-align: left; transition: background var(--t-fast); }
+.bm-option:hover, .bm-option[data-highlighted] { background: var(--sel); }
+.bm-option[aria-selected="true"] { color: var(--ink); font-weight: 500; }
+.bm-option svg { width: 15px; height: 15px; flex: none; }
+.bm-option[aria-disabled="true"] { opacity: .4; pointer-events: none; }
+
+/* 开关：38×22，开启轨道用 ink，圆钮用弹簧曲线 */
+.bm-switch { position: relative; display: inline-flex; flex: none; cursor: pointer; }
+.bm-switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: inherit; }
+.bm-switch span { width: var(--switch-w); height: var(--switch-h); border-radius: var(--radius-pill); background: var(--track); transition: background var(--t-base) var(--ease); }
+.bm-switch span::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--thumb); box-shadow: var(--shadow-thumb); transition: transform var(--t-slow) var(--spring); }
+.bm-switch input:checked + span { background: var(--ink); }
+.bm-switch input:checked + span::after { transform: translateX(16px); }
+.bm-switch input:active + span::after { width: 21px; }
+.bm-switch input:checked:active + span::after { transform: translateX(13px); }
+.bm-switch input:disabled + span { opacity: .4; }
+.bm-switch:has(input:disabled) { cursor: default; }
+
+/* 设置行：左侧标题与说明，右侧控件；整行可点 */
+.bm-setting { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 52px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.bm-setting:last-child { border-bottom: 0; }
+.bm-setting-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bm-setting-title { font-size: 13px; line-height: 20px; color: var(--text); }
+.bm-setting-desc { font-size: 12px; line-height: 16px; color: var(--text-3); }
+
+/* 强调色色块：24px 圆点，选中加 ink 外圈与对勾 */
+.bm-swatches { display: flex; gap: 14px; flex-wrap: wrap; }
+.bm-swatch { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; color: var(--text-3); }
+.bm-swatch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.bm-swatch span { position: relative; width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 0 transparent; transition: box-shadow var(--t-base) var(--ease), transform var(--t-fast) var(--ease); }
+.bm-swatch:hover span { transform: scale(1.08); }
+.bm-swatch input:checked + span { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--text-2); }
+.bm-swatch input:checked + span::after { content: ""; position: absolute; inset: 0; background: var(--on-accent); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 12.5 3.5 3.5 7.5-8'/%3E%3C/svg%3E") center / 14px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 12.5 3.5 3.5 7.5-8'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.bm-swatch input:checked ~ em { color: var(--text); }
+.bm-swatch em { font-style: normal; }
 
 /* 玻璃：GlassSurface 的三种模式。data-glass="frosted|refract|solid"，默认磨砂 */
 .bm-glass { position: relative; isolation: isolate; background: linear-gradient(180deg, var(--glass-sheen), transparent), var(--glass-tint); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)); box-shadow: var(--shadow-glass); }

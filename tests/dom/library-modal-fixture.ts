@@ -77,7 +77,7 @@ async function fixture(options: {captureWarnings?:boolean} = {}) {
     disconnect() { platform.push({ operation: "disconnect" }); }
   }
   Object.defineProperty(window, "__TAURI__", { value: { core: { invoke(command: string, args: Record<string, unknown> = {}) { calls.push({ command, args }); return reply(command, args); } }, event: { async listen(name: string) { platform.push({ operation: "tauri.listen", detail: name }); return () => platform.push({ operation: "tauri.unlisten", detail: name }); } } } });
-  for (const [name, value] of Object.entries({ window, document: doc, localStorage: window.localStorage, sessionStorage: window.sessionStorage, navigator: window.navigator, HTMLElement: window.HTMLElement, Element: window.Element, SVGElement: window.SVGElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent, IntersectionObserver: Observer, ResizeObserver: Observer, MutationObserver: NativeMutationObserver, requestAnimationFrame: window.requestAnimationFrame, cancelAnimationFrame: window.cancelAnimationFrame, performance: { now: () => 0 } })) install(name, value);
+  for (const [name, value] of Object.entries({ window, document: doc, localStorage: window.localStorage, sessionStorage: window.sessionStorage, navigator: window.navigator, DocumentFragment: window.document.createDocumentFragment().constructor, getComputedStyle: window.getComputedStyle.bind(window), HTMLElement: window.HTMLElement, Element: window.Element, SVGElement: window.SVGElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent, IntersectionObserver: Observer, ResizeObserver: Observer, MutationObserver: NativeMutationObserver, requestAnimationFrame: window.requestAnimationFrame, cancelAnimationFrame: window.cancelAnimationFrame, performance: { now: () => 0 } })) install(name, value);
   const microtasks = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
   const fire = async (target: EventTarget, type: string, fields: KeyboardEventInit & InputEventInit & CompositionEventInit = {}) => {
     const options = { bubbles: true, cancelable: true, ...fields };
@@ -98,13 +98,13 @@ async function fixture(options: {captureWarnings?:boolean} = {}) {
     fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
     fs.copyFileSync(path.join(project,"tests/dom/application-nodes.ts"),path.join(root,"application-nodes.fixture.ts"));
     fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'import "./app/root-mount.ts"; import "./app/main.ts"; import { startAppearance } from "./features/settings/appearance.ts"; startAppearance(); export * as library from "./features/library/library-ui.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();');
-    await build({ configFile: false, root, logLevel: "silent", plugins: [vue()], define: vueFeatureFlags, resolve: { alias: { vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js") } }, build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } } });
+    await build({ configFile: false, root, logLevel: "silent", plugins: [vue()], define: vueFeatureFlags, resolve: { alias: { "reka-ui": path.join(project, "node_modules/reka-ui/dist/index.js"), vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js") } }, build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } } });
     const modules = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as Modules;
     await microtasks(); raf(); await microtasks(); calls.length = 0; platform.length = 0;
     return { ...modules, window, doc, calls, platform, warnings, fire, raf, microtasks, dispose, reply(next: Reply) { reply = next; },
       state: () => modules.store.getState().library,
       input: () => doc.querySelector<HTMLInputElement>("#library-modal-body input")!,
-      primary: () => doc.querySelector<HTMLButtonElement>("#library-modal-body .secondary-button")!,
+      primary: () => doc.querySelector<HTMLButtonElement>("#library-modal-body [data-library-primary]")!,
       async click(target: HTMLElement) { target.click(); await microtasks(); },
       async seed(items = [playlist("a"), playlist("b", "歌单b", [])], favorites = [track(1)]) {
         reply = async command => command === "list_favorites" ? favorites : command === "list_playlists" ? items : command === "list_disabled_pages" ? {} : command === "list_unavailable_tracks" ? unavailable : startup(command, {});

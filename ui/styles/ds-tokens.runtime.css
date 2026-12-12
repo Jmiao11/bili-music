@@ -6,15 +6,21 @@
   --ds-hover: rgba(255,255,255,0.055);
   --ds-sel: rgba(255,255,255,0.085);
   --ds-line: rgba(255,255,255,0.065);
+  --ds-field-line: rgba(255,255,255,0.12);
+  --ds-track: rgba(255,255,255,0.20);
+  --ds-thumb: #ffffff;
   --ds-text: #f4f4f6;
   --ds-text-2: #a9a9b2;
   --ds-text-3: #84848d;
-  --ds-accent: #a594ff;
-  --ds-ink: #a594ff;
+  --ds-accent: #f28bae;
+  --ds-ink: #f28bae;
   --ds-on-accent: #121214;
   --ds-accent-amber: #f0a35e;
   --ds-accent-mint: #5ed3a8;
   --ds-accent-pink: #f28bae;
+  --ds-accent-cyan: #30c2d8;
+  --ds-accent-blue: #70b3f7;
+  --ds-accent-purple: #a594ff;
   --ds-glass-tint: rgba(20,20,24,0.40);
   --ds-glass-sheen: rgba(255,255,255,0.09);
   --ds-glass-rim: rgba(255,255,255,0.55);
@@ -31,6 +37,9 @@
   --ds-shadow-glass: inset 0 1px 0 rgba(255,255,255,0.16), 0 14px 34px rgba(0,0,0,0.40), 0 2px 6px rgba(0,0,0,0.22);
   --ds-shadow-pop: 0 18px 48px rgba(0,0,0,0.35);
   --ds-shadow-cover: 0 16px 36px rgba(0,0,0,0.40);
+  --ds-shadow-control: 0 1px 3px rgba(0,0,0,0.30);
+  --ds-shadow-button: 0 4px 14px rgba(0,0,0,0.22);
+  --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
   --ds-space-1: 4px;
   --ds-space-2: 8px;
   --ds-space-3: 12px;
@@ -59,6 +68,9 @@
   --ds-sidebar-collapsed: 72px;
   --ds-drag-strip: 44px;
   --ds-queue-panel: 340px;
+  --ds-switch-w: 38px;
+  --ds-switch-h: 22px;
+  --ds-listbox-max: 296px;
   --ds-glass-blur: 22px;
   --ds-glass-saturate: 1.9;
   --ds-glass-brightness: 1.04;
@@ -81,6 +93,9 @@
   --ds-ease-emph: cubic-bezier(.2,0,0,1);
   --ds-spring: cubic-bezier(.34,1.36,.64,1);
   --ds-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --ds-weight-600: 600;
+  --ds-weight-500: 500;
+  --ds-weight-400: 400;
 }
 
 :root[data-theme="light"] {
@@ -91,15 +106,21 @@
   --ds-hover: rgba(0,0,0,0.045);
   --ds-sel: rgba(0,0,0,0.065);
   --ds-line: rgba(0,0,0,0.075);
+  --ds-field-line: rgba(0,0,0,0.14);
+  --ds-track: rgba(0,0,0,0.18);
+  --ds-thumb: #ffffff;
   --ds-text: #121214;
   --ds-text-2: #4f4f57;
   --ds-text-3: #696972;
-  --ds-accent: #a594ff;
-  --ds-ink: #544b86;
+  --ds-accent: #f28bae;
+  --ds-ink: #7f4659;
   --ds-on-accent: #121214;
   --ds-accent-amber: #f0a35e;
   --ds-accent-mint: #5ed3a8;
   --ds-accent-pink: #f28bae;
+  --ds-accent-cyan: #30c2d8;
+  --ds-accent-blue: #70b3f7;
+  --ds-accent-purple: #a594ff;
   --ds-glass-tint: rgba(255,255,255,0.62);
   --ds-glass-sheen: rgba(255,255,255,0.35);
   --ds-glass-rim: #ffffff;
@@ -116,6 +137,9 @@
   --ds-shadow-glass: inset 0 1px 0 #ffffff, 0 14px 34px rgba(30,30,50,0.16), 0 2px 6px rgba(30,30,50,0.08);
   --ds-shadow-pop: 0 18px 48px rgba(30,30,50,0.18);
   --ds-shadow-cover: 0 16px 36px rgba(0,0,0,0.40);
+  --ds-shadow-control: 0 1px 3px rgba(30,30,50,0.14);
+  --ds-shadow-button: 0 4px 14px rgba(30,30,50,0.12);
+  --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
 }
 
 :root[data-theme="dynamic"] {
@@ -126,15 +150,21 @@
   --ds-hover: rgba(255,255,255,0.055);
   --ds-sel: rgba(255,255,255,0.085);
   --ds-line: rgba(255,255,255,0.08);
+  --ds-field-line: rgba(255,255,255,0.14);
+  --ds-track: rgba(255,255,255,0.22);
+  --ds-thumb: #ffffff;
   --ds-text: #f4f4f6;
   --ds-text-2: #b6b6be;
   --ds-text-3: #94949c;
-  --ds-accent: #a594ff;
-  --ds-ink: #a594ff;
+  --ds-accent: #f28bae;
+  --ds-ink: #f28bae;
   --ds-on-accent: #121214;
   --ds-accent-amber: #f0a35e;
   --ds-accent-mint: #5ed3a8;
   --ds-accent-pink: #f28bae;
+  --ds-accent-cyan: #30c2d8;
+  --ds-accent-blue: #70b3f7;
+  --ds-accent-purple: #a594ff;
   --ds-glass-tint: rgba(20,20,24,0.40);
   --ds-glass-sheen: rgba(255,255,255,0.09);
   --ds-glass-rim: rgba(255,255,255,0.55);
@@ -151,6 +181,9 @@
   --ds-shadow-glass: inset 0 1px 0 rgba(255,255,255,0.16), 0 14px 34px rgba(0,0,0,0.40), 0 2px 6px rgba(0,0,0,0.22);
   --ds-shadow-pop: 0 18px 48px rgba(0,0,0,0.35);
   --ds-shadow-cover: 0 16px 36px rgba(0,0,0,0.40);
+  --ds-shadow-control: 0 1px 3px rgba(0,0,0,0.30);
+  --ds-shadow-button: 0 4px 14px rgba(0,0,0,0.22);
+  --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
 }
 
 :root[data-theme="image"],
@@ -164,15 +197,21 @@
   --ds-hover: rgba(255,255,255,0.055);
   --ds-sel: rgba(255,255,255,0.085);
   --ds-line: rgba(255,255,255,0.08);
+  --ds-field-line: rgba(255,255,255,0.14);
+  --ds-track: rgba(255,255,255,0.22);
+  --ds-thumb: #ffffff;
   --ds-text: #f4f4f6;
   --ds-text-2: #b6b6be;
   --ds-text-3: #94949c;
-  --ds-accent: #a594ff;
-  --ds-ink: #a594ff;
+  --ds-accent: #f28bae;
+  --ds-ink: #f28bae;
   --ds-on-accent: #121214;
   --ds-accent-amber: #f0a35e;
   --ds-accent-mint: #5ed3a8;
   --ds-accent-pink: #f28bae;
+  --ds-accent-cyan: #30c2d8;
+  --ds-accent-blue: #70b3f7;
+  --ds-accent-purple: #a594ff;
   --ds-glass-tint: rgba(20,20,24,0.40);
   --ds-glass-sheen: rgba(255,255,255,0.09);
   --ds-glass-rim: rgba(255,255,255,0.55);
@@ -189,6 +228,9 @@
   --ds-shadow-glass: inset 0 1px 0 rgba(255,255,255,0.16), 0 14px 34px rgba(0,0,0,0.40), 0 2px 6px rgba(0,0,0,0.22);
   --ds-shadow-pop: 0 18px 48px rgba(0,0,0,0.35);
   --ds-shadow-cover: 0 16px 36px rgba(0,0,0,0.40);
+  --ds-shadow-control: 0 1px 3px rgba(0,0,0,0.30);
+  --ds-shadow-button: 0 4px 14px rgba(0,0,0,0.22);
+  --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
 }
 
 :root[data-theme="image"][data-image-scheme="light"],
@@ -201,15 +243,21 @@
   --ds-hover: rgba(0,0,0,0.045);
   --ds-sel: rgba(0,0,0,0.065);
   --ds-line: rgba(0,0,0,0.075);
+  --ds-field-line: rgba(0,0,0,0.14);
+  --ds-track: rgba(0,0,0,0.18);
+  --ds-thumb: #ffffff;
   --ds-text: #121214;
   --ds-text-2: #4f4f57;
   --ds-text-3: #696972;
-  --ds-accent: #a594ff;
-  --ds-ink: #544b86;
+  --ds-accent: #f28bae;
+  --ds-ink: #7f4659;
   --ds-on-accent: #121214;
   --ds-accent-amber: #f0a35e;
   --ds-accent-mint: #5ed3a8;
   --ds-accent-pink: #f28bae;
+  --ds-accent-cyan: #30c2d8;
+  --ds-accent-blue: #70b3f7;
+  --ds-accent-purple: #a594ff;
   --ds-glass-tint: rgba(255,255,255,0.62);
   --ds-glass-sheen: rgba(255,255,255,0.35);
   --ds-glass-rim: #ffffff;
@@ -226,6 +274,9 @@
   --ds-shadow-glass: inset 0 1px 0 #ffffff, 0 14px 34px rgba(30,30,50,0.16), 0 2px 6px rgba(30,30,50,0.08);
   --ds-shadow-pop: 0 18px 48px rgba(30,30,50,0.18);
   --ds-shadow-cover: 0 16px 36px rgba(0,0,0,0.40);
+  --ds-shadow-control: 0 1px 3px rgba(30,30,50,0.14);
+  --ds-shadow-button: 0 4px 14px rgba(30,30,50,0.12);
+  --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
 }
 
 .ds-list-title {
@@ -274,6 +325,13 @@
   font-size: 12px;
   line-height: 16px;
   font-weight: 400;
+  font-family: var(--ds-font-sans);
+}
+
+.ds-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
   font-family: var(--ds-font-sans);
 }
 

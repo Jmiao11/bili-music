@@ -173,15 +173,18 @@ test("image light scheme keeps floating surfaces light with high text contrast",
 });
 
 test("settings selects follow the actual image light scheme", () => {
-  const css = readFileSync(fileURLToPath(new URL("../ui/styles.css", import.meta.url)), "utf8");
-  assert.match(css, /:root\[data-theme="image"\]\[data-image-scheme="light"\] \.settings-select,[\s\S]*?\.settings-input-frame[\s\S]*?\{[\s\S]*?color-scheme: light;/);
-  assert.match(css, /:root\[data-theme="light"\] \.settings-select,[\s\S]*?color-scheme: light;/);
+  const css = readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8");
+  assert.match(css, /:root\[data-theme="image"\]\[data-image-scheme="light"\] \.ds-select,[\s\S]*?\.ds-input[\s\S]*?\{[\s\S]*?color-scheme: light;/);
+  assert.match(css, /:root\[data-theme="light"\] \.ds-select,[\s\S]*?color-scheme: light;/);
 });
 
 test("bare playlist fallback input, scrollbars, and immersive slider use theme tokens", () => {
   const css = readFileSync(fileURLToPath(new URL("../ui/styles.css", import.meta.url)), "utf8");
-  assert.match(css, /\.library-hero \.playlist-source-fallback \{[\s\S]*?background: var\(--input\);[\s\S]*?border: 1px solid var\(--line2\);[\s\S]*?color: var\(--text\);/);
-  assert.match(css, /\.library-hero \.playlist-source-fallback:focus-visible \{ border-color: var\(--accent\); \}/);
+  const controls = readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../ui/features/library/components/PlaylistSource.vue", import.meta.url), "utf8");
+  assert.match(source, /id="playlist-source-fallback" class="ds-input ds-body is-readonly"[^>]*readonly/);
+  assert.match(controls, /\.ds-input\.is-readonly \{ background: transparent; color: var\(--ds-text-2\); box-shadow: inset 0 0 0 1px var\(--ds-line\); \}/);
+  assert.match(controls, /\.ds-input[^,]+:focus-within,[\s\S]*?box-shadow: inset 0 0 0 1px var\(--ds-ink\)/);
   for (const selector of [".tracklist", ".library-search-view", ".settings-content", ".search-history ul", "#queue-drawer-list", ".sidebar-playlists", ".lyrics-match"]) assert.ok(css.includes(selector), selector);
   assert.match(css, /scrollbar-color: var\(--line2\) transparent/);
   assert.match(css, /#immersive-progress-slider::-webkit-slider-thumb \{[\s\S]*?background: var\(--accent\);[\s\S]*?border: 2px solid var\(--play-bg\);/);

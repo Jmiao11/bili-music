@@ -3,12 +3,12 @@ type SettingsCallbacks = {
   quality(value: string): void;
   playbackProgressMode(value: string): void;
   playbackProgressClear(action: "ask" | "cancel" | "confirm"): void;
-  theme(value: string): void; accent(value: string): void;
+  theme(value: string): void; themeKey(event: KeyboardEvent): void; accent(value: string): void;
   slider(kind: "blur" | "dim", value: string): void;
-  chooseBackground(): void; resetBackground(): void; saveAi(): void; deleteAiKey(): void; testAi(): void; aiFormat(): void;
+  chooseBackground(): void; resetBackground(): void; saveAi(): void; deleteAiKey(): void; testAi(): void; aiFormat(value: string): void;
   saveSync(): void; testSync(): void; syncNow(): void; clearSync(): void;
   syncAutoSettings(autoSync: boolean, checkIntervalMinutes: CommandContract.SyncCheckInterval): void;
-  source(value: string): void; cache(): void; collection(kind: "order" | "limit", value: string): void;
+  source(value: string): void; cache(enabled: boolean, maxBytes: number): void; collection(kind: "order" | "limit", value: string): void;
   clearCache(): void; clearHistory(): void; exportData(): void; importData(): void; purge(): void;
   shortcut(action: keyof CommandContract.ShortcutBindings): void; clearShortcut(action: keyof CommandContract.ShortcutBindings): void; normalization(enabled: boolean): void;
 };
@@ -17,11 +17,11 @@ const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   quality: value => settingsHandlers.quality?.(value),
   playbackProgressMode: value => settingsHandlers.playbackProgressMode?.(value),
   playbackProgressClear: action => settingsHandlers.playbackProgressClear?.(action),
-  theme: value => settingsHandlers.theme?.(value), accent: value => settingsHandlers.accent?.(value), slider: (kind, value) => settingsHandlers.slider?.(kind, value),
-  chooseBackground: () => settingsHandlers.chooseBackground?.(), resetBackground: () => settingsHandlers.resetBackground?.(), saveAi: () => settingsHandlers.saveAi?.(), deleteAiKey: () => settingsHandlers.deleteAiKey?.(), testAi: () => settingsHandlers.testAi?.(), aiFormat: () => settingsHandlers.aiFormat?.(),
+  theme: value => settingsHandlers.theme?.(value), themeKey: event => settingsHandlers.themeKey?.(event), accent: value => settingsHandlers.accent?.(value), slider: (kind, value) => settingsHandlers.slider?.(kind, value),
+  chooseBackground: () => settingsHandlers.chooseBackground?.(), resetBackground: () => settingsHandlers.resetBackground?.(), saveAi: () => settingsHandlers.saveAi?.(), deleteAiKey: () => settingsHandlers.deleteAiKey?.(), testAi: () => settingsHandlers.testAi?.(), aiFormat: value => settingsHandlers.aiFormat?.(value),
   saveSync: () => settingsHandlers.saveSync?.(), testSync: () => settingsHandlers.testSync?.(), syncNow: () => settingsHandlers.syncNow?.(), clearSync: () => settingsHandlers.clearSync?.(),
   syncAutoSettings: (enabled, minutes) => settingsHandlers.syncAutoSettings?.(enabled, minutes),
-  source: value => settingsHandlers.source?.(value), cache: () => settingsHandlers.cache?.(), collection: (kind, value) => settingsHandlers.collection?.(kind, value), clearCache: () => settingsHandlers.clearCache?.(), clearHistory: () => settingsHandlers.clearHistory?.(),
+  source: value => settingsHandlers.source?.(value), cache: (enabled, maxBytes) => settingsHandlers.cache?.(enabled, maxBytes), collection: (kind, value) => settingsHandlers.collection?.(kind, value), clearCache: () => settingsHandlers.clearCache?.(), clearHistory: () => settingsHandlers.clearHistory?.(),
   exportData: () => settingsHandlers.exportData?.(), importData: () => settingsHandlers.importData?.(), purge: () => settingsHandlers.purge?.(), shortcut: action => settingsHandlers.shortcut?.(action), clearShortcut: action => settingsHandlers.clearShortcut?.(action),
   normalization: enabled => settingsHandlers.normalization?.(enabled),
 });

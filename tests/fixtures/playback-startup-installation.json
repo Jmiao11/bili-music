@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 155,
+  "firstTrackchange": 201,
   "sequence": [
     {
       "action": "window-set",
@@ -13,6 +13,12 @@
       "options": {
         "once": true
       }
+    },
+    {
+      "action": "listen",
+      "target": "#home-hint-input",
+      "type": "input",
+      "options": null
     },
     {
       "action": "listen",
@@ -376,6 +382,12 @@
     },
     {
       "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
       "target": "#choose-background-button",
       "type": "click",
       "options": null
@@ -400,8 +412,86 @@
     },
     {
       "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
       "target": "#stream-source-select",
-      "type": "change",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "keydown",
       "options": null
     },
     {
@@ -425,19 +515,127 @@
     {
       "action": "listen",
       "target": "#audio-cache-capacity",
-      "type": "change",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "keydown",
       "options": null
     },
     {
       "action": "listen",
       "target": "#shuffle-collection-order",
-      "type": "change",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "keydown",
       "options": null
     },
     {
       "action": "listen",
       "target": "#shuffle-collection-limit",
-      "type": "change",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "keydown",
       "options": null
     },
     {
@@ -479,7 +677,43 @@
     {
       "action": "listen",
       "target": "#ai-api-format-select",
-      "type": "change",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "keydown",
       "options": null
     },
     {
@@ -552,6 +786,48 @@
       "action": "listen",
       "target": "button",
       "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "keydown",
       "options": null
     },
     {
@@ -1057,6 +1333,120 @@
       "options": null
     },
     {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "scroll",
+      "options": null
+    },
+    {
       "action": "observer",
       "name": "MutationObserver",
       "id": 3,
@@ -1069,7 +1459,8 @@
       "options": {
         "attributes": true,
         "attributeFilter": [
-          "data-theme"
+          "data-theme",
+          "data-image-scheme"
         ]
       }
     },
@@ -1212,6 +1603,1230 @@
       "options": {
         "once": true
       }
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "scroll",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "scroll",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "scroll",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "scroll",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "scroll",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "scroll",
+      "options": null
     }
   ]
 }

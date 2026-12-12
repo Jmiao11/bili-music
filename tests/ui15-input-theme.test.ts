@@ -16,7 +16,7 @@ function rules(source: string) {
 }
 
 test("search and settings text fields draw their background and full focus border only on the frame", () => {
-  const styles = rules(css);
+  const styles = rules(css + "\n" + read("../ui/styles/ds-components.css"));
   const bare = styles.find(({ declarations }) =>
     declarations["border-color"] === "var(--input-border)" && declarations["background-color"] === "var(--input)");
   assert.ok(bare);
@@ -33,44 +33,27 @@ test("search and settings text fields draw their background and full focus borde
   const library = read("../ui/features/library/components/LibraryFilterBar.vue");
   const search = read("../ui/features/search/components/SearchForm.vue");
   const settings = read("../ui/features/settings/components/SettingsPanel.vue");
-  assert.match(library, /class="library-filter-field"[\s\S]*?<input class="library-filter-input"/);
-  assert.match(search, /class="search-field"[\s\S]*?<input id="search-keyword"/);
+  assert.match(library, /class="ds-input ds-input--pill[^"]*"[\s\S]*?<input class="library-filter-input"/);
+  assert.match(search, /class="search-field ds-input[^"]*"[\s\S]*?<input id="search-keyword"/);
   const inputs = Array.from(settings.matchAll(/<input\b[^>]+?\btype="(?:text|url|password)"[^>]*>/g), ([input]) => input);
   assert.equal(inputs.length, 7);
-  for (const input of inputs) assert.match(settings, new RegExp('class="settings-input-frame">' + input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  for (const input of inputs) assert.ok(settings.includes('class="ds-input ds-body">' + input), input);
 
-  const fields = [
-    [".library-filter-field", ".library-filter-input", ":has(> .library-filter-input:focus)", "--input"],
-    [".search-field", "#search-keyword", ":has(> #search-keyword:focus)", "--segments-bg"],
-    [".settings-input-frame", ".settings-input", ":focus-within", "--input"],
-  ];
-  const focus = styles.find(({ declarations }) => "--input-focus-border" in declarations);
-  assert.equal(focus?.declarations["--input-focus-border"], "color-mix(in srgb, var(--accent) 60%, transparent)");
-
-  // The frame and input assertions cover the shared rules; the image override
-  // is the only theme-specific text-control paint rule.
-  for (const [frame, inner, state, surface] of fields) {
-    assert.ok(exclusions.includes(inner), "image bare-input rule must exclude " + inner);
-    const outer = styles.find(({ selector, declarations }) =>
-      selector.includes(frame) && declarations.background === "var(" + surface + ")" && declarations.border);
-    assert.equal(outer?.declarations.border, "1px solid var(--line2)", frame);
-    assert.ok(outer && !Object.keys(outer.declarations).some(name => /^border-(?:top|right|bottom|left)/.test(name)), frame);
-    const innerRules = styles.filter(({ selector }) =>
-      selector.endsWith(inner) || selector.endsWith(" > input" + inner));
-    const paint = innerRules.filter(({ declarations }) =>
-      Object.keys(declarations).some(name => /^background(?:-|$)|^border(?:-|$)/.test(name)));
-    assert.ok(paint.length, inner);
-    for (const { declarations } of paint) {
-      assert.equal(declarations.background, "transparent", inner);
-      assert.equal(declarations.border, "0", inner);
-      assert.ok(!Object.keys(declarations).some(name => /^background-(?:color|image)$|^border-(?:bottom|top|left|right|width|color|style)/.test(name)), inner);
-    }
-    assert.equal(styles.find(({ selector }) => selector.endsWith(frame + state))?.declarations["border-color"],
-      "var(--input-focus-border)", frame);
-    assert.ok(!styles.some(({ selector, declarations }) =>
-      /data-theme|data-image-(?:region-)?scheme/.test(selector) && selector.endsWith(inner) &&
-      Object.keys(declarations).some(name => /^(?:background|border)(?:-|$)/.test(name))), inner);
-  }
+  for (const selector of [".ds-input", ".ds-input input"]) assert.ok(exclusions.includes(selector), selector);
+  const outer = styles.find(({ selector }) => selector === "#app .ds-input, .ds-select");
+  assert.equal(outer?.declarations.background, "var(--ds-hover)");
+  assert.equal(outer?.declarations["box-shadow"], "inset 0 0 0 1px var(--ds-field-line)");
+  assert.ok(outer && !Object.keys(outer.declarations).some(name => /^border-(?:top|right|bottom|left)/.test(name)));
+  const inner = styles.find(({ selector }) => selector.startsWith("#app .ds-input > input,"));
+  assert.equal(inner?.declarations.background, "transparent");
+  assert.equal(inner?.declarations.border, "0");
+  assert.equal(inner?.declarations["box-shadow"], "none");
+  assert.ok(inner && !Object.keys(inner.declarations).some(name => /^background-(?:color|image)$|^border-(?:bottom|top|left|right|width|color|style)/.test(name)));
+  const focus = styles.find(({ selector }) => selector.includes(".ds-input:not(.search-field > input):focus-within"));
+  assert.match(focus?.declarations["box-shadow"] ?? "", /^inset 0 0 0 1px var\(--ds-ink\), 0 0 0 3px color-mix\(/);
+  assert.ok(!styles.some(({ selector, declarations }) =>
+    /data-theme|data-image-(?:region-)?scheme/.test(selector) && selector.endsWith(".ds-input input") &&
+    Object.keys(declarations).some(name => /^(?:background|border)(?:-|$)/.test(name))));
 });
 
 test("image and dynamic surface tokens use neutral channels with explicit accent and cover exceptions", () => {

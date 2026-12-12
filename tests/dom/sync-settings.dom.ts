@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { controlsSettingsFixture, settingsReply, syncConfig } from "./controls-settings-fixture.ts";
+import { controlsSettingsFixture, openSelect, selectKey, selectValue, settingsReply, syncConfig } from "./controls-settings-fixture.ts";
 import { deferred, track } from "./tracks-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 
@@ -87,14 +87,14 @@ test("settings WebDAV sync buttons, privacy, library reload, and import warning"
   assert.equal(urlInput.value, "");
 
   const auto = h.node<HTMLInputElement>("sync-auto-enabled");
-  const interval = h.node<HTMLSelectElement>("sync-check-interval");
+  const interval = h.node<HTMLButtonElement>("sync-check-interval");
   assert.equal(auto.checked, true);
-  assert.equal(interval.classList.contains("settings-select"), true);
+  assert.equal(interval.classList.contains("ds-select"), true);
   assert.equal(interval.value, "10");
-  assert.deepEqual([...interval.options].map(option => option.value), ["5", "10", "30"]);
-  await nextDomEventTurn();
-  interval.value = "30";
-  await h.fire(interval, "change");
+  const intervals = await openSelect(h, interval);
+  assert.deepEqual([...intervals.querySelectorAll<HTMLElement>("[role=option]")].map(option => option.dataset.value), ["5", "10", "30"]);
+  await selectKey(h, intervals, "Escape");
+  await selectValue(h, interval, "30");
   assert.equal(h.calls.some(call => call.command === "set_sync_auto_settings"), false);
 
   const secret = "sync-app-password-9988";
@@ -125,8 +125,7 @@ test("settings WebDAV sync buttons, privacy, library reload, and import warning"
   auto.checked = true;
   await h.fire(auto, "change");
   await nextDomEventTurn();
-  interval.value = "5";
-  await h.fire(interval, "change");
+  await selectValue(h, interval, "5");
   assert.deepEqual(h.calls.findLast(call => call.command === "set_sync_auto_settings")?.args, { autoSync: true, checkIntervalMinutes: 5 });
   assert.ok(h.node("sync-config-status").textContent?.includes(`下次检查：${new Date(1700000600000).toLocaleString("zh-CN")}`));
   assert.equal(listeners().length, 2);

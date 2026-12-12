@@ -1,3 +1,4 @@
+import { openSelect, selectKey, selectValue } from "./controls-settings-fixture.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { playbackFixture, track } from "./playback-ui-fixture.ts";
@@ -307,10 +308,8 @@ test("quality select persists immediately and switches the current track at its 
     }
     return response(audioId, isFallback);
   });
-  const select = h.node<HTMLSelectElement>("audio-quality-select");
+  const select = h.node<HTMLButtonElement>("audio-quality-select");
   assert.equal(select.value, "highest");
-  assert.deepEqual([...select.options].map(option => option.text), ["自动", "高品质", "标准", "省流"]);
-  assert.deepEqual([...select.options].map(option => option.title), ["按可用的最高音质", "AAC · 192 kbps", "AAC · 132 kbps", "AAC · 64 kbps"]);
   assert.equal(h.node("audio-quality-description").textContent, "按可用的最高音质");
   h.core.playListItem("ranking", items, 0); await h.microtasks();
   assert.equal(h.node("player-audio-quality").textContent, "高品质");
@@ -321,7 +320,12 @@ test("quality select persists immediately and switches the current track at its 
   h.media.paused = false;
   h.media.currentTime = 18;
   await h.fire(h.node("open-settings-button"), "click"); h.raf(); await h.microtasks();
-  await nextDomEventTurn(); select.value = "64k"; await h.fire(select, "change");
+  const list = await openSelect(h, select);
+  const options = [...list.querySelectorAll<HTMLElement>("[role=option]")];
+  assert.deepEqual(options.map(option => option.textContent), ["自动", "高品质", "标准", "省流"]);
+  assert.deepEqual(options.map(option => option.title), ["按可用的最高音质", "AAC · 192 kbps", "AAC · 132 kbps", "AAC · 64 kbps"]);
+  await selectKey(h, options[0], "Escape");
+  await selectValue(h, select, "64k");
   assert.equal(h.node("audio-quality-description").textContent, "AAC · 64 kbps");
   assert.equal(h.window.localStorage.getItem("bilibili-music.audio-quality"), "64k");
   assert.equal(h.audio.src, src);
@@ -396,7 +400,7 @@ test("quality menu opens and closes with paired transient listeners and shares t
   await h.fire(h.doc.querySelector("[data-quality='132k']")!, "click");
   assert.equal(h.store.getState().settings.audioQuality, "132k");
   assert.equal(h.window.localStorage.getItem("bilibili-music.audio-quality"), "132k");
-  assert.equal(h.node<HTMLSelectElement>("audio-quality-select").value, "132k");
+  assert.equal(h.node<HTMLButtonElement>("audio-quality-select").value, "132k");
   assert.equal(button.getAttribute("aria-expanded"), "false"); assert.equal(h.doc.activeElement, button);
   assert.equal(h.audio.src, source); assert.equal(h.calls.length, calls);
   assert.equal(h.platform.filter(item => ["play", "pause", "load"].includes(item.operation)).length, media);
@@ -458,7 +462,7 @@ test("choosing a quality reports the actual track in the playback bar and the pr
   for (const [value, name] of [["192k", "高品质"], ["132k", "标准"], ["64k", "省流"], ["highest", "高品质"]]) {
     await h.fire(button, "click");
     await h.fire(h.doc.querySelector(`[data-quality="${value}"]`)!, "click");
-    assert.equal(h.node<HTMLSelectElement>("audio-quality-select").value, value);
+    assert.equal(h.node<HTMLButtonElement>("audio-quality-select").value, value);
     assert.equal(button.textContent, name);
     assert.equal(button.getAttribute("aria-label"), `音质：${name}`);
   }

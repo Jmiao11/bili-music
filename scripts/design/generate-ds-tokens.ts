@@ -22,6 +22,8 @@ export function renderDesignTokens(design: Design) {
   const color = design.color.tokens;
   const themed = [...color, ...design.shadow.tokens];
   const font = { name: "font-sans", value: design.type.families.sans, usage: "系统无衬线字体栈（见 README）。" };
+  const weights = [...new Set(design.type.groups.flatMap(group => group.styles.map(style => style.fontWeight)))]
+    .map(weight => ({ name: "weight-" + weight, value: String(weight), usage: "字体字重。" }));
   const scope = (selector: string, theme: Theme, tokens: Token[], overrides: Record<string, string> = {}) =>
     selector + " {\n" + tokens.map(({ name, value, usage }) =>
       "  /* " + usage + " */\n  --ds-" + name + ": " +
@@ -30,7 +32,7 @@ export function renderDesignTokens(design: Design) {
 
   return [
     "/* 由 docs/design/system/tokens.json 生成，勿手改 */",
-    scope(":root", "dark", [...themed, ...sharedFamilies.flatMap(family => design[family].tokens), font]),
+    scope(":root", "dark", [...themed, ...sharedFamilies.flatMap(family => design[family].tokens), font, ...weights]),
     scope(':root[data-theme="light"]', "light", themed),
     scope(':root[data-theme="dynamic"]', "dynamic", themed),
     scope([

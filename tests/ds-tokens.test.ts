@@ -17,6 +17,16 @@ test("design CSS is byte-identical to generator output", () => {
   execFileSync(process.execPath, [script, "--check"], { stdio: "pipe" });
 });
 
+test("v1.1 uses pink by default and defines the base control tokens", () => {
+  const root = css.match(/^:root \{([^}]+)\}/m)?.[1] ?? "";
+  for (const [name, value] of Object.entries({
+    "accent": "#f28bae", "ink": "#f28bae", "touch": "44px", "listbox-max": "296px",
+    "weight-500": "500", "weight-600": "600",
+  })) {
+    assert.ok(root.includes("--ds-" + name + ": " + value + ";"), name);
+  }
+});
+
 test("each design color is declared in all five theme scopes", () => {
   const scopes = [
     [":root"],

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { controlsSettingsFixture, settingsReply } from "./controls-settings-fixture.ts";
+import { controlsSettingsFixture, openSelect, selectKey, selectValue, settingsReply } from "./controls-settings-fixture.ts";
 import { track, deferred } from "./tracks-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 
@@ -24,19 +24,19 @@ test("settings persist the three modes and only eligible playback uses its store
       return settingsReply(command, args);
     });
     await h.open();
-    const select = h.doc.querySelector<HTMLSelectElement>("#playback-progress-mode")!;
-    assert.deepEqual([...select.options].map(option => [option.value, option.textContent]), [
+    const select = h.doc.querySelector<HTMLButtonElement>("#playback-progress-mode")!;
+    const list = await openSelect(h, select);
+    assert.deepEqual([...list.querySelectorAll<HTMLElement>("[role=option]")].map(option => [option.dataset.value, option.textContent]), [
       ["long_or_multipart", "仅长视频和多 P"], ["all", "所有歌曲"], ["off", "关闭"],
     ]);
+    await selectKey(h, list, "Escape");
     assert.equal(select.value, "long_or_multipart");
     h.core.playListItem("favorites", items, 0); await h.microtasks();
     assert.equal(audio.currentTime, 0);
     assert.equal(h.calls.some(call => call.command === "get_playback_progress"), false);
 
     for (const [i, mode, position] of [[1, "all", 40], [2, "off", 0]] as const) {
-      select.value = mode;
-      await nextDomEventTurn();
-      await h.fire(select, "change");
+      await selectValue(h, select, mode);
       assert.equal(h.store.getState().settings.playbackProgressMode, mode);
       assert.equal(h.window.localStorage.getItem("bilibili-music.playback-progress-mode"), mode);
       h.core.playListItem("favorites", items, i); await h.microtasks();

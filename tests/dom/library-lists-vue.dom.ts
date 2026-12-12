@@ -54,7 +54,7 @@ for (const [page, view, hostId] of [["favorites","favorites","favorites-list"],[
     await queryLibrary(h, "夜曲");
     const host = list();
     assert.equal(h.calls.length, initialCalls);
-    assert.equal(h.doc.querySelector(".view:not([hidden]) .library-filter-count")?.textContent, "找到 2 首");
+    assert.equal(h.doc.querySelector(".view:not([hidden]) .ds-input-count")?.textContent, "找到 2 首");
     assert.deepEqual([...host.querySelectorAll(".library-title-match")].map(mark => mark.textContent), ["夜曲","夜曲"]);
     assert.deepEqual([...host.querySelectorAll(".track-number")].map(node => node.textContent), ["2","4"]);
     assert.equal(host.children[1].getAttribute("title"), "搜索时不可调整顺序");
@@ -90,7 +90,7 @@ test("playlist overview filters cards and distinct playlist occurrences, caps ro
   ];
   libraryReplies(h, playlists);
   await navLibrary(h, "playlists"); await h.advance(800);
-  const count = () => h.doc.querySelector("#view-playlists .library-filter-count")?.textContent;
+  const count = () => h.doc.querySelector("#view-playlists .ds-input-count")?.textContent;
   assert.equal(count(), "2 个歌单 · 211 首");
   const calls = h.calls.length;
   for (let i = 0; i < 10; i++) { await queryLibrary(h, "夜曲"); await queryLibrary(h, ""); }
@@ -161,7 +161,7 @@ test("long library filter windows reach later original rows without initiating l
   const firstIndex = () => filtered.querySelector("button.track")?.getAttribute("data-library-index");
   assert.equal(firstIndex(),"0");
   assert.equal(filtered.querySelectorAll(".track-row").length,48);
-  assert.equal(h.doc.querySelector(".view:not([hidden]) .library-filter-count")?.textContent,"找到 90 首");
+  assert.equal(h.doc.querySelector(".view:not([hidden]) .ds-input-count")?.textContent,"找到 90 首");
   const viewport = h.doc.querySelector<HTMLElement>("#view-favorites")!;
   viewport.scrollTop = 2600;
   const rect = filtered.getBoundingClientRect();

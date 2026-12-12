@@ -158,3 +158,9 @@ FloatingBackdrop仅为公开Vue生命周期/ref导入新增一条精确vueImport
 QueueDrawer/QueueDrawerRow 仅接稳定显示模型、回调、typed ref 与主题投影。queue-drawer-view 缓存 queue 引用、currentIndex 与本地阶段；同引用的纯进度提交跳过抽屉，父索引变化复用其他行模型。展开状态只在行组件本地，子项只读。app/main.ts 后置接线既有 playQueueIndex；playback-core.ts 仅新增导出，函数实现、队列算法、Rust、IPC 合同与 mini 源码均不改。
 
 queue-drawer.ts 沿 shell-stages 的本地 hidden/open + refreshPresentation 模式维护阶段，RAF/transitionend、focus/scrollIntoView 和打开期间 capture keydown 均归控制器。仅入口 click 在启动安装，关闭/过渡 handler 随可见阶段由 Vue 安装；Esc 在设置/资料库/分P模态任一未隐藏时不消费；无外部点击关闭。四个 ref 均无原生显示写入，现有 native-writes 守卫不需新增例外或放宽。FloatingBackdrop 仅抽屉 open 且 image/dynamic 时挂载，复用原 ResizeObserver 生命周期；dynamic-background 浮层几何清单新增 queue: #queue-drawer。
+
+### UI-B1 基础控件端口
+
+设置和合集的下拉框由主窗共享的 DsSelect 渲染。它把只读选项和当前值传给 Reka Select，通过类型化回调提交选值。触发器和下拉项使用 Vue 公开 h 构造，随应用快照同步投影。列表由 SelectPortal 挂到 body，展开期间的定位、焦点和临时监听由 Reka 管理。设置页主题分段的方向键把事件交给外观控制器，由控制器移动焦点并调用既有主题切换入口。
+
+设置投影在 documentElement 写入 --ds-accent、--ds-ink、背景图区域用的 --ds-ink-light 及兼容的 --accent-r/g/b。根节点现有观察器同时观察 data-theme 和 data-image-scheme。迷你窗在原主题消息收到后从现有 RGB 字段识别预设，并按窗口当前亮暗方案写入根节点颜色。两窗的原生写入按完整表达式登记，迷你窗独立构建。

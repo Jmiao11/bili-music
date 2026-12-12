@@ -1,4 +1,4 @@
-import { accentChannels } from "./settings-state.ts";
+import { ACCENT_COLORS } from "./settings-state.ts";
 import type { SettingsSnapshot } from "./settings-state.ts";
 import { formatLocalDateTime, parseTimestampMs } from "../../shared/timestamp.ts";
 type SettingsControl = Readonly<{ text?: string; placeholder?: string; value?: string; valueVersion?: number; checked?: boolean; checkedVersion?: number; disabled?: boolean; title?: string | null; selected?: boolean; color?: string }>;
@@ -27,7 +27,11 @@ function createSettingsControlsProjection() {
         write(name + "Slider", { value: String(value) }); write(name + "Value", { text: value + suffix });
       }
     }
-    if (view.accent && view.accent !== before?.accent) for (const color of ["pink", "blue", "purple", "green", "orange", "cyan"]) write("accent:" + color, { checked: state.accentColor === color, color: 'rgb(' + accentChannels(color, view.accent.theme).join(', ') + ')' });
+    if (view.accent && view.accent !== before?.accent) {
+      for (const [color, preset] of Object.entries(ACCENT_COLORS)) {
+        write("accent:" + color, { checked: state.accentColor === color, color: preset.accent });
+      }
+    }
     if (view.backgroundVersion && view.backgroundVersion !== before?.backgroundVersion) write("backgroundName", { text: state.background ? state.background.displayName + ' · ' + state.background.width + '×' + state.background.height : "使用默认背景", title: state.background?.path ?? null });
     if (view.notice && view.notice !== before?.notice) write("appearanceStatus", { text: view.notice.text });
     if (previous && view.chooseDisabled !== before?.chooseDisabled) write("chooseBackgroundButton", { disabled: view.chooseDisabled });
@@ -48,7 +52,7 @@ function createSettingsControlsProjection() {
     if (cache.usageText !== null && cache.usageText !== before?.cache.usageText) write("audioCacheUsage", { text: cache.usageText });
     if (cache.clearDisabled !== null && cache.clearDisabled !== before?.cache.clearDisabled) write("clearAudioCacheButton", { disabled: cache.clearDisabled });
     const ai = view.ai;
-    if (ai.fieldsVersion && ai.fieldsVersion !== before?.ai.fieldsVersion) { write("aiApiFormatSelect", { value: state.ai.apiFormat }); write("aiBaseUrlInput", { value: state.ai.baseUrl }); write("aiModelInput", { value: state.ai.model }); }
+    if (ai.fieldsVersion && ai.fieldsVersion !== before?.ai.fieldsVersion) { write("aiBaseUrlInput", { value: state.ai.baseUrl }); write("aiModelInput", { value: state.ai.model }); }
     if (ai.text !== null && ai.text !== before?.ai.text) write("aiConfigStatus", { text: ai.text });
     if (ai.saveDisabled !== null && ai.saveDisabled !== before?.ai.saveDisabled) write("saveAiConfigButton", { disabled: ai.saveDisabled });
     if (ai.testDisabled !== null && ai.testDisabled !== before?.ai.testDisabled) write("testAiConnectionButton", { disabled: ai.testDisabled });

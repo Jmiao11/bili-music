@@ -38,3 +38,8 @@
 - **棘轮**：每完成一个批次，从基线里删掉已清理的条目，基线只减不增。
 - 合理例外（如滑块拇指的 `#fff`、SVG 内部图形）用带理由的行内注释豁免：`/* stylelint-disable-next-line … -- 理由 */`。
 - 守卫测试：`backdrop-filter` 必须与 `-webkit-backdrop-filter` 成对（沿用 UI-15d 的测试）。
+
+## 强调色（批次 ①）
+- 设置键不变：`purple`、`pink`、`orange`、`green`、`cyan`、`blue`。各键的颜色换成 README「强调色」表里的值：深色与动态主题用 accent，浅色主题用 ink。
+- 默认值仍是 `pink`（颜色从 #FB7299 换成 #f28bae），不需要任何迁移。
+- 设置一个强调色时，同时写入新令牌 `--ds-accent` 与 `--ds-ink`，以及旧变量 `--accent-r/g/b`（旧变量在浅色主题下取 ink 值，与旧逻辑一致），这样尚未迁移的界面也换成新色。
