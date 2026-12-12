@@ -1,0 +1,41 @@
+<!-- @dsCard group="表单" height=220 subtitle="六个预设强调色；点选后右侧示例立即换色（浅色主题下文字与细指示自动用 ink）" -->
+<div class="bm-scope" id="ap" style="display:grid;grid-template-columns:auto 1fr;gap:40px;align-items:start;padding:28px;background:var(--air)">
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <span class="bm-field-label">强调色</span>
+    <div class="bm-swatches" role="radiogroup" aria-label="强调色">
+      <label class="bm-swatch" style="--c:#f28bae"><input type="radio" name="acc" value="pink" checked /><span></span><em>粉</em></label>
+      <label class="bm-swatch" style="--c:#f0a35e"><input type="radio" name="acc" value="orange" /><span></span><em>橙</em></label>
+      <label class="bm-swatch" style="--c:#5ed3a8"><input type="radio" name="acc" value="green" /><span></span><em>绿</em></label>
+      <label class="bm-swatch" style="--c:#30c2d8"><input type="radio" name="acc" value="cyan" /><span></span><em>青</em></label>
+      <label class="bm-swatch" style="--c:#70b3f7"><input type="radio" name="acc" value="blue" /><span></span><em>蓝</em></label>
+      <label class="bm-swatch" style="--c:#a594ff"><input type="radio" name="acc" value="purple" /><span></span><em>紫</em></label>
+    </div>
+  </div>
+  <div id="demo" style="display:flex;flex-direction:column;gap:16px;padding:18px 20px;border-radius:var(--radius-lg);background:var(--paper);max-width:340px">
+    <div style="display:flex;gap:10px;align-items:center">
+      <button class="bm-btn bm-btn--primary"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>播放全部</button>
+      <span class="bm-switch"><input type="checkbox" role="switch" checked aria-label="示例开关" /><span></span></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;font-size:13px">
+      <span class="bm-eq" aria-hidden="true"><i></i><i></i><i></i></span><span style="color:var(--ink);font-weight:500">夜空中的星</span><span style="color:var(--text-3);font-size:12px">正在播放</span>
+    </div>
+    <label style="display:flex;align-items:center;gap:10px"><input class="bm-range bm-range--setting" type="range" min="0" max="100" value="62" style="flex:1;--p:62%" aria-label="示例滑块" /><span class="bm-range-value">62</span></label>
+  </div>
+</div>
+<script>
+(function () {
+  var ink = { purple: '#544b86', pink: '#7f4659', orange: '#7e532d', green: '#2d6e56', cyan: '#146471', blue: '#375c82' };
+  var root = document.getElementById('ap');
+  function isLight() { return getComputedStyle(root).getPropertyValue('--text').trim().toLowerCase() === '#121214'; }
+  function apply() {
+    var r = root.querySelector('input[name=acc]:checked'), c = r.parentNode.style.getPropertyValue('--c');
+    root.style.setProperty('--accent', c);
+    root.style.setProperty('--ink', isLight() ? ink[r.value] : c);
+  }
+  root.addEventListener('change', function (e) { if (e.target.name === 'acc') apply(); });
+  var range = root.querySelector('.bm-range');
+  range.addEventListener('input', function () { range.style.setProperty('--p', range.value + '%'); range.nextElementSibling.textContent = range.value; });
+  new MutationObserver(apply).observe(document.documentElement, { attributes: true, subtree: false });
+  apply();
+})();
+</script>

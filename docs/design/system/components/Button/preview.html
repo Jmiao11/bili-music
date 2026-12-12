@@ -1,7 +1,27 @@
-<!-- @dsCard group="基础控件" height=120 subtitle="主按钮 / 次级按钮" -->
-<div class="bm-scope" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:28px;background:var(--air)">
-  <button class="bm-btn bm-btn--primary"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>播放全部</button>
-  <button class="bm-btn">随机播放</button>
-  <button class="bm-btn">导入 B 站收藏夹</button>
-  <button class="bm-btn" disabled style="opacity:.4;cursor:default">不可用</button>
+<!-- @dsCard group="基础控件" height=230 subtitle="主 / 次级 / 安静 / 危险 · 标准 36 与小号 28 · 录制快捷键" -->
+<div class="bm-scope" style="display:flex;flex-direction:column;gap:18px;padding:24px 28px;background:var(--air)">
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <button class="bm-btn bm-btn--primary"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>播放全部</button>
+    <button class="bm-btn">随机播放</button>
+    <button class="bm-btn bm-btn--quiet">取消</button>
+    <button class="bm-btn bm-btn--danger">删除歌单</button>
+    <button class="bm-btn" disabled>不可用</button>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <button class="bm-btn bm-btn--sm">导入</button>
+    <button class="bm-btn bm-btn--sm bm-btn--quiet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7M20 4v4.7h-4.7M20 12a8 8 0 0 1-13.7 5.6L4 15.3M4 20v-4.7h4.7"/></svg>换一批</button>
+    <button class="bm-btn bm-btn--sm bm-btn--quiet bm-btn--danger">清空</button>
+    <span style="width:1px;height:20px;background:var(--line);margin:0 6px"></span>
+    <span style="font-size:12px;color:var(--text-3)">播放 / 暂停</span>
+    <button class="bm-btn bm-btn--sm" id="rec">Ctrl + Alt + P</button>
+  </div>
 </div>
+<script>
+(function () {
+  var b = document.getElementById('rec'), label = b.textContent;
+  b.addEventListener('click', function () {
+    var on = b.classList.toggle('is-recording');
+    b.textContent = on ? '按下新的组合键…' : label;
+  });
+})();
+</script>
