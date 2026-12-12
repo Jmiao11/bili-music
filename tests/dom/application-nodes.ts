@@ -6,9 +6,9 @@ const searchKeyword = document.querySelector<HTMLInputElement>("#search-keyword"
 
 const searchButton = document.querySelector<HTMLButtonElement>("#search-button")!;
 
-const musicTabs = [...document.querySelectorAll<HTMLButtonElement>(".music-tab[data-tids]")];
+const musicTabs = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"][data-tids]')];
 
-const sortModeTabs = [...document.querySelectorAll<HTMLButtonElement & { dataset: DOMStringMap & { sortMode: string } }>(".music-tab[data-sort-mode]")];
+const sortModeTabs = [...document.querySelectorAll<HTMLButtonElement & { dataset: DOMStringMap & { sortMode: string } }>('[role="tab"][data-sort-mode]')];
 
 const searchStatus = document.querySelector<HTMLParagraphElement>("#search-status")!;
 

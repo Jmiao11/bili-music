@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { nextDomEventTurn } from "./event-turn.ts";
 import { fixture, responses } from "./tracks-fixture.ts";
 import { playbackStructure } from "./playback-ui-fixture.ts";
 
@@ -24,13 +26,39 @@ async function settingsReply(command: string, args: Record<string, unknown> = {}
   if (command === "choose_background_image") return { path: "X:/test/背景.jpg", displayName: "背景.jpg", dataUrl: "data:image/jpeg;base64,/9j/2Q==", width: 2, height: 3 };
   return responses()(command);
 }
-async function controlsSettingsFixture(options: {privacy?:boolean;displayCounters?:boolean;shortcutReply?:Promise<unknown>;normalizationFailure?:boolean;initialSync?:CommandContract.SyncConfigView} = {}) {
-  const h = await fixture({ playback: true, settingsPrivacy: options.privacy, displayCounters: options.displayCounters, shortcutReply:options.shortcutReply, normalizationFailure:options.normalizationFailure, initialSync:options.initialSync });
+async function controlsSettingsFixture(options: {privacy?:boolean;displayCounters?:boolean;shortcutReply?:Promise<unknown>;normalizationFailure?:boolean;initialSync?:CommandContract.SyncConfigView;queueCounters?:boolean} = {}) {
+  const h = await fixture({ playback: true, settingsPrivacy: options.privacy, displayCounters: options.displayCounters, shortcutReply:options.shortcutReply, normalizationFailure:options.normalizationFailure, initialSync:options.initialSync, queueCounters: options.queueCounters });
   const node = <T extends HTMLElement = HTMLElement>(id: string) => h.doc.getElementById(id) as T;
   h.reply(settingsReply);
   const input = async (id: string, value: string, event = "input") => { node<HTMLInputElement>(id).value = value; await h.fire(node(id), event); };
   const open = async () => { await h.fire(node("open-settings-button"), "click"); h.raf(); await h.microtasks(); };
   return { ...h, node, input, open };
 }
+type SelectFixture = Pick<Awaited<ReturnType<typeof fixture>>, "doc" | "fire" | "raf" | "advance">;
+async function selectKey(h: SelectFixture, target: EventTarget, key: string) {
+  await nextDomEventTurn();
+  await h.fire(target, "keydown", { key, code: key === " " ? "Space" : key });
+  await nextDomEventTurn();
+  await h.advance(0);
+  h.raf();
+  await h.advance(0);
+}
+async function openSelect(h: SelectFixture, trigger: HTMLButtonElement, key = "Enter") {
+  const details = trigger.closest("details");
+  if (details && !details.open) await h.fire(details.querySelector("summary")!, "click");
+  trigger.focus();
+  await selectKey(h, trigger, key);
+  const list = h.doc.body.querySelector<HTMLElement>(".ds-listbox[role=listbox]");
+  assert.ok(list, "Select opens a listbox in the body");
+  return list;
+}
+async function selectValue(h: SelectFixture, trigger: HTMLButtonElement, value: string) {
+  const list = await openSelect(h, trigger);
+  const option = [...list.querySelectorAll<HTMLElement>("[role=option]")].find(item => item.dataset.value === value);
+  assert.ok(option, "Select has option " + value);
+  option.focus();
+  await selectKey(h, option, "Enter");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+}
 const controlsStructure = playbackStructure;
-export { aiConfig, controlsSettingsFixture, controlsStructure, settingsReply, syncConfig };
+export { aiConfig, controlsSettingsFixture, controlsStructure, openSelect, selectKey, selectValue, settingsReply, syncConfig };

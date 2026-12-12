@@ -65,7 +65,10 @@ const allowedWrites:Readonly<Record<string,string>>={
   "ui/features/settings/settings-view.ts:dom.root.style.removeProperty(property)": "documentElement 平台、主题与启动属性",
   "ui/features/settings/settings-view.ts:dom.root.style.setProperty(\"--glass-blur\",state.glassBlur+\"px\")": "documentElement 平台、主题与启动属性",
   "ui/features/settings/settings-view.ts:dom.root.style.setProperty(\"--background-dim\",String(state.backgroundDim/100))": "documentElement 平台、主题与启动属性",
-  "ui/features/settings/settings-view.ts:dom.root.style.setProperty('--accent-'+['r','g','b'][index],String(channel))": "documentElement 平台、主题与启动属性",
+  "ui/features/settings/settings-view.ts:dom.root.style.setProperty(\"--ds-accent\", accent)": "主窗口根节点强调色令牌",
+  "ui/features/settings/settings-view.ts:dom.root.style.setProperty(\"--ds-ink\", ink)": "主窗口根节点强调色令牌",
+  "ui/features/settings/settings-view.ts:dom.root.style.setProperty(\"--ds-ink-light\", accentValues(state.accentColor, \"light\").ink)": "主窗口背景图子区域浅色墨色令牌",
+  "ui/features/settings/settings-view.ts:dom.root.style.setProperty(\"--accent-\" + [\"r\", \"g\", \"b\"][index], String(channel))": "主窗口根节点兼容强调色通道",
   "ui/features/settings/settings-view.ts:dom.root.style.setProperty(\"--app-background\",'url(\"'+state.background.dataUrl+'\")')": "documentElement 平台、主题与启动属性",
   "ui/features/settings/settings-view.ts:dom.root.style.removeProperty(\"--app-background\")": "documentElement 平台、主题与启动属性",
   "ui/features/playback/playback-core.ts:audio.removeAttribute(\"src\")": "Vue 宿主外唯一 audio",
@@ -76,9 +79,9 @@ const allowedWrites:Readonly<Record<string,string>>={
   "ui/features/search/search.ts:searchResults.scrollTop = 0": "再次点击搜索侧栏项时由控制器回顶",
   "ui/app/main-window-ready.ts:startupRoot.dataset.startupComplete = \"true\"": "documentElement 平台、主题与启动属性",
   "ui/mini/window-controller.ts:root.dataset.theme = [\"light\", \"image\", \"dynamic\"].includes(state.theme ?? \"\") ? state.theme ?? \"dark\" : \"dark\"": "documentElement 平台、主题与启动属性",
-  "ui/mini/window-controller.ts:root.style.setProperty(\"--accent-r\",String(Number(state.accent.r)||0))": "documentElement 平台、主题与启动属性",
-  "ui/mini/window-controller.ts:root.style.setProperty(\"--accent-g\",String(Number(state.accent.g)||0))": "documentElement 平台、主题与启动属性",
-  "ui/mini/window-controller.ts:root.style.setProperty(\"--accent-b\",String(Number(state.accent.b)||0))": "documentElement 平台、主题与启动属性"
+  "ui/mini/window-controller.ts:root.style.setProperty(\"--ds-accent\", preset?.accent ?? ink)": "迷你窗口根节点强调色令牌",
+  "ui/mini/window-controller.ts:root.style.setProperty(\"--ds-ink\", ink)": "迷你窗口根节点强调色令牌",
+  "ui/mini/window-controller.ts:root.style.setProperty(\"--accent-\" + name, String(parseInt(ink.slice(index * 2 + 1, index * 2 + 3), 16)))": "迷你窗口根节点兼容强调色通道"
 };
 function checkNativeWrites(root:string):void {
   const used=new Set<string>();

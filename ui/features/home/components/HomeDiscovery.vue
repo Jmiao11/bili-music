@@ -81,7 +81,7 @@ function activateCard(event: MouseEvent): void {
     <section v-if="items.length" class="home-recent" aria-labelledby="home-recent-title">
       <header class="home-recent-head">
         <h2 id="home-recent-title">最近播放</h2>
-        <button class="home-text-button" type="button" @click="callbacks.openRecent">查看全部 ›</button>
+        <button class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" @click="callbacks.openRecent">查看全部 ›</button>
       </header>
       <ul class="home-recent-items">
         <li v-for="(item, index) in items.slice(0, 10)" :key="item.bvid">
@@ -94,11 +94,11 @@ function activateCard(event: MouseEvent): void {
       </ul>
     </section>
 
-    <p v-if="!home.aiHasKey" id="home-setup-hint" class="home-discovery-setup">配置 API Key 后，这里还会出现 AI 生成的专属推荐 · <button id="home-setup-settings" type="button" class="home-text-button" @click="callbacks.setup">去设置</button></p>
+    <p v-if="!home.aiHasKey" id="home-setup-hint" class="home-discovery-setup">配置 API Key 后，这里还会出现 AI 生成的专属推荐 · <button id="home-setup-settings" type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" @click="callbacks.setup">去设置</button></p>
   </div>
 
   <section v-else class="home-feed-detail" :data-feed="home.view.section" aria-labelledby="home-feed-title">
-    <button :ref="node => focusRefs.homeFeedBack(node as HTMLButtonElement | null)" class="home-feed-back secondary-button" type="button" @click="callbacks.openFeed(null)">‹ 发现音乐</button>
+    <button :ref="node => focusRefs.homeFeedBack(node as HTMLButtonElement | null)" class="home-feed-back ds-btn ds-body" type="button" @click="callbacks.openFeed(null)">‹ 发现音乐</button>
     <header class="home-feed-head">
       <StackedCover :tracks="sourceTracks(home.view.section)" :tone="feedTones[home.view.section]" :shown="true" :nominal-side="160" />
       <div class="home-feed-copy">
@@ -108,13 +108,13 @@ function activateCard(event: MouseEvent): void {
         <p v-if="home.view.section === 'forYou' && home.forYouSeeds.length" class="home-feed-seeds" :title="seedLabel()">{{ seedLabel() }}</p>
         <p v-if="home.view.section === 'ai' && home.description" class="home-feed-seeds" :title="home.description">描述：{{ home.description }}</p>
         <div class="home-feed-actions">
-          <button class="primary-cta" type="button" :disabled="!feedItems(home.view.section).length" @click="callbacks.playFeed(home.view.section)"><Icon name="play" :size="14" />播放全部</button>
-          <button v-if="home.view.section !== 'ai'" class="secondary-button" type="button" :disabled="home.cooling || home.feed[home.view.section].busy" :title="home.cooling ? '刚刚更新，请稍后再试' : undefined" @click="callbacks.retryFeed(home.view.section)">刷新</button>
+          <button class="ds-btn ds-btn--primary ds-label" type="button" :disabled="!feedItems(home.view.section).length" @click="callbacks.playFeed(home.view.section)"><Icon name="play" :size="14" />播放全部</button>
+          <button v-if="home.view.section !== 'ai'" class="ds-btn ds-body" type="button" :disabled="home.cooling || home.feed[home.view.section].busy" :title="home.cooling ? '刚刚更新，请稍后再试' : undefined" @click="callbacks.retryFeed(home.view.section)">刷新</button>
         </div>
         <slot v-if="home.view.section === 'ai'" name="ai-feedback" />
         <div v-else class="home-feed-feedback" role="status" aria-live="polite">
           <span v-if="home.feed[home.view.section].busy">正在{{ home[home.view.section].length ? '刷新' : '加载' }}{{ homeFeeds[home.view.section].title }}…</span>
-          <button v-else-if="home.feed[home.view.section].notice" class="home-text-button" type="button" :disabled="home.feed[home.view.section].restricted && home.cooling" @click="callbacks.retryFeed(home.view.section)">{{ home.feed[home.view.section].notice }}</button>
+          <button v-else-if="home.feed[home.view.section].notice" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" :disabled="home.feed[home.view.section].restricted && home.cooling" @click="callbacks.retryFeed(home.view.section)">{{ home.feed[home.view.section].notice }}</button>
         </div>
       </div>
     </header>

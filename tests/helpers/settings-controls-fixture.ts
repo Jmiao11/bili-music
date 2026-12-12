@@ -21,11 +21,11 @@ function attachSettingsControlPorts(context: vm.Context, clearKey = false) {
   context.installSettingsCallbacks ??= (next: Partial<SettingsCallbacks>) => {
     Object.assign(handlers, next);
     for (const [key, name] of [["chooseBackground", "chooseBackgroundButton"], ["resetBackground", "resetBackgroundButton"], ["saveAi", "saveAiConfigButton"], ["testAi", "testAiConnectionButton"], ["clearCache", "clearAudioCacheButton"], ["clearHistory", "clearSearchHistoryButton"], ["exportData", "exportDataButton"], ["importData", "importDataButton"], ["purge", "purgeUnavailableTracksButton"]] as const) if (next[key]) bind(key, node(name), "click");
-    if (next.aiFormat) bind("aiFormat", node("aiApiFormatSelect"), "change");
+    if (next.aiFormat) bind("aiFormat", node("aiApiFormatSelect"), "change", () => [node("aiApiFormatSelect").value]);
     if (next.source) bind("source", node("streamSourceSelect"), "change", () => [node("streamSourceSelect").value]);
     if (next.normalization) bind("normalization", node("loudnessNormalizationToggle"), "change", () => [node("loudnessNormalizationToggle").checked]);
     if (next.slider) for (const [kind, name] of [["blur", "glassBlurSlider"], ["dim", "backgroundDimSlider"]]) bind("slider", node(name), "input", () => [kind, node(name).value], name);
-    if (next.cache) for (const name of ["audioCacheEnabled", "audioCacheCapacity"]) bind("cache", node(name), "change", () => [], name);
+    if (next.cache) for (const name of ["audioCacheEnabled", "audioCacheCapacity"]) bind("cache", node(name), "change", () => [node("audioCacheEnabled").checked, Number(node("audioCacheCapacity").value)], name);
     if (next.collection) for (const [kind, name] of [["order", "shuffleCollectionOrder"], ["limit", "shuffleCollectionLimit"]]) bind("collection", node(name), "change", () => [kind, node(name).value], name);
     for (const button of context.themeOptions ?? []) if (next.theme) bind("theme", button, "click", () => [button.dataset.themeOption], button.dataset.themeOption);
     for (const button of context.accentColorOptions ?? []) if (next.accent) bind("accent", button, "change", () => [button.value], button.value);

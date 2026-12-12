@@ -10,12 +10,12 @@ const source = readFileSync(path.join(import.meta.dirname, "../ui/features/setti
 const code = sourceSlice(source, "ui/features/settings/appearance.ts", "const THEME_KEY", "const VOLUME_KEY")
   + sourceSlice(source, "ui/features/settings/appearance.ts", "function readAccentColor(", "function resetBackground(");
 const expected: Record<string, Record<string, number[]>> = {
-  pink: { dark: [251, 114, 153], light: [164, 41, 76] },
-  blue: { dark: [122, 166, 231], light: [40, 88, 161] },
-  purple: { dark: [189, 145, 236], light: [120, 48, 194] },
-  green: { dark: [87, 185, 65], light: [40, 102, 25] },
-  orange: { dark: [224, 146, 77], light: [128, 77, 32] },
-  cyan: { dark: [73, 178, 191], light: [27, 98, 106] },
+  pink: { dark: [242, 139, 174], light: [127, 70, 89] },
+  orange: { dark: [240, 163, 94], light: [126, 83, 45] },
+  green: { dark: [94, 211, 168], light: [45, 110, 86] },
+  cyan: { dark: [48, 194, 216], light: [20, 100, 113] },
+  blue: { dark: [112, 179, 247], light: [55, 92, 130] },
+  purple: { dark: [165, 148, 255], light: [84, 75, 134] },
 };
 const colorKey = "bilibili-music.accent-color";
 
@@ -46,7 +46,7 @@ function setup(color = "pink", failWrites = false) {
       constructor(callback: () => void) { notify = callback; }
       observe(target: unknown, options: unknown) {
         assert.equal(target, root);
-        assert.deepEqual(JSON.parse(JSON.stringify(options)), { attributes: true, attributeFilter: ["data-theme"] });
+        assert.deepEqual(JSON.parse(JSON.stringify(options)), { attributes: true, attributeFilter: ["data-theme", "data-image-scheme"] });
       }
     },
     localStorage: {
@@ -68,7 +68,7 @@ function check(state: ReturnType<typeof setup>, color: string, theme: string) {
   assert.deepEqual(["r", "g", "b"].map(c => Number(state.root.style[`--accent-${c}`])), expected[color][variant]);
   assert.deepEqual(state.options.filter(o => o.checked).map(o => o.value), [color]);
   for (const option of state.options) {
-    assert.equal(option.nextElementSibling.style.backgroundColor, `rgb(${expected[option.value][variant].join(", ")})`);
+    assert.equal(option.nextElementSibling.style.backgroundColor, "#" + expected[option.value].dark.map(channel => channel.toString(16).padStart(2, "0")).join(""));
   }
 }
 

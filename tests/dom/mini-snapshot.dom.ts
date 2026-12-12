@@ -38,7 +38,7 @@ test("mini snapshot uses applied accent variant and exposes only approved non-se
   store.actions.playbackRequest.activateAudio(1, "private-audio-sentinel", 123);
   const snapshot = selectMiniPlayerSnapshot(store.getState());
   assert.equal(JSON.stringify(snapshot).includes("private-audio-sentinel"), false);
-  assert.deepEqual(snapshot.accent, { r: 122, g: 166, b: 231 });
+  assert.deepEqual(snapshot.accent, { r: 112, g: 179, b: 247 });
   assert.equal(snapshot.theme, "light");
   assert.deepEqual(Object.keys(snapshot).sort(), ["accent", "canNext", "canPrevious", "hasCurrent", "isFavorited", "isPlaying", "theme", "thumbnailUrl", "title", "uploader"]);
   store.actions.playbackDisplay.setCurrentTrack({ bvid: "BV0000000001", title: "沉浸页曲目" });

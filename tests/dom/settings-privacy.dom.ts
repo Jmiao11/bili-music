@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { controlsSettingsFixture, settingsReply } from "./controls-settings-fixture.ts";
+import { controlsSettingsFixture, selectValue, settingsReply } from "./controls-settings-fixture.ts";
 
 type ProbeVNode = { props?: unknown; children?: unknown; component?: { props?: unknown; subTree?: ProbeVNode } | null };
 function componentProps(root: HTMLElement): unknown[] {
@@ -13,7 +13,14 @@ function componentProps(root: HTMLElement): unknown[] {
   visit((root as HTMLElement & { _vnode?: ProbeVNode })._vnode); return values;
 }
 function serialize(value: unknown): string {
-  return JSON.stringify(value, (_name, item: unknown) => item instanceof Map ? [...item] : item instanceof Set ? [...item] : item instanceof Error ? item.message : item) ?? "";
+  const seen = new WeakSet<object>();
+  return JSON.stringify(value, (_name, item: unknown) => {
+    if (typeof item === "object" && item !== null) {
+      if (seen.has(item)) return undefined;
+      seen.add(item);
+    }
+    return item instanceof Map ? [...item] : item instanceof Set ? [...item] : item instanceof Error ? item.message : item;
+  }) ?? "";
 }
 
 for (const mode of ["save", "test"] as const) test(`settings ${mode} keeps a temporary key out of snapshots props diagnostics errors mini and startup IPC`, async t => {
@@ -60,10 +67,16 @@ test("settings input and repeated slider commits skip every list and playback co
 
 test("settings field versions preserve drafts and force requested writes before actions return", async t => {
   const h=await controlsSettingsFixture(); t.after(h.dispose); await h.open();
-  const source=h.node<HTMLSelectElement>("stream-source-select"); source.value="auto";
+  const source = h.node<HTMLButtonElement>("stream-source-select");
+  h.reply(async (command, args) => command === "get_stream_source" ? "auto" : settingsReply(command, args));
+  await h.store.actions.settings.restoreSource();
+  assert.equal(source.value, "auto");
   h.store.actions.settings.setNotice("只更新提示"); assert.equal(source.value,"auto");
+  h.reply(settingsReply);
   await h.store.actions.settings.restoreSource(); assert.equal(source.value,"guest");
-  const order=h.node<HTMLSelectElement>("shuffle-collection-order"); order.value="sequential";
+  const order = h.node<HTMLButtonElement>("shuffle-collection-order");
+  await selectValue(h, order, "sequential");
+  assert.equal(order.value, "sequential");
   h.store.actions.settings.restoreCollection("random","all"); assert.equal(order.value,"random");
   const normalization=h.node<HTMLInputElement>("loudness-normalization-toggle"); normalization.checked=true;
   h.store.actions.playbackSettings.setNormalizationEnabled(false); assert.equal(normalization.checked,false);
