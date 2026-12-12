@@ -1,0 +1,21 @@
+<!-- @dsCard group="基础控件" height=120 subtitle="搜索分区、主题选择" -->
+<div class="bm-scope" style="display:flex;gap:24px;align-items:center;flex-wrap:wrap;padding:28px;background:var(--air);font-size:12px;color:var(--text-3)">
+  <span style="display:flex;gap:10px;align-items:center">分区
+    <span class="bm-seg" role="group" aria-label="分区" id="seg-a">
+      <button aria-pressed="true">全部</button><button aria-pressed="false">原创</button><button aria-pressed="false">翻唱</button>
+    </span>
+  </span>
+  <span style="display:flex;gap:10px;align-items:center">主题
+    <span class="bm-seg" role="group" aria-label="主题" id="seg-b">
+      <button aria-pressed="true">深色</button><button aria-pressed="false">浅色</button><button aria-pressed="false">动态</button>
+    </span>
+  </span>
+</div>
+<script>
+document.querySelectorAll('.bm-seg').forEach(function (g) {
+  g.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    g.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+  });
+});
+</script>

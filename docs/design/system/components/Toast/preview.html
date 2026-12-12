@@ -1,0 +1,10 @@
+<!-- @dsCard group="浮层" height=170 subtitle="提示条：浮在播放栏上方，可带一个动作" -->
+<div class="bm-scope" style="position:relative;height:150px;overflow:hidden;background:var(--air)">
+  <div aria-hidden="true" style="position:absolute;inset:0;padding:10px 24px;display:flex;flex-direction:column;gap:8px">
+    <div style="height:40px;border-radius:10px;background:#2B4C7E;opacity:.9"></div><div style="height:40px;border-radius:10px;background:#1F3B2D;opacity:.9"></div><div style="height:40px;border-radius:10px;background:#5C2A2A;opacity:.9"></div>
+  </div>
+  <div style="position:absolute;left:0;right:0;top:24px;display:flex;flex-direction:column;align-items:center;gap:14px" id="stack">
+    <div class="bm-glass bm-toast" role="status"><span>从 01:23 继续</span><button class="bm-btn" style="height:30px;padding:0 14px;font-size:12px">从头播放</button></div>
+    <div class="bm-glass bm-toast" role="status" style="padding-right:18px;animation-delay:120ms"><span>已加入我的收藏</span></div>
+  </div>
+</div>

@@ -1,0 +1,52 @@
+<!-- @dsCard group="材质" height=330 subtitle="磨砂 / 折射（透镜位移图，Chromium）/ 实色" -->
+<div class="bm-scope" style="position:relative;height:300px;overflow:hidden;background:var(--air)">
+  <div id="scroller" aria-hidden="true" style="position:absolute;left:0;right:0;top:0;padding:12px 24px;animation:bm-scroll 12s linear infinite alternate"></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="bm-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage id="lens-map" x="0" y="0" width="360" height="64" preserveAspectRatio="none" result="map"/>
+      <feDisplacementMap in="SourceGraphic" in2="map" scale="46" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </svg>
+  <div style="position:absolute;left:0;right:0;top:20px;display:flex;flex-direction:column;align-items:center;gap:22px">
+    <div class="bm-glass" data-glass="frosted" style="width:360px;height:64px;border-radius:32px;display:flex;align-items:center;justify-content:center"><span style="font-size:13px;font-weight:500">磨砂 · 全平台基础方案</span></div>
+    <div class="bm-glass" data-glass="refract" style="width:360px;height:64px;border-radius:32px;display:flex;align-items:center;justify-content:center"><span style="font-size:13px;font-weight:500">折射 · 透镜位移图（WebKit 下回落磨砂）</span></div>
+    <div class="bm-glass" data-glass="solid" style="width:360px;height:64px;border-radius:32px;display:flex;align-items:center;justify-content:center"><span style="font-size:13px;font-weight:500">实色 · 降级与减少透明度</span></div>
+  </div>
+  <style>@keyframes bm-scroll{to{transform:translateY(-320px)}}@media (prefers-reduced-motion: reduce){#scroller{animation:none}}</style>
+</div>
+<script>
+(function () {
+  // 背景：会滚动的真实内容（封面 + 文字行），玻璃下面必须有它
+  var P = [['#2B4C7E','#F2C14E','#E86A33'],['#1F3B2D','#9BC53D','#F4F1DE'],['#3D2C5E','#E0607E','#F9C80E'],['#0F4C5C','#5FA8D3','#F5F5F5'],['#5C2A2A','#E8A87C','#F3E8D2'],['#14213D','#FCA311','#E5E5E5']];
+  var T = ['晴天 · 吉他现场','夜空中的星','山海之间','追光','晚风来信','沿途有你','云边旅人','海岸线','那些年','星河漫游','给明天的歌','下雨之前'];
+  var html = '<div style="display:grid;grid-template-columns:repeat(9,1fr);gap:12px">';
+  for (var i = 0; i < 63; i++) {
+    var p = P[i % 6], v = i % 3;
+    var art = v === 0 ? '<circle cx="50" cy="42" r="21" fill="' + p[1] + '"/><rect y="62" width="100" height="38" fill="' + p[2] + '"/>' : v === 1 ? '<circle cx="50" cy="50" r="29" fill="none" stroke="' + p[1] + '" stroke-width="10"/><circle cx="50" cy="50" r="9" fill="' + p[2] + '"/>' : '<polygon points="0,100 100,28 100,100" fill="' + p[1] + '"/><circle cx="30" cy="32" r="12" fill="' + p[2] + '"/>';
+    html += '<div><svg viewBox="0 0 100 100" style="display:block;width:100%;aspect-ratio:1;border-radius:10px"><rect width="100" height="100" fill="' + p[0] + '"/>' + art + '</svg><div style="font-size:11px;font-weight:500;margin-top:4px;white-space:nowrap;overflow:hidden">' + T[i % 12] + '</div></div>';
+  }
+  html += '</div>';
+  document.getElementById('scroller').innerHTML = html;
+
+  // 透镜位移图：按胶囊形状生成，边缘 18px 内向里折射；只在形状变化时重算
+  function lensMap(w, h, r, bezel) {
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var g = c.getContext('2d'), img = g.createImageData(w, h), d = img.data;
+    function sd(x, y) { // 圆角矩形的有向距离（内部为负）
+      var qx = Math.abs(x - w / 2) - (w / 2 - r), qy = Math.abs(y - h / 2) - (h / 2 - r);
+      return Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - r;
+    }
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      var k = (y * w + x) * 4, s = -sd(x + .5, y + .5), dx = 0, dy = 0;
+      if (s > 0 && s < bezel) {
+        var nx = sd(x + 1.5, y + .5) - sd(x - .5, y + .5), ny = sd(x + .5, y + 1.5) - sd(x + .5, y - .5), n = Math.hypot(nx, ny) || 1;
+        var m = Math.pow(1 - s / bezel, 2); dx = nx / n * m; dy = ny / n * m;
+      }
+      d[k] = 128 + dx * 127; d[k + 1] = 128 + dy * 127; d[k + 2] = 128; d[k + 3] = 255;
+    }
+    g.putImageData(img, 0, 0); return c.toDataURL();
+  }
+  var url = lensMap(360, 64, 32, 18), el = document.getElementById('lens-map');
+  el.setAttribute('href', url); el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+})();
+</script>

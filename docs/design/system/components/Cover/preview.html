@@ -1,0 +1,23 @@
+<!-- @dsCard height=288 -->
+<div style="position:relative;width:960px;height:288px;overflow:hidden;background:var(--air);font-family:var(--font-sans)">
+  <svg viewBox="0 0 960 288" width="960" height="288" style="position:absolute;inset:0" aria-hidden="true">
+    <!-- blocks: accent 440×72 胶囊（radius-pill，即播放栏）、text 48px 圆（播放键）、text-3 112×176 浮起板（radius-xl，即侧栏）、accent-amber / text-2 96px 方块（radius-lg，叠放封面）
+         arrangement: 侧栏板从顶部出血，封面纵深叠放居中，胶囊横贯底部并向右出血——就是悬浮式布局本身
+         pattern: 「soft, friendly, large radii → discs, pills」——本系统所有控件都是胶囊，原则是「控件是玻璃，浮在内容上」；一行 12 个 6px 圆点，间距 space-6（24px）
+         scales: 间距 space-6 24 / space-10 40；圆角 radius-lg 14、radius-xl 22、胶囊取短边一半 36 -->
+    <style>.c-accent{fill:var(--accent)}.c-ink{fill:var(--text)}.c-mid{fill:var(--text-3)}.c-warm{fill:var(--accent-amber)}.c-soft{fill:var(--text-2)}.r-xl{rx:22px}.r-lg{rx:14px}</style>
+    <rect class="c-mid r-xl" x="496" y="-24" width="112" height="176"/>
+    <rect class="c-soft r-lg" x="684" y="22" width="96" height="96" transform="rotate(8 732 70)"/>
+    <rect class="c-warm r-lg" x="660" y="30" width="96" height="96"/>
+    <g class="c-mid">
+      <circle cx="808" cy="58" r="6"/><circle cx="832" cy="58" r="6"/><circle cx="856" cy="58" r="6"/><circle cx="880" cy="58" r="6"/><circle cx="904" cy="58" r="6"/><circle cx="928" cy="58" r="6"/>
+      <circle cx="808" cy="82" r="6"/><circle cx="832" cy="82" r="6"/><circle cx="856" cy="82" r="6"/><circle cx="880" cy="82" r="6"/><circle cx="904" cy="82" r="6"/><circle cx="928" cy="82" r="6"/>
+    </g>
+    <rect class="c-accent" x="560" y="176" width="440" height="72" rx="36"/>
+    <circle class="c-ink" cx="780" cy="212" r="24"/>
+  </svg>
+  <div style="position:absolute;left:40px;bottom:40px;max-width:440px">
+    <div style="font-size:72px;line-height:.95;font-weight:600;color:var(--text);letter-spacing:0">Bili Music</div>
+    <div style="margin-top:14px;font-size:14px;color:var(--text-2)">封面是空气，内容是纸，控件是玻璃。</div>
+  </div>
+</div>

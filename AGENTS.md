@@ -4,6 +4,8 @@
 
 全面 Vue 化已完成；Windows/Mac 发布前全应用回归于2026-10-16完成，对应 master `d8a7f4bc856b1aa7af23ec81d2c84c4bce9cffaa`，Windows watchdog 故障包亦已验证。后续功能修改仍按任务验收；发布时须由用户核对最新 master CI。
 
+新写或改动的样式只用 var(--ds-*) 令牌和 .ds-* 类，不写颜色、圆角、字号、字重、时长、缓动、z-index 字面值；旧变量只在其所属的组件批次中替换。规范见 docs/design/system/README.md。
+
 ## 技术栈与架构
 
 - Tauri v2、Rust Cargo workspace、TypeScript、Vue 单一 `App.vue` 根组件。迷你窗保持独立入口。Vue 3.5.43、Vite 8.3.2、TypeScript 6.0.3、@vitejs/plugin-vue 6.0.10、@vue/test-utils 2.5.1、jsdom 26.1.0、vue-tsc 3.3.12 精确锁定；不增加 Pinia、Vitest 或其他状态库。TS 升级须等 Vue 工具链支持。
@@ -31,6 +33,8 @@
 - 普通视频收藏按 bvid 去重，合集按 collection_id 区分；歌单/收藏保留混合条目、版本快照结构与共用队列。含合集时按需升级为 v2，首次从 v1 升级前保留 .v1.bak.json 备份，备份失败不升级；新版兼容 v1/v2。JSON dev 位于 .local-data/、release 位于 exe 同目录，不改回项目根触发 dev 重建。保持 tmp/bak/rename 原子写入；不存在返回空，坏文件/版本不支持报错，不能用空数据覆盖。歌单交互不用原生 prompt/confirm；设置导入的 window.confirm 例外保留在控制器。
 - 搜索历史 trim、大小写不敏感去重、累计次数、最新置前、上限100，fire-and-forget，不拖慢搜索；坏文件写入报错不覆盖，清空允许写空且不弹确认。其他持久化、缓存、歌词匹配/获取、请求版本沿用既有模块，不因界面改动而改写。
 - 保持现有页面作用域、id/class/data-*、视觉与焦点契约，不借重构改外观或全局共享样式。标题栏拖动/双击、8向缩放、最小尺寸、最大化圆角与迷你窗恢复保持现有行为；不恢复原生 decorations。
+
+仅开发时使用且不进入 dist 的传递依赖可采用 MIT、Apache-2.0、ISC、BSD-2-Clause、BSD-3-Clause、0BSD、Python-2.0、CC0-1.0、Unlicense、BlueOak-1.0.0，数据包也可采用 CC-BY-4.0，实施报告中列出。遇到 copyleft、许可证缺失或无法识别、或新依赖将进入 dist，须停止并单独申请授权。
 
 ## 安全隐私与启动
 

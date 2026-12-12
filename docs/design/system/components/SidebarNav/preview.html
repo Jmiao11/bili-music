@@ -1,0 +1,37 @@
+<!-- @dsCard group="导航" height=640 subtitle="悬浮侧栏：分组导航、滑动指示器、带封面的歌单" -->
+<div class="bm-scope" style="padding:20px;background:var(--air)">
+  <aside class="bm-raised" aria-label="侧边栏" style="width:240px;height:600px;box-sizing:border-box;padding:12px;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 6px"><span style="width:26px;height:26px;border-radius:8px;background:var(--accent);display:grid;place-items:center;color:var(--on-accent)"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M9 18V6l10-2v11.2a3 3 0 1 1-2-2.83V7.1l-6 1.2V17a3 3 0 1 1-2-2.83Z"/></svg></span><span style="font-weight:600;font-size:15px">Bili Music</span></div>
+    <button style="display:flex;align-items:center;gap:10px;height:36px;margin:10px 0 4px;padding:0 10px;border-radius:18px;background:var(--hover);color:var(--text-3);font-size:13px"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span style="flex:1;text-align:left">搜索</span><span style="font-size:11px;padding:1px 6px;border-radius:6px;border:1px solid var(--line)">Ctrl K</span></button>
+    <nav id="nav" style="position:relative;display:flex;flex-direction:column;gap:2px;margin-top:6px" aria-label="主要区域">
+      <div class="bm-nav-ind" id="ind"></div>
+      <button class="bm-nav" aria-current="page" data-y="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5 12 4l7.5 6.5V19a1 1 0 0 1-1 1H15v-5.5H9V20H5.5a1 1 0 0 1-1-1Z"/></svg>首页</button>
+      <div class="bm-group-label">资料库</div>
+      <button class="bm-nav" data-y="68"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5s-7-4.3-7-9.6A4 4 0 0 1 12 7.5a4 4 0 0 1 7 2.4c0 5.3-7 9.6-7 9.6Z"/></svg>我的收藏</button>
+      <button class="bm-nav" data-y="106"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.8 1.8"/></svg>最近播放</button>
+      <button class="bm-nav" data-y="144"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4.5 6.5h10M4.5 11.5h10M4.5 16.5h6"/><path d="M18 17V7.2l2.5-.7"/><circle cx="16.2" cy="17" r="1.8"/></svg>我的歌单</button>
+    </nav>
+    <div class="bm-group-label" style="margin-top:10px">歌单</div>
+    <div id="pls" style="display:flex;flex-direction:column;gap:1px"></div>
+    <div style="flex:1"></div>
+    <div style="display:flex;align-items:center;gap:2px;border-top:1px solid var(--line);padding-top:10px">
+      <span style="flex:1;display:flex;align-items:center;gap:8px;padding:0 8px;font-size:12px;color:var(--text-3)"><span style="width:6px;height:6px;border-radius:3px;background:var(--success)"></span>已同步 · 2 分钟前</span>
+      <button class="bm-ib" aria-label="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+      <button class="bm-ib" aria-label="收起侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><path d="M9.5 4.5v15"/></svg></button>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  var C = [['#2B4C7E','#F2C14E'],['#5C2A2A','#E8A87C'],['#3E1F47','#C38D9E'],['#14213D','#FCA311'],['#1F3B2D','#9BC53D']];
+  var N = [['晴天收藏室',24],['通勤随身听',12],['深夜慢歌',12],['周末公路',12],['雨天小调',10]], h = '';
+  N.forEach(function (p, i) { h += '<button style="display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;border-radius:10px;font-size:13px;color:var(--text-2);text-align:left"><svg width="28" height="28" viewBox="0 0 100 100" style="border-radius:7px;flex:none"><rect width="100" height="100" fill="' + C[i][0] + '"/><circle cx="50" cy="45" r="22" fill="' + C[i][1] + '"/></svg><span style="flex:1">' + p[0] + '</span><small style="font-size:11px;color:var(--text-3)">' + p[1] + '</small></button>'; });
+  document.getElementById('pls').innerHTML = h;
+  var ind = document.getElementById('ind');
+  document.getElementById('nav').addEventListener('click', function (e) {
+    var b = e.target.closest('.bm-nav'); if (!b) return;
+    this.querySelectorAll('.bm-nav').forEach(function (x) { x.removeAttribute('aria-current'); });
+    b.setAttribute('aria-current', 'page'); ind.style.transform = 'translateY(' + b.dataset.y + 'px)';
+  });
+})();
+</script>

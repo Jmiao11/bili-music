@@ -181,6 +181,7 @@ async function checkDevelopment() {
       // Keep the list explicit and log every rewrite: any other HTML change must fail.
       if (page === "index.html") {
         const rewrites = [
+          ["href", "./styles/ds-tokens.runtime.css", "/styles/ds-tokens.runtime.css"],
           ["href", "./styles.css", "/styles.css"],
           ["src", "app.ts", "/app.ts"],
         ];

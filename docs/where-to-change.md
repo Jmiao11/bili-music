@@ -4,6 +4,8 @@
 
 路径以 `ui/` 为基准：应用组合在 `store/`，原生端口在 `platform/`，功能在 `features/`。下表组件名在对应功能的 `components/`；外壳在 `app/components/`，共用曲目行在 `features/tracks/components/`。
 
+新样式的令牌、组件规范与迁移顺序见[设计系统](design/system/README.md)。
+
 | 功能 | 状态切片 | 界面 | 流程/副作用 | 主要测试 |
 |---|---|---|---|---|
 | 方案 C 变量、外壳、四页与行/播放栏 | 沿用既有切片 | [设计规范](ui-spec.md)、styles/tokens.css、styles.css、AppShell、Sidebar、TrackRow、PlaybackBar、app/components/Icon.vue | 仅展示与变量映射，不改控制器；侧栏保留 220/72px | tracks-baseline.dom、playback-tree.dom、verify:dist（G0 不变） |

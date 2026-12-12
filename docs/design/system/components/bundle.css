@@ -1,0 +1,102 @@
+/* Bili Music 组件样式：只引用 tokens.css 的变量，不写字面颜色。
+   命名：bm-<组件>[--<变体>]，状态用 .is-on / [aria-*] / data-* 表达。 */
+
+:where(.bm-scope) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; letter-spacing: inherit; }
+:where(.bm-scope) input { font: inherit; color: inherit; letter-spacing: inherit; }
+.bm-scope { font-family: var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .01em; -webkit-font-smoothing: antialiased; }
+
+/* 按钮 */
+.bm-btn { height: var(--control-md); padding: 0 16px; border-radius: var(--radius-pill); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; background: var(--hover); transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), filter var(--t-fast); }
+.bm-btn:hover { background: var(--sel); }
+.bm-btn:active { transform: scale(.96); }
+.bm-btn--primary { background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 0 18px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.bm-btn--primary:hover { background: var(--accent); filter: brightness(1.06); }
+.bm-btn:focus-visible, .bm-ib:focus-visible, .bm-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 图标按钮 */
+.bm-ib { width: var(--hit); height: var(--hit); flex: none; display: inline-grid; place-items: center; border-radius: var(--radius-pill); color: var(--text-2); transition: background var(--t-fast) var(--ease), color var(--t-fast), transform var(--t-fast) var(--ease); }
+.bm-ib:hover { background: var(--hover); color: var(--text); }
+.bm-ib:active { transform: scale(.9); }
+.bm-ib.is-on { color: var(--ink); }
+.bm-ib svg { width: var(--icon); height: var(--icon); }
+.bm-ib--play { width: var(--control-lg); height: var(--control-lg); background: var(--text); color: var(--air); }
+.bm-ib--play:hover { background: var(--text); color: var(--air); }
+
+/* 分段选择器 */
+.bm-seg { display: inline-flex; padding: 3px; border-radius: var(--radius-pill); background: var(--hover); }
+.bm-seg button { height: var(--control-sm); padding: 0 14px; border-radius: var(--radius-pill); font-size: 12px; color: var(--text-2); transition: background var(--t-base) var(--ease), color var(--t-base), box-shadow var(--t-base); }
+.bm-seg button[aria-pressed="true"] { background: var(--paper); color: var(--text); font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+
+/* 滑块（进度、音量）：静止 3px，悬停与拖动 6px，拇指只在悬停时出现 */
+.bm-range { -webkit-appearance: none; appearance: none; height: 3px; margin: 0; border-radius: 2px; outline: none; cursor: pointer; background: linear-gradient(to right, var(--text) var(--p, 30%), var(--line) var(--p, 30%)); transition: height var(--t-fast) var(--ease); }
+.bm-range:hover, .bm-range:active { height: 6px; }
+.bm-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); transform: scale(0); transition: transform var(--t-fast) var(--spring); }
+.bm-range:hover::-webkit-slider-thumb { transform: scale(1); }
+.bm-range:active::-webkit-slider-thumb { transform: scale(1.3); }
+.bm-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+/* 玻璃：GlassSurface 的三种模式。data-glass="frosted|refract|solid"，默认磨砂 */
+.bm-glass { position: relative; isolation: isolate; background: linear-gradient(180deg, var(--glass-sheen), transparent), var(--glass-tint); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)); box-shadow: var(--shadow-glass); }
+.bm-glass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: linear-gradient(160deg, var(--glass-rim), var(--glass-rim-low) 45%, var(--glass-rim-low) 62%, var(--glass-sheen)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 2; }
+.bm-glass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(90% 70% at 22% -10%, var(--glass-specular), transparent 60%); pointer-events: none; z-index: -1; }
+.bm-glass > * { position: relative; z-index: 3; }
+.bm-glass[data-glass="refract"] { backdrop-filter: url(#bm-lens) blur(var(--refract-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)); }
+.bm-glass[data-glass="solid"] { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) { .bm-glass { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+
+/* 浮起面（侧栏、队列面板） */
+.bm-raised { background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow-raised); border-radius: var(--radius-xl); }
+
+/* 列表行：操作按钮悬停才出现，当前播放用均衡器图标 */
+.bm-row { display: grid; grid-template-columns: 36px 44px minmax(0,1fr) 150px 48px 52px; align-items: center; gap: var(--space-3); height: var(--row); padding: 0 var(--space-3); border-radius: var(--radius-md); transition: background var(--t-fast); }
+.bm-row:hover { background: var(--hover); }
+.bm-row .bm-row-acts, .bm-row .bm-row-play { opacity: 0; transition: opacity var(--t-fast); }
+.bm-row:hover .bm-row-acts, .bm-row:hover .bm-row-play { opacity: 1; }
+.bm-row:hover .bm-row-no { opacity: 0; }
+.bm-row.is-current .bm-row-title { color: var(--ink); }
+.bm-eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; }
+.bm-eq i { width: 2.5px; background: var(--ink); border-radius: 1px; animation: bm-eq 900ms ease-in-out infinite alternate; }
+.bm-eq i:nth-child(2) { animation-delay: -300ms; }
+.bm-eq i:nth-child(3) { animation-delay: -600ms; }
+@keyframes bm-eq { from { height: 3px; } to { height: 12px; } }
+
+/* 导航项与指示器 */
+.bm-nav { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-3); height: var(--control-md); padding: 0 10px; border-radius: 10px; width: 100%; font-size: 13px; font-weight: 500; color: var(--text-2); transition: color var(--t-fast); }
+.bm-nav:hover { color: var(--text); }
+.bm-nav[aria-current="page"] { color: var(--text); }
+.bm-nav[aria-current="page"] svg { color: var(--ink); }
+.bm-nav svg { width: var(--icon); height: var(--icon); flex: none; }
+.bm-nav-ind { position: absolute; left: 0; right: 0; top: 0; height: var(--control-md); border-radius: 10px; background: var(--sel); transition: transform var(--t-slow) var(--spring); }
+.bm-group-label { height: 30px; display: flex; align-items: flex-end; padding: 0 10px 6px; box-sizing: border-box; font-size: 11px; font-weight: 500; color: var(--text-3); }
+
+/* 菜单（弹出层）：从触发按钮处生长，原路收回 */
+.bm-pop { padding: 6px; border-radius: 18px; opacity: 0; visibility: hidden; transform: scale(.9) translateY(8px); transition: opacity var(--t-fast) var(--ease), transform var(--t-base) var(--ease-emph), visibility 0s var(--t-base); }
+.bm-pop.is-open { opacity: 1; visibility: visible; transform: none; transition: opacity var(--t-fast) var(--ease), transform var(--t-slow) var(--spring), visibility 0s; }
+.bm-mi { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; min-height: 38px; padding: 6px var(--space-3); border-radius: var(--radius-md); text-align: left; font-size: 13px; transition: background var(--t-fast); }
+.bm-mi:hover { background: var(--sel); }
+.bm-mi small { color: var(--text-3); font-size: 12px; }
+
+/* 提示条 */
+.bm-toast { display: inline-flex; align-items: center; gap: var(--space-3); height: 42px; padding: 0 6px 0 18px; border-radius: 21px; font-size: 13px; white-space: nowrap; animation: bm-toast-in var(--t-slow) var(--spring) both; }
+@keyframes bm-toast-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+
+/* 手机标签栏 */
+.bm-tab { position: relative; z-index: 3; flex: 1; height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 500; color: var(--text-2); transition: color var(--t-base); }
+.bm-tab[aria-current="page"] { color: var(--ink); }
+.bm-tab svg { width: 22px; height: 22px; }
+.bm-tab-ind { position: absolute; top: 5px; left: 5px; height: 50px; border-radius: 25px; z-index: 1; background: var(--hover); box-shadow: inset 0 1px 0 rgba(255,255,255,.12); transition: transform var(--t-slow) var(--spring); }
+
+/* 歌词 */
+.bm-lyric { height: 56px; display: flex; align-items: center; font-size: 24px; font-weight: 600; color: #fff; opacity: .28; transform-origin: left center; transition: opacity var(--t-slow), transform var(--t-slow) var(--ease-emph); }
+.bm-lyric.is-near { opacity: .5; }
+.bm-lyric.is-on { opacity: 1; transform: scale(1.14); }
+.bm-lyrics.is-browsing .bm-lyric { opacity: .78; }
+.bm-lyrics.is-browsing .bm-lyric.is-on { opacity: 1; }
+
+/* 进入动画：列表依次浮现（每项延迟 22ms，最多 12 项） */
+.bm-enter { animation: bm-enter var(--t-slow) var(--ease-emph) both; }
+@keyframes bm-enter { from { opacity: 0; transform: translateY(8px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-scope *, .bm-scope *::before, .bm-scope *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
