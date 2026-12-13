@@ -6055,7 +6055,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 #app:has(.window-titlebar--discover) { --titlebar-height: 48px; }
 #app .window-titlebar--discover { gap: 7px; padding-right: 9px; }
 :root[data-theme="dark"] #app .window-titlebar--discover { background: #141518; }
-#app .window-titlebar--discover:has(.header-discover-search--open) { z-index: 39; }
 #app .window-titlebar--discover .window-control-button { width: 28px; min-height: 28px; }
 #app .window-titlebar--discover .window-discover-maximize { display: none; }
 :root[data-platform="macos"] #app .window-titlebar--discover .window-discover-maximize { display: grid; }
@@ -6096,7 +6095,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 #app #header-search-input::-webkit-search-cancel-button { appearance: none; -webkit-appearance: none; }
 #app .header-search-clear { width: 20px; height: 20px; flex: none; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--preview-secondary); line-height: 1; }
 #app .header-search-clear:hover { background: var(--preview-hover); color: var(--preview-text); }
-#app .header-search-scrim { position: fixed; z-index: 0; top: var(--titlebar-height); right: 0; bottom: var(--player-height); left: 0; width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: default; }
+#app .header-search-scrim { position: fixed; z-index: calc(var(--z-titlebar) - 1); top: var(--titlebar-height); right: 0; bottom: var(--player-height); left: 0; width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: default; }
 #app .header-search-panel {
   position: absolute; z-index: 3; top: calc(100% + 10px); right: 0; width: min(740px, 72vw); max-height: calc(100dvh - 126px); overflow: auto;
   display: grid; gap: 14px; padding: 16px; border: 1px solid var(--preview-border); border-radius: 16px; background: var(--preview-bg);

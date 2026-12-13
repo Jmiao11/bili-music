@@ -7,6 +7,7 @@ type PageCallbacks = {
   openFeed(source:HomeFeed|null):void;
   playFeed(source:HomeFeed,index?:number):void;
   playPlaylist(id:string):void;
+  playDiscoveryBv(bvid:string):void;
   discoverSearch(keyword:string,tids?:number):void;
   discoverJump(section:DiscoverySection):void;
   favoriteTrack(track:CommandContract.TrackSnapshotInput):void;
@@ -27,6 +28,7 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   openFeed: source => pageHandlers.openFeed?.(source),
   playFeed: (source, index) => pageHandlers.playFeed?.(source, index),
   playPlaylist: id => pageHandlers.playPlaylist?.(id),
+  playDiscoveryBv: bvid => pageHandlers.playDiscoveryBv?.(bvid),
   discoverSearch: (keyword, tids) => pageHandlers.discoverSearch?.(keyword, tids),
   discoverJump: section => pageHandlers.discoverJump?.(section),
   favoriteTrack: track => pageHandlers.favoriteTrack?.(track),

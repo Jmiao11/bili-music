@@ -114,10 +114,6 @@ function openDiscoverSearch(keyword: string, tids = DEFAULT_MUSIC_TIDS): void {
   setActiveView("search");
   writeSearchDraft(draft);
   setSearchDivision(tids);
-  if (isBvId(draft)) {
-    document.querySelector<HTMLFormElement>("#search-form")?.requestSubmit();
-    return;
-  }
   void runSearch({ userKeyword: draft, recordHistory: true });
 }
 
@@ -136,6 +132,13 @@ installPageCallbacks({
     if (playlist?.items.length) playListItem("playlist", libraryQueueEntries(playlist.items), 0, { playlistId: id });
   },
   discoverSearch: openDiscoverSearch,
+  playDiscoveryBv: bvid => {
+    if (!isBvId(bvid)) return;
+    setActiveView("search");
+    writeSearchDraft(bvid);
+    setSearchDivision(DEFAULT_MUSIC_TIDS);
+    document.querySelector<HTMLFormElement>("#search-form")?.requestSubmit();
+  },
   discoverJump: section => {
     getApplicationStore().actions.selectDiscoverySection(section);
     const target = document.getElementById("discover-" + section);

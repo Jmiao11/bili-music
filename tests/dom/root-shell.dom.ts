@@ -266,3 +266,62 @@ test("favorites and recent headers follow their own highlighted identity after r
       [items[0], items[2], items[1]].map(item => item.thumbnailUrl));
   }
 });
+
+test("即时搜索保留输入法草稿，动态主题遮罩独立于标题栏并可关闭预览", async t => {
+  const h = await rootFixture();
+  t.after(h.dispose);
+  h.store.actions.header.enable();
+  h.reply(responses([rootTrack(1)]));
+  h.store.actions.settings.setTheme("dynamic");
+  const input = h.doc.querySelector<HTMLInputElement>("#header-search-input")!;
+  await nextDomEventTurn();
+  input.focus();
+  input.value = "山";
+  await h.fire(input, "input");
+  await nextDomEventTurn();
+  await h.fire(input, "compositionstart");
+  input.value = "山hai";
+  await h.fire(input, "input", { isComposing: true });
+  await h.advance(201);
+  assert.equal(h.store.getState().header.results.length, 1);
+  assert.equal(input.value, "山hai");
+  assert.equal(h.store.getState().header.query, "山");
+  input.value = "山海";
+  await nextDomEventTurn();
+  await h.fire(input, "compositionend");
+  assert.equal(h.store.getState().header.query, "山海");
+  const scrim = h.doc.querySelector("#app > .header-search-scrim")!;
+  assert.ok(scrim);
+  await h.fire(scrim, "click");
+  assert.equal(h.doc.querySelector("#header-search-panel"), null);
+  await h.fire(input, "click");
+  await h.fire(h.doc.querySelector(".header-search-clear")!, "click");
+  assert.equal(input.value, "");
+});
+
+test("顶栏 BV 查看全部与组合键只搜索，普通回车仍发起播放", async t => {
+  const h = await rootFixture({ playback: true });
+  t.after(h.dispose);
+  h.store.actions.header.enable();
+  h.reply(responses([rootTrack(1)]));
+  const input = h.doc.querySelector<HTMLInputElement>("#header-search-input")!;
+  const bvid = "BV1000000001";
+  const queue = h.store.getState().playbackQueue.queue;
+  for (const action of ["click", "meta", "ctrl", "enter"]) {
+    await nextDomEventTurn();
+    input.focus();
+    input.value = bvid;
+    await h.fire(input, "input");
+    await nextDomEventTurn();
+    h.calls.length = 0;
+    if (action === "click") await h.fire(h.doc.querySelector(".header-preview-toolbar .header-preview-link")!, "click");
+    else await h.fire(input, "keydown", { key: "Enter", metaKey: action === "meta", ctrlKey: action === "ctrl" });
+    if (action === "enter") {
+      assert.ok(h.calls.some(call => call.command === "prepare_audio" && call.args.bvId === bvid));
+    } else {
+      assert.ok(h.calls.some(call => call.command === "search_videos" && call.args.keyword === bvid));
+      assert.equal(h.calls.some(call => ["prepare_audio", "cancel_prepare_audio"].includes(call.command)), false);
+      assert.equal(h.store.getState().playbackQueue.queue, queue);
+    }
+  }
+});

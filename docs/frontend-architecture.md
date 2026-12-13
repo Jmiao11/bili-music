@@ -71,6 +71,8 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 | `pagesModalList` | 当前/首行焦点及滚动目标 |
 | `pagesModalClose` | 关闭事件与重绘后焦点 |
 
+顶栏即时搜索由 HeaderSearchPopover 的 bindDraft 回传输入框及写入端口，控制器负责焦点与显式清空、选词，结果重绘时保留输入法草稿。
+
 搜索、首页提示、歌词与Key草稿由组件安装read/write闭包，恢复/清空是组件自己的非受控字段写入，不发input、不经过store或props传值。SettingsPanel的字段directive仅在显式版本变化时写value/checked；普通根提交保持草稿。控制器没有input.value写入。
 
 | 允许保留的原生副作用 | 范围与理由 |

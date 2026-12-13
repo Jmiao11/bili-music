@@ -54,9 +54,24 @@ function playlistCover(list: ApplicationSnapshot["library"]["playlists"][number]
   return entry ? homeTrackThumbnail(entry.kind === "video" ? entry.video.thumbnailUrl : entry.thumbnailUrl) : "";
 }
 
-function onInput(event: Event): void {
-  if (!(event.target instanceof HTMLInputElement) || (event instanceof InputEvent && event.isComposing)) return;
-  props.callbacks.query(event.target.value);
+let boundInput: HTMLInputElement | null = null;
+function bindDraft(input: HTMLInputElement | null): void {
+  if (boundInput === input) return;
+  boundInput = input;
+  if (!input) {
+    props.callbacks.bindDraft(null);
+    return;
+  }
+  input.value = props.model.query;
+  props.callbacks.bindDraft({ input, write(value) { input.value = value; } });
+}
+
+function onInput(event: InputEvent | CompositionEvent): void {
+  if ("isComposing" in event && event.isComposing) return;
+  const input = event.currentTarget as HTMLInputElement;
+  const value = [...input.value].slice(0, 100).join("");
+  if (value !== input.value) input.value = value;
+  props.callbacks.query(value);
 }
 
 function hotKeyword(title: string): string {
@@ -68,13 +83,12 @@ function hotKeyword(title: string): string {
   <div class="header-discover-search" :class="{ 'header-discover-search--open': model.open }" @keydown="callbacks.inputKey">
     <form class="header-search-field" role="search" @submit.prevent="callbacks.keywordSearch">
       <Icon name="search" :size="16" />
-      <input id="header-search-input" type="search" :value="model.query" maxlength="200"
+      <input id="header-search-input" type="search" :ref="node => bindDraft(node as HTMLInputElement | null)" maxlength="200"
         placeholder="搜索歌曲、歌单、UP主…" aria-label="即时搜索歌曲、歌单、UP 主" aria-controls="header-search-panel"
         autocomplete="off" @focus="callbacks.open" @click="callbacks.open" @input="onInput" @compositionend="onInput" />
-      <button v-if="model.query" type="button" class="header-search-clear" aria-label="清空关键词" @click="callbacks.clearQuery">×</button>
+      <button v-if="model.query" type="button" class="header-search-clear" aria-label="清空关键词" @click="callbacks.useKeyword('')">×</button>
     </form>
     <template v-if="model.open">
-      <button class="header-search-scrim" type="button" tabindex="-1" aria-label="关闭即时搜索" @click="callbacks.close" />
       <section id="header-search-panel" class="header-search-panel" aria-label="即时搜索">
         <template v-if="!hasQuery()">
           <div class="header-preview-section header-preview-history">
@@ -103,8 +117,8 @@ function hotKeyword(title: string): string {
           </header>
           <p v-if="model.loading" class="header-preview-empty" role="status">正在搜索…</p>
           <p v-else-if="model.error" class="header-preview-empty" role="status">{{ model.error }}</p>
-          <div v-else-if="isBvId(model.query)" class="header-preview-section header-preview-bv">
-            <p>已识别 B 站 BV 号</p><button type="button" class="header-preview-primary" @click="callbacks.keywordSearch"><Icon name="play" :size="14" />播放视频音频</button>
+          <div v-else-if="isBvId(model.query.trim())" class="header-preview-section header-preview-bv">
+            <p>已识别 B 站 BV 号</p><button type="button" class="header-preview-primary" @click="callbacks.playBv"><Icon name="play" :size="14" />播放视频音频</button>
           </div>
           <template v-else>
             <div v-if="model.tab === 'all' && model.results.length" class="header-preview-section">

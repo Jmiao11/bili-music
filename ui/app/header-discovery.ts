@@ -12,7 +12,9 @@ import { toggleMainWindowMaximize } from "./window-controls.ts";
 
 const blocked = (state: ApplicationSnapshot) => state.playbackDisplay.presentation.immersiveOpen
   || state.settings.session.panelOpen || state.library.session.open || state.pages.modal !== null;
-const panelInput = () => document.querySelector<HTMLInputElement>("#header-search-input");
+type HeaderDraft = { input: HTMLInputElement; write(value: string): void };
+let draft: HeaderDraft | null = null;
+const panelInput = () => draft?.input;
 const store = readApplicationStore;
 const headerActions = () => store().actions.header;
 
@@ -27,6 +29,13 @@ function keywordSearch(): void {
   if (!query) return;
   close();
   pageCallbacks.discoverSearch(query);
+}
+
+function playBv(): void {
+  const bvid = store().getState().header.query.trim();
+  if (!isBvId(bvid)) return;
+  close();
+  pageCallbacks.playDiscoveryBv(bvid);
 }
 
 function play(tracks: readonly CommandContract.SearchVideo[], index: number): void {
@@ -54,7 +63,8 @@ function inputKey(event: KeyboardEvent): void {
       if (!event.metaKey && !event.ctrlKey && event.target !== panelInput()) return;
       event.preventDefault();
       const { header } = store().getState();
-      if (event.metaKey || event.ctrlKey || isBvId(header.query)) keywordSearch();
+      if (event.metaKey || event.ctrlKey) keywordSearch();
+      else if (isBvId(header.query.trim())) playBv();
       else {
         const rows = visibleHeaderTracks(header);
         if (rows.length) play(rows, Math.max(0, header.selected));
@@ -131,8 +141,13 @@ function initializeDiscoveryHeader(): void {
 const headerCallbacks = Object.freeze({
   open: () => headerActions().open(),
   query: (value: string) => headerActions().query(value),
-  useKeyword: (value: string) => { headerActions().query(value); panelInput()?.focus(); },
-  clearQuery: () => { headerActions().query(""); panelInput()?.focus(); },
+  bindDraft: (port: HeaderDraft | null) => { draft = port; },
+  useKeyword: (value: string) => {
+    headerActions().query(value);
+    draft?.write(store().getState().header.query);
+    panelInput()?.focus();
+  },
+  playBv,
   close,
   keywordSearch,
   inputKey,
