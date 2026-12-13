@@ -9,7 +9,7 @@
 | 安静 | `.bm-btn.bm-btn--quiet` | 弹窗里的「取消」、行内「换一批」「查看全部」、链接式操作 |
 | 危险 | `.bm-btn.bm-btn--danger` | 删除、清空、退出同步；安静 + 危险用于不显眼的「清空」 |
 
-- 尺寸：标准高 36px（`control-md`）、13px 字；小号 `.bm-btn--sm` 高 28px（`control-sm`）、12px 字，用于工具栏、提示条、队列面板头部、设置行内操作。
+- 尺寸：标准高使用 `control-md`，小号 `.bm-btn--sm` 使用 `control-sm`，用于工具栏、提示条、队列面板头部、设置行内操作。
 - 主按钮 `accent` 底、`on-accent` 字、600 字重、`shadow-button`；次级 `hover` 底，悬停 `sel`；安静无底，悬停 `hover`；危险 `danger` 字加 12% 的 `danger` 底。
 - 按下缩放到 .96（`t-fast` `ease`）；键盘焦点 2px `ink` 焦点环（浅色主题下 `accent` 不到 3:1，所以焦点环用 `ink`）。
 - 图标在文字左侧，标准 15px、小号 14px。

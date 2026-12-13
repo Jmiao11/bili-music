@@ -3,7 +3,7 @@
 单行输入框。两种外形：表单字段（圆角 12，`radius-md`）用于设置和弹窗；胶囊（`.bm-input--pill`）用于页面搜索、列表筛选、首页推荐提示这类工具栏输入。
 
 - 结构：`.bm-field` 包住标签、`.bm-input` 外框和说明文字。外框负责背景、描边和焦点，里面的 `<input>` 无边框、透明。
-- 尺寸：默认高 36px（`control-md`）、13px 字；页面搜索用 `.bm-input--lg`，高 44px（`control-lg`）、14px 字。
+- 尺寸：默认使用 `control-md`，页面搜索用 `.bm-input--lg` 和 `control-lg`。
 - 颜色：`hover` 底加 1px `field-line` 内描边；悬停底变 `sel`。占位文字 `text-3`。
 - 焦点：只要光标在框内就显示（不限键盘），1px `ink` 描边加 3px 24% `ink` 的外晕，`t-fast` 过渡。
 - 出错：`.is-invalid` 描边换 `danger`；错误说明放在框下，`danger` 色，写清怎么改（「链接里没有找到收藏夹编号」），不写「输入有误」。

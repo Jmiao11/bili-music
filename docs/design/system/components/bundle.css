@@ -23,7 +23,7 @@
 .bm-btn.is-recording { color: var(--ink); background: color-mix(in oklab, var(--ink) 12%, transparent); box-shadow: inset 0 0 0 1px var(--ink); }
 .bm-btn.is-recording::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); animation: bm-pulse 1.2s var(--ease) infinite alternate; }
 @keyframes bm-pulse { from { opacity: .35; } }
-.bm-btn:focus-visible, .bm-ib:focus-visible, .bm-seg button:focus-visible, .bm-swatch input:focus-visible + span, .bm-switch input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.bm-btn:focus-visible, .bm-ib:focus-visible, .bm-seg button:focus-visible, .bm-switch input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* 图标按钮 */
 .bm-ib { width: var(--hit); height: var(--hit); flex: none; display: inline-grid; place-items: center; border-radius: var(--radius-pill); color: var(--text-2); transition: background var(--t-fast) var(--ease), color var(--t-fast), transform var(--t-fast) var(--ease); }
@@ -113,15 +113,6 @@
 .bm-setting-desc { font-size: 12px; line-height: 16px; color: var(--text-3); }
 
 /* 强调色色块：24px 圆点，选中加 ink 外圈与对勾 */
-.bm-swatches { display: flex; gap: 14px; flex-wrap: wrap; }
-.bm-swatch { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; color: var(--text-3); }
-.bm-swatch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.bm-swatch span { position: relative; width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 0 transparent; transition: box-shadow var(--t-base) var(--ease), transform var(--t-fast) var(--ease); }
-.bm-swatch:hover span { transform: scale(1.08); }
-.bm-swatch input:checked + span { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--text-2); }
-.bm-swatch input:checked + span::after { content: ""; position: absolute; inset: 0; background: var(--on-accent); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 12.5 3.5 3.5 7.5-8'/%3E%3C/svg%3E") center / 14px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 12.5 3.5 3.5 7.5-8'/%3E%3C/svg%3E") center / 14px no-repeat; }
-.bm-swatch input:checked ~ em { color: var(--text); }
-.bm-swatch em { font-style: normal; }
 
 /* 玻璃：GlassSurface 的三种模式。data-glass="frosted|refract|solid"，默认磨砂 */
 .bm-glass { position: relative; isolation: isolate; background: linear-gradient(180deg, var(--glass-sheen), transparent), var(--glass-tint); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)); box-shadow: var(--shadow-glass); }

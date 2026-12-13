@@ -20,6 +20,6 @@ favorites.json、playlists.json 和 playback-state.json 分别按需升级：存
 
 ## 取流边界与验证
 
-C2 只调整调用侧选择哪个 BV / CID；Rust prepare_audio、解析器、本地代理、游客身份与 yt-dlp 不变。进一步修改取流须先确认。根同步挂载、根订阅最先、G0 193/140 与组件 props/回调边界保持。
+C2 只调整调用侧选择哪个 BV / CID；Rust prepare_audio、解析器、本地代理、游客身份与 yt-dlp 不变。进一步修改取流须先确认。根同步挂载、根订阅最先和组件 props/回调边界见[前端架构](../frontend-architecture.md)。
 
 持久化和状态机按严格模式验收：双 Node、CRLF、全部保留 canary、Rust fmt/build/test、冻结 fixture 与真实 DOM 回归，定向变异检查配额叠加和取消计数；分支双平台 CI 后由 Windows 完整手测及 Mac 播放冒烟确认。

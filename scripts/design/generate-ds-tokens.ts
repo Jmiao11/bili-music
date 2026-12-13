@@ -10,13 +10,38 @@ type TypeStyle = {
 };
 
 const sharedFamilies = ["spacing", "radius", "size", "material", "zIndex", "duration", "easing"] as const;
-type Design = Record<typeof sharedFamilies[number] | "color" | "shadow", { tokens: Token[] }> & {
+type Design = Record<typeof sharedFamilies[number] | "shadow", { tokens: Token[] }> & {
+  color: {
+    tokens: Token[];
+    presets: Record<string, { label: string; token: string; lightInk?: string }>;
+    imageLightOverrides: Record<string, string>;
+  };
   type: { families: { sans: string }; groups: { family: "sans"; styles: TypeStyle[] }[] };
 };
 
 const jsonFile = new URL("../../docs/design/system/tokens.json", import.meta.url);
 const cssFile = new URL("../../ui/styles/ds-tokens.css", import.meta.url);
 const runtimeFile = new URL("../../ui/styles/ds-tokens.runtime.css", import.meta.url);
+const settingsFile = new URL("../../ui/features/settings/settings-state.ts", import.meta.url);
+
+function renderAccentPresets({ color }: Design, newline: string) {
+  const tokens = new Map(color.tokens.map(({ name, value }) => [name, value]));
+  const ink = tokens.get("ink");
+  assert.ok(ink && typeof ink === "object", "缺少默认强调色的主题 ink");
+  const rows = Object.entries(color.presets).map(([key, preset]) => {
+    const accent = tokens.get(preset.token);
+    assert.equal(typeof accent, "string", "无效强调色令牌：" + preset.token);
+    const lightInk = key === "pink" ? ink.light : preset.lightInk;
+    assert.ok(lightInk, "缺少浅色主题强调色：" + key);
+    if (key === "pink") {
+      assert.equal(accent, tokens.get("accent"), "默认强调色与 pink 预设不同");
+      assert.equal(ink.dark, accent);
+      assert.equal(ink.dynamic, accent);
+    }
+    return `  ${key}: { label: ${JSON.stringify(preset.label)}, accent: ${JSON.stringify(accent)}, ink: ${JSON.stringify(lightInk)} },`;
+  });
+  return ["const ACCENT_COLORS = {", ...rows, "};"].join(newline);
+}
 
 export function renderDesignTokens(design: Design) {
   const color = design.color.tokens;
@@ -45,7 +70,7 @@ export function renderDesignTokens(design: Design) {
       ':root[data-theme="image"][data-image-scheme="light"]',
       ':root[data-theme="image"] [data-image-region-scheme="light"]',
       ':root[data-theme="image"] .mini-shell[data-image-scheme="light"]',
-    ].join(",\n"), "light", themed, { paper: "rgba(255,255,255,0.62)", raised: "rgba(250,250,251,0.72)" }),
+    ].join(",\n"), "light", themed, design.color.imageLightOverrides),
     ...design.type.groups.flatMap(({ family, styles }) => styles.map(style => [
       "/* " + style.usage + " */",
       ".ds-" + style.name + " {",
@@ -62,16 +87,25 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const args = process.argv.slice(2);
   assert.ok(args.length === 0 || (args.length === 1 && args[0] === "--check"),
     "用法：node scripts/design/generate-ds-tokens.ts [--check]");
-  const css = renderDesignTokens(JSON.parse(readFileSync(jsonFile, "utf8")) as Design);
+  const design = JSON.parse(readFileSync(jsonFile, "utf8")) as Design;
+  const css = renderDesignTokens(design);
   const runtime = css.replace(/^[ \t]*\/\*.*\*\/[ \t]*\n/gm, "").trimStart();
-  const outputs = [[cssFile, css], [runtimeFile, runtime]] as const;
+  const settings = readFileSync(settingsFile, "utf8");
+  const newline = settings.includes("\r\n") ? "\r\n" : "\n";
+  const presetBlock = /^const ACCENT_COLORS = \{\r?\n[\s\S]*?^\};$/m;
+  assert.match(settings, presetBlock, "设置模块缺少 ACCENT_COLORS 定义");
+  const outputs = [
+    [cssFile, css],
+    [runtimeFile, runtime],
+    [settingsFile, settings.replace(presetBlock, () => renderAccentPresets(design, newline))],
+  ] as const;
   for (const [file, content] of outputs) {
     if (args[0] === "--check") {
       assert.ok(readFileSync(file).equals(Buffer.from(content)),
         file.pathname.split("/").at(-1) + " 已过期，请运行 node scripts/design/generate-ds-tokens.ts");
-    } else {
+    } else if (file !== settingsFile || content !== settings) {
       writeFileSync(file, content);
     }
   }
-  if (args[0] === "--check") console.log("PASS 两个令牌样式表与生成内容逐字节一致");
+  if (args[0] === "--check") console.log("PASS 令牌样式表和设置强调色与源数据一致");
 }

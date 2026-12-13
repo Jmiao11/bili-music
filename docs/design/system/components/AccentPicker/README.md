@@ -1,10 +1,3 @@
 # AccentPicker
 
-设置里的强调色选择：六个预设色块，单选。不提供自定义选色。
-
-- 顺序与名称：粉（默认）、橙、绿、青、蓝、紫；设置键沿用现有的 `purple`、`pink`、`orange`、`green`、`cyan`、`blue`，已保存的选择不用迁移。颜色值见 README「强调色」表。
-- 色块 24px 圆形，间距 14px，下方 11px 名称；悬停放大 1.08。
-- 选中：外圈 2px 底色间隙加 2px `text-2` 圆环，中间 `on-accent` 对勾，名称变 `text`。外圈用中性色，因为色块本身就是颜色。
-- 结构：原生 radio（`role="radiogroup"`），方向键切换；焦点环 2px `ink`。
-- 换色即时生效：根节点设置 `accent`；浅色主题同时设置对应的 `ink`，深色与动态主题 `ink` 等于 `accent`。
-- 默认值仍是 `pink`，颜色从原来的 #FB7299 换成 #f28bae；所有用户（选过或没选过）都不需要迁移。
+已在 `ui/features/settings/components/SettingsPanel.vue` 落地并完成批次①视觉验收。以原生 radio 表达单选预设，保留方向键、焦点环及即时换色。选中圈使用中性色，对勾使用 `on-accent`。预设的名称、顺序和色值见 [tokens.json](../../tokens.json)，生成关系见[令牌迁移](../../migration.md)。
