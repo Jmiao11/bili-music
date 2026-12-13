@@ -6,18 +6,32 @@ import type { RecentSnapshot } from "../../recent/recent-state.ts";
 import type { TrackListModel } from "../../tracks/root-lists.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
-import { displayThumbnailUrl, formatHomeTrackDuration, formatPlayCount, homeTrackThumbnail } from "../../../shared/track-utils.ts";
+import { displayThumbnailUrl, formatHomeTrackDuration, formatPlayCount } from "../../../shared/track-utils.ts";
 import { formatAiGeneratedDate, formatHomeUpdatedAt, homeFeeds } from "../home-view.ts";
 import type { HomeFeed } from "../home-view.ts";
-import { discoveryContent, discoverySections, feedTracks, genres } from "../discover-content.ts";
-import type { DiscoveryEntry } from "../discover-content.ts";
+import { musicChannels } from "../../../store/app-state.ts";
+import { discoveryContent, feedTracks } from "../discover-content.ts";
+import type { DiscoveryEntry, DiscoveryTrack } from "../discover-content.ts";
 import DiscoverSongRow from "./DiscoverSongRow.vue";
 import StackedCover from "../../library/components/StackedCover.vue";
 import { coverWindow } from "../../library/cover-art.ts";
 import type { CoverTone, CoverTrack } from "../../library/cover-art.ts";
 
-const props = defineProps<{ home: HomeSnapshot; items: RecentSnapshot["items"]; library: ApplicationSnapshot["library"]; day: number; list: TrackListModel | null; currentBvid: string; callbacks: PageCallbacks; focusRefs: Pick<typeof mainWindowRefs, "homeFeedBack" | "homeFeedCardOpen"> }>();
-const sources = Object.keys(homeFeeds) as HomeFeed[];
+const props = defineProps<{ home: HomeSnapshot; items: RecentSnapshot["items"]; library: ApplicationSnapshot["library"]; day: number; list: TrackListModel | null; currentBvid: string; callbacks: PageCallbacks; focusRefs: Pick<typeof mainWindowRefs, "homeFeedBack" | "channelOpen" | "homeFeedCardOpen"> }>();
+const lists = ["ranking", "newSongs"] as const;
+const orders = [
+  { id: "default", title: "推荐排序" },
+  { id: "pubdate", title: "最近发布" },
+  { id: "playCount", title: "最多播放" },
+] as const;
+const currentChannel = () => musicChannels.find(item => item.id === props.home.channel) ?? musicChannels[0];
+const extraChannels = musicChannels.slice(5);
+const extraSelected = () => extraChannels.some(item => item.id === props.home.channel);
+function chooseExtra(event: Event) {
+  const id = (event.currentTarget as HTMLSelectElement).value;
+  const channel = extraChannels.find(item => item.id === id);
+  if (channel) props.callbacks.selectChannel(channel.id);
+}
 const feedTones: Record<HomeFeed, CoverTone> = { ai: "green", forYou: "purple", ranking: "coral", newSongs: "teal" };
 let lastHome = props.home;
 let projectedContent = discoveryContent(lastHome);
@@ -28,9 +42,21 @@ function content() {
   }
   return projectedContent;
 }
-const visibleSources = () => sources.filter(source => (source !== "ai" || props.home.aiHasKey === true) && (source !== "forYou" || props.home.forYouAvailable));
-const playlists = () => props.library.playlists.slice(0, 6 - visibleSources().length);
-const shelfThemes = () => content().themes.slice(0, Math.max(0, 6 - visibleSources().length - playlists().length));
+function changeSpotlight() {
+  const { nextSpotlight } = content();
+  if (nextSpotlight) props.callbacks.nextSpotlight(nextSpotlight.track.bvid);
+}
+function nextBatch() {
+  const { available, batch, hasMore } = content();
+  const append = hasMore && batch.next === 0;
+  props.callbacks.channelBatch(append ? available : batch.next, append);
+}
+function favorite(track: DiscoveryTrack) {
+  return props.library.favorites.some(item => item.kind === "video" && item.video.bvid.toLowerCase() === track.bvid.toLowerCase());
+}
+function channelTime() {
+  return formatHomeUpdatedAt(content().channel.fetchedAt, props.day);
+}
 function spotlightEntries() {
   const spotlight = content().spotlight;
   return spotlight ? [spotlight] : [];
@@ -46,11 +72,6 @@ function feedItems(source: HomeFeed) {
 
 function playEntry(entry: DiscoveryEntry): void {
   props.callbacks.playFeed(entry.source, entry.index);
-}
-
-function playlistArt(playlist: ApplicationSnapshot["library"]["playlists"][number]): string {
-  const entry = playlist.items[0];
-  return entry ? displayThumbnailUrl(entry.kind === "video" ? entry.video.thumbnailUrl : entry.thumbnailUrl) : "";
 }
 
 function metaLabel(source: HomeFeed): string {
@@ -76,37 +97,57 @@ function seedLabel(): string {
   return "根据" + props.home.forYouSeeds.map(seed => `《${seed.title}》`).join("") + "推荐";
 }
 
-function activateCard(event: MouseEvent): void {
-  if (!(event.target instanceof Element)) return;
-  const tile = event.target.closest<HTMLElement>("[data-feed]");
-  const source = tile?.dataset.feed;
-  if (source !== "ai" && source !== "ranking" && source !== "newSongs" && source !== "forYou") return;
-  if (event.target.closest(".home-feed-play")) {
-    props.callbacks.playFeed(source);
-    return;
-  }
-  props.callbacks.openFeed(source);
-}
 </script>
 
 <template>
-  <div v-if="home.view.section === null" id="discover-featured" class="home-discovery discover-dashboard" tabindex="-1">
-    <nav class="discover-tabs" aria-label="发现音乐分类">
-      <a v-for="section in discoverySections" :key="section.id" :href="'#discover-' + section.id"
-        :class="{ 'discover-tab-selected': home.view.discoverySection === section.id }" :aria-current="home.view.discoverySection === section.id ? 'location' : undefined"
-        @click.prevent="callbacks.discoverJump(section.id)">{{ section.label }}</a>
-      <button type="button" @click="callbacks.discoverSearch('音乐电台', 267)">音乐电台</button>
-    </nav>
-    <div class="discover-lead">
+  <section v-if="home.channelDetail" class="channel-detail discover-dashboard">
+    <button :ref="node => focusRefs.homeFeedBack(node as HTMLButtonElement | null)" type="button" class="home-feed-back secondary-button" @click="callbacks.channelDetail(false)">‹ 返回发现音乐</button>
+    <header class="home-feed-head">
+      <StackedCover :tracks="content().channel.tracks.slice(0, 3).map(track => ({ key: track.bvid, url: track.thumbnailUrl }))" tone="purple" :shown="true" :nominal-side="160" />
+      <div class="home-feed-copy">
+        <h1>{{ currentChannel().title }}</h1>
+        <p>{{ content().sorted.length }} 首<span v-if="channelTime()"> · 更新于 {{ channelTime() }}</span></p>
+        <div class="home-feed-actions">
+          <button class="primary-cta" type="button" :disabled="!content().sorted.length" @click="callbacks.playDiscovery(content().sorted, 0)"><Icon name="play" />播放全部</button>
+          <button class="secondary-button" type="button" :disabled="!content().sorted.length" @click="callbacks.playDiscovery(content().sorted, 0, true)">随机播放</button>
+          <button class="secondary-button" type="button" :disabled="content().channel.busy" @click="callbacks.loadChannel('refresh')">刷新</button>
+        </div>
+      </div>
+    </header>
+    <div class="discover-tabs" role="group" aria-label="已加载曲目排序">
+      <button v-for="order in orders" :key="order.id" type="button" :aria-pressed="content().channel.order === order.id" @click="callbacks.sortChannel(order.id)">{{ order.title }}</button>
+    </div>
+    <div class="channel-list">
+      <div v-for="(track, index) in content().sorted" :key="track.bvid" class="channel-row">
+        <span class="channel-index">{{ index + 1 }}</span>
+        <DiscoverSongRow :track="track" show-plays :active="currentBvid === track.bvid" @click="callbacks.playDiscovery(content().sorted, index)" />
+        <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" /></button>
+        <button type="button" class="channel-action" aria-label="加入歌单" title="加入歌单" @click="callbacks.addToPlaylist(track)"><Icon name="plus" /></button>
+        <button type="button" class="channel-action" aria-label="下一首播放" title="下一首播放" @click="callbacks.queueNext(track)"><Icon name="queueNext" /></button>
+        <button type="button" class="channel-action" aria-label="在 B 站打开" title="在 B 站打开" @click="callbacks.openVideo(track.bvid)"><Icon name="external" /></button>
+      </div>
+    </div>
+    <div class="channel-footer" role="status">
+      <span v-if="content().channel.busy">正在加载…</span>
+      <template v-else-if="content().channel.error">{{ content().channel.error }} <button class="home-text-button" @click="callbacks.loadChannel(content().channel.retry)">重试</button></template>
+      <button v-else-if="content().hasMore" type="button" class="secondary-button" @click="callbacks.loadChannel('more')">加载更多</button>
+      <span v-else>{{ content().sorted.length ? '没有更多了' : '频道暂无曲目' }}</span>
+    </div>
+  </section>
+  <div v-else-if="home.view.section === null" id="discover-featured" class="home-discovery discover-dashboard" tabindex="-1">
+    <div class="discover-layout">
       <section class="discover-lead-section" aria-labelledby="discover-spotlight-title">
-        <h2 id="discover-spotlight-title" class="discover-heading">今日头号推荐</h2>
+        <header class="discover-section-head">
+          <h2 id="discover-spotlight-title" class="discover-heading">今日精选</h2>
+          <button v-if="content().nextSpotlight" type="button" class="home-text-button" @click="changeSpotlight">换一首</button>
+        </header>
         <div v-for="spotlight in spotlightEntries()" :key="spotlight.track.bvid" class="discover-spotlight" :style="spotlight.track.thumbnailUrl ? { '--spotlight-image': `url(${JSON.stringify(displayThumbnailUrl(spotlight.track.thumbnailUrl))})` } : undefined">
           <div class="discover-spotlight-cover">
             <img v-if="spotlight.track.thumbnailUrl" :src="displayThumbnailUrl(spotlight.track.thumbnailUrl)" alt="" referrerpolicy="no-referrer" />
             <Icon v-else name="note" :size="32" />
           </div>
           <div class="discover-spotlight-copy">
-            <span class="discover-spotlight-label">每日精选<span v-if="Number(spotlight.track.playCount) > 0"> · {{ formatPlayCount(spotlight.track.playCount) }}播放</span></span>
+            <span class="discover-spotlight-label">{{ formatHomeTrackDuration(spotlight.track.durationSeconds) }}<span v-if="Number(spotlight.track.playCount) > 0"> · {{ formatPlayCount(spotlight.track.playCount) }}播放</span></span>
             <h3 :title="spotlight.track.title">{{ spotlight.track.title }}</h3>
             <p v-if="spotlight.track.uploader"><span>UP</span> {{ spotlight.track.uploader }}</p>
             <div class="discover-wave" aria-hidden="true"><i v-for="(height, index) in waveHeights" :key="index" :style="{ height: height + '%' }"></i></div>
@@ -119,76 +160,93 @@ function activateCard(event: MouseEvent): void {
         </div>
         <p v-if="!content().spotlight" class="discover-empty discover-spotlight-empty">{{ home.feed.ranking.busy || home.feed.newSongs.busy ? '正在加载今日推荐…' : '暂无可推荐的曲目' }}</p>
       </section>
-      <section id="discover-new" class="discover-lead-section" aria-labelledby="discover-new-title" tabindex="-1">
+      <section id="discover-playlists" class="discover-recommendations">
         <header class="discover-section-head">
-          <h2 id="discover-new-title" class="discover-heading">新歌速递 <span>/ 每日首推</span></h2>
-          <button type="button" class="home-text-button" @click="callbacks.openFeed('newSongs')">查看全部 ›</button>
+          <div v-if="home.aiHasKey" class="home-feed-card ai-entry" data-feed="ai">
+            <button :ref="node => focusRefs.homeFeedCardOpen('ai', node as HTMLButtonElement | null)" class="home-feed-open" type="button" @click="callbacks.openFeed('ai')">
+              <StackedCover :tracks="sourceTracks('ai')" tone="green" :shown="true" :nominal-side="160" />
+              <span class="home-feed-label"><strong class="home-feed-title">AI 推荐</strong><span class="home-feed-meta">{{ metaLabel('ai') }}</span></span>
+            </button>
+          </div>
+          <div v-if="home.forYouAvailable" class="home-feed-card" data-feed="forYou">
+            <button :ref="node => focusRefs.homeFeedCardOpen('forYou', node as HTMLButtonElement | null)" class="home-feed-open" type="button" @click="callbacks.openFeed('forYou')">
+              <StackedCover :tracks="sourceTracks('forYou')" tone="purple" :shown="true" :nominal-side="160" />
+              <span class="home-feed-label"><strong class="home-feed-title">为你推荐</strong><span class="home-feed-meta">{{ metaLabel('forYou') }}</span></span>
+              <span class="feed-arrow">›</span>
+            </button>
+          </div>
+          <h2 v-else class="discover-heading">为你推荐</h2>
+          <div class="discover-tools">
+            <button type="button" class="home-text-button" :disabled="!content().recommended.rows.length" @click="callbacks.playDiscovery(content().recommended.rows, 0)"><Icon name="play" :size="13" />播放全部</button>
+            <button type="button" class="home-text-button" :disabled="!content().recommended.canRotate" @click="callbacks.recommendationBatch(content().recommended.next)">换一批</button>
+          </div>
         </header>
-        <div v-if="content().newSongs.length" class="discover-release-list">
-          <DiscoverSongRow v-for="entry in content().newSongs" :key="entry.track.bvid" :track="entry.track" badge="新" show-plays :active="currentBvid === entry.track.bvid" @click="playEntry(entry)" />
+        <div v-if="content().recommended.rows.length" class="recommendation-grid">
+          <DiscoverSongRow v-for="(track, index) in content().recommended.rows" :key="track.bvid" :track="track" :active="currentBvid === track.bvid" @click="callbacks.playDiscovery(content().recommended.rows, index)" />
         </div>
-        <p v-else class="discover-empty">{{ home.feed.newSongs.busy ? '正在加载新歌…' : '暂无新歌' }}</p>
+        <p v-else class="discover-empty">{{ home.feed.forYou.busy || home.loading ? '正在加载推荐…' : '暂无更多推荐' }}</p>
       </section>
-    </div>
 
-    <section id="discover-playlists" class="discover-section" aria-labelledby="discover-playlists-title" tabindex="-1">
-      <h2 id="discover-playlists-title" class="discover-heading">为你推荐 <span>/ 热门歌单</span></h2>
-      <div class="home-feed-grid" @click="activateCard">
-      <article v-for="source in visibleSources()" :key="source" class="home-feed-card" :data-feed="source" :aria-busy="source === 'ai' ? home.recommendationLoading : home.feed[source].busy">
-        <div v-if="source !== 'ai' && home.feed[source].busy && !home[source].length" class="home-feed-skeleton" role="status">
-          <span class="sr-only">正在加载{{ homeFeeds[source].title }}…</span>
-        </div>
-        <template v-else>
-          <button :ref="node => focusRefs.homeFeedCardOpen(source, node as HTMLButtonElement | null)" class="home-feed-open" type="button" :aria-label="`打开${homeFeeds[source].title}`">
+      <section v-for="source in lists" :key="source" :id="source === 'ranking' ? 'discover-charts' : 'discover-new'" class="discover-feed">
+        <header class="home-feed-card discover-section-head" :data-feed="source" :aria-busy="home.feed[source].busy">
+          <div v-if="home.feed[source].busy && !home[source].length" class="home-feed-skeleton" role="status"><span class="sr-only">正在加载{{ homeFeeds[source].title }}…</span></div>
+          <button v-else :ref="node => focusRefs.homeFeedCardOpen(source, node as HTMLButtonElement | null)" class="home-feed-open" type="button" :aria-label="'打开' + homeFeeds[source].title" @click="callbacks.openFeed(source)">
             <StackedCover :tracks="sourceTracks(source)" :tone="feedTones[source]" :shown="true" :nominal-side="160" />
-            <span class="home-feed-label">
-              <strong class="home-feed-title">{{ homeFeeds[source].title }}</strong>
-              <span class="home-feed-meta">{{ metaLabel(source) }}</span>
-            </span>
+            <span class="home-feed-label"><strong class="home-feed-title">{{ homeFeeds[source].title }}</strong><span class="home-feed-meta">{{ metaLabel(source) }}</span></span>
+            <span class="feed-arrow">查看全部 ›</span>
           </button>
-          <button v-if="feedItems(source).length" class="home-feed-play" type="button" :aria-label="`播放${homeFeeds[source].title}`">
-            <Icon name="play" :size="18" />
-          </button>
-        </template>
-      </article>
-      <article v-for="playlist in playlists()" :key="playlist.id" class="discover-shelf-item">
-        <button type="button" class="home-feed-open" :aria-label="`打开${playlist.name}`" @click="callbacks.playlist(playlist.id)">
-          <span class="discover-shelf-art">
-            <img v-if="playlistArt(playlist)" :src="playlistArt(playlist)" alt="" loading="lazy" referrerpolicy="no-referrer" />
-            <Icon v-else name="note" :size="25" />
-          </span>
-          <span class="home-feed-label"><strong class="home-feed-title">{{ playlist.name }}</strong><span class="home-feed-meta">{{ playlist.items.length }} 首 · 我的歌单</span></span>
-        </button>
-        <button v-if="playlist.items.length" type="button" class="home-feed-play" :aria-label="`播放${playlist.name}`" @click="callbacks.playPlaylist(playlist.id)"><Icon name="play" :size="15" /></button>
-      </article>
-      <article v-for="theme in shelfThemes()" :key="theme.keyword" class="discover-shelf-item">
-        <button type="button" class="home-feed-open" @click="callbacks.discoverSearch(theme.keyword, theme.tids)">
-          <span class="discover-shelf-art">
-            <img v-if="theme.cover" :src="displayThumbnailUrl(theme.cover)" alt="" loading="lazy" referrerpolicy="no-referrer" />
-            <Icon v-else name="note" :size="25" />
-          </span>
-          <span class="home-feed-label"><strong class="home-feed-title">{{ theme.title }}</strong><span class="home-feed-meta">浏览相关音乐</span></span>
-        </button>
-      </article>
-      </div>
-    </section>
-
-    <section id="discover-charts" class="discover-section" aria-labelledby="discover-charts-title" tabindex="-1">
-      <header class="discover-section-head">
-        <h2 id="discover-charts-title" class="discover-heading">排行榜 <span>· 热门榜单</span></h2>
-        <button type="button" class="home-text-button" @click="callbacks.openFeed('ranking')">查看全部 ›</button>
-      </header>
-      <div class="discover-charts">
-        <div v-for="chart in content().charts" :key="chart.title" class="discover-chart">
-          <h3>{{ chart.title }}</h3>
-          <DiscoverSongRow v-for="(entry, index) in chart.entries" :key="entry.track.bvid" :track="entry.track" :rank="index + 1" :badge="chart.badge" :active="currentBvid === entry.track.bvid" @click="playEntry(entry)" />
-          <p v-if="!chart.entries.length" class="discover-empty">暂无曲目</p>
+          <button v-if="home[source].length" class="home-feed-play" type="button" :aria-label="'播放' + homeFeeds[source].title" @click="callbacks.playFeed(source)"><Icon name="play" :size="13" /></button>
+        </header>
+        <div v-if="content()[source].length" class="discover-release-list">
+          <div v-for="(entry, index) in content()[source]" :key="entry.track.bvid" class="channel-row">
+            <DiscoverSongRow :track="entry.track" :rank="source === 'ranking' ? index + 1 : undefined" :active="currentBvid === entry.track.bvid" @click="playEntry(entry)" />
+            <button v-if="source === 'newSongs'" type="button" class="channel-action" :aria-pressed="favorite(entry.track)" :aria-label="favorite(entry.track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(entry.track)"><Icon name="heart" :size="15" /></button>
+          </div>
         </div>
-      </div>
-    </section>
+        <p v-else class="discover-empty">{{ home.feed[source].busy ? '正在加载…' : home.feed[source].notice || '暂无更多曲目' }}</p>
+      </section>
 
-    <div class="discover-bottom">
-    <div class="discover-library">
+      <section class="channel-preview" :aria-busy="content().channel.busy">
+        <header class="discover-section-head">
+          <h2 class="discover-heading">音乐频道</h2>
+          <div class="discover-tabs" role="group" aria-label="音乐频道">
+            <button v-for="channel in musicChannels.slice(0, 5)" :key="channel.id" type="button" :data-channel="channel.id" :aria-pressed="home.channel === channel.id" @click="callbacks.selectChannel(channel.id)">{{ channel.title }}</button>
+            <label class="channel-more" :class="{ 'is-selected': extraSelected() }">
+              {{ extraSelected() ? currentChannel().title : '更多' }}<Icon name="chevronDown" :size="13" />
+              <select aria-label="更多音乐频道" :value="extraSelected() ? home.channel : ''" @change="chooseExtra">
+                <option disabled value="">更多频道</option>
+                <option v-for="channel in extraChannels" :key="channel.id" :value="channel.id">{{ channel.title }}</option>
+              </select>
+            </label>
+          </div>
+          <button :ref="node => focusRefs.channelOpen(node as HTMLButtonElement | null)" type="button" class="home-text-button" @click="callbacks.channelDetail(true)">查看全部 ›</button>
+        </header>
+        <div :key="home.channel" class="channel-grid">
+          <article v-for="(track, index) in content().batch.rows" :key="track.bvid" class="channel-tile">
+            <button type="button" class="channel-track" :aria-current="currentBvid === track.bvid ? 'true' : undefined" :title="track.title" @click="callbacks.playDiscovery(content().batch.rows, index)">
+              <span class="channel-art">
+                <img v-if="track.thumbnailUrl" :src="displayThumbnailUrl(track.thumbnailUrl)" loading="lazy" alt="" referrerpolicy="no-referrer" />
+                <Icon v-else name="note" :size="26" />
+                <span class="channel-play"><Icon name="play" :size="17" /></span>
+                <span class="channel-length">{{ formatHomeTrackDuration(track.durationSeconds) }}</span>
+              </span>
+              <strong>{{ track.title }}</strong>
+              <small>{{ track.uploader }}</small>
+            </button>
+            <button v-if="home.channel === 'live'" type="button" class="channel-external" :aria-label="'在 B 站打开' + track.title" title="在 B 站打开" @click="callbacks.openVideo(track.bvid)"><Icon name="external" :size="14" /></button>
+          </article>
+          <template v-if="!content().batch.rows.length && content().channel.busy">
+            <div v-for="n in 5" :key="n" class="channel-art channel-placeholder"></div>
+          </template>
+          <p v-else-if="!content().batch.rows.length" class="discover-empty">{{ content().channel.tracks.length ? '本批曲目已在上方展示，可查看全部' : '频道暂无曲目' }}</p>
+        </div>
+        <footer class="channel-footer">
+          <button type="button" class="home-text-button" :disabled="!content().sorted.length" @click="callbacks.playDiscovery(content().sorted, 0)"><Icon name="play" :size="13" />播放全部</button>
+          <span role="status">{{ content().channel.busy ? '正在更新…' : content().channel.error || (channelTime() ? '更新于 ' + channelTime() : '') }}</span>
+          <button type="button" class="home-text-button" :disabled="content().channel.busy" @click="callbacks.loadChannel(content().channel.error ? content().channel.retry : 'refresh')">{{ content().channel.error ? '重试' : '刷新' }}</button>
+          <button type="button" class="home-text-button" :disabled="content().channel.busy || (!content().batch.canRotate && !content().hasMore)" @click="nextBatch">换一批</button>
+        </footer>
+      </section>
     <section v-if="items.length" class="home-recent" aria-labelledby="home-recent-title">
       <header class="home-recent-head">
         <h2 id="home-recent-title">最近播放</h2>
@@ -204,39 +262,7 @@ function activateCard(event: MouseEvent): void {
         </li>
       </ul>
     </section>
-    <section aria-labelledby="discover-genres-title">
-      <h2 id="discover-genres-title" class="discover-heading">音乐分类</h2>
-      <div class="discover-genres">
-        <button v-for="genre in genres" :key="genre" type="button" @click="callbacks.discoverSearch(genre)">{{ genre }}</button>
-      </div>
-    </section>
     </div>
-    <section aria-labelledby="discover-mv-title">
-      <h2 id="discover-mv-title" class="discover-heading">热播 MV <span>· 现场精选</span></h2>
-      <div v-if="content().mv.length" class="discover-videos">
-        <button v-for="entry in content().mv" :key="entry.track.bvid" type="button" :title="entry.track.title" :aria-label="`在 B 站打开${entry.track.title}`" @click="callbacks.openVideo(entry.track.bvid)">
-          <span class="discover-video-art">
-            <img v-if="entry.track.thumbnailUrl" :src="displayThumbnailUrl(entry.track.thumbnailUrl)" alt="" loading="lazy" referrerpolicy="no-referrer" />
-            <Icon v-else name="note" :size="20" />
-            <span class="discover-video-meta"><Icon name="external" :size="11" />{{ Number(entry.track.playCount) > 0 ? formatPlayCount(entry.track.playCount) : formatHomeTrackDuration(entry.track.durationSeconds) }}</span>
-          </span>
-          <strong>{{ entry.track.title }}</strong>
-        </button>
-      </div>
-      <div v-else class="discover-empty discover-section-head"><span>暂无 MV 或现场内容</span><button type="button" class="home-text-button" @click="callbacks.discoverSearch('MV 现场')">浏览相关视频 ›</button></div>
-    </section>
-    </div>
-
-    <section id="discover-artists" class="discover-section" aria-labelledby="discover-artists-title" tabindex="-1">
-      <h2 id="discover-artists-title" class="discover-heading">歌手与 UP 主</h2>
-      <div v-if="content().artists.length" class="discover-artists">
-        <button v-for="entry in content().artists" :key="entry.track.uploader" type="button" :title="entry.track.uploader" @click="callbacks.discoverSearch(entry.track.uploader)">
-          <span><Icon name="note" :size="14" /></span><strong>{{ entry.track.uploader }}</strong>
-        </button>
-      </div>
-      <p v-else class="discover-empty">暂无歌手与 UP 主</p>
-    </section>
-
     <p v-if="!home.aiHasKey" id="home-setup-hint" class="home-discovery-setup">配置 API Key 后，这里还会出现 AI 生成的专属推荐 · <button id="home-setup-settings" type="button" class="home-text-button" @click="callbacks.setup">去设置</button></p>
   </div>
 

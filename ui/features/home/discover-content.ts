@@ -1,20 +1,8 @@
-import type { DiscoverySection, HomeSnapshot } from "../../store/app-state.ts";
+import type { HomeSnapshot } from "../../store/app-state.ts";
 import type { HomeFeed } from "./home-view.ts";
 
 type DiscoveryTrack = HomeSnapshot["ranking"][number];
 type DiscoveryEntry = { source: HomeFeed; index: number; track: DiscoveryTrack };
-const discoverySections = [
-  { id: "featured", label: "精选" }, { id: "playlists", label: "歌单" }, { id: "charts", label: "排行榜" },
-  { id: "artists", label: "歌手" }, { id: "new", label: "新歌速递" },
-] as const satisfies readonly { id: DiscoverySection; label: string }[];
-
-const genres = ["民谣", "流行", "ACG", "古风", "说唱", "摇滚", "电子", "纯音乐", "爵士", "影视原声"];
-const themes = [
-  { title: "民谣与吉他", keyword: "民谣 吉他", pattern: /民谣|吉他|guitar/i },
-  { title: "ACG 音乐", keyword: "ACG 音乐", pattern: /acg|动画|动漫|vocaloid|niconico/i },
-  { title: "原创与现场", keyword: "原创音乐 现场", pattern: /原创|现场|live|演唱会/i },
-  { title: "音乐电台", keyword: "音乐电台", pattern: /电台|radio/i, tids: 267 },
-];
 
 function feedTracks(home: HomeSnapshot, source: HomeFeed): readonly DiscoveryTrack[] {
   return source === "ai" ? home.recommendations : home[source];
@@ -24,33 +12,64 @@ function entries(home: HomeSnapshot, source: HomeFeed): DiscoveryEntry[] {
   return feedTracks(home, source).map((track, index) => ({ source, index, track }));
 }
 
+function distinct(tracks: readonly DiscoveryTrack[], excluded: Set<string>) {
+  const seen = new Set(excluded);
+  return tracks.filter(track => {
+    const key = track.bvid.toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// 轮换只影响首页预览，完整列表保留全部作品和原始顺序。
+function preview(tracks: readonly DiscoveryTrack[], offset: number, size: number) {
+  const start = offset < tracks.length ? offset : 0;
+  const artists = new Map<string, number>();
+  const rows: DiscoveryTrack[] = [];
+  let next = start;
+  for (let i = 0; i < tracks.length && rows.length < size; i++) {
+    const track = tracks[(start + i) % tracks.length];
+    const name = track.uploader.trim().toLowerCase();
+    const count = artists.get(name) ?? 0;
+    if (count >= 2) continue;
+    artists.set(name, count + 1);
+    rows.push(track);
+    next = start + i + 1;
+  }
+  return { rows, next: next >= tracks.length ? 0 : next, canRotate: tracks.length > rows.length };
+}
+
 function discoveryContent(home: HomeSnapshot) {
   const ranking = entries(home, "ranking");
   const newSongs = entries(home, "newSongs");
-  const recommendations = entries(home, "forYou");
-  const all = [...recommendations, ...ranking, ...newSongs];
-  const spotlight = recommendations[0] ?? newSongs[0] ?? ranking[0];
-  const rankedByPlays = [...ranking.filter(({ track }) => Number(track.playCount) > 0)]
-    .sort((left, right) => Number(right.track.playCount) - Number(left.track.playCount));
-  const charts = [
-    { title: "音乐区排行", entries: ranking.slice(0, 4), badge: "热" },
-    { title: "新歌速递", entries: newSongs.slice(0, 4), badge: "新" },
-    { title: recommendations.length ? "为你推荐" : "播放较多", entries: (recommendations.length ? recommendations : rankedByPlays).slice(0, 4), badge: "" },
-  ];
-  const mv = all.filter(({ track }, index) =>
-    /(?:\bmv\b|\blive\b|现场|演唱会|音乐节)/i.test(track.title)
-      && all.findIndex(entry => entry.track.bvid === track.bvid) === index,
-  ).slice(0, 4);
-  const artists = all.filter(({ track }, index) => track.uploader.trim() && all.findIndex(entry => entry.track.uploader === track.uploader) === index).slice(0, 6);
+  const candidates = [...entries(home, "forYou"), ...newSongs, ...ranking];
+  const selected = candidates.findIndex(entry => entry.track.bvid === home.spotlightBvid);
+  const spotlight = candidates[Math.max(0, selected)];
+  const nextSpotlight = [...candidates.slice(selected + 1), ...candidates.slice(0, selected)]
+    .find(entry => entry.track.bvid !== spotlight?.track.bvid);
+  const used = new Set<string>();
+  if (spotlight) used.add(spotlight.track.bvid.toLowerCase());
+  const releases = preview(distinct(home.newSongs, used), 0, 5).rows;
+  for (const track of releases) used.add(track.bvid.toLowerCase());
+
+  const suggestions = distinct([...home.forYou, ...home.ranking.slice(5), ...home.newSongs, ...home.ranking.slice(0, 5)], used);
+  const recommended = preview(suggestions, home.recommendationOffset, 10);
+  for (const track of recommended.rows) used.add(track.bvid.toLowerCase());
+
+  const channel = home.channels[home.channel];
+  const choices = distinct(channel.tracks, used);
+  const batch = preview(choices, channel.offset, 5);
+  const order = channel.order;
+  const sorted = order === "default" ? channel.tracks : [...channel.tracks].sort((a, b) => (b[order] ?? 0) - (a[order] ?? 0));
   return {
-    spotlight,
-    newSongs: newSongs.slice(0, 4),
-    charts,
-    mv,
-    artists,
-    themes: themes.map(theme => ({ ...theme, cover: all.find(({ track }) => theme.pattern.test(track.title))?.track.thumbnailUrl ?? "" })),
+    spotlight, nextSpotlight, recommended,
+    newSongs: newSongs.filter(entry => releases.includes(entry.track)),
+    ranking: ranking.slice(0, 5),
+    channel, sorted, batch, available: choices.length,
+    hasMore: channel.pages.some(Boolean),
   };
 }
 
-export { discoveryContent, discoverySections, feedTracks, genres };
+export { discoveryContent, feedTracks };
 export type { DiscoveryEntry, DiscoveryTrack };

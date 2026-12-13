@@ -53,7 +53,8 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 | `queueDrawerClear`、`queueDrawerConfirm` | 清空入口及确认浮层 ref，仅用于焦点返回和确认内键盘焦点约束 |
 | `searchResults` | 分页滚动几何与原生scroll监听 |
 | `homeRankingError` | 推荐首页原生重试事件接线，切换首页模式后重新挂载时恢复接线 |
-| `homeFeedBack`、`homeFeedCardOpen` | 打开栏目后聚焦返回按钮，返回首页后聚焦原栏目卡片 |
+| `homeViewport` | 首页控制器进入栏目或频道详情前读取首页滚动位置，进入详情时滚到顶部，返回时恢复位置 |
+| `homeFeedBack`、`homeFeedCardOpen`、`channelOpen` | 打开栏目或音乐频道详情后聚焦返回按钮，返回首页后聚焦原栏目或频道入口，保持已恢复的滚动位置 |
 | `refreshRankingButton` | 显式刷新监听 |
 | `homeHintInput` | 非受控草稿存在性降级；值经组件读写端口 |
 | `homeHintApply` | Enter转发原生click，保留事件顺序 |

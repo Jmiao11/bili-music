@@ -1,5 +1,5 @@
 import { installQueueDrawerPlayback } from "../features/playback/queue-drawer.ts";
-import { clearPlaybackQueue, playListItem, playQueueIndex, removeQueueEntry } from "../features/playback/playback-core.ts";
+import { clearPlaybackQueue, playListItem, queueVideoNext, playQueueIndex, removeQueueEntry } from "../features/playback/playback-core.ts";
 import { installRecentController } from "../features/recent/recent-controller.ts";
 import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/root-lists.ts";
 import { readApplicationStore } from "../store/application-store.ts";
@@ -7,7 +7,7 @@ import {finishPagesTransition} from "../features/pages/pages-view.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
 import { installSettingsCallbacks, installSyncCompletedCallback } from "../features/settings/root-settings.ts";
 import { openAiSettingsDetails, readHomeHintDraft, readSearchDraft, writeSearchDraft } from "../platform/draft-ports.ts";
-import { installPlaybackCallbacks } from "../features/playback/root-playback.ts";
+import { installPlaybackCallbacks, playbackCallbacks } from "../features/playback/root-playback.ts";
 import { DEFAULT_MUSIC_TIDS } from "../features/search/search-state.ts";
 import { invoke } from "../platform/runtime-api.ts";
 import { windowReady } from "./main-window-ready.ts";
@@ -15,7 +15,6 @@ import { headerCallbacks, headerShortcut, initializeDiscoveryHeader } from "./he
 import { installHeaderDiscovery } from "./header-discovery-port.ts";
 import { audio, closeLibraryModalButton, homeFeedRefs, homeHintApply, installHomeRankingRetry, libraryModal, pagesModal, pagesModalClose, pagesModalRestoreAll, refreshRankingButton, searchResults } from "../platform/main-window-refs.ts";
 import { clearPlaybackNotice, initPlaybackNotice } from "../features/playback/playback-notice.ts";
-import { libraryQueueEntries } from "../features/playback/playback-queue-state.ts";
 import { isBvId } from "../shared/track-utils.ts";
 import { initPlaybackDiagnostics } from "../features/playback/playback-diagnostics.ts";
 import { initializeRootLists, playHomeTrack } from "../features/tracks/track-list-ui.ts";
@@ -106,7 +105,9 @@ installPlaybackCallbacks({ favorite: track => { if (track) void toggleFavorite(t
 
 
 refreshRankingButton?.addEventListener("click", () => {
-  if (getHomeSnapshot().aiHasKey !== null) void loadHomeRanking({ forceRefresh: true });
+  if (getHomeSnapshot().aiHasKey === null) return;
+  void loadHomeRanking({ forceRefresh: true });
+  void getApplicationStore().actions.discovery.load("refresh");
 });
 function openDiscoverSearch(keyword: string, tids = DEFAULT_MUSIC_TIDS): void {
   const draft = keyword.trim();
@@ -117,20 +118,52 @@ function openDiscoverSearch(keyword: string, tids = DEFAULT_MUSIC_TIDS): void {
   void runSearch({ userKeyword: draft, recordHistory: true });
 }
 
+let discoveryScroll = 0;
+let discoveryQueueVersion = 0;
+function restoreDiscoveryFocus(button: HTMLButtonElement | null, top: number) {
+  homeFeedRefs.viewport?.scrollTo?.({ top, behavior: "instant" });
+  button?.focus({ preventScroll: true });
+}
+
 installPageCallbacks({
   retryFeed: source => { void getApplicationStore().actions.retryHomeSection(source); },
   openFeed: source => {
     const store = getApplicationStore();
     const previous = store.getState().home.view.section;
+    if (source) discoveryScroll = homeFeedRefs.viewport?.scrollTop ?? 0;
     store.actions.openHomeSection(source);
-    if (source) homeFeedRefs.back?.focus();
-    else if (previous) homeFeedRefs.open[previous]?.focus();
+    if (source) restoreDiscoveryFocus(homeFeedRefs.back, 0);
+    else if (previous) restoreDiscoveryFocus(homeFeedRefs.open[previous], discoveryScroll);
   },
   playFeed: (source, index = 0) => playHomeTrack(source, index),
-  playPlaylist: id => {
-    const playlist = getApplicationStore().getState().library.playlists.find(item => item.id === id);
-    if (playlist?.items.length) playListItem("playlist", libraryQueueEntries(playlist.items), 0, { playlistId: id });
+  selectChannel: id => { void getApplicationStore().actions.discovery.select(id); },
+  loadChannel: mode => { void getApplicationStore().actions.discovery.load(mode); },
+  channelDetail: open => {
+    if (open) discoveryScroll = homeFeedRefs.viewport?.scrollTop ?? 0;
+    const { discovery } = getApplicationStore().actions;
+    discovery.detail(open);
+    restoreDiscoveryFocus(open ? homeFeedRefs.back : homeFeedRefs.channel, open ? 0 : discoveryScroll);
+    if (open) void discovery.load();
   },
+  sortChannel: order => getApplicationStore().actions.discovery.sort(order),
+  channelBatch: (offset, more) => { void getApplicationStore().actions.discovery.batch(offset, more); },
+  recommendationBatch: offset => getApplicationStore().actions.discovery.recommend(offset),
+  nextSpotlight: bvid => getApplicationStore().actions.discovery.spotlight(bvid),
+  playDiscovery: (tracks, index, shuffle) => {
+    if (!tracks.length) return;
+    if (shuffle) {
+      playbackCallbacks.shuffle(true);
+      index = Math.floor(Math.random() * tracks.length);
+    }
+    // 同首同索引也可能来自换批后的新列表，只有完整顺序一致才复用播放来源。
+    const playback = getQueueSnapshot();
+    const sameList = playback.queueSource.startsWith("discovery:") && playback.queue.length === tracks.length
+      && tracks.every((track, i) => track.bvid === playback.queue[i].bvid);
+    const source = sameList ? playback.queueSource : "discovery:" + ++discoveryQueueVersion;
+    playListItem(source, tracks, index);
+  },
+  queueNext: queueVideoNext,
+  addToPlaylist: choosePlaylistAndAdd,
   discoverSearch: openDiscoverSearch,
   playDiscoveryBv: bvid => {
     if (!isBvId(bvid)) return;
@@ -138,12 +171,6 @@ installPageCallbacks({
     writeSearchDraft(bvid);
     setSearchDivision(DEFAULT_MUSIC_TIDS);
     document.querySelector<HTMLFormElement>("#search-form")?.requestSubmit();
-  },
-  discoverJump: section => {
-    getApplicationStore().actions.selectDiscoverySection(section);
-    const target = document.getElementById("discover-" + section);
-    target?.scrollIntoView({ block: "start" });
-    target?.focus({ preventScroll: true });
   },
   favoriteTrack: track => { void toggleFavorite(track); },
   shareTrack: bvid => {
@@ -259,7 +286,8 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("bilibili-music-viewchange", (event) => {
   if (event.detail?.view === "home") {
     getApplicationStore().actions.openHomeSection(null);
-    getApplicationStore().actions.selectDiscoverySection("featured");
+    getApplicationStore().actions.discovery.detail(false);
+    void windowReady.then(loadVisibleChannel);
     if (getHomeSnapshot().aiHasKey !== null) void loadRecommendationHome();
   }
   if (["favorites", "playlists"].includes(event.detail?.view)) {
@@ -275,8 +303,18 @@ void checkForUpdate();
 const initialHome = getApplicationStore().actions.refreshAiKeyState(true);
 installHeaderDiscovery(headerCallbacks);
 void windowReady.then(() => window.requestAnimationFrame(initializeDiscoveryHeader));
+function loadVisibleChannel() {
+  const store = getApplicationStore();
+  const { home, settings } = store.getState();
+  if (home.aiHasKey !== null && settings.session.currentView === "home" && !home.view.section) {
+    void store.actions.discovery.load();
+  }
+}
 void Promise.all([initialHome,windowReady]).then(() => {
-  if (getHomeSnapshot().aiHasKey !== null && getApplicationStore().getState().settings.session.currentView === "home") void loadHomeRanking();
+  if (getHomeSnapshot().aiHasKey !== null && getApplicationStore().getState().settings.session.currentView === "home") {
+    void loadHomeRanking();
+    loadVisibleChannel();
+  }
 });
 window.addEventListener("DOMContentLoaded", restorePlaybackState, { once: true });
 const restoreKeyword = readLastSearchKeyword();
