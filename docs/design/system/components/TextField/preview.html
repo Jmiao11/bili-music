@@ -1,0 +1,53 @@
+<!-- @dsCard group="表单" height=420 subtitle="表单字段（圆角 12）· 工具栏搜索与筛选（胶囊）" -->
+<div class="bm-scope" style="display:grid;grid-template-columns:1fr 1fr;gap:28px;padding:24px 28px;background:var(--air)">
+  <div style="display:flex;flex-direction:column;gap:16px">
+    <label class="bm-field">
+      <span class="bm-field-label">WebDAV 地址</span>
+      <span class="bm-input"><input type="url" value="https://dav.example.com/remote.php/dav" spellcheck="false" /></span>
+    </label>
+    <label class="bm-field">
+      <span class="bm-field-label">密码</span>
+      <span class="bm-input"><input type="password" placeholder="留空则保持原密码" autocomplete="new-password" /></span>
+      <span class="bm-field-help">已保存的密码不会显示在这里。</span>
+    </label>
+    <label class="bm-field">
+      <span class="bm-field-label">收藏夹链接</span>
+      <span class="bm-input is-invalid"><input type="text" value="space.bilibili.com/12345" /></span>
+      <span class="bm-field-help is-error">链接里没有找到收藏夹编号</span>
+    </label>
+    <label class="bm-field">
+      <span class="bm-field-label">远程目录</span>
+      <span class="bm-input is-disabled"><input type="text" value="/bili-music" disabled /></span>
+    </label>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:16px">
+    <span class="bm-field-label">页面搜索（44）</span>
+    <span class="bm-input bm-input--pill bm-input--lg">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+      <input type="search" placeholder="搜索歌曲、歌手，BV 号自动识别" id="q" value="晴天" />
+      <button class="bm-input-clear" aria-label="清除" id="qc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+    </span>
+    <span class="bm-field-label">列表筛选（36）</span>
+    <span class="bm-input bm-input--pill">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+      <input type="text" placeholder="筛选本歌单" />
+      <span class="bm-input-count">128 首</span>
+    </span>
+    <span class="bm-field-label">首页推荐提示</span>
+    <span class="bm-input bm-input--pill">
+      <input type="text" maxlength="60" placeholder="用一句话描述你现在想听什么" id="hint" />
+      <span class="bm-input-count" id="hc">0 / 60</span>
+    </span>
+    <span class="bm-field-label">只读（复制链接）</span>
+    <span class="bm-input is-readonly"><input type="text" readonly value="https://space.bilibili.com/12345/favlist?fid=678" /></span>
+  </div>
+</div>
+<script>
+(function () {
+  var q = document.getElementById('q'), c = document.getElementById('qc');
+  function sync() { c.style.visibility = q.value ? 'visible' : 'hidden'; }
+  q.addEventListener('input', sync); c.addEventListener('click', function (e) { e.preventDefault(); q.value = ''; sync(); q.focus(); }); sync();
+  var h = document.getElementById('hint'), hc = document.getElementById('hc');
+  h.addEventListener('input', function () { hc.textContent = h.value.length + ' / 60'; });
+})();
+</script>

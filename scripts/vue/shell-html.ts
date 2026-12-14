@@ -12,7 +12,7 @@ async function renderApplicationHtml(root: string): Promise<string> {
   const dom = new JSDOM(fs.readFileSync(path.join(root, "ui/index.html"), "utf8"), { url: "http://localhost/" });
   const descriptors = new Map<string, PropertyDescriptor | undefined>();
   try {
-    for (const [name, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, localStorage: dom.window.localStorage, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, SVGElement: dom.window.SVGElement, Node: dom.window.Node, __VUE__: undefined })) {
+    for (const [name, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, localStorage: dom.window.localStorage, DocumentFragment: dom.window.document.createDocumentFragment().constructor, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, SVGElement: dom.window.SVGElement, Node: dom.window.Node, __VUE__: undefined })) {
       descriptors.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
       Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
     }

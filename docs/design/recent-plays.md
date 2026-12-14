@@ -16,10 +16,4 @@ recent 为唯一应用 store 的独立切片；排序、格式化及状态均无
 
 标题后的12px闪电使用 text3，title 为“已缓存,可离线播放”。离线时仅此页未命中行 opacity .45，title 为“需要联网”，点击仍走原播放流程。未增加清空记录按钮。新表头仅进入页面时挂载，沿用列宽分隔线控制器；无新增节点ref或原生显示写入例外。
 
-## G0 单项重建
-
-旧fixture已存档于仓库外报告目录的 `R-1-G0-before.json`。经本任务单项授权及用户补充确认，仅增加侧栏最近播放的 click 监听（索引155），序列 **193/149 → 194/149**；删除新增后与旧序列逐条一致。播放/请求/trackchange/媒体监听、四项IPC listen、跨窗同步及首个trackchange索引保持。
-
-- 新fixture Git/LF SHA256：`4bf021a64f953f8ce5b4f0339d05ea698517c0dd33f4c4136ec99b96befcd5c7`。
-- `mini-host-loading.dom.ts` 仅将总数193同步为194，其他断言保持；real-module-startup.dom.ts 经用户单项授权仅同步模块清单计数68→70；模块图/状态守卫/类型与DOM分组仅登记两个新模块及新测试，原行为断言保持。backup.rs 两处测试调用经用户单项授权补三个 None，不改断言或业务代码。
-- 新测试：recent-plays.test.ts（真实store/生命周期），recent-plays.dom.ts（真实挂载与三级回退、cacheCid、记录字段、迟到隔离）；Rust history兼容性与cache共享判断一致性测试。完整验收与截图保留于仓库外报告。两项仓库外变异（缓存查询版本核验、分P回退请求核验）均被新增测试捕获并恢复。
+回归入口见[改功能指南](../where-to-change.md)的最近播放行。

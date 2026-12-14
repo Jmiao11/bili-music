@@ -1,0 +1,29 @@
+<!-- @dsCard group="导航" height=250 subtitle="手机底部：迷你播放条 + 三标签胶囊 + 圆形搜索" -->
+<div class="bm-scope" style="position:relative;width:390px;height:230px;overflow:hidden;background:var(--air)">
+  <div id="bg" aria-hidden="true" style="position:absolute;inset:0;padding:8px 20px"></div>
+  <div class="bm-glass" style="position:absolute;left:16px;right:16px;bottom:96px;height:56px;border-radius:28px;display:flex;align-items:center;gap:4px;padding:0 6px 0 8px;box-sizing:border-box">
+    <button style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:56px;text-align:left" aria-label="打开播放页"><svg width="40" height="40" viewBox="0 0 100 100" style="border-radius:10px;flex:none"><rect width="100" height="100" fill="#2B4C7E"/><circle cx="50" cy="42" r="21" fill="#F2C14E"/><rect y="62" width="100" height="38" fill="#E86A33"/></svg><span style="display:flex;flex-direction:column;min-width:0"><span style="font-size:14px;font-weight:500">晴天 · 吉他现场</span><small style="font-size:12px;color:var(--text-2)">林间电台</small></span></button>
+    <button aria-label="播放" style="width:44px;height:44px;display:grid;place-items:center"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M8 5.8v12.4a1 1 0 0 0 1.5.9l9.6-6.2a1 1 0 0 0 0-1.7L9.5 4.9A1 1 0 0 0 8 5.8Z"/></svg></button>
+    <button aria-label="下一首" style="width:44px;height:44px;display:grid;place-items:center"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M3.5 6.6v10.8a.9.9 0 0 0 1.4.7l7-5.4a.9.9 0 0 0 0-1.4l-7-5.4a.9.9 0 0 0-1.4.7Zm9 0v10.8a.9.9 0 0 0 1.4.7l7-5.4a.9.9 0 0 0 0-1.4l-7-5.4a.9.9 0 0 0-1.4.7Z"/></svg></button>
+  </div>
+  <nav class="bm-glass" id="tabs" aria-label="主要区域" style="position:absolute;left:16px;right:86px;bottom:28px;height:60px;border-radius:30px;display:flex;padding:5px;box-sizing:border-box">
+    <div class="bm-tab-ind" id="ind" style="width:92.67px"></div>
+    <button class="bm-tab" aria-current="page" data-i="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5 12 4l7.5 6.5V19a1 1 0 0 1-1 1H15v-5.5H9V20H5.5a1 1 0 0 1-1-1Z"/></svg>首页</button>
+    <button class="bm-tab" data-i="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4.5 6.5h10M4.5 11.5h10M4.5 16.5h6"/><path d="M18 17V7.2l2.5-.7"/><circle cx="16.2" cy="17" r="1.8"/></svg>资料库</button>
+    <button class="bm-tab" data-i="2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>设置</button>
+  </nav>
+  <button class="bm-glass" aria-label="搜索" style="position:absolute;right:16px;bottom:28px;width:60px;height:60px;border-radius:30px;display:grid;place-items:center"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+</div>
+<script>
+(function () {
+  var C = ['#1F3B2D','#3D2C5E','#0F4C5C','#5C2A2A'], T = ['夜空中的星','山海之间','追光','晚风来信'], h = '';
+  for (var i = 0; i < 4; i++) h += '<div style="display:flex;align-items:center;gap:12px;height:56px"><svg width="44" height="44" viewBox="0 0 100 100" style="border-radius:9px"><rect width="100" height="100" fill="' + C[i] + '"/><circle cx="50" cy="50" r="24" fill="#F2C14E"/></svg><span style="font-size:15px;font-weight:500">' + T[i] + '</span></div>';
+  document.getElementById('bg').innerHTML = h;
+  var ind = document.getElementById('ind');
+  document.getElementById('tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('.bm-tab'); if (!b) return;
+    this.querySelectorAll('.bm-tab').forEach(function (x) { x.removeAttribute('aria-current'); });
+    b.setAttribute('aria-current', 'page'); ind.style.transform = 'translateX(' + b.dataset.i * 92.67 + 'px)';
+  });
+})();
+</script>

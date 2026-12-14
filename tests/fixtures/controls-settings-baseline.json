@@ -20,7 +20,7 @@
       {
         "tag": "div",
         "attributes": {
-          "class": "search-field"
+          "class": "search-field ds-input ds-input--pill ds-input--lg ds-body-strong"
         },
         "children": [
           {
@@ -43,6 +43,7 @@
             "tag": "input",
             "attributes": {
               "autocomplete": "off",
+              "class": "ds-input ds-input--pill ds-input--lg",
               "id": "search-keyword",
               "placeholder": "搜索歌曲、歌手，BV 号自动识别",
               "required": ""
@@ -63,7 +64,7 @@
           {
             "tag": "button",
             "attributes": {
-              "class": "search-submit",
+              "class": "ds-btn ds-btn--primary ds-label",
               "id": "search-button",
               "type": "submit"
             },
@@ -79,7 +80,7 @@
     "tag": "div",
     "attributes": {
       "aria-label": "音乐分区",
-      "class": "music-tabs search-tab-group",
+      "class": "ds-seg search-tab-group",
       "id": "music-tabs",
       "role": "tablist"
     },
@@ -88,7 +89,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "true",
-          "class": "music-tab is-active",
+          "class": "ds-label is-active",
           "data-tids": "3",
           "role": "tab",
           "tabindex": "0",
@@ -102,7 +103,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "music-tab",
+          "class": "ds-label",
           "data-tids": "28",
           "role": "tab",
           "tabindex": "-1",
@@ -116,7 +117,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "music-tab",
+          "class": "ds-label",
           "data-tids": "31",
           "role": "tab",
           "tabindex": "-1",
@@ -132,7 +133,7 @@
     "tag": "div",
     "attributes": {
       "aria-label": "搜索类型",
-      "class": "music-tabs search-tab-group",
+      "class": "ds-seg search-tab-group",
       "id": "search-sort-modes",
       "role": "tablist"
     },
@@ -141,7 +142,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "true",
-          "class": "music-tab is-active",
+          "class": "ds-label is-active",
           "data-sort-mode": "all",
           "role": "tab",
           "tabindex": "0",
@@ -155,7 +156,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "music-tab",
+          "class": "ds-label",
           "data-sort-mode": "single",
           "role": "tab",
           "tabindex": "-1",
@@ -169,7 +170,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "music-tab",
+          "class": "ds-label",
           "data-sort-mode": "collection",
           "role": "tab",
           "tabindex": "-1",
@@ -195,23 +196,39 @@
         },
         "children": [
           {
-            "tag": "input",
+            "tag": "div",
             "attributes": {
-              "aria-label": "用一句话描述你现在想听什么",
-              "class": "home-hint-input",
-              "id": "home-hint-input",
-              "maxlength": "60",
-              "placeholder": "用一句话描述你现在想听什么，可留空",
-              "type": "text"
+              "class": "ds-input ds-input--pill ds-body"
             },
-            "value": "",
-            "checked": false,
-            "children": []
+            "children": [
+              {
+                "tag": "input",
+                "attributes": {
+                  "aria-label": "用一句话描述你现在想听什么",
+                  "id": "home-hint-input",
+                  "maxlength": "60",
+                  "placeholder": "用一句话描述你现在想听什么，可留空",
+                  "type": "text"
+                },
+                "value": "",
+                "checked": false,
+                "children": []
+              },
+              {
+                "tag": "span",
+                "attributes": {
+                  "class": "ds-input-count ds-micro"
+                },
+                "children": [
+                  "0/60"
+                ]
+              }
+            ]
           },
           {
             "tag": "button",
             "attributes": {
-              "class": "primary-cta",
+              "class": "ds-btn ds-btn--primary ds-label",
               "id": "home-hint-apply",
               "type": "button"
             },
@@ -254,7 +271,7 @@
       {
         "tag": "button",
         "attributes": {
-          "class": "primary-cta",
+          "class": "ds-btn ds-btn--primary ds-label",
           "id": "home-setup-settings",
           "type": "button"
         },
@@ -275,7 +292,7 @@
       {
         "tag": "button",
         "attributes": {
-          "class": "small-button quiet",
+          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
           "id": "rename-playlist-button",
           "type": "button"
         },
@@ -286,7 +303,7 @@
       {
         "tag": "button",
         "attributes": {
-          "class": "small-button quiet danger",
+          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-btn--danger ds-caption",
           "id": "delete-playlist-button",
           "type": "button"
         },
@@ -346,7 +363,7 @@
                 "tag": "button",
                 "attributes": {
                   "aria-label": "关闭设置",
-                  "class": "tool-button",
+                  "class": "ds-ib",
                   "id": "close-settings-button",
                   "type": "button"
                 },
@@ -380,12 +397,14 @@
               {
                 "tag": "section",
                 "attributes": {
-                  "class": "setting-group"
+                  "class": "setting-group ds-settings-card"
                 },
                 "children": [
                   {
                     "tag": "h3",
-                    "attributes": {},
+                    "attributes": {
+                      "class": "ds-section"
+                    },
                     "children": [
                       "主题"
                     ]
@@ -394,83 +413,55 @@
                     "tag": "div",
                     "attributes": {
                       "aria-label": "主题",
-                      "class": "theme-row",
-                      "role": "radiogroup"
+                      "class": "ds-seg",
+                      "role": "group"
                     },
                     "children": [
                       {
                         "tag": "button",
                         "attributes": {
-                          "aria-checked": "true",
-                          "class": "theme-option is-selected",
+                          "aria-pressed": "true",
+                          "class": "ds-label",
                           "data-theme-option": "dark",
                           "type": "button"
                         },
                         "children": [
-                          {
-                            "tag": "span",
-                            "attributes": {
-                              "class": "swatch swatch-dark"
-                            },
-                            "children": []
-                          },
                           "深色"
                         ]
                       },
                       {
                         "tag": "button",
                         "attributes": {
-                          "aria-checked": "false",
-                          "class": "theme-option",
+                          "aria-pressed": "false",
+                          "class": "ds-label",
                           "data-theme-option": "light",
                           "type": "button"
                         },
                         "children": [
-                          {
-                            "tag": "span",
-                            "attributes": {
-                              "class": "swatch swatch-light"
-                            },
-                            "children": []
-                          },
                           "浅色"
                         ]
                       },
                       {
                         "tag": "button",
                         "attributes": {
-                          "aria-checked": "false",
-                          "class": "theme-option",
+                          "aria-pressed": "false",
+                          "class": "ds-label",
                           "data-theme-option": "image",
                           "type": "button"
                         },
                         "children": [
-                          {
-                            "tag": "span",
-                            "attributes": {
-                              "class": "swatch swatch-image"
-                            },
-                            "children": []
-                          },
                           "背景图"
                         ]
                       },
                       {
                         "tag": "button",
                         "attributes": {
-                          "aria-checked": "false",
-                          "class": "theme-option",
+                          "aria-pressed": "false",
+                          "class": "ds-label",
                           "data-theme-option": "dynamic",
                           "type": "button"
                         },
                         "children": [
-                          {
-                            "tag": "span",
-                            "attributes": {
-                              "class": "swatch swatch-dynamic"
-                            },
-                            "children": []
-                          },
                           "动态"
                         ]
                       }
@@ -481,13 +472,15 @@
               {
                 "tag": "section",
                 "attributes": {
-                  "class": "setting-group image-only is-disabled",
+                  "class": "setting-group ds-settings-card image-only is-disabled",
                   "id": "image-settings"
                 },
                 "children": [
                   {
                     "tag": "h3",
-                    "attributes": {},
+                    "attributes": {
+                      "class": "ds-section"
+                    },
                     "children": [
                       "背景图"
                     ]
@@ -501,7 +494,7 @@
                       {
                         "tag": "button",
                         "attributes": {
-                          "class": "secondary-button",
+                          "class": "ds-btn ds-body",
                           "id": "choose-background-button",
                           "type": "button"
                         },
@@ -512,7 +505,7 @@
                       {
                         "tag": "button",
                         "attributes": {
-                          "class": "small-button quiet",
+                          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                           "id": "reset-background-button",
                           "type": "button"
                         },
@@ -536,13 +529,15 @@
               {
                 "tag": "section",
                 "attributes": {
-                  "class": "setting-group image-only is-disabled",
+                  "class": "setting-group ds-settings-card image-only is-disabled",
                   "id": "texture-settings"
                 },
                 "children": [
                   {
                     "tag": "h3",
-                    "attributes": {},
+                    "attributes": {
+                      "class": "ds-section"
+                    },
                     "children": [
                       "质感微调"
                     ]
@@ -550,8 +545,8 @@
                   {
                     "tag": "label",
                     "attributes": {
-                      "class": "slider-row",
-                      "style": "--settings-fill: 50%;"
+                      "class": "ds-range-row ds-body",
+                      "style": "--p: 50%;"
                     },
                     "children": [
                       {
@@ -562,6 +557,7 @@
                           {
                             "tag": "output",
                             "attributes": {
+                              "class": "ds-range-value ds-caption",
                               "id": "glass-blur-value"
                             },
                             "children": [
@@ -573,6 +569,7 @@
                       {
                         "tag": "input",
                         "attributes": {
+                          "class": "ds-range ds-range--setting",
                           "id": "glass-blur-slider",
                           "max": "80",
                           "min": "0",
@@ -587,8 +584,8 @@
                   {
                     "tag": "label",
                     "attributes": {
-                      "class": "slider-row",
-                      "style": "--settings-fill: 94.73684210526316%;"
+                      "class": "ds-range-row ds-body",
+                      "style": "--p: 94.73684210526316%;"
                     },
                     "children": [
                       {
@@ -599,6 +596,7 @@
                           {
                             "tag": "output",
                             "attributes": {
+                              "class": "ds-range-value ds-caption",
                               "id": "background-dim-value"
                             },
                             "children": [
@@ -610,6 +608,7 @@
                       {
                         "tag": "input",
                         "attributes": {
+                          "class": "ds-range ds-range--setting",
                           "id": "background-dim-slider",
                           "max": "95",
                           "min": "0",
@@ -626,7 +625,7 @@
               {
                 "tag": "details",
                 "attributes": {
-                  "class": "setting-group collapsible-group"
+                  "class": "setting-group ds-settings-card collapsible-group"
                 },
                 "children": [
                   {
@@ -635,7 +634,9 @@
                     "children": [
                       {
                         "tag": "h3",
-                        "attributes": {},
+                        "attributes": {
+                          "class": "ds-section"
+                        },
                         "children": [
                           "音频"
                         ]
@@ -663,47 +664,47 @@
                             ]
                           },
                           {
-                            "tag": "select",
+                            "tag": "button",
                             "attributes": {
+                              "aria-autocomplete": "none",
                               "aria-describedby": "audio-quality-description audio-quality-note",
-                              "class": "settings-select",
-                              "id": "audio-quality-select"
+                              "aria-expanded": "false",
+                              "aria-required": "false",
+                              "class": "ds-select ds-body",
+                              "data-state": "closed",
+                              "dir": "ltr",
+                              "id": "audio-quality-select",
+                              "role": "combobox",
+                              "type": "button"
                             },
                             "children": [
                               {
-                                "tag": "option",
+                                "tag": "span",
                                 "attributes": {
-                                  "title": "按可用的最高音质"
+                                  "class": "ds-select-value",
+                                  "style": "pointer-events: none;"
                                 },
                                 "children": [
                                   "自动"
                                 ]
                               },
                               {
-                                "tag": "option",
+                                "tag": "svg",
                                 "attributes": {
-                                  "title": "AAC · 192 kbps"
+                                  "aria-hidden": "true",
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2",
+                                  "viewBox": "0 0 24 24"
                                 },
                                 "children": [
-                                  "高品质"
-                                ]
-                              },
-                              {
-                                "tag": "option",
-                                "attributes": {
-                                  "title": "AAC · 132 kbps"
-                                },
-                                "children": [
-                                  "标准"
-                                ]
-                              },
-                              {
-                                "tag": "option",
-                                "attributes": {
-                                  "title": "AAC · 64 kbps"
-                                },
-                                "children": [
-                                  "省流"
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6 9 6 6 6-6"
+                                    },
+                                    "children": []
+                                  }
                                 ]
                               }
                             ]
@@ -753,28 +754,46 @@
                             ]
                           },
                           {
-                            "tag": "select",
+                            "tag": "button",
                             "attributes": {
-                              "class": "settings-select",
-                              "id": "stream-source-select"
+                              "aria-autocomplete": "none",
+                              "aria-expanded": "false",
+                              "aria-required": "false",
+                              "class": "ds-select ds-body",
+                              "data-state": "closed",
+                              "dir": "ltr",
+                              "id": "stream-source-select",
+                              "role": "combobox",
+                              "type": "button"
                             },
                             "children": [
                               {
-                                "tag": "option",
+                                "tag": "span",
                                 "attributes": {
-                                  "title": "游客直连（免登录，推荐）"
-                                },
-                                "children": [
-                                  "游客直连"
-                                ]
-                              },
-                              {
-                                "tag": "option",
-                                "attributes": {
-                                  "title": ""
+                                  "class": "ds-select-value",
+                                  "style": "pointer-events: none;"
                                 },
                                 "children": [
                                   "自动兜底"
+                                ]
+                              },
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2",
+                                  "viewBox": "0 0 24 24"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6 9 6 6 6-6"
+                                    },
+                                    "children": []
+                                  }
                                 ]
                               }
                             ]
@@ -810,32 +829,65 @@
                       {
                         "tag": "label",
                         "attributes": {
-                          "class": "checkbox-row",
+                          "class": "ds-setting",
                           "for": "loudness-normalization-toggle"
                         },
                         "children": [
                           {
-                            "tag": "input",
+                            "tag": "span",
                             "attributes": {
-                              "aria-describedby": "loudness-normalization-note",
-                              "id": "loudness-normalization-toggle",
-                              "type": "checkbox"
+                              "class": "ds-setting-text ds-body"
                             },
-                            "value": "on",
-                            "checked": false,
-                            "children": []
+                            "children": [
+                              {
+                                "tag": "span",
+                                "attributes": {
+                                  "id": "loudness-normalization-label"
+                                },
+                                "children": [
+                                  "响度归一化"
+                                ]
+                              },
+                              {
+                                "tag": "small",
+                                "attributes": {
+                                  "class": "ds-caption",
+                                  "id": "loudness-normalization-note"
+                                },
+                                "children": [
+                                  "降低已测量歌曲之间的音量差异，不放大较轻的歌曲。未测量的歌曲保持原音量。"
+                                ]
+                              }
+                            ]
                           },
-                          "响度归一化"
-                        ]
-                      },
-                      {
-                        "tag": "small",
-                        "attributes": {
-                          "class": "setting-note",
-                          "id": "loudness-normalization-note"
-                        },
-                        "children": [
-                          "降低已测量歌曲之间的音量差异，不放大较轻的歌曲。未测量的歌曲保持原音量。"
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-switch"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "aria-describedby": "loudness-normalization-note",
+                                  "aria-labelledby": "loudness-normalization-label",
+                                  "id": "loudness-normalization-toggle",
+                                  "role": "switch",
+                                  "type": "checkbox"
+                                },
+                                "value": "on",
+                                "checked": false,
+                                "children": []
+                              },
+                              {
+                                "tag": "span",
+                                "attributes": {
+                                  "aria-hidden": "true"
+                                },
+                                "children": []
+                              }
+                            ]
+                          }
                         ]
                       }
                     ]
@@ -849,33 +901,66 @@
                       {
                         "tag": "label",
                         "attributes": {
-                          "class": "checkbox-row",
+                          "class": "ds-setting",
                           "for": "audio-cache-enabled"
                         },
                         "children": [
                           {
-                            "tag": "input",
+                            "tag": "span",
                             "attributes": {
-                              "aria-describedby": "audio-cache-note",
-                              "disabled": "",
-                              "id": "audio-cache-enabled",
-                              "type": "checkbox"
+                              "class": "ds-setting-text ds-body"
                             },
-                            "value": "on",
-                            "checked": false,
-                            "children": []
+                            "children": [
+                              {
+                                "tag": "span",
+                                "attributes": {
+                                  "id": "audio-cache-label"
+                                },
+                                "children": [
+                                  "启用本地音频缓存"
+                                ]
+                              },
+                              {
+                                "tag": "small",
+                                "attributes": {
+                                  "class": "ds-caption",
+                                  "id": "audio-cache-note"
+                                },
+                                "children": [
+                                  "缓存播放过的音频，可提升再次播放的速度和稳定性。缓存会占用磁盘空间，可随时清除。"
+                                ]
+                              }
+                            ]
                           },
-                          "启用本地音频缓存"
-                        ]
-                      },
-                      {
-                        "tag": "small",
-                        "attributes": {
-                          "class": "setting-note",
-                          "id": "audio-cache-note"
-                        },
-                        "children": [
-                          "缓存播放过的音频，可提升再次播放的速度和稳定性。缓存会占用磁盘空间，可随时清除。"
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-switch"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "aria-describedby": "audio-cache-note",
+                                  "aria-labelledby": "audio-cache-label",
+                                  "disabled": "",
+                                  "id": "audio-cache-enabled",
+                                  "role": "switch",
+                                  "type": "checkbox"
+                                },
+                                "value": "on",
+                                "checked": false,
+                                "children": []
+                              },
+                              {
+                                "tag": "span",
+                                "attributes": {
+                                  "aria-hidden": "true"
+                                },
+                                "children": []
+                              }
+                            ]
+                          }
                         ]
                       },
                       {
@@ -910,7 +995,7 @@
                               {
                                 "tag": "button",
                                 "attributes": {
-                                  "class": "audio-cache-clear",
+                                  "class": "ds-btn ds-btn--sm ds-btn--quiet ds-btn--danger ds-caption",
                                   "id": "clear-audio-cache-button",
                                   "type": "button"
                                 },
@@ -935,48 +1020,48 @@
                                 ]
                               },
                               {
-                                "tag": "select",
+                                "tag": "button",
                                 "attributes": {
-                                  "class": "settings-select",
+                                  "aria-autocomplete": "none",
+                                  "aria-expanded": "false",
+                                  "aria-required": "false",
+                                  "class": "ds-select ds-body",
+                                  "data-disabled": "",
+                                  "data-state": "closed",
+                                  "dir": "ltr",
                                   "disabled": "",
-                                  "id": "audio-cache-capacity"
+                                  "id": "audio-cache-capacity",
+                                  "role": "combobox",
+                                  "type": "button"
                                 },
                                 "children": [
                                   {
-                                    "tag": "option",
-                                    "attributes": {},
-                                    "children": [
-                                      "512 MB"
-                                    ]
-                                  },
-                                  {
-                                    "tag": "option",
-                                    "attributes": {},
-                                    "children": [
-                                      "1 GB"
-                                    ]
-                                  },
-                                  {
-                                    "tag": "option",
+                                    "tag": "span",
                                     "attributes": {
-                                      "selected": ""
+                                      "class": "ds-select-value",
+                                      "style": "pointer-events: none;"
                                     },
                                     "children": [
                                       "2 GB"
                                     ]
                                   },
                                   {
-                                    "tag": "option",
-                                    "attributes": {},
+                                    "tag": "svg",
+                                    "attributes": {
+                                      "aria-hidden": "true",
+                                      "fill": "none",
+                                      "stroke": "currentColor",
+                                      "stroke-width": "2",
+                                      "viewBox": "0 0 24 24"
+                                    },
                                     "children": [
-                                      "5 GB"
-                                    ]
-                                  },
-                                  {
-                                    "tag": "option",
-                                    "attributes": {},
-                                    "children": [
-                                      "10 GB"
+                                      {
+                                        "tag": "path",
+                                        "attributes": {
+                                          "d": "m6 9 6 6 6-6"
+                                        },
+                                        "children": []
+                                      }
                                     ]
                                   }
                                 ]
@@ -1018,24 +1103,46 @@
                             ]
                           },
                           {
-                            "tag": "select",
+                            "tag": "button",
                             "attributes": {
-                              "class": "settings-select",
-                              "id": "shuffle-collection-order"
+                              "aria-autocomplete": "none",
+                              "aria-expanded": "false",
+                              "aria-required": "false",
+                              "class": "ds-select ds-body",
+                              "data-state": "closed",
+                              "dir": "ltr",
+                              "id": "shuffle-collection-order",
+                              "role": "combobox",
+                              "type": "button"
                             },
                             "children": [
                               {
-                                "tag": "option",
-                                "attributes": {},
+                                "tag": "span",
+                                "attributes": {
+                                  "class": "ds-select-value",
+                                  "style": "pointer-events: none;"
+                                },
                                 "children": [
                                   "随机"
                                 ]
                               },
                               {
-                                "tag": "option",
-                                "attributes": {},
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2",
+                                  "viewBox": "0 0 24 24"
+                                },
                                 "children": [
-                                  "按原顺序"
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6 9 6 6 6-6"
+                                    },
+                                    "children": []
+                                  }
                                 ]
                               }
                             ]
@@ -1057,45 +1164,46 @@
                             ]
                           },
                           {
-                            "tag": "select",
+                            "tag": "button",
                             "attributes": {
-                              "class": "settings-select",
-                              "id": "shuffle-collection-limit"
+                              "aria-autocomplete": "none",
+                              "aria-expanded": "false",
+                              "aria-required": "false",
+                              "class": "ds-select ds-body",
+                              "data-state": "closed",
+                              "dir": "ltr",
+                              "id": "shuffle-collection-limit",
+                              "role": "combobox",
+                              "type": "button"
                             },
                             "children": [
                               {
-                                "tag": "option",
-                                "attributes": {},
+                                "tag": "span",
+                                "attributes": {
+                                  "class": "ds-select-value",
+                                  "style": "pointer-events: none;"
+                                },
                                 "children": [
                                   "全部"
                                 ]
                               },
                               {
-                                "tag": "option",
-                                "attributes": {},
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2",
+                                  "viewBox": "0 0 24 24"
+                                },
                                 "children": [
-                                  "1 首"
-                                ]
-                              },
-                              {
-                                "tag": "option",
-                                "attributes": {},
-                                "children": [
-                                  "3 首"
-                                ]
-                              },
-                              {
-                                "tag": "option",
-                                "attributes": {},
-                                "children": [
-                                  "5 首"
-                                ]
-                              },
-                              {
-                                "tag": "option",
-                                "attributes": {},
-                                "children": [
-                                  "10 首"
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6 9 6 6 6-6"
+                                    },
+                                    "children": []
+                                  }
                                 ]
                               }
                             ]
@@ -1118,7 +1226,7 @@
               {
                 "tag": "details",
                 "attributes": {
-                  "class": "setting-group collapsible-group",
+                  "class": "setting-group ds-settings-card collapsible-group",
                   "id": "accent-color-settings"
                 },
                 "children": [
@@ -1128,7 +1236,9 @@
                     "children": [
                       {
                         "tag": "h3",
-                        "attributes": {},
+                        "attributes": {
+                          "class": "ds-section"
+                        },
                         "children": [
                           "主题色"
                         ]
@@ -1139,14 +1249,14 @@
                     "tag": "div",
                     "attributes": {
                       "aria-label": "主题色",
-                      "class": "theme-row",
+                      "class": "ds-swatches",
                       "role": "radiogroup"
                     },
                     "children": [
                       {
                         "tag": "label",
                         "attributes": {
-                          "class": "accent-option"
+                          "class": "ds-swatch ds-micro"
                         },
                         "children": [
                           {
@@ -1165,10 +1275,29 @@
                             "tag": "span",
                             "attributes": {
                               "aria-hidden": "true",
-                              "class": "accent-dot",
-                              "style": "background-color: rgb(251, 114, 153);"
+                              "class": "ds-swatch-color",
+                              "style": "--ds-swatch-color: #f28bae;"
                             },
-                            "children": []
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2.6",
+                                  "viewBox": "0 0 24 24"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6.5 12.5 3.5 3.5 7.5-8"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
                           },
                           {
                             "tag": "span",
@@ -1182,115 +1311,7 @@
                       {
                         "tag": "label",
                         "attributes": {
-                          "class": "accent-option"
-                        },
-                        "children": [
-                          {
-                            "tag": "input",
-                            "attributes": {
-                              "class": "sr-only",
-                              "data-accent-color": "",
-                              "name": "accent-color",
-                              "type": "radio"
-                            },
-                            "value": "blue",
-                            "checked": false,
-                            "children": []
-                          },
-                          {
-                            "tag": "span",
-                            "attributes": {
-                              "aria-hidden": "true",
-                              "class": "accent-dot",
-                              "style": "background-color: rgb(122, 166, 231);"
-                            },
-                            "children": []
-                          },
-                          {
-                            "tag": "span",
-                            "attributes": {},
-                            "children": [
-                              "蓝"
-                            ]
-                          }
-                        ]
-                      },
-                      {
-                        "tag": "label",
-                        "attributes": {
-                          "class": "accent-option"
-                        },
-                        "children": [
-                          {
-                            "tag": "input",
-                            "attributes": {
-                              "class": "sr-only",
-                              "data-accent-color": "",
-                              "name": "accent-color",
-                              "type": "radio"
-                            },
-                            "value": "purple",
-                            "checked": false,
-                            "children": []
-                          },
-                          {
-                            "tag": "span",
-                            "attributes": {
-                              "aria-hidden": "true",
-                              "class": "accent-dot",
-                              "style": "background-color: rgb(189, 145, 236);"
-                            },
-                            "children": []
-                          },
-                          {
-                            "tag": "span",
-                            "attributes": {},
-                            "children": [
-                              "紫"
-                            ]
-                          }
-                        ]
-                      },
-                      {
-                        "tag": "label",
-                        "attributes": {
-                          "class": "accent-option"
-                        },
-                        "children": [
-                          {
-                            "tag": "input",
-                            "attributes": {
-                              "class": "sr-only",
-                              "data-accent-color": "",
-                              "name": "accent-color",
-                              "type": "radio"
-                            },
-                            "value": "green",
-                            "checked": false,
-                            "children": []
-                          },
-                          {
-                            "tag": "span",
-                            "attributes": {
-                              "aria-hidden": "true",
-                              "class": "accent-dot",
-                              "style": "background-color: rgb(87, 185, 65);"
-                            },
-                            "children": []
-                          },
-                          {
-                            "tag": "span",
-                            "attributes": {},
-                            "children": [
-                              "绿"
-                            ]
-                          }
-                        ]
-                      },
-                      {
-                        "tag": "label",
-                        "attributes": {
-                          "class": "accent-option"
+                          "class": "ds-swatch ds-micro"
                         },
                         "children": [
                           {
@@ -1309,10 +1330,29 @@
                             "tag": "span",
                             "attributes": {
                               "aria-hidden": "true",
-                              "class": "accent-dot",
-                              "style": "background-color: rgb(224, 146, 77);"
+                              "class": "ds-swatch-color",
+                              "style": "--ds-swatch-color: #f0a35e;"
                             },
-                            "children": []
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2.6",
+                                  "viewBox": "0 0 24 24"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6.5 12.5 3.5 3.5 7.5-8"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
                           },
                           {
                             "tag": "span",
@@ -1326,7 +1366,62 @@
                       {
                         "tag": "label",
                         "attributes": {
-                          "class": "accent-option"
+                          "class": "ds-swatch ds-micro"
+                        },
+                        "children": [
+                          {
+                            "tag": "input",
+                            "attributes": {
+                              "class": "sr-only",
+                              "data-accent-color": "",
+                              "name": "accent-color",
+                              "type": "radio"
+                            },
+                            "value": "green",
+                            "checked": false,
+                            "children": []
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "aria-hidden": "true",
+                              "class": "ds-swatch-color",
+                              "style": "--ds-swatch-color: #5ed3a8;"
+                            },
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2.6",
+                                  "viewBox": "0 0 24 24"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6.5 12.5 3.5 3.5 7.5-8"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {},
+                            "children": [
+                              "绿"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "ds-swatch ds-micro"
                         },
                         "children": [
                           {
@@ -1345,16 +1440,145 @@
                             "tag": "span",
                             "attributes": {
                               "aria-hidden": "true",
-                              "class": "accent-dot",
-                              "style": "background-color: rgb(73, 178, 191);"
+                              "class": "ds-swatch-color",
+                              "style": "--ds-swatch-color: #30c2d8;"
                             },
-                            "children": []
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2.6",
+                                  "viewBox": "0 0 24 24"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6.5 12.5 3.5 3.5 7.5-8"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
                           },
                           {
                             "tag": "span",
                             "attributes": {},
                             "children": [
                               "青"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "ds-swatch ds-micro"
+                        },
+                        "children": [
+                          {
+                            "tag": "input",
+                            "attributes": {
+                              "class": "sr-only",
+                              "data-accent-color": "",
+                              "name": "accent-color",
+                              "type": "radio"
+                            },
+                            "value": "blue",
+                            "checked": false,
+                            "children": []
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "aria-hidden": "true",
+                              "class": "ds-swatch-color",
+                              "style": "--ds-swatch-color: #70b3f7;"
+                            },
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2.6",
+                                  "viewBox": "0 0 24 24"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6.5 12.5 3.5 3.5 7.5-8"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {},
+                            "children": [
+                              "蓝"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "ds-swatch ds-micro"
+                        },
+                        "children": [
+                          {
+                            "tag": "input",
+                            "attributes": {
+                              "class": "sr-only",
+                              "data-accent-color": "",
+                              "name": "accent-color",
+                              "type": "radio"
+                            },
+                            "value": "purple",
+                            "checked": false,
+                            "children": []
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "aria-hidden": "true",
+                              "class": "ds-swatch-color",
+                              "style": "--ds-swatch-color: #a594ff;"
+                            },
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2.6",
+                                  "viewBox": "0 0 24 24"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6.5 12.5 3.5 3.5 7.5-8"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {},
+                            "children": [
+                              "紫"
                             ]
                           }
                         ]
@@ -1366,7 +1590,7 @@
               {
                 "tag": "details",
                 "attributes": {
-                  "class": "setting-group ai-settings collapsible-group"
+                  "class": "setting-group ds-settings-card ai-settings collapsible-group"
                 },
                 "children": [
                   {
@@ -1375,7 +1599,9 @@
                     "children": [
                       {
                         "tag": "h3",
-                        "attributes": {},
+                        "attributes": {
+                          "class": "ds-section"
+                        },
                         "children": [
                           "AI 推荐"
                         ]
@@ -1383,230 +1609,67 @@
                     ]
                   },
                   {
-                    "tag": "label",
+                    "tag": "div",
                     "attributes": {
-                      "class": "settings-field",
-                      "for": "ai-api-format-select"
+                      "class": "ds-settings-fields"
                     },
                     "children": [
                       {
-                        "tag": "span",
-                        "attributes": {},
-                        "children": [
-                          "接口规范"
-                        ]
-                      },
-                      {
-                        "tag": "select",
+                        "tag": "label",
                         "attributes": {
-                          "class": "settings-select",
-                          "id": "ai-api-format-select"
+                          "class": "ds-field",
+                          "for": "ai-api-format-select"
                         },
                         "children": [
-                          {
-                            "tag": "option",
-                            "attributes": {},
-                            "children": [
-                              "OpenAI Chat Completions"
-                            ]
-                          },
-                          {
-                            "tag": "option",
-                            "attributes": {},
-                            "children": [
-                              "OpenAI Responses"
-                            ]
-                          },
-                          {
-                            "tag": "option",
-                            "attributes": {},
-                            "children": [
-                              "Anthropic Messages"
-                            ]
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "tag": "label",
-                    "attributes": {
-                      "class": "settings-field",
-                      "for": "ai-model-input"
-                    },
-                    "children": [
-                      {
-                        "tag": "span",
-                        "attributes": {},
-                        "children": [
-                          "模型"
-                        ]
-                      },
-                      {
-                        "tag": "span",
-                        "attributes": {
-                          "class": "settings-input-frame"
-                        },
-                        "children": [
-                          {
-                            "tag": "input",
-                            "attributes": {
-                              "autocomplete": "off",
-                              "class": "settings-input",
-                              "id": "ai-model-input",
-                              "placeholder": "gpt-4o-mini",
-                              "type": "text"
-                            },
-                            "value": "",
-                            "checked": false,
-                            "children": []
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "tag": "label",
-                    "attributes": {
-                      "class": "settings-field",
-                      "for": "ai-api-key-input"
-                    },
-                    "children": [
-                      {
-                        "tag": "span",
-                        "attributes": {},
-                        "children": [
-                          "API Key"
-                        ]
-                      },
-                      {
-                        "tag": "span",
-                        "attributes": {
-                          "class": "settings-input-frame"
-                        },
-                        "children": [
-                          {
-                            "tag": "input",
-                            "attributes": {
-                              "autocomplete": "new-password",
-                              "class": "settings-input",
-                              "id": "ai-api-key-input",
-                              "placeholder": "留空则保留已保存的 key",
-                              "type": "password"
-                            },
-                            "value": "",
-                            "checked": false,
-                            "children": []
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "tag": "label",
-                    "attributes": {
-                      "class": "settings-field",
-                      "for": "ai-base-url-input"
-                    },
-                    "children": [
-                      {
-                        "tag": "span",
-                        "attributes": {},
-                        "children": [
-                          "Base URL",
                           {
                             "tag": "span",
                             "attributes": {
-                              "aria-describedby": "ai-help-bubble",
-                              "aria-label": "Base URL 填写说明",
-                              "class": "ai-help-trigger",
-                              "role": "button",
-                              "tabindex": "0"
+                              "class": "ds-label"
                             },
                             "children": [
-                              "?",
+                              "接口规范"
+                            ]
+                          },
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "aria-autocomplete": "none",
+                              "aria-expanded": "false",
+                              "aria-required": "false",
+                              "class": "ds-select ds-body",
+                              "data-state": "closed",
+                              "dir": "ltr",
+                              "id": "ai-api-format-select",
+                              "role": "combobox",
+                              "type": "button"
+                            },
+                            "children": [
                               {
                                 "tag": "span",
                                 "attributes": {
-                                  "class": "ai-help-bubble",
-                                  "id": "ai-help-bubble",
-                                  "role": "tooltip"
+                                  "class": "ds-select-value",
+                                  "style": "pointer-events: none;"
+                                },
+                                "children": [
+                                  "OpenAI Chat Completions"
+                                ]
+                              },
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "fill": "none",
+                                  "stroke": "currentColor",
+                                  "stroke-width": "2",
+                                  "viewBox": "0 0 24 24"
                                 },
                                 "children": [
                                   {
-                                    "tag": "strong",
-                                    "attributes": {},
-                                    "children": [
-                                      "规则"
-                                    ]
-                                  },
-                                  {
-                                    "tag": "ul",
-                                    "attributes": {},
-                                    "children": [
-                                      {
-                                        "tag": "li",
-                                        "attributes": {},
-                                        "children": [
-                                          "请填到服务商要求的版本段，例如 https://api.openai.com/v1"
-                                        ]
-                                      },
-                                      {
-                                        "tag": "li",
-                                        "attributes": {},
-                                        "children": [
-                                          "只追加所选规范的端点，不自动补 /v1"
-                                        ]
-                                      },
-                                      {
-                                        "tag": "li",
-                                        "attributes": {},
-                                        "children": [
-                                          "缺少协议头时补 https://，末尾的 / 会去掉"
-                                        ]
-                                      }
-                                    ]
-                                  },
-                                  {
-                                    "tag": "strong",
-                                    "attributes": {},
-                                    "children": [
-                                      "示例"
-                                    ]
-                                  },
-                                  {
-                                    "tag": "ul",
-                                    "attributes": {},
-                                    "children": [
-                                      {
-                                        "tag": "li",
-                                        "attributes": {},
-                                        "children": [
-                                          "OpenAI：https://api.openai.com/v1"
-                                        ]
-                                      },
-                                      {
-                                        "tag": "li",
-                                        "attributes": {},
-                                        "children": [
-                                          "智谱：open.bigmodel.cn/api/v1"
-                                        ]
-                                      },
-                                      {
-                                        "tag": "li",
-                                        "attributes": {},
-                                        "children": [
-                                          "智谱 Anthropic：open.bigmodel.cn/api/anthropic/v1"
-                                        ]
-                                      },
-                                      {
-                                        "tag": "li",
-                                        "attributes": {},
-                                        "children": [
-                                          "百炼：dashscope.aliyuncs.com/compatible-mode/v1"
-                                        ]
-                                      }
-                                    ]
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "m6 9 6 6 6-6"
+                                    },
+                                    "children": []
                                   }
                                 ]
                               }
@@ -1615,23 +1678,214 @@
                         ]
                       },
                       {
-                        "tag": "span",
+                        "tag": "label",
                         "attributes": {
-                          "class": "settings-input-frame"
+                          "class": "ds-field",
+                          "for": "ai-model-input"
                         },
                         "children": [
                           {
-                            "tag": "input",
+                            "tag": "span",
                             "attributes": {
-                              "autocomplete": "off",
-                              "class": "settings-input",
-                              "id": "ai-base-url-input",
-                              "placeholder": "https://api.openai.com/v1",
-                              "type": "url"
+                              "class": "ds-label"
                             },
-                            "value": "",
-                            "checked": false,
-                            "children": []
+                            "children": [
+                              "模型"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-input ds-body"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "off",
+                                  "id": "ai-model-input",
+                                  "placeholder": "gpt-4o-mini",
+                                  "type": "text"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "ds-field ds-field--wide",
+                          "for": "ai-api-key-input"
+                        },
+                        "children": [
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-label"
+                            },
+                            "children": [
+                              "API Key"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-input ds-body"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "new-password",
+                                  "id": "ai-api-key-input",
+                                  "placeholder": "留空则保留已保存的 key",
+                                  "type": "password"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "label",
+                        "attributes": {
+                          "class": "ds-field ds-field--wide",
+                          "for": "ai-base-url-input"
+                        },
+                        "children": [
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-label"
+                            },
+                            "children": [
+                              "Base URL",
+                              {
+                                "tag": "span",
+                                "attributes": {
+                                  "aria-describedby": "ai-help-bubble",
+                                  "aria-label": "Base URL 填写说明",
+                                  "class": "ai-help-trigger",
+                                  "role": "button",
+                                  "tabindex": "0"
+                                },
+                                "children": [
+                                  "?",
+                                  {
+                                    "tag": "span",
+                                    "attributes": {
+                                      "class": "ai-help-bubble",
+                                      "id": "ai-help-bubble",
+                                      "role": "tooltip"
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "strong",
+                                        "attributes": {},
+                                        "children": [
+                                          "规则"
+                                        ]
+                                      },
+                                      {
+                                        "tag": "ul",
+                                        "attributes": {},
+                                        "children": [
+                                          {
+                                            "tag": "li",
+                                            "attributes": {},
+                                            "children": [
+                                              "请填到服务商要求的版本段，例如 https://api.openai.com/v1"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "li",
+                                            "attributes": {},
+                                            "children": [
+                                              "只追加所选规范的端点，不自动补 /v1"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "li",
+                                            "attributes": {},
+                                            "children": [
+                                              "缺少协议头时补 https://，末尾的 / 会去掉"
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "tag": "strong",
+                                        "attributes": {},
+                                        "children": [
+                                          "示例"
+                                        ]
+                                      },
+                                      {
+                                        "tag": "ul",
+                                        "attributes": {},
+                                        "children": [
+                                          {
+                                            "tag": "li",
+                                            "attributes": {},
+                                            "children": [
+                                              "OpenAI：https://api.openai.com/v1"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "li",
+                                            "attributes": {},
+                                            "children": [
+                                              "智谱：open.bigmodel.cn/api/v1"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "li",
+                                            "attributes": {},
+                                            "children": [
+                                              "智谱 Anthropic：open.bigmodel.cn/api/anthropic/v1"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "li",
+                                            "attributes": {},
+                                            "children": [
+                                              "百炼：dashscope.aliyuncs.com/compatible-mode/v1"
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-input ds-body"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "off",
+                                  "id": "ai-base-url-input",
+                                  "placeholder": "https://api.openai.com/v1",
+                                  "type": "url"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
                           }
                         ]
                       }
@@ -1655,7 +1909,7 @@
                       {
                         "tag": "button",
                         "attributes": {
-                          "class": "secondary-button",
+                          "class": "ds-btn ds-body",
                           "id": "save-ai-config-button",
                           "type": "button"
                         },
@@ -1666,7 +1920,7 @@
                       {
                         "tag": "button",
                         "attributes": {
-                          "class": "small-button quiet",
+                          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                           "id": "test-ai-connection-button",
                           "type": "button"
                         },
@@ -1690,7 +1944,7 @@
               {
                 "tag": "details",
                 "attributes": {
-                  "class": "setting-group collapsible-group"
+                  "class": "setting-group ds-settings-card collapsible-group"
                 },
                 "children": [
                   {
@@ -1699,7 +1953,9 @@
                     "children": [
                       {
                         "tag": "h3",
-                        "attributes": {},
+                        "attributes": {
+                          "class": "ds-section"
+                        },
                         "children": [
                           "快捷键"
                         ]
@@ -1728,7 +1984,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "secondary-button shortcut-record-button",
+                              "class": "ds-btn ds-btn--sm ds-label",
                               "data-shortcut-action": "previous",
                               "type": "button"
                             },
@@ -1739,7 +1995,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "small-button quiet",
+                              "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                               "data-shortcut-clear": "previous",
                               "type": "button"
                             },
@@ -1773,7 +2029,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "secondary-button shortcut-record-button",
+                              "class": "ds-btn ds-btn--sm ds-label",
                               "data-shortcut-action": "playPause",
                               "type": "button"
                             },
@@ -1784,7 +2040,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "small-button quiet",
+                              "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                               "data-shortcut-clear": "playPause",
                               "type": "button"
                             },
@@ -1818,7 +2074,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "secondary-button shortcut-record-button",
+                              "class": "ds-btn ds-btn--sm ds-label",
                               "data-shortcut-action": "next",
                               "type": "button"
                             },
@@ -1829,7 +2085,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "small-button quiet",
+                              "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                               "data-shortcut-clear": "next",
                               "type": "button"
                             },
@@ -1863,7 +2119,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "secondary-button shortcut-record-button",
+                              "class": "ds-btn ds-btn--sm ds-label",
                               "data-shortcut-action": "volumeUp",
                               "type": "button"
                             },
@@ -1874,7 +2130,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "small-button quiet",
+                              "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                               "data-shortcut-clear": "volumeUp",
                               "type": "button"
                             },
@@ -1908,7 +2164,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "secondary-button shortcut-record-button",
+                              "class": "ds-btn ds-btn--sm ds-label",
                               "data-shortcut-action": "volumeDown",
                               "type": "button"
                             },
@@ -1919,7 +2175,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "small-button quiet",
+                              "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                               "data-shortcut-clear": "volumeDown",
                               "type": "button"
                             },
@@ -1945,7 +2201,7 @@
               {
                 "tag": "details",
                 "attributes": {
-                  "class": "setting-group sync-settings collapsible-group"
+                  "class": "setting-group ds-settings-card sync-settings collapsible-group"
                 },
                 "children": [
                   {
@@ -1954,7 +2210,9 @@
                     "children": [
                       {
                         "tag": "h3",
-                        "attributes": {},
+                        "attributes": {
+                          "class": "ds-section"
+                        },
                         "children": [
                           "云同步（WebDAV）"
                         ]
@@ -1962,151 +2220,163 @@
                     ]
                   },
                   {
-                    "tag": "label",
+                    "tag": "div",
                     "attributes": {
-                      "class": "settings-field",
-                      "for": "sync-url-input"
+                      "class": "ds-settings-fields"
                     },
                     "children": [
                       {
-                        "tag": "span",
-                        "attributes": {},
-                        "children": [
-                          "WebDAV 地址"
-                        ]
-                      },
-                      {
-                        "tag": "span",
+                        "tag": "label",
                         "attributes": {
-                          "class": "settings-input-frame"
+                          "class": "ds-field ds-field--wide",
+                          "for": "sync-url-input"
                         },
                         "children": [
                           {
-                            "tag": "input",
+                            "tag": "span",
                             "attributes": {
-                              "autocomplete": "off",
-                              "class": "settings-input",
-                              "id": "sync-url-input",
-                              "placeholder": "https://你的 WebDAV 地址",
-                              "spellcheck": "false",
-                              "type": "url"
+                              "class": "ds-label"
                             },
-                            "value": "",
-                            "checked": false,
-                            "children": []
+                            "children": [
+                              "WebDAV 地址"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-input ds-body"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "off",
+                                  "id": "sync-url-input",
+                                  "placeholder": "https://你的 WebDAV 地址",
+                                  "spellcheck": "false",
+                                  "type": "url"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
                           }
                         ]
-                      }
-                    ]
-                  },
-                  {
-                    "tag": "label",
-                    "attributes": {
-                      "class": "settings-field",
-                      "for": "sync-remote-dir-input"
-                    },
-                    "children": [
-                      {
-                        "tag": "span",
-                        "attributes": {},
-                        "children": [
-                          "远端目录"
-                        ]
                       },
                       {
-                        "tag": "span",
+                        "tag": "label",
                         "attributes": {
-                          "class": "settings-input-frame"
+                          "class": "ds-field",
+                          "for": "sync-remote-dir-input"
                         },
                         "children": [
                           {
-                            "tag": "input",
+                            "tag": "span",
                             "attributes": {
-                              "autocomplete": "off",
-                              "class": "settings-input",
-                              "id": "sync-remote-dir-input",
-                              "placeholder": "bili-music-sync",
-                              "spellcheck": "false",
-                              "type": "text"
+                              "class": "ds-label"
                             },
-                            "value": "bili-music-sync",
-                            "checked": false,
-                            "children": []
+                            "children": [
+                              "远端目录"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-input ds-body"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "off",
+                                  "id": "sync-remote-dir-input",
+                                  "placeholder": "bili-music-sync",
+                                  "spellcheck": "false",
+                                  "type": "text"
+                                },
+                                "value": "bili-music-sync",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
                           }
                         ]
-                      }
-                    ]
-                  },
-                  {
-                    "tag": "label",
-                    "attributes": {
-                      "class": "settings-field",
-                      "for": "sync-username-input"
-                    },
-                    "children": [
-                      {
-                        "tag": "span",
-                        "attributes": {},
-                        "children": [
-                          "用户名"
-                        ]
                       },
                       {
-                        "tag": "span",
+                        "tag": "label",
                         "attributes": {
-                          "class": "settings-input-frame"
+                          "class": "ds-field",
+                          "for": "sync-username-input"
                         },
                         "children": [
                           {
-                            "tag": "input",
+                            "tag": "span",
                             "attributes": {
-                              "autocomplete": "off",
-                              "class": "settings-input",
-                              "id": "sync-username-input",
-                              "placeholder": "WebDAV 用户名",
-                              "spellcheck": "false",
-                              "type": "text"
+                              "class": "ds-label"
                             },
-                            "value": "",
-                            "checked": false,
-                            "children": []
+                            "children": [
+                              "用户名"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-input ds-body"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "off",
+                                  "id": "sync-username-input",
+                                  "placeholder": "WebDAV 用户名",
+                                  "spellcheck": "false",
+                                  "type": "text"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
                           }
                         ]
-                      }
-                    ]
-                  },
-                  {
-                    "tag": "label",
-                    "attributes": {
-                      "class": "settings-field",
-                      "for": "sync-password-input"
-                    },
-                    "children": [
-                      {
-                        "tag": "span",
-                        "attributes": {},
-                        "children": [
-                          "应用密码"
-                        ]
                       },
                       {
-                        "tag": "span",
+                        "tag": "label",
                         "attributes": {
-                          "class": "settings-input-frame"
+                          "class": "ds-field ds-field--wide",
+                          "for": "sync-password-input"
                         },
                         "children": [
                           {
-                            "tag": "input",
+                            "tag": "span",
                             "attributes": {
-                              "autocomplete": "new-password",
-                              "class": "settings-input",
-                              "id": "sync-password-input",
-                              "placeholder": "应用密码或 WebDAV 密码",
-                              "type": "password"
+                              "class": "ds-label"
                             },
-                            "value": "",
-                            "checked": false,
-                            "children": []
+                            "children": [
+                              "应用密码"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-input ds-body"
+                            },
+                            "children": [
+                              {
+                                "tag": "input",
+                                "attributes": {
+                                  "autocomplete": "new-password",
+                                  "id": "sync-password-input",
+                                  "placeholder": "应用密码或 WebDAV 密码",
+                                  "type": "password"
+                                },
+                                "value": "",
+                                "checked": false,
+                                "children": []
+                              }
+                            ]
                           }
                         ]
                       }
@@ -2188,25 +2458,52 @@
                   {
                     "tag": "label",
                     "attributes": {
-                      "class": "checkbox-row",
+                      "class": "ds-setting",
                       "for": "sync-auto-enabled"
                     },
                     "children": [
                       {
-                        "tag": "input",
+                        "tag": "span",
                         "attributes": {
-                          "id": "sync-auto-enabled",
-                          "type": "checkbox"
+                          "class": "ds-setting-text ds-body"
                         },
-                        "value": "on",
-                        "checked": true,
-                        "children": []
+                        "children": [
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "id": "sync-auto-label"
+                            },
+                            "children": [
+                              "自动同步"
+                            ]
+                          }
+                        ]
                       },
                       {
                         "tag": "span",
-                        "attributes": {},
+                        "attributes": {
+                          "class": "ds-switch"
+                        },
                         "children": [
-                          "自动同步"
+                          {
+                            "tag": "input",
+                            "attributes": {
+                              "aria-labelledby": "sync-auto-label",
+                              "id": "sync-auto-enabled",
+                              "role": "switch",
+                              "type": "checkbox"
+                            },
+                            "value": "on",
+                            "checked": true,
+                            "children": []
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "aria-hidden": "true"
+                            },
+                            "children": []
+                          }
                         ]
                       }
                     ]
@@ -2214,43 +2511,60 @@
                   {
                     "tag": "label",
                     "attributes": {
-                      "class": "settings-field",
+                      "class": "ds-field",
                       "for": "sync-check-interval"
                     },
                     "children": [
                       {
                         "tag": "span",
-                        "attributes": {},
+                        "attributes": {
+                          "class": "ds-label"
+                        },
                         "children": [
                           "检查间隔"
                         ]
                       },
                       {
-                        "tag": "select",
+                        "tag": "button",
                         "attributes": {
-                          "class": "settings-select",
-                          "id": "sync-check-interval"
+                          "aria-autocomplete": "none",
+                          "aria-expanded": "false",
+                          "aria-required": "false",
+                          "class": "ds-select ds-body",
+                          "data-state": "closed",
+                          "dir": "ltr",
+                          "id": "sync-check-interval",
+                          "role": "combobox",
+                          "type": "button"
                         },
                         "children": [
                           {
-                            "tag": "option",
-                            "attributes": {},
-                            "children": [
-                              "5 分钟"
-                            ]
-                          },
-                          {
-                            "tag": "option",
-                            "attributes": {},
+                            "tag": "span",
+                            "attributes": {
+                              "class": "ds-select-value",
+                              "style": "pointer-events: none;"
+                            },
                             "children": [
                               "10 分钟"
                             ]
                           },
                           {
-                            "tag": "option",
-                            "attributes": {},
+                            "tag": "svg",
+                            "attributes": {
+                              "aria-hidden": "true",
+                              "fill": "none",
+                              "stroke": "currentColor",
+                              "stroke-width": "2",
+                              "viewBox": "0 0 24 24"
+                            },
                             "children": [
-                              "30 分钟"
+                              {
+                                "tag": "path",
+                                "attributes": {
+                                  "d": "m6 9 6 6 6-6"
+                                },
+                                "children": []
+                              }
                             ]
                           }
                         ]
@@ -2266,7 +2580,7 @@
                       {
                         "tag": "button",
                         "attributes": {
-                          "class": "secondary-button",
+                          "class": "ds-btn ds-body",
                           "data-sync-action": "save",
                           "id": "save-sync-config-button",
                           "type": "button"
@@ -2278,7 +2592,7 @@
                       {
                         "tag": "button",
                         "attributes": {
-                          "class": "small-button quiet",
+                          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                           "data-sync-action": "test",
                           "id": "test-sync-connection-button",
                           "type": "button"
@@ -2290,7 +2604,7 @@
                       {
                         "tag": "button",
                         "attributes": {
-                          "class": "secondary-button",
+                          "class": "ds-btn ds-body",
                           "data-sync-action": "sync",
                           "disabled": "",
                           "id": "sync-now-button",
@@ -2303,7 +2617,7 @@
                       {
                         "tag": "button",
                         "attributes": {
-                          "class": "small-button quiet",
+                          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                           "data-sync-action": "clear",
                           "id": "clear-sync-credentials-button",
                           "type": "button"
@@ -2330,7 +2644,7 @@
               {
                 "tag": "details",
                 "attributes": {
-                  "class": "setting-group collapsible-group"
+                  "class": "setting-group ds-settings-card collapsible-group"
                 },
                 "children": [
                   {
@@ -2339,7 +2653,9 @@
                     "children": [
                       {
                         "tag": "h3",
-                        "attributes": {},
+                        "attributes": {
+                          "class": "ds-section"
+                        },
                         "children": [
                           "数据与隐私"
                         ]
@@ -2368,7 +2684,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "secondary-button",
+                              "class": "ds-btn ds-body",
                               "id": "export-data-button",
                               "type": "button"
                             },
@@ -2379,7 +2695,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "secondary-button",
+                              "class": "ds-btn ds-body",
                               "id": "import-data-button",
                               "type": "button"
                             },
@@ -2413,7 +2729,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "small-button quiet",
+                              "class": "ds-btn ds-btn--sm ds-btn--quiet ds-btn--danger ds-caption",
                               "id": "clear-search-history-button",
                               "type": "button"
                             },
@@ -2447,7 +2763,7 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "class": "small-button quiet",
+                              "class": "ds-btn ds-btn--sm ds-btn--quiet ds-btn--danger ds-caption",
                               "id": "purge-unavailable-tracks-button",
                               "type": "button"
                             },

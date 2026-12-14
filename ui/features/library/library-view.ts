@@ -9,7 +9,7 @@ type LibraryBindings = {
 };
 let libraryModalReturnFocus: HTMLElement | null = null;
 let libraryModalFrame: number | null = null;
-const libraryModalPrimarySelector = ".library-modal-actions > .secondary-button";
+const libraryModalPrimarySelector = ".library-modal-actions > [data-library-primary]";
 const libraryModalNameSelector = ".library-name-field:last-of-type input";
 const libraryModalLinkSelector = ".library-name-field:first-of-type input";
 

@@ -114,7 +114,7 @@ async function loadMountedApplication(sourceRoot: string, _files: string[] = [],
     win.HTMLElement.prototype.scrollIntoView = () => {};
     for (const method of ["play", "pause", "load"] as const) Object.defineProperty(win.HTMLMediaElement.prototype, method, { value: method === "play" ? async () => {} : () => {} });
     for (const [name, value] of Object.entries({ window: proxy, self: proxy, document: win.document, navigator: win.navigator, location: win.location, localStorage: win.localStorage, sessionStorage: win.sessionStorage,
-      HTMLElement: win.HTMLElement, Element: win.Element, SVGElement: win.SVGElement, Node: win.Node, Event: win.Event, CustomEvent: win.CustomEvent, Image: win.Image, __VUE__: undefined,
+      DocumentFragment: win.document.createDocumentFragment().constructor, getComputedStyle: win.getComputedStyle.bind(win), HTMLElement: win.HTMLElement, Element: win.Element, SVGElement: win.SVGElement, Node: win.Node, Event: win.Event, CustomEvent: win.CustomEvent, Image: win.Image, __VUE__: undefined,
       MutationObserver: observer("MutationObserver"), IntersectionObserver: observer("IntersectionObserver"), ResizeObserver: observer("ResizeObserver"),
       requestAnimationFrame: (): number => 0, cancelAnimationFrame() {}, setTimeout: (): number => 0, clearTimeout() {}, setInterval: (): number => 0, clearInterval() {}, fetch: pending,
     })) install(name, value);

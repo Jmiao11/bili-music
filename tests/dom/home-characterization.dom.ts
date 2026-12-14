@@ -348,7 +348,7 @@ test("empty, stale automatic and manual failures use independent retry controls"
   assert.equal(retry().textContent,"更新失败，点击重试");
   assert.match(h.doc.querySelector(".home-feed-head")!.textContent,new RegExp("更新于 "+label));
   assert.equal(h.doc.querySelectorAll(".home-feed-detail button.track").length,1);
-  const refresh=h.doc.querySelector<HTMLButtonElement>(".home-feed-actions .secondary-button")!;
+  const refresh=h.doc.querySelector<HTMLButtonElement>(".home-feed-actions .ds-btn:not(.ds-btn--primary)")!;
   const requestStart=h.calls.length;
   await h.fire(refresh, "click");
   assert.deepEqual(h.calls.slice(requestStart).filter(call=>call.command==="get_music_ranking").map(call=>[call.args.source,call.args.mode]),[["ranking","retry"]]);
@@ -376,7 +376,7 @@ test("discovery card play starts the first track without opening the list", asyn
   const rows = h.doc.querySelectorAll("#home-ranking-list .track");
   await h.fire(rows[1],"click",{detail:0});
   assert.equal(h.store.getState().playbackQueue.currentIndex,1);
-  await h.fire(h.doc.querySelector(".home-feed-actions .primary-cta")!,"click");
+  await h.fire(h.doc.querySelector(".home-feed-actions .ds-btn--primary")!,"click");
   assert.equal(h.store.getState().playbackQueue.currentIndex,0);
   assert.equal(rows[0].getAttribute("aria-current"),"true");
 });
@@ -458,7 +458,7 @@ test("For You failure hints preserve stale tracks and share the request-based co
   await h.home.loadHomeRanking();
   await h.fire(h.doc.querySelector('[data-feed="forYou"] .home-feed-open')!,"click");
   const retry = () => h.doc.querySelector<HTMLButtonElement>(".home-feed-feedback button");
-  const refresh = () => h.doc.querySelector<HTMLButtonElement>(".home-feed-actions .secondary-button")!;
+  const refresh = () => h.doc.querySelector<HTMLButtonElement>(".home-feed-actions .ds-btn:not(.ds-btn--primary)")!;
   assert.equal(retry()?.textContent,"拉取失败，点击重试");
   assert.equal(retry()?.disabled,false);
   stale = true;
@@ -520,7 +520,7 @@ test("discovery recent preview hides when empty and plays through the full histo
   assert.equal(h.store.getState().playbackQueue.currentIndex,1);
   assert.deepEqual(h.store.getState().playbackQueue.queue.map(row=>row.bvid),history.map(row=>row.bvid));
   assert.equal(h.calls.filter(call=>call.command==="prepare_audio").at(-1)?.args.cacheCid,22);
-  await h.fire(recent.querySelector(".home-text-button")!,"click");
+  await h.fire(recent.querySelector(".ds-btn--quiet")!,"click");
   assert.equal(h.doc.querySelector<HTMLElement>("#view-recent")?.hidden,false);
   assert.equal(h.doc.querySelectorAll("#recent-list .track").length,12);
 });

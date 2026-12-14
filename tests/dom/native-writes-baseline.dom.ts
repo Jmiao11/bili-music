@@ -32,6 +32,19 @@ test("native focus presentation exception rejects unrelated document attributes"
   }
 });
 
+test("accent token writes on the document root do not allow writes on Vue hosts", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bili-accent-guard-"));
+  try {
+    const config = path.join(root, "scripts/typecheck"), settings = path.join(root, "ui/features/settings");
+    fs.mkdirSync(config, { recursive: true }); fs.mkdirSync(settings, { recursive: true });
+    fs.writeFileSync(path.join(config, "tsconfig.main.json"), JSON.stringify({ compilerOptions: { lib: ["ES2023", "DOM"] }, include: ["../../ui"] }));
+    fs.writeFileSync(path.join(settings, "settings-view.ts"), 'declare const dom: { host: HTMLElement }; declare const accent: string; dom.host.style.setProperty("--ds-accent", accent);');
+    assert.throws(() => checkNativeWrites(root), /Native UI write:.*dom\.host\.style\.setProperty/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("native artwork decode exception rejects another image source write", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bili-artwork-guard-"));
   try {

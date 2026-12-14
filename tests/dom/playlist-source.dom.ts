@@ -69,7 +69,7 @@ test("imported playlist saves sourceUrl and shows source row on detail page", as
     await h.fire(link, "input");
     const read = deferred();
     h.reply(() => read.promise);
-    await h.click(h.doc.querySelector<HTMLButtonElement>("#library-modal .secondary-button")!);
+    await h.click(h.doc.querySelector<HTMLButtonElement>("#library-modal [data-library-primary]")!);
     read.resolve(importPage);
     await h.microtasks();
 
@@ -85,7 +85,7 @@ test("imported playlist saves sourceUrl and shows source row on detail page", as
       }
       return save.promise;
     });
-    const confirmBtn = h.doc.querySelector<HTMLButtonElement>("#library-modal .secondary-button")!;
+    const confirmBtn = h.doc.querySelector<HTMLButtonElement>("#library-modal [data-library-primary]")!;
     await h.click(confirmBtn);
     await h.microtasks();
     assert.equal(name.value, "公开收藏夹");

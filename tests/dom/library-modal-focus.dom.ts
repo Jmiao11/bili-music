@@ -20,7 +20,7 @@ test("library busy primary is excluded and hidden ancestor custom controls never
   const h = await fixture({captureWarnings:true}); try {
     await h.seed(); await open(h, "name"); h.raf(); const input = h.input(); input.value = "新名称"; await h.fire(input, "input");
     const gate = deferred(); h.reply(() => gate.promise); h.primary().click(); assert.equal(h.primary().disabled, true);
-    const cancel = h.nodes.libraryModalBody.querySelector<HTMLButtonElement>(".quiet")!; cancel.focus(); const next = await h.fire(cancel, "keydown", { key: "Tab" }); assert.equal(next.defaultPrevented, true); assert.equal(h.doc.activeElement, h.nodes.closeLibraryModalButton);
+    const cancel = h.nodes.libraryModalBody.querySelector<HTMLButtonElement>(".ds-btn--quiet")!; cancel.focus(); const next = await h.fire(cancel, "keydown", { key: "Tab" }); assert.equal(next.defaultPrevented, true); assert.equal(h.doc.activeElement, h.nodes.closeLibraryModalButton);
     const hidden = h.doc.createElement("div"); hidden.hidden = true; const hiddenButton = h.doc.createElement("button"); hidden.append(hiddenButton); h.nodes.libraryModalBody.append(hidden);
     const previous = await h.fire(h.nodes.closeLibraryModalButton, "keydown", { key: "Tab", shiftKey: true }); assert.equal(previous.defaultPrevented, true); assert.equal(h.doc.activeElement, cancel);
     hidden.remove(); gate.reject(Error("测试失败")); await h.microtasks();

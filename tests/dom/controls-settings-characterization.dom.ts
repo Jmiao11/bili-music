@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { controlsSettingsFixture, controlsStructure, settingsReply } from "./controls-settings-fixture.ts";
+import { controlsSettingsFixture, controlsStructure, openSelect, selectKey, selectValue, settingsReply } from "./controls-settings-fixture.ts";
 
 const baseline = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures/controls-settings-baseline.json"), "utf8"));
 
@@ -60,7 +60,7 @@ test("controls real DOM settings keeps RAF transition hidden and focus stages", 
 test("controls real DOM submits from the inline search button and keeps accessible filter selection", async t => {
   const h = await controlsSettingsFixture(); t.after(h.dispose);
   const button = h.node<HTMLButtonElement>("search-button");
-  assert.equal(button.parentElement?.className, "search-field");
+  assert.equal(button.parentElement?.classList.contains("search-field"), true);
   assert.equal(button.form, h.node("search-form"));
   h.node<HTMLInputElement>("search-keyword").value = "合成音乐";
   await h.fire(button, "click");
@@ -121,7 +121,7 @@ test("controls real DOM AI restore test save and format preserve draft and key c
   assert.equal(key.value, "test-only-draft"); assert.equal(url.value, "https://draft.test");
   assert.equal(h.calls.filter(call => call.command === "set_ai_config").length, 0);
   assert.equal(h.calls.filter(call => call.command === "test_ai_connection").at(-1)?.args.apiKey, "test-only-draft");
-  await h.input("ai-api-format-select", "anthropic-messages", "change");
+  await selectValue(h, h.node<HTMLButtonElement>("ai-api-format-select"), "anthropic-messages");
   assert.equal(url.placeholder, "https://api.anthropic.com/v1"); assert.equal(url.value, "https://draft.test");
   await h.fire(h.node("save-ai-config-button"), "click");
   assert.equal(h.calls.filter(call => call.command === "set_ai_config").length, 1); assert.equal(key.value, "");
@@ -146,7 +146,7 @@ test("controls real DOM background and cache keep data URL and settings commands
   await h.fire(h.node("choose-background-button"), "click");
   assert.equal(h.doc.documentElement.style.getPropertyValue("--app-background"), 'url("data:image/jpeg;base64,/9j/2Q==")');
   assert.equal(h.window.localStorage.getItem("bilibili-music.background-path"), "X:/test/背景.jpg");
-  await h.input("audio-cache-capacity", "1073741824", "change");
+  await selectValue(h, h.node<HTMLButtonElement>("audio-cache-capacity"), "1073741824");
   assert.equal(h.calls.filter(call => call.command === "set_audio_cache_settings").at(-1)?.args.maxBytes, 1073741824);
   assert.equal(h.node("audio-cache-usage").textContent, "1.0 MB · 2 首");
 });
@@ -183,4 +183,58 @@ test("deleting a saved API Key requires confirmation and returns from AI to disc
   assert.equal(h.calls.filter(c=>c.command==="delete_ai_key").length,1);
   assert.equal(h.doc.querySelector(".home-feed-detail, [data-feed=ai], #delete-ai-key-button"),null);
   assert.ok(h.doc.querySelector(".home-discovery"));
+});
+
+test("DsSelect keyboard opens, navigates, commits once, and releases its window listener", async t => {
+  const h = await controlsSettingsFixture({ queueCounters: true });
+  t.after(h.dispose);
+  await h.open();
+  const trigger = h.node<HTMLButtonElement>("shuffle-collection-limit");
+  const key = "bilibili-music.shuffle-collection-limit";
+  const storage = h.window.localStorage;
+  const prototype = Object.getPrototypeOf(storage) as Storage;
+  const originalSetItem = prototype.setItem;
+  const writes: string[] = [];
+  prototype.setItem = function(name, value) {
+    if (name === key) writes.push(value);
+    originalSetItem.call(this, name, value);
+  };
+  t.after(() => { prototype.setItem = originalSetItem; });
+  for (const opening of ["Enter", " ", "ArrowDown", "ArrowUp"]) {
+    const from = h.listeners.length;
+    const list = await openSelect(h, trigger, opening);
+    const wrapper = list.closest("[data-reka-popper-content-wrapper]");
+    assert.equal(wrapper?.parentElement, h.doc.body);
+    assert.equal(trigger.getAttribute("aria-controls"), list.id);
+    const options = [...list.querySelectorAll<HTMLElement>("[role=option]")];
+    assert.equal(h.doc.activeElement, options[0]);
+    for (const [button, index] of [["ArrowDown", 1], ["ArrowUp", 0], ["End", 4], ["Home", 0]] as const) {
+      await selectKey(h, h.doc.activeElement!, button);
+      assert.equal(h.doc.activeElement, options[index], button);
+    }
+    const windowListeners = h.listeners.slice(from).filter(record => record.target === h.window && record.type === "keydown");
+    assert.equal(windowListeners.length, 1);
+    await selectKey(h, h.doc.activeElement!, "Escape");
+    assert.equal(trigger.getAttribute("aria-expanded"), "false");
+    assert.equal(h.doc.activeElement, trigger);
+    assert.equal(h.node("settings-modal").classList.contains("is-open"), true);
+    assert.equal(h.window.localStorage.getItem(key), null);
+    assert.ok(h.platform.some(entry => entry.target === h.window && entry.operation === "removeEventListener" &&
+      (entry.detail as { callback: unknown }).callback === windowListeners[0].callback));
+  }
+  const list = await openSelect(h, trigger);
+  await selectKey(h, h.doc.activeElement!, "End");
+  assert.equal(h.doc.activeElement?.getAttribute("data-value"), "10");
+  await selectKey(h, h.doc.activeElement!, "Enter");
+  assert.equal(trigger.value, "10");
+  assert.equal(h.window.localStorage.getItem(key), "10");
+  assert.deepEqual(writes, ["10"]);
+  assert.equal(h.doc.activeElement, trigger);
+  const disabled = h.node<HTMLButtonElement>("sync-check-interval");
+  await h.store.actions.settings.setSyncAutoSettings(false, 10);
+  assert.equal(disabled.disabled, true);
+  await selectKey(h, disabled, "Enter");
+  assert.equal(disabled.getAttribute("aria-expanded"), "false");
+  assert.equal(h.doc.body.querySelector(".ds-listbox[role=listbox]"), null);
+  assert.equal(list.isConnected, false);
 });

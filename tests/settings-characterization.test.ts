@@ -110,7 +110,7 @@ test("settings themes restore defaults and switch all four themes with exact sto
 });
 test("settings accents sliders persist exact keys values order and theme channel variants", async () => {
   const h = await fixture(); try {
-    await h.accents[1].fire("change"); await h.flush(); assert.equal(h.css.get("--accent-r"), "122"); await h.themes[1].fire("click"); await h.flush(); assert.equal(h.css.get("--accent-r"), "40");
+    await h.accents[1].fire("change"); await h.flush(); assert.equal(h.css.get("--accent-r"), "112"); await h.themes[1].fire("click"); await h.flush(); assert.equal(h.css.get("--accent-r"), "55");
     h.writes.length = 0; for (const [id, value] of [["glass-blur", "100"], ["background-dim", "0"]]) { h.node("#"+id+"-slider").value = value; await h.node("#"+id+"-slider").fire("input"); }
     assert.deepEqual(h.writes, [[k("glass-blur"), "80"], [k("background-dim"), "0"]]); assert.equal(h.css.get("--panel-alpha"), undefined); assert.equal(h.css.get("--background-dim"), "0");
   } finally { h.dispose(); }

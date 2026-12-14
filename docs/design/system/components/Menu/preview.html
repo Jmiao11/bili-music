@@ -1,0 +1,22 @@
+<!-- @dsCard group="浮层" height=320 subtitle="从触发按钮处生长，原路收回（音质菜单）" -->
+<div class="bm-scope" style="position:relative;height:300px;overflow:hidden;background:var(--air)">
+  <div aria-hidden="true" style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:18px">
+    <div style="border-radius:14px;background:#2B4C7E"></div><div style="border-radius:14px;background:#1F3B2D"></div><div style="border-radius:14px;background:#5C2A2A"></div><div style="border-radius:14px;background:#14213D"></div>
+    <div style="border-radius:14px;background:#3E1F47"></div><div style="border-radius:14px;background:#0F4C5C"></div><div style="border-radius:14px;background:#4A3B2A"></div><div style="border-radius:14px;background:#2D3047"></div>
+  </div>
+  <div class="bm-glass bm-pop is-open" id="menu" role="menu" style="position:absolute;right:24px;bottom:62px;width:236px;transform-origin:bottom right">
+    <button class="bm-mi" role="menuitemradio" aria-checked="true"><span style="display:flex;flex-direction:column;gap:1px"><span style="font-weight:500;color:var(--ink)">自动</span><small>按可用的最高音质</small></span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="color:var(--ink)" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
+    <button class="bm-mi" role="menuitemradio" aria-checked="false"><span style="display:flex;flex-direction:column;gap:1px"><span style="font-weight:500">高品质</span><small>AAC · 192 kbps</small></span></button>
+    <button class="bm-mi" role="menuitemradio" aria-checked="false"><span style="display:flex;flex-direction:column;gap:1px"><span style="font-weight:500">标准</span><small>AAC · 132 kbps</small></span></button>
+    <button class="bm-mi" role="menuitemradio" aria-checked="false"><span style="display:flex;flex-direction:column;gap:1px"><span style="font-weight:500">省流</span><small>AAC · 64 kbps</small></span></button>
+    <div style="padding:8px 12px 6px;font-size:11px;color:var(--text-3);border-top:1px solid var(--line);margin-top:4px">切换后立即生效</div>
+  </div>
+  <button id="trig" class="bm-glass" style="position:absolute;right:24px;bottom:16px;height:34px;padding:0 14px;border-radius:17px;font-size:12px;font-weight:500" aria-haspopup="menu" aria-expanded="true">音质：自动</button>
+</div>
+<script>
+(function () {
+  var m = document.getElementById('menu'), t = document.getElementById('trig');
+  t.addEventListener('click', function () { var o = m.classList.toggle('is-open'); t.setAttribute('aria-expanded', String(o)); });
+  m.addEventListener('click', function (e) { var b = e.target.closest('.bm-mi'); if (b) { m.classList.remove('is-open'); t.setAttribute('aria-expanded', 'false'); } });
+})();
+</script>

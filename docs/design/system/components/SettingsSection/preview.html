@@ -1,0 +1,26 @@
+<!-- @dsCard group="表单" height=560 width=760 subtitle="组合示例：设置页「同步」一节（输入框、下拉框、开关、按钮）" -->
+<div class="bm-scope" style="padding:24px 28px;background:var(--air)">
+  <section style="max-width:640px;padding:20px 24px 16px;border-radius:var(--radius-lg);background:var(--paper)">
+    <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:14px">
+      <h3 style="margin:0;font-size:17px;line-height:24px;font-weight:600">同步</h3>
+      <span style="font-size:12px;color:var(--text-3)">上次同步 今天 21:35</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 16px">
+      <label class="bm-field" style="grid-column:1 / -1"><span class="bm-field-label">WebDAV 地址</span><span class="bm-input"><input type="url" value="https://dav.example.com/remote.php/dav" spellcheck="false" /></span></label>
+      <label class="bm-field"><span class="bm-field-label">用户名</span><span class="bm-input"><input type="text" value="listener" /></span></label>
+      <label class="bm-field"><span class="bm-field-label">密码</span><span class="bm-input"><input type="password" placeholder="留空则保持原密码" /></span></label>
+      <label class="bm-field"><span class="bm-field-label">远程目录</span><span class="bm-input"><input type="text" value="/bili-music" /></span></label>
+      <div class="bm-field"><span class="bm-field-label">检查间隔</span><button class="bm-select" aria-haspopup="listbox" aria-expanded="false"><span>每 30 分钟</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div>
+    </div>
+    <div style="margin-top:8px">
+      <label class="bm-setting">
+        <span class="bm-setting-text"><span class="bm-setting-title">自动同步</span><span class="bm-setting-desc">启动时和按检查间隔自动上传、下载歌单</span></span>
+        <span class="bm-switch"><input type="checkbox" role="switch" checked /><span></span></span>
+      </label>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
+      <button class="bm-btn bm-btn--sm bm-btn--quiet bm-btn--danger">退出同步</button>
+      <span style="display:flex;gap:10px"><button class="bm-btn">测试连接</button><button class="bm-btn bm-btn--primary">保存</button></span>
+    </div>
+  </section>
+</div>

@@ -63,10 +63,6 @@ const playlistsView = document.querySelector<HTMLElement>("#view-playlists")!;
 const settingsModal = document.querySelector<HTMLDivElement>("#settings-modal")!;
 const openSettingsButton = document.querySelector<HTMLButtonElement>("#open-settings-button")!;
 const closeSettingsButton = document.querySelector<HTMLButtonElement>("#close-settings-button")!;
-const streamSourceSelect = document.querySelector<HTMLSelectElement>("#stream-source-select")!;
-const audioCacheEnabled = document.querySelector<HTMLInputElement>("#audio-cache-enabled")!;
-const audioCacheCapacity = document.querySelector<HTMLSelectElement>("#audio-cache-capacity")!;
-const aiApiFormatSelect = document.querySelector<HTMLSelectElement>("#ai-api-format-select")!;
 const aiBaseUrlInput = document.querySelector<HTMLInputElement>("#ai-base-url-input")!;
 const aiModelInput = document.querySelector<HTMLInputElement>("#ai-model-input")!;
 const aiApiKeyInput = document.querySelector<HTMLInputElement>("#ai-api-key-input")!;
@@ -482,8 +478,6 @@ async function restoreAudioCacheSettings() { await getSettingsActions().restoreC
 
 async function refreshAudioCacheUsage() { await getSettingsActions().refreshCacheUsage(); }
 
-async function saveAudioCacheSettings() { await getSettingsActions().saveCache(audioCacheEnabled.checked, Number(audioCacheCapacity.value)); }
-
 function closeSettings() { getSettingsActions().panel(false); }
 
 function setActiveView(view: string) {
@@ -505,9 +499,9 @@ function applyAccentColor(value: unknown, persist = true) { getSettingsActions()
 function initializeAccentColor() {
   installSettingsCallbacks({accent: value => applyAccentColor(value)});
   applyAccentColor(readAccentColor(), false);
-  // data-theme 的变更在下一次绘制前同步变体，不改主题切换与动态背景逻辑。
+  // 背景图解码或重新取样可能在主题提交之后改变亮暗方案。
   new MutationObserver(() => applyAccentColor(getSettingsSnapshot().accentColor, false))
-    .observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    .observe(root, { attributes: true, attributeFilter: ["data-theme", "data-image-scheme"] });
 }
 
 function applyTheme(theme: string | null, persist = true) { getSettingsActions().setTheme(theme, persist); }
@@ -521,30 +515,28 @@ function resetBackground({ clearStorage = true } = {}) { getSettingsActions().re
 
 async function restoreBackground() { await getSettingsActions().restoreBackground(); }
 
-async function restoreStreamSource() { if (streamSourceSelect) await getSettingsActions().restoreSource(); }
+async function restoreStreamSource() { await getSettingsActions().restoreSource(); }
 
 
 
-
-function updateAiBaseUrlPlaceholder() { if (aiBaseUrlInput && aiApiFormatSelect) getSettingsActions().setAiFormat(aiApiFormatSelect.value); }
 
 function selectedAiApiFormat() {
-  return aiApiFormatSelect?.value ?? "openai-chat-completions";
+  return getSettingsSnapshot().ai.apiFormat;
 }
 
 async function restoreAiConfig() {
-  if (!aiApiFormatSelect || !aiBaseUrlInput || !aiModelInput || !aiApiKeyInput || !aiConfigStatus) return;
+  if (!aiBaseUrlInput || !aiModelInput || !aiApiKeyInput || !aiConfigStatus) return;
   await getSettingsActions().restoreAi();
 }
 
 async function saveAiConfig() {
-  if (!aiApiFormatSelect || !aiBaseUrlInput || !aiModelInput || !aiApiKeyInput || !saveAiConfigButton || !aiConfigStatus) return;
+  if (!aiBaseUrlInput || !aiModelInput || !aiApiKeyInput || !saveAiConfigButton || !aiConfigStatus) return;
   const input = () => ({ apiFormat: selectedAiApiFormat(), baseUrl: aiBaseUrlInput.value, model: aiModelInput.value, apiKey: readAiKeyDraft() });
   await getSettingsActions().saveAi(input(), input, () => window.dispatchEvent(new Event("ai-config-updated")));
 }
 
 async function testAiConnection() {
-  if (!testAiConnectionButton || !aiConfigStatus || !aiApiFormatSelect || !aiBaseUrlInput || !aiModelInput || !aiApiKeyInput) return;
+  if (!testAiConnectionButton || !aiConfigStatus || !aiBaseUrlInput || !aiModelInput || !aiApiKeyInput) return;
   await getSettingsActions().testAi({ apiFormat: selectedAiApiFormat(), baseUrl: aiBaseUrlInput.value, model: aiModelInput.value, apiKey: readAiKeyDraft() });
 }
 
@@ -718,6 +710,20 @@ let backgroundRestoration: Promise<void> | undefined;
 let themeSwitchVersion = 0;
 let themeSwitchFrame: number | null = null;
 
+function changeThemeWithArrow(event: KeyboardEvent) {
+  const direction = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
+    : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+  if (!direction) return;
+  const group = event.currentTarget as HTMLElement;
+  const choices = [...group.querySelectorAll<HTMLButtonElement & { dataset: { themeOption: string } }>("[data-theme-option]")];
+  const index = choices.findIndex(choice => choice === event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const choice = choices[(index + direction + choices.length) % choices.length];
+  choice.focus();
+  void switchTheme(choice.dataset.themeOption);
+}
+
 async function switchTheme(theme: string) {
   const ticket = ++themeSwitchVersion;
   cancelDynamicThemePreparation();
@@ -763,17 +769,17 @@ async function switchTheme(theme: string) {
 }
 
 installSettingsCallbacks({
-  theme: switchTheme, slider: (kind,value) => { if(kind === "blur") setGlassBlur(value); else setBackgroundDim(value); },
+  theme: switchTheme, themeKey: changeThemeWithArrow, slider: (kind,value) => { if(kind === "blur") setGlassBlur(value); else setBackgroundDim(value); },
   chooseBackground: async () => { await getSettingsActions().chooseBackground(() => switchTheme("image")); }, resetBackground: () => resetBackground(),
   deleteAiKey: () => {
     if (window.confirm("确定删除已保存的 API Key？服务地址、模型配置与历史推荐将保留。")) {
       void getSettingsActions().deleteAiKey(() => window.dispatchEvent(new Event("ai-config-updated")));
     }
   },
-  saveAi: saveAiConfig, testAi: testAiConnection, aiFormat: updateAiBaseUrlPlaceholder,
+  saveAi: saveAiConfig, testAi: testAiConnection, aiFormat: value => getSettingsActions().setAiFormat(value),
   saveSync: saveSyncConfig, testSync: testSyncConnection, syncNow: runSyncNow, clearSync: clearSyncConfig,
   syncAutoSettings: (enabled, minutes) => getSettingsActions().setSyncAutoSettings(enabled, minutes),
-  source: async value => { await getSettingsActions().changeSource(value); }, quality: changeAudioQuality, cache: saveAudioCacheSettings,
+  source: async value => { await getSettingsActions().changeSource(value); }, quality: changeAudioQuality, cache: (enabled, maxBytes) => getSettingsActions().saveCache(enabled, maxBytes),
   collection: (kind,value) => getSettingsActions().saveCollection(kind,value), clearCache: async () => { await getSettingsActions().clearCache(); },
 });
 window.addEventListener("bilibili-music-audio-cache-updated", () => {
@@ -877,7 +883,7 @@ window.addEventListener("keydown", (event) => {
     if (immersivePlayer.classList.contains("is-open")) {
       closeImmersive();
     }
-    if (settingsModal.classList.contains("is-open")) {
+    if (settingsModal.classList.contains("is-open") && !(event.target instanceof Element && event.target.closest(".ds-listbox"))) {
       closeSettings();
     }
   }

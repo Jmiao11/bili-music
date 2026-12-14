@@ -35,6 +35,9 @@ jobs:
       - name: 检查前端构建产物与开发页面
         run: npm run verify:dist
 
+      - name: 检查 CSS 设计令牌棘轮
+        run: npm run lint:css
+
       - name: 安装 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
         with:

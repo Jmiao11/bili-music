@@ -99,7 +99,7 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 
 controller-context 用真实冻结store/actions与显式场景准备；保留的断言别名只读当前快照，没有业务调用/事件/Promise的进入退出回填，也不包装事件监听器或Promise。真实DOM测试直接挂App；控制器单元测试的原生输出端口复用实际纯投影，不能复制产品业务实现。
 
-C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collection` 切片承载当前完整快照、引用 entryId、刷新版本与快照回退标志；同 id 的在途请求由 actions 私有 Promise Map 合并。CollectionToolbar 只接只读切片与稳定回调；合集行复用 TrackRow，不登记 BV/分P观察端口。资料库控制器在调用现有 playListItem 前过滤合集并换算索引，队列状态机与取流链路不变。新增 DOM 用例与纯模块已同步登记到测试组、类型项目和原有守卫；未新增原生写入例外，G0 保持 193/140。
+C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collection` 切片承载当前完整快照、引用 entryId、刷新版本与快照回退标志；同 id 的在途请求由 actions 私有 Promise Map 合并。CollectionToolbar 只接只读切片与稳定回调；合集行复用 TrackRow，不登记 BV/分P观察端口。资料库控制器在调用现有 playListItem 前过滤合集并换算索引，队列状态机与取流链路不变。新增 DOM 用例与纯模块已同步登记到测试组、类型项目和原有守卫，未新增原生写入例外。
 
 | 保留的保护 | 覆盖/反例 |
 |---|---|
@@ -110,19 +110,9 @@ C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collec
 | G0、HTML精确比较、平台产物一致、开发入口 | verify:dist及其内置错误脚本/标签反例，real-module-startup来源与覆盖探针 |
 | 安全隐私与固化边界 | settings-privacy、备份/Rust日志隐私、media-volume-ownership、播放控制/请求/会话/mini宿主守卫 |
 
-G0 当前199条、首个trackchange索引155，Git/LF SHA256 `d73c88d40e8f9f1d0b49f002ae3eec2926024f17abe354f7f8dd6ece215d4c4b`。C-1 从201/156仅删除隐藏面板不透明度滑块的1条 input 和本地音乐导航项的1条 click，完整 IPC 与跨窗同步逐条相同。Q-3b 仅新增 #queue-position 的1条授权 click，剔除后与200/155旧序列逐条相同，完整 IPC/跨窗同步也已逐条核对。本轮进度条修复经用户批准，仅为两个滑条各新增 pointerup / pointercancel / lostpointercapture，共6条监听；剔除这6条后与此前194/149序列完全一致。每批verify，重建审批保留；播放/请求/trackchange/媒体监听/四项IPC listen/跨窗同步投影必须相同。UI-0 获批仅删除原独立角色控制器的9条监听，其余事件序列与完整启动 IPC/跨窗同步逐条相同；旧 fixture 已仓库外归档。
+G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。批次①（`a0c137e`）为 468 条、首个 `trackchange` 的零基索引 201，Git/LF SHA256 为 `e5df8e689d03869dc20dd56e629452c4c34d9ed596657d84474dd96072ae389f`。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
 
-旧 G0 fixture 以 Git 历史为准，不另行存档。G0 变更的报告写明新旧条数、首个 trackchange 索引与 SHA256。
-
-列宽文档根写入端口、设置初始化和历史监听登记见 [列宽与 G0 登记](design/track-columns.md)。当前端口更新四项固定列的文档根 CSS 变量。表头 ARIA 由 Vue 管理，调整列宽时列表零重绘。
-
-## 验证与交付
-
-第二、三档本地全量验收：Node→npm ci→DOM→typecheck→verify:dist；改Rust才加fmt/build/test。档位见 [AGENTS.md「CI 分档」](../AGENTS.md#ci-分档)。只对新竞态、启动可靠性、安全边界做定向变异。守卫改动跑对应canary，阶段完整回归跑全部保留项：错误JS/CJS、any/类型/id/命令契约、缺窗口初始化、纯状态/时钟/快照写入、越界媒体写入/模拟click/宿主DOM读取/旧桥接、命令端口类型、提示写权、启动求值、副作用/IPC、Vue平台/props/readonly/SFC导入、测试分组、eval/new Function；已删除设施的canary随之退役。
-
-F8最终回归及发布前做Node22.18.0/22.23.3、CRLF、全部保留canary、双平台CI及Windows/Mac全应用手测。相同机器构建darwin配置仅证明产物一致，不能当Mac手测。真实窗口性能记录20秒根渲染平均/P95及纯进度列表/行重绘，不设数值门槛；策略拦截则交付可运行脚本，不绕过。
-
-报告直接在回复中简洁展示，列删除规模、接线短表、待手测项及 GitHub 操作次数，并按档位列适用的 CI 链接。Codex 的提交、功能分支、推送、只读查看 CI 和报告“可合并”的时机均按 [AGENTS.md「CI 分档」](../AGENTS.md#ci-分档) 执行。由用户本地执行 `git merge --squash`，每批在 master 上只留一条提交。推送 master、删除分支和 PR 操作均由用户执行，具体分支命名及 Git 权限以 AGENTS.md 为准。
+列宽展示和设置初始化见[列宽规格](design/track-columns.md)。表头 ARIA 由 Vue 管理，拖动只投影文档根变量并刷新表头。
 
 ## 迷你窗同步根与产物隔离
 
@@ -130,11 +120,11 @@ F8最终回归及发布前做Node22.18.0/22.23.3、CRLF、全部保留canary、�
 
 迷你窗组件独占标题、封面、控制按钮、提示、滚动class/style的显示写权；documentElement上的主题和强调色变量仍由窗口控制器同步应用，保证原来的:root CSS与跨平台透明窗口不变。原生拖动、焦点、测量、IPC和存储不进入组件。`scripts/typecheck/check.ts` 对mini也使用官方vue-tsc，覆盖真实SFC。
 
-`vite.config.ts` 的主构建只处理index；`scripts/vite/mini-bundle.ts` 独立构建mini模块并将产物合入同一目录，Vue各自内联，两个入口都不允许静态/动态公共chunk。mini.js退役，mini.html只将原脚本改为module入口，其余源结构及CSS保持；verify:dist继续精确比HTML、双平台字节、G0与AST，缺文件反例改为迷你窗模块。F7主窗产物与G1逐字节核对，不重建193/140的G0。F8完成了主窗剩余写入交接，主窗与迷你窗均由各自Vue根独占界面写权。
+`vite.config.ts` 的主构建只处理index；`scripts/vite/mini-bundle.ts` 独立构建mini模块并将产物合入同一目录，Vue各自内联，两个入口都不允许静态/动态公共chunk。mini.js退役，mini.html只将原脚本改为module入口，其余源结构及CSS保持；verify:dist继续精确比HTML、双平台字节、G0与AST，缺文件反例改为迷你窗模块。主窗与迷你窗均由各自的 Vue 根独占界面写权。
 
 ### UI-4：迷你窗主题参数同步
 
-`mini-player-projection.ts` 仅在背景图主题追加背景路径/暗化值，在动态主题追加由host调用 `readDynamicPalette()` 后传入纯投影的三色；无Key或业务播放地址。`subscribeMiniPlayerTheme` 复用原store订阅和原RAF发布合并，并在窗口就绪后订阅动态背景的本地展示通知；关闭/卸载同时取消。动态取色完成只通知展示消费者，不改store提交与FIX-1根渲染。主窗没有新增DOM或IPC监听，G0保持193/149。UI-5迷你窗复用DynamicBackground展示组件与三色字段，仅在迷你窗添加visibilitychange暂停动画，卸载时移除，不改主窗接线。
+`mini-player-projection.ts` 仅在背景图主题追加背景路径/暗化值，在动态主题追加既有的颜色及封面场景投影；无Key或业务播放地址。`subscribeMiniPlayerTheme` 复用原store订阅和原RAF发布合并，并在窗口就绪后订阅动态背景的本地展示通知；关闭/卸载同时取消。动态取色完成只通知展示消费者，不改store提交与FIX-1根渲染。迷你窗复用 DynamicBackground，窗口可见性变化用于控制展示过渡。
 
 mini窗口控制器使用已有 `load_background_image` command读图，不需要asset协议权限；路径或背景版本变化清空旧图并用请求版本号丢弃迟到结果。SFC独占背景CSS变量与装饰层，documentElement主题仍是原生登记端口，完整表达式白名单仅把原深/浅映射扩展为四主题，不增加写入面。新增测试覆盖图片乱序完成、暗化/配色变量与原通道合并。
 
@@ -154,10 +144,16 @@ UI-12 起，track-columns.ts 读取所选固定列的实际宽度作为拖动起
 
 FloatingBackdrop仅为公开Vue生命周期/ref导入新增一条精确vueImports登记；未放宽其他SFC的导入或原生写权。
 
-播放栏音质菜单沿用该浮层端口；仅展开时以 playerQualityRefs 中的 button/menu typed ref 读取几何、contains 与选项焦点。root-playback.ts 在打开期间安装 document click/keydown 和 window resize，关闭配对移除；焦点操作仍属于控制器。菜单在 AppShell 独立渲染，FloatingBackdrop 复用原 ResizeObserver，质量浮层只新增一个几何查询条目，无原生显示写入或启动监听。菜单只调用既有音质设置 action，不进入播放/取流状态机，迷你窗不变，G0 保持193/149。
+播放栏音质菜单沿用该浮层端口；仅展开时以 playerQualityRefs 中的 button/menu typed ref 读取几何、contains 与选项焦点。root-playback.ts 在打开期间安装 document click/keydown 和 window resize，关闭配对移除；焦点操作仍属于控制器。菜单在 AppShell 独立渲染，FloatingBackdrop 复用原 ResizeObserver，质量浮层只新增一个几何查询条目，无原生显示写入或启动监听。菜单只调用既有音质设置 action，不进入播放/取流状态机。
 
 ### Q-3b 播放队列抽屉
 
 QueueDrawer/QueueDrawerRow 仅接稳定显示模型、回调、typed ref 与主题投影。queue-drawer-view 缓存 queue 引用、currentIndex 与本地阶段；同引用的纯进度提交跳过抽屉，父索引变化复用其他行模型。展开状态只在行组件本地，子项只读。app/main.ts 后置接线既有 playQueueIndex；playback-core.ts 仅新增导出，函数实现、队列算法、Rust、IPC 合同与 mini 源码均不改。
 
-queue-drawer.ts 沿 shell-stages 的本地 hidden/open + refreshPresentation 模式维护阶段，RAF/transitionend、focus/scrollIntoView 和打开期间 capture keydown 均归控制器。仅入口 click 在启动安装，关闭/过渡 handler 随可见阶段由 Vue 安装；Esc 在设置/资料库/分P模态任一未隐藏时不消费；无外部点击关闭。四个 ref 均无原生显示写入，现有 native-writes 守卫不需新增例外或放宽。FloatingBackdrop 仅抽屉 open 且 image/dynamic 时挂载，复用原 ResizeObserver 生命周期；dynamic-background 浮层几何清单新增 queue: #queue-drawer。
+queue-drawer.ts 沿 shell-stages 的本地 hidden/open + refreshPresentation 模式维护阶段，RAF/transitionend、focus/scrollIntoView 和打开期间 capture keydown 均归控制器。仅入口 click 在启动安装，关闭/过渡 handler 随可见阶段由 Vue 安装；Esc 在设置/资料库/分P模态任一未隐藏时不消费；无外部点击关闭。四个 ref 均无原生显示写入，现有 native-writes 守卫不需新增例外或放宽。抽屉直接显示整窗背景，图片低遮罩时按当前抽屉目标区域投影前景。
+
+### UI-B1 基础控件端口
+
+设置和合集的下拉框由主窗共享的 DsSelect 渲染。它把只读选项和当前值传给 Reka Select，通过类型化回调提交选值。触发器和下拉项使用 Vue 公开 h 构造，随应用快照同步投影。列表由 SelectPortal 挂到 body，展开期间的定位、焦点和临时监听由 Reka 管理。设置页主题分段的方向键把事件交给外观控制器，由控制器移动焦点并调用既有主题切换入口。
+
+设置投影在 documentElement 写入 --ds-accent、--ds-ink、背景图区域用的 --ds-ink-light 及兼容的 --accent-r/g/b。根节点现有观察器同时观察 data-theme 和 data-image-scheme。迷你窗在原主题消息收到后从现有 RGB 字段识别预设，并按窗口当前亮暗方案写入根节点颜色。两窗的原生写入按完整表达式登记，迷你窗独立构建。

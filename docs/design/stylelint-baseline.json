@@ -1,0 +1,19 @@
+{
+  "ui/mini.css": {
+    "ds/color": 85,
+    "ds/font-size": 6,
+    "ds/motion-easing": 4,
+    "ds/motion-time": 2,
+    "ds/radius": 8,
+    "ds/z-index": 4
+  },
+  "ui/styles.css": {
+    "ds/color": 170,
+    "ds/font-size": 143,
+    "ds/font-weight": 56,
+    "ds/motion-easing": 38,
+    "ds/motion-time": 39,
+    "ds/radius": 71,
+    "ds/z-index": 37
+  }
+}

@@ -1,0 +1,22 @@
+<!-- @dsCard group="列表与卡片" height=280 width=900 subtitle="表头 + 行：悬停出现操作，当前播放用均衡器" -->
+<div class="bm-scope" style="padding:20px 24px;background:var(--air)">
+  <div class="bm-row" style="height:34px;color:var(--text-3);font-size:11px;border-bottom:1px solid var(--line);border-radius:0;background:transparent;margin-bottom:4px"><span style="text-align:center">#</span><span></span><span>标题</span><span>UP 主</span><span>分P</span><span style="text-align:right">时长</span></div>
+  <div id="rows"></div>
+</div>
+<script>
+(function () {
+  var D = [['晴天 · 吉他现场','林间电台','','3:58',['#2B4C7E','#F2C14E','#E86A33'],1],['夜空中的星','薄荷音乐社','','4:27',['#1F3B2D','#9BC53D','#F4F1DE'],0],['追光','回声频道','3P','5:25',['#0F4C5C','#5FA8D3','#F5F5F5'],0],['晚风来信','月光唱片','','5:54',['#5C2A2A','#E8A87C','#F3E8D2'],0]];
+  var heart = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5s-7-4.3-7-9.6A4 4 0 0 1 12 7.5a4 4 0 0 1 7 2.4c0 5.3-7 9.6-7 9.6Z"/></svg>';
+  var plus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>';
+  var h = '';
+  D.forEach(function (r, i) {
+    var lead = r[5] ? '<span class="bm-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : '<span class="bm-row-no">' + (i + 1) + '</span><svg class="bm-row-play" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style="position:absolute;color:var(--text)" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+    h += '<div class="bm-row bm-enter' + (r[5] ? ' is-current' : '') + '" style="animation-delay:' + i * 22 + 'ms">' +
+      '<button aria-label="播放 ' + r[0] + '" style="position:relative;height:32px;display:grid;place-items:center;color:var(--text-3);font-size:12px">' + lead + '</button>' +
+      '<svg width="40" height="40" viewBox="0 0 100 100" style="border-radius:8px"><rect width="100" height="100" fill="' + r[4][0] + '"/><circle cx="50" cy="42" r="21" fill="' + r[4][1] + '"/><rect y="62" width="100" height="38" fill="' + r[4][2] + '"/></svg>' +
+      '<span style="display:flex;align-items:center;gap:8px;min-width:0"><span class="bm-row-title" style="font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + r[0] + '</span><span class="bm-row-acts" style="display:flex;margin-left:auto"><button class="bm-ib" aria-label="收藏">' + heart + '</button><button class="bm-ib" aria-label="加入歌单">' + plus + '</button></span></span>' +
+      '<span style="font-size:13px;color:var(--text-2)">' + r[1] + '</span><span style="font-size:12px;color:var(--text-3)">' + r[2] + '</span><span style="font-size:12px;color:var(--text-3);text-align:right">' + r[3] + '</span></div>';
+  });
+  document.getElementById('rows').innerHTML = h;
+})();
+</script>

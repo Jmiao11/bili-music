@@ -384,7 +384,10 @@ test("dynamic texture stays fixed; image retains both sliders and ignores legacy
     assert.ok(!reads.some((key) => key.includes("content-alpha") || key.endsWith(".dynamic")));
     for (const [id, min, max, value] of [
       ["glass-blur", 0, 80, 40], ["background-dim", 0, 95, 90],
-    ]) assert.ok(html.includes(`id="${id}-slider" type="range" min="${min}" max="${max}" value="${value}"`));
+    ]) {
+      const input = html.match(new RegExp('<input[^>]* id="' + id + '-slider"[^>]*>'))?.[0];
+      assert.ok(input?.includes('type="range" min="' + min + '" max="' + max + '" value="' + value + '"'));
+    };
     const contentRules = [...css.matchAll(/([^{}]+)\{[^{}]*background: rgba\(\d+, \d+, \d+, var\(--content-panel-alpha, 0\)\);[^{}]*\}/g)];
     assert.equal(contentRules.length, 4);
     assert.equal(contentRules.reduce((count, match) => count + match[1].split(",").length, 0), 16);

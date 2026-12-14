@@ -1,3 +1,4 @@
+import { selectValue } from "./controls-settings-fixture.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -161,7 +162,7 @@ test("offline collection keeps its dated snapshot, retries only by hand and mixe
     await h.advance(401); await fire(h, original.querySelector(".page-count-badge")!, "click", { detail: 0 });
     const view = h.doc.querySelector("#view-collection")!; assert.match(view.textContent!, /来源无法校验/); assert.match(view.textContent!, /本地快照 · 更新于/);
     assert.equal(h.store.getState().playbackQueue.queue.length, 0); assert.equal(h.calls.filter(c => c.command === "get_collection_page").length, 1);
-    const select = view.querySelector("select")!; select.value = data.snapshot.items[1].bvid; online = true; await fire(h, select, "change");
+    const select = view.querySelector<HTMLButtonElement>("button[role=combobox]")!; online = true; await selectValue(h, select, data.snapshot.items[1].bvid);
     assert.equal(h.calls.filter(c => c.command === "get_collection_page").length, 2); assert.equal(h.store.getState().collection.usingSnapshot, false);
     assert.equal(h.calls.filter(c => c.command === "get_collection_page").at(-1)!.args.bvid, data.snapshot.items[1].bvid);
   } finally { h.dispose(); }

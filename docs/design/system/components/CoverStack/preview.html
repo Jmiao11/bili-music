@@ -1,0 +1,20 @@
+<!-- @dsCard group="列表与卡片" height=300 width=900 subtitle="纵深叠放封面（主推卡、歌单头）/ 封面卡片" -->
+<div class="bm-scope" style="display:flex;gap:40px;align-items:center;padding:28px 32px;background:var(--air)">
+  <div style="display:flex;gap:28px;align-items:center;padding:22px 28px 22px 24px;border-radius:var(--radius-xl);background:radial-gradient(70% 140% at 0% 50%, rgba(80,120,190,.30), transparent 70%), var(--paper)">
+    <div style="position:relative;width:196px;height:164px;flex:none" aria-hidden="true">
+      <svg viewBox="0 0 100 100" style="position:absolute;left:44px;top:4px;width:140px;height:140px;border-radius:14px;transform:rotate(8deg);opacity:.55"><rect width="100" height="100" fill="#3D2C5E"/><circle cx="50" cy="50" r="29" fill="none" stroke="#E0607E" stroke-width="10"/><circle cx="50" cy="50" r="9" fill="#F9C80E"/></svg>
+      <svg viewBox="0 0 100 100" style="position:absolute;left:22px;top:8px;width:148px;height:148px;border-radius:14px;transform:rotate(4deg);opacity:.8"><rect width="100" height="100" fill="#1F3B2D"/><rect x="14" y="20" width="72" height="10" rx="2" fill="#9BC53D"/><rect x="14" y="36" width="50" height="10" rx="2" fill="#F4F1DE"/><circle cx="74" cy="76" r="13" fill="#F4F1DE"/></svg>
+      <svg viewBox="0 0 100 100" style="position:absolute;left:0;top:10px;width:154px;height:154px;border-radius:14px;box-shadow:var(--shadow-cover)"><rect width="100" height="100" fill="#2B4C7E"/><circle cx="50" cy="42" r="21" fill="#F2C14E"/><rect y="62" width="100" height="38" fill="#E86A33"/></svg>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;width:220px">
+      <span style="font-size:12px;color:var(--text-2)">为你推荐 · 21:35 更新 · 32 首</span>
+      <span style="font-size:22px;line-height:30px;font-weight:600">今天从「晴天」听起</span>
+      <button class="bm-btn bm-btn--primary" style="align-self:flex-start"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>播放</button>
+    </div>
+  </div>
+  <button class="cv" style="display:flex;flex-direction:column;gap:8px;width:132px;text-align:left">
+    <svg class="cv-art" viewBox="0 0 100 100" style="width:132px;height:132px;border-radius:14px"><rect width="100" height="100" fill="#0F4C5C"/><polygon points="0,100 100,28 100,100" fill="#5FA8D3"/><circle cx="30" cy="32" r="12" fill="#F5F5F5"/></svg>
+    <span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:500">追光</span><small style="font-size:12px;color:var(--text-3)">回声频道</small></span>
+  </button>
+  <style>.cv-art{transition:transform var(--t-base) var(--ease),box-shadow var(--t-base)}.cv:hover .cv-art{transform:translateY(-3px);box-shadow:0 12px 26px rgba(0,0,0,.3)}.cv:active .cv-art{transform:scale(.97)}</style>
+</div>

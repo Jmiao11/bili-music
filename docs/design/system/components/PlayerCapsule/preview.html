@@ -1,0 +1,49 @@
+<!-- @dsCard group="播放" height=300 width=1000 subtitle="胶囊播放栏 · 宽 / 普通 / 窄三档" -->
+<div class="bm-scope" style="position:relative;height:280px;overflow:hidden;background:var(--air)">
+  <div id="bg" aria-hidden="true" style="position:absolute;inset:0;padding:60px 40px 0;opacity:.95"></div>
+  <div style="position:absolute;left:24px;top:16px" class="bm-seg" role="group" aria-label="档位" id="tiers">
+    <button aria-pressed="true" data-t="wide">宽</button><button aria-pressed="false" data-t="normal">普通</button><button aria-pressed="false" data-t="narrow">窄</button>
+  </div>
+  <div id="cap" class="bm-glass" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:944px;height:72px;border-radius:36px;box-sizing:border-box;padding:0 14px 0 12px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:18px;transition:width var(--t-slow) var(--spring)">
+    <button style="display:flex;align-items:center;gap:12px;min-width:0;text-align:left" aria-label="打开沉浸播放页">
+      <svg width="48" height="48" viewBox="0 0 100 100" style="border-radius:12px;flex:none;box-shadow:0 3px 10px rgba(0,0,0,.3)"><rect width="100" height="100" fill="#2B4C7E"/><circle cx="50" cy="42" r="21" fill="#F2C14E"/><rect y="62" width="100" height="38" fill="#E86A33"/></svg>
+      <span style="display:flex;flex-direction:column;min-width:0"><span style="font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">晴天 · 吉他现场</span><small style="font-size:12px;color:var(--text-2)">林间电台</small></span>
+    </button>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:3px">
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="bm-ib t-hide-narrow" aria-label="随机播放"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5h2.8c1.9 0 3.1.9 4.1 2.5l2.6 4c1 1.6 2.2 2.5 4.1 2.5h3.4M17.5 14l3 2.5-3 2.5M3.5 16.5h2.8c.9 0 1.7-.2 2.4-.7M14.6 8.2c.7-.5 1.5-.7 2.4-.7h3.5M17.5 5l3 2.5-3 2.5"/></svg></button>
+        <button class="bm-ib" aria-label="上一首" style="width:34px;height:34px;color:var(--text)"><svg viewBox="0 0 24 24" fill="currentColor" style="width:20px;height:20px" aria-hidden="true"><path d="M18.5 6.4v11.2a.9.9 0 0 1-1.4.7L9.4 12.7a.9.9 0 0 1 0-1.4l7.7-5.6a.9.9 0 0 1 1.4.7Z"/><rect x="5.5" y="6" width="2.2" height="12" rx="1.1"/></svg></button>
+        <button class="bm-ib bm-ib--play" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor" style="width:20px;height:20px" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.3"/><rect x="13.5" y="5" width="4" height="14" rx="1.3"/></svg></button>
+        <button class="bm-ib" aria-label="下一首" style="width:34px;height:34px;color:var(--text)"><svg viewBox="0 0 24 24" fill="currentColor" style="width:20px;height:20px" aria-hidden="true"><path d="M5.5 6.4v11.2a.9.9 0 0 0 1.4.7l7.7-5.6a.9.9 0 0 0 0-1.4L6.9 5.7a.9.9 0 0 0-1.4.7Z"/><rect x="16.3" y="6" width="2.2" height="12" rx="1.1"/></svg></button>
+        <button class="bm-ib is-on t-hide-narrow" aria-label="单曲循环"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3.5l2.5 2.5L17 8.5M4.5 11.5v-.5A5 5 0 0 1 9.5 6h10M7 20.5 4.5 18 7 15.5M19.5 12.5v.5a5 5 0 0 1-5 5h-10"/></svg></button>
+      </div>
+      <div class="t-hide-narrow" style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-2);height:14px"><span style="width:32px;text-align:right">1:35</span><input class="bm-range" id="tl" type="range" value="40" aria-label="播放进度" style="width:240px;--p:40%"><span style="width:32px">3:58</span></div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:flex-end;gap:2px">
+      <button class="bm-ib is-on" aria-label="已收藏"><svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5s-7-4.3-7-9.6A4 4 0 0 1 12 7.5a4 4 0 0 1 7 2.4c0 5.3-7 9.6-7 9.6Z"/></svg></button>
+      <button class="bm-ib t-only-wide" aria-label="加入歌单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg></button>
+      <button class="t-only-wide" style="flex:none;white-space:nowrap;height:26px;margin:0 4px;padding:0 9px;border-radius:13px;font-size:11px;font-weight:500;color:var(--text-2);box-shadow:inset 0 0 0 1px var(--line)">自动</button>
+      <span class="t-hide-narrow" style="display:inline-flex;align-items:center;gap:6px;margin:0 4px;color:var(--text-2)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 9.8v4.4h3.2L12 17.8V6.2L7.7 9.8Z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6"/></svg><input class="bm-range" type="range" value="72" aria-label="音量" style="width:60px;--p:72%"></span>
+      <button class="bm-ib" aria-label="播放队列"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4.5 6.5h10M4.5 11.5h10M4.5 16.5h6"/><path d="M18 17V7.2l2.5-.7"/><circle cx="16.2" cy="17" r="1.8"/></svg></button>
+      <button class="bm-ib" aria-label="更多"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/></svg></button>
+    </div>
+    <div class="t-only-narrow" aria-hidden="true" style="position:absolute;left:36px;right:36px;bottom:0;height:2px;border-radius:1px;background:var(--line);overflow:hidden"><div style="height:100%;width:40%;background:var(--text)"></div></div>
+  </div>
+  <style>#cap[data-t="narrow"] .t-hide-narrow{display:none !important}#cap:not([data-t="wide"]) .t-only-wide{display:none !important}#cap:not([data-t="narrow"]) .t-only-narrow{display:none}</style>
+</div>
+<script>
+(function () {
+  var P = [['#1F3B2D','#9BC53D'],['#3D2C5E','#E0607E'],['#0F4C5C','#5FA8D3'],['#5C2A2A','#E8A87C'],['#14213D','#FCA311']];
+  var T = ['夜空中的星','山海之间','追光','晚风来信','沿途有你','云边旅人'], h = '';
+  for (var i = 0; i < 6; i++) h += '<div style="display:flex;align-items:center;gap:12px;height:44px;opacity:' + (1 - i * .04) + '"><svg width="34" height="34" viewBox="0 0 100 100" style="border-radius:8px"><rect width="100" height="100" fill="' + P[i % 5][0] + '"/><circle cx="50" cy="50" r="26" fill="none" stroke="' + P[i % 5][1] + '" stroke-width="10"/></svg><span style="font-size:14px;font-weight:500">' + T[i] + '</span></div>';
+  document.getElementById('bg').innerHTML = h;
+  var cap = document.getElementById('cap'), W = { wide: 944, normal: 776, narrow: 600 };
+  cap.dataset.t = 'wide';
+  document.getElementById('tiers').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    this.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    cap.dataset.t = b.dataset.t; cap.style.width = W[b.dataset.t] + 'px';
+  });
+  var tl = document.getElementById('tl'); tl.addEventListener('input', function () { tl.style.setProperty('--p', tl.value + '%'); });
+})();
+</script>

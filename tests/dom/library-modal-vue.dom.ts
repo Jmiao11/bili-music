@@ -18,7 +18,7 @@ test("library Vue host switches Vue kinds and generic with exclusive ownership",
       assert.equal(body.querySelectorAll(".library-modal-actions").length, kind === "generic" ? 0 : 1);
       assert.equal(body.querySelectorAll("input").length, kind === "name" || kind === "choose" ? 1 : 0);
       assert.equal(body.querySelectorAll(".unavailable-purge-list").length, kind === "purge" ? 1 : 0);
-      assert.equal(body.querySelectorAll(".danger-action").length, kind === "delete" ? 1 : 0);
+      assert.equal(body.querySelectorAll(".ds-btn--danger").length, kind === "delete" ? 1 : 0);
       if (kind === "generic") assert.equal(body.innerHTML, "");
       detached = kind !== "generic" ? h.primary() : null;
       if (kind === "name") {
@@ -53,7 +53,7 @@ test("library Vue reuses primary within session and replaces it on reopen before
     await open(h, "delete"); assert.notEqual(h.primary(), old);
     old.click(); assert.equal(h.calls.length, 0); assert.equal(h.state().session.open, true);
     const source = fs.readFileSync(path.resolve(import.meta.dirname, "../../ui/features/library/library-view.ts"), "utf8");
-    assert.match(source, /const libraryModalPrimarySelector = "\.library-modal-actions > \.secondary-button"/);
+    assert.match(source, /const libraryModalPrimarySelector = "\.library-modal-actions > \[data-library-primary\]"/);
     for (const kind of ["loudness", "purge"] as const) { await open(h, kind); assert.equal(h.doc.activeElement, h.primary()); assert.ok(h.platform.some(x => x.operation === "focus" && x.target === h.primary())); }
     const content = h.nodes.libraryModalBody.innerHTML, purgePrimary = h.primary();
     await h.seed([], []); assert.equal(h.nodes.libraryModalBody.innerHTML, content); assert.equal(h.primary(), purgePrimary);

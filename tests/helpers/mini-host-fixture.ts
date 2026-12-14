@@ -45,7 +45,7 @@ async function createMiniHostFixture() {
   const favoriteLine = main.split(/\r?\n/).find(line => line.startsWith('installPlaybackCallbacks({ favorite:'));
   if (!favoriteLine) throw Error("Favorite handler is missing");
   vm.runInContext(favoriteLine, h.context);
-  const root = h.context.document.documentElement, channels = new Map([['--accent-r', '251'], ['--accent-g', '114'], ['--accent-b', '153']]);
+  const root = h.context.document.documentElement, channels = new Map([['--accent-r', '242'], ['--accent-g', '139'], ['--accent-b', '174']]);
   Object.assign(root.style, { getPropertyValue: (name: string) => channels.get(name) ?? "" }); root.dataset.theme = "dark";
   Object.assign(h.node("#thumbnail"), { getAttribute: (name: string) => h.node("#thumbnail").attributes.get(name) ?? null });
   h.node("#thumbnail").src = "";
@@ -64,7 +64,7 @@ async function createMiniHostFixture() {
   const setChannel = channels.set.bind(channels);
   channels.set = (name, value) => {
     setChannel(name, value);
-    if (['--accent-r', '--accent-g', '--accent-b'].map(key => channels.get(key)).join(',') === '40,88,161') h.store.actions.settings.setAccent('blue', root.dataset.theme, false);
+    if (['--accent-r', '--accent-g', '--accent-b'].map(key => channels.get(key)).join(',') === '55,92,130') h.store.actions.settings.setAccent('blue', root.dataset.theme, false);
     return channels;
   };
   h.context.performance = { now: () => performance.now() };

@@ -1,0 +1,25 @@
+<!-- @dsCard group="播放" height=360 subtitle="沉浸页歌词：当前行突出；手动滚动时全部恢复可读" -->
+<div class="bm-scope" style="position:relative;height:340px;overflow:hidden;background:radial-gradient(62% 78% at 16% 18%, #24304a, transparent 72%), radial-gradient(62% 78% at 84% 86%, #3a2a24, transparent 72%), var(--field-fallback)">
+  <div style="position:absolute;inset:0;background:var(--immersive-mask)"></div>
+  <div style="position:absolute;left:28px;top:20px;display:flex;gap:8px">
+    <button class="bm-btn" id="browse" style="height:30px;font-size:12px;background:rgba(255,255,255,.1);color:#fff">模拟手动滚动</button>
+  </div>
+  <div class="bm-lyrics" id="ly" style="position:absolute;left:40px;right:40px;top:64px;bottom:20px;overflow:hidden;-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)">
+    <div id="col" style="transition:transform 600ms var(--ease-emph)"></div>
+  </div>
+</div>
+<script>
+(function () {
+  var L = ['微风绕过窗边','晴空在远处舒展','街角传来轻轻的和弦','把这一刻留给夏天','沿着光慢慢走远','影子落在旧台阶','你说云会记得','我们唱过的那一天'];
+  var col = document.getElementById('col'), ly = document.getElementById('ly'), act = 2, t;
+  function draw() {
+    col.innerHTML = L.map(function (s, k) { return '<div class="bm-lyric' + (k === act ? ' is-on' : Math.abs(k - act) === 1 ? ' is-near' : '') + '">' + s + '</div>'; }).join('');
+    col.style.transform = 'translateY(' + (100 - act * 56) + 'px)';
+  }
+  draw();
+  setInterval(function () { if (!ly.classList.contains('is-browsing')) { act = (act + 1) % L.length; draw(); } }, 2400);
+  document.getElementById('browse').addEventListener('click', function () {
+    ly.classList.add('is-browsing'); clearTimeout(t); t = setTimeout(function () { ly.classList.remove('is-browsing'); }, 3000);
+  });
+})();
+</script>

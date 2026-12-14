@@ -5,9 +5,10 @@ import path from "node:path";
 import ts from "typescript";
 import { compileTemplate, parse } from "vue/compiler-sfc";
 
-const productSfc = (file: string) => /^ui\/(?:app|mini|features\/[^/]+)\/(?:components\/)?[^/]+\.vue$/.test(file);
+const productSfc = (file: string) => file === "ui/shared/DsSelect.vue" || /^ui\/(?:app|mini|features\/[^/]+)\/(?:components\/)?[^/]+\.vue$/.test(file);
 const fixture = "tests/fixtures/vue/ToolchainSmoke.vue";
 const vueImports: Record<string, string[]> = {
+  "ui/shared/DsSelect.vue": ["vue"],
   "ui/features/playback/components/QueueDrawer.vue": ["vue"],
   "ui/features/playback/components/QueueDrawerRow.vue": ["vue"],
   "ui/features/settings/components/FloatingBackdrop.vue": ["vue"],

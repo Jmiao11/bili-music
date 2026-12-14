@@ -63,7 +63,7 @@ test("mini ready publishes every empty queue field with original defaults", asyn
   const h = await createMiniHostFixture(); await h.fire("mini-player-ready");
   assert.deepEqual(h.emissions, [{ label: "mini", name: "mini-player-state", payload: {
     title: "尚未播放", uploader: "—", thumbnailUrl: "", status: "", notice: "", hasCurrent: false, progress: { seq: 1 },
-    canPrevious: true, canNext: true, isPlaying: false, isFavorited: false, theme: "dark", accent: { r: 251, g: 114, b: 153 },
+    canPrevious: true, canNext: true, isPlaying: false, isFavorited: false, theme: "dark", accent: { r: 242, g: 139, b: 174 },
   } }]);
 });
 
@@ -74,7 +74,7 @@ test("mini payload preserves single and multi page titles, favorites, playing an
     await h.fire("mini-player-ready");
     assert.deepEqual(h.emissions[0].payload, { title: pages === 1 ? "曲目" : "分P1", uploader: "作者", thumbnailUrl: "https://example.com/cover.jpg",
       status: "在线播放中。", notice: "已经是第一首了", hasCurrent: true, canPrevious: true, canNext: true,
-      isPlaying: false, isFavorited: false, favoriteBvid: track.bvid, progress: { seq: 1 }, theme: "dark", accent: { r: 251, g: 114, b: 153 } });
+      isPlaying: false, isFavorited: false, favoriteBvid: track.bvid, progress: { seq: 1 }, theme: "dark", accent: { r: 242, g: 139, b: 174 } });
     await h.fire("mini-player-command", "toggle_favorite", track.bvid);
     assert.equal(h.emissions.at(-1)!.payload.isFavorited, true);
     await h.fire("mini-player-command", "toggle_play"); assert.equal(h.emissions.at(-1)!.payload.isPlaying, true);
@@ -239,11 +239,11 @@ test("mini progress re-samples a paused same-track quality handoff without advan
 
 test("mini theme and accent changes publish immediately and existing events still publish", async () => {
   const h = await createMiniHostFixture(); await h.fire("mini-player-ready");
-  h.root.dataset.theme = "light"; h.channels.set("--accent-r", "40"); h.channels.set("--accent-g", "88"); h.channels.set("--accent-b", "161");
+  h.root.dataset.theme = "light"; h.channels.set("--accent-r", "55"); h.channels.set("--accent-g", "92"); h.channels.set("--accent-b", "130");
   await h.flush(); assert.equal(h.emissions.length, 2); assert.equal(h.emissions[0].payload.theme, "dark");
   await h.publishEvent("bilibili-music-favorite-change");
   assert.equal(h.emissions.length, 3); assert.equal(h.emissions[1].payload.theme, "light");
-  assert.deepEqual(h.emissions[1].payload.accent, { r: 40, g: 88, b: 161 });
+  assert.deepEqual(h.emissions[1].payload.accent, { r: 55, g: 92, b: 130 });
   assert.equal(h.emissions[2].payload.theme, "light");
 });
 

@@ -1,0 +1,55 @@
+<!-- @dsCard group="表单" height=430 subtitle="收起态与输入框同形；展开列表复用菜单的玻璃与生长动效" -->
+<div class="bm-scope" style="position:relative;height:420px;background:var(--air);padding:24px 28px;box-sizing:border-box">
+  <div style="display:flex;flex-direction:column;gap:14px;width:260px">
+    <div class="bm-field"><span class="bm-field-label" id="l1">音质</span>
+      <button class="bm-select" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l1" data-for="lb1"><span>最高可用</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div>
+    <div class="bm-field"><span class="bm-field-label" id="l2">缓存上限</span>
+      <button class="bm-select" aria-haspopup="listbox" aria-expanded="true" aria-labelledby="l2" data-for="lb2"><span>2 GB</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div>
+    <div class="bm-field"><span class="bm-field-label">检查间隔</span>
+      <button class="bm-select" disabled><span>每 30 分钟</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+      <span class="bm-field-help">开启自动同步后可选</span></div>
+  </div>
+  <div aria-hidden="true" style="position:absolute;right:28px;top:24px;width:240px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+    <div style="height:76px;border-radius:12px;background:#2B4C7E"></div><div style="height:76px;border-radius:12px;background:#5C2A2A"></div><div style="height:76px;border-radius:12px;background:#1F3B2D"></div>
+    <div style="height:76px;border-radius:12px;background:#3E1F47"></div><div style="height:76px;border-radius:12px;background:#4A3B2A"></div><div style="height:76px;border-radius:12px;background:#0F4C5C"></div>
+  </div>
+  <div class="bm-glass bm-pop" id="lb1" role="listbox" aria-labelledby="l1" style="position:absolute;left:28px;top:84px;width:260px;transform-origin:top center">
+    <div class="bm-listbox">
+      <button class="bm-option" role="option" aria-selected="true">最高可用<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
+      <button class="bm-option" role="option" aria-selected="false">高品质</button>
+      <button class="bm-option" role="option" aria-selected="false">标准</button>
+      <button class="bm-option" role="option" aria-selected="false">省流</button>
+    </div>
+  </div>
+  <div class="bm-glass bm-pop is-open" id="lb2" role="listbox" aria-labelledby="l2" style="position:absolute;left:28px;top:150px;width:260px;transform-origin:top center">
+    <div class="bm-listbox">
+      <button class="bm-option" role="option" aria-selected="false">512 MB</button>
+      <button class="bm-option" role="option" aria-selected="false">1 GB</button>
+      <button class="bm-option" role="option" aria-selected="true">2 GB<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
+      <button class="bm-option" role="option" aria-selected="false">5 GB</button>
+      <button class="bm-option" role="option" aria-selected="false">10 GB</button>
+      <button class="bm-option" role="option" aria-selected="false">不限</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+  var triggers = document.querySelectorAll('.bm-select[data-for]');
+  function close() { triggers.forEach(function (t) { t.setAttribute('aria-expanded', 'false'); document.getElementById(t.dataset.for).classList.remove('is-open'); }); }
+  triggers.forEach(function (t) {
+    var box = document.getElementById(t.dataset.for);
+    t.addEventListener('click', function (e) {
+      e.stopPropagation(); var open = t.getAttribute('aria-expanded') !== 'true'; close();
+      if (open) { t.setAttribute('aria-expanded', 'true'); box.classList.add('is-open'); }
+    });
+    box.addEventListener('click', function (e) {
+      var o = e.target.closest('.bm-option'); if (!o) return; e.stopPropagation();
+      box.querySelectorAll('.bm-option').forEach(function (x) { x.setAttribute('aria-selected', 'false'); var s = x.querySelector('svg'); if (s) s.remove(); });
+      o.setAttribute('aria-selected', 'true'); o.insertAdjacentHTML('beforeend', check);
+      t.querySelector('span').textContent = o.textContent; close();
+    });
+  });
+  document.addEventListener('click', close);
+})();
+</script>

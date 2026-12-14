@@ -1,3 +1,4 @@
+import { controlsSettingsFixture } from "./controls-settings-fixture.ts";
 import { fileURLToPath } from "node:url";
 import { renderApplicationHtml } from "../../scripts/vue/shell-html.ts";
 const mountedApplicationHtml = await renderApplicationHtml(fileURLToPath(new URL("../..", import.meta.url)));
@@ -14,12 +15,12 @@ const code = sourceSlice(source, "ui/features/settings/appearance.ts", "const TH
   + sourceSlice(source, "ui/features/settings/appearance.ts", "function readAccentColor(", "function resetBackground(");
 const key = "bilibili-music.accent-color";
 const colors: Record<string, { dark: number[]; light: number[] }> = {
-  pink: { dark: [251, 114, 153], light: [164, 41, 76] },
-  blue: { dark: [122, 166, 231], light: [40, 88, 161] },
-  purple: { dark: [189, 145, 236], light: [120, 48, 194] },
-  green: { dark: [87, 185, 65], light: [40, 102, 25] },
-  orange: { dark: [224, 146, 77], light: [128, 77, 32] },
-  cyan: { dark: [73, 178, 191], light: [27, 98, 106] },
+  pink: { dark: [242, 139, 174], light: [127, 70, 89] },
+  orange: { dark: [240, 163, 94], light: [126, 83, 45] },
+  green: { dark: [94, 211, 168], light: [45, 110, 86] },
+  cyan: { dark: [48, 194, 216], light: [20, 100, 113] },
+  blue: { dark: [112, 179, 247], light: [55, 92, 130] },
+  purple: { dark: [165, 148, 255], light: [84, 75, 134] },
 };
 
 function setup(stored = new Map<string, unknown>(), faults: { read?: boolean; write?: boolean } = {}) {
@@ -73,7 +74,7 @@ test("all six saved presets restore channels, selection and swatches without rew
     assert.equal(state.app.readAccentColor(), color);
     assert.deepEqual(state.writes, []);
     for (const option of state.options) {
-      assert.equal(option.nextElementSibling.style.backgroundColor, `rgb(${colors[option.value][state.root.dataset.theme === "light" ? "light" : "dark"].join(", ")})`);
+      assert.equal(option.nextElementSibling.style.backgroundColor, "#" + colors[option.value].dark.map(channel => channel.toString(16).padStart(2, "0")).join(""));
     }
   }
 });
@@ -137,7 +138,7 @@ test("all 24 color and theme combinations remain independent of each other and d
       assert.equal(state.root.dataset.theme, theme);
       assert.equal(state.stored.get("bilibili-music.theme"), theme);
       for (const [name, value] of Object.entries(before)) {
-        if (!["--accent-r", "--accent-g", "--accent-b"].includes(name)) assert.equal(state.root.style[name], value);
+        if (!["--ds-accent", "--ds-ink", "--ds-ink-light", "--accent-r", "--accent-g", "--accent-b"].includes(name)) assert.equal(state.root.style[name], value);
       }
       state.app.applyTheme(theme);
       expectColor(state, color);
@@ -149,7 +150,7 @@ test("all 24 color and theme combinations remain independent of each other and d
 
 test("picker uses six named native radios in the existing disclosure before AI settings", () => {
   const html = mountedApplicationHtml;
-  const settingsMatch = html.match(/<details id="accent-color-settings" class="setting-group collapsible-group">([\s\S]*?)<\/details>/);
+  const settingsMatch = html.match(/<details id="accent-color-settings" class="setting-group ds-settings-card collapsible-group">([\s\S]*?)<\/details>/);
   if (settingsMatch === null) throw new Error("Accent settings block is missing");
   // Normalize equivalent DOM form-attribute order for the unchanged source-era assertions.
   const block = settingsMatch[1].replace(/( data-accent-color(?: checked)?)( value="[^"]+")/g, "$2$1");
@@ -157,8 +158,34 @@ test("picker uses six named native radios in the existing disclosure before AI s
   assert.deepEqual(values, Object.keys(colors));
   assert.equal((block.match(/ checked/g) || []).length, 1);
   assert.ok(block.includes('value="pink" data-accent-color checked'));
-  assert.match(block, /class="theme-row" role="radiogroup" aria-label="主题色"/);
+  assert.match(block, /class="ds-swatches" role="radiogroup" aria-label="主题色"/);
   for (const name of ["粉", "蓝", "紫", "绿", "橙", "青"]) assert.ok(block.includes(`<span>${name}</span>`));
-  assert.ok(html.indexOf('id="accent-color-settings"') < html.indexOf('class="setting-group ai-settings collapsible-group"'));
+  assert.ok(html.indexOf('id="accent-color-settings"') < html.indexOf('class="setting-group ds-settings-card ai-settings collapsible-group"'));
   assert.match(source, /^initializeAccentColor\(\);$/m);
+});
+
+test("real settings project six presets and the matching ink to the root in all themes", async t => {
+  const h = await controlsSettingsFixture();
+  t.after(h.dispose);
+  await h.open();
+  const root = h.doc.documentElement;
+  const radios = [...h.doc.querySelectorAll<HTMLInputElement>("#accent-color-settings input")];
+  assert.deepEqual(radios.map(radio => radio.value), ["pink", "orange", "green", "cyan", "blue", "purple"]);
+  const hex = (channels: number[]) => "#" + channels.map(channel => channel.toString(16).padStart(2, "0")).join("");
+  for (const radio of radios) {
+    await h.fire(radio, "click");
+    const palette = colors[radio.value];
+    for (const [theme, scheme] of [["dark", ""], ["light", ""], ["dynamic", ""], ["image", "dark"], ["image", "light"]]) {
+      h.store.actions.settings.setTheme(theme, false);
+      if (theme === "image") {
+        root.dataset.imageScheme = scheme;
+        await h.microtasks();
+      }
+      const channels = palette[theme === "light" || scheme === "light" ? "light" : "dark"];
+      assert.equal(root.style.getPropertyValue("--ds-accent"), hex(palette.dark), radio.value + "/" + theme);
+      assert.equal(root.style.getPropertyValue("--ds-ink-light"), hex(palette.light));
+      assert.equal(root.style.getPropertyValue("--ds-ink"), hex(channels), radio.value + "/" + theme + "/" + scheme);
+      assert.deepEqual(["r", "g", "b"].map(channel => Number(root.style.getPropertyValue("--accent-" + channel))), channels);
+    }
+  }
 });

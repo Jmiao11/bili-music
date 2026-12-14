@@ -32,7 +32,7 @@ function element(extra: object = {}): MockElement {
 function setup() {
   const audio = element({ currentSrc: "", paused: true, ended: false, error: null });
   const root = element({ dataset: { theme: "dark" }, style: { getPropertyValue(name: string) {
-    return ({ "--accent-r": "251", "--accent-g": "114", "--accent-b": "153" } as Record<string, string>)[name] ?? "";
+    return ({ "--accent-r": "242", "--accent-g": "139", "--accent-b": "174" } as Record<string, string>)[name] ?? "";
   } } });
   const controls: Record<string, MockElement> = {
     "#mini-player-button": element(),
@@ -161,7 +161,7 @@ test("ready publishes the current track and the four commands click existing con
     favoriteBvid: track.bvid,
     progress: { seq: 1 },
     theme: "dark",
-    accent: { r: 251, g: 114, b: 153 },
+    accent: { r: 242, g: 139, b: 174 },
   });
 
   for (const action of ["previous", "toggle_play", "next", "toggle_favorite", "unknown"]) {

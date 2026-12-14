@@ -101,16 +101,16 @@ function seedLabel(): string {
 
 <template>
   <section v-if="home.channelDetail" class="channel-detail discover-dashboard">
-    <button :ref="node => focusRefs.homeFeedBack(node as HTMLButtonElement | null)" type="button" class="home-feed-back secondary-button" @click="callbacks.channelDetail(false)">‹ 返回发现音乐</button>
+    <button :ref="node => focusRefs.homeFeedBack(node as HTMLButtonElement | null)" type="button" class="home-feed-back ds-btn ds-body" @click="callbacks.channelDetail(false)">‹ 返回发现音乐</button>
     <header class="home-feed-head">
       <StackedCover :tracks="content().channel.tracks.slice(0, 3).map(track => ({ key: track.bvid, url: track.thumbnailUrl }))" tone="purple" :shown="true" :nominal-side="160" />
       <div class="home-feed-copy">
         <h1>{{ currentChannel().title }}</h1>
         <p>{{ content().sorted.length }} 首<span v-if="channelTime()"> · 更新于 {{ channelTime() }}</span></p>
         <div class="home-feed-actions">
-          <button class="primary-cta" type="button" :disabled="!content().sorted.length" @click="callbacks.playDiscovery(content().sorted, 0)"><Icon name="play" />播放全部</button>
-          <button class="secondary-button" type="button" :disabled="!content().sorted.length" @click="callbacks.playDiscovery(content().sorted, 0, true)">随机播放</button>
-          <button class="secondary-button" type="button" :disabled="content().channel.busy" @click="callbacks.loadChannel('refresh')">刷新</button>
+          <button class="ds-btn ds-btn--primary ds-label" type="button" :disabled="!content().sorted.length" @click="callbacks.playDiscovery(content().sorted, 0)"><Icon name="play" />播放全部</button>
+          <button class="ds-btn ds-body" type="button" :disabled="!content().sorted.length" @click="callbacks.playDiscovery(content().sorted, 0, true)">随机播放</button>
+          <button class="ds-btn ds-body" type="button" :disabled="content().channel.busy" @click="callbacks.loadChannel('refresh')">刷新</button>
         </div>
       </div>
     </header>
@@ -129,8 +129,8 @@ function seedLabel(): string {
     </div>
     <div class="channel-footer" role="status">
       <span v-if="content().channel.busy">正在加载…</span>
-      <template v-else-if="content().channel.error">{{ content().channel.error }} <button class="home-text-button" @click="callbacks.loadChannel(content().channel.retry)">重试</button></template>
-      <button v-else-if="content().hasMore" type="button" class="secondary-button" @click="callbacks.loadChannel('more')">加载更多</button>
+      <template v-else-if="content().channel.error">{{ content().channel.error }} <button class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" @click="callbacks.loadChannel(content().channel.retry)">重试</button></template>
+      <button v-else-if="content().hasMore" type="button" class="ds-btn ds-body" @click="callbacks.loadChannel('more')">加载更多</button>
       <span v-else>{{ content().sorted.length ? '没有更多了' : '频道暂无曲目' }}</span>
     </div>
   </section>
@@ -139,7 +139,7 @@ function seedLabel(): string {
       <section class="discover-lead-section" aria-labelledby="discover-spotlight-title">
         <header class="discover-section-head">
           <h2 id="discover-spotlight-title" class="discover-heading">今日精选</h2>
-          <button v-if="content().nextSpotlight" type="button" class="home-text-button" @click="changeSpotlight">换一首</button>
+          <button v-if="content().nextSpotlight" type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" @click="changeSpotlight">换一首</button>
         </header>
         <div v-for="spotlight in spotlightEntries()" :key="spotlight.track.bvid" class="discover-spotlight" :style="spotlight.track.thumbnailUrl ? { '--spotlight-image': `url(${JSON.stringify(displayThumbnailUrl(spotlight.track.thumbnailUrl))})` } : undefined">
           <div class="discover-spotlight-cover">
@@ -177,8 +177,8 @@ function seedLabel(): string {
           </div>
           <h2 v-else class="discover-heading">为你推荐</h2>
           <div class="discover-tools">
-            <button type="button" class="home-text-button" :disabled="!content().recommended.rows.length" @click="callbacks.playDiscovery(content().recommended.rows, 0)"><Icon name="play" :size="13" />播放全部</button>
-            <button type="button" class="home-text-button" :disabled="!content().recommended.canRotate" @click="callbacks.recommendationBatch(content().recommended.next)">换一批</button>
+            <button type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" :disabled="!content().recommended.rows.length" @click="callbacks.playDiscovery(content().recommended.rows, 0)"><Icon name="play" :size="13" />播放全部</button>
+            <button type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" :disabled="!content().recommended.canRotate" @click="callbacks.recommendationBatch(content().recommended.next)">换一批</button>
           </div>
         </header>
         <div v-if="content().recommended.rows.length" class="recommendation-grid">
@@ -219,7 +219,7 @@ function seedLabel(): string {
               </select>
             </label>
           </div>
-          <button :ref="node => focusRefs.channelOpen(node as HTMLButtonElement | null)" type="button" class="home-text-button" @click="callbacks.channelDetail(true)">查看全部 ›</button>
+          <button :ref="node => focusRefs.channelOpen(node as HTMLButtonElement | null)" type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" @click="callbacks.channelDetail(true)">查看全部 ›</button>
         </header>
         <div :key="home.channel" class="channel-grid">
           <article v-for="(track, index) in content().batch.rows" :key="track.bvid" class="channel-tile">
@@ -241,16 +241,16 @@ function seedLabel(): string {
           <p v-else-if="!content().batch.rows.length" class="discover-empty">{{ content().channel.tracks.length ? '本批曲目已在上方展示，可查看全部' : '频道暂无曲目' }}</p>
         </div>
         <footer class="channel-footer">
-          <button type="button" class="home-text-button" :disabled="!content().sorted.length" @click="callbacks.playDiscovery(content().sorted, 0)"><Icon name="play" :size="13" />播放全部</button>
+          <button type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" :disabled="!content().sorted.length" @click="callbacks.playDiscovery(content().sorted, 0)"><Icon name="play" :size="13" />播放全部</button>
           <span role="status">{{ content().channel.busy ? '正在更新…' : content().channel.error || (channelTime() ? '更新于 ' + channelTime() : '') }}</span>
-          <button type="button" class="home-text-button" :disabled="content().channel.busy" @click="callbacks.loadChannel(content().channel.error ? content().channel.retry : 'refresh')">{{ content().channel.error ? '重试' : '刷新' }}</button>
-          <button type="button" class="home-text-button" :disabled="content().channel.busy || (!content().batch.canRotate && !content().hasMore)" @click="nextBatch">换一批</button>
+          <button type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" :disabled="content().channel.busy" @click="callbacks.loadChannel(content().channel.error ? content().channel.retry : 'refresh')">{{ content().channel.error ? '重试' : '刷新' }}</button>
+          <button type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" :disabled="content().channel.busy || (!content().batch.canRotate && !content().hasMore)" @click="nextBatch">换一批</button>
         </footer>
       </section>
     <section v-if="items.length" class="home-recent" aria-labelledby="home-recent-title">
       <header class="home-recent-head">
         <h2 id="home-recent-title">最近播放</h2>
-        <button class="home-text-button" type="button" @click="callbacks.openRecent">查看全部 ›</button>
+        <button class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" @click="callbacks.openRecent">查看全部 ›</button>
       </header>
       <ul class="home-recent-items">
         <li v-for="(item, index) in items.slice(0, 10)" :key="item.bvid">
@@ -263,11 +263,11 @@ function seedLabel(): string {
       </ul>
     </section>
     </div>
-    <p v-if="!home.aiHasKey" id="home-setup-hint" class="home-discovery-setup">配置 API Key 后，这里还会出现 AI 生成的专属推荐 · <button id="home-setup-settings" type="button" class="home-text-button" @click="callbacks.setup">去设置</button></p>
+    <p v-if="!home.aiHasKey" id="home-setup-hint" class="home-discovery-setup">配置 API Key 后，这里还会出现 AI 生成的专属推荐 · <button id="home-setup-settings" type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" @click="callbacks.setup">去设置</button></p>
   </div>
 
   <section v-else class="home-feed-detail" :data-feed="home.view.section" aria-labelledby="home-feed-title">
-    <button :ref="node => focusRefs.homeFeedBack(node as HTMLButtonElement | null)" class="home-feed-back secondary-button" type="button" @click="callbacks.openFeed(null)">‹ 发现音乐</button>
+    <button :ref="node => focusRefs.homeFeedBack(node as HTMLButtonElement | null)" class="home-feed-back ds-btn ds-body" type="button" @click="callbacks.openFeed(null)">‹ 发现音乐</button>
     <header class="home-feed-head">
       <StackedCover :tracks="sourceTracks(home.view.section)" :tone="feedTones[home.view.section]" :shown="true" :nominal-side="160" />
       <div class="home-feed-copy">
@@ -277,13 +277,13 @@ function seedLabel(): string {
         <p v-if="home.view.section === 'forYou' && home.forYouSeeds.length" class="home-feed-seeds" :title="seedLabel()">{{ seedLabel() }}</p>
         <p v-if="home.view.section === 'ai' && home.description" class="home-feed-seeds" :title="home.description">描述：{{ home.description }}</p>
         <div class="home-feed-actions">
-          <button class="primary-cta" type="button" :disabled="!feedItems(home.view.section).length" @click="callbacks.playFeed(home.view.section)"><Icon name="play" :size="14" />播放全部</button>
-          <button v-if="home.view.section !== 'ai'" class="secondary-button" type="button" :disabled="home.cooling || home.feed[home.view.section].busy" :title="home.cooling ? '刚刚更新，请稍后再试' : undefined" @click="callbacks.retryFeed(home.view.section)">刷新</button>
+          <button class="ds-btn ds-btn--primary ds-label" type="button" :disabled="!feedItems(home.view.section).length" @click="callbacks.playFeed(home.view.section)"><Icon name="play" :size="14" />播放全部</button>
+          <button v-if="home.view.section !== 'ai'" class="ds-btn ds-body" type="button" :disabled="home.cooling || home.feed[home.view.section].busy" :title="home.cooling ? '刚刚更新，请稍后再试' : undefined" @click="callbacks.retryFeed(home.view.section)">刷新</button>
         </div>
         <slot v-if="home.view.section === 'ai'" name="ai-feedback" />
         <div v-else class="home-feed-feedback" role="status" aria-live="polite">
           <span v-if="home.feed[home.view.section].busy">正在{{ home[home.view.section].length ? '刷新' : '加载' }}{{ homeFeeds[home.view.section].title }}…</span>
-          <button v-else-if="home.feed[home.view.section].notice" class="home-text-button" type="button" :disabled="home.feed[home.view.section].restricted && home.cooling" @click="callbacks.retryFeed(home.view.section)">{{ home.feed[home.view.section].notice }}</button>
+          <button v-else-if="home.feed[home.view.section].notice" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" :disabled="home.feed[home.view.section].restricted && home.cooling" @click="callbacks.retryFeed(home.view.section)">{{ home.feed[home.view.section].notice }}</button>
         </div>
       </div>
     </header>
