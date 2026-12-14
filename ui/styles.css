@@ -5755,6 +5755,10 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   display: grid; gap: 14px; padding: 16px; border: 1px solid var(--preview-border); border-radius: var(--r-lg); background: linear-gradient(var(--ds-glass-tint), var(--ds-glass-tint)), var(--ds-glass-tint);
   color: var(--preview-text); box-shadow: var(--ds-shadow-glass); backdrop-filter: blur(var(--ds-glass-blur)); -webkit-backdrop-filter: blur(var(--ds-glass-blur)); text-align: start;
 }
+/* 图片与动态主题的标题栏已使用背景滤镜，避免内层面板再次采样。 */
+:root:is([data-theme="image"], [data-theme="dynamic"]) #app .header-search-panel {
+  background: var(--ds-glass-solid); backdrop-filter: none; -webkit-backdrop-filter: none;
+}
 @media (prefers-reduced-transparency: reduce) {
   #app .header-search-panel { background: var(--ds-glass-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }

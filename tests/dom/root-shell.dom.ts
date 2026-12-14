@@ -325,3 +325,36 @@ test("顶栏 BV 查看全部与组合键只搜索，普通回车仍发起播放"
     }
   }
 });
+
+test("顶栏切换结果并播放相同首曲时，下一首来自新列表", async t => {
+  const h = await rootFixture({ playback: true });
+  t.after(h.dispose);
+  h.store.actions.header.enable();
+  const input = h.doc.querySelector<HTMLInputElement>("#header-search-input")!;
+  for (const next of [2, 3]) {
+    h.reply(responses([rootTrack(1), rootTrack(next)]));
+    input.value = "关键词" + next;
+    await h.fire(input, "input");
+    await h.advance(201);
+    if (next === 3) assert.equal(h.store.getState().playbackQueue.queue[1]?.bvid, rootTrack(2).bvid);
+    await h.fire(h.doc.querySelector(".header-song-main")!, "click");
+    assert.deepEqual(h.store.getState().playbackQueue.queue.map(row => row.bvid), [rootTrack(1).bvid, rootTrack(next).bvid]);
+  }
+});
+
+test("顶栏直接播放 BV 保留当前页面、完整搜索草稿和搜索结果", async t => {
+  const h = await rootFixture({ playback: true });
+  t.after(h.dispose);
+  h.store.actions.header.enable();
+  h.reply(responses());
+  h.nodes.searchKeyword.value = "保留搜索草稿";
+  const before = h.store.getState();
+  const input = h.doc.querySelector<HTMLInputElement>("#header-search-input")!;
+  input.value = rootTrack(1).bvid;
+  await h.fire(input, "input");
+  await h.fire(input, "keydown", { key: "Enter" });
+  assert.ok(h.calls.some(call => call.command === "prepare_audio" && call.args.bvId === input.value));
+  assert.equal(h.store.getState().settings.session.currentView, before.settings.session.currentView);
+  assert.equal(h.nodes.searchKeyword.value, "保留搜索草稿");
+  assert.equal(h.store.getState().search.results, before.search.results);
+});

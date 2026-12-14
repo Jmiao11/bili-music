@@ -16,7 +16,6 @@ type PageCallbacks = {
   playDiscovery(tracks: readonly CommandContract.SearchVideo[], index: number, shuffle?: boolean): void;
   queueNext(track: CommandContract.TrackSnapshotInput): void;
   addToPlaylist(track: CommandContract.TrackSnapshotInput): void;
-  playDiscoveryBv(bvid:string):void;
   discoverSearch(keyword:string,tids?:number):void;
   favoriteTrack(track:CommandContract.TrackSnapshotInput):void;
   shareTrack(bvid:string):void;
@@ -45,7 +44,6 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   playDiscovery: (tracks, index, shuffle) => pageHandlers.playDiscovery?.(tracks, index, shuffle),
   queueNext: track => pageHandlers.queueNext?.(track),
   addToPlaylist: track => pageHandlers.addToPlaylist?.(track),
-  playDiscoveryBv: bvid => pageHandlers.playDiscoveryBv?.(bvid),
   discoverSearch: (keyword, tids) => pageHandlers.discoverSearch?.(keyword, tids),
   favoriteTrack: track => pageHandlers.favoriteTrack?.(track),
   shareTrack: bvid => pageHandlers.shareTrack?.(bvid),

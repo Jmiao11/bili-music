@@ -3,7 +3,7 @@ import type { ApplicationSnapshot } from "../store/application-store.ts";
 import { visibleHeaderTracks } from "../features/search/header-search-state.ts";
 import type { PillEvent, SearchTab } from "../features/search/header-search-state.ts";
 import { clearSavedSearchHistory } from "../features/search/search.ts";
-import { playListItem, queueVideoNext } from "../features/playback/playback-core.ts";
+import { playBvId, queueVideoNext } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands } from "../features/settings/appearance.ts";
 import { isBvId } from "../shared/track-utils.ts";
 import { pageCallbacks } from "./root-controls.ts";
@@ -35,13 +35,13 @@ function playBv(): void {
   const bvid = store().getState().header.query.trim();
   if (!isBvId(bvid)) return;
   close();
-  pageCallbacks.playDiscoveryBv(bvid);
+  playBvId(bvid);
 }
 
 function play(tracks: readonly CommandContract.SearchVideo[], index: number): void {
   if (!tracks[index]) return;
   close();
-  playListItem("instant-search", tracks, index);
+  pageCallbacks.playDiscovery(tracks, index);
 }
 
 function inputKey(event: KeyboardEvent): void {

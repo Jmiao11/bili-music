@@ -45,6 +45,7 @@ type ChannelPage = {
   busy: boolean;
   error: string;
   retry: "refresh" | "more";
+  retryOffset?: number;
   order: ChannelOrder;
   offset: number;
 };
@@ -150,10 +151,12 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       if (previous.busy) return;
       const now = clock();
       if (mode === "auto" && previous.fetchedAt && now - previous.fetchedAt < 600_000 && !previous.error) return;
+      // 详情翻页保持预览位置，首页跨页换批重试时仍需前进到新批次。
+      const retryOffset = mode === "more" ? nextOffset ?? previous.retryOffset : undefined;
       const retry = mode === "more" ? "more" : "refresh";
       const remaining = Math.max(getState().search.cooldownRemaining, Math.ceil((channelRestrictedUntil - now) / 1000));
       if (remaining > 0) {
-        patchChannel(id, { retry, error: searchRestrictionMessage(remaining) });
+        patchChannel(id, { retry, retryOffset, error: searchRestrictionMessage(remaining) });
         return;
       }
 
@@ -194,12 +197,12 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         if (append && tracks.length === previous.tracks.length) pages.fill(0);
         patchChannel(id, {
           tracks, pages, busy: false, fetchedAt: append ? previous.fetchedAt : clock(),
-          offset: append ? nextOffset ?? previous.offset : 0,
+          offset: append ? retryOffset ?? previous.offset : 0, retryOffset: undefined,
         });
       } catch (error) {
         const seconds = searchRestrictionSeconds(error);
         if (seconds) channelRestrictedUntil = Math.max(channelRestrictedUntil, clock() + seconds * 1000);
-        patchChannel(id, { busy: false, retry, error: seconds ? searchRestrictionMessage(seconds) : "频道加载失败，请重试" });
+        patchChannel(id, { busy: false, retry, retryOffset, error: seconds ? searchRestrictionMessage(seconds) : "频道加载失败，请重试" });
       }
     }
 

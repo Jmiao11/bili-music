@@ -12,14 +12,14 @@ function entries(home: HomeSnapshot, source: HomeFeed): DiscoveryEntry[] {
   return feedTracks(home, source).map((track, index) => ({ source, index, track }));
 }
 
-function distinct(tracks: readonly DiscoveryTrack[], excluded: Set<string>) {
+function firstOccurrence(excluded?: ReadonlySet<string>) {
   const seen = new Set(excluded);
-  return tracks.filter(track => {
+  return (track: DiscoveryTrack) => {
     const key = track.bvid.toLowerCase();
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;
-  });
+  };
 }
 
 // 轮换只影响首页预览，完整列表保留全部作品和原始顺序。
@@ -43,22 +43,22 @@ function preview(tracks: readonly DiscoveryTrack[], offset: number, size: number
 function discoveryContent(home: HomeSnapshot) {
   const ranking = entries(home, "ranking");
   const newSongs = entries(home, "newSongs");
-  const candidates = [...entries(home, "forYou"), ...newSongs, ...ranking];
-  const selected = candidates.findIndex(entry => entry.track.bvid === home.spotlightBvid);
-  const spotlight = candidates[Math.max(0, selected)];
-  const nextSpotlight = [...candidates.slice(selected + 1), ...candidates.slice(0, selected)]
-    .find(entry => entry.track.bvid !== spotlight?.track.bvid);
+  const unique = firstOccurrence();
+  const candidates = [...entries(home, "forYou"), ...newSongs, ...ranking].filter(entry => unique(entry.track));
+  const selected = Math.max(0, candidates.findIndex(entry => entry.track.bvid === home.spotlightBvid));
+  const spotlight = candidates[selected];
+  const nextSpotlight = candidates.length > 1 ? candidates[(selected + 1) % candidates.length] : undefined;
   const used = new Set<string>();
   if (spotlight) used.add(spotlight.track.bvid.toLowerCase());
-  const releases = preview(distinct(home.newSongs, used), 0, 5).rows;
+  const releases = preview(home.newSongs.filter(firstOccurrence(used)), 0, 5).rows;
   for (const track of releases) used.add(track.bvid.toLowerCase());
 
-  const suggestions = distinct([...home.forYou, ...home.ranking.slice(5), ...home.newSongs, ...home.ranking.slice(0, 5)], used);
+  const suggestions = [...home.forYou, ...home.ranking.slice(5), ...home.newSongs, ...home.ranking.slice(0, 5)].filter(firstOccurrence(used));
   const recommended = preview(suggestions, home.recommendationOffset, 10);
   for (const track of recommended.rows) used.add(track.bvid.toLowerCase());
 
   const channel = home.channels[home.channel];
-  const choices = distinct(channel.tracks, used);
+  const choices = channel.tracks.filter(firstOccurrence(used));
   const batch = preview(choices, channel.offset, 5);
   const order = channel.order;
   const sorted = order === "default" ? channel.tracks : [...channel.tracks].sort((a, b) => (b[order] ?? 0) - (a[order] ?? 0));

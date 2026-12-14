@@ -165,13 +165,6 @@ installPageCallbacks({
   queueNext: queueVideoNext,
   addToPlaylist: choosePlaylistAndAdd,
   discoverSearch: openDiscoverSearch,
-  playDiscoveryBv: bvid => {
-    if (!isBvId(bvid)) return;
-    setActiveView("search");
-    writeSearchDraft(bvid);
-    setSearchDivision(DEFAULT_MUSIC_TIDS);
-    document.querySelector<HTMLFormElement>("#search-form")?.requestSubmit();
-  },
   favoriteTrack: track => { void toggleFavorite(track); },
   shareTrack: bvid => {
     if (!isBvId(bvid)) return;
