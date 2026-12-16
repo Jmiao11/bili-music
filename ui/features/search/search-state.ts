@@ -21,12 +21,19 @@ type SearchState = {
   view: { rowsVersion: number | null; musicVersion: number | null; sortVersion: number | null; status: string | null; alert: string | null; buttonDisabled: boolean | null; buttonSource: "search" | "playback" | null; resultVisible: boolean | null };
 };
 type SearchSnapshot = DeepReadonly<SearchState>;
+type SearchCooldownPort = {
+  epoch: () => number;
+  remaining: () => number;
+  restrict: (seconds: number) => void;
+  clear: (startedEpoch: number) => number;
+  expire: () => void;
+};
 type SearchAdapter = {
   invoke: <K extends "search_videos" | "record_search_history">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
   report: (level: "warn" | "error", message: string, error: unknown) => void;
-  onRestriction?: (seconds: number) => void;
+  cooldown?: SearchCooldownPort;
 };
-type SearchPageCommit = { page: number; responseLength: number };
+type SearchPageCommit = { page: number; responseLength: number; cooldownRemaining?: number };
 type SaveSearchPage = (page: CommandContract.SearchStatePage) => void;
 
 function matchingSearchHistory(search: SearchSnapshot) {
@@ -110,7 +117,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     if (unique.length > 0 || page) {
       const hasMore = page ? page.responseLength >= SEARCH_PAGE_SIZE && unique.length > 0 : current.hasMore;
       updateSearch({ ...(unique.length > 0 ? { results: [...current.results, ...unique] } : {}),
-        ...(page ? { page: page.page, hasMore, isLoadingMore: false, loadMoreFailed: false, cooldownRemaining: 0 } : {}) }, {
+        ...(page ? { page: page.page, hasMore, isLoadingMore: false, loadMoreFailed: false, cooldownRemaining: page.cooldownRemaining ?? 0 } : {}) }, {
         ...(unique.length > 0 ? { rowsVersion: rows() } : {}),
         ...(page ? { status: !hasMore && current.results.length + unique.length > 0 ? "没有更多了" : unique.length > 0 ? `已加载第 ${page.page} 页，追加 ${unique.length} 个普通视频。` : "没有更多了", alert: null } : {}),
       });
@@ -128,18 +135,19 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     });
     try {
       const state = read();
+      const startedEpoch = adapter.cooldown?.epoch() ?? 0;
       const payload: CommandMap["search_videos"]["args"] = { keyword: state.requestKeyword, page: 1, tids: state.tids, rerank: state.rerank };
       if (state.order) payload.order = state.order;
       if (state.rerank) payload.sortMode = state.sortMode;
       const videos = await adapter.invoke("search_videos", payload);
       if (version !== read().requestVersion) return;
-      adapter.onRestriction?.(0);
+      const activeCooldown = adapter.cooldown ? adapter.cooldown.clear(startedEpoch) : 0;
       if (recordHistory && state.userKeyword) adapter.invoke("record_search_history", { keyword: state.userKeyword }).catch(error => adapter.report("warn", "record_search_history failed:", error));
       const hasMore = videos.length >= SEARCH_PAGE_SIZE;
       if (read().userKeyword) saveKeyword?.(read().userKeyword);
       const modeLabel = read().userKeyword ? "" : "（分区热门）";
       const found = videos.length ? `找到 ${videos.length} 个普通视频${modeLabel}。${hasMore ? "" : "没有更多了"}` : "没有找到普通视频。";
-      updateSearch({ results: videos.map(normalizeTrack), hasMore, searchBusy: false, loadMoreFailed: false, cooldownRemaining: 0 }, {
+      updateSearch({ results: videos.map(normalizeTrack), hasMore, searchBusy: false, loadMoreFailed: false, cooldownRemaining: activeCooldown }, {
         rowsVersion: rows(), resultVisible: true, buttonDisabled: false, buttonSource: "search",
         status: found, alert: null,
       });
@@ -147,7 +155,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     } catch (error) {
       if (version !== read().requestVersion) return;
       const restricted = searchRestrictionSeconds(error);
-      if (restricted !== null) adapter.onRestriction?.(restricted);
+      if (restricted !== null) adapter.cooldown?.restrict(restricted);
       const status = restricted !== null ? searchRestrictionMessage(restricted) : SEARCH_FAILURE_MESSAGE;
       adapter.report("warn", "search failed:", error);
       updateSearch({ searchBusy: false, ...(restricted !== null ? { cooldownRemaining: restricted } : {}) }, {
@@ -160,20 +168,27 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     const start = read();
     if (start.loadMoreFailed && options.retry !== true) return;
     if (!start.requestKeyword || !start.hasMore || start.isLoadingMore) return;
+    const activeRestriction = adapter.cooldown ? adapter.cooldown.remaining() : start.cooldownRemaining;
+    if (activeRestriction > 0) {
+      const status = searchRestrictionMessage(activeRestriction);
+      updateSearch({ isLoadingMore: false, loadMoreFailed: true, cooldownRemaining: activeRestriction }, { status, alert: status });
+      return;
+    }
     const nextPage = start.page + 1;
     const version = start.requestVersion;
     updateSearch({ isLoadingMore: true, loadMoreFailed: false }, { status: `正在加载第 ${nextPage} 页…`, alert: null });
     try {
       const state = read();
+      const startedEpoch = adapter.cooldown?.epoch() ?? 0;
       const payload: CommandMap["search_videos"]["args"] = { keyword: state.requestKeyword, page: nextPage, tids: state.tids, order: state.order, rerank: state.rerank };
       if (state.rerank) payload.sortMode = state.sortMode;
       const videos = await adapter.invoke("search_videos", payload);
       if (version !== read().requestVersion) return;
-      adapter.onRestriction?.(0);
+      const activeCooldown = adapter.cooldown ? adapter.cooldown.clear(startedEpoch) : 0;
       if (readDraft().trim() !== read().userKeyword) {
-        updateSearch({ isLoadingMore: false, cooldownRemaining: 0 }, !read().hasMore && read().results.length > 0 ? { status: "没有更多了", alert: null } : { alert: null }); return;
+        updateSearch({ isLoadingMore: false, cooldownRemaining: activeCooldown }, !read().hasMore && read().results.length > 0 ? { status: "没有更多了", alert: null } : { alert: null }); return;
       }
-      const page = { page: nextPage, responseLength: videos.length };
+      const page = { page: nextPage, responseLength: videos.length, cooldownRemaining: activeCooldown };
       const count = read().results.length;
       if (appendPage) appendPage(videos, page); else appendResults(videos, undefined, page);
       if (count < 100 && read().requestVersion === version && read().page === nextPage) {
@@ -185,7 +200,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
         updateSearch({ isLoadingMore: false }, { status: "没有更多了" }); return;
       }
       const restricted = searchRestrictionSeconds(error);
-      if (restricted !== null) adapter.onRestriction?.(restricted);
+      if (restricted !== null) adapter.cooldown?.restrict(restricted);
       const status = restricted !== null ? searchRestrictionMessage(restricted) : LOAD_MORE_FAILURE_MESSAGE;
       adapter.report("warn", "search pagination failed:", error);
       updateSearch({ isLoadingMore: false, loadMoreFailed: true, ...(restricted !== null ? { cooldownRemaining: restricted } : {}) }, { status, alert: status });
@@ -195,6 +210,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     const state = read();
     if (state.cooldownRemaining <= 0) return;
     const remaining = state.cooldownRemaining - 1;
+    if (remaining === 0) adapter.cooldown?.expire();
     const previousNotice = searchRestrictionMessage(state.cooldownRemaining);
     const nextNotice = remaining > 0 ? searchRestrictionMessage(remaining) : state.loadMoreFailed ? LOAD_MORE_FAILURE_MESSAGE : null;
     updateSearch({ cooldownRemaining: remaining }, {
@@ -202,11 +218,13 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       ...(state.view.alert === previousNotice ? { alert: nextNotice } : {}),
     });
   }
-  function showRestrictionNotice(): void {
-    const remaining = read().cooldownRemaining;
-    if (remaining <= 0) return;
+  function showRestrictionNotice(): boolean {
+    const current = read().cooldownRemaining;
+    const remaining = current > 0 ? current : (adapter.cooldown?.remaining() ?? 0);
+    if (remaining <= 0) return false;
     const message = searchRestrictionMessage(remaining);
-    updateSearch({}, { status: message, alert: message });
+    updateSearch(current > 0 ? {} : { cooldownRemaining: remaining }, { status: message, alert: message });
+    return true;
   }
 
   function resetForBv(): number {
@@ -230,4 +248,4 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
 }
 
 export { DEFAULT_MUSIC_TIDS, createSearchActions, initialSearchState, matchingSearchHistory, searchRestrictionMessage, searchRestrictionSeconds };
-export type { SearchSnapshot, SearchPageCommit };
+export type { SearchCooldownPort, SearchSnapshot, SearchPageCommit };

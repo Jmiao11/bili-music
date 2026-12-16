@@ -45,14 +45,20 @@ fn search_restriction_error(remaining: Duration) -> String {
     format!("{SEARCH_RESTRICTION_PREFIX}{}", seconds.max(1))
 }
 
+#[derive(Default)]
+struct SearchCooldownState {
+    // Keep an expired deadline until a post-cooldown success so the next restriction uses the longer cooldown.
+    until: Option<Instant>,
+    epoch: u64,
+}
+
 #[derive(Clone)]
 pub struct SearchClient {
     client: reqwest::Client,
     cookie_path: PathBuf,
     guest: Arc<GuestPlayurlClient>,
     wbi_cache: Arc<RwLock<Option<CachedWbiKey>>>,
-    // Keep an expired deadline until success so the next restriction uses the longer cooldown.
-    restricted_until: Arc<Mutex<Option<Instant>>>,
+    cooldown: Arc<Mutex<SearchCooldownState>>,
     #[cfg(test)]
     test_server: Option<SearchTestServer>,
 }
@@ -102,7 +108,7 @@ impl SearchClient {
             cookie_path,
             guest,
             wbi_cache: Arc::new(RwLock::new(None)),
-            restricted_until: Arc::new(Mutex::new(None)),
+            cooldown: Arc::new(Mutex::new(SearchCooldownState::default())),
             #[cfg(test)]
             test_server: None,
         })
@@ -123,7 +129,7 @@ impl SearchClient {
         sort_mode: Option<&str>,
         rerank: bool,
     ) -> Result<Vec<SearchVideo>, String> {
-        self.check_search_cooldown()?;
+        let started_epoch = self.check_search_cooldown()?;
         let keyword = keyword.trim();
         if keyword.is_empty() {
             return Err("search keyword cannot be empty".to_owned());
@@ -157,7 +163,7 @@ impl SearchClient {
         };
         match results {
             Ok(results) => {
-                *self.restricted_until.lock().unwrap() = None;
+                self.clear_search_cooldown(started_epoch);
                 Ok(rank_search_response(keyword, results, rerank, sort_mode))
             }
             Err(SearchAttemptError::Restricted) => Err(self.start_search_cooldown()),
@@ -175,29 +181,44 @@ impl SearchClient {
         Instant::now()
     }
 
-    fn check_search_cooldown(&self) -> Result<(), String> {
-        let restricted_until = self.restricted_until.lock().unwrap();
-        match restricted_until.and_then(|until| until.checked_duration_since(self.search_now())) {
+    fn check_search_cooldown(&self) -> Result<u64, String> {
+        let state = self.cooldown.lock().unwrap();
+        match state
+            .until
+            .and_then(|until| until.checked_duration_since(self.search_now()))
+        {
             Some(remaining) if !remaining.is_zero() => Err(search_restriction_error(remaining)),
-            _ => Ok(()),
+            _ => Ok(state.epoch),
         }
     }
 
+    fn clear_search_cooldown(&self, started_epoch: u64) {
+        let mut state = self.cooldown.lock().unwrap();
+        if state.epoch != started_epoch {
+            return;
+        }
+        if state.until.is_some_and(|until| until > self.search_now()) {
+            return;
+        }
+        state.until = None;
+    }
+
     fn start_search_cooldown(&self) -> String {
-        let mut restricted_until = self.restricted_until.lock().unwrap();
+        let mut state = self.cooldown.lock().unwrap();
         let now = self.search_now();
-        if let Some(until) = *restricted_until {
+        if let Some(until) = state.until {
             // Concurrent replies from the same window do not extend it.
             if until > now {
                 return search_restriction_error(until - now);
             }
         }
-        let duration = if restricted_until.is_some() {
+        let duration = if state.until.is_some() {
             SEARCH_RESTRICTION_EXTENDED_COOLDOWN
         } else {
             SEARCH_RESTRICTION_INITIAL_COOLDOWN
         };
-        *restricted_until = Some(now + duration);
+        state.epoch = state.epoch.wrapping_add(1);
+        state.until = Some(now + duration);
         search_restriction_error(duration)
     }
 
@@ -2146,5 +2167,89 @@ mod restriction_tests {
             "SEARCH_TEMPORARILY_RESTRICTED:60"
         );
         assert_eq!(requests.paths(), ["/search"; 5]);
+    }
+
+    #[tokio::test]
+    async fn late_success_does_not_clear_active_cooldown_or_reset_backoff() {
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let early_entered = Arc::new(tokio::sync::Notify::new());
+        let release_early = Arc::new(tokio::sync::Notify::new());
+
+        let state = (seen.clone(), early_entered.clone(), release_early.clone());
+        let app = Router::new()
+            .route(
+                "/search",
+                get(
+                    |State((seen, early_entered, release_early)): State<(
+                        Arc<Mutex<Vec<String>>>,
+                        Arc<tokio::sync::Notify>,
+                        Arc<tokio::sync::Notify>,
+                    )>,
+                     uri: Uri| async move {
+                        let query = uri.query().unwrap_or_default().to_owned();
+                        seen.lock().unwrap().push(query.clone());
+                        if query.contains("keyword=early") {
+                            early_entered.notify_one();
+                            release_early.notified().await;
+                            return (
+                                StatusCode::OK,
+                                Json(json!({"code": 0, "message": "ok", "data": {}})),
+                            );
+                        }
+                        (
+                            StatusCode::OK,
+                            Json(json!({"code": -412, "message": "restricted"})),
+                        )
+                    },
+                ),
+            )
+            .with_state(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let mut search =
+            SearchClient::new(PathBuf::new(), Arc::new(GuestPlayurlClient::new().unwrap()))
+                .unwrap();
+        search.client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap();
+        search.test_server = Some(SearchTestServer {
+            origin,
+            now: Arc::new(Mutex::new(Instant::now())),
+        });
+        *search.wbi_cache.write().await = Some(CachedWbiKey {
+            mixin_key: "old-key".to_owned(),
+            fetched_at: Instant::now(),
+        });
+
+        let early_client = search.clone();
+        let early_task = tokio::spawn(async move { early_client.search_videos("early").await });
+        early_entered.notified().await;
+
+        assert_eq!(
+            search.search_videos("restricted").await.unwrap_err(),
+            "SEARCH_TEMPORARILY_RESTRICTED:60"
+        );
+
+        release_early.notify_one();
+        assert!(early_task.await.unwrap().unwrap().is_empty());
+
+        // Late success from the earlier request must not lift the active cooldown.
+        assert_eq!(
+            search.search_videos("blocked").await.unwrap_err(),
+            "SEARCH_TEMPORARILY_RESTRICTED:60"
+        );
+        assert_eq!(seen.lock().unwrap().len(), 2);
+
+        // Nor may it reset the 60s -> 300s backoff after the active window expires.
+        *search.test_server.as_ref().unwrap().now.lock().unwrap() += Duration::from_secs(60);
+        assert_eq!(
+            search.search_videos("after-expiry").await.unwrap_err(),
+            "SEARCH_TEMPORARILY_RESTRICTED:300"
+        );
+        assert_eq!(seen.lock().unwrap().len(), 3);
     }
 }

@@ -1,5 +1,6 @@
 import type { DeepReadonly } from "../../store/state-store.ts";
-import { DEFAULT_MUSIC_TIDS, searchRestrictionMessage, searchRestrictionSeconds } from "./search-state.ts";
+import { searchRestrictionMessage, searchRestrictionSeconds } from "./search-state.ts";
+import type { SearchCooldownPort } from "./search-state.ts";
 import { isBvId, normalizeTrack } from "../../shared/track-utils.ts";
 
 type SearchTab = "all" | "songs" | "artists" | "playlists" | "videos";
@@ -30,7 +31,8 @@ type HeaderAdapter = {
   setTimeout: (task: () => void, delay: number) => number;
   clearTimeout: (timer: number) => void;
   search: (keyword: string) => Promise<CommandContract.SearchVideo[]>;
-  searchCooldown: () => number;
+  cooldown?: SearchCooldownPort;
+  searchCooldown?: () => number;
   onRestriction?: (seconds: number) => void;
 };
 
@@ -52,17 +54,39 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
   const update = (fields: Partial<HeaderSearchSnapshot>) => commit({ ...read(), ...fields });
   let queryTimer: number | undefined;
   let version = 0;
-  let restrictedUntil = 0;
+  let localRestrictedUntil = 0;
+  let localRestrictionEpoch = 0;
+  const cooldown: SearchCooldownPort = adapter.cooldown ?? {
+    epoch: () => localRestrictionEpoch,
+    remaining: () => Math.max(adapter.searchCooldown?.() ?? 0, Math.ceil((localRestrictedUntil - adapter.now()) / 1000), 0),
+    restrict(seconds: number) {
+      if (seconds <= 0) return;
+      const nextUntil = adapter.now() + seconds * 1000;
+      if (nextUntil > localRestrictedUntil) {
+        localRestrictionEpoch += 1;
+        localRestrictedUntil = nextUntil;
+      }
+      adapter.onRestriction?.(seconds);
+    },
+    clear(startedEpoch: number) {
+      const timed = Math.max(0, Math.ceil((localRestrictedUntil - adapter.now()) / 1000));
+      if (startedEpoch !== localRestrictionEpoch || timed > 0) {
+        return Math.max(adapter.searchCooldown?.() ?? 0, timed);
+      }
+      localRestrictedUntil = 0;
+      adapter.onRestriction?.(0);
+      return 0;
+    },
+    expire() {
+      localRestrictedUntil = 0;
+    },
+  };
   const cache = new Map<string, { results: readonly CommandContract.SearchVideo[]; fetchedAt: number }>();
   let pillTimer: number | undefined;
   let pillRemaining = 0;
   let pillDeadline = 0;
   let pillHovered = false;
   let pillFocused = false;
-
-  function restrictionRemaining(now = adapter.now()): number {
-    return Math.max(adapter.searchCooldown(), Math.ceil((restrictedUntil - now) / 1000), 0);
-  }
 
   function cachedResults(keyword: string, now = adapter.now()): readonly CommandContract.SearchVideo[] | null {
     const entry = cache.get(keyword);
@@ -91,15 +115,15 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
 
   async function load(keyword: string, request: number): Promise<void> {
     if (request !== version) return;
-    const remaining = restrictionRemaining();
+    const remaining = cooldown.remaining();
     if (remaining > 0) {
       update({ loading: false, error: searchRestrictionMessage(remaining) });
       return;
     }
+    const startedEpoch = cooldown.epoch();
     try {
       const items = await adapter.search(keyword);
-      restrictedUntil = 0;
-      adapter.onRestriction?.(0);
+      cooldown.clear(startedEpoch);
       if (request !== version) return;
       const seen = new Set<string>();
       const results = items.filter(item => {
@@ -111,10 +135,7 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
       update({ results, loading: false });
     } catch (error) {
       const restricted = searchRestrictionSeconds(error);
-      if (restricted !== null) {
-        restrictedUntil = Math.max(restrictedUntil, adapter.now() + restricted * 1000);
-        adapter.onRestriction?.(restricted);
-      }
+      if (restricted !== null) cooldown.restrict(restricted);
       if (request !== version) return;
       update({
         loading: false,
@@ -131,7 +152,7 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
     const now = adapter.now();
     const cached = keyword ? cachedResults(keyword, now) : null;
     const shouldFetch = Boolean(keyword && !cached && !isBvId(keyword));
-    const remaining = shouldFetch ? restrictionRemaining(now) : 0;
+    const remaining = shouldFetch ? cooldown.remaining() : 0;
     if (shouldFetch && remaining > 0) {
       update({ open: true, query: draft, selected: -1, results: [], loading: false, error: searchRestrictionMessage(remaining) });
       return;

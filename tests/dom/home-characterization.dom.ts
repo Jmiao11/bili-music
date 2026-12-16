@@ -892,3 +892,62 @@ test("快速切走多关键词频道时，停止后台频道继续发起后续�
   assert.equal(h.store.getState().home.channels.acg.tracks.length, 20);
   assert.equal(h.store.getState().home.channels.acg.busy, false);
 });
+
+test("并发旧请求晚归成功不解除活跃冷却，分页重试与 AI 推荐均遵守共享冷却", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  const earlyChannel = deferred();
+  const base = responses();
+  let restricted = true;
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: true };
+    if (command === "get_recommendations") return { generated_at: Math.floor(h.clock() / 1000), description: "ok", items: channelTracks(500, 3) };
+    if (command !== "search_videos") return base(command);
+    if (args.keyword === "首批搜索") return channelTracks(400, 20);
+    if (args.tids === 28) return earlyChannel.promise;
+    if (restricted && args.tids === 31) throw "SEARCH_TEMPORARILY_RESTRICTED:40";
+    return channelTracks(450, 10);
+  });
+  await h.home.refreshAiKeyState();
+  // 先准备一页可翻页的普通搜索结果。
+  await h.store.actions.search.runSearch({ userKeyword: "首批搜索" });
+  const beforeCalls = () => h.calls.filter(call => call.command === "search_videos").length;
+
+  // 并发：先发 original，随后 cover 触发 40s 冷却，最后早发的 original 晚归成功。
+  const early = h.store.actions.discovery.select("original");
+  await h.store.actions.discovery.select("cover");
+  earlyChannel.resolve(channelTracks(420, 7));
+  await early;
+  const countAfterRace = beforeCalls();
+
+  // 早发成功不得解除 40s 冷却：新频道、顶栏搜索、AI 推荐、普通搜索分页与重试均应被前端共享冷却拦截。
+  await h.store.actions.discovery.select("folk");
+  assert.equal(beforeCalls(), countAfterRace);
+  assert.match(h.store.getState().home.channels.folk.error, /40 秒/);
+
+  h.store.actions.header.query("冷却中查询");
+  await h.advance(200);
+  assert.equal(beforeCalls(), countAfterRace);
+  assert.match(h.store.getState().header.error, /40 秒/);
+
+  const recCallsBefore = h.calls.filter(call => call.command === "get_recommendations").length;
+  await h.store.actions.loadRecommendations({ forceRefresh: true });
+  assert.equal(h.calls.filter(call => call.command === "get_recommendations").length, recCallsBefore, "冷却期内不发起 AI 推荐");
+  assert.match(h.store.getState().home.recommendationError, /40 秒/);
+
+  await h.store.actions.search.loadMoreSearchResults(() => "首批搜索");
+  await h.store.actions.search.loadMoreSearchResults(() => "首批搜索", undefined, undefined, { retry: true });
+  assert.equal(beforeCalls(), countAfterRace, "冷却期内普通搜索分页与重试均不发请求");
+  assert.equal(h.store.getState().search.loadMoreFailed, true);
+  assert.equal(h.store.getState().search.cooldownRemaining, 40);
+  assert.equal(h.store.actions.search.showRestrictionNotice(), true);
+
+  // 40s 后冷却期结束，各入口恢复正常请求。
+  restricted = false;
+  await h.advance(40_000);
+  await h.store.actions.search.loadMoreSearchResults(() => "首批搜索", undefined, undefined, { retry: true });
+  assert.equal(h.store.getState().search.page, 2);
+  await h.store.actions.loadRecommendations({ forceRefresh: true });
+  assert.equal(h.store.getState().home.recommendations.length, 3);
+  assert.equal(h.store.getState().home.recommendationError, "");
+});

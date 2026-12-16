@@ -15,6 +15,7 @@ import { createStateStore } from "./state-store.ts";
 import type { DeepReadonly, StoreOptions } from "./state-store.ts";
 import { normalizeTrack } from "../shared/track-utils.ts";
 import { createSearchActions, DEFAULT_MUSIC_TIDS, initialSearchState, searchRestrictionMessage, searchRestrictionSeconds } from "../features/search/search-state.ts";
+import type { SearchCooldownPort } from "../features/search/search-state.ts";
 import { createHeaderSearchActions, initialHeaderSearch } from "../features/search/header-search-state.ts";
 import { createLibraryActions, initialLibraryState } from "../features/library/library-state.ts";
 import { createCollectionActions, initialCollectionState } from "../features/collections/collection-state.ts";
@@ -139,16 +140,35 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     let cooldownUntil = 0;
     let feedSequence = -1;
 
+    // 单一前端共享搜索冷却镜像（后端 Rust SearchClient 为权威状态源）：有真实/模拟时钟时以 searchRestrictedUntil 为唯一时钟源，epoch 防止旧请求晚归清除新冷却。
     let searchRestrictedUntil = 0;
-    function searchRestrictionRemaining(now = adapter.now?.() ?? 0): number {
-      const timed = adapter.now ? Math.ceil((searchRestrictedUntil - now) / 1000) : 0;
-      return Math.max(getState().search.cooldownRemaining, timed, 0);
-    }
-    function syncSearchRestriction(seconds: number): void {
-      if (seconds <= 0) { searchRestrictedUntil = 0; return; }
-      if (!adapter.now) return;
-      searchRestrictedUntil = Math.max(searchRestrictedUntil, adapter.now() + seconds * 1000);
-    }
+    let searchRestrictionEpoch = 0;
+    const searchCooldown: SearchCooldownPort = {
+      epoch: () => searchRestrictionEpoch,
+      remaining() {
+        if (adapter.now) return Math.max(0, Math.ceil((searchRestrictedUntil - adapter.now()) / 1000));
+        return getState().search.cooldownRemaining;
+      },
+      restrict(seconds: number) {
+        if (seconds <= 0) return;
+        const nextUntil = adapter.now ? adapter.now() + seconds * 1000 : 0;
+        if (!adapter.now || nextUntil > searchRestrictedUntil) {
+          searchRestrictionEpoch += 1;
+          if (adapter.now) searchRestrictedUntil = nextUntil;
+        }
+      },
+      clear(startedEpoch: number) {
+        const active = searchCooldown.remaining();
+        if (startedEpoch !== searchRestrictionEpoch || (adapter.now && active > 0)) {
+          return active;
+        }
+        searchRestrictedUntil = 0;
+        return 0;
+      },
+      expire() {
+        searchRestrictedUntil = 0;
+      },
+    };
     function mergeChannelBatches(base: readonly ReturnType<typeof normalizeTrack>[], batches: readonly CommandContract.SearchVideo[][]) {
       const tracks = [...base];
       const seen = new Set(tracks.map(track => track.bvid.toLowerCase()));
@@ -178,7 +198,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       // 详情翻页保持预览位置，首页跨页换批重试时仍需前进到新批次。
       const retryOffset = mode === "more" ? nextOffset ?? previous.retryOffset : undefined;
       const retry = mode === "more" ? "more" : "refresh";
-      const remaining = searchRestrictionRemaining(now);
+      const remaining = searchCooldown.remaining();
       if (remaining > 0) {
         patchChannel(id, { retry, retryOffset, error: searchRestrictionMessage(remaining) });
         return;
@@ -199,20 +219,22 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           if (!page) continue;
           if (batches.length > 0) {
             if (home().channel !== id) break;
-            const restricted = searchRestrictionRemaining();
+            const restricted = searchCooldown.remaining();
             if (restricted > 0) { midRestriction = restricted; break; }
           }
+          const startedEpoch = searchCooldown.epoch();
           const rows = await adapter.invoke("search_videos", { keyword, page, tids: channel.tids, rerank: false });
-          syncSearchRestriction(0);
+          searchCooldown.clear(startedEpoch);
           batches.push(rows);
           pages[index] = rows.length >= 20 ? page + 1 : 0;
           // 单个分区通常每页 20 条，首批补一页以覆盖约 30 首候选。
           if (!append && channel.terms.length === 1 && pages[index]) {
             if (home().channel !== id) break;
-            const restricted = searchRestrictionRemaining();
+            const restricted = searchCooldown.remaining();
             if (restricted > 0) { midRestriction = restricted; break; }
+            const extraEpoch = searchCooldown.epoch();
             const extra = await adapter.invoke("search_videos", { keyword, page: 2, tids: channel.tids, rerank: false });
-            syncSearchRestriction(0);
+            searchCooldown.clear(extraEpoch);
             batches[index] = [...rows, ...extra];
             pages[index] = extra.length >= 20 ? 3 : 0;
           }
@@ -233,7 +255,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         });
       } catch (error) {
         const seconds = searchRestrictionSeconds(error);
-        if (seconds) syncSearchRestriction(seconds);
+        if (seconds) searchCooldown.restrict(seconds);
         const partial = !append && previous.tracks.length === 0 && batches.length > 0 ? mergeChannelBatches([], batches) : null;
         patchChannel(id, {
           ...(partial ? { tracks: partial, pages } : {}),
@@ -415,7 +437,16 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       if (!forceRefresh && home().recommendationLoaded) {
         update({ userHint }, { content: content("recommendations") }); return;
       }
+      const restricted = searchCooldown.remaining();
+      if (restricted > 0) {
+        const message = searchRestrictionMessage(restricted);
+        update({ userHint, recommendationError: message, recommendationLoading: false }, {
+          status: message, refreshDisabled: false, hintDisabled: false, hintText: "生成推荐", content: content("recommendations"),
+        });
+        return;
+      }
       const version = ++recommendationRequestVersion;
+      const startedEpoch = searchCooldown.epoch();
       update({ userHint, recommendationLoading: true, recommendationError: "" }, {
         hintDisabled: true, hintText: "生成中…", refreshDisabled: true,
         status: forceRefresh ? "正在重新生成推荐…" : "正在根据搜索与收藏生成推荐…",
@@ -429,6 +460,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         });
         const saved = await Promise.race([adapter.invoke("get_recommendations", hint ? { userHint: hint } : {}), timeout])
           .finally(() => adapter.clearTimeout(timeoutId));
+        searchCooldown.clear(startedEpoch);
         if (version !== recommendationRequestVersion) return;
         const recommendations = saved.items.map(normalizeTrack);
         update({ recommendations, generatedAt: saved.generated_at * 1000, description: saved.description ?? "", recommendationLoaded: true, recommendationError: "", recommendationLoading: false }, {
@@ -438,7 +470,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       } catch (error) {
         if (version !== recommendationRequestVersion) return;
         const restriction = searchRestrictionSeconds(error);
-        if (restriction !== null) syncSearchRestriction(restriction);
+        if (restriction !== null) searchCooldown.restrict(restriction);
         const message = restriction !== null ? searchRestrictionMessage(restriction) : String((error as { message?: unknown } | null | undefined)?.message ?? error);
         update({ recommendationError: message, recommendationLoading: false }, {
           status: restriction !== null ? message : "为你推荐生成失败。", refreshDisabled: false, hintDisabled: false, hintText: "生成推荐", content: content("recommendations"),
@@ -474,14 +506,13 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     const lyricsDisplay = createLyricsDisplayActions(() => getState().lyricsDisplay, next => commit({ ...getState(), lyricsDisplay: next }));
     const playbackSession = createPlaybackSessionActions(() => getState().playbackSession, next => commit({ ...getState(), playbackSession: next }));
     const playbackRequest = createPlaybackRequestActions(() => getState().playbackRequest, next => commit({ ...getState(), playbackRequest: next }));
-    const search = createSearchActions(() => getState().search, next => commit({ ...getState(), search: next }), { ...adapter, onRestriction: syncSearchRestriction });
+    const search = createSearchActions(() => getState().search, next => commit({ ...getState(), search: next }), { ...adapter, cooldown: searchCooldown });
     const header = createHeaderSearchActions(() => getState().header, next => commit({ ...getState(), header: next }), {
       now: clock,
       setTimeout: adapter.setTimeout,
       clearTimeout: adapter.clearTimeout,
       search: keyword => adapter.invoke("search_videos", { keyword, page: 1, tids: DEFAULT_MUSIC_TIDS, rerank: true, sortMode: "all" }),
-      searchCooldown: () => searchRestrictionRemaining(),
-      onRestriction: syncSearchRestriction,
+      cooldown: searchCooldown,
     });
     const collection = createCollectionActions(() => getState().collection, next => commit({ ...getState(), collection: next }), adapter, (reference, snapshot) => library.refreshCollectionEntry(reference, snapshot));
     const playbackQueue = createPlaybackQueueActions(() => getState().playbackQueue, next => commit({ ...getState(), playbackQueue: next }));

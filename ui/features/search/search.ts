@@ -151,10 +151,7 @@ function refreshSearchFromSidebar(): void {
   const state = getSearchSnapshot();
   if (state.searchBusy || now - lastSidebarSearch < 3000) return;
   lastSidebarSearch = now;
-  if (state.cooldownRemaining > 0) {
-    getSearchActions().showRestrictionNotice();
-    return;
-  }
+  if (getSearchActions().showRestrictionNotice()) return;
   searchResults.scrollTop = 0;
   syncSearchScroll();
   void runSearch();

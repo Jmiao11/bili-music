@@ -189,3 +189,25 @@ test("即时搜索按关键词缓存 5 分钟，风控期间立即拦截并回�
   assert.equal(recorded.at(-1), 0);
   assert.equal(state.results[0].title, "爱很简单");
 });
+
+test("并发旧请求晚归成功不得清除其他请求刚触发的有效冷却期", async () => {
+  const { actions, requests, advance, read } = setup();
+  actions.query("早发请求");
+  advance(200);
+  actions.query("受限请求");
+  advance(200);
+  assert.equal(requests.length, 2);
+
+  requests[1].reject("SEARCH_TEMPORARILY_RESTRICTED:30");
+  await Promise.resolve();
+  assert.match(read().error, /30 秒/);
+
+  // 早发请求晚于受限响应返回成功，不能错误解除有效冷却期。
+  requests[0].resolve([track(1, "旧结果")]);
+  await Promise.resolve();
+
+  actions.query("后续查询");
+  advance(200);
+  assert.equal(requests.length, 2, "冷却期内仍应拦截后续请求");
+  assert.match(read().error, /30 秒/);
+});
