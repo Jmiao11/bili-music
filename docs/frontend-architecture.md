@@ -53,7 +53,8 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 | `queueDrawerClear`、`queueDrawerConfirm` | 清空入口及确认浮层 ref，仅用于焦点返回和确认内键盘焦点约束 |
 | `searchResults` | 分页滚动几何与原生scroll监听 |
 | `homeRankingError` | 推荐首页原生重试事件接线，切换首页模式后重新挂载时恢复接线 |
-| `homeFeedBack`、`homeFeedCardOpen` | 打开栏目后聚焦返回按钮，返回首页后聚焦原栏目卡片 |
+| `homeViewport` | 首页控制器进入栏目或频道详情前读取首页滚动位置，进入详情时滚到顶部，返回时恢复位置 |
+| `homeFeedBack`、`homeFeedCardOpen`、`channelOpen` | 打开栏目或音乐频道详情后聚焦返回按钮，返回首页后聚焦原栏目或频道入口，保持已恢复的滚动位置 |
 | `refreshRankingButton` | 显式刷新监听 |
 | `homeHintInput` | 非受控草稿存在性降级；值经组件读写端口 |
 | `homeHintApply` | Enter转发原生click，保留事件顺序 |
@@ -70,6 +71,8 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 | `pagesModalRestoreAll` | 恢复全部事件与重绘焦点判定 |
 | `pagesModalList` | 当前/首行焦点及滚动目标 |
 | `pagesModalClose` | 关闭事件与重绘后焦点 |
+
+顶栏即时搜索由 HeaderSearchPopover 的 bindDraft 回传输入框及写入端口，控制器负责焦点与显式清空、选词，结果重绘时保留输入法草稿。
 
 搜索、首页提示、歌词与Key草稿由组件安装read/write闭包，恢复/清空是组件自己的非受控字段写入，不发input、不经过store或props传值。SettingsPanel的字段directive仅在显式版本变化时写value/checked；普通根提交保持草稿。控制器没有input.value写入。
 

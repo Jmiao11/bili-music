@@ -1,10 +1,25 @@
 import type { ApplicationSnapshot } from "../store/application-store.ts";
 import { isHomePopular } from "../store/app-state.ts";
+import type { ChannelId, ChannelOrder, ChannelRequest } from "../store/app-state.ts";
 import type { HomeFeed } from "../features/home/home-view.ts";
 type PageCallbacks = {
   retryFeed(source:Exclude<HomeFeed,"ai">):void;
   openFeed(source:HomeFeed|null):void;
-  playFeed(source:HomeFeed):void;
+  playFeed(source:HomeFeed,index?:number):void;
+  selectChannel(id: ChannelId): void;
+  loadChannel(mode: ChannelRequest): void;
+  channelDetail(open: boolean): void;
+  sortChannel(order: ChannelOrder): void;
+  channelBatch(offset: number, more: boolean): void;
+  recommendationBatch(offset: number): void;
+  nextSpotlight(bvid: string): void;
+  playDiscovery(tracks: readonly CommandContract.SearchVideo[], index: number, shuffle?: boolean): void;
+  queueNext(track: CommandContract.TrackSnapshotInput): void;
+  addToPlaylist(track: CommandContract.TrackSnapshotInput): void;
+  discoverSearch(keyword:string,tids?:number):void;
+  favoriteTrack(track:CommandContract.TrackSnapshotInput):void;
+  shareTrack(bvid:string):void;
+  openVideo(bvid:string):void;
   openRecent():void;
   playRecent(index:number):void;
   update(): void;
@@ -18,7 +33,21 @@ const pageHandlers: Partial<PageCallbacks> = {};
 const pageCallbacks = Object.freeze<PageCallbacks>({
   retryFeed: source => pageHandlers.retryFeed?.(source),
   openFeed: source => pageHandlers.openFeed?.(source),
-  playFeed: source => pageHandlers.playFeed?.(source),
+  playFeed: (source, index) => pageHandlers.playFeed?.(source, index),
+  selectChannel: id => pageHandlers.selectChannel?.(id),
+  loadChannel: mode => pageHandlers.loadChannel?.(mode),
+  channelDetail: open => pageHandlers.channelDetail?.(open),
+  sortChannel: order => pageHandlers.sortChannel?.(order),
+  channelBatch: (offset, more) => pageHandlers.channelBatch?.(offset, more),
+  recommendationBatch: offset => pageHandlers.recommendationBatch?.(offset),
+  nextSpotlight: bvid => pageHandlers.nextSpotlight?.(bvid),
+  playDiscovery: (tracks, index, shuffle) => pageHandlers.playDiscovery?.(tracks, index, shuffle),
+  queueNext: track => pageHandlers.queueNext?.(track),
+  addToPlaylist: track => pageHandlers.addToPlaylist?.(track),
+  discoverSearch: (keyword, tids) => pageHandlers.discoverSearch?.(keyword, tids),
+  favoriteTrack: track => pageHandlers.favoriteTrack?.(track),
+  shareTrack: bvid => pageHandlers.shareTrack?.(bvid),
+  openVideo: bvid => pageHandlers.openVideo?.(bvid),
   openRecent: () => pageHandlers.openRecent?.(),
   playRecent: index => pageHandlers.playRecent?.(index),
   update: () => pageHandlers.update?.(),

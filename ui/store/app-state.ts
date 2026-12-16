@@ -14,16 +14,52 @@ import { createRecentActions, initialRecentState } from "../features/recent/rece
 import { createStateStore } from "./state-store.ts";
 import type { DeepReadonly, StoreOptions } from "./state-store.ts";
 import { normalizeTrack } from "../shared/track-utils.ts";
-import { createSearchActions, initialSearchState, searchRestrictionMessage, searchRestrictionSeconds } from "../features/search/search-state.ts";
+import { createSearchActions, DEFAULT_MUSIC_TIDS, initialSearchState, searchRestrictionMessage, searchRestrictionSeconds } from "../features/search/search-state.ts";
+import { createHeaderSearchActions, initialHeaderSearch } from "../features/search/header-search-state.ts";
 import { createLibraryActions, initialLibraryState } from "../features/library/library-state.ts";
 import { createCollectionActions, initialCollectionState } from "../features/collections/collection-state.ts";
 import type { LibraryCommand } from "../features/library/library-state.ts";
 
 type FeedSource = CommandMap["get_music_ranking"]["args"]["source"];
 type FeedMode = CommandMap["get_music_ranking"]["args"]["mode"];
+const musicChannels = [
+  { id: "acg", title: "ACG 音乐", tids: 3, terms: ["动漫主题曲", "游戏原声", "ACG 音乐"] },
+  { id: "original", title: "原创音乐", tids: 28, terms: ["原创音乐"] },
+  { id: "live", title: "现场 Live", tids: 3, terms: ["音乐现场 Live", "演唱会 现场", "音乐节 现场"] },
+  { id: "cover", title: "翻唱", tids: 31, terms: ["翻唱"] },
+  { id: "instrument", title: "演奏", tids: 59, terms: ["演奏"] },
+  { id: "vocaloid", title: "VOCALOID", tids: 30, terms: ["VOCALOID"] },
+  { id: "radio", title: "音乐电台", tids: 267, terms: ["音乐电台"] },
+  { id: "folk", title: "民谣", tids: 3, terms: ["民谣"] },
+  { id: "instrumental", title: "纯音乐", tids: 3, terms: ["纯音乐"] },
+  { id: "classical", title: "古风", tids: 3, terms: ["古风音乐"] },
+] as const;
+
+type ChannelId = typeof musicChannels[number]["id"];
+type ChannelOrder = "default" | "pubdate" | "playCount";
+type ChannelRequest = "auto" | "refresh" | "more";
+type ChannelPage = {
+  tracks: ReturnType<typeof normalizeTrack>[];
+  pages: number[];
+  fetchedAt: number;
+  busy: boolean;
+  error: string;
+  retry: "refresh" | "more";
+  retryOffset?: number;
+  order: ChannelOrder;
+  offset: number;
+};
+function emptyChannel(): ChannelPage {
+  return { tracks: [], pages: [], fetchedAt: 0, busy: false, error: "", retry: "refresh", order: "default", offset: 0 };
+}
 type FeedView = { fetchedAt: number; date: string; timestamp: string; busy: boolean; notice: string; restricted: boolean };
 const emptyFeed = (): FeedView => ({ fetchedAt: 0, date: "", timestamp: "", busy: false, notice: "", restricted: false });
 type HomeState = {
+  channel: ChannelId;
+  channels: Record<ChannelId, ChannelPage>;
+  channelDetail: boolean;
+  recommendationOffset: number;
+  spotlightBvid: string;
   feed: Record<FeedSource, FeedView>;
   newSongs: ReturnType<typeof normalizeTrack>[];
   forYou: ReturnType<typeof normalizeTrack>[];
@@ -46,6 +82,7 @@ type HomeState = {
   aiHasKey: boolean | null;
   view: {
     section: FeedSource | "ai" | null;
+
     content: { kind: "mode" | "ranking" | "recommendations" };
     status: string | null;
     rankingError: { text: string } | null;
@@ -71,13 +108,15 @@ function isHomePopular(home: HomeSnapshot): boolean {
 }
 
 function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreOptions = {}) {
-  const initial: { recent: ReturnType<typeof initialRecentState>; lyricsDisplay: ReturnType<typeof initialLyricsDisplayState>; playbackMessages: ReturnType<typeof initialPlaybackMessagesState>; playbackSession: PlaybackSessionState; playbackRequest: PlaybackRequestState; playbackQueue: ReturnType<typeof initialPlaybackQueueState>; playbackDisplay: ReturnType<typeof initialPlaybackDisplayState>; playbackSettings: ReturnType<typeof initialPlaybackSettingsState>; settings: ReturnType<typeof initialSettingsState>; pages: ReturnType<typeof initialPagesState>; home: HomeState; search: ReturnType<typeof initialSearchState>; library: ReturnType<typeof initialLibraryState>; collection: ReturnType<typeof initialCollectionState> } = { recent: initialRecentState(), lyricsDisplay: initialLyricsDisplayState(), playbackMessages: initialPlaybackMessagesState(), collection: initialCollectionState(), home: {
+  const initial: { recent: ReturnType<typeof initialRecentState>; lyricsDisplay: ReturnType<typeof initialLyricsDisplayState>; playbackMessages: ReturnType<typeof initialPlaybackMessagesState>; playbackSession: PlaybackSessionState; playbackRequest: PlaybackRequestState; playbackQueue: ReturnType<typeof initialPlaybackQueueState>; playbackDisplay: ReturnType<typeof initialPlaybackDisplayState>; playbackSettings: ReturnType<typeof initialPlaybackSettingsState>; settings: ReturnType<typeof initialSettingsState>; pages: ReturnType<typeof initialPagesState>; home: HomeState; header: ReturnType<typeof initialHeaderSearch>; search: ReturnType<typeof initialSearchState>; library: ReturnType<typeof initialLibraryState>; collection: ReturnType<typeof initialCollectionState> } = { recent: initialRecentState(), lyricsDisplay: initialLyricsDisplayState(), playbackMessages: initialPlaybackMessagesState(), collection: initialCollectionState(), home: {
+    channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "",
+    channels: Object.fromEntries(musicChannels.map(channel => [channel.id, emptyChannel()])) as Record<ChannelId, ChannelPage>,
     update: { version: null, opening: false, error: false },
     feed: {ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
     error: "", generatedAt: 0, description: "", recommendationLoaded: false, recommendationLoading: false, recommendationError: "",
     userHint: "", aiHasKey: null,
     view: { section: null, content: { kind: "mode" }, status: null, rankingError: null, hintDisabled: null, hintText: null, refreshDisabled: null },
-  }, search: initialSearchState(), library: initialLibraryState(), pages: initialPagesState(), settings: initialSettingsState(), playbackSettings: initialPlaybackSettingsState(), playbackDisplay: initialPlaybackDisplayState(), playbackQueue: initialPlaybackQueueState(), playbackRequest: options.playbackRequest ?? initialPlaybackRequestState(), playbackSession: options.playbackSession ?? initialPlaybackSessionState() };
+  }, header: initialHeaderSearch(), search: initialSearchState(), library: initialLibraryState(), pages: initialPagesState(), settings: initialSettingsState(), playbackSettings: initialPlaybackSettingsState(), playbackDisplay: initialPlaybackDisplayState(), playbackQueue: initialPlaybackQueueState(), playbackRequest: options.playbackRequest ?? initialPlaybackRequestState(), playbackSession: options.playbackSession ?? initialPlaybackSessionState() };
   return createStateStore(initial, (getState, commit) => {
     let recommendationRequestVersion = 0;
     const home = () => getState().home;
@@ -90,7 +129,6 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       if (home().view.section === section || (section === "ai" && !home().aiHasKey)) return;
       if (section === null || home().aiHasKey !== null) update({}, { section, content: content(section === "ai" ? "recommendations" : "ranking") });
     }
-
     const recommendationVisible = () => home().view.section === "ai" || home().aiHasKey === null;
 
     const clock = () => {
@@ -100,6 +138,91 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     let cooldownTimer = 0;
     let cooldownUntil = 0;
     let feedSequence = -1;
+
+    let channelRestrictedUntil = 0;
+    function patchChannel(id: ChannelId, fields: Partial<HomeSnapshot["channels"][ChannelId]>) {
+      const { channels } = home();
+      update({ channels: { ...channels, [id]: { ...channels[id], ...fields } } });
+    }
+
+    async function loadChannel(mode: ChannelRequest = "auto", nextOffset?: number) {
+      const id = home().channel;
+      const previous = home().channels[id];
+      if (previous.busy) return;
+      const now = clock();
+      if (mode === "auto" && previous.fetchedAt && now - previous.fetchedAt < 600_000 && !previous.error) return;
+      // 详情翻页保持预览位置，首页跨页换批重试时仍需前进到新批次。
+      const retryOffset = mode === "more" ? nextOffset ?? previous.retryOffset : undefined;
+      const retry = mode === "more" ? "more" : "refresh";
+      const remaining = Math.max(getState().search.cooldownRemaining, Math.ceil((channelRestrictedUntil - now) / 1000));
+      if (remaining > 0) {
+        patchChannel(id, { retry, retryOffset, error: searchRestrictionMessage(remaining) });
+        return;
+      }
+
+      const channel = musicChannels.find(item => item.id === id);
+      if (!channel) return;
+      const append = mode === "more";
+      const pages = append ? [...previous.pages] : channel.terms.map(() => 1);
+      if (!pages.some(Boolean)) return;
+      patchChannel(id, { busy: true, error: "" });
+      try {
+        const batches: CommandContract.SearchVideo[][] = [];
+        // 多关键词逐个请求，按各自的原始页长判断是否还能翻页。
+        for (const [index, keyword] of channel.terms.entries()) {
+          const page = pages[index];
+          if (!page) continue;
+          const rows = await adapter.invoke("search_videos", { keyword, page, tids: channel.tids, rerank: false });
+          batches.push(rows);
+          pages[index] = rows.length >= 20 ? page + 1 : 0;
+          // 单个分区通常每页 20 条，首批补一页以覆盖约 30 首候选。
+          if (!append && channel.terms.length === 1 && pages[index]) {
+            const extra = await adapter.invoke("search_videos", { keyword, page: 2, tids: channel.tids, rerank: false });
+            batches[index] = [...rows, ...extra];
+            pages[index] = extra.length >= 20 ? 3 : 0;
+          }
+        }
+        const tracks = append ? [...previous.tracks] : [];
+        const seen = new Set(tracks.map(track => track.bvid.toLowerCase()));
+        const longest = Math.max(...batches.map(batch => batch.length));
+        for (let i = 0; i < longest; i++) {
+          for (const batch of batches) {
+            const row = batch[i];
+            const key = row?.bvid?.trim().toLowerCase();
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            tracks.push(normalizeTrack(row));
+          }
+        }
+        if (append && tracks.length === previous.tracks.length) pages.fill(0);
+        patchChannel(id, {
+          tracks, pages, busy: false, fetchedAt: append ? previous.fetchedAt : clock(),
+          offset: append ? retryOffset ?? previous.offset : 0, retryOffset: undefined,
+        });
+      } catch (error) {
+        const seconds = searchRestrictionSeconds(error);
+        if (seconds) channelRestrictedUntil = Math.max(channelRestrictedUntil, clock() + seconds * 1000);
+        patchChannel(id, { busy: false, retry, retryOffset, error: seconds ? searchRestrictionMessage(seconds) : "频道加载失败，请重试" });
+      }
+    }
+
+    const discovery = {
+      load: loadChannel,
+      select(id: ChannelId) {
+        if (home().channel !== id) update({ channel: id });
+        return loadChannel();
+      },
+      detail(open: boolean) {
+        if (home().channelDetail !== open) update({ channelDetail: open });
+      },
+      sort(order: ChannelOrder) { patchChannel(home().channel, { order }); },
+      batch(offset: number, more: boolean) {
+        if (more) return loadChannel("more", offset);
+        patchChannel(home().channel, { offset });
+      },
+      recommend(offset: number) { update({ recommendationOffset: offset }); },
+      spotlight(bvid: string) { update({ spotlightBvid: bvid }); },
+    };
 
     function localDate(ms: number) {
       const d = new Date(ms);
@@ -315,6 +438,13 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     const playbackSession = createPlaybackSessionActions(() => getState().playbackSession, next => commit({ ...getState(), playbackSession: next }));
     const playbackRequest = createPlaybackRequestActions(() => getState().playbackRequest, next => commit({ ...getState(), playbackRequest: next }));
     const search = createSearchActions(() => getState().search, next => commit({ ...getState(), search: next }), adapter);
+    const header = createHeaderSearchActions(() => getState().header, next => commit({ ...getState(), header: next }), {
+      now: clock,
+      setTimeout: adapter.setTimeout,
+      clearTimeout: adapter.clearTimeout,
+      search: keyword => adapter.invoke("search_videos", { keyword, page: 1, tids: DEFAULT_MUSIC_TIDS, rerank: true, sortMode: "all" }),
+      searchCooldown: () => getState().search.cooldownRemaining,
+    });
     const collection = createCollectionActions(() => getState().collection, next => commit({ ...getState(), collection: next }), adapter, (reference, snapshot) => library.refreshCollectionEntry(reference, snapshot));
     const playbackQueue = createPlaybackQueueActions(() => getState().playbackQueue, next => commit({ ...getState(), playbackQueue: next }));
     const playbackDisplay = createPlaybackDisplayActions(() => getState().playbackDisplay, next => commit({ ...getState(), playbackDisplay: next }));
@@ -333,9 +463,9 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         ...(disabledResult ? { pages: pagesWithDisabledError(current.pages, disabledResult.bvid, disabledResult.error) } : {}) });
     }, adapter);
     const playbackMessages = createPlaybackMessagesActions(() => getState().playbackMessages, next => commit({ ...getState(), playbackMessages: next }));
-    return { recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, collection, checkForUpdate, openUpdateDownload, openHomeSection, loadHomeRanking: loadRanking, retryHomeSection: (source:FeedSource)=>loadSection(source,"retry"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
+    return { recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, header, collection, checkForUpdate, openUpdateDownload, openHomeSection, discovery, loadHomeRanking: loadRanking, retryHomeSection: (source:FeedSource)=>loadSection(source,"retry"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
   }, options);
 }
 
-export { createApplicationStore, isHomePopular };
-export type { HomeAdapter, HomeSnapshot };
+export { createApplicationStore, isHomePopular, musicChannels };
+export type { ChannelId, ChannelOrder, ChannelRequest, HomeAdapter, HomeSnapshot };

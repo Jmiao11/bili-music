@@ -679,3 +679,155 @@ test("older AI results use the date-only generated label on card and detail head
   await h.fire(h.doc.querySelector('[data-feed="ai"] .home-feed-open')!, "click");
   assert.equal(h.doc.querySelector(".home-feed-head .home-feed-meta")?.textContent, `1 首 · ${label}生成`);
 });
+
+function channelTracks(base: number, count: number) {
+  return Array.from({ length: count }, (_, i) => ({
+    ...track, bvid: "BV" + String(base + i).padStart(10, "0"), title: "频道作品 " + (base + i),
+    uploader: "作者 " + i, pubdate: base + i, playCount: 10000 - i,
+  }));
+}
+
+test("音乐频道按分区加载且缓存独立，过期刷新失败保留旧数据，浏览不改搜索和队列", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  const pending = deferred();
+  const base = responses();
+  let fail = false;
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command !== "search_videos") return base(command);
+    if (args.tids === 28) return pending.promise;
+    if (fail) throw Error("offline");
+    return channelTracks(50, 9);
+  });
+  await h.home.refreshAiKeyState();
+  const before = h.store.getState();
+  const select = (id: string) => h.fire(h.doc.querySelector('[data-channel="' + id + '"]')!, "click");
+  const requests = () => h.calls.filter(call => call.command === "search_videos");
+  await select("original");
+  assert.equal(requests()[0].args.tids, 28);
+  await select("live");
+  assert.equal(h.doc.querySelectorAll(".channel-tile").length, 5);
+  assert.equal(h.doc.querySelectorAll(".channel-external").length, 5);
+  pending.resolve(channelTracks(10, 7));
+  await h.microtasks();
+  assert.equal(h.store.getState().home.channel, "live");
+  assert.equal(h.doc.querySelector(".channel-track strong")?.textContent, "频道作品 50");
+  const count = requests().length;
+  await select("original");
+  assert.equal(h.doc.querySelector(".channel-track strong")?.textContent, "频道作品 10");
+  await select("live");
+  assert.equal(requests().length, count);
+  await h.advance(600001);
+  fail = true;
+  await select("live");
+  assert.equal(requests().length, count + 1);
+  assert.match(h.doc.querySelector(".channel-footer")!.textContent!, /失败/);
+  assert.equal(h.doc.querySelector(".channel-track strong")?.textContent, "频道作品 50");
+  assert.equal(h.store.getState().settings.session.currentView, "home");
+  assert.equal(h.store.getState().search, before.search);
+  assert.equal(h.store.getState().playbackQueue, before.playbackQueue);
+  assert.equal(h.calls.some(call => call.command === "record_search_history"), false);
+});
+
+test("音乐频道换批、详情排序和分页不丢失原有队列，点击后使用所选顺序", async t => {
+  const h = await realFixture({ playback: true });
+  t.after(h.dispose);
+  const base = responses();
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command !== "search_videos") return base(command);
+    if (args.page === 3) return channelTracks(139, 3);
+    return channelTracks(args.page === 1 ? 100 : 120, 20);
+  });
+  await h.home.refreshAiKeyState();
+  const click = (selector: string) => h.fire(h.doc.querySelector(selector)!, "click");
+  await click('[data-channel="cover"]');
+  await click(".channel-footer button:last-child");
+  assert.equal(h.doc.querySelector(".channel-track strong")?.textContent, "频道作品 105");
+  await click(".channel-preview header > button");
+  await click(".channel-detail .discover-tabs button:nth-child(2)");
+  assert.equal(h.doc.querySelector(".channel-list strong")?.textContent, "频道作品 139");
+  await click(".channel-list .discover-song");
+  const played = h.store.getState().playbackQueue.queue;
+  assert.equal(played.length, 40);
+  assert.equal(played[0].title, "频道作品 139");
+  await click(".channel-detail .channel-footer button");
+  assert.equal(h.doc.querySelectorAll(".channel-row").length, 42);
+  assert.equal(h.store.getState().playbackQueue.queue, played);
+  await click(".channel-detail .home-feed-back");
+  assert.equal(h.doc.querySelector(".channel-track strong")?.textContent, "频道作品 105");
+  assert.equal(h.doc.activeElement, h.doc.querySelector(".channel-preview header > button"));
+});
+
+test("首页预览按 BV 去重和限制同 UP 主，榜单保留排名，详情保留全部作品", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  const songs = channelTracks(1, 30);
+  for (const song of songs.slice(1, 6)) song.uploader = "同一作者";
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command === "search_videos") return songs.slice(0, 19);
+    if (command !== "get_music_ranking") return [];
+    const items = args.source === "forYou" ? songs.slice(0, 12) : songs;
+    return { section: { date: args.today, fetchedAt: h.clock(), items }, newSongs: songs.slice(0, 8),
+      sequence: 1, requestAt: null, restricted: false, error: null, available: true };
+  });
+  await h.home.refreshAiKeyState();
+  await h.store.actions.discovery.select("acg");
+  const titles = [...h.doc.querySelectorAll(".discover-spotlight h3, #discover-new strong[title], #discover-new .discover-song strong, .recommendation-grid strong, .channel-track strong")].map(node => node.textContent);
+  assert.equal(new Set(titles).size, titles.length);
+  assert.equal(h.doc.querySelector("#discover-charts .discover-song strong")?.textContent, songs[0].title);
+  assert.equal(h.doc.querySelector("#discover-new")!.textContent!.split("同一作者").length - 1, 2);
+  assert.equal(h.store.getState().home.channels.acg.tracks.length, 19);
+});
+
+test("频道跨页换批失败重试后跳到新批次，翻页前保留当前预览", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  const base = responses();
+  let fail = true;
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command !== "search_videos") return base(command);
+    if (args.page === 3 && fail) throw Error("offline");
+    return channelTracks(100 + (Number(args.page) - 1) * 20, 20);
+  });
+  await h.home.refreshAiKeyState();
+  await h.fire(h.doc.querySelector('[data-channel="cover"]')!, "click");
+  const first = () => h.doc.querySelector(".channel-track strong")?.textContent;
+  const next = () => h.fire(h.doc.querySelector(".channel-footer button:last-child")!, "click");
+  for (let i = 0; i < 7; i++) await next();
+  assert.equal(first(), "频道作品 135");
+  await next();
+  assert.equal(first(), "频道作品 135");
+  fail = false;
+  const retry = h.doc.querySelector(".channel-footer button:nth-last-child(2)")!;
+  assert.equal(retry.textContent, "重试");
+  await h.fire(retry, "click");
+  assert.equal(first(), "频道作品 140");
+});
+
+test("今日精选跳过跨栏目重复的 BV，完整轮换并保持原始播放索引", async t => {
+  const h = await realFixture({ playback: true });
+  t.after(h.dispose);
+  const [a, b, c] = channelTracks(10, 3);
+  const base = responses();
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command !== "get_music_ranking") return base(command);
+    return { section: { date: args.today, fetchedAt: h.clock(), items: args.source === "forYou" ? [a,b] : [a,c] },
+      newSongs: [a,c], sequence: 1, requestAt: null, restricted: false, error: null, available: true };
+  });
+  await h.home.refreshAiKeyState();
+  const title = () => h.doc.querySelector(".discover-spotlight h3")?.textContent;
+  assert.equal(title(), a.title);
+  for (const expected of [b,c]) {
+    await h.fire(h.doc.querySelector(".discover-lead-section header button")!, "click");
+    assert.equal(title(), expected.title);
+  }
+  await h.fire(h.doc.querySelector(".discover-primary")!, "click");
+  const { queue, currentIndex } = h.store.getState().playbackQueue;
+  assert.equal(currentIndex, 1);
+  assert.equal(queue[currentIndex].bvid, c.bvid);
+});

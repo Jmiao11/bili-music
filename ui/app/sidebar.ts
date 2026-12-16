@@ -6,6 +6,11 @@ const SIDEBAR_MIN = 200;
 const SIDEBAR_MAX = 320;
 const SIDEBAR_COLLAPSED = 72;
 const SIDEBAR_EXPAND = 224;
+let toggleSidebarFromHeader: (() => void) | undefined;
+
+function toggleSidebarPanel(): void {
+  toggleSidebarFromHeader?.();
+}
 
 function sidebarDefaultState() {
   return { width: SIDEBAR_DEFAULT, collapsed: false };
@@ -76,6 +81,7 @@ function initializeSidebar() {
     render();
     save();
   }
+  toggleSidebarFromHeader = toggleSidebar;
 
   function finishDrag(event: Event & Partial<PointerEvent>) {
     if (!drag || !handle || (event?.pointerId !== undefined && event.pointerId !== drag.id)) return;
@@ -134,4 +140,4 @@ function initializeSidebar() {
   }, { once: true });
 }
 
-export { initializeSidebar };
+export { initializeSidebar, toggleSidebarPanel };
