@@ -24,6 +24,7 @@ type SearchSnapshot = DeepReadonly<SearchState>;
 type SearchAdapter = {
   invoke: <K extends "search_videos" | "record_search_history">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
   report: (level: "warn" | "error", message: string, error: unknown) => void;
+  onRestriction?: (seconds: number) => void;
 };
 type SearchPageCommit = { page: number; responseLength: number };
 type SaveSearchPage = (page: CommandContract.SearchStatePage) => void;
@@ -132,6 +133,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       if (state.rerank) payload.sortMode = state.sortMode;
       const videos = await adapter.invoke("search_videos", payload);
       if (version !== read().requestVersion) return;
+      adapter.onRestriction?.(0);
       if (recordHistory && state.userKeyword) adapter.invoke("record_search_history", { keyword: state.userKeyword }).catch(error => adapter.report("warn", "record_search_history failed:", error));
       const hasMore = videos.length >= SEARCH_PAGE_SIZE;
       if (read().userKeyword) saveKeyword?.(read().userKeyword);
@@ -145,6 +147,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     } catch (error) {
       if (version !== read().requestVersion) return;
       const restricted = searchRestrictionSeconds(error);
+      if (restricted !== null) adapter.onRestriction?.(restricted);
       const status = restricted !== null ? searchRestrictionMessage(restricted) : SEARCH_FAILURE_MESSAGE;
       adapter.report("warn", "search failed:", error);
       updateSearch({ searchBusy: false, ...(restricted !== null ? { cooldownRemaining: restricted } : {}) }, {
@@ -166,6 +169,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       if (state.rerank) payload.sortMode = state.sortMode;
       const videos = await adapter.invoke("search_videos", payload);
       if (version !== read().requestVersion) return;
+      adapter.onRestriction?.(0);
       if (readDraft().trim() !== read().userKeyword) {
         updateSearch({ isLoadingMore: false, cooldownRemaining: 0 }, !read().hasMore && read().results.length > 0 ? { status: "没有更多了", alert: null } : { alert: null }); return;
       }
@@ -181,6 +185,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
         updateSearch({ isLoadingMore: false }, { status: "没有更多了" }); return;
       }
       const restricted = searchRestrictionSeconds(error);
+      if (restricted !== null) adapter.onRestriction?.(restricted);
       const status = restricted !== null ? searchRestrictionMessage(restricted) : LOAD_MORE_FAILURE_MESSAGE;
       adapter.report("warn", "search pagination failed:", error);
       updateSearch({ isLoadingMore: false, loadMoreFailed: true, ...(restricted !== null ? { cooldownRemaining: restricted } : {}) }, { status, alert: status });

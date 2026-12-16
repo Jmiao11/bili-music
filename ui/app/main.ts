@@ -105,9 +105,11 @@ installPlaybackCallbacks({ favorite: track => { if (track) void toggleFavorite(t
 
 
 refreshRankingButton?.addEventListener("click", () => {
-  if (getHomeSnapshot().aiHasKey === null) return;
-  void loadHomeRanking({ forceRefresh: true });
-  void getApplicationStore().actions.discovery.load("refresh");
+  const current = getHomeSnapshot();
+  if (current.aiHasKey === null || current.cooling) return;
+  void loadHomeRanking({ forceRefresh: true }).finally(() => {
+    void getApplicationStore().actions.discovery.load("refresh");
+  });
 });
 function openDiscoverSearch(keyword: string, tids = DEFAULT_MUSIC_TIDS): void {
   const draft = keyword.trim();
@@ -280,8 +282,8 @@ window.addEventListener("bilibili-music-viewchange", (event) => {
   if (event.detail?.view === "home") {
     getApplicationStore().actions.openHomeSection(null);
     getApplicationStore().actions.discovery.detail(false);
-    void windowReady.then(loadVisibleChannel);
-    if (getHomeSnapshot().aiHasKey !== null) void loadRecommendationHome();
+    const homeRefresh = getHomeSnapshot().aiHasKey !== null ? loadRecommendationHome() : Promise.resolve();
+    void Promise.all([windowReady, homeRefresh]).then(loadVisibleChannel);
   }
   if (["favorites", "playlists"].includes(event.detail?.view)) {
     loadLibrary();
@@ -305,8 +307,7 @@ function loadVisibleChannel() {
 }
 void Promise.all([initialHome,windowReady]).then(() => {
   if (getHomeSnapshot().aiHasKey !== null && getApplicationStore().getState().settings.session.currentView === "home") {
-    void loadHomeRanking();
-    loadVisibleChannel();
+    void loadHomeRanking().finally(loadVisibleChannel);
   }
 });
 window.addEventListener("DOMContentLoaded", restorePlaybackState, { once: true });

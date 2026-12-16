@@ -113,3 +113,79 @@ test("状态胶囊在鼠标或焦点停留时保持，恢复剩余计时后收�
   assert.equal(read().pill, null);
   assert.equal(read().pillText, "已恢复上次播放");
 });
+
+test("即时搜索按关键词缓存 5 分钟，风控期间立即拦截并回传共享冷却", async () => {
+  let state: HeaderSearchSnapshot = initialHeaderSearch();
+  let now = 0;
+  let timerId = 0;
+  let sharedCooldown = 0;
+  const recorded: number[] = [];
+  const timers = new Map<number, { at: number; task: () => void }>();
+  const requests: { keyword: string; resolve: (tracks: CommandContract.SearchVideo[]) => void; reject: (error: string) => void }[] = [];
+  const actions = createHeaderSearchActions(() => state, next => { state = next; }, {
+    now: () => now,
+    setTimeout(task, delay) { timers.set(++timerId, { at: now + delay, task }); return timerId; },
+    clearTimeout: id => { timers.delete(id); },
+    search: keyword => new Promise((resolve, reject) => { requests.push({ keyword, resolve, reject }); }),
+    searchCooldown: () => sharedCooldown,
+    onRestriction: seconds => { recorded.push(seconds); },
+  });
+  const advance = (ms: number) => {
+    const end = now + ms;
+    for (;;) {
+      const due = [...timers].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      const [id, timer] = due;
+      now = timer.at;
+      timers.delete(id);
+      timer.task();
+    }
+    now = end;
+  };
+
+  actions.query("周杰伦");
+  advance(200);
+  requests[0].resolve([track(1, "晴天")]);
+  await Promise.resolve();
+  actions.query("林俊杰");
+  advance(200);
+  requests[1].resolve([track(2, "江南")]);
+  await Promise.resolve();
+  actions.query("周杰伦");
+  advance(200);
+  assert.equal(requests.length, 2, "5 分钟内切回历史关键词直接复用缓存");
+  assert.equal(state.results[0].title, "晴天");
+
+  advance(300_000);
+  actions.query("周杰伦 ");
+  actions.query("周杰伦");
+  advance(200);
+  assert.equal(requests.length, 3, "超过 5 分钟 TTL 后重新请求");
+  requests[2].reject("SEARCH_TEMPORARILY_RESTRICTED:12");
+  await Promise.resolve();
+  assert.equal(recorded.at(-1), 12);
+
+  actions.query("陈奕迅");
+  assert.equal(state.loading, false, "风控期间不进入假加载也不安排防抖定时器");
+  assert.equal(timers.size, 0);
+  assert.match(state.error, /12 秒/);
+  advance(200);
+  assert.equal(requests.length, 3);
+
+  advance(12_000);
+  sharedCooldown = 5;
+  actions.query("陶喆");
+  assert.equal(state.loading, false);
+  assert.match(state.error, /5 秒/);
+  assert.equal(requests.length, 3);
+
+  sharedCooldown = 0;
+  actions.query("陶喆 ");
+  actions.query("陶喆");
+  advance(200);
+  assert.equal(requests.length, 4);
+  requests[3].resolve([track(3, "爱很简单")]);
+  await Promise.resolve();
+  assert.equal(recorded.at(-1), 0);
+  assert.equal(state.results[0].title, "爱很简单");
+});

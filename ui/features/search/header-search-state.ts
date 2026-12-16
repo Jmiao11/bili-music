@@ -22,12 +22,16 @@ type HeaderSearchState = {
   pillText: string;
 };
 type HeaderSearchSnapshot = DeepReadonly<HeaderSearchState>;
+const HEADER_SEARCH_CACHE_LIMIT = 20;
+const HEADER_SEARCH_CACHE_TTL_MS = 300_000;
+
 type HeaderAdapter = {
   now: () => number;
   setTimeout: (task: () => void, delay: number) => number;
   clearTimeout: (timer: number) => void;
   search: (keyword: string) => Promise<CommandContract.SearchVideo[]>;
   searchCooldown: () => number;
+  onRestriction?: (seconds: number) => void;
 };
 
 function initialHeaderSearch(): HeaderSearchState {
@@ -49,13 +53,35 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
   let queryTimer: number | undefined;
   let version = 0;
   let restrictedUntil = 0;
-  let completedQuery = "";
-  let completedResults: readonly CommandContract.SearchVideo[] = [];
+  const cache = new Map<string, { results: readonly CommandContract.SearchVideo[]; fetchedAt: number }>();
   let pillTimer: number | undefined;
   let pillRemaining = 0;
   let pillDeadline = 0;
   let pillHovered = false;
   let pillFocused = false;
+
+  function restrictionRemaining(now = adapter.now()): number {
+    return Math.max(adapter.searchCooldown(), Math.ceil((restrictedUntil - now) / 1000), 0);
+  }
+
+  function cachedResults(keyword: string, now = adapter.now()): readonly CommandContract.SearchVideo[] | null {
+    const entry = cache.get(keyword);
+    if (!entry) return null;
+    if (now - entry.fetchedAt >= HEADER_SEARCH_CACHE_TTL_MS) {
+      cache.delete(keyword);
+      return null;
+    }
+    return entry.results;
+  }
+
+  function rememberResults(keyword: string, results: readonly CommandContract.SearchVideo[], now = adapter.now()): void {
+    cache.delete(keyword);
+    cache.set(keyword, { results, fetchedAt: now });
+    if (cache.size > HEADER_SEARCH_CACHE_LIMIT) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+  }
 
   function cancelQuery(): void {
     if (queryTimer !== undefined) adapter.clearTimeout(queryTimer);
@@ -65,25 +91,30 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
 
   async function load(keyword: string, request: number): Promise<void> {
     if (request !== version) return;
-    const remaining = Math.max(adapter.searchCooldown(), Math.ceil((restrictedUntil - adapter.now()) / 1000));
+    const remaining = restrictionRemaining();
     if (remaining > 0) {
       update({ loading: false, error: searchRestrictionMessage(remaining) });
       return;
     }
     try {
       const items = await adapter.search(keyword);
+      restrictedUntil = 0;
+      adapter.onRestriction?.(0);
       if (request !== version) return;
-      completedQuery = keyword;
       const seen = new Set<string>();
-      completedResults = items.filter(item => {
+      const results = items.filter(item => {
         if (!item?.bvid || seen.has(item.bvid)) return false;
         seen.add(item.bvid);
         return true;
       }).map(normalizeTrack);
-      update({ results: completedResults, loading: false });
+      rememberResults(keyword, results);
+      update({ results, loading: false });
     } catch (error) {
       const restricted = searchRestrictionSeconds(error);
-      if (restricted !== null) restrictedUntil = Math.max(restrictedUntil, adapter.now() + restricted * 1000);
+      if (restricted !== null) {
+        restrictedUntil = Math.max(restrictedUntil, adapter.now() + restricted * 1000);
+        adapter.onRestriction?.(restricted);
+      }
       if (request !== version) return;
       update({
         loading: false,
@@ -97,10 +128,16 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
     const keyword = draft.trim();
     if (read().open && draft === read().query) return;
     cancelQuery();
-    const cached = Boolean(keyword && completedQuery === keyword);
-    const loading = Boolean(keyword && !cached && !isBvId(keyword));
-    update({ open: true, query: draft, selected: -1, results: cached ? completedResults : [], loading, error: "" });
-    if (loading) {
+    const now = adapter.now();
+    const cached = keyword ? cachedResults(keyword, now) : null;
+    const shouldFetch = Boolean(keyword && !cached && !isBvId(keyword));
+    const remaining = shouldFetch ? restrictionRemaining(now) : 0;
+    if (shouldFetch && remaining > 0) {
+      update({ open: true, query: draft, selected: -1, results: [], loading: false, error: searchRestrictionMessage(remaining) });
+      return;
+    }
+    update({ open: true, query: draft, selected: -1, results: cached ?? [], loading: shouldFetch, error: "" });
+    if (shouldFetch) {
       const request = version;
       queryTimer = adapter.setTimeout(() => {
         queryTimer = undefined;

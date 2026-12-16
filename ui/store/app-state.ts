@@ -139,7 +139,31 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     let cooldownUntil = 0;
     let feedSequence = -1;
 
-    let channelRestrictedUntil = 0;
+    let searchRestrictedUntil = 0;
+    function searchRestrictionRemaining(now = adapter.now?.() ?? 0): number {
+      const timed = adapter.now ? Math.ceil((searchRestrictedUntil - now) / 1000) : 0;
+      return Math.max(getState().search.cooldownRemaining, timed, 0);
+    }
+    function syncSearchRestriction(seconds: number): void {
+      if (seconds <= 0) { searchRestrictedUntil = 0; return; }
+      if (!adapter.now) return;
+      searchRestrictedUntil = Math.max(searchRestrictedUntil, adapter.now() + seconds * 1000);
+    }
+    function mergeChannelBatches(base: readonly ReturnType<typeof normalizeTrack>[], batches: readonly CommandContract.SearchVideo[][]) {
+      const tracks = [...base];
+      const seen = new Set(tracks.map(track => track.bvid.toLowerCase()));
+      const longest = batches.length ? Math.max(...batches.map(batch => batch.length)) : 0;
+      for (let i = 0; i < longest; i++) {
+        for (const batch of batches) {
+          const row = batch[i];
+          const key = row?.bvid?.trim().toLowerCase();
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          tracks.push(normalizeTrack(row));
+        }
+      }
+      return tracks;
+    }
     function patchChannel(id: ChannelId, fields: Partial<HomeSnapshot["channels"][ChannelId]>) {
       const { channels } = home();
       update({ channels: { ...channels, [id]: { ...channels[id], ...fields } } });
@@ -154,7 +178,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       // 详情翻页保持预览位置，首页跨页换批重试时仍需前进到新批次。
       const retryOffset = mode === "more" ? nextOffset ?? previous.retryOffset : undefined;
       const retry = mode === "more" ? "more" : "refresh";
-      const remaining = Math.max(getState().search.cooldownRemaining, Math.ceil((channelRestrictedUntil - now) / 1000));
+      const remaining = searchRestrictionRemaining(now);
       if (remaining > 0) {
         patchChannel(id, { retry, retryOffset, error: searchRestrictionMessage(remaining) });
         return;
@@ -166,34 +190,42 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       const pages = append ? [...previous.pages] : channel.terms.map(() => 1);
       if (!pages.some(Boolean)) return;
       patchChannel(id, { busy: true, error: "" });
+      const batches: CommandContract.SearchVideo[][] = [];
+      let midRestriction = 0;
       try {
-        const batches: CommandContract.SearchVideo[][] = [];
-        // 多关键词逐个请求，按各自的原始页长判断是否还能翻页。
+        // 多关键词逐个请求，按各自的原始页长判断是否还能翻页；切走频道或触发风控时停止后续补请求。
         for (const [index, keyword] of channel.terms.entries()) {
           const page = pages[index];
           if (!page) continue;
+          if (batches.length > 0) {
+            if (home().channel !== id) break;
+            const restricted = searchRestrictionRemaining();
+            if (restricted > 0) { midRestriction = restricted; break; }
+          }
           const rows = await adapter.invoke("search_videos", { keyword, page, tids: channel.tids, rerank: false });
+          syncSearchRestriction(0);
           batches.push(rows);
           pages[index] = rows.length >= 20 ? page + 1 : 0;
           // 单个分区通常每页 20 条，首批补一页以覆盖约 30 首候选。
           if (!append && channel.terms.length === 1 && pages[index]) {
+            if (home().channel !== id) break;
+            const restricted = searchRestrictionRemaining();
+            if (restricted > 0) { midRestriction = restricted; break; }
             const extra = await adapter.invoke("search_videos", { keyword, page: 2, tids: channel.tids, rerank: false });
+            syncSearchRestriction(0);
             batches[index] = [...rows, ...extra];
             pages[index] = extra.length >= 20 ? 3 : 0;
           }
         }
-        const tracks = append ? [...previous.tracks] : [];
-        const seen = new Set(tracks.map(track => track.bvid.toLowerCase()));
-        const longest = Math.max(...batches.map(batch => batch.length));
-        for (let i = 0; i < longest; i++) {
-          for (const batch of batches) {
-            const row = batch[i];
-            const key = row?.bvid?.trim().toLowerCase();
-            if (!key || seen.has(key)) continue;
-            seen.add(key);
-            tracks.push(normalizeTrack(row));
-          }
+        if (midRestriction > 0) {
+          const partial = !append && previous.tracks.length === 0 && batches.length > 0 ? mergeChannelBatches([], batches) : null;
+          patchChannel(id, {
+            ...(partial ? { tracks: partial, pages } : {}),
+            busy: false, retry, retryOffset, error: searchRestrictionMessage(midRestriction),
+          });
+          return;
         }
+        const tracks = mergeChannelBatches(append ? previous.tracks : [], batches);
         if (append && tracks.length === previous.tracks.length) pages.fill(0);
         patchChannel(id, {
           tracks, pages, busy: false, fetchedAt: append ? previous.fetchedAt : clock(),
@@ -201,8 +233,12 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         });
       } catch (error) {
         const seconds = searchRestrictionSeconds(error);
-        if (seconds) channelRestrictedUntil = Math.max(channelRestrictedUntil, clock() + seconds * 1000);
-        patchChannel(id, { busy: false, retry, retryOffset, error: seconds ? searchRestrictionMessage(seconds) : "频道加载失败，请重试" });
+        if (seconds) syncSearchRestriction(seconds);
+        const partial = !append && previous.tracks.length === 0 && batches.length > 0 ? mergeChannelBatches([], batches) : null;
+        patchChannel(id, {
+          ...(partial ? { tracks: partial, pages } : {}),
+          busy: false, retry, retryOffset, error: seconds ? searchRestrictionMessage(seconds) : "频道加载失败，请重试",
+        });
       }
     }
 
@@ -402,6 +438,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       } catch (error) {
         if (version !== recommendationRequestVersion) return;
         const restriction = searchRestrictionSeconds(error);
+        if (restriction !== null) syncSearchRestriction(restriction);
         const message = restriction !== null ? searchRestrictionMessage(restriction) : String((error as { message?: unknown } | null | undefined)?.message ?? error);
         update({ recommendationError: message, recommendationLoading: false }, {
           status: restriction !== null ? message : "为你推荐生成失败。", refreshDisabled: false, hintDisabled: false, hintText: "生成推荐", content: content("recommendations"),
@@ -437,13 +474,14 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     const lyricsDisplay = createLyricsDisplayActions(() => getState().lyricsDisplay, next => commit({ ...getState(), lyricsDisplay: next }));
     const playbackSession = createPlaybackSessionActions(() => getState().playbackSession, next => commit({ ...getState(), playbackSession: next }));
     const playbackRequest = createPlaybackRequestActions(() => getState().playbackRequest, next => commit({ ...getState(), playbackRequest: next }));
-    const search = createSearchActions(() => getState().search, next => commit({ ...getState(), search: next }), adapter);
+    const search = createSearchActions(() => getState().search, next => commit({ ...getState(), search: next }), { ...adapter, onRestriction: syncSearchRestriction });
     const header = createHeaderSearchActions(() => getState().header, next => commit({ ...getState(), header: next }), {
       now: clock,
       setTimeout: adapter.setTimeout,
       clearTimeout: adapter.clearTimeout,
       search: keyword => adapter.invoke("search_videos", { keyword, page: 1, tids: DEFAULT_MUSIC_TIDS, rerank: true, sortMode: "all" }),
-      searchCooldown: () => getState().search.cooldownRemaining,
+      searchCooldown: () => searchRestrictionRemaining(),
+      onRestriction: syncSearchRestriction,
     });
     const collection = createCollectionActions(() => getState().collection, next => commit({ ...getState(), collection: next }), adapter, (reference, snapshot) => library.refreshCollectionEntry(reference, snapshot));
     const playbackQueue = createPlaybackQueueActions(() => getState().playbackQueue, next => commit({ ...getState(), playbackQueue: next }));

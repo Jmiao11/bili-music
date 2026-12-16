@@ -831,3 +831,64 @@ test("今日精选跳过跨栏目重复的 BV，完整轮换并保持原始播�
   assert.equal(currentIndex, 1);
   assert.equal(queue[currentIndex].bvid, c.bvid);
 });
+
+test("频道风控冷却与顶栏即时搜索共享，中途受限保留已得曲目并在冷却后恢复", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  const base = responses();
+  let restrict = true;
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command !== "search_videos") return base(command);
+    if (restrict && args.keyword === "游戏原声") throw "SEARCH_TEMPORARILY_RESTRICTED:30";
+    return channelTracks(args.keyword === "动漫主题曲" ? 200 : 240, 20);
+  });
+  await h.home.refreshAiKeyState();
+  await h.store.actions.discovery.select("acg");
+  const searchCalls = () => h.calls.filter(call => call.command === "search_videos");
+  assert.equal(searchCalls().length, 2, "第二关键词触发风控后立即停止第三关键词请求");
+  assert.equal(h.store.getState().home.channels.acg.tracks.length, 20, "首屏部分已返回曲目被保留");
+  assert.match(h.store.getState().home.channels.acg.error, /30 秒/);
+
+  h.store.actions.header.query("即时搜索词");
+  await h.advance(201);
+  assert.equal(searchCalls().length, 2, "顶栏即时搜索共享频道触发的风控冷却");
+  assert.match(h.store.getState().header.error, /限制了搜索/);
+
+  await h.store.actions.discovery.select("cover");
+  assert.equal(searchCalls().length, 2, "切换其他频道同样遵守共享冷却");
+  assert.match(h.store.getState().home.channels.cover.error, /限制了搜索/);
+
+  restrict = false;
+  await h.advance(30_000);
+  await h.store.actions.discovery.load("refresh");
+  assert.equal(h.store.getState().home.channels.cover.error, "");
+  assert.equal(h.store.getState().home.channels.cover.tracks.length, 20);
+  h.store.actions.header.query("恢复搜索");
+  await h.advance(201);
+  assert.equal(h.store.getState().header.error, "");
+  assert.equal(h.store.getState().header.results.length, 20);
+});
+
+test("快速切走多关键词频道时，停止后台频道继续发起后续关键词请求", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  const firstTerm = deferred();
+  const base = responses();
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command !== "search_videos") return base(command);
+    if (args.keyword === "动漫主题曲") return firstTerm.promise;
+    return channelTracks(300, 8);
+  });
+  await h.home.refreshAiKeyState();
+  const acgLoad = h.store.actions.discovery.select("acg");
+  await h.store.actions.discovery.select("original");
+  firstTerm.resolve(channelTracks(260, 20));
+  await acgLoad;
+  const acgCalls = h.calls.filter(call => call.command === "search_videos" && call.args.tids === 3);
+  assert.equal(acgCalls.length, 1, "已切离 ACG 频道，不再发起第 2、3 关键词请求");
+  assert.equal(h.store.getState().home.channel, "original");
+  assert.equal(h.store.getState().home.channels.acg.tracks.length, 20);
+  assert.equal(h.store.getState().home.channels.acg.busy, false);
+});
