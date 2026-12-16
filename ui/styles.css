@@ -5710,15 +5710,24 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 }
 
 /* Discovery header and instant search */
-#app:has(.window-titlebar--discover) { --titlebar-height: 48px; --header-scrim-layer: calc(var(--z-titlebar) - 1); }
-#app .window-titlebar--discover { gap: 7px; padding-right: 9px; }
-:root[data-theme="dark"] #app .window-titlebar--discover { background: var(--ds-paper); }
+.window-titlebar-trailing { display: contents; }
+#app:has(.window-titlebar--discover) { --titlebar-height: 48px; --header-scrim-layer: calc(var(--z-resize) + 1); --header-search-layer: calc(var(--z-resize) + 2); }
+#app .window-titlebar--discover {
+  display: grid; grid-template-columns: minmax(12px, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  align-items: center; gap: 12px; padding-left: 12px; padding-right: 9px;
+}
+:root[data-platform="macos"] #app .window-titlebar--discover { grid-template-columns: minmax(76px, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
+#app .window-titlebar--discover:has(.header-discover-search--open) { z-index: var(--header-search-layer); }
+#app .window-titlebar--discover .window-titlebar-spacer { grid-column: 1; grid-row: 1; width: 100%; height: 100%; }
+#app .window-titlebar--discover .window-titlebar-trailing {
+  grid-column: 3; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: 7px; min-width: 0; height: 100%;
+}
 #app .window-titlebar--discover .window-control-button { width: 28px; min-height: 28px; }
 #app .window-titlebar--discover .window-discover-maximize { display: none; }
 :root[data-platform="macos"] #app .window-titlebar--discover .window-discover-maximize { display: grid; }
 #app .window-titlebar--discover .window-titlebar-brand {
-  position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
-  gap: 6px; max-width: min(37vw, 530px); height: 28px; padding: 0 9px; border: 1px solid var(--ds-field-line); border-radius: var(--ds-radius-pill);
+  position: relative; grid-column: 2; grid-row: 1; justify-self: center; display: flex; align-items: center;
+  gap: 6px; min-width: 0; max-width: min(37vw, 530px); height: 28px; padding: 0 9px; border: 1px solid var(--ds-field-line); border-radius: var(--ds-radius-pill);
   background: var(--ds-line);
 }
 #app .window-titlebar--discover .window-titlebar-mark { width: 18px; height: 18px; flex: none; background: none; }

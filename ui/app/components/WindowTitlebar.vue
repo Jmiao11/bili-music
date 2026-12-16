@@ -39,28 +39,30 @@ const textWidth = () => (2 + Array.from(props.model.pillText).reduce((width, cha
       </div>
       <div class="window-titlebar-spacer"></div>
       <p id="status" class="player-status titlebar-status" :class="{'is-error': error}" :hidden="model.ready" role="status">{{ status }}</p>
-      <HeaderSearchPopover v-if="model.ready && !immersive && callbacks" :model="model" :history="history" :hot="hot" :library="library" :callbacks="callbacks" />
-      <div class="window-utility-controls">
-        <button v-if="model.ready" class="window-control-button window-discover-maximize" type="button" :aria-label="maximized ? '还原' : '最大化'" @click="callbacks?.maximize()">
-          <Icon name="external" :size="14" />
-        </button>
-        <button v-if="model.ready && !immersive" class="window-control-button" type="button" aria-label="切换侧边栏" @click="callbacks?.sidebar()">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 2v10h5V5zm7 0v10h5V5z" /></svg>
-        </button>
-        <button id="mini-player-button" class="window-control-button" type="button" aria-label="迷你播放器" title="迷你播放器">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-4v1.2h2v1.3h-7v-1.3h2V10.5h-4Zm1.5 1.3v4.4h7V4.8Z" /></svg>
-        </button>
-        <div class="window-controls" aria-label="窗口控制">
-          <button id="window-minimize-button" class="window-control-button" type="button" aria-label="最小化" title="最小化">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10v1.4H3Z" /></svg>
+      <div class="window-titlebar-trailing">
+        <HeaderSearchPopover v-if="model.ready && !immersive && callbacks" :model="model" :history="history" :hot="hot" :library="library" :callbacks="callbacks" />
+        <div class="window-utility-controls">
+          <button v-if="model.ready" class="window-control-button window-discover-maximize" type="button" :aria-label="maximized ? '还原' : '最大化'" @click="callbacks?.maximize()">
+            <Icon name="external" :size="14" />
           </button>
-          <button id="window-maximize-button" class="window-control-button" type="button" :aria-label="maximized ? '还原' : '最大化'" :title="maximized ? '还原' : '最大化'">
-            <svg class="window-icon-maximize" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4h8v8H4Zm1.4 1.4v5.2h5.2V5.4Z" /></svg>
-            <svg class="window-icon-restore" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5h7v7H11v-5H5.5Zm-2 3h7v6h-7Zm1.4 1.4v3.2h4.2V7.9Z" /></svg>
+          <button v-if="model.ready && !immersive" class="window-control-button" type="button" aria-label="切换侧边栏" @click="callbacks?.sidebar()">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 2v10h5V5zm7 0v10h5V5z" /></svg>
           </button>
-          <button id="window-close-button" class="window-control-button window-control-close" type="button" aria-label="关闭" title="关闭">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.2 3.2 3.8 3.8 3.8-3.8 1 1L9 8l3.8 3.8-1 1L8 9 4.2 12.8l-1-1L7 8 3.2 4.2Z" /></svg>
+          <button id="mini-player-button" class="window-control-button" type="button" aria-label="迷你播放器" title="迷你播放器">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-4v1.2h2v1.3h-7v-1.3h2V10.5h-4Zm1.5 1.3v4.4h7V4.8Z" /></svg>
           </button>
+          <div class="window-controls" aria-label="窗口控制">
+            <button id="window-minimize-button" class="window-control-button" type="button" aria-label="最小化" title="最小化">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10v1.4H3Z" /></svg>
+            </button>
+            <button id="window-maximize-button" class="window-control-button" type="button" :aria-label="maximized ? '还原' : '最大化'" :title="maximized ? '还原' : '最大化'">
+              <svg class="window-icon-maximize" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4h8v8H4Zm1.4 1.4v5.2h5.2V5.4Z" /></svg>
+              <svg class="window-icon-restore" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5h7v7H11v-5H5.5Zm-2 3h7v6h-7Zm1.4 1.4v3.2h4.2V7.9Z" /></svg>
+            </button>
+            <button id="window-close-button" class="window-control-button window-control-close" type="button" aria-label="关闭" title="关闭">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.2 3.2 3.8 3.8 3.8-3.8 1 1L9 8l3.8 3.8-1 1L8 9 4.2 12.8l-1-1L7 8 3.2 4.2Z" /></svg>
+            </button>
+          </div>
         </div>
       </div>
     </header>
