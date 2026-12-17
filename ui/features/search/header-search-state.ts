@@ -77,8 +77,12 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
       adapter.onRestriction?.(0);
       return 0;
     },
-    expire() {
-      localRestrictedUntil = 0;
+    tick(startedEpoch: number, currentRemaining: number) {
+      const timed = cooldown.remaining();
+      if (startedEpoch !== localRestrictionEpoch) return { remaining: timed, epoch: localRestrictionEpoch };
+      const next = timed === 0 ? 0 : Math.max(0, currentRemaining - 1);
+      if (next === 0) localRestrictedUntil = 0;
+      return { remaining: next, epoch: localRestrictionEpoch };
     },
   };
   const cache = new Map<string, { results: readonly CommandContract.SearchVideo[]; fetchedAt: number }>();

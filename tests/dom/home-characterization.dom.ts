@@ -951,3 +951,37 @@ test("并发旧请求晚归成功不解除活跃冷却，分页重试与 AI 推�
   assert.equal(h.store.getState().home.recommendations.length, 3);
   assert.equal(h.store.getState().home.recommendationError, "");
 });
+
+test("旧搜索倒计时归零时按共享截止时间更新，不清除其他入口新触发的有效冷却期", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  const base = responses();
+  let mode: "short" | "long" = "short";
+  h.reply(async (command) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command !== "search_videos") return base(command);
+    throw mode === "short" ? "SEARCH_TEMPORARILY_RESTRICTED:2" : "SEARCH_TEMPORARILY_RESTRICTED:60";
+  });
+  await h.home.refreshAiKeyState();
+  await h.store.actions.search.runSearch({ userKeyword: "短冷却" });
+  assert.equal(h.store.getState().search.cooldownRemaining, 2);
+
+  h.store.actions.search.tickCooldown();
+  assert.equal(h.store.getState().search.cooldownRemaining, 1);
+
+  // 另一入口在旧倒计时即将归零前触发更长冷却（60s）。
+  mode = "long";
+  await h.advance(2000);
+  await h.store.actions.discovery.select("cover");
+  assert.match(h.store.getState().home.channels.cover.error, /60 秒/);
+
+  // 旧倒计时原本将从 1 归零；此时应改为同步共享截止时间（60s），不得清除有效冷却。
+  h.store.actions.search.tickCooldown();
+  assert.equal(h.store.getState().search.cooldownRemaining, 60);
+  assert.equal(h.store.getState().search.view.status, "B 站暂时限制了搜索，请约 60 秒后再试");
+
+  const callsBefore = h.calls.filter(call => call.command === "search_videos").length;
+  await h.store.actions.discovery.select("folk");
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, callsBefore);
+  assert.match(h.store.getState().home.channels.folk.error, /60 秒/);
+});

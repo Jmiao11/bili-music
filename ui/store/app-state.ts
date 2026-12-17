@@ -165,8 +165,18 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         searchRestrictedUntil = 0;
         return 0;
       },
-      expire() {
-        searchRestrictedUntil = 0;
+      tick(startedEpoch: number, currentRemaining: number) {
+        const timed = searchCooldown.remaining();
+        if (startedEpoch !== searchRestrictionEpoch) {
+          return { remaining: timed, epoch: searchRestrictionEpoch };
+        }
+        if (adapter.now && timed === 0) {
+          searchRestrictedUntil = 0;
+          return { remaining: 0, epoch: searchRestrictionEpoch };
+        }
+        const next = Math.max(0, currentRemaining - 1);
+        if (next === 0) searchRestrictedUntil = 0;
+        return { remaining: next, epoch: searchRestrictionEpoch };
       },
     };
     function mergeChannelBatches(base: readonly ReturnType<typeof normalizeTrack>[], batches: readonly CommandContract.SearchVideo[][]) {

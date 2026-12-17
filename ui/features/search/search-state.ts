@@ -26,7 +26,7 @@ type SearchCooldownPort = {
   remaining: () => number;
   restrict: (seconds: number) => void;
   clear: (startedEpoch: number) => number;
-  expire: () => void;
+  tick: (startedEpoch: number, currentRemaining: number) => { remaining: number; epoch: number };
 };
 type SearchAdapter = {
   invoke: <K extends "search_videos" | "record_search_history">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
@@ -75,6 +75,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   };
   const rows = () => (read().view.rowsVersion ?? 0) + 1;
   const closedHistory = { historyOpen: false, historyIndex: -1 };
+  let countdownEpoch = 0;
 
   function setHistory(history: CommandContract.SearchStateHistoryItem[]): void {
     updateSearch({ history, historyIndex: -1 });
@@ -142,6 +143,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       const videos = await adapter.invoke("search_videos", payload);
       if (version !== read().requestVersion) return;
       const activeCooldown = adapter.cooldown ? adapter.cooldown.clear(startedEpoch) : 0;
+      if (activeCooldown > 0) countdownEpoch = adapter.cooldown?.epoch() ?? countdownEpoch;
       if (recordHistory && state.userKeyword) adapter.invoke("record_search_history", { keyword: state.userKeyword }).catch(error => adapter.report("warn", "record_search_history failed:", error));
       const hasMore = videos.length >= SEARCH_PAGE_SIZE;
       if (read().userKeyword) saveKeyword?.(read().userKeyword);
@@ -155,7 +157,10 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     } catch (error) {
       if (version !== read().requestVersion) return;
       const restricted = searchRestrictionSeconds(error);
-      if (restricted !== null) adapter.cooldown?.restrict(restricted);
+      if (restricted !== null) {
+        adapter.cooldown?.restrict(restricted);
+        countdownEpoch = adapter.cooldown?.epoch() ?? countdownEpoch;
+      }
       const status = restricted !== null ? searchRestrictionMessage(restricted) : SEARCH_FAILURE_MESSAGE;
       adapter.report("warn", "search failed:", error);
       updateSearch({ searchBusy: false, ...(restricted !== null ? { cooldownRemaining: restricted } : {}) }, {
@@ -170,6 +175,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     if (!start.requestKeyword || !start.hasMore || start.isLoadingMore) return;
     const activeRestriction = adapter.cooldown ? adapter.cooldown.remaining() : start.cooldownRemaining;
     if (activeRestriction > 0) {
+      countdownEpoch = adapter.cooldown?.epoch() ?? countdownEpoch;
       const status = searchRestrictionMessage(activeRestriction);
       updateSearch({ isLoadingMore: false, loadMoreFailed: true, cooldownRemaining: activeRestriction }, { status, alert: status });
       return;
@@ -185,6 +191,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       const videos = await adapter.invoke("search_videos", payload);
       if (version !== read().requestVersion) return;
       const activeCooldown = adapter.cooldown ? adapter.cooldown.clear(startedEpoch) : 0;
+      if (activeCooldown > 0) countdownEpoch = adapter.cooldown?.epoch() ?? countdownEpoch;
       if (readDraft().trim() !== read().userKeyword) {
         updateSearch({ isLoadingMore: false, cooldownRemaining: activeCooldown }, !read().hasMore && read().results.length > 0 ? { status: "没有更多了", alert: null } : { alert: null }); return;
       }
@@ -200,7 +207,10 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
         updateSearch({ isLoadingMore: false }, { status: "没有更多了" }); return;
       }
       const restricted = searchRestrictionSeconds(error);
-      if (restricted !== null) adapter.cooldown?.restrict(restricted);
+      if (restricted !== null) {
+        adapter.cooldown?.restrict(restricted);
+        countdownEpoch = adapter.cooldown?.epoch() ?? countdownEpoch;
+      }
       const status = restricted !== null ? searchRestrictionMessage(restricted) : LOAD_MORE_FAILURE_MESSAGE;
       adapter.report("warn", "search pagination failed:", error);
       updateSearch({ isLoadingMore: false, loadMoreFailed: true, ...(restricted !== null ? { cooldownRemaining: restricted } : {}) }, { status, alert: status });
@@ -209,8 +219,11 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   function tickCooldown(): void {
     const state = read();
     if (state.cooldownRemaining <= 0) return;
-    const remaining = state.cooldownRemaining - 1;
-    if (remaining === 0) adapter.cooldown?.expire();
+    const next = adapter.cooldown
+      ? adapter.cooldown.tick(countdownEpoch, state.cooldownRemaining)
+      : { remaining: state.cooldownRemaining - 1, epoch: countdownEpoch };
+    countdownEpoch = next.epoch;
+    const remaining = next.remaining;
     const previousNotice = searchRestrictionMessage(state.cooldownRemaining);
     const nextNotice = remaining > 0 ? searchRestrictionMessage(remaining) : state.loadMoreFailed ? LOAD_MORE_FAILURE_MESSAGE : null;
     updateSearch({ cooldownRemaining: remaining }, {
@@ -220,10 +233,13 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   }
   function showRestrictionNotice(): boolean {
     const current = read().cooldownRemaining;
-    const remaining = current > 0 ? current : (adapter.cooldown?.remaining() ?? 0);
+    const shared = adapter.cooldown?.remaining() ?? 0;
+    const epochChanged = adapter.cooldown !== undefined && adapter.cooldown.epoch() !== countdownEpoch && shared > 0;
+    const remaining = epochChanged || current <= 0 ? shared : current;
     if (remaining <= 0) return false;
+    if (epochChanged || current <= 0) countdownEpoch = adapter.cooldown?.epoch() ?? countdownEpoch;
     const message = searchRestrictionMessage(remaining);
-    updateSearch(current > 0 ? {} : { cooldownRemaining: remaining }, { status: message, alert: message });
+    updateSearch(epochChanged || current <= 0 ? { cooldownRemaining: remaining } : {}, { status: message, alert: message });
     return true;
   }
 
