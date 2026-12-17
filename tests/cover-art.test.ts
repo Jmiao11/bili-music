@@ -1,8 +1,22 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { normalizeTrack } from "../ui/shared/track-utils.ts";
-import { coverCandidates as requests, coverSlots as selectSlots, coverWindow, coverTier, playlistTone } from "../ui/features/library/cover-art.ts";
+import { displayThumbnailUrl, normalizeTrack } from "../ui/shared/track-utils.ts";
+import {
+  coverBucketUrl,
+  coverCandidates as requests,
+  coverFallbackChain,
+  coverSlots as selectSlots,
+  coverTier,
+  coverWindow,
+  isCoverFailed,
+  isCoverLoaded,
+  markCoverFailed,
+  markCoverLoaded,
+  playlistTone,
+  resetCoverImageCache,
+  waitCoverRetry,
+} from "../ui/features/library/cover-art.ts";
 
 test("cover slots keep request parameters, source order and the ten-track boundary", () => {
   const src = "i0.hdslb.com/bfs/archive/a.jpg";
@@ -58,4 +72,53 @@ test("cover tiers round up device pixels and respect the short side of known art
     assert.equal(requests([{ key:"id", url, width, height }], 480)[0].url,
       "https://i0.hdslb.com/album.jpg@240w_240h_1c.webp?sign=a@b");
   }
+});
+
+test("displayThumbnailUrl upgrades Bilibili HTTP cover URLs while keeping loopback URLs intact", () => {
+  assert.equal(
+    displayThumbnailUrl("  http://i0.hdslb.com/bfs/archive/pic.jpg@200w.webp?sign=a@b  "),
+    "https://i0.hdslb.com/bfs/archive/pic.jpg?sign=a@b",
+  );
+  assert.equal(
+    displayThumbnailUrl("http://archive.biliimg.com/bfs/archive/pic.jpg"),
+    "https://archive.biliimg.com/bfs/archive/pic.jpg",
+  );
+  assert.equal(
+    displayThumbnailUrl("http://127.0.0.1:8080/cover.jpg"),
+    "http://127.0.0.1:8080/cover.jpg",
+  );
+  assert.equal(displayThumbnailUrl("   "), "");
+});
+
+test("cover buckets and fallback chains align square spotlight with StackedCover and fall back to original", () => {
+  const url = "http://i1.hdslb.com/bfs/archive/demo.jpg?token=x";
+  assert.equal(coverBucketUrl(url, "thumb"), "https://i1.hdslb.com/bfs/archive/demo.jpg@64w_64h_1c.webp?token=x");
+  assert.equal(coverBucketUrl(url, "square"), "https://i1.hdslb.com/bfs/archive/demo.jpg@320w_320h_1c.webp?token=x");
+  assert.equal(coverBucketUrl(url, "wide"), "https://i1.hdslb.com/bfs/archive/demo.jpg@384w_216h_1c.webp?token=x");
+  assert.deepEqual(coverFallbackChain(url, "square"), [
+    "https://i1.hdslb.com/bfs/archive/demo.jpg@320w_320h_1c.webp?token=x",
+    "https://i1.hdslb.com/bfs/archive/demo.jpg?token=x",
+  ]);
+  assert.deepEqual(coverFallbackChain("https://example.com/pic.png", "square"), ["https://example.com/pic.png"]);
+  assert.deepEqual(coverFallbackChain("  ", "square"), []);
+});
+
+test("shared cover cache tracks loaded/failed TTL and deduplicates concurrent retries", async () => {
+  resetCoverImageCache();
+  const url = "https://i0.hdslb.com/bfs/archive/cache-test.jpg@320w_320h_1c.webp";
+  assert.equal(isCoverLoaded(url), false);
+  markCoverLoaded(url);
+  assert.equal(isCoverLoaded(url), true);
+  assert.equal(isCoverFailed(url, 1000), false);
+
+  markCoverFailed(url, 1000);
+  assert.equal(isCoverLoaded(url), false);
+  assert.equal(isCoverFailed(url, 1000 + 299_999), true);
+  assert.equal(isCoverFailed(url, 1000 + 300_000), false, "expired failure is cleared automatically");
+
+  const first = waitCoverRetry(url, 15);
+  const second = waitCoverRetry(url, 15);
+  assert.equal(first, second, "concurrent retries for the same cover URL are coalesced");
+  await first;
+  resetCoverImageCache();
 });

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import Icon from "../../../app/components/Icon.vue";
+import CoverImage from "../../library/components/CoverImage.vue";
 import type { headerCallbacks } from "../../../app/header-discovery.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
-import { displayThumbnailUrl, formatHomeTrackDuration, formatPlayCount, homeTrackThumbnail, isBvId } from "../../../shared/track-utils.ts";
+import { formatHomeTrackDuration, formatPlayCount, isBvId } from "../../../shared/track-utils.ts";
 import { isMusicVideo, visibleHeaderTracks } from "../header-search-state.ts";
 import type { HeaderSearchSnapshot, SearchTab } from "../header-search-state.ts";
 
@@ -51,7 +52,7 @@ function matchedPlaylists() {
 
 function playlistCover(list: ApplicationSnapshot["library"]["playlists"][number]): string {
   const entry = list.items[0];
-  return entry ? homeTrackThumbnail(entry.kind === "video" ? entry.video.thumbnailUrl : entry.thumbnailUrl) : "";
+  return entry ? (entry.kind === "video" ? entry.video.thumbnailUrl : entry.thumbnailUrl) : "";
 }
 
 let boundInput: HTMLInputElement | null = null;
@@ -131,7 +132,7 @@ function hotKeyword(title: string): string {
                   </div>
                 </article>
                 <article v-for="song in model.results.slice(0, 1)" :key="song.bvid" class="header-match">
-                  <span class="header-match-cover"><img v-if="song.thumbnailUrl" :src="displayThumbnailUrl(song.thumbnailUrl)" alt="" referrerpolicy="no-referrer" /><Icon v-else name="note" :size="21" /></span>
+                  <span class="header-match-cover"><CoverImage :src="song.thumbnailUrl" bucket="square" :icon-size="21" /></span>
                   <div><h3 :title="song.title">{{ song.title }}</h3><p>{{ timeAndPlays(song) }}</p></div>
                   <button type="button" class="header-match-play" :aria-label="`播放${song.title}`" @click="callbacks.play(model.results, 0)"><Icon name="play" :size="15" /></button>
                 </article>
@@ -143,7 +144,7 @@ function hotKeyword(title: string): string {
                 <ul v-if="songs().length" class="header-song-list" aria-label="可播放的即时搜索结果">
                   <li v-for="(song, index) in songs()" :key="song.bvid" class="header-song-row" :data-preview-selected="model.selected === index">
                     <button type="button" class="header-song-main" :aria-label="`播放${song.title}`" @click="callbacks.play(songs(), index)">
-                      <span class="header-song-cover"><img v-if="song.thumbnailUrl" :src="homeTrackThumbnail(song.thumbnailUrl)" alt="" referrerpolicy="no-referrer" /><Icon v-else name="note" :size="15" /></span>
+                      <span class="header-song-cover"><CoverImage :src="song.thumbnailUrl" bucket="thumb" :icon-size="15" /></span>
                       <span><strong :title="song.title">{{ song.title }}</strong><small>{{ song.uploader }}<template v-if="Number(song.playCount) > 0"> · {{ formatPlayCount(song.playCount) }}播放</template></small></span>
                     </button>
                     <span class="header-song-time">{{ formatHomeTrackDuration(song.durationSeconds) }}</span>
@@ -160,7 +161,7 @@ function hotKeyword(title: string): string {
                 <section class="header-preview-section">
                   <h2>相关歌单 <small>资料库</small></h2>
                   <button v-for="list in matchedPlaylists().slice(0, model.tab === 'all' ? 3 : 8)" :key="list.id" type="button" class="header-related-playlist" @click="callbacks.openPlaylist(list.id)">
-                    <span class="header-song-cover"><img v-if="playlistCover(list)" :src="playlistCover(list)" alt="" referrerpolicy="no-referrer" /><Icon v-else name="note" :size="15" /></span>
+                    <span class="header-song-cover"><CoverImage :src="playlistCover(list)" bucket="thumb" :icon-size="15" /></span>
                     <span><strong>{{ list.name }}</strong><small>{{ list.items.length }} 首</small></span>
                   </button>
                   <p v-if="!matchedPlaylists().length" class="header-preview-empty">暂无匹配的本地歌单</p>
@@ -169,7 +170,7 @@ function hotKeyword(title: string): string {
                   <h2>相关 MV / 现场</h2>
                   <div v-if="videos().length" class="header-preview-videos">
                     <button v-for="video in videos().slice(0, 2)" :key="video.bvid" type="button" :title="video.title" @click="callbacks.openVideo(video.bvid)">
-                      <span><img v-if="video.thumbnailUrl" :src="displayThumbnailUrl(video.thumbnailUrl)" alt="" referrerpolicy="no-referrer" /><Icon v-else name="note" :size="18" />
+                      <span><CoverImage :src="video.thumbnailUrl" bucket="wide" :icon-size="18" />
                         <small>{{ formatHomeTrackDuration(video.durationSeconds) }}</small></span>
                       <strong>{{ video.title }}</strong>
                     </button>

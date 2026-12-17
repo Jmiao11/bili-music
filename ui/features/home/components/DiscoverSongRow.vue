@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import Icon from "../../../app/components/Icon.vue";
-import { formatHomeTrackDuration, formatPlayCount, homeTrackThumbnail } from "../../../shared/track-utils.ts";
+import { formatHomeTrackDuration, formatPlayCount } from "../../../shared/track-utils.ts";
 import type { DiscoveryTrack } from "../discover-content.ts";
+import CoverImage from "../../library/components/CoverImage.vue";
 
 defineProps<{ track: DiscoveryTrack; rank?: number; badge?: string; showPlays?: boolean; active?: boolean }>();
 </script>
@@ -11,8 +12,7 @@ defineProps<{ track: DiscoveryTrack; rank?: number; badge?: string; showPlays?: 
     :aria-current="active ? 'true' : undefined" :aria-label="`播放${track.title}`" :title="track.title">
     <span v-if="rank !== undefined" class="discover-rank" :data-rank="rank">{{ rank }}</span>
     <span class="discover-song-cover">
-      <img v-if="track.thumbnailUrl" :src="homeTrackThumbnail(track.thumbnailUrl)" alt="" loading="lazy" referrerpolicy="no-referrer" />
-      <Icon v-else name="note" :size="14" />
+      <CoverImage :src="track.thumbnailUrl" bucket="thumb" :icon-size="14" />
     </span>
     <span class="discover-song-copy">
       <strong>{{ track.title }}</strong><span v-if="track.uploader">{{ track.uploader }}</span>

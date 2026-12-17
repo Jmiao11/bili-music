@@ -658,7 +658,8 @@ fn clean_title(value: &str) -> String {
     html_escape::decode_html_entities(&without_highlights).into_owned()
 }
 
-fn normalize_thumbnail_url(value: &str) -> String {
+pub(crate) fn normalize_thumbnail_url(value: &str) -> String {
+    let value = value.trim();
     if value.starts_with("//") {
         format!("https:{value}")
     } else if let Some(value) = value.strip_prefix("http://") {
@@ -1356,9 +1357,10 @@ fn unix_timestamp() -> u64 {
 mod tests {
     use super::{
         classify_search_content, clean_title, duration_score, exact_phrase_match_score,
-        normalize_search_order, normalize_search_text, parse_duration, rank_search_response,
-        read_optional_buvid_cookies, rerank_search_results, stable_sort_scored_results,
-        ContentType, RawSearchVideo, ScoredSearchVideo, SearchScore, SearchVideo, SortMode,
+        normalize_search_order, normalize_search_text, normalize_thumbnail_url, parse_duration,
+        rank_search_response, read_optional_buvid_cookies, rerank_search_results,
+        stable_sort_scored_results, ContentType, RawSearchVideo, ScoredSearchVideo, SearchScore,
+        SearchVideo, SortMode,
     };
     use crate::wbi::{gen_mixin_key, sign_parameters};
     use std::collections::BTreeMap;
@@ -1403,6 +1405,35 @@ mod tests {
         assert_eq!(parse_duration("03:07"), Some(187));
         assert_eq!(parse_duration("1:02:03"), Some(3723));
         assert_eq!(parse_duration("1:99"), None);
+    }
+
+    #[test]
+    fn normalizes_thumbnail_urls_and_treats_blank_pic_as_empty() {
+        assert_eq!(
+            normalize_thumbnail_url("//i0.hdslb.com/bfs/archive/a.jpg"),
+            "https://i0.hdslb.com/bfs/archive/a.jpg"
+        );
+        assert_eq!(
+            normalize_thumbnail_url(" http://i0.hdslb.com/bfs/archive/a.jpg "),
+            "https://i0.hdslb.com/bfs/archive/a.jpg"
+        );
+        assert_eq!(
+            normalize_thumbnail_url(" https://i0.hdslb.com/bfs/archive/a.jpg "),
+            "https://i0.hdslb.com/bfs/archive/a.jpg"
+        );
+        assert_eq!(normalize_thumbnail_url("   "), "");
+        assert_eq!(normalize_thumbnail_url(""), "");
+
+        let raw: RawSearchVideo = serde_json::from_value(serde_json::json!({
+            "type": "video",
+            "bvid": "BV1xx411c7mD",
+            "title": "Song",
+            "author": "UP",
+            "pic": "  \t ",
+            "duration": "03:07"
+        }))
+        .unwrap();
+        assert_eq!(SearchVideo::from_raw(raw).unwrap().thumbnail_url, "");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use crate::guest_playurl::GuestPlayurlClient;
 use crate::library::{snapshot_from_input, TrackSnapshot, TrackSnapshotInput};
+use crate::search::normalize_thumbnail_url;
 use bilibili_music_core::{BILIBILI_REFERER, DESKTOP_USER_AGENT};
 use reqwest::{
     header::{COOKIE, REFERER, USER_AGENT},
@@ -269,7 +270,7 @@ fn collect_page(
                 .unwrap_or_default(),
             title: raw.title.unwrap_or_default(),
             uploader: raw.upper.and_then(|u| u.name).unwrap_or_default(),
-            thumbnail_url: raw.cover.unwrap_or_default(),
+            thumbnail_url: normalize_thumbnail_url(raw.cover.as_deref().unwrap_or_default()),
             duration_seconds: raw.duration.unwrap_or_default(),
         };
         match snapshot_from_input(input) {
@@ -421,6 +422,34 @@ mod tests {
         assert_eq!(page.items[0].title, "未命名视频");
         assert_eq!(page.items[0].uploader, "未知 UP 主");
         assert!(!page.truncated);
+    }
+
+    #[test]
+    fn imported_covers_are_normalized() {
+        for (index, (cover, expected)) in [
+            (
+                Some(" //i0.hdslb.com/bfs/archive/cover.jpg "),
+                "https://i0.hdslb.com/bfs/archive/cover.jpg",
+            ),
+            (
+                Some(" http://i0.hdslb.com/bfs/archive/cover.jpg "),
+                "https://i0.hdslb.com/bfs/archive/cover.jpg",
+            ),
+            (
+                Some(" https://i0.hdslb.com/bfs/archive/cover.jpg "),
+                "https://i0.hdslb.com/bfs/archive/cover.jpg",
+            ),
+            (Some("   "), ""),
+            (None, ""),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut item = media(index + 1, Some(0));
+            item.cover = cover.map(str::to_owned);
+            let page = collect_page("1".into(), data(vec![item], false), &[]).unwrap();
+            assert_eq!(page.items[0].thumbnail_url, expected, "{cover:?}");
+        }
     }
 
     #[test]

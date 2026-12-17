@@ -88,11 +88,13 @@ function shouldOpenPastedBvPages(pending: { bvid: string; requestVersion: number
 }
 
 function displayThumbnailUrl(url: string): string {
-  if (!url) {
+  const trimmed = typeof url === "string" ? url.trim() : "";
+  if (!trimmed) {
     return "";
   }
-  return url
+  return trimmed
     .replace(/^\/\//, "https://")
+    .replace(/^http:\/\/([^/?#]*\.(?:hdslb|biliimg)\.com)(?=\/|$)/i, "https://$1")
     .replace(/^([^?#]*?)@[^/?#]*(?=[?#]|$)/, "$1");
 }
 

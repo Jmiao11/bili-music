@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shallowRef } from "vue";
 import Icon from "../../../app/components/Icon.vue";
 import type { PageCallbacks } from "../../../app/root-controls.ts";
 import type { HomeSnapshot } from "../../../store/app-state.ts";
@@ -6,18 +7,29 @@ import type { RecentSnapshot } from "../../recent/recent-state.ts";
 import type { TrackListModel } from "../../tracks/root-lists.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
-import { displayThumbnailUrl, formatHomeTrackDuration, formatPlayCount } from "../../../shared/track-utils.ts";
+import { formatHomeTrackDuration, formatPlayCount } from "../../../shared/track-utils.ts";
 import { formatAiGeneratedDate, formatHomeUpdatedAt, homeFeeds } from "../home-view.ts";
 import type { HomeFeed } from "../home-view.ts";
 import { musicChannels } from "../../../store/app-state.ts";
 import { discoveryContent, feedTracks } from "../discover-content.ts";
 import type { DiscoveryEntry, DiscoveryTrack } from "../discover-content.ts";
 import DiscoverSongRow from "./DiscoverSongRow.vue";
+import CoverImage from "../../library/components/CoverImage.vue";
 import StackedCover from "../../library/components/StackedCover.vue";
 import { coverWindow } from "../../library/cover-art.ts";
 import type { CoverTone, CoverTrack } from "../../library/cover-art.ts";
 
-const props = defineProps<{ home: HomeSnapshot; items: RecentSnapshot["items"]; library: ApplicationSnapshot["library"]; day: number; list: TrackListModel | null; currentBvid: string; callbacks: PageCallbacks; focusRefs: Pick<typeof mainWindowRefs, "homeFeedBack" | "channelOpen" | "homeFeedCardOpen"> }>();
+const props = defineProps<{ home: HomeSnapshot; items: RecentSnapshot["items"]; library: ApplicationSnapshot["library"]; day: number; list: TrackListModel | null; currentBvid: string; callbacks: PageCallbacks; focusRefs: Pick<typeof mainWindowRefs, "homeFeedBack" | "channelOpen" | "channelPreview" | "homeFeedCardOpen"> }>();
+const spotlightBackdrop = shallowRef<{ bvid: string; url: string }>({ bvid: "", url: "" });
+function onSpotlightCover(bvid: string, url: string): void {
+  if (spotlightBackdrop.value.bvid === bvid && spotlightBackdrop.value.url === url) return;
+  spotlightBackdrop.value = { bvid, url };
+}
+function spotlightStyle(bvid: string) {
+  return spotlightBackdrop.value.bvid === bvid && spotlightBackdrop.value.url
+    ? { "--spotlight-image": `url(${JSON.stringify(spotlightBackdrop.value.url)})` }
+    : undefined;
+}
 const lists = ["ranking", "newSongs"] as const;
 const orders = [
   { id: "default", title: "推荐排序" },
@@ -141,10 +153,9 @@ function seedLabel(): string {
           <h2 id="discover-spotlight-title" class="discover-heading">今日精选</h2>
           <button v-if="content().nextSpotlight" type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" @click="changeSpotlight">换一首</button>
         </header>
-        <div v-for="spotlight in spotlightEntries()" :key="spotlight.track.bvid" class="discover-spotlight" :style="spotlight.track.thumbnailUrl ? { '--spotlight-image': `url(${JSON.stringify(displayThumbnailUrl(spotlight.track.thumbnailUrl))})` } : undefined">
+        <div v-for="spotlight in spotlightEntries()" :key="spotlight.track.bvid" class="discover-spotlight" :style="spotlightStyle(spotlight.track.bvid)">
           <div class="discover-spotlight-cover">
-            <img v-if="spotlight.track.thumbnailUrl" :src="displayThumbnailUrl(spotlight.track.thumbnailUrl)" alt="" referrerpolicy="no-referrer" />
-            <Icon v-else name="note" :size="32" />
+            <CoverImage :src="spotlight.track.thumbnailUrl" bucket="square" :lazy="false" :icon-size="32" @resolved="url => onSpotlightCover(spotlight.track.bvid, url)" />
           </div>
           <div class="discover-spotlight-copy">
             <span class="discover-spotlight-label">{{ formatHomeTrackDuration(spotlight.track.durationSeconds) }}<span v-if="Number(spotlight.track.playCount) > 0"> · {{ formatPlayCount(spotlight.track.playCount) }}播放</span></span>
@@ -206,7 +217,7 @@ function seedLabel(): string {
         <p v-else class="discover-empty">{{ home.feed[source].busy ? '正在加载…' : home.feed[source].notice || '暂无更多曲目' }}</p>
       </section>
 
-      <section class="channel-preview" :aria-busy="content().channel.busy">
+      <section :ref="node => focusRefs.channelPreview(node as HTMLElement | null)" class="channel-preview" :aria-busy="content().channel.busy">
         <header class="discover-section-head">
           <h2 class="discover-heading">音乐频道</h2>
           <div class="discover-tabs" role="group" aria-label="音乐频道">
@@ -225,8 +236,7 @@ function seedLabel(): string {
           <article v-for="(track, index) in content().batch.rows" :key="track.bvid" class="channel-tile">
             <button type="button" class="channel-track" :aria-current="currentBvid === track.bvid ? 'true' : undefined" :title="track.title" @click="callbacks.playDiscovery(content().batch.rows, index)">
               <span class="channel-art">
-                <img v-if="track.thumbnailUrl" :src="displayThumbnailUrl(track.thumbnailUrl)" loading="lazy" alt="" referrerpolicy="no-referrer" />
-                <Icon v-else name="note" :size="26" />
+                <CoverImage :src="track.thumbnailUrl" bucket="wide" :icon-size="26" />
                 <span class="channel-play"><Icon name="play" :size="17" /></span>
                 <span class="channel-length">{{ formatHomeTrackDuration(track.durationSeconds) }}</span>
               </span>
@@ -255,7 +265,7 @@ function seedLabel(): string {
       <ul class="home-recent-items">
         <li v-for="(item, index) in items.slice(0, 10)" :key="item.bvid">
           <button type="button" :title="item.title" class="home-recent-item" @click="callbacks.playRecent(index)">
-            <span class="home-recent-cover"><img v-if="item.thumbnailUrl" :src="displayThumbnailUrl(item.thumbnailUrl)" alt="" loading="lazy" referrerpolicy="no-referrer" /><span class="recent-play-hint" aria-hidden="true"><Icon name="play" :size="14" /></span></span>
+            <span class="home-recent-cover"><CoverImage :src="item.thumbnailUrl" bucket="thumb" :icon-size="14" /><span class="recent-play-hint" aria-hidden="true"><Icon name="play" :size="14" /></span></span>
             <span class="home-recent-track">{{ item.title }}</span>
             <span class="home-recent-uploader">{{ item.uploader }}</span>
           </button>

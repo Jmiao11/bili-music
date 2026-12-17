@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { QueueDrawerRow } from "../queue-drawer-view.ts";
-import { displayThumbnailUrl, formatDuration } from "../../../shared/track-utils.ts";
+import { formatDuration } from "../../../shared/track-utils.ts";
 import Icon from "../../../app/components/Icon.vue";
+import CoverImage from "../../library/components/CoverImage.vue";
 defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; toggle: (row: QueueDrawerRow) => void; choose: (index: number) => void }>();
 </script>
 <template>
@@ -9,7 +10,7 @@ defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; toggle: (ro
     <template v-if="row.entry.collection"><span class="queue-title">{{ row.entry.title }}</span><span class="queue-meta">合集 {{ row.entry.collection.data.videoCount }}</span></template>
     <template v-else>
       <span class="queue-number">{{ index + 1 }}</span>
-      <img draggable="false" v-if="row.entry.thumbnailUrl" :src="displayThumbnailUrl(row.entry.thumbnailUrl)" alt="" loading="lazy" referrerpolicy="no-referrer" /><span v-else class="queue-cover"></span>
+      <CoverImage :src="row.entry.thumbnailUrl" bucket="thumb" :draggable="false" placeholder-class="queue-cover" />
       <span class="queue-text"><span class="queue-title">{{ row.entry.title }}</span><span class="queue-meta">{{ row.entry.uploader }}</span></span>
       <span class="queue-meta">{{ formatDuration(row.entry.durationSeconds) }}</span>
     </template>

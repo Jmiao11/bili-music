@@ -1,5 +1,6 @@
 mod matching;
 
+use crate::search::normalize_thumbnail_url;
 use matching::{
     candidates_from_search_response, extract_keywords, judge_confidence, rank_candidates,
     should_skip_auto,
@@ -536,11 +537,12 @@ fn collection_from_response(
         .and_then(|data| data.view)
         .ok_or("视频详情缺少 View")?;
     let raw_season = view.ugc_season.ok_or("该视频没有合集")?;
-    let cover = raw_season
-        .get("cover")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
+    let cover = normalize_thumbnail_url(
+        raw_season
+            .get("cover")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default(),
+    );
     let season: ViewSeason =
         serde_json::from_value(raw_season).map_err(|_| "合集详情格式异常".to_owned())?;
     if season.id != id {
@@ -568,7 +570,9 @@ fn collection_from_response(
                 bvid: episode.bvid,
                 title: episode.title,
                 uploader: uploader.to_owned(),
-                thumbnail_url: episode.arc.pic.unwrap_or_default(),
+                thumbnail_url: normalize_thumbnail_url(
+                    episode.arc.pic.as_deref().unwrap_or_default(),
+                ),
                 duration_seconds: episode.arc.duration.unwrap_or_default(),
                 play_count: episode.arc.stat.and_then(|stat| stat.view),
                 pubdate: episode.arc.pubdate,
@@ -1482,6 +1486,50 @@ mod tests {
                 collection_from_response(serde_json::from_value(value).unwrap(), 42).unwrap();
             assert_eq!(parsed_cover, cover.as_str().unwrap_or_default());
         }
+    }
+
+    #[test]
+    fn collection_cover_and_episode_pics_are_normalized() {
+        for (raw, expected) in [
+            (
+                " //i0.hdslb.com/bfs/archive/cover.jpg ",
+                "https://i0.hdslb.com/bfs/archive/cover.jpg",
+            ),
+            (
+                " http://i0.hdslb.com/bfs/archive/cover.jpg ",
+                "https://i0.hdslb.com/bfs/archive/cover.jpg",
+            ),
+            (
+                " https://i0.hdslb.com/bfs/archive/cover.jpg ",
+                "https://i0.hdslb.com/bfs/archive/cover.jpg",
+            ),
+            ("   ", ""),
+            ("", ""),
+        ] {
+            let response: ViewDetailResponse = serde_json::from_value(serde_json::json!({
+                "code": 0,
+                "data": { "View": { "ugc_season": { "id": 42, "title": "合集", "cover": raw, "ep_count": 1, "sections": [
+                    { "episodes": [
+                        { "bvid": "BV0000000001", "title": "第一首", "arc": { "pic": raw } }
+                    ] }
+                ] } } }
+            }))
+            .unwrap();
+            let (_, items, cover) = collection_from_response(response, 42).unwrap();
+            assert_eq!(cover, expected, "cover {raw:?}");
+            assert_eq!(items[0].thumbnail_url, expected, "episode {raw:?}");
+        }
+
+        let missing: ViewDetailResponse = serde_json::from_value(serde_json::json!({
+            "code": 0,
+            "data": { "View": { "ugc_season": { "id": 42, "title": "合集", "ep_count": 1, "sections": [
+                { "episodes": [{ "bvid": "BV0000000001", "title": "第一首", "arc": {} }] }
+            ] } } }
+        }))
+        .unwrap();
+        let (_, items, cover) = collection_from_response(missing, 42).unwrap();
+        assert_eq!(cover, "");
+        assert_eq!(items[0].thumbnail_url, "");
     }
 
     #[test]
