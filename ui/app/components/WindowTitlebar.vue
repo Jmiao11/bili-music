@@ -45,11 +45,11 @@ const textWidth = () => (2 + Array.from(props.model.pillText).reduce((width, cha
           <button v-if="model.ready" class="window-control-button window-discover-maximize" type="button" :aria-label="maximized ? '还原' : '最大化'" @click="callbacks?.maximize()">
             <Icon name="external" :size="14" />
           </button>
-          <button v-if="model.ready && !immersive" class="window-control-button" type="button" aria-label="切换侧边栏" @click="callbacks?.sidebar()">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 2v10h5V5zm7 0v10h5V5z" /></svg>
+          <button v-if="model.ready && !immersive" class="window-control-button" type="button" aria-label="切换侧边栏" title="切换侧边栏" @click="callbacks?.sidebar()">
+            <Icon name="panelLeft" :size="15" />
           </button>
           <button id="mini-player-button" class="window-control-button" type="button" aria-label="迷你播放器" title="迷你播放器">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-4v1.2h2v1.3h-7v-1.3h2V10.5h-4Zm1.5 1.3v4.4h7V4.8Z" /></svg>
+            <Icon name="pictureInPicture" :size="15" />
           </button>
           <div class="window-controls" aria-label="窗口控制">
             <button id="window-minimize-button" class="window-control-button" type="button" aria-label="最小化" title="最小化">

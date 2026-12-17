@@ -13,7 +13,7 @@ import { invoke } from "../platform/runtime-api.ts";
 import { windowReady } from "./main-window-ready.ts";
 import { headerCallbacks, headerShortcut, initializeDiscoveryHeader } from "./header-discovery.ts";
 import { installHeaderDiscovery } from "./header-discovery-port.ts";
-import { audio, closeLibraryModalButton, homeFeedRefs, homeHintApply, installHomeRankingRetry, libraryModal, pagesModal, pagesModalClose, pagesModalRestoreAll, refreshRankingButton, searchResults } from "../platform/main-window-refs.ts";
+import { audio, closeLibraryModalButton, homeFeedRefs, homeHintApply, installChannelPreviewWatcher, installHomeRankingRetry, libraryModal, pagesModal, pagesModalClose, pagesModalRestoreAll, refreshRankingButton, searchResults } from "../platform/main-window-refs.ts";
 import { clearPlaybackNotice, initPlaybackNotice } from "../features/playback/playback-notice.ts";
 import { isBvId } from "../shared/track-utils.ts";
 import { initPlaybackDiagnostics } from "../features/playback/playback-diagnostics.ts";
@@ -311,10 +311,21 @@ const initialHome = getApplicationStore().actions.refreshAiKeyState(true);
 installHeaderDiscovery(headerCallbacks);
 void windowReady.then(() => window.requestAnimationFrame(initializeDiscoveryHeader));
 let channelObserver: IntersectionObserver | null = null;
+let channelObservationPending = false;
 function stopChannelObserver(): void {
+  channelObservationPending = false;
   channelObserver?.disconnect();
   channelObserver = null;
 }
+installChannelPreviewWatcher(node => {
+  if (!channelObservationPending) return;
+  if (!node) {
+    channelObserver?.disconnect();
+    channelObserver = null;
+    return;
+  }
+  scheduleVisibleChannel();
+});
 function loadVisibleChannel() {
   stopChannelObserver();
   const store = getApplicationStore();
@@ -332,8 +343,9 @@ function scheduleVisibleChannel(): void {
   if (active.busy || (active.fetchedAt > 0 && window.Date.now() - active.fetchedAt < 600_000 && !active.error)) return;
   const target = homeFeedRefs.channelPreview;
   if (target && typeof window.IntersectionObserver === "function") {
+    channelObservationPending = true;
     channelObserver = new window.IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) loadVisibleChannel();
+      if (!target.hidden && entries.some(entry => entry.isIntersecting)) loadVisibleChannel();
     }, { root: homeFeedRefs.viewport, rootMargin: "200px 0px" });
     channelObserver.observe(target);
     return;

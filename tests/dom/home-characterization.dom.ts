@@ -1017,18 +1017,18 @@ test("今日精选使用统一压缩图、避免背景双发竞争，并具备�
   await h.home.refreshAiKeyState();
   const spotlight = h.doc.querySelector<HTMLElement>(".discover-spotlight")!;
   const coverImg = spotlight.querySelector<HTMLImageElement>(".discover-spotlight-cover img")!;
-  assert.equal(coverImg.getAttribute("src"), `${coverBase}@320w_320h_1c.webp`, "今日精选与卡片共享 320w 压缩桶");
+  assert.equal(coverImg.getAttribute("src"), `${coverBase}@384w_216h_1c.webp`, "今日精选使用 16:9 宽幅压缩桶保留视频封面构图");
   assert.equal(spotlight.style.getPropertyValue("--spotlight-image"), "", "主封面加载完成前不触发 CSS 背景重复请求");
 
   // 主封面加载成功后才绑定同一缓存 URL 到背景光晕。
   await h.fire(coverImg, "load");
-  assert.match(spotlight.style.getPropertyValue("--spotlight-image"), /spotlight-unique\.jpg@320w_320h_1c\.webp/);
+  assert.match(spotlight.style.getPropertyValue("--spotlight-image"), /spotlight-unique\.jpg@384w_216h_1c\.webp/);
 
-  // 切换到第二首，测试 320w 失败 -> 降级原图 -> 原图失败后有限重试 1 次 -> 仍失败展示音符占位而非破损图。
+  // 切换到第二首，测试 384w 宽幅图失败 -> 降级原图 -> 原图失败后有限重试 1 次 -> 仍失败展示音符占位而非破损图。
   await h.fire(h.doc.querySelector(".discover-lead-section header button")!, "click");
   const nextSpotlight = h.doc.querySelector<HTMLElement>(".discover-spotlight")!;
   const secondImg = nextSpotlight.querySelector<HTMLImageElement>(".discover-spotlight-cover img")!;
-  assert.equal(secondImg.getAttribute("src"), `${brokenBase}@320w_320h_1c.webp`);
+  assert.equal(secondImg.getAttribute("src"), `${brokenBase}@384w_216h_1c.webp`);
 
   await h.fire(secondImg, "error");
   const fallbackImg = nextSpotlight.querySelector<HTMLImageElement>(".discover-spotlight-cover img")!;
@@ -1090,4 +1090,70 @@ test("搜索风控冷却一致性：后端先解锁即校准清零，休眠过�
   await h.store.actions.discovery.select("folk");
   await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
   assert.equal(h.store.getState().search.cooldownRemaining, 30, "切入搜索页自动同步其他入口触发的共享冷却");
+});
+
+test("改版首页提供独立 AI 入口、精选快捷操作、两列推荐行操作及统一外壳图标", async t => {
+  const h = await realFixture({ playback: true });
+  t.after(h.dispose);
+  const songs = channelTracks(600, 14);
+  const base = responses();
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: true };
+    if (command === "get_saved_recommendations") return { version: 1, items: songs.slice(0, 3), generated_at: Math.floor(h.clock() / 1000), description: "深夜放松歌单" };
+    if (command === "get_music_ranking") {
+      return {
+        section: { date: args.today, fetchedAt: h.clock(), items: songs },
+        newSongs: songs.slice(4, 10),
+        sequence: 1,
+        requestAt: h.clock(),
+        restricted: false,
+        error: null,
+        available: args.source === "forYou",
+      };
+    }
+    if (command === "search_videos") return channelTracks(700, 6);
+    if (command === "list_playlists") return [{ id: "pl-test", name: "测试歌单", items: [], createdAt: "1" }];
+    return base(command);
+  });
+  await h.home.refreshAiKeyState();
+  await h.store.actions.discovery.select("cover");
+
+  // AI 推荐位于独立横幅区块，不再混入“为你推荐”标题栏内。
+  const aiSection = h.doc.querySelector(".discover-ai-section")!;
+  assert.ok(aiSection.querySelector('[data-feed="ai"]'));
+  assert.equal(h.doc.querySelector('#discover-playlists [data-feed="ai"]'), null);
+  assert.equal(aiSection.querySelector(".discover-ai-desc")?.textContent, "深夜放松歌单");
+
+  // 今日精选展示来源标识，且无装饰波形，支持加入歌单与下一首播放交互。
+  assert.equal(h.doc.querySelector(".discover-wave"), null);
+  assert.equal(h.doc.querySelector(".discover-spotlight-source")?.textContent, "为你推荐");
+  const spotlightAdd = h.doc.querySelector<HTMLButtonElement>('.discover-spotlight-actions [aria-label="加入歌单"]')!;
+  const spotlightQueueNext = h.doc.querySelector<HTMLButtonElement>('.discover-spotlight-actions [aria-label="下一首播放"]')!;
+  assert.ok(spotlightAdd);
+  assert.ok(spotlightQueueNext);
+  await h.fire(spotlightQueueNext, "click");
+  assert.equal(h.store.getState().playbackQueue.queue.some(item => item.bvid === songs[0].bvid), true, "今日精选支持直接加入下一首播放");
+
+  // 为你推荐行与频道卡片均提供收藏与加入歌单快捷按钮并可触发收藏命令；探索栏可切换频道预览。
+  const pickFavorite = h.doc.querySelector<HTMLButtonElement>('.recommendation-grid .discover-pick-row [aria-label="收藏"]')!;
+  assert.ok(pickFavorite);
+  assert.ok(h.doc.querySelector('.recommendation-grid .discover-pick-row [aria-label="加入歌单"]'));
+  await h.fire(h.doc.querySelector('[data-channel="cover"]')!, "click");
+  assert.equal(h.doc.querySelector<HTMLElement>(".channel-preview")?.hidden, false);
+  const rankingTab = h.doc.querySelector<HTMLButtonElement>("#tab-discover-ranking")!;
+  await h.fire(rankingTab, "click");
+  assert.equal(h.doc.querySelector<HTMLElement>("#discover-charts")?.hidden, false);
+  await h.fire(rankingTab, "keydown", { key: "ArrowRight" });
+  assert.equal(h.doc.querySelector<HTMLElement>("#discover-new")?.hidden, false);
+  await h.fire(h.doc.querySelector('[data-channel="cover"]')!, "click");
+  assert.equal(h.doc.querySelector<HTMLElement>(".channel-preview")?.hidden, false);
+  assert.ok(h.doc.querySelector('.channel-tile .channel-tile-action[aria-label="收藏"]'));
+  assert.ok(h.doc.querySelector('.channel-tile .channel-tile-action[aria-label="加入歌单"]'));
+  const favCallsBefore = h.calls.filter(call => call.command === "toggle_favorite").length;
+  await h.fire(pickFavorite, "click");
+  assert.equal(h.calls.filter(call => call.command === "toggle_favorite").length, favCallsBefore + 1);
+
+  // 侧栏导航项统一复用 Icon.vue（svg.ui-icon）。
+  const navIcons = h.doc.querySelectorAll("#sidebar .nav-item svg.ui-icon");
+  assert.equal(navIcons.length, 7);
 });

@@ -4,7 +4,7 @@ import LyricsDisplay from "./LyricsDisplay.vue";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../../playback/root-playback.ts";
 import { projectPlaybackProgress } from "../../playback/playback-display-view.ts";
-const props = defineProps<{draftBindings:typeof draftBindings; display: ApplicationSnapshot["playbackDisplay"]; controls: PlaybackControls; lyrics: ApplicationSnapshot["lyricsDisplay"]; callbacks: PlaybackCallbacks }>();
+const props = defineProps<{draftBindings:typeof draftBindings; display: ApplicationSnapshot["playbackDisplay"]; controls: PlaybackControls; lyrics: ApplicationSnapshot["lyricsDisplay"]; callbacks: PlaybackCallbacks}>();
 const timeline = () => projectPlaybackProgress(props.display);
 const playing = () => props.display.view.buttonVersion ? String(props.display.buttonPlaying) : undefined;
 </script>

@@ -5,8 +5,7 @@ import type { QueueDrawerView } from "../../features/playback/queue-drawer-view.
 import type { queueDrawerCallbacks } from "../../features/playback/queue-drawer.ts";
 import type { ShellProjection } from "../shell-projection.ts";
 import type { ShellStages,SidebarPresentation } from "../shell-stages.ts";
-import type { ImageForegroundPresentation } from "../../features/settings/dynamic-background.ts";
-import type { DynamicBackgroundPresentation } from "../../features/settings/dynamic-background.ts";
+import type { DynamicBackgroundPresentation, ImageForegroundPresentation } from "../../features/settings/dynamic-background.ts";
 import type { RootModals } from "../root-modals.ts";
 import type { libraryCallbacks, pagesCallbacks } from "../root-modals.ts";
 import type {SettingsControls} from "../../features/settings/settings-controls.ts";

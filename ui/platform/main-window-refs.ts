@@ -4,6 +4,7 @@ const audio=document.querySelector<HTMLAudioElement>("#audio")!;
 let searchResults: HTMLUListElement;
 let homeRankingError: HTMLParagraphElement | null = null;
 let homeRankingRetry: (() => void) | null = null;
+let channelPreviewChanged: ((node: HTMLElement | null) => void) | null = null;
 const homeFeedRefs = { viewport: null as HTMLElement | null, channel: null as HTMLButtonElement | null, channelPreview: null as HTMLElement | null, back: null as HTMLButtonElement | null, open: { ranking: null, newSongs: null, forYou: null } as Record<HomeFeed, HTMLButtonElement | null> };
 let refreshRankingButton: HTMLButtonElement;
 let homeHintInput: HTMLInputElement;
@@ -39,7 +40,11 @@ const mainWindowRefs={
  },
  homeViewport:(node:HTMLElement|null):void=>{homeFeedRefs.viewport=node;},
  channelOpen:(node:HTMLButtonElement|null):void=>{homeFeedRefs.channel=node;},
- channelPreview:(node:HTMLElement|null):void=>{homeFeedRefs.channelPreview=node;},
+ channelPreview:(node:HTMLElement|null):void=>{
+   if (homeFeedRefs.channelPreview === node) return;
+   homeFeedRefs.channelPreview=node;
+   channelPreviewChanged?.(node);
+ },
  homeFeedBack:(node:HTMLButtonElement|null):void=>{homeFeedRefs.back=node;},
  homeFeedCardOpen:(source:HomeFeed,node:HTMLButtonElement|null):void=>{homeFeedRefs.open[source]=node;},
  refreshRankingButton:(node:HTMLButtonElement|null):void=>{if(node)refreshRankingButton=node;},
@@ -65,7 +70,10 @@ function installHomeRankingRetry(onRetry: () => void): void {
   homeRankingRetry = onRetry;
   homeRankingError?.addEventListener("click", onRetry);
 }
-export { audio, searchResults, installHomeRankingRetry, homeFeedRefs, refreshRankingButton, homeHintInput, homeHintApply, playbackBarNode, playerPagesButton, resumePlayPauseButton, favoritesList, playlistsList, playlistTracks, libraryModal, closeLibraryModalButton, libraryModalBody, pagesModal, pagesModalRestoreAll, pagesModalList, pagesModalClose };
+function installChannelPreviewWatcher(onChange: (node: HTMLElement | null) => void): void {
+  channelPreviewChanged = onChange;
+}
+export { audio, searchResults, installHomeRankingRetry, installChannelPreviewWatcher, homeFeedRefs, refreshRankingButton, homeHintInput, homeHintApply, playbackBarNode, playerPagesButton, resumePlayPauseButton, favoritesList, playlistsList, playlistTracks, libraryModal, closeLibraryModalButton, libraryModalBody, pagesModal, pagesModalRestoreAll, pagesModalList, pagesModalClose };
 export {mainWindowRefs};
 export {playerQualityRefs};
 

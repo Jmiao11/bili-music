@@ -1,17 +1,17 @@
 :root {
-  --ds-air: #0b0b0d;
-  --ds-paper: #141416;
-  --ds-paper-2: #1a1a1d;
-  --ds-raised: #161619;
-  --ds-hover: rgba(255,255,255,0.055);
-  --ds-sel: rgba(255,255,255,0.085);
-  --ds-line: rgba(255,255,255,0.065);
-  --ds-field-line: rgba(255,255,255,0.12);
+  --ds-air: #15161a;
+  --ds-paper: #1d1f25;
+  --ds-paper-2: #252830;
+  --ds-raised: #111215;
+  --ds-hover: rgba(255,255,255,0.06);
+  --ds-sel: rgba(255,255,255,0.095);
+  --ds-line: rgba(255,255,255,0.07);
+  --ds-field-line: rgba(255,255,255,0.13);
   --ds-track: rgba(255,255,255,0.20);
   --ds-thumb: #ffffff;
   --ds-text: #f4f4f6;
-  --ds-text-2: #a9a9b2;
-  --ds-text-3: #84848d;
+  --ds-text-2: #a9acb6;
+  --ds-text-3: #8e919c;
   --ds-accent: #f28bae;
   --ds-ink: #f28bae;
   --ds-on-accent: #121214;
@@ -94,24 +94,25 @@
   --ds-spring: cubic-bezier(.34,1.36,.64,1);
   --ds-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --ds-weight-600: 600;
+  --ds-weight-700: 700;
   --ds-weight-500: 500;
   --ds-weight-400: 400;
 }
 
 :root[data-theme="light"] {
-  --ds-air: #ededf0;
+  --ds-air: #f7f8fa;
   --ds-paper: #ffffff;
-  --ds-paper-2: #f6f6f8;
-  --ds-raised: #fafafb;
+  --ds-paper-2: #f2f3f7;
+  --ds-raised: #f1f2f5;
   --ds-hover: rgba(0,0,0,0.045);
-  --ds-sel: rgba(0,0,0,0.065);
+  --ds-sel: rgba(0,0,0,0.07);
   --ds-line: rgba(0,0,0,0.075);
-  --ds-field-line: rgba(0,0,0,0.14);
+  --ds-field-line: rgba(0,0,0,0.13);
   --ds-track: rgba(0,0,0,0.18);
   --ds-thumb: #ffffff;
   --ds-text: #121214;
-  --ds-text-2: #4f4f57;
-  --ds-text-3: #696972;
+  --ds-text-2: #4e5059;
+  --ds-text-3: #666973;
   --ds-accent: #f28bae;
   --ds-ink: #7f4659;
   --ds-on-accent: #121214;
@@ -144,13 +145,13 @@
 
 :root[data-theme="dynamic"] {
   --ds-air: #0b0b0d;
-  --ds-paper: rgba(255,255,255,0.055);
-  --ds-paper-2: rgba(255,255,255,0.08);
+  --ds-paper: rgba(255,255,255,0.06);
+  --ds-paper-2: rgba(255,255,255,0.10);
   --ds-raised: rgba(16,16,20,0.38);
-  --ds-hover: rgba(255,255,255,0.055);
-  --ds-sel: rgba(255,255,255,0.085);
-  --ds-line: rgba(255,255,255,0.08);
-  --ds-field-line: rgba(255,255,255,0.14);
+  --ds-hover: rgba(255,255,255,0.06);
+  --ds-sel: rgba(255,255,255,0.095);
+  --ds-line: rgba(255,255,255,0.09);
+  --ds-field-line: rgba(255,255,255,0.15);
   --ds-track: rgba(255,255,255,0.22);
   --ds-thumb: #ffffff;
   --ds-text: #f4f4f6;
@@ -191,13 +192,13 @@
 :root[data-theme="image"] [data-image-region-scheme="dark"],
 :root[data-theme="image"] .mini-shell[data-image-scheme="dark"] {
   --ds-air: #0b0b0d;
-  --ds-paper: rgba(255,255,255,0.055);
-  --ds-paper-2: rgba(255,255,255,0.08);
+  --ds-paper: rgba(255,255,255,0.06);
+  --ds-paper-2: rgba(255,255,255,0.10);
   --ds-raised: rgba(16,16,20,0.38);
-  --ds-hover: rgba(255,255,255,0.055);
-  --ds-sel: rgba(255,255,255,0.085);
-  --ds-line: rgba(255,255,255,0.08);
-  --ds-field-line: rgba(255,255,255,0.14);
+  --ds-hover: rgba(255,255,255,0.06);
+  --ds-sel: rgba(255,255,255,0.095);
+  --ds-line: rgba(255,255,255,0.09);
+  --ds-field-line: rgba(255,255,255,0.15);
   --ds-track: rgba(255,255,255,0.22);
   --ds-thumb: #ffffff;
   --ds-text: #f4f4f6;
@@ -236,19 +237,19 @@
 :root[data-theme="image"][data-image-scheme="light"],
 :root[data-theme="image"] [data-image-region-scheme="light"],
 :root[data-theme="image"] .mini-shell[data-image-scheme="light"] {
-  --ds-air: #ededf0;
+  --ds-air: #f7f8fa;
   --ds-paper: rgba(255,255,255,0.62);
-  --ds-paper-2: #f6f6f8;
+  --ds-paper-2: #f2f3f7;
   --ds-raised: rgba(250,250,251,0.72);
   --ds-hover: rgba(0,0,0,0.045);
-  --ds-sel: rgba(0,0,0,0.065);
+  --ds-sel: rgba(0,0,0,0.07);
   --ds-line: rgba(0,0,0,0.075);
-  --ds-field-line: rgba(0,0,0,0.14);
+  --ds-field-line: rgba(0,0,0,0.13);
   --ds-track: rgba(0,0,0,0.18);
   --ds-thumb: #ffffff;
   --ds-text: #121214;
-  --ds-text-2: #4f4f57;
-  --ds-text-3: #696972;
+  --ds-text-2: #4e5059;
+  --ds-text-3: #666973;
   --ds-accent: #f28bae;
   --ds-ink: #7f4659;
   --ds-on-accent: #121214;
@@ -289,7 +290,7 @@
 .ds-page-title {
   font-size: 28px;
   line-height: 36px;
-  font-weight: 600;
+  font-weight: 700;
   font-family: var(--ds-font-sans);
 }
 

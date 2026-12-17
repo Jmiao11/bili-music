@@ -6,21 +6,24 @@ type ImageAppearance = Pick<SettingsSnapshot, "theme" | "backgroundDim" | "backg
 const DYNAMIC_DEFAULT_PALETTE = ["rgb(24, 24, 24)"];
 const FIELD_WIDTH = 96;
 const FIELD_HEIGHT = 54;
-const FIELD_LIGHTNESS_COMPRESSION = .35;
-const FIELD_CHROMA_LIMIT = .07;
-const VISIBLE_DOMINANT_CHROMA = .08;
-const FIELD_VIVID_CHROMA = .039;
-type DynamicScene = Readonly<{ palette: readonly string[]; artwork: DynamicArtwork | null }>;
-const DYNAMIC_FALLBACK: DynamicScene = { palette: DYNAMIC_DEFAULT_PALETTE, artwork: null };
 const SAMPLE_LONG_EDGE = 64;
 const LOW_CHROMA_RATIO = .05;
 const CENTER_FALLOFF = 1.4;
-type DynamicBackgroundPresentation = Readonly<{ paused:boolean; front:number; palettes:readonly (readonly string[] | null)[]; artworks?: readonly (DynamicArtwork | null)[]; surfaces?: Readonly<Record<string, Readonly<Record<string,string>>>> }>;
-let backgroundPresentation:DynamicBackgroundPresentation={paused:false,front:0,palettes:[null,null]};
-function readDynamicBackgroundPresentation():DynamicBackgroundPresentation { return projectFloatingSurfaceBackground(backgroundPresentation); }
+type DynamicArtwork = Readonly<{ dataUrl: string; opacity: number }>;
+type DynamicScene = Readonly<{ palette: readonly string[]; artwork: DynamicArtwork | null }>;
+const DYNAMIC_FALLBACK: DynamicScene = { palette: DYNAMIC_DEFAULT_PALETTE, artwork: null };
+type DynamicBackgroundPresentation = Readonly<{
+  paused: boolean;
+  front: number;
+  palettes: readonly (readonly string[] | null)[];
+  artworks?: readonly (DynamicArtwork | null)[];
+  surfaces?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+}>;
+let backgroundPresentation: DynamicBackgroundPresentation = { paused: false, front: 0, palettes: [null, null] };
+function readDynamicBackgroundPresentation(): DynamicBackgroundPresentation { return projectFloatingSurfaceBackground(backgroundPresentation); }
 let backgroundListeners: Set<() => void> | null = null;
 function subscribeDynamicBackground(listener: () => void): () => void { (backgroundListeners ??= new Set()).add(listener); return () => { backgroundListeners?.delete(listener); }; }
-function updateBackdrop(fields:Partial<DynamicBackgroundPresentation>):void { backgroundPresentation={...backgroundPresentation,...fields}; refreshPresentation(); for (const listener of backgroundListeners ?? []) listener(); }
+function updateBackdrop(fields: Partial<DynamicBackgroundPresentation>): void { backgroundPresentation = { ...backgroundPresentation, ...fields }; refreshPresentation(); for (const listener of backgroundListeners ?? []) listener(); }
 
 // H 为角度，S / L 为 0–1；只在一次取色任务中转换，不参与逐帧动画。
 function rgbToHsl(rgb: number[]) {
@@ -114,6 +117,18 @@ function oklchToRgb(lightness: number, chroma: number, hue: number): string {
   return `rgb(${linear.map(value => Math.round(linearToSrgb(value) * 255)).join(", ")})`;
 }
 
+function oklabGamutLinear(lightness: number, a: number, b: number): [number, number, number] {
+  let linear = oklabToLinearRgb(lightness, a, b);
+  if (inGamut(linear)) return linear;
+  let low = 0, high = 1;
+  for (let i = 0; i < 14; i++) {
+    const mid = (low + high) / 2;
+    const candidate = oklabToLinearRgb(lightness, a * mid, b * mid);
+    if (inGamut(candidate)) low = mid; else high = mid;
+  }
+  return oklabToLinearRgb(lightness, a * low, b * low);
+}
+
 function sampleDimensions(width: number, height: number): { width: number; height: number } {
   if (!(width > 0) || !(height > 0)) return { width: SAMPLE_LONG_EDGE, height: SAMPLE_LONG_EDGE };
   const scale = SAMPLE_LONG_EDGE / Math.max(width, height);
@@ -190,115 +205,180 @@ function dynamicLuminance(r: number, g: number, b: number): number {
   return .2126 * r + .7152 * g + .0722 * b;
 }
 
-function averageCoverRegions(pixels: Uint8ClampedArray, width: number, height: number): Float64Array {
-  const regions = new Float64Array(18);
-  const neutral = srgbToLinear(24);
-  const linear = linearChannelSamples();
-  for (let row = 0; row < 2; row++) for (let col = 0; col < 3; col++) {
-    const left = col * width / 3, right = (col + 1) * width / 3;
-    const top = row * height / 2, bottom = (row + 1) * height / 2;
-    const region = (row * 3 + col) * 3;
-    const area = (right - left) * (bottom - top);
-    for (let y = Math.floor(top); y < Math.ceil(bottom); y++) for (let x = Math.floor(left); x < Math.ceil(right); x++) {
-      const weight = (Math.min(right, x + 1) - Math.max(left, x)) * (Math.min(bottom, y + 1) - Math.max(top, y)) / area;
-      const at = (y * width + x) * 4;
-      const alpha = pixels[at + 3] / 255;
-      for (let c = 0; c < 3; c++) regions[region + c] += (linear[pixels[at + c]] * alpha + neutral * (1 - alpha)) * weight;
-    }
+const BAYER_4X4 = [
+  0, 8, 2, 10,
+  12, 4, 14, 6,
+  3, 11, 1, 9,
+  15, 7, 13, 5,
+];
+
+function gaussianKernel1D(sigma: number): Float64Array {
+  const radius = Math.max(1, Math.ceil(2.6 * sigma));
+  const kernel = new Float64Array(radius * 2 + 1);
+  let sum = 0;
+  for (let i = -radius; i <= radius; i++) {
+    const value = Math.exp(-0.5 * (i / sigma) ** 2);
+    kernel[i + radius] = value;
+    sum += value;
   }
-  return regions;
+  for (let i = 0; i < kernel.length; i++) kernel[i] /= sum;
+  return kernel;
 }
 
-function blurredGridWeights(length: number, cells: number, sigma: number): Float64Array {
-  const radius = Math.ceil(3 * sigma);
-  const kernel = Float64Array.from({ length: radius * 2 + 1 }, (_, i) => Math.exp(-.5 * ((i - radius) / sigma) ** 2));
-  const sum = kernel.reduce((total, value) => total + value);
-  const weights = new Float64Array(length * cells);
-  // Convolving the interpolation weights is equivalent to blurring the enlarged grid.
-  for (let i = 0; i < length; i++) for (let k = -radius; k <= radius; k++) {
-    const sample = Math.max(0, Math.min(length - 1, i + k));
-    const grid = Math.max(0, Math.min(cells - 1, (sample + .5) * cells / length - .5));
-    const cell = Math.floor(grid), fraction = grid - cell;
-    const weight = kernel[k + radius] / sum;
-    weights[i * cells + cell] += weight * (1 - fraction);
-    weights[i * cells + Math.min(cells - 1, cell + 1)] += weight * fraction;
-  }
-  return weights;
+function writeDitheredPixel(out: Uint8ClampedArray, index: number, x: number, y: number, lr: number, lg: number, lb: number, peakLuma: number): void {
+  const luma = dynamicLuminance(lr, lg, lb);
+  const scale = luma > peakLuma && luma > 1e-6 ? peakLuma / luma : 1;
+  const dither = (BAYER_4X4[((y & 3) << 2) | (x & 3)] / 16 - 0.5) * 0.55;
+  out[index] = Math.max(0, Math.min(255, Math.round(linearToSrgb(lr * scale) * 255 + dither)));
+  out[index + 1] = Math.max(0, Math.min(255, Math.round(linearToSrgb(lg * scale) * 255 + dither)));
+  out[index + 2] = Math.max(0, Math.min(255, Math.round(linearToSrgb(lb * scale) * 255 + dither)));
+  out[index + 3] = 255;
 }
 
+/**
+ * 封面氛围背景渲染器（正式动态主题）：
+ * Cover-fit 裁边 + 线性 RGB 两遍可分离高斯柔焦 + OKLab 明暗/色度映射 + 线性亮度封顶（保障 WCAG >= 7:1）。
+ */
 function renderDynamicArtwork(
   source: Uint8ClampedArray, width: number, height: number,
   pixels = new Uint8ClampedArray(FIELD_WIDTH * FIELD_HEIGHT * 4),
   dominant = extractDominantColor(source, width, height),
 ): { pixels: Uint8ClampedArray; opacity: number } {
-  const regions = averageCoverRegions(source, width, height);
-  const sigma = FIELD_HEIGHT * .16;
-  const horizontal = blurredGridWeights(FIELD_WIDTH, 3, sigma);
-  const vertical = blurredGridWeights(FIELD_HEIGHT, 2, sigma);
-  const field: Oklab[] = [];
-  let totalL = 0, totalA = 0, totalB = 0;
-  for (let y = 0; y < FIELD_HEIGHT; y++) for (let x = 0; x < FIELD_WIDTH; x++) {
-    let r = 0, g = 0, b = 0;
-    for (let region = 0; region < 6; region++) {
-      const weight = horizontal[x * 3 + region % 3] * vertical[y * 2 + Math.floor(region / 3)];
-      r += regions[region * 3] * weight;
-      g += regions[region * 3 + 1] * weight;
-      b += regions[region * 3 + 2] * weight;
+  const outWidth = FIELD_WIDTH;
+  const outHeight = FIELD_HEIGHT;
+  if (!source.length || width <= 0 || height <= 0 || source.length < width * height * 4) {
+    for (let i = 0; i < outWidth * outHeight; i++) {
+      pixels[i * 4] = 24;
+      pixels[i * 4 + 1] = 24;
+      pixels[i * 4 + 2] = 26;
+      pixels[i * 4 + 3] = 255;
     }
-    const lab = linearRgbToOklab(r, g, b);
-    field.push(lab);
-    totalL += lab[0];
-    totalA += lab[1];
-    totalB += lab[2];
+    return { pixels, opacity: 0.6 };
+  }
+  const linear = linearChannelSamples();
+  const neutral = srgbToLinear(20);
+  // Cover-fit + 1.18x 缩放裁掉视频黑边，保留封面真实空间色彩布局。
+  const coverScale = Math.max(outWidth / width, outHeight / height) * 1.18;
+  const srcSpanX = outWidth / coverScale;
+  const srcSpanY = outHeight / coverScale;
+  const srcOffsetX = (width - srcSpanX) * 0.5;
+  const srcOffsetY = (height - srcSpanY) * 0.5;
+
+  const bufA = new Float64Array(outWidth * outHeight * 3);
+  for (let y = 0; y < outHeight; y++) {
+    const sy = Math.max(0, Math.min(height - 1, srcOffsetY + ((y + 0.5) / outHeight) * srcSpanY - 0.5));
+    const y0 = Math.floor(sy), y1 = Math.min(height - 1, y0 + 1), fy = sy - y0;
+    for (let x = 0; x < outWidth; x++) {
+      const sx = Math.max(0, Math.min(width - 1, srcOffsetX + ((x + 0.5) / outWidth) * srcSpanX - 0.5));
+      const x0 = Math.floor(sx), x1 = Math.min(width - 1, x0 + 1), fx = sx - x0;
+      const idx = (y * outWidth + x) * 3;
+      const i00 = (y0 * width + x0) * 4, i10 = (y0 * width + x1) * 4;
+      const i01 = (y1 * width + x0) * 4, i11 = (y1 * width + x1) * 4;
+      const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+      for (let c = 0; c < 3; c++) {
+        const s00 = linear[source[i00 + c]] * (source[i00 + 3] / 255) + neutral * (1 - source[i00 + 3] / 255);
+        const s10 = linear[source[i10 + c]] * (source[i10 + 3] / 255) + neutral * (1 - source[i10 + 3] / 255);
+        const s01 = linear[source[i01 + c]] * (source[i01 + 3] / 255) + neutral * (1 - source[i01 + 3] / 255);
+        const s11 = linear[source[i11 + c]] * (source[i11 + 3] / 255) + neutral * (1 - source[i11 + 3] / 255);
+        bufA[idx + c] = s00 * w00 + s10 * w10 + s01 * w01 + s11 * w11;
+      }
+    }
   }
 
-  const meanL = totalL / field.length;
-  const tint = dominant ? 1 : .15;
-  const anchorL = dominant?.lightness ?? meanL;
-  const anchorA = dominant?.a ?? totalA / field.length * tint;
-  const anchorB = dominant?.b ?? totalB / field.length * tint;
-  const mixedMean = meanL * .55 + anchorL * .45;
-  const lumas = new Float64Array(field.length);
-  for (let i = 0; i < field.length; i++) {
-    const raw = field[i];
-    const mixedL = raw[0] * .55 + anchorL * .45;
-    let a = raw[1] * tint * .55 + anchorA * .45;
-    let b = raw[2] * tint * .55 + anchorB * .45;
-    const compressedL = mixedMean + (mixedL - mixedMean) * FIELD_LIGHTNESS_COMPRESSION;
-    const chroma = Math.hypot(a, b);
-    if (chroma > FIELD_CHROMA_LIMIT) {
-      a *= FIELD_CHROMA_LIMIT / chroma;
-      b *= FIELD_CHROMA_LIMIT / chroma;
+  // 线性 RGB 两遍可分离高斯模糊（sigma ~ 9% 画幅高度），丝滑过渡且不发灰发暗。
+  const kernel = gaussianKernel1D(outHeight * 0.088);
+  const radius = (kernel.length - 1) >> 1;
+  const bufB = new Float64Array(bufA.length);
+  for (let y = 0; y < outHeight; y++) {
+    for (let x = 0; x < outWidth; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const sx = Math.max(0, Math.min(outWidth - 1, x + k));
+        const at = (y * outWidth + sx) * 3;
+        const w = kernel[k + radius];
+        r += bufA[at] * w; g += bufA[at + 1] * w; b += bufA[at + 2] * w;
+      }
+      const dst = (y * outWidth + x) * 3;
+      bufB[dst] = r; bufB[dst + 1] = g; bufB[dst + 2] = b;
     }
-    const lightness = compressedL - .05 * Math.floor(i / FIELD_WIDTH) / (FIELD_HEIGHT - 1);
-    field[i] = [lightness, a, b];
-    lumas[i] = dynamicLuminance(...oklabToLinearRgb(lightness, a, b));
+  }
+  for (let y = 0; y < outHeight; y++) {
+    for (let x = 0; x < outWidth; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const sy = Math.max(0, Math.min(outHeight - 1, y + k));
+        const at = (sy * outWidth + x) * 3;
+        const w = kernel[k + radius];
+        r += bufB[at] * w; g += bufB[at + 1] * w; b += bufB[at + 2] * w;
+      }
+      const dst = (y * outWidth + x) * 3;
+      bufA[dst] = r; bufA[dst + 1] = g; bufA[dst + 2] = b;
+    }
   }
 
-  const ink = dynamicLuminance(srgbToLinear(247), srgbToLinear(249), srgbToLinear(252));
-  const targetL = Math.cbrt((ink + .05) / 8.53 - .05);
-  const peakBound = (ink + .05) / 7.1 - .05;
-  const p90 = Math.cbrt(lumas.sort()[Math.ceil(lumas.length * .90) - 1]);
-  const shade = p90 >= targetL ? .345 : .52;
-  const weight = Math.min(.40, (targetL - shade) / (p90 - shade));
-  const opacity = 1 - weight;
-  // Neutral OKLab compositing preserves the chroma cap and brightens very dark artwork when necessary.
-  const neutral = targetL - p90 * weight;
-  const vivid = dominant && dominant.chroma >= VISIBLE_DOMINANT_CHROMA;
-  for (let i = 0; i < field.length; i++) {
-    const [l, a, b] = field[i];
-    const lightness = l * weight + neutral;
-    let rgb = oklabToLinearRgb(lightness, a * weight, b * weight);
-    const originalLuma = dynamicLuminance(...rgb);
-    const chroma = Math.hypot(a, b);
-    if (vivid && chroma * weight < FIELD_VIVID_CHROMA) {
-      // Keep the local hue unless the mixed pixel is too close to neutral to define it.
-      const scale = FIELD_VIVID_CHROMA / (chroma < .005 ? dominant.chroma : chroma);
-      rgb = oklabToLinearRgb(lightness, (chroma < .005 ? dominant.a : a) * scale, (chroma < .005 ? dominant.b : b) * scale);
+  const count = outWidth * outHeight;
+  const labL = new Float64Array(count);
+  const labA = new Float64Array(count);
+  const labB = new Float64Array(count);
+  const sortedL = new Float64Array(count);
+  let chromaticCount = 0;
+  let sourceLumaSum = 0;
+  for (let i = 0; i < count; i++) {
+    const lr = bufA[i * 3], lg = bufA[i * 3 + 1], lb = bufA[i * 3 + 2];
+    sourceLumaSum += dynamicLuminance(lr, lg, lb);
+    const [l, a, b] = linearRgbToOklab(lr, lg, lb);
+    labL[i] = l; labA[i] = a; labB[i] = b; sortedL[i] = l;
+    if (Math.hypot(a, b) >= 0.036) chromaticCount++;
+  }
+  sortedL.sort();
+  const p05 = sortedL[Math.floor(count * 0.05)];
+  const p95 = sortedL[Math.min(count - 1, Math.floor(count * 0.95))];
+  const lSpan = p95 - p05;
+  const achromatic = chromaticCount / count < 0.06 && !dominant;
+  const meanSourceLuma = sourceLumaSum / count;
+  const opacity = Math.max(0.14, Math.min(0.68, 0.16 + meanSourceLuma * 0.52));
+  // 线性亮度封顶保障正文 #f7f9fc 全域（含 Bayer 抖动）严格满足 WCAG >= 7:1 对比度。
+  const peakLuma = 0.084;
+
+  for (let y = 0; y < outHeight; y++) {
+    const ny = (y + 0.5) / outHeight;
+    const dy = (ny - 0.38) * 1.1;
+    for (let x = 0; x < outWidth; x++) {
+      const nx = (x + 0.5) / outWidth;
+      const dx = (nx - 0.52) * 1.02;
+      const radial = Math.min(1.4, Math.hypot(dx, dy));
+      const i = y * outWidth + x;
+      let t = lSpan >= 0.055 ? (labL[i] - p05) / lSpan : 0.56 - radial * 0.34;
+      t = Math.max(0, Math.min(1, t));
+      const shaped = t * t * (3 - 2 * t);
+      // 柔和的径向与底部落差，保持纵深同时避免滚动时上下明暗割裂。
+      const vignette = 0.048 * radial * radial + 0.026 * ny;
+      let outL: number, outA: number, outB: number;
+      if (achromatic) {
+        outL = Math.max(0.12, 0.155 + shaped * 0.195 - vignette * 0.65);
+        outA = -0.002;
+        outB = -0.0085 * (0.4 + 0.6 * shaped);
+      } else {
+        const rawC = Math.hypot(labA[i], labB[i]);
+        const hue = (Math.atan2(labB[i], labA[i]) * 180 / Math.PI + 360) % 360;
+        const isMuddyWarm = hue >= 42 && hue <= 92 && rawC < 0.095;
+        outL = Math.max(0.12, (isMuddyWarm ? 0.138 : 0.152) + shaped * 0.258 - vignette);
+        if (rawC > 0.008) {
+          let targetC = rawC < 0.08
+            ? rawC * (isMuddyWarm ? 1.06 : 1.24)
+            : 0.099 + (rawC - 0.08) * 0.42;
+          targetC = Math.min(0.152, targetC) * (0.58 + 0.42 * Math.min(1, outL / 0.30));
+          const ratio = targetC / rawC;
+          outA = labA[i] * ratio;
+          outB = labB[i] * ratio;
+        } else {
+          outA = 0;
+          outB = 0;
+        }
+      }
+      const [lr, lg, lb] = oklabGamutLinear(outL, outA, outB);
+      writeDitheredPixel(pixels, i * 4, x, y, lr, lg, lb, peakLuma);
     }
-    const exposure = Math.min(peakBound, originalLuma) / dynamicLuminance(...rgb);
-    for (let c = 0; c < 3; c++) pixels[i * 4 + c] = linearToSrgb(rgb[c] * exposure) * 255;
-    pixels[i * 4 + 3] = 255;
   }
   return { pixels, opacity };
 }
@@ -324,12 +404,12 @@ function initializeDynamicBackground() {
   let pendingTheme: ((commit: DynamicThemeCommit | null) => void) | undefined;
   let preparedSource: string | undefined;
 
-  function layerFields(front: number, scene: DynamicScene) {
+  function layerFields(frontIndex: number, scene: DynamicScene) {
     const palettes = [...backgroundPresentation.palettes];
     const artworks = [...(backgroundPresentation.artworks ?? [null, null])];
-    palettes[front] = scene.palette;
-    artworks[front] = scene.artwork;
-    return { front, palettes, artworks };
+    palettes[frontIndex] = scene.palette;
+    artworks[frontIndex] = scene.artwork;
+    return { front: frontIndex, palettes, artworks };
   }
 
   function present(scene: DynamicScene) {
@@ -344,7 +424,7 @@ function initializeDynamicBackground() {
     pendingTheme = undefined;
     resolve(() => {
       if (source !== loadedSource) return false;
-      preparedSource = source;
+      preparedSource = loadedSource;
       backgroundPresentation = { ...backgroundPresentation, ...layerFields(front, scene), paused: document.hidden };
       return true;
     });
@@ -369,16 +449,19 @@ function initializeDynamicBackground() {
   function refresh() {
     cancelSampling();
     if (!active && !pendingTheme) return;
+    if (!source) {
+      // 首次启用动态主题才初始化；空封面不覆盖已提取的颜色。
+      if (pendingTheme || !backgroundPresentation.palettes[front]) present({ palette: readDynamicPalette(), artwork: readDynamicArtwork() });
+      return;
+    }
     if (source === cachedSource) {
       present(cachedScene);
       return;
     }
+    const requested = source;
     const ticket = version;
-    const requestedSource = source;
-    const primarySource = requestedSource
-      ? coverCandidates([{ key: requestedSource, url: requestedSource }], 320)[0]?.url ?? requestedSource
-      : "";
-    const fallbackSource = primarySource === requestedSource ? null : requestedSource;
+    const primarySource = coverCandidates([{ key: requested, url: requested }], 320)[0]?.url ?? requested;
+    const fallbackSource = primarySource === requested ? null : requested;
     let loadingFallback = false;
     function settle() {
       if (loadTimer !== null) clearTimeout(loadTimer);
@@ -395,7 +478,7 @@ function initializeDynamicBackground() {
       if (ticket !== version || (!active && !pendingTheme)) return;
       version++;
       settle();
-      cachedSource = requestedSource;
+      cachedSource = requested;
       cachedScene = scene;
       present(scene);
     }
@@ -472,11 +555,6 @@ function initializeDynamicBackground() {
       };
       image.src = url;
     }
-    if (!requestedSource) {
-      // 首次启用动态主题才初始化；空封面不覆盖已提取的颜色。
-      if (pendingTheme || !backgroundPresentation.palettes[front]) present({ palette: readDynamicPalette(), artwork: readDynamicArtwork() });
-      return;
-    }
     loadTimer = setTimeout(() => {
       settle();
       finishFailure();
@@ -486,7 +564,7 @@ function initializeDynamicBackground() {
 
   function updateAvailability() {
     const next = root.dataset.theme === "dynamic" && !document.hidden;
-    updateBackdrop({paused:!next});
+    updateBackdrop({ paused: !next });
     if (next === active) return;
     active = next;
     if (next && source === preparedSource) {
@@ -715,7 +793,7 @@ function projectFloatingSurfaceBackground(base: DynamicBackgroundPresentation): 
   }
   const key = JSON.stringify(surfaces);
   if (!Object.keys(surfaces).length) return base;
-  if (key !== floatingGeometryKey || floatingPresentation?.palettes !== base.palettes || floatingPresentation?.front !== base.front || floatingPresentation?.paused !== base.paused) {
+  if (key !== floatingGeometryKey || floatingPresentation?.palettes !== base.palettes || floatingPresentation?.artworks !== base.artworks || floatingPresentation?.front !== base.front || floatingPresentation?.paused !== base.paused) {
     floatingGeometryKey = key; floatingPresentation = {...base,surfaces};
   }
   return floatingPresentation ?? base;

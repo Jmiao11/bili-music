@@ -304,6 +304,7 @@ body {
 :root[data-theme="dynamic"] .mini-shell::before { content: none; }
 .dynamic-background { position: absolute; z-index: -2; inset: 0; overflow: hidden; pointer-events: none; isolation: isolate; }
 .dynamic-background-layer { position: absolute; inset: 0; opacity: 0; background: var(--dynamic-artwork, none) center / cover no-repeat, #181818; mix-blend-mode: plus-lighter; transition: opacity 500ms ease; }
+.dynamic-background-layer::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, var(--ds-immersive-mask) 0%, var(--ds-scrim) 100%); opacity: calc(var(--dynamic-scrim, 0.24) * 0.72); }
 .dynamic-background-layer.is-visible { opacity: 1; }
 .dynamic-background.is-paused .dynamic-background-layer { transition: none; }
 @media (prefers-reduced-motion: reduce) { .dynamic-background-layer { transition: none; } }

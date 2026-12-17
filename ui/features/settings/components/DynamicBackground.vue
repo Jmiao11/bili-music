@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DynamicBackgroundPresentation } from "../dynamic-background.ts";
-defineProps<{ model:DynamicBackgroundPresentation; sticky?:boolean }>();
+defineProps<{ model: DynamicBackgroundPresentation; sticky?: boolean }>();
 </script>
 <template>
   <div v-if="sticky" class="library-sticky-backdrop" aria-hidden="true">

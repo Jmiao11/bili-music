@@ -5,9 +5,8 @@ import type { QueueDrawerView } from "../../features/playback/queue-drawer-view.
 import type { queueDrawerCallbacks } from "../../features/playback/queue-drawer.ts";
 import type { ShellProjection } from "../shell-projection.ts";
 import type { ShellStages,SidebarPresentation } from "../shell-stages.ts";
-import type { ImageForegroundPresentation } from "../../features/settings/dynamic-background.ts";
+import type { DynamicBackgroundPresentation, ImageForegroundPresentation } from "../../features/settings/dynamic-background.ts";
 import { observeFloatingSurface } from "../../features/settings/dynamic-background.ts";
-import type { DynamicBackgroundPresentation } from "../../features/settings/dynamic-background.ts";
 import type { RootModals } from "../root-modals.ts";
 import type { libraryCallbacks, pagesCallbacks } from "../root-modals.ts";
 import TrackColumns from "../../features/tracks/components/TrackColumns.vue";
@@ -51,6 +50,7 @@ import WindowTitlebar from "./WindowTitlebar.vue";
 import { headerCallbacks } from "../header-discovery-port.ts";
 import ResizeHotspots from "./ResizeHotspots.vue";
 import Sidebar from "./Sidebar.vue";
+import Icon from "./Icon.vue";
 const tokensHref = new URL("../../styles/tokens.css", import.meta.url).href;
 installTrackColumnInitialization(initializeTrackColumns);
 
@@ -295,7 +295,7 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
             <p v-if="modals.library?.kind === 'choose' && modals.library.data.track" class="modal-sub">加入单视频「{{ modals.library.data.track.title }}」</p>
           </div>
           <button id="close-library-modal-button" :ref="element => mainWindowRefs.closeLibraryModalButton(element as HTMLButtonElement|null)" class="tool-button" type="button" aria-label="关闭">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4Z" /></svg>
+            <Icon name="x" :size="16" />
           </button>
         </header>
 

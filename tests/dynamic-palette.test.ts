@@ -112,90 +112,97 @@ function fieldLightness(pixels: Uint8ClampedArray): number[] {
   return Array.from({ length: pixels.length / 4 }, (_, i) => rgbToOklab(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2])[0]);
 }
 
-test("low-frequency field keeps OKLab lightness standard deviation at or below 0.03", () => {
-  const cover = image(64, 56, x => x < 21 ? [255, 255, 255] : [0, 0, 0]);
-  const { pixels } = renderDynamicArtwork(cover, 64, 56);
-  const lightness = fieldLightness(pixels);
-  const mean = lightness.reduce((sum, value) => sum + value, 0) / lightness.length;
-  const deviation = Math.sqrt(lightness.reduce((sum, value) => sum + (value - mean) ** 2, 0) / lightness.length);
-  assert.ok(deviation <= .03, String(deviation));
+test("ambient cover preserves spatial color distribution with smooth Gaussian falloff", () => {
+  const split = image(64, 40, x => x < 32 ? [230, 56, 84] : [32, 168, 224]);
+  const { pixels } = renderDynamicArtwork(split, 64, 40);
+  const left = oklch([...pixels.slice((27 * FIELD_WIDTH + 14) * 4, (27 * FIELD_WIDTH + 14) * 4 + 3)]);
+  const right = oklch([...pixels.slice((27 * FIELD_WIDTH + FIELD_WIDTH - 15) * 4, (27 * FIELD_WIDTH + FIELD_WIDTH - 15) * 4 + 3)]);
+  assert.ok(colors.hueDistance(left.hue, right.hue) >= 60, `expected distinct left/right hues: ${left.hue} vs ${right.hue}`);
+  assert.ok(left.chroma >= 0.045 && right.chroma >= 0.045, JSON.stringify({ left, right }));
+  assert.deepEqual(pixels, renderDynamicArtwork(split, 64, 40).pixels);
 });
 
-test("low-frequency field caps generated OKLab chroma at 0.07", () => {
-  const cover = image(64, 40, () => [0, 0, 255]);
-  const { pixels } = renderDynamicArtwork(cover, 64, 40);
-  let maximum = 0;
+test("ambient cover keeps chromatic richness without oversaturating neon covers", () => {
+  const neon = image(64, 40, x => x < 32 ? [255, 20, 175] : [0, 240, 255]);
+  const { pixels } = renderDynamicArtwork(neon, 64, 40);
+  let maximum = 0, total = 0;
   for (let i = 0; i < pixels.length; i += 4) {
     const [, a, b] = rgbToOklab(pixels[i], pixels[i + 1], pixels[i + 2]);
-    maximum = Math.max(maximum, Math.hypot(a, b));
+    const c = Math.hypot(a, b);
+    total += c;
+    maximum = Math.max(maximum, c);
   }
-  assert.ok(maximum > 0 && maximum <= .07, String(maximum));
+  const mean = total / (pixels.length / 4);
+  assert.ok(mean >= 0.04 && maximum <= 0.16, JSON.stringify({ mean, maximum }));
 });
 
-test("clearly chromatic covers keep a mean encoded chroma of at least 0.035 after masking", () => {
+test("clearly chromatic covers maintain vivid ambient chroma and WCAG >= 7:1 text contrast", () => {
   for (const color of [[0, 0, 255], [230, 40, 40], [170, 110, 90]]) {
     const cover = image(64, 40, () => color);
     const dominant = extractDominantColor(cover, 64, 40);
     assert.ok(dominant && dominant.chroma >= .08);
     const { pixels } = renderDynamicArtwork(cover, 64, 40);
-    let total = 0, maximum = 0;
-    const ratios: number[] = [];
+    let total = 0, minimum = Infinity;
     for (let i = 0; i < pixels.length; i += 4) {
       const rgb = [pixels[i], pixels[i + 1], pixels[i + 2]];
       const [, a, b] = rgbToOklab(rgb[0], rgb[1], rgb[2]);
-      const chroma = Math.hypot(a, b);
-      total += chroma;
-      maximum = Math.max(maximum, chroma);
-      ratios.push(contrast([247, 249, 252], rgb));
+      total += Math.hypot(a, b);
+      minimum = Math.min(minimum, contrast([247, 249, 252], rgb));
     }
-    const mean = total / ratios.length;
-    assert.ok(mean >= .035 && maximum <= .07, JSON.stringify({ color, mean, maximum }));
-    ratios.sort((a, b) => a - b);
-    assert.ok(ratios[0] >= 7);
-    assert.ok(ratios[Math.floor(ratios.length * .1)] >= 7.5 && ratios[ratios.length >> 1] <= 9);
+    const mean = total / (pixels.length / 4);
+    assert.ok(mean >= .04, JSON.stringify({ color, mean }));
+    assert.ok(minimum >= 7, JSON.stringify({ color, minimum }));
   }
 });
 
-test("a bright central subject stays within 0.04 OKLab lightness of every corner", () => {
-  const cover = image(64, 56, (x,y) => Math.abs(x - 32) < 12 && Math.abs(y - 28) < 13 ? [249, 200, 50] : [12, 12, 12]);
+test("ambient cover creates tonal depth between highlight and shadow regions while staying dark at edges", () => {
+  const cover = image(64, 56, (x, y) => Math.hypot(x - 24, y - 18) < 15 ? [249, 200, 50] : [18, 22, 34]);
   const { pixels } = renderDynamicArtwork(cover, 64, 56);
   const lightness = fieldLightness(pixels);
-  const center = lightness[(FIELD_HEIGHT >> 1) * FIELD_WIDTH + (FIELD_WIDTH >> 1)];
-  for (const corner of [0, FIELD_WIDTH - 1, FIELD_WIDTH * (FIELD_HEIGHT - 1), lightness.length - 1]) {
-    assert.ok(Math.abs(center - lightness[corner]) <= .04, String(center - lightness[corner]));
+  const sorted = [...lightness].sort((a, b) => a - b);
+  const depth = sorted[Math.floor(sorted.length * 0.95)] - sorted[Math.floor(sorted.length * 0.05)];
+  assert.ok(depth >= 0.08, String(depth));
+  const bottomRight = lightness[lightness.length - 1];
+  const upperGlow = lightness[16 * FIELD_WIDTH + 34];
+  assert.ok(upperGlow > bottomRight, `${upperGlow} <= ${bottomRight}`);
+});
+
+test("monochrome and grayscale covers render sleek cool graphite depth instead of muddy tint", () => {
+  const mono = image(64, 40, (x, y) => {
+    const v = Math.round(24 + 210 * Math.exp(-5 * (((x / 63) - 0.4) ** 2 + ((y / 39) - 0.35) ** 2)));
+    return [v, v, v];
+  });
+  const { pixels } = renderDynamicArtwork(mono, 64, 40);
+  let maxChroma = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const [, a, b] = rgbToOklab(pixels[i], pixels[i + 1], pixels[i + 2]);
+    maxChroma = Math.max(maxChroma, Math.hypot(a, b));
   }
+  const lightness = fieldLightness(pixels);
+  const topMean = lightness.slice(0, FIELD_WIDTH * 12).reduce((s, v) => s + v, 0) / (FIELD_WIDTH * 12);
+  const bottomMean = lightness.slice(-FIELD_WIDTH * 12).reduce((s, v) => s + v, 0) / (FIELD_WIDTH * 12);
+  assert.ok(maxChroma <= 0.015, String(maxChroma));
+  assert.ok(topMean > bottomMean, `${topMean} <= ${bottomMean}`);
 });
 
-test("intra-region details vanish and the bottom stays darker", () => {
-  const byColumn = image(60, 40, (x,y) => Array(3).fill(x % 20 < 10 ? 40 : 100 + 45 * Math.floor(x / 20) + 25 * Math.floor(y / 20)));
-  const byRow = image(60, 40, (x,y) => Array(3).fill(y % 20 < 10 ? 40 : 100 + 45 * Math.floor(x / 20) + 25 * Math.floor(y / 20)));
-  const { pixels } = renderDynamicArtwork(byColumn, 60, 40);
-  assert.deepEqual(pixels, renderDynamicArtwork(byRow, 60, 40).pixels);
-  const neutralCover = image(64, 40, () => [103, 100, 99]);
-  const neutral = renderDynamicArtwork(neutralCover, 64, 40).pixels;
-  const lightness = fieldLightness(neutral);
-  assert.ok(lightness[0] > lightness[lightness.length - 1]);
-  const faintChroma = oklch([...neutral.slice(0, 3)]).chroma;
-  assert.ok(faintChroma > 0 && faintChroma < .02);
-});
-
-test("bright, dark and mixed fields adapt the neutral scrim and keep 7.5–9:1", () => {
+test("bright, dark, pure-white and mixed covers adapt scrim opacity and preserve >= 7:1 text contrast", () => {
   const text = [247, 249, 252];
   const bright = renderDynamicArtwork(image(64, 40, () => [255, 252, 248]), 64, 40);
   const dark = renderDynamicArtwork(image(64, 40, () => [0, 0, 0]), 64, 40);
   const seam = renderDynamicArtwork(image(64, 40, x => x < 32 ? [250, 80, 0] : [0, 130, 220]), 64, 40);
-  assert.ok(bright.opacity > dark.opacity);
-  assert.equal(new Set(dark.pixels.slice(0, 3)).size, 1);
+  assert.ok(bright.opacity > dark.opacity, `${bright.opacity} <= ${dark.opacity}`);
   for (const { pixels } of [bright, dark, seam]) {
     let minimum = Infinity;
     for (let i = 0; i < pixels.length; i += 4) {
       const ratio = contrast(text, [...pixels.slice(i, i + 3)]);
       minimum = Math.min(minimum, ratio);
-      assert.ok(ratio >= 7.5 && ratio <= 9, String(ratio));
       assert.equal(pixels[i + 3], 255);
     }
     assert.ok(minimum >= 7, String(minimum));
   }
+  const truncated = renderDynamicArtwork(new Uint8ClampedArray([255, 0, 0, 255]), 2, 2);
+  assert.equal(Number.isFinite(truncated.opacity), true);
+  assert.equal(truncated.pixels[3], 255);
 });
 
 test("OKLab conversion and aspect-preserving sample dimensions are deterministic", () => {
