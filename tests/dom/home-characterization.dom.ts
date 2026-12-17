@@ -985,3 +985,109 @@ test("旧搜索倒计时归零时按共享截止时间更新，不清除其他�
   assert.equal(h.calls.filter(call => call.command === "search_videos").length, callsBefore);
   assert.match(h.store.getState().home.channels.folk.error, /60 秒/);
 });
+
+test("今日精选使用统一压缩图、避免背景双发竞争，并具备原图降级、限次重试与占位兜底", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  const metaReferrer = h.doc.querySelector('meta[name="referrer"]')?.getAttribute("content");
+  assert.equal(metaReferrer, "no-referrer", "文档级 no-referrer 保护 CSS 背景图免受 Referer 403");
+
+  const coverBase = "https://i0.hdslb.com/bfs/archive/spotlight-unique.jpg";
+  const heroTrack = { ...track, bvid: "BV1000000901", title: "精选封面测试", thumbnailUrl: coverBase };
+  const brokenBase = "https://i0.hdslb.com/bfs/archive/spotlight-broken.jpg";
+  const brokenTrack = { ...track, bvid: "BV1000000902", title: "破图兜底测试", thumbnailUrl: brokenBase };
+  const base = responses();
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command === "get_music_ranking") {
+      return {
+        section: { date: args.today, fetchedAt: h.clock(), items: args.source === "ranking" ? [heroTrack, brokenTrack] : [] },
+        newSongs: [],
+        sequence: 1,
+        requestAt: null,
+        restricted: false,
+        error: null,
+        available: false,
+      };
+    }
+    if (command === "search_videos") return [{ ...heroTrack, bvid: "BV1000000903", title: "频道瓦片" }];
+    return base(command);
+  });
+
+  await h.home.refreshAiKeyState();
+  const spotlight = h.doc.querySelector<HTMLElement>(".discover-spotlight")!;
+  const coverImg = spotlight.querySelector<HTMLImageElement>(".discover-spotlight-cover img")!;
+  assert.equal(coverImg.getAttribute("src"), `${coverBase}@320w_320h_1c.webp`, "今日精选与卡片共享 320w 压缩桶");
+  assert.equal(spotlight.style.getPropertyValue("--spotlight-image"), "", "主封面加载完成前不触发 CSS 背景重复请求");
+
+  // 主封面加载成功后才绑定同一缓存 URL 到背景光晕。
+  await h.fire(coverImg, "load");
+  assert.match(spotlight.style.getPropertyValue("--spotlight-image"), /spotlight-unique\.jpg@320w_320h_1c\.webp/);
+
+  // 切换到第二首，测试 320w 失败 -> 降级原图 -> 原图失败后有限重试 1 次 -> 仍失败展示音符占位而非破损图。
+  await h.fire(h.doc.querySelector(".discover-lead-section header button")!, "click");
+  const nextSpotlight = h.doc.querySelector<HTMLElement>(".discover-spotlight")!;
+  const secondImg = nextSpotlight.querySelector<HTMLImageElement>(".discover-spotlight-cover img")!;
+  assert.equal(secondImg.getAttribute("src"), `${brokenBase}@320w_320h_1c.webp`);
+
+  await h.fire(secondImg, "error");
+  const fallbackImg = nextSpotlight.querySelector<HTMLImageElement>(".discover-spotlight-cover img")!;
+  assert.equal(fallbackImg.getAttribute("src"), brokenBase, "webp 缩略图失败自动回退到原图");
+
+  await h.fire(fallbackImg, "error");
+  assert.equal(nextSpotlight.querySelector(".discover-spotlight-cover img"), null, "重试等待期间不展示破损 img");
+  await new Promise(resolve => setTimeout(resolve, 420));
+  const retryImg = nextSpotlight.querySelector<HTMLImageElement>(".discover-spotlight-cover img")!;
+  assert.equal(retryImg.getAttribute("src"), brokenBase, "等待退避后执行唯一一次有限重试");
+
+  await h.fire(retryImg, "error");
+  assert.equal(nextSpotlight.querySelector(".discover-spotlight-cover img"), null, "彻底失败后移除破损 img");
+  assert.ok(nextSpotlight.querySelector(".discover-spotlight-cover svg.ui-icon"), "彻底失败后展示统一音符占位");
+  assert.equal(nextSpotlight.style.getPropertyValue("--spotlight-image"), "", "失败封面不写入背景变量");
+
+  // 频道瓦片使用 16:9 wide 压缩桶。
+  await h.store.actions.discovery.select("cover");
+  const tileImg = h.doc.querySelector<HTMLImageElement>(".channel-art img")!;
+  assert.equal(tileImg.getAttribute("src"), `${coverBase}@384w_216h_1c.webp`);
+  assert.equal(tileImg.getAttribute("loading"), "lazy");
+});
+
+test("搜索风控冷却一致性：后端先解锁即校准清零，休眠过期自动放行，切入搜索页同步共享冷却", async t => {
+  const h = await realFixture({ playback: true });
+  t.after(h.dispose);
+  const base = responses();
+  let mode: "restrict30" | "restrict10" | "ok" = "restrict30";
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command !== "search_videos") return base(command);
+    if (mode === "restrict30") throw "SEARCH_TEMPORARILY_RESTRICTED:30";
+    if (mode === "restrict10") throw "SEARCH_TEMPORARILY_RESTRICTED:10";
+    return channelTracks(Number(args.page ?? 1) * 100, 20);
+  });
+  await h.home.refreshAiKeyState();
+
+  // 非搜索页（频道）触发 30s 冷却，随后后端返回更短的 10s 时不得覆盖较长共享冷却。
+  await h.store.actions.discovery.select("cover");
+  mode = "restrict10";
+  await h.store.actions.search.runSearch({ userKeyword: "同步测试" });
+  assert.equal(h.store.getState().search.cooldownRemaining, 30, "较短后端剩余秒数不得将搜索页倒计时缩窄到低于共享冷却");
+
+  // 模拟前端镜像还剩 1s（29s 后），但权威后端已解锁并成功返回：应立即清零冷却镜像，不残留 1s。
+  await h.advance(29_000);
+  mode = "ok";
+  await h.store.actions.search.runSearch({ userKeyword: "已解锁" });
+  assert.equal(h.store.getState().search.cooldownRemaining, 0, "同 epoch 后端放行成功立即校准清零前端镜像");
+
+  // 模拟窗口休眠导致 interval 未 tick：触发 30s 冷却后直接推进真实时钟 35s，showRestrictionNotice 应清零并放行。
+  mode = "restrict30";
+  await h.store.actions.search.runSearch({ userKeyword: "休眠测试" });
+  assert.equal(h.store.getState().search.cooldownRemaining, 30);
+  await h.advance(35_000);
+  assert.equal(h.store.actions.search.showRestrictionNotice(), false, "真实时钟已过期时 showRestrictionNotice 自动解锁");
+  assert.equal(h.store.getState().search.cooldownRemaining, 0);
+
+  // 非搜索页再次触发冷却后切入搜索页，自动同步共享冷却秒数。
+  await h.store.actions.discovery.select("folk");
+  await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
+  assert.equal(h.store.getState().search.cooldownRemaining, 30, "切入搜索页自动同步其他入口触发的共享冷却");
+});

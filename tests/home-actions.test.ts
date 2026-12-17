@@ -1,8 +1,8 @@
 import { feedReply } from "./helpers/home-feed.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createApplicationStore, isHomePopular } from "../ui/store/app-state.ts";
-import type { HomeAdapter, HomeSnapshot } from "../ui/store/app-state.ts";
+import { CHANNEL_FRESH_TTL_MS, CHANNEL_PERSIST_MAX_AGE_MS, UPDATE_CHECK_TTL_MS, createApplicationStore, isHomePopular } from "../ui/store/app-state.ts";
+import type { HomeAdapter, HomeSnapshot, StoredChannelCache, StoredUpdateCheck } from "../ui/store/app-state.ts";
 import { renderHomeSnapshot } from "../ui/features/home/home-view.ts";
 import { projectHomeControls } from "../ui/app/root-controls.ts";
 
@@ -245,4 +245,141 @@ test("recommendation generation translates search restriction errors into the sh
   assert.equal(home.view.hintText, "生成推荐");
   assert.equal(h.reports.length, 1);
   assert.equal(h.reports[0][2], "SEARCH_TEMPORARILY_RESTRICTED:53");
+});
+
+test("cross-restart channel cache serves fresh data with zero requests and uses SWR on stale restart", async () => {
+  let savedChannels: StoredChannelCache | null = null;
+  let now = 1_700_000_000_000;
+  const makeTrack = (n: number) => ({
+    bvid: `BV${String(n).padStart(10, "0")}`,
+    title: `缓存曲目 ${n}`,
+    uploader: `作者 ${n}`,
+    thumbnailUrl: `https://i0.hdslb.com/bfs/archive/${n}.jpg`,
+    durationSeconds: 180,
+    playCount: 1000 + n,
+    pubdate: 1700000000 + n,
+    addedAt: "",
+  });
+
+  // 第一次冷启动：仅加载当前选中的 acg 频道并持久化，未选频道不请求。
+  const calls1: string[] = [];
+  const store1 = createApplicationStore({
+    now: () => now,
+    channelCache: { read: () => savedChannels, write: next => { savedChannels = next; } },
+    invoke: (async (command: string) => {
+      calls1.push(command);
+      return [makeTrack(1), makeTrack(2)];
+    }) as HomeAdapter["invoke"],
+    setTimeout: () => 1,
+    clearTimeout() {},
+    report() {},
+  }, { freeze: true });
+  await store1.actions.discovery.load();
+  assert.equal(calls1.filter(c => c === "search_videos").length, 3, "cold acg channel fetches its 3 terms once");
+  assert.ok(savedChannels !== null, "channel snapshot persisted");
+  assert.equal(store1.getState().home.channels.original.tracks.length, 0, "unselected channels remain empty");
+
+  // 5 分钟后热重启：直接命中跨重启缓存，0 次 search_videos 请求。
+  now += 300_000;
+  const calls2: string[] = [];
+  const store2 = createApplicationStore({
+    now: () => now,
+    channelCache: { read: () => savedChannels, write: next => { savedChannels = next; } },
+    invoke: (async (command: string) => {
+      calls2.push(command);
+      return [makeTrack(99)];
+    }) as HomeAdapter["invoke"],
+    setTimeout: () => 1,
+    clearTimeout() {},
+    report() {},
+  }, { freeze: true });
+  assert.equal(store2.getState().home.channels.acg.tracks.length, 2, "hydrated immediately before any request");
+  await store2.actions.discovery.load();
+  assert.equal(calls2.length, 0, "warm restart within 10min skips all channel search requests");
+
+  // 15 分钟后重启（超过 10 分钟新鲜期但在 24 小时保留期内）：先显示缓存，再按需更新；遇风控保留缓存。
+  now += CHANNEL_FRESH_TTL_MS;
+  const calls3: string[] = [];
+  const store3 = createApplicationStore({
+    now: () => now,
+    channelCache: { read: () => savedChannels, write: next => { savedChannels = next; } },
+    invoke: (async (command: string) => {
+      calls3.push(command);
+      throw "SEARCH_TEMPORARILY_RESTRICTED:45";
+    }) as unknown as HomeAdapter["invoke"],
+    setTimeout: () => 1,
+    clearTimeout() {},
+    report() {},
+  }, { freeze: true });
+  assert.equal(store3.getState().home.channels.acg.tracks.length, 2, "stale cache renders immediately before refresh");
+  await store3.actions.discovery.load();
+  assert.equal(calls3.length, 1, "restriction stops subsequent channel keyword requests immediately");
+  assert.equal(store3.getState().home.channels.acg.tracks.length, 2, "cached tracks are preserved on restriction");
+  assert.match(store3.getState().home.channels.acg.error, /45 秒/);
+
+  // 超过 24 小时后重启：过期缓存不水合；损坏缓存（如非字符串 thumbnailUrl）同样安全降级不崩溃。
+  now += CHANNEL_PERSIST_MAX_AGE_MS;
+  const store4 = createApplicationStore({
+    now: () => now,
+    channelCache: { read: () => savedChannels, write() {} },
+    invoke: (async () => []) as HomeAdapter["invoke"],
+    setTimeout: () => 1,
+    clearTimeout() {},
+    report() {},
+  }, { freeze: true });
+  assert.equal(store4.getState().home.channels.acg.tracks.length, 0, "cache older than 24h is ignored");
+
+  const corruptCache = {
+    version: 1,
+    channels: { acg: { tracks: [{ bvid: "BV1000000001", thumbnailUrl: 12345 }], pages: [2, 2, 2], fetchedAt: now - 1000 } },
+  } as unknown as StoredChannelCache;
+  const store5 = createApplicationStore({
+    now: () => now,
+    channelCache: { read: () => corruptCache, write() {} },
+    invoke: (async () => []) as HomeAdapter["invoke"],
+    setTimeout: () => 1,
+    clearTimeout() {},
+    report() {},
+  }, { freeze: true });
+  assert.equal(store5.getState().home.channels.acg.tracks[0].thumbnailUrl, "", "non-string thumbnailUrl in corrupt cache degrades safely");
+});
+
+test("update check reuses no-update cache within 6 hours, rechecks after expiry and always rechecks available updates", async () => {
+  let stored: StoredUpdateCheck | null = null;
+  let now = 1_700_000_000_000;
+  let calls = 0;
+  const create = (reply: () => Promise<{ version: string } | null>) => createApplicationStore({
+    now: () => now,
+    updateCache: { read: () => stored, write: next => { stored = next; } },
+    invoke: (async () => { calls += 1; return reply(); }) as HomeAdapter["invoke"],
+    setTimeout: () => 1,
+    clearTimeout() {},
+    report() {},
+  }, { freeze: true });
+
+  // 首次检查无更新：写入 6h 节流缓存。
+  const s1 = create(async () => null);
+  await s1.actions.checkForUpdate();
+  assert.equal(calls, 1);
+  assert.equal(s1.getState().home.update.version, null);
+
+  // 2 小时内重启：命中“已是最新”缓存，不发 GitHub 请求。
+  now += 7_200_000;
+  const s2 = create(async () => ({ version: "1.2.0" }));
+  await s2.actions.checkForUpdate();
+  assert.equal(calls, 1, "cached up-to-date check avoids duplicate GitHub request within 6h");
+
+  // 超过 6 小时后重启：重新发起检查并发现新版本。
+  now += UPDATE_CHECK_TTL_MS;
+  const s3 = create(async () => ({ version: "1.2.0" }));
+  await s3.actions.checkForUpdate();
+  assert.equal(calls, 2);
+  assert.equal(s3.getState().home.update.version, "1.2.0");
+
+  // 曾发现有更新后重启：不跳过复查，避免升级安装后仍残留旧版本提示。
+  now += 60_000;
+  const s4 = create(async () => null);
+  await s4.actions.checkForUpdate();
+  assert.equal(calls, 3);
+  assert.equal(s4.getState().home.update.version, null);
 });

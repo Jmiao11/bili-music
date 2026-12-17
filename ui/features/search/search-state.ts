@@ -22,9 +22,10 @@ type SearchState = {
 };
 type SearchSnapshot = DeepReadonly<SearchState>;
 type SearchCooldownPort = {
+  hasClock?: boolean;
   epoch: () => number;
   remaining: () => number;
-  restrict: (seconds: number) => void;
+  restrict: (seconds: number) => number;
   clear: (startedEpoch: number) => number;
   tick: (startedEpoch: number, currentRemaining: number) => { remaining: number; epoch: number };
 };
@@ -155,15 +156,15 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       });
       if (read().requestVersion === version) savePage(1, read().results, saveResult);
     } catch (error) {
-      if (version !== read().requestVersion) return;
       const restricted = searchRestrictionSeconds(error);
-      if (restricted !== null) {
-        adapter.cooldown?.restrict(restricted);
+      const effective = restricted !== null ? (adapter.cooldown?.restrict(restricted) ?? restricted) : null;
+      if (version !== read().requestVersion) return;
+      if (effective !== null) {
         countdownEpoch = adapter.cooldown?.epoch() ?? countdownEpoch;
       }
-      const status = restricted !== null ? searchRestrictionMessage(restricted) : SEARCH_FAILURE_MESSAGE;
+      const status = effective !== null ? searchRestrictionMessage(effective) : SEARCH_FAILURE_MESSAGE;
       adapter.report("warn", "search failed:", error);
-      updateSearch({ searchBusy: false, ...(restricted !== null ? { cooldownRemaining: restricted } : {}) }, {
+      updateSearch({ searchBusy: false, ...(effective !== null ? { cooldownRemaining: effective } : {}) }, {
         buttonDisabled: false, buttonSource: "search", status, alert: status,
       });
     }
@@ -202,18 +203,18 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
         savePage(nextPage, read().results.slice(count), saveResult);
       }
     } catch (error) {
+      const restricted = searchRestrictionSeconds(error);
+      const effective = restricted !== null ? (adapter.cooldown?.restrict(restricted) ?? restricted) : null;
       if (version !== read().requestVersion) return;
       if (!read().hasMore && read().results.length > 0) {
         updateSearch({ isLoadingMore: false }, { status: "没有更多了" }); return;
       }
-      const restricted = searchRestrictionSeconds(error);
-      if (restricted !== null) {
-        adapter.cooldown?.restrict(restricted);
+      if (effective !== null) {
         countdownEpoch = adapter.cooldown?.epoch() ?? countdownEpoch;
       }
-      const status = restricted !== null ? searchRestrictionMessage(restricted) : LOAD_MORE_FAILURE_MESSAGE;
+      const status = effective !== null ? searchRestrictionMessage(effective) : LOAD_MORE_FAILURE_MESSAGE;
       adapter.report("warn", "search pagination failed:", error);
-      updateSearch({ isLoadingMore: false, loadMoreFailed: true, ...(restricted !== null ? { cooldownRemaining: restricted } : {}) }, { status, alert: status });
+      updateSearch({ isLoadingMore: false, loadMoreFailed: true, ...(effective !== null ? { cooldownRemaining: effective } : {}) }, { status, alert: status });
     }
   }
   function tickCooldown(): void {
@@ -232,8 +233,20 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     });
   }
   function showRestrictionNotice(): boolean {
-    const current = read().cooldownRemaining;
+    const state = read();
+    const current = state.cooldownRemaining;
     const shared = adapter.cooldown?.remaining() ?? 0;
+    if (adapter.cooldown?.hasClock && shared === 0) {
+      if (current > 0) {
+        const previousNotice = searchRestrictionMessage(current);
+        const nextNotice = state.loadMoreFailed ? LOAD_MORE_FAILURE_MESSAGE : null;
+        updateSearch({ cooldownRemaining: 0 }, {
+          ...(state.view.status === previousNotice ? { status: nextNotice ?? "" } : {}),
+          ...(state.view.alert === previousNotice ? { alert: nextNotice } : {}),
+        });
+      }
+      return false;
+    }
     const epochChanged = adapter.cooldown !== undefined && adapter.cooldown.epoch() !== countdownEpoch && shared > 0;
     const remaining = epochChanged || current <= 0 ? shared : current;
     if (remaining <= 0) return false;
@@ -241,6 +254,32 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     const message = searchRestrictionMessage(remaining);
     updateSearch(epochChanged || current <= 0 ? { cooldownRemaining: remaining } : {}, { status: message, alert: message });
     return true;
+  }
+
+  function syncSharedCooldown(): void {
+    if (!adapter.cooldown) return;
+    const state = read();
+    const shared = adapter.cooldown.remaining();
+    if (adapter.cooldown.hasClock && shared === 0) {
+      if (state.cooldownRemaining > 0) {
+        const previousNotice = searchRestrictionMessage(state.cooldownRemaining);
+        const nextNotice = state.loadMoreFailed ? LOAD_MORE_FAILURE_MESSAGE : null;
+        updateSearch({ cooldownRemaining: 0 }, {
+          ...(state.view.status === previousNotice ? { status: nextNotice ?? "" } : {}),
+          ...(state.view.alert === previousNotice ? { alert: nextNotice } : {}),
+        });
+      }
+      return;
+    }
+    if (shared > 0 && (state.cooldownRemaining <= 0 || adapter.cooldown.epoch() !== countdownEpoch)) {
+      countdownEpoch = adapter.cooldown.epoch();
+      const previousNotice = state.cooldownRemaining > 0 ? searchRestrictionMessage(state.cooldownRemaining) : null;
+      const nextNotice = searchRestrictionMessage(shared);
+      updateSearch({ cooldownRemaining: shared }, {
+        ...(previousNotice && state.view.status === previousNotice ? { status: nextNotice } : {}),
+        ...(previousNotice && state.view.alert === previousNotice ? { alert: nextNotice } : {}),
+      });
+    }
   }
 
   function resetForBv(): number {
@@ -260,7 +299,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   function refreshSort(): void { updateSearch({}, { sortVersion: (read().view.sortVersion ?? 0) + 1 }); }
   function chooseDivision(tids: number): void { updateSearch({ tids, loadMoreFailed: false }, { musicVersion: (read().view.musicVersion ?? 0) + 1, alert: null }); }
   function chooseSort(sortMode: string): void { updateSearch({ sortMode: read().sortMode === sortMode ? "all" : sortMode, loadMoreFailed: false }, { sortVersion: (read().view.sortVersion ?? 0) + 1, alert: null }); }
-  return { appendResults, chooseDivision, chooseSort, closeHistory, loadMoreSearchResults: loadNextPage, moveHistory, recognizeBv, refreshDivision, refreshResults, refreshSort, resetForBv, restoreResult, runSearch: searchNow, setHistory, setPlaybackBusy: playbackButtonBusy, showHistory, showRestrictionNotice, tickCooldown, updateMetadata };
+  return { appendResults, chooseDivision, chooseSort, closeHistory, loadMoreSearchResults: loadNextPage, moveHistory, recognizeBv, refreshDivision, refreshResults, refreshSort, resetForBv, restoreResult, runSearch: searchNow, setHistory, setPlaybackBusy: playbackButtonBusy, showHistory, showRestrictionNotice, syncSharedCooldown, tickCooldown, updateMetadata };
 }
 
 export { DEFAULT_MUSIC_TIDS, createSearchActions, initialSearchState, matchingSearchHistory, searchRestrictionMessage, searchRestrictionSeconds };

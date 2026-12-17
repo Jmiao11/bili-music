@@ -39,6 +39,25 @@ const musicChannels = [
 type ChannelId = typeof musicChannels[number]["id"];
 type ChannelOrder = "default" | "pubdate" | "playCount";
 type ChannelRequest = "auto" | "refresh" | "more";
+const CHANNEL_FRESH_TTL_MS = 600_000;
+const CHANNEL_PERSIST_MAX_AGE_MS = 86_400_000;
+const CHANNEL_PERSIST_TRACK_LIMIT = 60;
+const UPDATE_CHECK_TTL_MS = 21_600_000;
+type StoredChannelEntry = {
+  tracks: readonly CommandContract.SearchVideo[];
+  pages: readonly number[];
+  fetchedAt: number;
+  order?: ChannelOrder;
+};
+type StoredChannelCache = {
+  version: 1;
+  channels: Partial<Record<ChannelId, StoredChannelEntry>>;
+};
+type StoredUpdateCheck = {
+  version: 1;
+  checkedAt: number;
+  versionFound: string | null;
+};
 type ChannelPage = {
   tracks: ReturnType<typeof normalizeTrack>[];
   pages: number[];
@@ -98,11 +117,54 @@ type ApplicationStoreOptions = StoreOptions & { playbackRequest?: PlaybackReques
 type HomeAdapter = {
   now?: () => number;
   settings?: SettingsPlatform;
+  channelCache?: {
+    read: () => StoredChannelCache | null;
+    write: (cache: StoredChannelCache) => void;
+  };
+  updateCache?: {
+    read: () => StoredUpdateCheck | null;
+    write: (entry: StoredUpdateCheck) => void;
+  };
   invoke: <K extends "check_for_update" | "open_update_download" | "get_ai_config" | "get_music_ranking" | "get_saved_recommendations" | "get_recommendations" | "search_videos" | "record_search_history" | LibraryCommand | SettingsCommand | "get_video_meta" | "get_cached_video_pages" | "get_collection_page" | "get_play_history" | "check_audio_cache">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
   setTimeout: (callback: () => void, delay: number) => number;
   clearTimeout: (id: number) => void;
   report: (level: "warn" | "error", message: string, error: unknown) => void;
 };
+
+function hydrateChannels(adapter: HomeAdapter): Record<ChannelId, ChannelPage> {
+  const base = Object.fromEntries(musicChannels.map(channel => [channel.id, emptyChannel()])) as Record<ChannelId, ChannelPage>;
+  if (!adapter.channelCache || !adapter.now) return base;
+  try {
+    const stored = adapter.channelCache.read();
+    if (!stored || stored.version !== 1 || !stored.channels || typeof stored.channels !== "object") return base;
+    const now = adapter.now();
+    for (const channel of musicChannels) {
+      const entry = stored.channels[channel.id];
+      if (!entry || typeof entry !== "object" || typeof entry.fetchedAt !== "number" || !Number.isFinite(entry.fetchedAt) || entry.fetchedAt <= 0) continue;
+      if (entry.fetchedAt > now || now - entry.fetchedAt >= CHANNEL_PERSIST_MAX_AGE_MS) continue;
+      if (!Array.isArray(entry.tracks) || entry.tracks.length === 0) continue;
+      const seen = new Set<string>();
+      const tracks: ReturnType<typeof normalizeTrack>[] = [];
+      for (const raw of entry.tracks) {
+        if (tracks.length >= CHANNEL_PERSIST_TRACK_LIMIT) break;
+        if (!raw || typeof raw !== "object") continue;
+        const key = typeof raw.bvid === "string" ? raw.bvid.trim().toLowerCase() : "";
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        tracks.push(normalizeTrack(raw));
+      }
+      if (!tracks.length) continue;
+      const pages = Array.isArray(entry.pages) && entry.pages.length === channel.terms.length && entry.pages.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0)
+        ? [...entry.pages]
+        : channel.terms.map(() => 0);
+      const order: ChannelOrder = entry.order === "pubdate" || entry.order === "playCount" ? entry.order : "default";
+      base[channel.id] = { ...emptyChannel(), tracks, pages, fetchedAt: entry.fetchedAt, order };
+    }
+  } catch {
+    return base;
+  }
+  return base;
+}
 
 function isHomePopular(home: HomeSnapshot): boolean {
   return home.aiHasKey !== null;
@@ -111,7 +173,7 @@ function isHomePopular(home: HomeSnapshot): boolean {
 function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreOptions = {}) {
   const initial: { recent: ReturnType<typeof initialRecentState>; lyricsDisplay: ReturnType<typeof initialLyricsDisplayState>; playbackMessages: ReturnType<typeof initialPlaybackMessagesState>; playbackSession: PlaybackSessionState; playbackRequest: PlaybackRequestState; playbackQueue: ReturnType<typeof initialPlaybackQueueState>; playbackDisplay: ReturnType<typeof initialPlaybackDisplayState>; playbackSettings: ReturnType<typeof initialPlaybackSettingsState>; settings: ReturnType<typeof initialSettingsState>; pages: ReturnType<typeof initialPagesState>; home: HomeState; header: ReturnType<typeof initialHeaderSearch>; search: ReturnType<typeof initialSearchState>; library: ReturnType<typeof initialLibraryState>; collection: ReturnType<typeof initialCollectionState> } = { recent: initialRecentState(), lyricsDisplay: initialLyricsDisplayState(), playbackMessages: initialPlaybackMessagesState(), collection: initialCollectionState(), home: {
     channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "",
-    channels: Object.fromEntries(musicChannels.map(channel => [channel.id, emptyChannel()])) as Record<ChannelId, ChannelPage>,
+    channels: hydrateChannels(adapter),
     update: { version: null, opening: false, error: false },
     feed: {ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
     error: "", generatedAt: 0, description: "", recommendationLoaded: false, recommendationLoading: false, recommendationError: "",
@@ -144,23 +206,24 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     let searchRestrictedUntil = 0;
     let searchRestrictionEpoch = 0;
     const searchCooldown: SearchCooldownPort = {
+      hasClock: Boolean(adapter.now),
       epoch: () => searchRestrictionEpoch,
       remaining() {
         if (adapter.now) return Math.max(0, Math.ceil((searchRestrictedUntil - adapter.now()) / 1000));
         return getState().search.cooldownRemaining;
       },
       restrict(seconds: number) {
-        if (seconds <= 0) return;
+        if (seconds <= 0) return searchCooldown.remaining();
         const nextUntil = adapter.now ? adapter.now() + seconds * 1000 : 0;
         if (!adapter.now || nextUntil > searchRestrictedUntil) {
           searchRestrictionEpoch += 1;
           if (adapter.now) searchRestrictedUntil = nextUntil;
         }
+        return Math.max(seconds, searchCooldown.remaining());
       },
       clear(startedEpoch: number) {
-        const active = searchCooldown.remaining();
-        if (startedEpoch !== searchRestrictionEpoch || (adapter.now && active > 0)) {
-          return active;
+        if (startedEpoch !== searchRestrictionEpoch) {
+          return searchCooldown.remaining();
         }
         searchRestrictedUntil = 0;
         return 0;
@@ -179,6 +242,28 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         return { remaining: next, epoch: searchRestrictionEpoch };
       },
     };
+
+    function persistChannels(): void {
+      if (!adapter.channelCache) return;
+      const snapshot = home().channels;
+      const channels: Partial<Record<ChannelId, StoredChannelEntry>> = {};
+      for (const channel of musicChannels) {
+        const page = snapshot[channel.id];
+        if (!page.tracks.length || page.fetchedAt <= 0) continue;
+        const truncated = page.tracks.length > CHANNEL_PERSIST_TRACK_LIMIT;
+        channels[channel.id] = {
+          tracks: page.tracks.slice(0, CHANNEL_PERSIST_TRACK_LIMIT),
+          pages: truncated ? channel.terms.map(() => 0) : [...page.pages],
+          fetchedAt: page.fetchedAt,
+          order: page.order,
+        };
+      }
+      try {
+        adapter.channelCache.write({ version: 1, channels });
+      } catch {
+        // 持久化缓存写入失败不阻断频道展示。
+      }
+    }
     function mergeChannelBatches(base: readonly ReturnType<typeof normalizeTrack>[], batches: readonly CommandContract.SearchVideo[][]) {
       const tracks = [...base];
       const seen = new Set(tracks.map(track => track.bvid.toLowerCase()));
@@ -199,12 +284,12 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       update({ channels: { ...channels, [id]: { ...channels[id], ...fields } } });
     }
 
-    async function loadChannel(mode: ChannelRequest = "auto", nextOffset?: number) {
+    async function loadChannel(mode: ChannelRequest = "auto", nextOffset?: number): Promise<void> {
       const id = home().channel;
       const previous = home().channels[id];
       if (previous.busy) return;
       const now = clock();
-      if (mode === "auto" && previous.fetchedAt && now - previous.fetchedAt < 600_000 && !previous.error) return;
+      if (mode === "auto" && previous.fetchedAt && now - previous.fetchedAt < CHANNEL_FRESH_TTL_MS && !previous.error) return;
       // 详情翻页保持预览位置，首页跨页换批重试时仍需前进到新批次。
       const retryOffset = mode === "more" ? nextOffset ?? previous.retryOffset : undefined;
       const retry = mode === "more" ? "more" : "refresh";
@@ -263,13 +348,14 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           tracks, pages, busy: false, fetchedAt: append ? previous.fetchedAt : clock(),
           offset: append ? retryOffset ?? previous.offset : 0, retryOffset: undefined,
         });
+        if (tracks.length > 0) persistChannels();
       } catch (error) {
         const seconds = searchRestrictionSeconds(error);
-        if (seconds) searchCooldown.restrict(seconds);
+        const effective = seconds !== null ? searchCooldown.restrict(seconds) : null;
         const partial = !append && previous.tracks.length === 0 && batches.length > 0 ? mergeChannelBatches([], batches) : null;
         patchChannel(id, {
           ...(partial ? { tracks: partial, pages } : {}),
-          busy: false, retry, retryOffset, error: seconds ? searchRestrictionMessage(seconds) : "频道加载失败，请重试",
+          busy: false, retry, retryOffset, error: effective !== null ? searchRestrictionMessage(effective) : "频道加载失败，请重试",
         });
       }
     }
@@ -315,7 +401,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       return mode === "retry" || mode === "refresh" ? "更新失败，点击重试" : "";
     }
 
-    async function loadSection(source: FeedSource, mode: FeedMode, start = clock()) {
+    async function loadSection(source: FeedSource, mode: FeedMode, start = clock()): Promise<void> {
       const today = localDate(start);
       const previous = home().feed[source];
       const oldItems = home()[source];
@@ -480,10 +566,10 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       } catch (error) {
         if (version !== recommendationRequestVersion) return;
         const restriction = searchRestrictionSeconds(error);
-        if (restriction !== null) searchCooldown.restrict(restriction);
-        const message = restriction !== null ? searchRestrictionMessage(restriction) : String((error as { message?: unknown } | null | undefined)?.message ?? error);
+        const effective = restriction !== null ? searchCooldown.restrict(restriction) : null;
+        const message = effective !== null ? searchRestrictionMessage(effective) : String((error as { message?: unknown } | null | undefined)?.message ?? error);
         update({ recommendationError: message, recommendationLoading: false }, {
-          status: restriction !== null ? message : "为你推荐生成失败。", refreshDisabled: false, hintDisabled: false, hintText: "生成推荐", content: content("recommendations"),
+          status: effective !== null ? message : "为你推荐生成失败。", refreshDisabled: false, hintDisabled: false, hintText: "生成推荐", content: content("recommendations"),
         });
         adapter.report("warn", "recommendations load failed:", error);
       }
@@ -494,9 +580,29 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     async function checkForUpdate(): Promise<void> {
       if (updateChecked) return;
       updateChecked = true;
+      if (adapter.updateCache && adapter.now) {
+        try {
+          const cached = adapter.updateCache.read();
+          const now = adapter.now();
+          if (cached && cached.version === 1 && cached.versionFound === null && typeof cached.checkedAt === "number" && Number.isFinite(cached.checkedAt) && cached.checkedAt <= now && now - cached.checkedAt < UPDATE_CHECK_TTL_MS) {
+            return;
+          }
+        } catch {
+          // 损坏的更新检查缓存不影响正常检查。
+        }
+      }
       try {
         const result = await adapter.invoke("check_for_update");
-        if (result?.version) update({ update: { version: result.version, opening: false, error: false } });
+        const versionFound = typeof result?.version === "string" && result.version ? result.version : null;
+        if (versionFound) update({ update: { version: versionFound, opening: false, error: false } });
+        if (adapter.updateCache && adapter.now) {
+          try {
+            // 仅节流“已是最新”结果，有更新时下次重启复查以避免升级后残留旧提示。
+            adapter.updateCache.write({ version: 1, checkedAt: adapter.now(), versionFound });
+          } catch {
+            // 写入缓存失败不影响更新提示。
+          }
+        }
       } catch (error) {
         adapter.report("warn", "update check failed:", error);
       }
@@ -546,5 +652,5 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
   }, options);
 }
 
-export { createApplicationStore, isHomePopular, musicChannels };
-export type { ChannelId, ChannelOrder, ChannelRequest, HomeAdapter, HomeSnapshot };
+export { CHANNEL_FRESH_TTL_MS, CHANNEL_PERSIST_MAX_AGE_MS, UPDATE_CHECK_TTL_MS, createApplicationStore, isHomePopular, musicChannels };
+export type { ChannelId, ChannelOrder, ChannelRequest, HomeAdapter, HomeSnapshot, StoredChannelCache, StoredChannelEntry, StoredUpdateCheck };

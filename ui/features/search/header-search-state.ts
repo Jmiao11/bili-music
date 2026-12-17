@@ -57,21 +57,22 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
   let localRestrictedUntil = 0;
   let localRestrictionEpoch = 0;
   const cooldown: SearchCooldownPort = adapter.cooldown ?? {
+    hasClock: true,
     epoch: () => localRestrictionEpoch,
     remaining: () => Math.max(adapter.searchCooldown?.() ?? 0, Math.ceil((localRestrictedUntil - adapter.now()) / 1000), 0),
     restrict(seconds: number) {
-      if (seconds <= 0) return;
+      if (seconds <= 0) return cooldown.remaining();
       const nextUntil = adapter.now() + seconds * 1000;
       if (nextUntil > localRestrictedUntil) {
         localRestrictionEpoch += 1;
         localRestrictedUntil = nextUntil;
       }
       adapter.onRestriction?.(seconds);
+      return Math.max(seconds, cooldown.remaining());
     },
     clear(startedEpoch: number) {
-      const timed = Math.max(0, Math.ceil((localRestrictedUntil - adapter.now()) / 1000));
-      if (startedEpoch !== localRestrictionEpoch || timed > 0) {
-        return Math.max(adapter.searchCooldown?.() ?? 0, timed);
+      if (startedEpoch !== localRestrictionEpoch) {
+        return cooldown.remaining();
       }
       localRestrictedUntil = 0;
       adapter.onRestriction?.(0);
@@ -80,7 +81,11 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
     tick(startedEpoch: number, currentRemaining: number) {
       const timed = cooldown.remaining();
       if (startedEpoch !== localRestrictionEpoch) return { remaining: timed, epoch: localRestrictionEpoch };
-      const next = timed === 0 ? 0 : Math.max(0, currentRemaining - 1);
+      if (timed === 0) {
+        localRestrictedUntil = 0;
+        return { remaining: 0, epoch: localRestrictionEpoch };
+      }
+      const next = Math.max(0, currentRemaining - 1);
       if (next === 0) localRestrictedUntil = 0;
       return { remaining: next, epoch: localRestrictionEpoch };
     },
@@ -139,11 +144,11 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
       update({ results, loading: false });
     } catch (error) {
       const restricted = searchRestrictionSeconds(error);
-      if (restricted !== null) cooldown.restrict(restricted);
+      const effective = restricted !== null ? cooldown.restrict(restricted) : null;
       if (request !== version) return;
       update({
         loading: false,
-        error: restricted !== null ? searchRestrictionMessage(restricted) : "即时搜索失败，请稍后再试",
+        error: effective !== null ? searchRestrictionMessage(effective) : "即时搜索失败，请稍后再试",
       });
     }
   }

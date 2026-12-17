@@ -88,9 +88,11 @@ function loadMoreSearchResults(): Promise<void> {
 }
 
 function retryLoadMoreSearchResults(): void {
+  const actions = getSearchActions();
+  actions.syncSharedCooldown();
   const state = getSearchSnapshot();
   if (!state.loadMoreFailed || state.cooldownRemaining > 0) return;
-  void getSearchActions().loadMoreSearchResults(() => readSearchDraft(), (videos, page) => appendSearchResults(videos, page), persistSearchPage, { retry: true });
+  void actions.loadMoreSearchResults(() => readSearchDraft(), (videos, page) => appendSearchResults(videos, page), persistSearchPage, { retry: true });
 }
 
 function persistHistoryChange(operation: () => Promise<CommandContract.SearchStateHistoryItem[]>): Promise<void> {
@@ -162,6 +164,7 @@ function syncSearchScroll(): void {
 }
 
 function enterSearchView(): void {
+  getSearchActions().syncSharedCooldown();
   syncSearchScroll();
   if (!resizeTrackingStarted) {
     resizeTrackingStarted = true;

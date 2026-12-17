@@ -14,6 +14,7 @@ import { h, render } from "vue";
 import { initializeStartupPlatform } from "./startup-platform.ts";
 import { initializeApplicationStore, readApplicationStore } from "../store/application-store.ts";
 import type { ApplicationSnapshot } from "../store/application-store.ts";
+import type { StoredChannelCache, StoredUpdateCheck } from "../store/app-state.ts";
 import { installRootRefresh, projectRootLists, readLibraryFilter } from "../features/tracks/root-lists.ts";
 import { createSettingsPlatform } from "../features/settings/settings-adapter.ts";
 import { invoke } from "../platform/runtime-api.ts";
@@ -53,10 +54,36 @@ function renderSnapshot(snapshot: ApplicationSnapshot): void {
   syncQueueDrawer(drawer);
   if (pageFocus) pagesModalClose?.focus({preventScroll:true});
 }
+const DISCOVERY_CHANNEL_CACHE_KEY = "bilibili-music.discovery-channels.v1";
+const UPDATE_CHECK_CACHE_KEY = "bilibili-music.update-check.v1";
+
+function createLocalStorageJsonPort<T>(key: string): { read: () => T | null; write: (value: T) => void } {
+  return {
+    read() {
+      try {
+        const raw = window.localStorage.getItem(key);
+        return raw ? (JSON.parse(raw) as T) : null;
+      } catch {
+        return null;
+      }
+    },
+    write(value: T) {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // localStorage 不可用或配额满时静默忽略。
+      }
+    },
+  };
+}
+
 function mountApplication(): void {
   initializeStartupPlatform();
   initializeApplicationStore({
-    settings: createSettingsPlatform(), now: () => window.Date.now(), invoke, setTimeout: (callback, delay) => window.setTimeout(callback, delay),
+    settings: createSettingsPlatform(),
+    channelCache: createLocalStorageJsonPort<StoredChannelCache>(DISCOVERY_CHANNEL_CACHE_KEY),
+    updateCache: createLocalStorageJsonPort<StoredUpdateCheck>(UPDATE_CHECK_CACHE_KEY),
+    now: () => window.Date.now(), invoke, setTimeout: (callback, delay) => window.setTimeout(callback, delay),
     clearTimeout: id => window.clearTimeout(id), report: (level, message, error) => console[level](message, error),
   }, renderRoot);
   installRootRefresh(() => renderRoot(readApplicationStore().getState()));

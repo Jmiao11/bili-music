@@ -132,20 +132,30 @@ installPageCallbacks({
   openFeed: source => {
     const store = getApplicationStore();
     const previous = store.getState().home.view.section;
-    if (source) discoveryScroll = homeFeedRefs.viewport?.scrollTop ?? 0;
+    if (source) {
+      stopChannelObserver();
+      discoveryScroll = homeFeedRefs.viewport?.scrollTop ?? 0;
+    }
     store.actions.openHomeSection(source);
     if (source) restoreDiscoveryFocus(homeFeedRefs.back, 0);
-    else if (previous) restoreDiscoveryFocus(homeFeedRefs.open[previous], discoveryScroll);
+    else {
+      if (previous) restoreDiscoveryFocus(homeFeedRefs.open[previous], discoveryScroll);
+      scheduleVisibleChannel();
+    }
   },
   playFeed: (source, index = 0) => playHomeTrack(source, index),
   selectChannel: id => { void getApplicationStore().actions.discovery.select(id); },
   loadChannel: mode => { void getApplicationStore().actions.discovery.load(mode); },
   channelDetail: open => {
-    if (open) discoveryScroll = homeFeedRefs.viewport?.scrollTop ?? 0;
+    if (open) {
+      stopChannelObserver();
+      discoveryScroll = homeFeedRefs.viewport?.scrollTop ?? 0;
+    }
     const { discovery } = getApplicationStore().actions;
     discovery.detail(open);
     restoreDiscoveryFocus(open ? homeFeedRefs.back : homeFeedRefs.channel, open ? 0 : discoveryScroll);
     if (open) void discovery.load();
+    else scheduleVisibleChannel();
   },
   sortChannel: order => getApplicationStore().actions.discovery.sort(order),
   channelBatch: (offset, more) => { void getApplicationStore().actions.discovery.batch(offset, more); },
@@ -283,7 +293,9 @@ window.addEventListener("bilibili-music-viewchange", (event) => {
     getApplicationStore().actions.openHomeSection(null);
     getApplicationStore().actions.discovery.detail(false);
     const homeRefresh = getHomeSnapshot().aiHasKey !== null ? loadRecommendationHome() : Promise.resolve();
-    void Promise.all([windowReady, homeRefresh]).then(loadVisibleChannel);
+    void Promise.all([windowReady, homeRefresh]).then(scheduleVisibleChannel);
+  } else {
+    stopChannelObserver();
   }
   if (["favorites", "playlists"].includes(event.detail?.view)) {
     loadLibrary();
@@ -298,16 +310,39 @@ void checkForUpdate();
 const initialHome = getApplicationStore().actions.refreshAiKeyState(true);
 installHeaderDiscovery(headerCallbacks);
 void windowReady.then(() => window.requestAnimationFrame(initializeDiscoveryHeader));
+let channelObserver: IntersectionObserver | null = null;
+function stopChannelObserver(): void {
+  channelObserver?.disconnect();
+  channelObserver = null;
+}
 function loadVisibleChannel() {
+  stopChannelObserver();
   const store = getApplicationStore();
   const { home, settings } = store.getState();
   if (home.aiHasKey !== null && settings.session.currentView === "home" && !home.view.section) {
     void store.actions.discovery.load();
   }
 }
+function scheduleVisibleChannel(): void {
+  stopChannelObserver();
+  const store = getApplicationStore();
+  const { home, settings } = store.getState();
+  if (home.aiHasKey === null || settings.session.currentView !== "home" || home.view.section) return;
+  const active = home.channels[home.channel];
+  if (active.busy || (active.fetchedAt > 0 && window.Date.now() - active.fetchedAt < 600_000 && !active.error)) return;
+  const target = homeFeedRefs.channelPreview;
+  if (target && typeof window.IntersectionObserver === "function") {
+    channelObserver = new window.IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) loadVisibleChannel();
+    }, { root: homeFeedRefs.viewport, rootMargin: "200px 0px" });
+    channelObserver.observe(target);
+    return;
+  }
+  loadVisibleChannel();
+}
 void Promise.all([initialHome,windowReady]).then(() => {
   if (getHomeSnapshot().aiHasKey !== null && getApplicationStore().getState().settings.session.currentView === "home") {
-    void loadHomeRanking().finally(loadVisibleChannel);
+    void loadHomeRanking().finally(scheduleVisibleChannel);
   }
 });
 window.addEventListener("DOMContentLoaded", restorePlaybackState, { once: true });
