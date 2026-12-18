@@ -1,5 +1,5 @@
 :root {
-  --root: #15161a;
+  --root: #141519;
   --bar: #111215;
   --line: #262830;
   --line2: #353842;
@@ -42,9 +42,6 @@
   --home-cover-shadow: 0 10px 24px rgba(0, 0, 0, 0.34);
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.30);
-  --dyn-sidebar-bg: rgba(10, 10, 10, 0.30);
-  --dyn-titlebar-bg: linear-gradient(180deg, rgba(10, 10, 10, 0.24) 0%, rgba(10, 10, 10, 0) 100%);
-  --dyn-player-bg: rgba(12, 12, 12, 0.46);
   --dyn-panel-bg: rgba(14, 14, 14, 0.68);
   --dyn-tile-bg: rgba(255, 255, 255, 0.065);
   --dyn-tile-hover: rgba(255, 255, 255, 0.125);
@@ -90,13 +87,15 @@
   --dialog-shadow: 0 12px 32px rgba(0, 0, 0, .35);
   --track-height: 44px;
   --track-cover-size: 32px;
-  --player-height: 64px;
+  --player-bar-height: var(--ds-player);
+  --player-bottom: var(--shell-inset);
+  --player-height: calc(var(--player-bar-height) + var(--player-bottom) + var(--ds-space-2));
   --player-cover-size: 40px;
-  --play-size: 36px;
-  --icon-hit-size: 32px;
-  --icon-size: 16px;
-  --icon-stroke: 1.8;
-  --progress-size: 2px;
+  --play-size: 34px;
+  --icon-hit-size: 28px;
+  --icon-size: 15px;
+  --icon-stroke: 1.75;
+  --progress-size: 3px;
   --progress-hover-size: 4px;
 }
 
@@ -105,7 +104,7 @@
   --dialog-shadow: 0 12px 32px rgba(0, 0, 0, .12);
   --on-accent: #fff;
   --danger: #b42332;
-  --root: #f7f8fa;
+  --root: #f4f5f8;
   --bar: #f1f2f5;
   --line: #e5e7ec;
   --line2: #d3d6de;
@@ -127,11 +126,11 @@
   --segment-selected-text: #fff;
   --track-badge-bg: #e3e4ea;
   --track-badge-hover: #d9dbe3;
-  --home-tile-bg: rgba(0, 0, 0, 0.036);
-  --home-tile-hover: rgba(0, 0, 0, 0.07);
+  --home-tile-bg: rgba(255, 255, 255, 0.82);
+  --home-tile-hover: #ffffff;
   --home-tag-bg: rgba(0, 0, 0, 0.058);
   --home-hairline: rgba(0, 0, 0, 0.075);
-  --home-cover-shadow: 0 8px 20px rgba(20, 20, 32, 0.11);
+  --home-cover-shadow: 0 8px 20px rgba(20, 24, 40, 0.10);
   --scrollbar-thumb: rgba(0, 0, 0, 0.16);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.30);
   --cover-pink: linear-gradient(140deg, #f492b6, #b74f7c);

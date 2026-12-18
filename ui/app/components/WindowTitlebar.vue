@@ -18,22 +18,31 @@ const pausePointer = () => props.callbacks?.pausePill("pointer", true);
 const resumePointer = () => props.callbacks?.pausePill("pointer", false);
 const pauseFocus = () => props.callbacks?.pausePill("focus", true);
 const resumeFocus = () => props.callbacks?.pausePill("focus", false);
-const textWidth = () => (2 + Array.from(props.model.pillText).reduce((width, character) => width + (/^[\x00-\x7f]$/.test(character) ? .63 : 1), 0)) + "em";
+const textWidth = () => {
+  const chars = Array.from(props.model.pillText).reduce((width, character) => width + (/^[\x00-\x7f]$/.test(character) ? .62 : 1), 0);
+  const extras = 3.2 + (props.model.pill?.action ? 3.8 : 0);
+  return (chars + extras) + "em";
+};
 </script>
 <template>
 <header class="window-titlebar" :class="{ 'window-titlebar--discover': model.ready }" aria-label="窗体标题栏">
-      <div class="window-titlebar-brand" :data-pill-kind="model.pill?.kind"
+      <div class="window-titlebar-brand"
+        :class="{ 'is-active': Boolean(model.pill?.text), 'is-actionable': Boolean(model.pill?.action) }"
+        :data-pill-kind="model.pill?.kind"
         :onMouseenter="model.ready ? pausePointer : undefined" :onMouseleave="model.ready ? resumePointer : undefined"
         :onFocusin="model.ready ? pauseFocus : undefined" :onFocusout="model.ready ? resumeFocus : undefined">
-        <span class="window-titlebar-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M3 9h2v6H3zm4-4h2v14H7zm4-3h2v20h-2zm4 4h2v12h-2zm4 3h2v6h-2z" /></svg>
-        </span>
-        <span class="window-titlebar-name">Bili Music</span>
         <div v-if="model.ready" class="titlebar-status-slot" :class="{ 'titlebar-status-slot--active': Boolean(model.pill?.text) }"
           :style="{ '--titlebar-status-width': textWidth() }">
+          <span v-if="model.pill" class="titlebar-island-icon" :data-kind="model.pill.kind" aria-hidden="true">
+            <Icon v-if="model.pill.kind === 'loading'" name="loader" :size="13" />
+            <Icon v-else-if="model.pill.kind === 'warning'" name="alertCircle" :size="13" />
+            <Icon v-else-if="model.pill.kind === 'resume'" name="play" :size="11" />
+            <Icon v-else name="checkCircle" :size="13" />
+          </span>
           <p class="titlebar-pill-message" :class="{'is-error': model.pill?.kind === 'warning'}" role="status">
             <span v-if="model.pillText" :key="model.pillText" :aria-hidden="!model.pill">{{ model.pillText }}</span>
           </p>
+          <span v-if="model.pill?.action" class="titlebar-island-cta" aria-hidden="true">{{ model.pill.action === "resume" ? "继续" : "重试" }}</span>
         </div>
         <button v-if="model.ready && model.pill?.action" type="button" class="titlebar-status-action" :aria-label="model.pill.text" @click="callbacks?.activatePill()"></button>
       </div>
@@ -45,11 +54,8 @@ const textWidth = () => (2 + Array.from(props.model.pillText).reduce((width, cha
           <button v-if="model.ready" class="window-control-button window-discover-maximize" type="button" :aria-label="maximized ? '还原' : '最大化'" @click="callbacks?.maximize()">
             <Icon name="external" :size="14" />
           </button>
-          <button v-if="model.ready && !immersive" class="window-control-button" type="button" aria-label="切换侧边栏" title="切换侧边栏" @click="callbacks?.sidebar()">
-            <Icon name="panelLeft" :size="15" />
-          </button>
           <button id="mini-player-button" class="window-control-button" type="button" aria-label="迷你播放器" title="迷你播放器">
-            <Icon name="pictureInPicture" :size="15" />
+            <Icon name="pictureInPicture" :size="14" />
           </button>
           <div class="window-controls" aria-label="窗口控制">
             <button id="window-minimize-button" class="window-control-button" type="button" aria-label="最小化" title="最小化">

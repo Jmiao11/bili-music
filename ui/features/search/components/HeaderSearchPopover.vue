@@ -83,7 +83,7 @@ function hotKeyword(title: string): string {
 <template>
   <div class="header-discover-search" :class="{ 'header-discover-search--open': model.open }" @keydown="callbacks.inputKey">
     <form class="header-search-field" role="search" @submit.prevent="callbacks.keywordSearch">
-      <Icon name="search" :size="16" />
+      <Icon name="search" :size="14" />
       <input id="header-search-input" type="search" :ref="node => bindDraft(node as HTMLInputElement | null)" maxlength="200"
         placeholder="搜索歌曲、歌单、UP主…" aria-label="即时搜索歌曲、歌单、UP 主" aria-controls="header-search-panel"
         autocomplete="off" @focus="callbacks.open" @click="callbacks.open" @input="onInput" @compositionend="onInput" />

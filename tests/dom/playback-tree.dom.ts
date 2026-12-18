@@ -147,6 +147,22 @@ test("both playback surfaces invoke favorite and playlist callbacks exactly once
   }
 });
 
+test("sidebar uses lazy thumbnail covers and keeps empty playlists accessible", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const playlists = [
+    { id: "a", name: "清晨", items: [{ ...track(1), thumbnailUrl: "https://i0.hdslb.com/bfs/archive/cover.jpg" }], createdAt: "0" },
+    { id: "b", name: "夜晚", items: [], createdAt: "0" },
+  ];
+  h.reply(async command => command === "list_playlists" ? playlists : command === "list_favorites" || command === "list_unavailable_tracks" ? [] : responses()(command));
+  await h.store.actions.library.loadLibrary();
+  const [first, empty] = h.doc.querySelectorAll(".sidebar-playlist");
+  const cover = first.querySelector("img")!;
+  assert.match(cover.src, /cover\.jpg@64w_64h_1c\.webp$/);
+  assert.equal(cover.getAttribute("loading"), "lazy");
+  assert.ok(empty.querySelector('.sidebar-art[aria-hidden="true"] svg'));
+  assert.equal(empty.textContent, "夜晚0 首");
+});
+
 test("playlist navigation separates sidebar details and overview and returns after deleting", async t => {
   const { fixture } = await import("./tracks-fixture.ts");
   const h = await fixture({ playback: true }); t.after(h.dispose);

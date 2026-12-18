@@ -98,8 +98,12 @@ function initializeDiscoveryHeader(): void {
   const actions = current.actions.header;
   let lastVersion = -1;
   let lastResume: ApplicationSnapshot["playbackSession"]["pendingResume"] = null;
-  let lastLoading = "";
   let lastRecommendationLoading = false;
+  let lastFeedBusy = false;
+  let lastPlaybackLoading = false;
+  const trimPeriod = (text: string) => text.replace(/。$/, "");
+  const samePill = (current: PillEvent | null, next: PillEvent | null) =>
+    current?.kind === next?.kind && current?.text === next?.text && current?.action === next?.action;
   const signals = (state: ApplicationSnapshot) => {
     if (state.header.open && blocked(state)) { close(); return; }
     const resume = state.playbackSession.pendingResume;
@@ -109,29 +113,45 @@ function initializeDiscoveryHeader(): void {
     lastVersion = state.playbackMessages.statusVersion;
     const recommendationFailed = lastRecommendationLoading && !state.home.recommendationLoading && state.home.recommendationError;
     lastRecommendationLoading = state.home.recommendationLoading;
-    const matching = state.lyricsDisplay.manualBusy || /^正在(?:匹配|加载)歌词/.test(state.lyricsDisplay.placeholder);
-    const loading = matching ? "正在匹配云端歌词…"
-      : state.home.recommendationLoading ? "正在生成推荐…"
-        : Object.values(state.home.feed).some(feed => feed.busy) ? "正在刷新推荐…" : "";
-    const oldLoading = lastLoading;
-    lastLoading = loading;
+    const feedBusy = Object.values(state.home.feed).some(feed => feed.busy);
+    const feedFailed = lastFeedBusy && !feedBusy && Object.values(state.home.feed).some(feed => feed.notice);
+    lastFeedBusy = feedBusy;
     const feedback = state.playbackMessages.status;
     let pill: PillEvent | null | undefined;
-    if (newResume) pill = { kind: "resume", text: "已恢复上次播放，点击播放继续", duration: 6000, action: "resume" };
-    else if (recommendationFailed) pill = { kind: "warning", text: "推荐生成失败，详情见 AI 推荐", duration: 6000 };
-    else if (resume && state.header.pill?.kind === "resume") return;
-    else if (newStatus && feedback && !feedback.startsWith("已恢复上次播放")) {
-      pill = { kind: /失败|异常|不可用/.test(feedback) ? "warning" : "success", text: feedback, duration: 3000 };
-    } else if (loading !== oldLoading) {
-      if (loading) pill = { kind: "loading", text: loading, duration: 0 };
-      else if (oldLoading === "正在刷新推荐…" && Object.values(state.home.feed).some(feed => feed.notice)) {
-        pill = { kind: "warning", text: "部分推荐更新失败，点击重试", duration: 6000, action: "retry" };
-      } else if (state.header.pill?.kind === "loading") {
-        pill = { kind: "success", text: oldLoading === "正在匹配云端歌词…" ? "歌词匹配已完成" : "发现音乐已更新", duration: 3000 };
+    if (newResume) {
+      lastPlaybackLoading = false;
+      pill = { kind: "resume", text: "已恢复上次播放", duration: 6000, action: "resume" };
+    } else if (recommendationFailed) {
+      pill = { kind: "warning", text: "推荐生成失败，详情见 AI 推荐", duration: 6000 };
+    } else if (resume && state.header.pill?.kind === "resume") {
+      return;
+    } else if (newStatus) {
+      const clean = trimPeriod(feedback);
+      if (!clean) {
+        if (lastPlaybackLoading && state.header.pill?.kind === "loading") pill = null;
+        lastPlaybackLoading = false;
+      } else if (!clean.startsWith("已恢复上次播放")) {
+        if (/^正在|解析中|加载中|缓冲中/.test(clean)) {
+          lastPlaybackLoading = true;
+          pill = { kind: "loading", text: clean, duration: 0 };
+        } else if (/失败|异常|不可用|错误|受限|无法/.test(clean)) {
+          lastPlaybackLoading = false;
+          pill = { kind: "warning", text: clean, duration: 4200 };
+        } else if (clean === "在线播放中") {
+          const fromLoading = lastPlaybackLoading;
+          lastPlaybackLoading = false;
+          if (fromLoading || state.header.pill?.kind === "loading") {
+            pill = { kind: "success", text: "开始播放", duration: 1800 };
+          }
+        } else {
+          lastPlaybackLoading = false;
+          pill = { kind: "success", text: clean, duration: 2400 };
+        }
       }
+    } else if (feedFailed) {
+      pill = { kind: "warning", text: "部分推荐更新失败", duration: 6000, action: "retry" };
     } else if (!resume && state.header.pill?.kind === "resume") pill = null;
-    else if (loading && !state.header.pill) pill = { kind: "loading", text: loading, duration: 0 };
-    if (pill !== undefined) actions.showPill(pill);
+    if (pill !== undefined && !samePill(state.header.pill, pill)) actions.showPill(pill);
   };
   actions.enable();
   current.subscribe(signals);

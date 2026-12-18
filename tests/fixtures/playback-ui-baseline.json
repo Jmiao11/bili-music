@@ -40,19 +40,19 @@
                   "class": "ui-icon player-cover-hint",
                   "fill": "none",
                   "focusable": "false",
-                  "height": "16",
+                  "height": "15",
                   "stroke": "currentColor",
                   "stroke-linecap": "round",
                   "stroke-linejoin": "round",
-                  "stroke-width": "1.8",
+                  "stroke-width": "1.75",
                   "viewBox": "0 0 24 24",
-                  "width": "16"
+                  "width": "15"
                 },
                 "children": [
                   {
                     "tag": "path",
                     "attributes": {
-                      "d": "M4 7h10M4 12h16M4 17h12"
+                      "d": "M17 6H3M21 12H8M21 18H8M3 12v6"
                     },
                     "children": []
                   }
@@ -134,19 +134,19 @@
                               "class": "ui-icon",
                               "fill": "none",
                               "focusable": "false",
-                              "height": "16",
+                              "height": "15",
                               "stroke": "currentColor",
                               "stroke-linecap": "round",
                               "stroke-linejoin": "round",
-                              "stroke-width": "1.8",
+                              "stroke-width": "1.75",
                               "viewBox": "0 0 24 24",
-                              "width": "16"
+                              "width": "15"
                             },
                             "children": [
                               {
                                 "tag": "path",
                                 "attributes": {
-                                  "d": "M3 6l8 6-8 6ZM11 6l8 6-8 6ZM21 6v12"
+                                  "d": "M12 6a2 2 0 0 1 3.414-1.414l6 6a2 2 0 0 1 0 2.828l-6 6A2 2 0 0 1 12 18zM2 6a2 2 0 0 1 3.414-1.414l6 6a2 2 0 0 1 0 2.828l-6 6A2 2 0 0 1 2 18z"
                                 },
                                 "children": []
                               }
@@ -193,19 +193,19 @@
                       "class": "ui-icon icon-repeat",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"
+                          "d": "m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"
                         },
                         "children": []
                       }
@@ -218,19 +218,19 @@
                       "class": "ui-icon icon-repeat-one",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3M10 10l2-1v6M10 15h4"
+                          "d": "m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3M11 10h1v4"
                         },
                         "children": []
                       }
@@ -254,19 +254,19 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M5 5v14M19 5l-10 7 10 7Z"
+                          "d": "M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432zM3 20V4"
                         },
                         "children": []
                       }
@@ -291,19 +291,19 @@
                       "class": "ui-icon icon-play",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M8 5v14l11-7Z"
+                          "d": "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
                         },
                         "children": []
                       }
@@ -327,19 +327,19 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M19 5v14M5 5l10 7-10 7Z"
+                          "d": "M21 4v16M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"
                         },
                         "children": []
                       }
@@ -377,19 +377,19 @@
                           "class": "ui-icon",
                           "fill": "none",
                           "focusable": "false",
-                          "height": "16",
+                          "height": "15",
                           "stroke": "currentColor",
                           "stroke-linecap": "round",
                           "stroke-linejoin": "round",
-                          "stroke-width": "1.8",
+                          "stroke-width": "1.75",
                           "viewBox": "0 0 24 24",
-                          "width": "16"
+                          "width": "15"
                         },
                         "children": [
                           {
                             "tag": "path",
                             "attributes": {
-                              "d": "M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"
+                              "d": "m18 14 4 4-4 4M18 2l4 4-4 4M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22M2 6h1.972a4 4 0 0 1 3.6 2.2M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"
                             },
                             "children": []
                           }
@@ -485,19 +485,19 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z"
+                          "d": "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"
                         },
                         "children": []
                       }
@@ -523,19 +523,19 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M12 5v14M5 12h14"
+                          "d": "M5 12h14M12 5v14"
                         },
                         "children": []
                       }
@@ -567,19 +567,19 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M4 7h10M4 12h16M4 17h12"
+                          "d": "M17 6H3M21 12H8M21 18H8M3 12v6"
                         },
                         "children": []
                       }
@@ -604,19 +604,19 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"
+                          "d": "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
                         },
                         "children": []
                       }
@@ -643,19 +643,19 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M3 6h15M3 11h9M3 16h6M18 16V8l4-1v3l-4 1M18 16c0 2-1.3 3-3 3-1.1 0-2-.6-2-1.5S14.2 15 16 15c.8 0 1.5.3 2 1Z"
+                          "d": "M16 5H3M16 12H3M11 19H3M21 5v12M18.5 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"
                         },
                         "children": []
                       }
@@ -703,7 +703,7 @@
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
                       "width": "12"
                     },
@@ -711,7 +711,7 @@
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M6 9l6 6 6-6"
+                          "d": "m6 9 6 6 6-6"
                         },
                         "children": []
                       }
@@ -733,19 +733,19 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
+                      "height": "15",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "1.8",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "width": "15"
                     },
                     "children": [
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M4 9v6h4l5 4V5L8 9ZM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"
+                          "d": "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298zM16 9a5 5 0 0 1 0 6M19.364 18.364a9 9 0 0 0 0-12.728"
                         },
                         "children": []
                       }

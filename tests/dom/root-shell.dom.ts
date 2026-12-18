@@ -53,7 +53,7 @@ test("root mounts before all player DOM queries and preserves controller writes 
 });
 
 import { nextDomEventTurn } from "./event-turn.ts";
-import { fixture as rootFixture, track as rootTrack, responses } from "./tracks-fixture.ts";
+import { deferred, fixture as rootFixture, track as rootTrack, responses } from "./tracks-fixture.ts";
 import type { RootRenderProbe } from "./tracks-fixture.ts";
 
 test("library headers stack up to three loaded covers and replace failed thumbnails", async t => {
@@ -357,4 +357,96 @@ test("顶栏直接播放 BV 保留当前页面、完整搜索草稿和搜索结�
   assert.equal(h.store.getState().settings.session.currentView, before.settings.session.currentView);
   assert.equal(h.nodes.searchKeyword.value, "保留搜索草稿");
   assert.equal(h.store.getState().search.results, before.search.results);
+});
+
+test("灵动岛后台任务静默，保留重要提醒与操作反馈并在空闲时收起", async t => {
+  const h = await rootFixture({ playback: true, settingsPrivacy: true });
+  t.after(h.dispose);
+  const rankingGate = deferred(), recommendationGate = deferred();
+  let rankingMode: "gate" | "fail" | "ok" = "gate";
+  h.reply(async command => {
+    if (command === "main_window_ready") return null;
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command === "get_music_ranking") {
+      if (rankingMode === "gate") return rankingGate.promise;
+      if (rankingMode === "fail") throw Error("synthetic ranking failure");
+      return [rootTrack(1)];
+    }
+    if (command === "get_recommendations") return recommendationGate.promise;
+    return responses()(command);
+  });
+  await h.fire(h.doc, "DOMContentLoaded");
+  await h.microtasks();
+  h.raf();
+  await h.microtasks();
+  const brand = () => h.doc.querySelector<HTMLElement>(".window-titlebar-brand")!;
+  const pill = () => h.store.getState().header.pill;
+  assert.equal(pill(), null);
+  assert.equal(brand().getAttribute("data-pill-kind"), null);
+
+  h.store.actions.lyricsDisplay.setPlaceholder("正在匹配歌词…");
+  h.store.actions.lyricsDisplay.setManualBusy(true);
+  await h.microtasks();
+  assert.equal(pill(), null, "自动歌词匹配与手动搜索不占用灵动岛");
+  h.store.actions.lyricsDisplay.setManualBusy(false);
+  h.store.actions.lyricsDisplay.setPlaceholder("暂无歌词");
+  await h.microtasks();
+
+  const homePending = h.home.loadHomeRanking({ forceRefresh: true });
+  await h.microtasks();
+  assert.equal(h.store.getState().home.feed.ranking.busy, true);
+  assert.equal(pill(), null, "后台刷新进行中保持静默");
+  rankingGate.resolve([rootTrack(1)]);
+  await homePending;
+  await h.microtasks();
+  assert.equal(h.store.getState().home.feed.ranking.busy, false);
+  assert.equal(pill(), null, "后台刷新完成保持静默");
+
+  const recommendationPending = h.home.loadRecommendations();
+  await h.microtasks();
+  assert.equal(h.store.getState().home.recommendationLoading, true);
+  assert.equal(pill(), null, "后台推荐加载中保持静默");
+  recommendationGate.reject(Error("synthetic recommendation failure"));
+  await recommendationPending;
+  await h.microtasks();
+  assert.equal(pill()?.kind, "warning");
+  assert.equal(pill()?.text, "推荐生成失败，详情见 AI 推荐");
+  h.store.actions.header.showPill(null);
+  await h.microtasks();
+
+  rankingMode = "fail";
+  await h.store.actions.retryHomeSection("ranking");
+  await h.microtasks();
+  assert.equal(pill()?.kind, "warning");
+  assert.equal(pill()?.text, "部分推荐更新失败");
+  assert.equal(pill()?.action, "retry");
+  h.store.actions.header.showPill(null);
+  await h.microtasks();
+
+  h.store.actions.playbackMessages.setStatus("正在解析音频…");
+  await h.microtasks();
+  assert.equal(pill()?.kind, "loading");
+  assert.equal(pill()?.text, "正在解析音频…");
+  assert.equal(brand().getAttribute("data-pill-kind"), "loading");
+  h.store.actions.playbackMessages.setStatus("在线播放中。");
+  await h.microtasks();
+  assert.equal(pill()?.kind, "success");
+  assert.equal(pill()?.text, "开始播放");
+  assert.equal(brand().getAttribute("data-pill-kind"), "success");
+  await h.advance(1800);
+  assert.equal(pill(), null);
+  assert.equal(brand().getAttribute("data-pill-kind"), null);
+  assert.equal(brand().classList.contains("is-active"), false);
+
+  h.store.actions.playbackMessages.setStatus("已复制 B 站视频链接");
+  await h.microtasks();
+  assert.equal(pill()?.kind, "success");
+  assert.equal(pill()?.text, "已复制 B 站视频链接");
+  await h.advance(2400);
+  assert.equal(pill(), null);
+
+  h.store.actions.playbackMessages.setStatus("打开 B站失败：synthetic");
+  await h.microtasks();
+  assert.equal(pill()?.kind, "warning");
+  assert.equal(pill()?.text, "打开 B站失败：synthetic");
 });

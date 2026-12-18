@@ -210,7 +210,9 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
   function showPill(pill: PillEvent | null): void {
     stopPillTimer();
     pillRemaining = pill?.duration ?? 0;
-    update({ pill, ...(pill && { pillText: pill.text }) });
+    const current = read().pill;
+    const unchanged = Boolean(pill && current && pill.kind === current.kind && pill.text === current.text && pill.action === current.action);
+    if (!unchanged) update({ pill, ...(pill && { pillText: pill.text }) });
     tickPill();
   }
 
