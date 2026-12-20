@@ -2150,15 +2150,6 @@
                                             },
                                             "children": [
                                               {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "class": "ds-setting-row-title ds-body"
-                                                },
-                                                "children": [
-                                                  "主题强调色"
-                                                ]
-                                              },
-                                              {
                                                 "tag": "p",
                                                 "attributes": {
                                                   "class": "ds-setting-row-desc ds-caption"

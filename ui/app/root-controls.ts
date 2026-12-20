@@ -22,6 +22,9 @@ type PageCallbacks = {
   openVideo(bvid:string):void;
   openRecent():void;
   playRecent(index:number):void;
+  playFavorites(shuffle?: boolean): void;
+  playPlaylist(shuffle?: boolean): void;
+  playRecentAll(shuffle?: boolean): void;
   update(): void;
   submit(event: SubmitEvent): void; hint(): void; hintKey(event: KeyboardEvent): void; setup(): void;
   division(tids: string): void; sort(mode: string): void;
@@ -50,6 +53,9 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   openVideo: bvid => pageHandlers.openVideo?.(bvid),
   openRecent: () => pageHandlers.openRecent?.(),
   playRecent: index => pageHandlers.playRecent?.(index),
+  playFavorites: shuffle => pageHandlers.playFavorites?.(shuffle),
+  playPlaylist: shuffle => pageHandlers.playPlaylist?.(shuffle),
+  playRecentAll: shuffle => pageHandlers.playRecentAll?.(shuffle),
   update: () => pageHandlers.update?.(),
   submit: event => pageHandlers.submit?.(event), hint: () => pageHandlers.hint?.(), hintKey: event => pageHandlers.hintKey?.(event), setup: () => pageHandlers.setup?.(),
   division: tids => pageHandlers.division?.(tids), sort: mode => pageHandlers.sort?.(mode),

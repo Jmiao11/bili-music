@@ -1,0 +1,91 @@
+export type VirtualWindowRange = Readonly<{ start: number; end: number; rowHeight: number }>;
+
+const VIRTUAL_THRESHOLD = 120;
+const OVERSCAN = 12;
+const DESKTOP_ROW_HEIGHT = 48;
+const MOBILE_ROW_HEIGHT = 52;
+
+function findScrollContainer(host: HTMLElement): HTMLElement | null {
+  const style = typeof getComputedStyle === "function" ? getComputedStyle(host) : null;
+  if (style && /(auto|scroll)/.test(style.overflowY) && host.clientHeight > 0) return host;
+  let parent = host.parentElement;
+  while (parent) {
+    if (parent.classList.contains("library-search-view") || parent.classList.contains("queue-drawer-list")) {
+      return parent;
+    }
+    const parentStyle = typeof getComputedStyle === "function" ? getComputedStyle(parent) : null;
+    if (parentStyle && /(auto|scroll)/.test(parentStyle.overflowY) && parent.clientHeight > 0) return parent;
+    parent = parent.parentElement;
+  }
+  return host.clientHeight > 0 ? host : null;
+}
+
+function estimatedRowHeightPx(host?: HTMLElement | null): number {
+  const narrow = typeof window !== "undefined" && window.innerWidth > 0 && window.innerWidth <= 760;
+  if (narrow) return MOBILE_ROW_HEIGHT;
+  const first = host?.querySelector<HTMLElement>(".track-row");
+  const measured = first?.getBoundingClientRect().height ?? 0;
+  return measured >= 44 ? measured : DESKTOP_ROW_HEIGHT;
+}
+
+function computeVirtualRange(host: HTMLElement, container: HTMLElement, total: number): VirtualWindowRange | null {
+  if (total <= VIRTUAL_THRESHOLD) return null;
+  const viewportHeight = container.clientHeight;
+  if (viewportHeight <= 0) return null;
+  const rowHeight = estimatedRowHeightPx(host);
+  const offset = container === host
+    ? container.scrollTop
+    : Math.max(0, container.getBoundingClientRect().top - host.getBoundingClientRect().top);
+  const visibleCount = Math.max(12, Math.ceil(viewportHeight / rowHeight));
+  const start = Math.max(0, Math.min(total - 1, Math.floor(offset / rowHeight) - OVERSCAN));
+  const end = Math.min(total, start + visibleCount + OVERSCAN * 2);
+  return { start, end, rowHeight };
+}
+
+function bindVirtualWindow(
+  host: HTMLElement,
+  readTotal: () => number,
+  onChange: (range: VirtualWindowRange | null) => void,
+): () => void {
+  let last: VirtualWindowRange | null = null;
+  let container: HTMLElement | null = null;
+  let resizeObserver: ResizeObserver | null = null;
+
+  const update = () => {
+    const total = readTotal();
+    if (total <= VIRTUAL_THRESHOLD) {
+      if (last !== null) {
+        last = null;
+        onChange(null);
+      }
+      return;
+    }
+    container = findScrollContainer(host);
+    const next = container ? computeVirtualRange(host, container, total) : null;
+    if (last?.start === next?.start && last?.end === next?.end && last?.rowHeight === next?.rowHeight) return;
+    last = next;
+    onChange(next);
+  };
+
+  const attach = () => {
+    container = findScrollContainer(host);
+    if (!container) return;
+    container.addEventListener("scroll", update, { passive: true });
+    if (typeof ResizeObserver === "function") {
+      resizeObserver = new ResizeObserver(update);
+      resizeObserver.observe(container);
+    }
+  };
+
+  attach();
+  update();
+
+  return () => {
+    container?.removeEventListener("scroll", update);
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    container = null;
+  };
+}
+
+export { DESKTOP_ROW_HEIGHT, MOBILE_ROW_HEIGHT, VIRTUAL_THRESHOLD, bindVirtualWindow, computeVirtualRange, estimatedRowHeightPx };

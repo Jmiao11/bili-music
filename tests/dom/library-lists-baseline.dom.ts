@@ -11,7 +11,7 @@ for (const kind of ["favorites", "playlistItems", "playlists"] as const) {
     await seed(h, [{ ...track(1), thumbnailUrl: "https://example.invalid/cover.jpg", title: "<&>" }], [playlist("a"), playlist("b")]);
     const host = list(h, kind), row = host.children[0]; assert.equal(row.tagName, "LI"); assert.equal(row.getAttribute("draggable"), "true");
     if (kind === "playlists") { const button = row.querySelector("button")!; assert.equal(button.className, "playlist-card is-selected"); assert.equal(button.getAttribute("data-playlist-id"), "a"); assert.equal(button.querySelector(".playlist-name")?.textContent, "歌单a"); assert.equal(button.querySelector("small")?.textContent, "2 首"); }
-    else { assert.equal(row.className, "track-row"); assert.equal(row.querySelector("button.track")?.getAttribute("data-library-index"), "0"); assert.equal(row.querySelector(".track-play"), null); assert.equal(row.querySelector(".track-duration")?.textContent, "1:00"); assert.equal(row.querySelector(".favorite-button")?.textContent, "♥"); assert.equal(row.querySelector(".track-actions")?.lastElementChild?.textContent, kind === "favorites" ? "+" : "−"); }
+    else { assert.equal(row.className, "track-row"); assert.equal(row.querySelector("button.track")?.getAttribute("data-library-index"), "0"); assert.equal(row.querySelector(".track-play"), null); assert.equal(row.querySelector(".track-duration")?.textContent, "1:00"); assert.equal(row.querySelector(".favorite-button")?.textContent, "♥"); assert.equal(row.querySelector(".track-playlist-button")?.textContent, kind === "favorites" ? "+" : "−"); assert.equal(row.querySelectorAll(".track-actions button").length, 4); }
   }));
   for (const outcome of ["success", "failure"] as const) test(`library list DOM ${kind} drag ${outcome} preserves visuals saving order and selection`, () => run(async h => {
     await seed(h); const host = list(h, kind), first = host.children[0], second = host.children[1], before = JSON.stringify(h.state());
@@ -42,12 +42,19 @@ for (const source of ["favorites", "playlist"] as const) {
     assert.equal(host.children[1].querySelector("button.track")?.getAttribute("aria-current"), "true");
     h.store.actions.playbackQueue.replaceQueue([track(1)], source === "favorites" ? "ranking" : "playlist", null, "b"); h.core.updateQueueUi(); assert.equal(host.querySelectorAll('[aria-current="true"]').length, 0);
   }));
-  for (const mode of ["single", "double", "keyboard"] as const) test(`library list DOM ${source} ${mode} activation keeps pages and 250ms boundary`, () => run(async h => {
-    await seed(h); h.reply(responses()); const host = source === "favorites" ? h.nodes.favoritesList : h.nodes.playlistTracks, button = host.children[0].querySelector("button.track")!;
-    await h.fire(button, "click", { detail: mode === "keyboard" ? 0 : 1 });
-    if (mode === "single") { await h.advance(249); assert.equal(h.calls.filter(c => c.command === "prepare_audio").length, 0); await h.advance(1); }
-    if (mode === "double") { await h.fire(button, "click", { detail: 2 }); await h.fire(button, "dblclick", { detail: 2 }); await h.advance(250); assert.equal(h.nodes.pagesModal.hidden, false); }
-    assert.equal(h.calls.filter(c => c.command === "prepare_audio").length, mode === "double" ? 0 : 1);
+  for (const mode of ["single", "double", "keyboard"] as const) test(`library list DOM ${source} ${mode} activation selects a single row and plays immediately`, () => run(async h => {
+    await seed(h); h.reply(responses()); const host = source === "favorites" ? h.nodes.favoritesList : h.nodes.playlistTracks, row = host.children[0], button = row.querySelector("button.track")!;
+    if (mode === "single") {
+      await h.fire(button, "click", { detail: 1 });
+    } else if (mode === "double") {
+      await h.fire(button, "click", { detail: 1 }); await h.fire(button, "click", { detail: 2 }); await h.fire(row, "dblclick", { detail: 2 });
+    } else {
+      await h.fire(button, "click", { detail: 0 });
+    }
+    assert.equal(row.classList.contains("is-selected"), true);
+    assert.equal(row.querySelector(".track-select-indicator"), null);
+    assert.equal(h.doc.querySelector(".track-batch-bar"), null);
+    assert.equal(h.calls.filter(c => c.command === "prepare_audio").length, 1);
   }));
   test(`library list DOM ${source} action and badge clicks do not bubble to play`, () => run(async h => {
     await seed(h); h.store.actions.pages.remember(track(1).bvid, videoMeta); const host = source === "favorites" ? h.nodes.favoritesList : h.nodes.playlistTracks;

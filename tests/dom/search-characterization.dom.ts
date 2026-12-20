@@ -110,7 +110,7 @@ test("search playback metadata fills the display and queue consistently without 
   const h = await fixture(); try {
     const prepare = deferred(); h.nodes.searchKeyword.value = "搜索原值";
     h.reply(async command => command === "search_videos" ? [track(1)] : command === "prepare_audio" ? prepare.promise : [{ page: 1, cid: 1, part: "P1", durationSeconds: 60 }]);
-    await h.search.runSearch(); const row = h.nodes.searchResults.children[0]; await row.children[0].fire("click"); await h.flush();
+    await h.search.runSearch(); const row = h.nodes.searchResults.children[0]; await (row.querySelector("button.track") as FixtureNode).fire("click"); await h.flush();
     assert.equal(h.nodes.searchButton.disabled, true);
     prepare.resolve({ audioUrl: "http://127.0.0.1/audio/fixture", title: "回填", uploader: "新作者", thumbnailUrl: "", durationSeconds: 90 }); await h.flush();
     assert.equal(h.state().results[0].title, "回填"); assert.equal(h.player.queue[0].title, "回填"); assert.equal(h.state().results[0].durationSeconds, 90);
@@ -145,7 +145,8 @@ test("search filter groups combine parameters, support keyboard selection and ig
     { keyword: "组合测试", page: 1, tids: 31, rerank: true, sortMode: "single" },
     { keyword: "组合测试", page: 1, tids: 31, rerank: true, sortMode: "all" },
   ]);
-  assert.equal(h.doc.querySelector("#search-results .track-creator")?.getAttribute("title"), "作者 · 1970-01-01");
+  assert.equal(h.doc.querySelector("#search-results .track-up")?.getAttribute("title"), "作者");
+  assert.equal(h.doc.querySelector("#search-results .track-pubdate")?.textContent, "1970-01-01");
 });
 
 test("search return, theme and resize preserve the list and ignore stationary or layout scroll events", async t => {

@@ -219,22 +219,22 @@ test("delegated columns drag keyboard reset and restart keep all lists untouched
     };
     let commits = 0; stop = h.store.subscribe(() => commits++);
     h.rowRenders.length = 0; h.regions.length = 0; const renders = probe.calls;
-    await pointer(handle("uploader"), "pointerdown", 400);
+    await pointer(handle("plays"), "pointerdown", 400);
     assert.equal(captured.has(7), true);
-    await pointer(h.window, "pointermove", 440);
-    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-uploader-width"), "120px");
+    await pointer(h.window, "pointermove", 390);
+    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-plays-width"), "90px");
     assert.equal(h.window.localStorage.getItem("bilibili-music.track-columns"), null);
-    await pointer(h.window, "pointerup", 440);
+    await pointer(h.window, "pointerup", 390);
     assert.equal(captured.size, 0);
     await pointer(h.window, "pointermove", 100);
-    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-uploader-width"), "120px");
+    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-plays-width"), "90px");
     await nextDomEventTurn(); await h.fire(handle("plays"), "keydown", { key: "ArrowRight" });
-    assert.equal(handle("plays").getAttribute("aria-valuenow"), "88");
+    assert.equal(handle("plays").getAttribute("aria-valuenow"), "98");
     await pointer(handle("plays"), "pointerdown", 500);
     await pointer(h.window, "pointerup", 500);
     await pointer(handle("plays"), "pointerdown", 500);
     assert.equal(handle("plays").getAttribute("aria-valuenow"), "80");
-    for (const [column, expected, defaultWidth] of [["pages", "82", "72"], ["plays", "90", "80"], ["duration", "82", "72"]] as const) {
+    for (const [column, expected, defaultWidth] of [["plays", "90", "80"], ["duration", "82", "72"]] as const) {
       await pointer(handle(column), "pointerdown", 600);
       await pointer(h.window, "pointermove", 590);
       await pointer(h.window, "pointerup", 590);
@@ -246,16 +246,19 @@ test("delegated columns drag keyboard reset and restart keep all lists untouched
       await pointer(handle(column), "pointerdown", 700);
       assert.equal(handle(column).getAttribute("aria-valuenow"), defaultWidth);
     }
-    for (const separator of h.doc.querySelectorAll('[data-track-column="uploader"]')) assert.equal(separator.getAttribute("aria-valuenow"), "120");
+    await pointer(handle("plays"), "pointerdown", 400);
+    await pointer(h.window, "pointermove", 390);
+    await pointer(h.window, "pointerup", 390);
+    for (const separator of h.doc.querySelectorAll('[data-track-column="plays"]')) assert.equal(separator.getAttribute("aria-valuenow"), "90");
     assert.equal(commits, 0); assert.equal(probe.calls, renders);
     assert.equal(h.rowRenders.length, 0); assert.equal(h.regions.length, 0);
     saved = h.window.localStorage.getItem("bilibili-music.track-columns")!;
-    assert.deepEqual(JSON.parse(saved), { title: "auto", uploader: 120, pages: 72, plays: 80, duration: 72 });
+    assert.deepEqual(JSON.parse(saved), { title: "auto", uploader: 160, pages: 72, plays: 90, duration: 72 });
   } finally { stop(); h.dispose(); }
   const restored = await fixture({ playback: true, trackColumns: saved });
   try {
-    assert.equal(restored.doc.documentElement.style.getPropertyValue("--track-uploader-width"), "120px");
-    assert.equal(restored.doc.querySelector('[data-track-column="uploader"]')!.getAttribute("aria-valuenow"), "120");
+    assert.equal(restored.doc.documentElement.style.getPropertyValue("--track-plays-width"), "90px");
+    assert.equal(restored.doc.querySelector('[data-track-column="plays"]')!.getAttribute("aria-valuenow"), "90");
   } finally { restored.dispose(); }
 });
 

@@ -16,24 +16,24 @@ defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationS
         </div>
         <nav class="side-nav" aria-label="主要区域">
           <span class="nav-group-label">音乐</span>
-          <button class="nav-item" :class="{active:currentView === 'home'}" :aria-label="model.initialized ? '首页' : undefined" :title="model.initialized ? '首页' : undefined" type="button" data-view="home">
+          <button class="nav-item" :class="{active:currentView === 'home'}" :aria-current="currentView === 'home' ? 'page' : undefined" :aria-label="model.initialized ? '首页' : undefined" :title="model.initialized ? '首页' : undefined" type="button" data-view="home">
             <Icon name="home" :size="15" />
             <span>首页</span>
           </button>
-          <button class="nav-item" :class="{active:currentView === 'search'}" :aria-label="model.initialized ? '搜索' : undefined" :title="model.initialized ? '搜索' : undefined" type="button" data-view="search">
+          <button class="nav-item" :class="{active:currentView === 'search'}" :aria-current="currentView === 'search' ? 'page' : undefined" :aria-label="model.initialized ? '搜索' : undefined" :title="model.initialized ? '搜索' : undefined" type="button" data-view="search">
             <Icon name="searchOutline" :size="15" />
             <span>搜索</span>
           </button>
           <span class="nav-group-label">资料库</span>
-          <button class="nav-item" :class="{active:currentView === 'favorites'}" :aria-label="model.initialized ? '我的收藏' : undefined" :title="model.initialized ? '我的收藏' : undefined" type="button" data-view="favorites">
+          <button class="nav-item" :class="{active:currentView === 'favorites'}" :aria-current="currentView === 'favorites' ? 'page' : undefined" :aria-label="model.initialized ? '我的收藏' : undefined" :title="model.initialized ? '我的收藏' : undefined" type="button" data-view="favorites">
             <Icon name="heart" :size="15" />
             <span>我的收藏</span>
           </button>
-          <button class="nav-item" :class="{active:currentView === 'recent'}" :aria-label="model.initialized ? '最近播放' : undefined" :title="model.initialized ? '最近播放' : undefined" type="button" data-view="recent">
+          <button class="nav-item" :class="{active:currentView === 'recent'}" :aria-current="currentView === 'recent' ? 'page' : undefined" :aria-label="model.initialized ? '最近播放' : undefined" :title="model.initialized ? '最近播放' : undefined" type="button" data-view="recent">
             <Icon name="clock" :size="15" />
             <span>最近播放</span>
           </button>
-          <button class="nav-item" :class="{active:currentView === 'playlists'}" :aria-label="model.initialized ? '我的歌单' : undefined" :title="model.initialized ? '我的歌单' : undefined" type="button" data-view="playlists">
+          <button class="nav-item" :class="{active:currentView === 'playlists' && (!playlistDetail || model.collapsed || !playlists.length), 'is-playlist-detail': currentView === 'playlists' && playlistDetail}" :aria-current="currentView === 'playlists' && (!playlistDetail || model.collapsed || !playlists.length) ? 'page' : undefined" :aria-label="model.initialized ? '我的歌单' : undefined" :title="model.initialized ? '我的歌单' : undefined" type="button" data-view="playlists">
             <Icon name="listMusic" :size="15" />
             <span>我的歌单</span>
           </button>

@@ -68,7 +68,7 @@
   --hero-title-size: 42px;
   --page-title-weight: 800;
   --hero-cover-size: 200px;
-  --track-row-hover: #282a30;
+  --track-row-hover: var(--ds-hover);
   --track-row-active: color-mix(in srgb, var(--accent) 11%, var(--root));
   --track-row-active-text: var(--accent-text);
   --segments-bg: #24262a;
@@ -85,8 +85,9 @@
   --surface: var(--floating-surface);
   --overlay: rgba(0, 0, 0, .45);
   --dialog-shadow: 0 12px 32px rgba(0, 0, 0, .35);
-  --track-height: 44px;
-  --track-cover-size: 32px;
+  --track-height: 48px;
+  --track-height-mobile: 52px;
+  --track-cover-size: var(--ds-space-8);
   --player-bar-height: var(--ds-player);
   --player-bottom: var(--shell-inset);
   --player-height: calc(var(--player-bar-height) + var(--player-bottom) + var(--ds-space-2));
@@ -119,7 +120,7 @@
   --play-bg: #17181b;
   --play-fg: #fff;
   --accent-text: color-mix(in srgb, var(--accent) 72%, #000);
-  --track-row-hover: #e8e8ee;
+  --track-row-hover: var(--ds-hover);
   --track-row-active: color-mix(in srgb, var(--accent) 10%, var(--root));
   --segments-bg: #ededf1;
   --segment-selected-bg: #17181b;

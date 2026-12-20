@@ -8,6 +8,8 @@ type LibraryCommand = VideoLibraryCommand | "toggle_collection_favorite" | "add_
 type LibraryAdapter = { invoke: <K extends LibraryCommand>(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>; report: (level: "warn" | "error", message: string, error: unknown) => void };
 type ModalKind = "generic" | "name" | "delete" | "choose" | "favoriteImport" | "purge" | "loudness";
 type CollectionChoose = { collection: DeepReadonly<CommandContract.LibraryCollection>; split: boolean };
+type BatchLibraryItem = { kind: "video"; track: CommandContract.TrackSnapshotInput } | { kind: "collection"; collection: DeepReadonly<CommandContract.LibraryCollection> };
+type BatchRemoveItem = { kind: "video"; bvid: string } | { kind: "collection"; entryId: string };
 type LibraryDragKind = "favorites" | "playlistItems" | "playlists";
 type LibraryDragState = { drag: { index: number; playlistId?: string } | null; saving: boolean; suppressClickUntil: number };
 type LibraryState = {
@@ -15,7 +17,7 @@ type LibraryState = {
   drags: Record<LibraryDragKind, LibraryDragState>;
   favorites: CommandContract.LibraryEntry[]; favoriteBvids: Set<string>; playlists: CommandContract.Playlist[]; selectedPlaylistId: string; unavailableBvids: Map<string, string>; loadError: string;
   session: { kind: ModalKind; open: boolean; title: string; subtitle: string; version: number; busy: boolean; status: string;
-    data: { collectionChoose?: CollectionChoose; mode?: string; playlist?: CommandContract.Playlist | null; track?: CommandContract.TrackSnapshotInput | null; unavailable?: CommandMap["list_unavailable_tracks"]["result"]; firstPage?: CommandMap["read_public_favorite_page"]["result"] | null; name?: string; link?: string; nameVisible?: boolean; linkDisabled?: boolean; focusName?: number; primaryLabel?: string } };
+    data: { collectionChoose?: CollectionChoose; batchTracks?: BatchLibraryItem[]; mode?: string; playlist?: CommandContract.Playlist | null; track?: CommandContract.TrackSnapshotInput | null; unavailable?: CommandMap["list_unavailable_tracks"]["result"]; firstPage?: CommandMap["read_public_favorite_page"]["result"] | null; name?: string; link?: string; nameVisible?: boolean; linkDisabled?: boolean; focusName?: number; primaryLabel?: string } };
   view: { playlistDetail: boolean; rowsVersion: number | null; rowsKind: "all" | "playlists"; playbackVersion: number; playbackStatus: string | null; playlistsStatus: string | null; purgeStatus: string | null; purgeBusy: boolean | null; sourceFeedback: { playlistId: string; text: string; fallback: boolean; version: number } | null };
 };
 type LibrarySnapshot = DeepReadonly<LibraryState>;
@@ -118,6 +120,60 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     if (!track?.bvid) { update({}, { playbackStatus: "请先选择一首歌曲。" }); return; }
     open("choose", "加入歌单", "选择一个歌单，或新建后加入。", { track, name: "" });
   }
+  function showBatchChoose(items: readonly BatchLibraryItem[]): void {
+    const normalized: BatchLibraryItem[] = [];
+    const seenVideos = new Set<string>();
+    const seenCollections = new Set<number>();
+    for (const item of items) {
+      if (item.kind === "collection") {
+        if (seenCollections.has(item.collection.collectionId)) continue;
+        seenCollections.add(item.collection.collectionId);
+        normalized.push(item);
+      } else {
+        const track = snapshotForLibrary(item.track);
+        const key = track.bvid.toLowerCase();
+        if (!key || seenVideos.has(key)) continue;
+        seenVideos.add(key);
+        normalized.push({ kind: "video", track });
+      }
+    }
+    if (!normalized.length) { update({}, { playbackStatus: "请先选择歌曲。" }); return; }
+    if (normalized.length === 1) {
+      const only = normalized[0];
+      if (only.kind === "collection") showCollectionChoose(only.collection);
+      else showChoose(only.track);
+      return;
+    }
+    open("choose", "批量加入歌单", `已选 ${normalized.length} 项 · 选择一个歌单，或新建后加入。`, { batchTracks: normalized, name: "" });
+  }
+  async function addBatchToPlaylist(playlist: LibrarySnapshot["playlists"][number], items: readonly BatchLibraryItem[], playlists?: LibrarySnapshot["playlists"], version = read().session.version): Promise<void> {
+    const existingBvids = new Set(libraryVideos(playlist.items).map(t => t.bvid.toLowerCase()));
+    const existingCollections = new Set(playlist.items.flatMap(entry => entry.kind === "collection" ? [entry.collectionId] : []));
+    const pending = items.filter(item => item.kind === "collection" ? !existingCollections.has(item.collection.collectionId) : !existingBvids.has(item.track.bvid.toLowerCase()));
+    const skipped = items.length - pending.length;
+    if (!pending.length) {
+      modal({ ...(playlists ? { busy: false } : {}), status: `所选曲目已在歌单“${playlist.name}”中，无需重复加入。` });
+      return;
+    }
+    update({ ...(playlists ? { playlists } : {}), session: { ...read().session, status: `正在加入“${playlist.name}”…` } });
+    let latest: CommandContract.Playlist[] | null = null;
+    let added = 0;
+    try {
+      for (const item of pending) {
+        latest = item.kind === "collection"
+          ? await adapter.invoke("add_collection_to_playlist", { id: playlist.id, collection: collectionInput(item.collection) })
+          : await adapter.invoke("add_to_playlist", { id: playlist.id, track: item.track });
+        added += 1;
+      }
+      const note = skipped > 0 ? `，跳过 ${skipped} 项重复` : "";
+      const message = `已加入 ${added} 项到歌单“${playlist.name}”${note}。`;
+      if (read().session.version === version) finish({ ...(latest ? { playlists: latest } : {}), selectedPlaylistId: playlist.id }, { playbackStatus: message });
+      else if (latest) update({ playlists: latest }, { ...refreshFields(), playbackStatus: message });
+    } catch (error) {
+      if (latest) update({ playlists: latest });
+      modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `加入歌单失败：${error}` });
+    }
+  }
   async function addTrack(playlist: LibrarySnapshot["playlists"][number], track: CommandContract.TrackSnapshotInput, playlists?: LibrarySnapshot["playlists"], version = read().session.version): Promise<void> {
     update({ ...(playlists ? { playlists } : {}), session: { ...read().session, status: `正在加入“${playlist.name}”…` } });
     try { finish({ playlists: await adapter.invoke("add_to_playlist", { id: playlist.id, track }), selectedPlaylistId: playlist.id }, { playbackStatus: `已加入歌单“${playlist.name}”。` }); }
@@ -126,7 +182,16 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   async function submitChoose(id: string): Promise<void> {
     if (read().session.busy) return;
     if (read().session.data.collectionChoose) { await submitCollectionChoose(id); return; }
-    const p = read().playlists.find(p => p.id === id), track = read().session.data.track; if (!p || !track) return;
+    const p = read().playlists.find(p => p.id === id);
+    if (!p) return;
+    const batch = read().session.data.batchTracks;
+    if (batch?.length) {
+      const version = read().session.version; modal({ busy: true });
+      try { await addBatchToPlaylist(p, batch, undefined, version); }
+      finally { if (read().session.version === version || !read().session.open) modal({ busy: false }); }
+      return;
+    }
+    const track = read().session.data.track; if (!track) return;
     if (libraryVideos(p.items).some(t => t.bvid.toLowerCase() === track.bvid.toLowerCase())) { modal({ status: `该歌曲已在歌单“${p.name}”中，无需重复加入。` }); return; }
     const version = read().session.version; modal({ busy: true });
     try { await addTrack(p, track, undefined, version); }
@@ -135,13 +200,74 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   async function createAndAdd(name: string): Promise<void> {
     if (read().session.busy) return;
     if (read().session.data.collectionChoose) { await createCollectionPlaylist(name); return; }
-    const track = read().session.data.track; if (!track) return; const validation = validateModalName(name); if (!validation.ok) return;
+    const batch = read().session.data.batchTracks;
+    const track = read().session.data.track; if (!track && !batch?.length) return; const validation = validateModalName(name); if (!validation.ok) return;
     const version = read().session.version; modal({ busy: true, status: "正在创建…" });
-    try { const known = new Set(read().playlists.map(p => p.id)); const playlists = await adapter.invoke("create_playlist", { name: validation.name }); const p = playlists.find(p => !known.has(p.id)) ?? playlists.at(-1); if (p) await addTrack(p, track, playlists, version); else update({ playlists, session: { ...read().session, busy: false } }); }
+    try {
+      const known = new Set(read().playlists.map(p => p.id));
+      const playlists = await adapter.invoke("create_playlist", { name: validation.name });
+      const p = playlists.find(p => !known.has(p.id)) ?? playlists.at(-1);
+      if (p && batch?.length) await addBatchToPlaylist(p, batch, playlists, version);
+      else if (p && track) await addTrack(p, track, playlists, version);
+      else update({ playlists, session: { ...read().session, busy: false } });
+    }
     catch (error) { modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `新建歌单失败：${error}` }); }
     finally { if (read().session.version === version || !read().session.open) modal({ busy: false }); }
   }
   async function removeTrack(id: string, bvid: string): Promise<void> { try { update({ playlists: await adapter.invoke("remove_from_playlist", { id, bvid }) }, refreshFields()); } catch (error) { update({}, { playlistsStatus: `移除失败：${error}` }); } }
+  async function batchUnfavorite(items: readonly BatchLibraryItem[]): Promise<number> {
+    let removed = 0;
+    let latestFavorites: LibrarySnapshot["favorites"] | null = null;
+    try {
+      for (const item of items) {
+        if (item.kind === "collection") {
+          const entry = read().favorites.find(e => sameCollection(e, item.collection.collectionId));
+          if (!entry) continue;
+          await adapter.invoke("remove_collection_entry", { entryId: entry.entryId, playlistId: null });
+          latestFavorites = (latestFavorites ?? read().favorites).filter(e => e.entryId !== entry.entryId);
+          removed += 1;
+        } else {
+          const track = snapshotForLibrary(item.track);
+          if (!track.bvid || !read().favoriteBvids.has(track.bvid.toLowerCase())) continue;
+          const result = await adapter.invoke("toggle_favorite", { track });
+          latestFavorites = result.items.map(normalizeLibraryEntry);
+          removed += 1;
+        }
+      }
+      if (latestFavorites) {
+        update({ favorites: latestFavorites }, { ...refreshFields(), playbackStatus: `已取消收藏 ${removed} 项。` });
+      }
+      return removed;
+    } catch (error) {
+      if (latestFavorites) update({ favorites: latestFavorites }, refreshFields());
+      update({}, { playbackStatus: `批量取消收藏失败：${error}` });
+      return removed;
+    }
+  }
+  async function batchRemoveFromPlaylist(id: string, items: readonly BatchRemoveItem[]): Promise<number> {
+    let removed = 0;
+    let latestPlaylists: LibrarySnapshot["playlists"] | null = null;
+    try {
+      for (const item of items) {
+        if (item.kind === "collection") {
+          await adapter.invoke("remove_collection_entry", { entryId: item.entryId, playlistId: id });
+          latestPlaylists = (latestPlaylists ?? read().playlists).map(p => p.id === id ? { ...p, items: p.items.filter(e => e.entryId !== item.entryId) } : p);
+          removed += 1;
+        } else {
+          latestPlaylists = await adapter.invoke("remove_from_playlist", { id, bvid: item.bvid });
+          removed += 1;
+        }
+      }
+      if (latestPlaylists) {
+        update({ playlists: latestPlaylists }, { ...refreshFields(), playbackStatus: `已从歌单移出 ${removed} 项。` });
+      }
+      return removed;
+    } catch (error) {
+      if (latestPlaylists) update({ playlists: latestPlaylists }, refreshFields());
+      update({}, { playbackStatus: `批量移出失败：${error}` });
+      return removed;
+    }
+  }
   function showImport(): void { open("favoriteImport", "导入 B站收藏夹", "仅支持公开收藏夹，最多导入 200 个有效视频；失效或无法导入的条目将跳过。", { firstPage: null, name: "", link: "", nameVisible: false, linkDisabled: false, primaryLabel: "读取收藏夹" }); }
   async function submitImport(link: string, name: string): Promise<void> {
     if (read().session.busy) return;
@@ -281,8 +407,8 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     try { await adapter.invoke("open_bilibili_favorite", { url }); }
     catch (error) { setSourceFeedback(playlist.id, `打开失败：${error}`); }
   }
-  return { showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, openPlaylistSource, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink: (link: string) => modalData({ link }), setSourceFeedback, showChoose, showDelete, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
+  return { batchRemoveFromPlaylist, batchUnfavorite, showBatchChoose, showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, openPlaylistSource, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink: (link: string) => modalData({ link }), setSourceFeedback, showChoose, showDelete, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
 }
 
 export { createLibraryActions, initialLibraryState, isLibraryDragClickSuppressed };
-export type { LibraryCommand, LibrarySnapshot };
+export type { BatchLibraryItem, BatchRemoveItem, LibraryCommand, LibrarySnapshot };

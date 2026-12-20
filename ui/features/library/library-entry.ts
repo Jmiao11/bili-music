@@ -1,4 +1,4 @@
-import { normalizeTrack } from "../../shared/track-utils.ts";
+import { normalizeDisplayTitle, normalizeTrack } from "../../shared/track-utils.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
 
 type Entry = DeepReadonly<CommandContract.LibraryEntry>;
@@ -26,7 +26,7 @@ export type { CollectionEntry };
 
 type TitlePart = Readonly<{ text: string; match: boolean }>;
 
-const normalize = (value: string) => value.normalize("NFKC").toLowerCase();
+const normalize = (value: string) => normalizeDisplayTitle(value).normalize("NFKC").toLowerCase();
 const localLibraryArtwork = (url: string) => url.startsWith("data:") ? url : "";
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -57,7 +57,8 @@ function libraryEntryMatch(entry: Readonly<{
 }
 
 function libraryTitleParts(title: string, terms: readonly string[]): readonly TitlePart[] | undefined {
-  const normalized = normalize(title);
+  const display = normalizeDisplayTitle(title);
+  const normalized = normalize(display);
   const ranges: [number, number][] = [];
   for (const term of terms) {
     for (let index = normalized.indexOf(term); index >= 0; index = normalized.indexOf(term, index + 1)) {
@@ -65,17 +66,17 @@ function libraryTitleParts(title: string, terms: readonly string[]): readonly Ti
     }
   }
   if (!ranges.length) return undefined;
-  if (title.normalize("NFKC") !== title || normalized.length !== title.length) {
+  if (display.normalize("NFKC") !== display || normalized.length !== display.length) {
     const starts: number[] = [], ends: number[] = [];
-    for (const { segment, index } of segmenter.segment(title)) {
+    for (const { segment, index } of segmenter.segment(display)) {
       for (let unit = 0; unit < normalize(segment).length; unit++) {
         starts.push(index);
         ends.push(index + segment.length);
       }
     }
     for (const range of ranges) {
-      range[0] = starts[range[0]] ?? title.length;
-      range[1] = ends[range[1] - 1] ?? title.length;
+      range[0] = starts[range[0]] ?? display.length;
+      range[1] = ends[range[1] - 1] ?? display.length;
     }
   }
   ranges.sort((a, b) => a[0] - b[0]);
@@ -88,11 +89,11 @@ function libraryTitleParts(title: string, terms: readonly string[]): readonly Ti
   const parts: TitlePart[] = [];
   let end = 0;
   for (const [start, next] of merged) {
-    if (start > end) parts.push({ text: title.slice(end, start), match: false });
-    parts.push({ text: title.slice(start, next), match: true });
+    if (start > end) parts.push({ text: display.slice(end, start), match: false });
+    parts.push({ text: display.slice(start, next), match: true });
     end = next;
   }
-  if (end < title.length) parts.push({ text: title.slice(end), match: false });
+  if (end < display.length) parts.push({ text: display.slice(end), match: false });
   return parts;
 }
 

@@ -3,7 +3,7 @@ import Icon from "../../../app/components/Icon.vue";
 import CoverImage from "../../library/components/CoverImage.vue";
 import type { headerCallbacks } from "../../../app/header-discovery.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
-import { formatHomeTrackDuration, formatPlayCount, isBvId } from "../../../shared/track-utils.ts";
+import { formatHomeTrackDuration, formatPlayCount, isBvId, normalizeDisplayTitle } from "../../../shared/track-utils.ts";
 import { isMusicVideo, visibleHeaderTracks } from "../header-search-state.ts";
 import type { HeaderSearchSnapshot, SearchTab } from "../header-search-state.ts";
 
@@ -40,12 +40,12 @@ function matchedArtists() {
 }
 
 function matchedPlaylists() {
-  const query = props.model.query.trim().toLowerCase();
+  const query = normalizeDisplayTitle(props.model.query.trim()).toLowerCase();
   if (!query) return [];
   return props.library.playlists.filter(list =>
-    list.name.toLowerCase().includes(query) || list.items.some(item =>
+    normalizeDisplayTitle(list.name).toLowerCase().includes(query) || list.items.some(item =>
       (item.kind === "video" ? [item.video.title, item.video.uploader] : [item.title])
-        .some(text => text.toLowerCase().includes(query)),
+        .some(text => normalizeDisplayTitle(text).toLowerCase().includes(query)),
     ),
   );
 }
@@ -76,7 +76,7 @@ function onInput(event: InputEvent | CompositionEvent): void {
 }
 
 function hotKeyword(title: string): string {
-  return [...title.replace(/\s+/g, " ").trim()].slice(0, 36).join("");
+  return [...normalizeDisplayTitle(title).replace(/\s+/g, " ").trim()].slice(0, 36).join("");
 }
 </script>
 
@@ -103,7 +103,7 @@ function hotKeyword(title: string): string {
             <h2>B 站音乐区热门</h2>
             <ol v-if="hot.length" class="header-preview-hot">
               <li v-for="(track, index) in hot.slice(0, 8)" :key="track.bvid">
-                <button type="button" :title="track.title" @click="callbacks.useKeyword(hotKeyword(track.title))"><span>{{ index + 1 }}</span><strong>{{ track.title }}</strong></button>
+                <button type="button" :title="normalizeDisplayTitle(track.title)" @click="callbacks.useKeyword(hotKeyword(track.title))"><span>{{ index + 1 }}</span><strong>{{ normalizeDisplayTitle(track.title) }}</strong></button>
               </li>
             </ol>
             <p v-else class="header-preview-empty">暂无热门曲目</p>
@@ -133,8 +133,8 @@ function hotKeyword(title: string): string {
                 </article>
                 <article v-for="song in model.results.slice(0, 1)" :key="song.bvid" class="header-match">
                   <span class="header-match-cover"><CoverImage :src="song.thumbnailUrl" bucket="square" :icon-size="21" /></span>
-                  <div><h3 :title="song.title">{{ song.title }}</h3><p>{{ timeAndPlays(song) }}</p></div>
-                  <button type="button" class="header-match-play" :aria-label="`播放${song.title}`" @click="callbacks.play(model.results, 0)"><Icon name="play" :size="15" /></button>
+                  <div><h3 :title="normalizeDisplayTitle(song.title)">{{ normalizeDisplayTitle(song.title) }}</h3><p>{{ timeAndPlays(song) }}</p></div>
+                  <button type="button" class="header-match-play" :aria-label="`播放${normalizeDisplayTitle(song.title)}`" @click="callbacks.play(model.results, 0)"><Icon name="play" :size="15" /></button>
                 </article>
               </div>
             </div>
@@ -143,13 +143,13 @@ function hotKeyword(title: string): string {
                 <h2>{{ model.tab === 'videos' ? '相关 MV / 现场' : '相关单曲' }}</h2>
                 <ul v-if="songs().length" class="header-song-list" aria-label="可播放的即时搜索结果">
                   <li v-for="(song, index) in songs()" :key="song.bvid" class="header-song-row" :data-preview-selected="model.selected === index">
-                    <button type="button" class="header-song-main" :aria-label="`播放${song.title}`" @click="callbacks.play(songs(), index)">
+                    <button type="button" class="header-song-main" :aria-label="`播放${normalizeDisplayTitle(song.title)}`" @click="callbacks.play(songs(), index)">
                       <span class="header-song-cover"><CoverImage :src="song.thumbnailUrl" bucket="thumb" :icon-size="15" /></span>
-                      <span><strong :title="song.title">{{ song.title }}</strong><small>{{ song.uploader }}<template v-if="Number(song.playCount) > 0"> · {{ formatPlayCount(song.playCount) }}播放</template></small></span>
+                      <span><strong :title="normalizeDisplayTitle(song.title)">{{ normalizeDisplayTitle(song.title) }}</strong><small>{{ song.uploader }}<template v-if="Number(song.playCount) > 0"> · {{ formatPlayCount(song.playCount) }}播放</template></small></span>
                     </button>
                     <span class="header-song-time">{{ formatHomeTrackDuration(song.durationSeconds) }}</span>
                     <div class="header-song-actions">
-                      <button type="button" :aria-label="`播放${song.title}`" @click="callbacks.play(songs(), index)"><Icon name="play" :size="13" /></button>
+                      <button type="button" :aria-label="`播放${normalizeDisplayTitle(song.title)}`" @click="callbacks.play(songs(), index)"><Icon name="play" :size="13" /></button>
                       <button type="button" :aria-label="isFavorite(song.bvid) ? '取消收藏' : '收藏'" :aria-pressed="isFavorite(song.bvid)" @click="callbacks.favorite(song)"><Icon name="heart" :size="15" /></button>
                       <button type="button" aria-label="加入下一首" @click="callbacks.next(song)"><Icon name="queueNext" :size="14" /></button>
                     </div>
@@ -169,10 +169,10 @@ function hotKeyword(title: string): string {
                 <section v-if="model.tab === 'all'" class="header-preview-section">
                   <h2>相关 MV / 现场</h2>
                   <div v-if="videos().length" class="header-preview-videos">
-                    <button v-for="video in videos().slice(0, 2)" :key="video.bvid" type="button" :title="video.title" @click="callbacks.openVideo(video.bvid)">
+                    <button v-for="video in videos().slice(0, 2)" :key="video.bvid" type="button" :title="normalizeDisplayTitle(video.title)" @click="callbacks.openVideo(video.bvid)">
                       <span><CoverImage :src="video.thumbnailUrl" bucket="wide" :icon-size="18" />
                         <small>{{ formatHomeTrackDuration(video.durationSeconds) }}</small></span>
-                      <strong>{{ video.title }}</strong>
+                      <strong>{{ normalizeDisplayTitle(video.title) }}</strong>
                     </button>
                   </div>
                   <p v-else class="header-preview-empty">暂无 MV 或现场内容</p>
@@ -195,7 +195,7 @@ function hotKeyword(title: string): string {
           <footer class="header-preview-footer">
             <div v-if="history.length" class="header-preview-chips"><span>最近搜索</span><button v-for="item in history.slice(0,4)" :key="item.keyword" type="button" @click="callbacks.useKeyword(item.keyword)">{{ item.keyword }}</button></div>
             <span class="header-preview-keys">↑↓ 选择 · ↵ 播放 · Esc 关闭</span>
-            <span v-if="model.selected >= 0" class="sr-only" role="status">{{ songs()[model.selected]?.title }}</span>
+            <span v-if="model.selected >= 0" class="sr-only" role="status">{{ normalizeDisplayTitle(songs()[model.selected]?.title ?? '') }}</span>
           </footer>
         </template>
       </section>

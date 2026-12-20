@@ -1,4 +1,5 @@
 import type { HomeSnapshot } from "../../store/app-state.ts";
+import { normalizeDisplayTitle } from "../../shared/track-utils.ts";
 import type { HomeFeed } from "./home-view.ts";
 
 type DiscoveryTrack = HomeSnapshot["ranking"][number];
@@ -101,7 +102,8 @@ function blockTags(block: string) {
 const edgeBlock = /【[^【】\[\]（）()]*】|\[[^【】\[\]（）()]*\]|（[^【】\[\]（）()]*）|\([^【】\[\]（）()]*\)/gu;
 
 function parseDisplayTitle(rawTitle: string): DisplayTitle {
-  let title = rawTitle.trim();
+  const displayRaw = normalizeDisplayTitle(rawTitle);
+  let title = displayRaw.trim();
   const leading: string[] = [], trailing: string[] = [];
   const blocks = [...title.matchAll(edgeBlock)];
   for (const match of blocks) {
@@ -129,7 +131,7 @@ function parseDisplayTitle(rawTitle: string): DisplayTitle {
   }
   let tags = [...new Set([...leading, ...trailing])].slice(0, 2);
   if ((bare && [...title].length < 2) || !/[\p{L}\p{N}]/u.test(title.replace(edgeBlock, ""))) {
-    title = rawTitle;
+    title = displayRaw;
     tags = [];
   }
   const normalizedKey = title.normalize("NFKC").toLowerCase().replace(/[\s\p{P}|~]+/gu, " ").trim();

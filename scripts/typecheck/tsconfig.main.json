@@ -46,6 +46,8 @@
     "../../ui/app/startup-platform.ts",
     "../../ui/app/sidebar.ts",
     "../../ui/features/tracks/root-lists.ts",
+    "../../ui/features/tracks/track-context-menu.ts",
+    "../../ui/features/tracks/track-selection.ts",
     "../../ui/features/settings/settings-adapter.ts",
     "../../ui/platform/runtime-api.ts",
     "../../ui/features/collections/collection-port.ts",

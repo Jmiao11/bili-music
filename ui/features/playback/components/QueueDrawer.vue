@@ -4,7 +4,9 @@ import type { QueueDrawerView, QueueDrawerRow as Row } from "../queue-drawer-vie
 import type { queueDrawerCallbacks } from "../queue-drawer.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import { rowDragHandlers } from "../../../shared/controller-runtime.ts";
+import { normalizeDisplayTitle } from "../../../shared/track-utils.ts";
 import Icon from "../../../app/components/Icon.vue";
+import TrackBatchBar from "../../tracks/components/TrackBatchBar.vue";
 import QueueDrawerRow from "./QueueDrawerRow.vue";
 
 const props = defineProps<{ model: QueueDrawerView; callbacks: typeof queueDrawerCallbacks; refs: typeof mainWindowRefs }>();
@@ -17,7 +19,7 @@ let suppressUntil = 0;
 function resetDrag() { source.value = null; target.value = null; direction.value = null; }
 const drag = rowDragHandlers({
   suppressed: () => source.value !== null || performance.now() < suppressUntil,
-  blocked: () => props.model.shuffle || !props.model.stage.open,
+  blocked: () => props.model.shuffle || !props.model.stage.open || props.model.selectionMode === "mobile",
   start(_index, key) { source.value = key; target.value = direction.value = null; },
   source() {
     if (props.model.shuffle || !props.model.stage.open || source.value === null) return null;
@@ -42,22 +44,37 @@ onBeforeUnmount(() => props.callbacks.dispose());
     <ul :ref="element => refs.queueDrawerList(element as HTMLUListElement | null)" class="queue-drawer-list" :inert="!!model.stage.confirming">
       <template v-if="!model.stage.hidden">
         <li v-for="(row,index) in model.rows" :key="row.id" :class="{ 'queue-group': row.entry.collection }">
-          <div class="queue-parent" :class="[{ 'is-current': row.active, 'is-dragging': source === String(row.id) }, target === String(row.id) ? 'is-drop-' + direction : '']"
-            :draggable="!model.shuffle" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined"
+          <div class="queue-parent" :class="[{ 'is-current': row.active, 'is-selected': row.selected, 'is-dragging': source === String(row.id) }, target === String(row.id) ? 'is-drop-' + direction : '']"
+            :aria-selected="row.selected ? 'true' : undefined"
+            :draggable="!model.shuffle && model.selectionMode !== 'mobile'" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined"
             @click.capture="drag.capture" @dblclick.capture="drag.capture" @dragstart="drag.start($event, index, String(row.id))"
             @dragover="drag.over($event, index, String(row.id))" @dragleave="drag.leave($event, String(row.id))"
-            @drop="drag.drop($event, index)" @dragend="drag.end">
-            <Icon v-if="!model.shuffle" class="queue-drag-handle" name="grip" :size="14" />
-            <QueueDrawerRow :row="row" :index="index" :expanded="!!row.entry.collection && isExpanded(row)" :choose="callbacks.choose" :toggle="toggle" />
+            @drop="drag.drop($event, index)" @dragend="drag.end"
+            @contextmenu.prevent.stop="callbacks.contextMenu(row, index, $event)"
+            @pointerdown="callbacks.pointerDown(row, index, $event)"
+            @pointermove="callbacks.pointerMove($event)"
+            @pointerup="callbacks.pointerEnd()"
+            @pointercancel="callbacks.pointerEnd()">
+            <Icon v-if="!model.shuffle && model.selectionMode !== 'mobile'" class="queue-drag-handle" name="grip" :size="14" />
+            <QueueDrawerRow :row="row" :index="index" :expanded="!!row.entry.collection && isExpanded(row)" :playing="model.playing" :batch-selection="model.batchVisible" :choose="callbacks.choose" :toggle="toggle" />
             <button v-if="model.hasCurrent" type="button" class="tool-button queue-remove" aria-label="移出队列" title="移出队列" :value="index" @click="remove"></button>
+            <button type="button" class="tool-button queue-more" aria-label="更多操作" title="更多操作" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)"><Icon name="ellipsis" :size="15" /></button>
           </div>
           <ul v-if="row.entry.collection && isExpanded(row)" class="queue-members" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined">
-            <li v-for="(member,i) in row.entry.collection.data.snapshot.items" :key="member.bvid" :class="{ 'is-current': row.active && i === row.memberIndex }"><span class="queue-title">{{ member.title }}</span></li>
-            <li v-if="row.active && row.entry.collection.historyTrack && row.memberIndex === -1" class="is-current"><span class="queue-title">{{ row.entry.collection.historyTrack.title }}</span></li>
+            <li v-for="(member,i) in row.entry.collection.data.snapshot.items" :key="member.bvid" :class="{ 'is-current': row.active && i === row.memberIndex }"><span class="queue-title">{{ normalizeDisplayTitle(member.title) }}</span></li>
+            <li v-if="row.active && row.entry.collection.historyTrack && row.memberIndex === -1" class="is-current"><span class="queue-title">{{ normalizeDisplayTitle(row.entry.collection.historyTrack.title) }}</span></li>
           </ul>
         </li>
       </template>
     </ul>
+    <TrackBatchBar
+      v-if="!model.stage.hidden && model.batchVisible"
+      compact
+      :count="model.selectionCount"
+      :on-add-to-playlist="callbacks.batchAddToPlaylist"
+      :on-remove-from-queue="model.hasCurrent ? callbacks.batchRemoveFromQueue : undefined"
+      :on-clear="callbacks.clearSelection"
+    />
     <div v-if="model.stage.confirming" class="queue-clear-backdrop">
       <section :ref="element => refs.queueDrawerConfirm(element as HTMLElement | null)" class="queue-clear-confirm is-open" role="alertdialog" aria-labelledby="queue-clear-title" aria-describedby="queue-clear-description">
         <h3 id="queue-clear-title">清空播放队列</h3>

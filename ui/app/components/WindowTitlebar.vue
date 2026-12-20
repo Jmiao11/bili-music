@@ -12,6 +12,7 @@ const props = defineProps<{
   hot: ApplicationSnapshot["home"]["ranking"];
   callbacks: typeof headerCallbacks | null;
   immersive: boolean;
+  currentView: string;
 }>();
 
 const pausePointer = () => props.callbacks?.pausePill("pointer", true);
@@ -49,7 +50,7 @@ const textWidth = () => {
       <div class="window-titlebar-spacer"></div>
       <p id="status" class="player-status titlebar-status" :class="{'is-error': error}" :hidden="model.ready" role="status">{{ status }}</p>
       <div class="window-titlebar-trailing">
-        <HeaderSearchPopover v-if="model.ready && !immersive && callbacks" :model="model" :history="history" :hot="hot" :library="library" :callbacks="callbacks" />
+        <HeaderSearchPopover v-if="model.ready && !immersive && callbacks" :hidden="currentView === 'search'" :model="model" :history="history" :hot="hot" :library="library" :callbacks="callbacks" />
         <div class="window-utility-controls">
           <button v-if="model.ready" class="window-control-button window-discover-maximize" type="button" :aria-label="maximized ? '还原' : '最大化'" @click="callbacks?.maximize()">
             <Icon name="external" :size="14" />

@@ -46,7 +46,7 @@ test("collection controller shares one quota across member pages and displays th
   } finally { h.dispose(); }
 });
 
-test("library collection single click waits 250ms and highlights the parent rather than its standalone member", async () => {
+test("library collection single click selects and plays immediately and highlights the parent rather than its standalone member", async () => {
   const h = await setup(3);
   try {
     const entries = [h.entry, videoEntry(h.data.snapshot.items[0])];
@@ -54,33 +54,29 @@ test("library collection single click waits 250ms and highlights the parent rath
     await h.library.loadLibrary();
     const list = h.nodes.favoritesList;
     await h.fire(list.children[0].querySelector("button.track")!, "click", { detail: 1 });
-    await h.advance(249);
-    assert.equal(h.units().length, 0);
-    assert.equal(h.calls.some(call => call.command === "get_collection_page"), false);
-    await h.advance(1);
+    assert.equal(list.children[0].classList.contains("is-selected"), true);
+    assert.equal(list.children[0].querySelector(".track-select-indicator"), null);
+    assert.equal(h.doc.querySelector(".track-batch-bar"), null);
     assert.equal(h.units().length, 1);
     assert.equal(h.store.getState().playbackQueue.queue.length, 2);
     assert.ok(h.store.getState().playbackQueue.queue[0].collection);
     assert.equal(list.children[0].querySelector("button.track")?.getAttribute("aria-current"), "true");
     assert.notEqual(list.children[1].querySelector("button.track")?.getAttribute("aria-current"), "true");
+    await h.fire(list.children[0].querySelector("button.track")!, "click", { detail: 2 });
+    await h.fire(list.children[0], "dblclick", { detail: 2 });
+    assert.equal(h.units().length, 1);
     const mini = selectMiniPlayerSnapshot(h.store.getState());
     assert.equal(mini.title, "P1");
     assert.equal(mini.isFavorited, true);
   } finally { h.dispose(); }
 });
 
-test("library collection double click cancels playback and its badge opens without changing the queue", async () => {
+test("library collection badge opens without changing the queue", async () => {
   const h = await setup(3);
   try {
-    const row = h.nodes.favoritesList.children[0], button = row.querySelector("button.track")!;
-    await h.fire(button, "click", { detail: 1 });
-    await h.fire(button, "click", { detail: 2 });
-    await h.fire(row, "dblclick", { detail: 2 });
-    await h.advance(250);
+    const row = h.nodes.favoritesList.children[0];
+    await h.fire(row.querySelector(".page-count-badge")!, "click", { detail: 1 });
     assert.equal(h.store.getState().collection.active, true);
-    assert.equal(h.units().length, 0);
-    assert.equal(h.store.getState().playbackQueue.queue.length, 0);
-    await h.fire(row.querySelector(".page-count-badge")!, "click", { detail: 0 });
     assert.equal(h.units().length, 0);
     assert.equal(h.store.getState().playbackQueue.queue.length, 0);
   } finally { h.dispose(); }

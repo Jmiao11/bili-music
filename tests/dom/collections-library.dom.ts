@@ -94,8 +94,8 @@ test("mixed collection rows open once, preserve queue, page locally, play and re
     assert.deepEqual(h.store.getState().playbackQueue.queue.map(item => item.bvid), [data.snapshot.items[0].bvid, data.anchorBvid, data.snapshot.items[1].bvid]);
     assert.equal(h.store.getState().playbackQueue.currentIndex, 2); assert.equal(list.children[2].querySelector("button.track")?.getAttribute("aria-current"), "true");
     const queue = h.store.getState().playbackQueue.queue; let restored = -1; list.scrollTop = 117; list.scrollTo = options => { if (typeof options === "object") restored = options.top ?? -1; };
-    const open = row.querySelector("button.track")!;
-    await fire(h, open, "click", { detail: 1 }); await fire(h, open, "click", { detail: 2 }); await fire(h, open, "dblclick", { detail: 2 });
+    const open = row.querySelector(".page-count-badge")!;
+    await fire(h, open, "click", { detail: 1 });
     assert.equal(h.calls.filter(c => c.command === "get_collection_page").length, 1); assert.equal(h.store.getState().playbackQueue.queue, queue);
     assert.equal(h.doc.querySelectorAll("#collection-results li").length, 20);
     gate.resolve(collectionPage({ ...data, title: "更新后的合集" })); await h.microtasks();

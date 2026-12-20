@@ -1208,6 +1208,27 @@ function queueVideoNext(video: CommandContract.TrackSnapshotInput): void {
   showPlaybackNotice(message, { kind: "info" });
 }
 
+function appendVideosToQueue(videos: readonly QueueInput[]): void {
+  if (!videos.length) return;
+  const state = getQueueSnapshot();
+  if (!state.queue.length || state.currentIndex < 0) {
+    playListItem("direct", videos, 0);
+    return;
+  }
+  const added = getQueueActions().appendVideos(videos, Math.random);
+  if (!added) return;
+  savePlaybackState();
+  updateQueueUi();
+  showPlaybackNotice(`已将 ${added} 首加入播放队列`, { kind: "info" });
+}
+
+function removeQueueEntries(indexes: readonly number[]): void {
+  const unique = [...new Set(indexes.filter(index => Number.isInteger(index) && index >= 0))].sort((a, b) => b - a);
+  for (const index of unique) {
+    if (index < getQueueSnapshot().queue.length) removeQueueEntry(index);
+  }
+}
+
 function playQueueIndex(
   index: number,
   {
@@ -1488,4 +1509,4 @@ installPlaybackCallbacks({
 }
 
 
-export { clearRememberedProgress, flushPlaybackProgressOnClose, restartRememberedPlayback, saveRememberedProgress, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };
+export { appendVideosToQueue, clearRememberedProgress, flushPlaybackProgressOnClose, removeQueueEntries, restartRememberedPlayback, saveRememberedProgress, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };

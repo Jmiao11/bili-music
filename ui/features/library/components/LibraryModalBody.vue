@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import type { LibrarySnapshot } from "../library-state.ts";
-import { displayThumbnailUrl } from "../../../shared/track-utils.ts";
+import { displayThumbnailUrl, normalizeDisplayTitle } from "../../../shared/track-utils.ts";
 import { libraryVideos } from "../library-entry.ts";
 
 const props = defineProps<{
@@ -42,8 +42,13 @@ function submit() {
   else (props.kind === "delete" ? props.onSubmitDelete : props.onSubmitPurge)();
 }
 const choices = props.playlists.map(playlist => ({ id: playlist.id, name: playlist.name, count: playlist.items.length,
-  alreadyIn: props.data.collectionChoose ? !props.data.collectionChoose.split && playlist.items.some(entry => entry.kind === "collection" && entry.collectionId === props.data.collectionChoose?.collection.collectionId)
-    : libraryVideos(playlist.items).some(item => item.bvid.toLowerCase() === props.data.track?.bvid.toLowerCase()) }));
+  alreadyIn: props.data.collectionChoose
+    ? !props.data.collectionChoose.split && playlist.items.some(entry => entry.kind === "collection" && entry.collectionId === props.data.collectionChoose?.collection.collectionId)
+    : props.data.batchTracks?.length
+      ? props.data.batchTracks.every(item => item.kind === "collection"
+        ? playlist.items.some(entry => entry.kind === "collection" && entry.collectionId === item.collection.collectionId)
+        : libraryVideos(playlist.items).some(video => video.bvid.toLowerCase() === item.track.bvid.toLowerCase()))
+      : libraryVideos(playlist.items).some(item => item.bvid.toLowerCase() === props.data.track?.bvid.toLowerCase()) }));
 const nameLabel = props.data.mode === "rename" ? "保存" : props.data.track ? "新建并加入" : "创建";
 const rows = (() => {
   const snapshots = new Map<string, ReturnType<typeof libraryVideos>[number]>();
@@ -54,7 +59,7 @@ const rows = (() => {
   }
   return props.unavailable.map(item => {
     const key = item.bvid.toLowerCase(), snapshot = snapshots.get(key);
-    return { bvid: item.bvid, title: snapshot?.title || item.bvid, thumbnail: snapshot?.thumbnailUrl, reason: item.reason, location: props.locations.get(key) ?? "" };
+    return { bvid: item.bvid, title: normalizeDisplayTitle(snapshot?.title || item.bvid), thumbnail: snapshot?.thumbnailUrl, reason: item.reason, location: props.locations.get(key) ?? "" };
   });
 })();
 </script>

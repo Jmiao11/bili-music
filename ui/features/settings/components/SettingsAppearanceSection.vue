@@ -133,7 +133,7 @@ function dimPercent(): number {
     <section id="accent-color-settings" class="settings-group">
       <h3 class="settings-group-title ds-label">强调色</h3>
       <div class="ds-settings-card settings-card">
-        <DsSettingRow v-sync title="主题强调色" description="用于主按钮、当前播放高亮与键盘焦点轮廓" :vertical="true">
+        <DsSettingRow v-sync description="用于主按钮、当前播放高亮与键盘焦点轮廓" :vertical="true">
           <div class="ds-swatches settings-swatches" role="radiogroup" aria-label="主题色">
             <label v-for="(preset, color) in ACCENT_COLORS" :key="color" class="ds-swatch ds-micro">
               <input class="sr-only" type="radio" name="accent-color" :value="color" data-accent-color v-field="field('accent:' + color)" :checked="color === 'pink'" @change="callbacks.accent(color)" />

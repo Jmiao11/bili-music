@@ -88,6 +88,10 @@ function headerShortcut(event: KeyboardEvent): boolean {
   const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !editing;
   if (!commandK && !slash) return false;
   event.preventDefault();
+  if (state.settings.session.currentView === "search" && !state.settings.session.panelOpen && !state.collection.active) {
+    document.querySelector<HTMLInputElement>("#search-keyword")?.focus();
+    return true;
+  }
   headerActions().open();
   panelInput()?.focus();
   return true;
@@ -97,6 +101,7 @@ function initializeDiscoveryHeader(): void {
   const current = store();
   const actions = current.actions.header;
   let lastVersion = -1;
+  let lastView = "";
   let lastResume: ApplicationSnapshot["playbackSession"]["pendingResume"] = null;
   let lastRecommendationLoading = false;
   let lastFeedBusy = false;
@@ -105,7 +110,10 @@ function initializeDiscoveryHeader(): void {
   const samePill = (current: PillEvent | null, next: PillEvent | null) =>
     current?.kind === next?.kind && current?.text === next?.text && current?.action === next?.action;
   const signals = (state: ApplicationSnapshot) => {
-    if (state.header.open && blocked(state)) { close(); return; }
+    const view = state.settings.session.panelOpen ? "settings" : state.collection.active ? "collection" : state.settings.session.currentView ?? "home";
+    const enteredSearch = view === "search" && lastView !== "search";
+    lastView = view;
+    if (state.header.open && (blocked(state) || enteredSearch)) { close(); return; }
     const resume = state.playbackSession.pendingResume;
     const newResume = resume && resume !== lastResume;
     lastResume = resume;

@@ -1,5 +1,11 @@
 type TrackInput = Partial<CommandContract.SearchVideo & CommandContract.TrackSnapshot>;
 
+const MATH_ALPHANUMERIC_RE = /[\u{1D400}-\u{1D7FF}]/gu;
+
+function normalizeDisplayTitle(value: string): string {
+  return value ? value.replace(MATH_ALPHANUMERIC_RE, ch => ch.normalize("NFKC")) : "";
+}
+
 function playbackFailureMessage(error: unknown, isPage: boolean = false): string {
   const subject = isPage ? "该分P" : "该视频";
   let message = "";
@@ -215,4 +221,4 @@ function formatPubdate(value: unknown): string {
   ).padStart(2, "0")}`;
 }
 
-export { buildDisplayTrack, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, unavailableTrackLocations, unavailableTrackReason };
+export { buildDisplayTrack, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, unavailableTrackLocations, unavailableTrackReason };

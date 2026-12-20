@@ -1,5 +1,6 @@
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
 
+export type TrackColumnId = "plays" | "pubdate" | "duration";
 export type PageSelection = { startPage?: CommandContract.VideoPage; pages?: CommandContract.VideoPage[] };
 export type TrackRowModel = Readonly<{
   creatorTitle?: string;
@@ -10,15 +11,22 @@ export type TrackRowModel = Readonly<{
   localArtwork?: boolean;
   collection?: import("../library/library-entry.ts").CollectionEntry;
   key: string; index: number; search: boolean; video: Readonly<CommandContract.TrackSnapshotInput & { playCount?: number | null; pubdate?: number | null }>;
-  playCountText: string; pubdateText: string; active: boolean; favorited: boolean; pageCount: number; unavailableReason: string;
+  playCountText: string; pubdateText: string; active: boolean; playing?: boolean; batch?: boolean; selected?: boolean; selectionMode?: "none" | "desktop" | "mobile";
+  favorited: boolean; pageCount: number; unavailableReason: string;
   durationText?: string; thumbnailSrc?: string;
-  playPagesVersion?:number;badgePagesVersion?:number;pageCountBvid?:string;onBadgeNode?(node:HTMLButtonElement|null):void;
+  playPagesVersion?: number; badgePagesVersion?: number; pageCountBvid?: string; onBadgeNode?(node: HTMLButtonElement | null): void;
   cached?: boolean; needsNetwork?: boolean;
-  showPlayCount?: boolean; playlistId?: string; draggable?: boolean; dragClass?: string;
+  showPlayCount?: boolean; showPubdate?: boolean; playlistId?: string; draggable?: boolean; dragClass?: string;
   onRemove?(): void; onCapture?(event: MouseEvent): void;
   onDragStart?(event: DragEvent): void; onDragOver?(event: DragEvent): void; onDragLeave?(event: DragEvent): void; onDrop?(event: DragEvent): void; onDragEnd?(): void;
   onNodes(item: HTMLElement | null, button: HTMLButtonElement | null): void;
   onClick(event: MouseEvent): void; onDoubleClick(event: MouseEvent): void;
+  onPlayNow?(): void;
+  onMore?(event: MouseEvent): void;
+  onContextMenu?(event: MouseEvent): void;
+  onPointerDown?(event: PointerEvent): void;
+  onPointerMove?(event: PointerEvent): void;
+  onPointerEnd?(): void;
   onQueueNext(): void; onBadge(): void; onFavorite(): void; onAdd(): void;
 }>;
 

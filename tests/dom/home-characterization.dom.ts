@@ -292,9 +292,7 @@ test("discovery sections render timestamps and start isolated real queues", asyn
       assert.equal(currentLabel(), oldLabel);
       assert.equal(list.querySelector(".track-duration")?.textContent,"—");
       assert.equal(list.querySelector(".track-play")?.textContent,"—");
-      assert.equal(list.parentElement?.classList.contains("home-feed-no-pages"),true);
       h.store.actions.pages.remember(items[0].bvid,videoMeta);
-      assert.equal(list.parentElement?.classList.contains("home-feed-no-pages"),false);
       assert.equal(list.querySelector(".page-count-badge")?.textContent,"2P");
     }
     await h.fire(list.children[2].querySelector("button.track")!,"click",{detail:0});

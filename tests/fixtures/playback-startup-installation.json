@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 213,
+  "firstTrackchange": 221,
   "sequence": [
     {
       "action": "window-set",
@@ -100,6 +100,18 @@
     },
     {
       "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
       "target": "#favorites-list-columns",
       "type": "pointerdown",
       "options": null
@@ -112,6 +124,30 @@
     },
     {
       "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#recent-list-columns",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#recent-list-columns",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
       "target": "#import-playlist-button",
       "type": "click",
       "options": null
@@ -119,6 +155,18 @@
     {
       "action": "listen",
       "target": "#create-playlist-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
       "type": "click",
       "options": null
     },

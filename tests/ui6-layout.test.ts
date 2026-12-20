@@ -198,9 +198,15 @@ test("list rows reclaim the action column for the title and reveal actions at it
   assert.doesNotMatch(tokens,/--track-columns(?:-compact|-library)?: [^;]* 68px;/);
   assert.doesNotMatch(css,/0px 104px/);
   assert.doesNotMatch(css,/--list-actions-width/);
-  assert.match(css,/--track-columns: 24px 32px minmax\(200px, 1fr\) var\(--fit-up\) var\(--fit-pages\) var\(--fit-plays\) var\(--fit-duration\);/);
-  assert.match(css,/--fit-chrome: calc\(56px \+ 6 \* var\(--track-column-gap\)\);/);
-  assert.doesNotMatch(columns,/column-spacer/);
+  assert.match(css,/--track-columns: 28px var\(--track-cover-size\) minmax\(200px, 1fr\) var\(--fit-duration\);/);
+  assert.match(css,/--track-columns: 28px var\(--track-cover-size\) minmax\(200px, 1fr\) var\(--fit-plays\) var\(--fit-duration\);/);
+  assert.match(css,/--track-columns: 28px var\(--track-cover-size\) minmax\(200px, 1fr\) var\(--fit-plays\) var\(--fit-pubdate\) var\(--fit-duration\);/);
+  assert.match(css,/--fit-chrome: calc\(28px \+ var\(--track-cover-size\) \+ 3 \* var\(--track-column-gap\)\);/);
+  assert.match(css,/--fit-pages: var\(--track-pages-width, 64px\);/);
+  assert.match(css,/--track-columns: 28px var\(--track-cover-size\) minmax\(200px, 1fr\) var\(--fit-pages\) var\(--fit-duration\);/);
+  assert.match(css,/--track-columns: 28px var\(--track-cover-size\) minmax\(200px, 1fr\) var\(--fit-pages\) var\(--fit-plays\) var\(--fit-pubdate\) var\(--fit-duration\);/);
+  assert.doesNotMatch(columns,/column-spacer|column-uploader/);
+  assert.match(columns,/class="column-pages" aria-hidden="true">分 P</);
   const action=[...css.matchAll(/& \.track-actions \{([^}]*)\}/g)].map(match=>match[1]).find(body=>body.includes("grid-column: 3"));
   assert.ok(action,"track actions must use the title track");
   assert.match(action!,/justify-self: end;/);
@@ -209,7 +215,7 @@ test("list rows reclaim the action column for the title and reveal actions at it
   assert.match(action!,/visibility: hidden;/);
   const visible=css.match(/& \.track-row:is\(:hover, :focus-within\) \.track-actions \{[^}]*\}/)?.[0]??"";
   assert.match(visible,/opacity: 1;/);assert.match(visible,/pointer-events: auto;/);assert.match(visible,/visibility: visible;/);
-  const mask=css.match(/& \.track-row:is\(:hover, :focus-within\) \.track-title \{[^}]*\}/)?.[0]??"";
+  const mask=css.match(/& \.track-row:is\(:hover, :focus-within\) :is\(\.track-title-line, \.track-up-line\) \{[^}]*\}/)?.[0]??"";
   assert.match(mask,/-webkit-mask-image: linear-gradient\(to right, #000 calc\(100% - var\(--track-actions-width\) - 12px\), transparent calc\(100% - var\(--track-actions-width\)\)\)/);
   assert.match(mask,/mask-image: linear-gradient\(/);
   assert.doesNotMatch(mask,/aria-current/);

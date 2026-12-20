@@ -110,7 +110,7 @@ C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collec
 | G0、HTML精确比较、平台产物一致、开发入口 | verify:dist及其内置错误脚本/标签反例，real-module-startup来源与覆盖探针 |
 | 安全隐私与固化边界 | settings-privacy、备份/Rust日志隐私、media-volume-ownership、播放控制/请求/会话/mini宿主守卫 |
 
-G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 477 条、首个 `trackchange` 的零基索引 213，Git/LF SHA256 为 `94cac05457db05cb30bf77ab6ef8b21ac8da2c8ec7d6d17b1b9e6ef59ec53c24`（较前基线 468/201 净增 9 条：移除 2 条已废弃 `#settings-modal` 监听，新增 11 条设置页 Vue 模板界面监听，无播放/媒体/IPC 监听变更）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
+G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 485 条、首个 `trackchange` 的零基索引 221，Git/LF SHA256 为 `e58302c88bff127c64df92918e245592198cf46c8befbe389dac27a2ff362c2b`（较前基线 477/213 净增 8 条、0 移除：新增 6 条收藏/最近播放/歌单详情页「播放全部」「随机播放」按钮 `click` 监听与 2 条 `#recent-list-columns` 指针/键盘监听，无播放/媒体/IPC 监听变更）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
 
 列宽展示和设置初始化见[列宽规格](design/track-columns.md)。表头 ARIA 由 Vue 管理，拖动只投影文档根变量并刷新表头。
 

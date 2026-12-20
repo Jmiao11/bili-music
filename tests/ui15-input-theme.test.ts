@@ -24,11 +24,13 @@ test("search and settings text fields draw their background and full focus borde
   const exclusions = /:not\(:where\(([^)]+)\)\)/.exec(bare.selector)?.[1].split(/\s*,\s*/) ?? [];
 
   const shell = read("../ui/app/components/AppShell.vue");
-  for (const name of ["playlists", "recent", "favorites"]) {
+  const trackTable = read("../ui/features/tracks/components/TrackTable.vue");
+  assert.match(trackTable, /<LibraryFilterBar\b/);
+  for (const name of ["playlists", "recent", "favorites", "collection"]) {
     const start = shell.indexOf('id="view-' + name + '"');
     const page = shell.slice(start, shell.indexOf("\n        </section>", start));
-    assert.match(page, /<LibraryFilterBar\b/, name);
-    if (name === "playlists") assert.equal((page.match(/<LibraryFilterBar\b/g) ?? []).length, 2, "directory and detail");
+    assert.match(page, /<LibraryFilterBar\b|filter-placeholder="/, name);
+    if (name === "playlists") assert.equal((page.match(/<LibraryFilterBar\b|filter-placeholder="/g) ?? []).length, 2, "directory and detail");
   }
   const library = read("../ui/features/library/components/LibraryFilterBar.vue");
   const search = read("../ui/features/search/components/SearchForm.vue");

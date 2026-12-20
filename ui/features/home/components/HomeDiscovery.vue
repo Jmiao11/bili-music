@@ -26,6 +26,7 @@ const props = defineProps<{
   day: number;
   list: TrackListModel | null;
   currentBvid: string;
+  playing?: boolean;
   callbacks: PageCallbacks;
   focusRefs: Pick<typeof mainWindowRefs, "homeFeedBack" | "channelOpen" | "channelPreview" | "homeFeedCardOpen">;
 }>();
@@ -228,8 +229,11 @@ function seedLabel(): string {
     </div>
     <div class="channel-list">
       <div v-for="(track, index) in content.sorted" :key="track.bvid" class="channel-row">
-        <span class="channel-index">{{ index + 1 }}</span>
-        <DiscoverSongRow :track="track" show-plays :active="currentBvid === track.bvid" @click="callbacks.playDiscovery(content.sorted, index)" />
+        <span class="channel-index">
+          <span v-if="currentBvid === track.bvid" class="eq" role="img" aria-label="正在播放"><span></span><span></span><span></span></span>
+          <template v-else>{{ index + 1 }}</template>
+        </span>
+        <DiscoverSongRow :track="track" show-plays :active="currentBvid === track.bvid" :playing="playing" :hide-cover-eq="true" @click="callbacks.playDiscovery(content.sorted, index)" />
         <div class="discover-row-actions">
           <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消收藏' : '收藏'" :title="favorite(track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="15" /></button>
           <button type="button" class="channel-action" aria-label="加入歌单" title="加入歌单" @click="callbacks.addToPlaylist(track)"><Icon name="plus" :size="15" /></button>
@@ -362,7 +366,7 @@ function seedLabel(): string {
         </header>
         <div v-if="content.recommended.rows.length" class="recommendation-grid">
           <div v-for="(track, index) in content.recommended.rows" :key="track.bvid" class="channel-row discover-pick-row">
-            <DiscoverSongRow :track="track" :active="currentBvid === track.bvid" @click="callbacks.playDiscovery(content.recommended.rows, index)" />
+            <DiscoverSongRow :track="track" :active="currentBvid === track.bvid" :playing="playing" @click="callbacks.playDiscovery(content.recommended.rows, index)" />
             <div class="discover-row-actions">
               <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消收藏' : '收藏'" :title="favorite(track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="15" /></button>
               <button type="button" class="channel-action" aria-label="加入歌单" title="加入歌单" @click="callbacks.addToPlaylist(track)"><Icon name="plus" :size="15" /></button>
@@ -442,7 +446,7 @@ function seedLabel(): string {
           </header>
           <div v-if="content[source].length" class="discover-release-list">
             <div v-for="(entry, index) in content[source]" :key="entry.track.bvid" class="channel-row">
-              <DiscoverSongRow :track="entry.track" :rank="source === 'ranking' ? index + 1 : undefined" :show-plays="source === 'ranking'" :active="currentBvid === entry.track.bvid" @click="playEntry(entry)" />
+              <DiscoverSongRow :track="entry.track" :rank="source === 'ranking' ? index + 1 : undefined" :show-plays="source === 'ranking'" :active="currentBvid === entry.track.bvid" :playing="playing" @click="playEntry(entry)" />
               <div class="discover-row-actions">
                 <button type="button" class="channel-action" :aria-pressed="favorite(entry.track)" :aria-label="favorite(entry.track) ? '取消收藏' : '收藏'" :title="favorite(entry.track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(entry.track)"><Icon name="heart" :size="15" /></button>
                 <button type="button" class="channel-action" aria-label="加入歌单" title="加入歌单" @click="callbacks.addToPlaylist(entry.track)"><Icon name="plus" :size="15" /></button>

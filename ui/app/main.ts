@@ -1,7 +1,8 @@
 import { installQueueDrawerPlayback } from "../features/playback/queue-drawer.ts";
-import { clearPlaybackQueue, playListItem, queueVideoNext, playQueueIndex, removeQueueEntry } from "../features/playback/playback-core.ts";
+import { clearPlaybackQueue, playListItem, queueVideoNext, playQueueIndex, removeQueueEntries, removeQueueEntry } from "../features/playback/playback-core.ts";
 import { installRecentController } from "../features/recent/recent-controller.ts";
 import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/root-lists.ts";
+import { clearTrackSelection, installTrackSelection, readTrackSelection } from "../features/tracks/track-selection.ts";
 import { readApplicationStore } from "../store/application-store.ts";
 import {finishPagesTransition} from "../features/pages/pages-view.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
@@ -17,11 +18,11 @@ import { audio, closeLibraryModalButton, homeFeedRefs, homeHintApply, installCha
 import { clearPlaybackNotice, initPlaybackNotice } from "../features/playback/playback-notice.ts";
 import { isBvId } from "../shared/track-utils.ts";
 import { initPlaybackDiagnostics } from "../features/playback/playback-diagnostics.ts";
-import { initializeRootLists, playHomeTrack } from "../features/tracks/track-list-ui.ts";
+import { initializeRootLists, playFavoritesAll, playHomeTrack, playPlaylistAll, playRecentAll } from "../features/tracks/track-list-ui.ts";
 import { checkForUpdate, openUpdateDownload, getApplicationStore, getHomeSnapshot, loadHomeRanking, loadRecommendationHome, loadRecommendations, refreshAiKeyState, setHomeHint } from "../features/home/home.ts";
 import { keepFocusInPagesModal } from "../features/pages/pages-view.ts";
 import { finishLibraryModalTransition, keepFocusInLibraryModal } from "../features/library/library-view.ts";
-import { cancelLibraryFilterDrag, choosePlaylistAndAdd, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, renameSelectedPlaylist, toggleFavorite } from "../features/library/library-ui.ts";
+import { cancelLibraryFilterDrag, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, renameSelectedPlaylist, toggleFavorite, toggleFavoriteCollection } from "../features/library/library-ui.ts";
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
 import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
 import { installPlaybackCloseFlush } from "./window-controls.ts";
@@ -30,6 +31,7 @@ import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setA
 initializeRootLists();
 installRecentController(readApplicationStore(), window);
 installLibraryFilter(readApplicationStore(), cancelLibraryFilterDrag);
+installTrackSelection(readApplicationStore());
 initPlaybackDiagnostics();
 initPlaybackNotice();
 installPlaybackCloseFlush(flushPlaybackProgressOnClose);
@@ -96,7 +98,20 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("beforeunload", savePlaybackStateOnUnload);
 
-installQueueDrawerPlayback(playQueueIndex, removeQueueEntry, clearPlaybackQueue, savePlaybackState);
+installQueueDrawerPlayback(index => {
+  const state = readApplicationStore().getState();
+  if (index === state.playbackQueue.currentIndex) {
+    if (state.playbackDisplay.sessionState === "paused") playbackCallbacks.toggle();
+    return;
+  }
+  playQueueIndex(index);
+}, removeQueueEntry, clearPlaybackQueue, savePlaybackState, removeQueueEntries, {
+  toggleFavorite: track => toggleFavorite(track),
+  toggleFavoriteCollection,
+  addToPlaylist: track => choosePlaylistAndAdd(track),
+  addCollectionToPlaylist: choosePlaylistAndAddCollection,
+  addBatchToPlaylist: choosePlaylistAndAddBatch,
+});
 initPlaybackModes();
 
 installPlaybackCallbacks({ favorite: track => { if (track) void toggleFavorite(track); }, addPlaylistImmersive: track => { if (track) choosePlaylistAndAdd(track); } });
@@ -191,6 +206,9 @@ installPageCallbacks({
   },
   openRecent: () => setActiveView("recent"),
   playRecent: index => playListItem("recent", getApplicationStore().getState().recent.items, index),
+  playFavorites: (shuffle = false) => playFavoritesAll(getApplicationStore().getState(), shuffle),
+  playPlaylist: (shuffle = false) => playPlaylistAll(getApplicationStore().getState(), shuffle),
+  playRecentAll: (shuffle = false) => playRecentAll(getApplicationStore().getState(), shuffle),
   update: () => { void openUpdateDownload(); },
   createPlaylist, renamePlaylist: renameSelectedPlaylist, deletePlaylist: deleteSelectedPlaylist, importPlaylist: importFavoritePlaylist, copyPlaylistSource: copySelectedPlaylistSource, openPlaylistSource: openSelectedPlaylistSource,
   hint: () => {
@@ -281,6 +299,9 @@ window.addEventListener("keydown", (event) => {
     } else if (libraryModal?.classList.contains("is-open")) {
       event.preventDefault();
       closeLibraryModal();
+    } else if (readTrackSelection().keys.size) {
+      event.preventDefault();
+      clearTrackSelection();
     }
   }
 });

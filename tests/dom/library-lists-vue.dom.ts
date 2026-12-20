@@ -104,7 +104,7 @@ test("playlist overview filters cards and distinct playlist occurrences, caps ro
   assert.equal(songs.children.length, 200);
   assert.equal(h.doc.querySelector(".library-filter-limit")?.textContent, "仅显示前 200 首，请输入更具体的关键词");
   const occurrences = [...songs.querySelectorAll<HTMLButtonElement>(`button[data-bvid="${demoTracks[1].bvid}"]`)];
-  assert.deepEqual(occurrences.map(row => row.querySelector(".library-match-detail")?.textContent), [" · 夜曲精选"," · 练习歌单"]);
+  assert.deepEqual(occurrences.map(row => row.closest("li")?.querySelector(".library-match-detail")?.textContent), [" · 夜曲精选"," · 练习歌单"]);
   await h.fire(occurrences[1], "click", {detail:0});
   assert.equal(h.store.getState().playbackQueue.playlistId, "b");
   assert.equal(h.store.getState().playbackQueue.queueSource, "playlist");
@@ -163,9 +163,9 @@ test("long library filter windows reach later original rows without initiating l
   assert.equal(filtered.querySelectorAll(".track-row").length,48);
   assert.equal(h.doc.querySelector(".view:not([hidden]) .ds-input-count")?.textContent,"找到 90 首");
   const viewport = h.doc.querySelector<HTMLElement>("#view-favorites")!;
-  viewport.scrollTop = 2600;
+  viewport.scrollTop = 3024;
   const rect = filtered.getBoundingClientRect();
-  Object.defineProperty(rect, "top", { value: -2600 });
+  Object.defineProperty(rect, "top", { value: -3024 });
   filtered.getBoundingClientRect = () => rect;
   await h.fire(viewport,"scroll");
   assert.equal(firstIndex(),"42");

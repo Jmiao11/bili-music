@@ -250,7 +250,22 @@ function createPlaybackQueueActions(read: () => PlaybackQueueSnapshot, commit: (
     update({ queue: read().queue.map((track, position) => position !== index ? track : track.collection ? { ...track, collection: { ...track.collection, ...(track.collection.historyTrack ? { historyTrack: { ...track.collection.historyTrack, ...metadata } } : { data: { ...track.collection.data, snapshot: { ...track.collection.data.snapshot, items: track.collection.data.snapshot.items.map((member, memberIndex) => memberIndex === track.collection?.memberIndex ? { ...member, ...metadata } : member) } } }) } } : { ...track, ...metadata }) });
   }
   const moveParent = (from: number, to: number) => !read().shuffle && commitEdit(moveQueueParent(read(), from, to));
-  return { moveParent, removeNonCurrentEntry, removeCurrentEntry, clearQueue, insertNextVideo, activeTrack: () => activeQueueTrack(read()), persistedQueue: () => playbackQueueEntries(read()), persistedTraversal: () => playbackTraversal(read()), advanceCollection, freezeCollection, settleCollectionUnit, restoreTraversal, advancePage, appendSearchQueue, changeShuffle, cycleLoop, fillTrackMetadata, markPlayed, nextNavigation, previousNavigation, replaceQueue, resetPage, resetRandom, restoreSelection, retreatPage, selectIndex, selectPage, selectCollectionPage, setDisplayTrack, takeRandomNext: drawNextQueueIndex };
+  function appendVideos(videos: readonly DeepReadonly<QueueInput>[], random: () => number): number {
+    const state = read();
+    if (!videos.length || state.currentIndex < 0 || !state.queue.length) return 0;
+    const normalized = videos.map(normalizeQueueEntry);
+    const start = state.queue.length;
+    const indexes = Array.from({ length: normalized.length }, (_, offset) => start + offset);
+    update({
+      queue: [...state.queue, ...normalized],
+      queueSource: "direct",
+      queueSearchVersion: null,
+      playlistId: null,
+      ...(state.shuffle ? { randomRemaining: [...state.randomRemaining, ...shuffledQueueIndexes(indexes, random)] } : {}),
+    });
+    return normalized.length;
+  }
+  return { appendVideos, moveParent, removeNonCurrentEntry, removeCurrentEntry, clearQueue, insertNextVideo, activeTrack: () => activeQueueTrack(read()), persistedQueue: () => playbackQueueEntries(read()), persistedTraversal: () => playbackTraversal(read()), advanceCollection, freezeCollection, settleCollectionUnit, restoreTraversal, advancePage, appendSearchQueue, changeShuffle, cycleLoop, fillTrackMetadata, markPlayed, nextNavigation, previousNavigation, replaceQueue, resetPage, resetRandom, restoreSelection, retreatPage, selectIndex, selectPage, selectCollectionPage, setDisplayTrack, takeRandomNext: drawNextQueueIndex };
 }
 
 export { createPlaybackQueueActions, initialPlaybackQueueState, activeQueueTrack, playbackQueueEntries, playbackTraversal, libraryQueueEntries };

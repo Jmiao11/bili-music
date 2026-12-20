@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Icon from "../../../app/components/Icon.vue";
+import { normalizeDisplayTitle } from "../../../shared/track-utils.ts";
 import type {mainWindowRefs} from "../../../platform/main-window-refs.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../root-playback.ts";
@@ -22,9 +23,9 @@ const qualityAriaLabel = () => {
       <div class="now-playing">
         <button id="open-immersive-cover-button" class="player-cover-button" type="button" aria-label="打开沉浸页与歌词" @click="callbacks.openImmersive()"><img id="thumbnail" alt="视频封面" width="40" height="40" referrerpolicy="no-referrer"  :src="display.presentation.thumbnailSet ? display.renderedTrack.thumbnailUrl : undefined" /><Icon name="lyrics" class="player-cover-hint" /></button>
         <div class="track-copy">
-          <strong id="title">{{ display.renderedTrack.title }}</strong>
+          <strong id="title">{{ normalizeDisplayTitle(display.renderedTrack.title) }}</strong>
           <span class="player-subtitle">
-            <span class="player-byline"><span id="uploader">{{ display.renderedTrack.uploader }}</span><span v-if="display.renderedTrack.videoTitle && display.renderedTrack.videoTitle !== display.renderedTrack.title" class="player-video-title"> · {{ display.renderedTrack.videoTitle }}</span></span>
+            <span class="player-byline"><span id="uploader">{{ display.renderedTrack.uploader }}</span><span v-if="display.renderedTrack.videoTitle && display.renderedTrack.videoTitle !== display.renderedTrack.title" class="player-video-title"> · {{ normalizeDisplayTitle(display.renderedTrack.videoTitle) }}</span></span>
             <span v-if="!controls.pagesHidden || group()" class="player-position-separator" aria-hidden="true">·</span>
             <span class="player-pages-group" :hidden="controls.pagesHidden && !group()">
               <span v-if="group()" class="player-collection-position">合集 {{ group()!.memberIndex + 1 }}/{{ group()!.data.snapshot.items.length }}</span>

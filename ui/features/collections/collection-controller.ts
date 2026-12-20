@@ -1,5 +1,6 @@
 import { readApplicationStore } from "../../store/application-store.ts";
 import { playListItem, savePlaybackState, updateQueueUi } from "../playback/playback-core.ts";
+import { playbackCallbacks } from "../playback/root-playback.ts";
 import { installCollectionCallbacks } from "./collection-port.ts";
 import { LOAD_MORE_THRESHOLD_PX } from "../../shared/controller-runtime.ts";
 import type { CollectionEntry } from "../library/library-entry.ts";
@@ -23,7 +24,7 @@ function closeCollection(): void {
   const state = readApplicationStore().getState().collection;
   readApplicationStore().actions.collection.close();
   const list = collectionBackScroll(state.previousView);
-  list?.scrollTo({ top: state.previousScroll });
+  list?.scrollTo?.({ top: state.previousScroll });
 }
 function openLibraryCollection(entry: CollectionEntry, playlistId: string | null): void {
   const state = readApplicationStore().getState();
@@ -54,12 +55,21 @@ function playCollectionItem(index: number): void {
   playListItem("collection", state.items, index, { searchVersion: state.requestVersion });
 }
 
+function playCollectionAll(shuffle: boolean): void {
+  const state = readApplicationStore().getState().collection;
+  if (!state.items.length) return;
+  playbackCallbacks.shuffle(shuffle);
+  const start = shuffle ? Math.floor(Math.random() * state.items.length) : 0;
+  playListItem("collection", state.items, start, { searchVersion: state.requestVersion });
+}
+
 function onCollectionScroll(event: Event): void {
   const list = event.currentTarget as HTMLElement;
   if (list.scrollHeight - list.scrollTop - list.clientHeight <= LOAD_MORE_THRESHOLD_PX) void loadMoreCollection();
 }
 const collectionCallbacks = { open: openCollection, close: closeCollection, retry: () => { void readApplicationStore().actions.collection.retry(); },
   refresh: () => { void readApplicationStore().actions.collection.refresh(); }, favorite: favoriteCollection,
-  add: () => addCollection(), addAll: () => addCollection(true), chooseAnchor: (bvid: string) => readApplicationStore().actions.collection.chooseAnchor(bvid), scroll: onCollectionScroll };
+  add: () => addCollection(), addAll: () => addCollection(true), chooseAnchor: (bvid: string) => readApplicationStore().actions.collection.chooseAnchor(bvid), scroll: onCollectionScroll,
+  playAll: () => playCollectionAll(false), shufflePlay: () => playCollectionAll(true) };
 installCollectionCallbacks(collectionCallbacks);
 export { collectionCallbacks, loadMoreCollection, playCollectionItem, openLibraryCollection };

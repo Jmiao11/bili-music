@@ -14,7 +14,7 @@ for (const source of ["ranking", "recommendation", "search"] as const) {
     assert.equal(row.querySelector(".eq"), null); assert.equal(row.querySelector(".track-number")?.textContent, "1");
     assert.equal(row.querySelector("img")?.referrerPolicy, "no-referrer");
     assert.equal(row.querySelector(".track-up")?.textContent, "作者"); assert.equal(row.querySelector(".track-play")?.textContent, "1");
-    assert.equal(row.querySelector(".track-duration")?.textContent, "1:00"); assert.equal(row.querySelectorAll(".track-actions button").length, 3);
+    assert.equal(row.querySelector(".track-duration")?.textContent, "1:00"); assert.equal(row.querySelectorAll(".track-actions button").length, 4);
     assert.equal(row.querySelectorAll(".track-pubdate").length, source === "search" ? 1 : 0);
   }));
   test(`track DOM ${source} highlight uses existing source and search version conditions`, () => run(async h => {
@@ -62,10 +62,10 @@ test("track DOM badges patch counts and preserve order before favorite and add",
 }));
 test("track DOM action rail is separate from badges and contained by the row", () => run(async h => {
   const list = await seed(h, "search"); h.store.actions.pages.remember(track(1).bvid, videoMeta);
-  const row = list.children[0], trackButton = row.querySelector("button.track")!, actions = row.querySelector(".track-actions")!, badges = row.querySelector(".track-badges")!;
-  assert.equal(row.children[0], trackButton); assert.equal(row.children[1], badges); assert.equal(row.children[2], actions);
+  const row = list.children[0], trackButton = row.querySelector("button.track")!, actions = row.querySelector(".track-actions")!, badges = row.querySelector(".track-badges")!, titleCell = row.querySelector(".track-title-cell")!, titleLine = titleCell.querySelector(".track-title-line")!, subLine = titleCell.querySelector(".track-sub-line")!, upLine = subLine.querySelector(".track-up-line")!;
+  assert.equal(titleLine.children[0], trackButton); assert.equal(titleLine.children.length, 1); assert.equal(subLine.children[0], upLine); assert.equal(subLine.children[1], badges); assert.equal(row.lastElementChild, actions);
   assert.equal(actions.querySelector(".page-count-badge"), null);
-  assert.equal(actions.querySelectorAll("button").length, 3);
+  assert.equal(actions.querySelectorAll("button").length, 4);
   assert.equal(actions.querySelector(".queue-next-button")?.parentElement, actions);
   assert.equal(badges.querySelector(".page-count-badge")?.textContent, "2P");
   assert.equal(trackButton.contains(actions), false);
@@ -98,22 +98,30 @@ test("track DOM ranking error retry remains outside the list", () => run(async h
 test("track DOM search no-more status remains outside result rows", () => run(async h => {
   const list = await seed(h, "search"); assert.match(h.nodes.searchStatus.textContent, /没有更多了/); assert.equal(list.querySelectorAll("li").length, 1); assert.equal(list.textContent?.includes("没有更多了"), false);
 }));
-test("track DOM single click waits exactly 250 milliseconds", () => run(async h => {
-  const list = await seed(h, "search"); await h.fire(list.querySelector("button.track")!, "click", { detail: 1 });
-  await h.advance(249); assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 0);
-  await h.advance(1); assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 1);
+test("track DOM desktop single click selects and plays from the row and double click does not play twice", () => run(async h => {
+  const list = await seed(h, "search"), row = list.children[0], cover = row.querySelector(".track-cover")!, button = row.querySelector("button.track")!;
+  await h.fire(cover, "click", { detail: 1 });
+  assert.equal(row.classList.contains("is-selected"), true);
+  assert.equal(row.querySelector(".track-select-indicator"), null);
+  assert.equal(h.doc.querySelector(".track-batch-bar"), null);
+  assert.equal(button.getAttribute("aria-current"), "true");
+  assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 1);
+  await h.fire(button, "click", { detail: 2 });
+  await h.fire(row, "dblclick", { detail: 2 });
+  assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 1);
 }));
-test("track DOM double click cancels playback and opens the pages modal", () => run(async h => {
-  const list = await seed(h, "search"), button = list.querySelector("button.track")!;
-  await h.fire(button, "click", { detail: 1 }); await h.fire(button, "click", { detail: 2 }); await h.fire(button, "dblclick", { detail: 2 }); await h.advance(250);
-  assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 0); assert.equal(h.calls.filter(call => call.command === "get_video_meta").length, 1); assert.equal(h.nodes.pagesModal.hidden, false);
+test("track DOM badge click opens the pages modal without playing", () => run(async h => {
+  const list = await seed(h, "search");
+  h.store.actions.pages.remember(track(1).bvid, videoMeta);
+  await h.fire(list.querySelector(".page-count-badge")!, "click", { detail: 1 });
+  assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 0); assert.equal(h.nodes.pagesModal.hidden, false);
 }));
 test("track DOM keyboard detail-zero click plays immediately", () => run(async h => {
   const list = await seed(h, "search"); await h.fire(list.querySelector("button.track")!, "click", { detail: 0 }); assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 1);
 }));
 for (const action of ["add", "favorite", "badge"] as const) test(`track DOM ${action} single click does not bubble or play`, () => run(async h => {
   const list = await seed(h, "search"); if (action === "badge") h.store.actions.pages.remember(track(1).bvid, videoMeta);
-  const actions = list.querySelector(".track-actions")!, button = action === "add" ? actions.lastElementChild! : list.querySelector(action === "favorite" ? ".favorite-button" : ".track-badges .page-count-badge")!;
+  const button = list.querySelector(action === "add" ? ".track-playlist-button" : action === "favorite" ? ".favorite-button" : ".track-badges .page-count-badge")!;
   let bubbled = 0; h.window.addEventListener("click", () => bubbled++);
   await h.fire(button, "click", { detail: 1 }); await h.advance(250);
   assert.equal(bubbled, 0); assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 0);
@@ -133,7 +141,9 @@ test("track DOM search metadata refresh changes text without writing the keyword
 test("track DOM new search retains displayed rows while awaiting its result", () => run(async h => {
   const list = await seed(h, "search"), row = list.children[0], pending = deferred(); h.reply(() => pending.promise); const request = h.search.runSearch({ userKeyword: "新查询" }); assert.equal(list.children[0], row); pending.resolve([track(2)]); await request; assert.equal(list.querySelector(".track-title")?.textContent, "曲目2");
 }));
-test("track DOM detached row keeps its already scheduled playback timer", () => run(async h => {
-  const list = await seed(h, "search"); await h.fire(list.querySelector("button.track")!, "click", { detail: 1 }); await seed(h, "search", [track(2)]); await h.advance(250); assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 1);
+test("track DOM hover play button plays immediately without selecting", () => run(async h => {
+  const list = await seed(h, "search");
+  await h.fire(list.querySelector(".track-hover-play-btn")!, "click", { detail: 1 });
+  assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, 1);
 }));
 

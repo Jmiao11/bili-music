@@ -5,16 +5,26 @@ import type { PlaylistRowModel, TrackRowModel } from "./track-list-model.ts";
 
 type TrackListModel = Readonly<{ kind: "tracks"; rows: readonly TrackRowModel[]; skeleton: boolean; total?: number }>;
 type PlaylistListModel = Readonly<{ kind: "playlists"; rows: readonly PlaylistRowModel[] }>;
-type TrackListTarget = "home" | "newSongs" | "forYou" | "search" | "favorites" | "playlist" | "playlistSearch" | "collection" | "recent" | "favoritesFiltered" | "playlistFiltered" | "recentFiltered";
+type BatchBarModel = Readonly<{
+  scope: string;
+  count: number;
+  onAddToPlaylist(): void;
+  onAddToQueue(): void;
+  onUnfavorite?(): void;
+  onRemoveFromPlaylist?(): void;
+  onClear(): void;
+}>;
+type TrackListTarget = "home" | "newSongs" | "forYou" | "search" | "favorites" | "playlist" | "playlistSearch" | "collection" | "recent" | "favoritesFiltered" | "playlistFiltered" | "recentFiltered" | "collectionFiltered";
 type RootLists = Readonly<Record<TrackListTarget, TrackListModel> & { directories: PlaylistListModel }>;
 let rootLists: RootLists | null = null;
 let listProjection: ((snapshot: ApplicationSnapshot) => void) | null = null;
+let batchBarProjection: ((snapshot: ApplicationSnapshot) => BatchBarModel | null) | null = null;
 let refreshRoot: (() => void) | null = null;
 
 function readRootLists(): RootLists {
   if (!rootLists) {
     const empty: TrackListModel = { kind: "tracks", rows: [], skeleton: false };
-    rootLists = { home: empty, newSongs: empty, forYou: empty, search: empty, favorites: empty, playlist: empty, playlistSearch: empty, collection: empty, recent: empty, favoritesFiltered: empty, playlistFiltered: empty, recentFiltered: empty, directories: { kind: "playlists", rows: [] } };
+    rootLists = { home: empty, newSongs: empty, forYou: empty, search: empty, favorites: empty, playlist: empty, playlistSearch: empty, collection: empty, recent: empty, favoritesFiltered: empty, playlistFiltered: empty, recentFiltered: empty, collectionFiltered: empty, directories: { kind: "playlists", rows: [] } };
   }
   return rootLists;
 }
@@ -25,6 +35,12 @@ function projectRootLists(snapshot: ApplicationSnapshot): RootLists {
 function installRootListProjection(project: (snapshot: ApplicationSnapshot) => void): void {
   if (listProjection) throw new Error("Root list projection already installed");
   listProjection = project;
+}
+function installBatchBarProjection(project: (snapshot: ApplicationSnapshot) => BatchBarModel | null): void {
+  batchBarProjection = project;
+}
+function projectBatchBar(snapshot: ApplicationSnapshot): BatchBarModel | null {
+  return batchBarProjection?.(snapshot) ?? null;
 }
 function installRootRefresh(refresh: () => void): void { refreshRoot = refresh; }
 function refreshRootLists(): void {
@@ -41,8 +57,8 @@ function setRootPlaylistList(rows: readonly PlaylistRowModel[]): void {
   if (before.directories.rows !== rows) rootLists = { ...before, directories: { kind: "playlists", rows } };
 }
 
-export { installRootListProjection, installRootRefresh, projectRootLists, refreshRootLists, setRootPlaylistList, setRootTrackList };
-export type { PlaylistListModel, RootLists, TrackListModel, TrackListTarget };
+export { installBatchBarProjection, installRootListProjection, installRootRefresh, projectBatchBar, projectRootLists, refreshRootLists, setRootPlaylistList, setRootTrackList };
+export type { BatchBarModel, PlaylistListModel, RootLists, TrackListModel, TrackListTarget };
 
 const emptyFilter = { scope: "", draft: "", query: "", terms: [] as readonly string[], pauseLookups: false, firstRow: 0 };
 let filter = emptyFilter;
@@ -50,7 +66,7 @@ let timer: number | undefined;
 let cancelDrag: () => void;
 
 function filterScope(state: ApplicationSnapshot): string {
-  if (state.collection.active) return "";
+  if (state.collection.active) return "collection:" + state.collection.requestVersion;
   const view = state.settings.session.currentView;
   if (view === "favorites" || view === "recent") return view;
   return view === "playlists" ? state.library.view.playlistDetail ? "playlist:" + state.library.selectedPlaylistId : "playlists" : "";
@@ -94,7 +110,8 @@ function setDraft(draft: string): void {
 function visibleFilterStart(viewport: HTMLElement): number {
   if (!viewport.scrollTop) return 0;
   const list = viewport.querySelector<HTMLElement>(".tracklist:not([hidden])");
-  return list ? Math.max(0, Math.floor((viewport.getBoundingClientRect().top - list.getBoundingClientRect().top) / 44) - 12) : 0;
+  const rowHeight = typeof window !== "undefined" && window.innerWidth > 0 && window.innerWidth <= 760 ? 52 : 48;
+  return list ? Math.max(0, Math.floor((viewport.getBoundingClientRect().top - list.getBoundingClientRect().top) / rowHeight) - 12) : 0;
 }
 
 function scrollFilter(event: Event): void {

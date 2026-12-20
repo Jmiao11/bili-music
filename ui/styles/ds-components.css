@@ -999,6 +999,146 @@
   }
 }
 
+/* 曲目上下文菜单（DsMenu）、批量操作栏、统一列表页头 */
+.track-context-menu {
+  position: fixed;
+  z-index: var(--ds-z-menu);
+  min-width: 196px;
+  max-width: min(260px, calc(100vw - var(--ds-space-4)));
+  padding: var(--ds-space-1);
+  border: 1px solid var(--ds-glass-rim-low);
+  border-radius: var(--ds-radius-lg);
+  background: var(--surface);
+  box-shadow: var(--ds-shadow-glass);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  isolation: isolate;
+}
+.track-menu-header {
+  position: relative;
+  z-index: var(--ds-z-content);
+  padding: var(--ds-space-1) var(--ds-space-3);
+  color: var(--ds-text-3);
+}
+.track-menu-item {
+  position: relative;
+  z-index: var(--ds-z-content);
+  width: 100%;
+  min-height: var(--ds-control-sm);
+  padding: var(--ds-space-1) var(--ds-space-3);
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+  color: var(--ds-text);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--ds-t-fast) var(--ds-ease);
+}
+.track-menu-item:hover,
+.track-menu-item:focus-visible {
+  background: var(--ds-sel);
+  outline: 0;
+}
+.track-menu-item:disabled {
+  opacity: .4;
+  cursor: default;
+  pointer-events: none;
+}
+.track-menu-item--danger {
+  color: var(--ds-danger);
+}
+.track-menu-sep {
+  position: relative;
+  z-index: var(--ds-z-content);
+  height: 1px;
+  margin: var(--ds-space-1) var(--ds-space-2);
+  background: var(--ds-line);
+}
+
+.track-batch-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--player-height) + var(--ds-space-3));
+  transform: translateX(-50%);
+  z-index: var(--ds-z-menu);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  max-width: calc(100vw - var(--ds-space-6));
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border: 1px solid var(--ds-field-line);
+  border-radius: var(--ds-radius-xl);
+}
+.track-batch-bar--compact {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  max-width: none;
+  flex-wrap: wrap;
+  border: 0;
+  border-top: 1px solid var(--ds-line);
+  border-radius: 0;
+  padding: var(--ds-space-2) var(--ds-space-3);
+}
+.track-batch-count {
+  color: var(--ds-text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  padding-inline: var(--ds-space-1);
+}
+.track-batch-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+.track-batch-cancel {
+  margin-inline-start: auto;
+}
+
+.library-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  margin-top: var(--ds-space-3);
+}
+.library-hero-actions .playlist-actions {
+  margin: 0;
+}
+
+.track-select-indicator {
+  width: var(--ds-space-4);
+  height: var(--ds-space-4);
+  border-radius: var(--ds-radius-pill);
+  border: 1px solid var(--ds-field-line);
+  display: inline-grid;
+  place-items: center;
+  color: var(--ds-on-accent);
+  background: transparent;
+}
+.track-select-indicator.is-checked {
+  border-color: var(--ds-accent);
+  background: var(--ds-accent);
+}
+
+@media (max-width: 760px) {
+  .track-batch-bar:not(.track-batch-bar--compact) {
+    left: var(--ds-space-3);
+    right: var(--ds-space-3);
+    transform: none;
+    max-width: none;
+    flex-wrap: wrap;
+    border-radius: var(--ds-radius-lg);
+  }
+}
+
 @media (pointer: coarse) {
   #app .ds-settings-card > summary { min-height: var(--ds-touch); }
   :is(.ds-btn, .ds-ib, .ds-select, .ds-option, .ds-seg button, .ds-swatch, .ds-range, .ds-switch) {
@@ -1006,6 +1146,8 @@
     min-height: var(--ds-touch);
   }
   #app .ds-input { min-width: var(--ds-touch); min-height: var(--ds-touch); }
+  .track-menu-item { min-height: var(--ds-touch); }
+  .track-batch-bar .ds-btn { min-height: var(--ds-touch); }
 }
 @media (prefers-reduced-transparency: reduce) {
   .ds-glass { background: var(--ds-glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
