@@ -141,7 +141,7 @@
 
 弹窗列表使用主题悬停与选中态，输入、按钮及焦点外观按[设计系统](design/system/README.md)与现行样式采用对应规范。提示类型及生命周期见[用户操作反馈规范](notification-guidelines.md)。
 
-设置继续使用独立滚动的模态面板，上限 80vh，窄窗留出侧边空间。设置中的下拉框、开关、分段、强调色选择及部分输入与滑块已迁移。
+设置改为主内容区页面（`#view-settings`），侧栏和播放栏保持可见，侧栏底部「设置」处于选中态，按 Esc 或返回按钮回到上一页。桌面端采用「左侧 7 分类导航 + 右侧设置内容」双栏布局（外观、播放与音频、AI 推荐、快捷键、云同步、数据与隐私、关于），移动端（≤760px）采用「一级分类列表 → 二级设置内容页」结构。设置行统一为左侧标题与说明、右侧控件的 `DsSettingRow`，条件相关设置仅在对应选项启用时展开，外观页提供四套主题预览卡片与色块强调色选择。公共基础控件由 `ui/shared/Ds*.vue`（`DsButton`、`DsIconButton`、`DsSelect`、`DsSwitch`、`DsSlider`、`DsTextField`、`DsSettingRow`、`DsDialog`、`DsMenu`）统一提供。
 
 队列抽屉的布局、交互与焦点见[播放队列抽屉](design/queue-drawer.md)。合集详情保留页内布局。
 

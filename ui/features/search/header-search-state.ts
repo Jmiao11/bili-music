@@ -8,7 +8,7 @@ type PillEvent = {
   kind: "resume" | "loading" | "success" | "warning";
   text: string;
   duration: number;
-  action?: "resume" | "retry";
+  action?: "resume" | "retry" | "ai-settings";
 };
 type HeaderSearchState = {
   ready: boolean;

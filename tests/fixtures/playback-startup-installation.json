@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 201,
+  "firstTrackchange": 213,
   "sequence": [
     {
       "action": "window-set",
@@ -144,6 +144,576 @@
       "action": "listen",
       "target": "#playlist-tracks-columns",
       "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#close-settings-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#settings-tab-appearance",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#settings-tab-playback",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#settings-tab-ai",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#settings-tab-shortcuts",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#settings-tab-sync",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#settings-tab-data",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#settings-tab-about",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "nav",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#settings-mobile-back",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#choose-background-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#reset-background-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#glass-blur-slider",
+      "type": "input",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#background-dim-slider",
+      "type": "input",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "input",
+      "type": "change",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "input",
+      "type": "change",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "input",
+      "type": "change",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "input",
+      "type": "change",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "input",
+      "type": "change",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "input",
+      "type": "change",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-quality-select",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#stream-source-select",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#loudness-normalization-toggle",
+      "type": "change",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-order",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#shuffle-collection-limit",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-enabled",
+      "type": "change",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#audio-cache-capacity",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#clear-audio-cache-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#ai-api-format-select",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#test-ai-connection-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#save-ai-config-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#sync-check-interval",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#export-data-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#import-data-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#clear-search-history-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#purge-unavailable-tracks-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#about-check-update-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
       "options": null
     },
     {
@@ -354,504 +924,6 @@
       "action": "listen",
       "target": "#volume-slider",
       "type": "input",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#choose-background-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#reset-background-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#glass-blur-slider",
-      "type": "input",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#background-dim-slider",
-      "type": "input",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-quality-select",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-quality-select",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-quality-select",
-      "type": "mousedown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-quality-select",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-quality-select",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-quality-select",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-quality-select",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#stream-source-select",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#stream-source-select",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#stream-source-select",
-      "type": "mousedown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#stream-source-select",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#stream-source-select",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#stream-source-select",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#stream-source-select",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#loudness-normalization-toggle",
-      "type": "change",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-cache-enabled",
-      "type": "change",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#clear-audio-cache-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-cache-capacity",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-cache-capacity",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-cache-capacity",
-      "type": "mousedown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-cache-capacity",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-cache-capacity",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-cache-capacity",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#audio-cache-capacity",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-order",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-order",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-order",
-      "type": "mousedown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-order",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-order",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-order",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-order",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-limit",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-limit",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-limit",
-      "type": "mousedown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-limit",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-limit",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-limit",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#shuffle-collection-limit",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "input",
-      "type": "change",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "input",
-      "type": "change",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "input",
-      "type": "change",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "input",
-      "type": "change",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "input",
-      "type": "change",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "input",
-      "type": "change",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#ai-api-format-select",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#ai-api-format-select",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#ai-api-format-select",
-      "type": "mousedown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#ai-api-format-select",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#ai-api-format-select",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#ai-api-format-select",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#ai-api-format-select",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#save-ai-config-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#test-ai-connection-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#sync-check-interval",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#sync-check-interval",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#sync-check-interval",
-      "type": "mousedown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#sync-check-interval",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#sync-check-interval",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#sync-check-interval",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#sync-check-interval",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#export-data-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#import-data-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#clear-search-history-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#purge-unavailable-tracks-button",
-      "type": "click",
       "options": null
     },
     {
@@ -1256,24 +1328,6 @@
     },
     {
       "action": "listen",
-      "target": "#close-settings-button",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#settings-modal",
-      "type": "transitionend",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "#settings-modal",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
       "target": "window",
       "type": "bilibili-music-audio-cache-updated",
       "options": null
@@ -1331,6 +1385,24 @@
       "target": "#audio",
       "type": "emptied",
       "options": null
+    },
+    {
+      "action": "observer",
+      "name": "MutationObserver",
+      "id": 3,
+      "options": null
+    },
+    {
+      "action": "observe",
+      "id": 3,
+      "target": "html",
+      "options": {
+        "attributes": true,
+        "attributeFilter": [
+          "data-theme",
+          "data-image-scheme"
+        ]
+      }
     },
     {
       "action": "listen",
@@ -1445,24 +1517,6 @@
       "target": "div",
       "type": "scroll",
       "options": null
-    },
-    {
-      "action": "observer",
-      "name": "MutationObserver",
-      "id": 3,
-      "options": null
-    },
-    {
-      "action": "observe",
-      "id": 3,
-      "target": "html",
-      "options": {
-        "attributes": true,
-        "attributeFilter": [
-          "data-theme",
-          "data-image-scheme"
-        ]
-      }
     },
     {
       "action": "listen",
@@ -1937,169 +1991,169 @@
     {
       "action": "listen",
       "target": "div",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointermove",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointerleave",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "keyup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointermove",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointerleave",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "keyup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "focus",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "blur",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "click",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointerup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointerdown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointermove",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "pointerleave",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "keydown",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
-      "type": "keyup",
-      "options": null
-    },
-    {
-      "action": "listen",
-      "target": "div",
       "type": "scroll",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
       "options": null
     },
     {

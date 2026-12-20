@@ -150,7 +150,7 @@ test("all 24 color and theme combinations remain independent of each other and d
 
 test("picker uses six named native radios in the existing disclosure before AI settings", () => {
   const html = mountedApplicationHtml;
-  const settingsMatch = html.match(/<details id="accent-color-settings" class="setting-group ds-settings-card collapsible-group">([\s\S]*?)<\/details>/);
+  const settingsMatch = html.match(/<section id="accent-color-settings" class="settings-group">([\s\S]*?)<\/section>/);
   if (settingsMatch === null) throw new Error("Accent settings block is missing");
   // Normalize equivalent DOM form-attribute order for the unchanged source-era assertions.
   const block = settingsMatch[1].replace(/( data-accent-color(?: checked)?)( value="[^"]+")/g, "$2$1");
@@ -158,9 +158,9 @@ test("picker uses six named native radios in the existing disclosure before AI s
   assert.deepEqual(values, Object.keys(colors));
   assert.equal((block.match(/ checked/g) || []).length, 1);
   assert.ok(block.includes('value="pink" data-accent-color checked'));
-  assert.match(block, /class="ds-swatches" role="radiogroup" aria-label="主题色"/);
+  assert.match(block, /class="ds-swatches settings-swatches" role="radiogroup" aria-label="主题色"/);
   for (const name of ["粉", "蓝", "紫", "绿", "橙", "青"]) assert.ok(block.includes(`<span>${name}</span>`));
-  assert.ok(html.indexOf('id="accent-color-settings"') < html.indexOf('class="setting-group ds-settings-card ai-settings collapsible-group"'));
+  assert.ok(html.indexOf('id="accent-color-settings"') < html.indexOf('id="settings-panel-ai"'));
   assert.match(source, /^initializeAccentColor\(\);$/m);
 });
 

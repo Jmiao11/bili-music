@@ -1,5 +1,12 @@
 
+import type { SettingsCategory } from "./settings-state.ts";
+
 type SettingsCallbacks = {
+  selectCategory(category: SettingsCategory, mobileDetail?: boolean): void;
+  mobileBack(): void;
+  closeSettings(): void;
+  checkUpdate(): void;
+  openUpdateDownload(): void;
   quality(value: string): void;
   playbackProgressMode(value: string): void;
   playbackProgressClear(action: "ask" | "cancel" | "confirm"): void;
@@ -14,6 +21,11 @@ type SettingsCallbacks = {
 };
 const settingsHandlers: Partial<SettingsCallbacks> = {};
 const settingsCallbacks = Object.freeze<SettingsCallbacks>({
+  selectCategory: (category, mobileDetail) => settingsHandlers.selectCategory?.(category, mobileDetail),
+  mobileBack: () => settingsHandlers.mobileBack?.(),
+  closeSettings: () => settingsHandlers.closeSettings?.(),
+  checkUpdate: () => settingsHandlers.checkUpdate?.(),
+  openUpdateDownload: () => settingsHandlers.openUpdateDownload?.(),
   quality: value => settingsHandlers.quality?.(value),
   playbackProgressMode: value => settingsHandlers.playbackProgressMode?.(value),
   playbackProgressClear: action => settingsHandlers.playbackProgressClear?.(action),

@@ -5,15 +5,16 @@ import { readFileSync } from "./module-syntax.ts";
 const settingsUi = path.join(import.meta.dirname, "../../ui");
 const settingsVmSource = ["features/pages/page-selection.ts", "features/settings/settings-state.ts", "features/settings/settings-view.ts", "features/settings/settings-adapter.ts"].map(file => readFileSync(path.join(settingsUi, file), "utf8")).join("\n");
 function attachSettingsVm(context: vm.Context): void {
-  context.setModalStage ??= (_kind:string,fields:{hidden?:boolean;open?:boolean})=>{const modal=context.settingsModal;if(fields.hidden !== undefined)modal.hidden=fields.hidden;if(fields.open !== undefined){modal.classList.toggle("is-open",fields.open);modal.setAttribute("aria-hidden",String(!fields.open));}};
+  context.setModalStage ??= (_kind:string,fields:{hidden?:boolean;open?:boolean})=>{const modal=context.settingsModal;if(!modal)return;if(fields.hidden !== undefined)modal.hidden=fields.hidden;if(fields.open !== undefined){modal.classList?.toggle("is-open",fields.open);modal.setAttribute?.("aria-hidden",String(!fields.open));}};
   const node = () => ({ value: "", textContent: "", hidden: false, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } }, setAttribute() {}, removeAttribute() {}, contains() { return false; }, querySelector() { return null; } });
   for (const name of ["root","navItems","homeView","searchView","favoritesView","playlistsView","settingsModal","openSettingsButton","themeOptions","accentColorOptions","chooseBackgroundButton","backgroundName","appearanceStatus","imageOnlyGroups","glassBlurSlider","glassBlurValue","backgroundDimSlider","backgroundDimValue","streamSourceSelect","streamSourceStatus","audioCacheEnabled","audioCacheCapacity","shuffleCollectionOrder","shuffleCollectionLimit","audioCacheUsage","audioCacheStatus","clearAudioCacheButton","aiApiFormatSelect","aiBaseUrlInput","aiModelInput","aiApiKeyInput","saveAiConfigButton","testAiConnectionButton","aiConfigStatus","shortcutRecordButtons"]) if (!(name in context)) context[name] = ["navItems", "themeOptions", "accentColorOptions", "imageOnlyGroups", "shortcutRecordButtons"].includes(name) ? [] : node();
-  const markup=readFileSync(path.join(settingsUi,"features/settings/components/SettingsPanel.vue"),"utf8");
+  const markup=readFileSync(path.join(settingsUi,"features/settings/components/SettingsAppearanceSection.vue"),"utf8");
   for(const [name,id] of [["backgroundDimSlider","background-dim-slider"]]) {
-    const min=new RegExp('id="'+id+'"[^>]*\\bmin="([^\"]+)"').exec(markup)?.[1];
+    const min=new RegExp('id="'+id+'"[\\s\\S]*?(?::)?min="([^\"]+)"').exec(markup)?.[1];
     if(!min) throw Error("Missing real settings input min: "+id);
     context[name].min ??= min;
   }
+  context.cancelShortcutRecording ??= () => {};
   context.root.style.setProperty ??= () => {};
   context.root.style.removeProperty ??= () => {};
   context.document ??= { documentElement: context.root, activeElement: null };

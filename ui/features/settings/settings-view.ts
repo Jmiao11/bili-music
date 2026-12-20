@@ -33,18 +33,17 @@ function renderSettingsSnapshot(state:SettingsSnapshot,previous:SettingsSnapshot
   }
   const session = state.session;
   if (session.panelVersion && session.panelVersion !== previous?.session.panelVersion) {
-    if (session.panelOpen) requestAnimationFrame(() => {
-      setModalStage("settings",{open:true});
-    });
-    else {
-      if (dom.settingsModal.contains(document.activeElement)) dom.openSettingsButton.focus({
+    if (session.panelOpen) {
+      setModalStage("settings",{hidden:false,open:true});
+    } else {
+      if (dom.settingsView?.contains(document.activeElement) || dom.settingsModal?.contains(document.activeElement)) dom.openSettingsButton?.focus({
         preventScroll: true
       });
-      setModalStage("settings",{open:false});
+      setModalStage("settings",{open:false,hidden:true});
     }
   }
 }
 function finishSettingsPanelTransition(event: TransitionEvent, dom: SettingsDom): void {
-  if (event.target === dom.settingsModal && !dom.settingsModal.classList.contains("is-open")) setModalStage("settings",{hidden:true});
+  if (dom.settingsModal && event.target === dom.settingsModal && !dom.settingsModal.classList.contains("is-open")) setModalStage("settings",{hidden:true});
 }
 export { finishSettingsPanelTransition, prepareSettingsPanel, renderSettingsSnapshot };

@@ -201,10 +201,10 @@ test("interactive theme stages publish the root and four image regions in one DO
 
 test("the settings backdrop clips in the panel's local box under an identity transform", async t => {
   const h = await fixture({ playback:true, nativeWrites:true }); t.after(h.dispose);
-  const panel = h.doc.querySelector<HTMLElement>("#settings-modal > .settings-panel")!;
+  const panel = h.doc.querySelector<HTMLElement>("#library-modal > .settings-panel")!;
   panel.style.transform = "matrix(1, 0, 0, 1, 0, 0)";
   panel.getBoundingClientRect = () => new h.window.DOMRect(270, 76, 640, 608);
-  await h.fire(h.doc.getElementById("open-settings-button")!, "click");
+  h.store.actions.library.openModal("generic", "背景裁剪测试", "");
   h.raf(); await h.microtasks();
   await h.fire(h.doc.querySelector('[data-theme-option="image"]')!, "click");
   const backdrop = panel.querySelector<HTMLElement>(":scope > .floating-backdrop")!;

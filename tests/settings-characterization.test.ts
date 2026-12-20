@@ -171,6 +171,6 @@ test("settings AI restore save test success failure keep key input lifecycle and
 test("settings navigation dispatches exact viewchange and panel keeps transition and focus behavior", async () => {
   const h = await fixture(); try {
     for (const button of h.nav) { await button.fire("click"); assert.equal(h.node("#view-"+button.dataset.view).hidden, false); assert.deepEqual(h.events.at(-1)?.detail, { view: button.dataset.view }); }
-    await open(h); assert.equal(h.node("#settings-modal").classList.contains("is-open"), true); h.node("#settings-modal").append(h.node("#close-settings-button")); h.node("#close-settings-button").focus(); await h.node("#close-settings-button").fire("click"); assert.equal(h.doc.activeElement, h.node("#open-settings-button")); assert.equal(h.node("#settings-modal").classList.contains("is-open"), false); await h.node("#settings-modal").fire("transitionend"); assert.equal(h.node("#settings-modal").hidden, true);
+    await open(h); assert.equal(h.node("#settings-modal").classList.contains("is-open"), true); h.node("#settings-modal").append(h.node("#close-settings-button")); h.node("#close-settings-button").focus(); await h.node("#close-settings-button").fire("click"); assert.equal(h.doc.activeElement, h.node("#open-settings-button")); assert.equal(h.node("#settings-modal").classList.contains("is-open"), false); assert.equal(h.node("#settings-modal").hidden, true);
   } finally { h.dispose(); }
 });

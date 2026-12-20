@@ -32,12 +32,13 @@ test("search and settings text fields draw their background and full focus borde
   }
   const library = read("../ui/features/library/components/LibraryFilterBar.vue");
   const search = read("../ui/features/search/components/SearchForm.vue");
-  const settings = read("../ui/features/settings/components/SettingsPanel.vue");
+  const textField = read("../ui/shared/DsTextField.vue");
+  const settingsFields = read("../ui/features/settings/components/SettingsAiSection.vue") + "\n" + read("../ui/features/settings/components/SettingsSyncSection.vue");
   assert.match(library, /class="ds-input ds-input--pill[^"]*"[\s\S]*?<input class="library-filter-input"/);
   assert.match(search, /class="search-field ds-input[^"]*"[\s\S]*?<input id="search-keyword"/);
-  const inputs = Array.from(settings.matchAll(/<input\b[^>]+?\btype="(?:text|url|password)"[^>]*>/g), ([input]) => input);
+  assert.match(textField, /class="ds-input ds-body"[^>]*>[\s\S]*?<input\b/);
+  const inputs = Array.from(settingsFields.matchAll(/<DsTextField\b[^>]+?\btype="(?:text|url|password)"[^>]*>/g), ([input]) => input);
   assert.equal(inputs.length, 7);
-  for (const input of inputs) assert.ok(settings.includes('class="ds-input ds-body">' + input), input);
 
   for (const selector of [".ds-input", ".ds-input input"]) assert.ok(exclusions.includes(selector), selector);
   const outer = styles.find(({ selector }) => selector === "#app .ds-input, .ds-select");

@@ -1,0 +1,78 @@
+<script setup lang="ts">
+import { shallowRef } from "vue";
+import { APP_LICENSE, APP_NAME, APP_TAGLINE, APP_VERSION, THIRD_PARTY_NOTICES } from "../../../shared/app-info.ts";
+import DsButton from "../../../shared/DsButton.vue";
+import DsSettingRow from "../../../shared/DsSettingRow.vue";
+import type { SettingsCallbacks } from "../root-settings.ts";
+import type { HomeSnapshot } from "../../../store/app-state.ts";
+
+const props = defineProps<{
+  update: HomeSnapshot["update"];
+  callbacks: SettingsCallbacks;
+}>();
+
+const licenseOpen = shallowRef(false);
+const licenseDescription = APP_LICENSE.name + " · " + APP_LICENSE.copyright;
+const vSync = {};
+
+function updateDescription(): string {
+  const update = props.update;
+  if (update.checking) return "正在检查最新版本…";
+  if (update.version) return `发现新版本 v${update.version}`;
+  if (update.checkError) return update.checkError;
+  if (update.checked) return "当前已是最新版本";
+  return `当前版本 v${APP_VERSION}`;
+}
+</script>
+<template>
+  <div class="settings-section-stack">
+    <section class="settings-group">
+      <h3 class="settings-group-title ds-label">应用信息</h3>
+      <div class="ds-settings-card settings-card settings-about-hero">
+        <div class="settings-about-brand">
+          <span class="settings-about-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M3 9h2v6H3zm4-4h2v14H7zm4-3h2v20h-2zm4 4h2v12h-2zm4 3h2v6h-2z" /></svg>
+          </span>
+          <div class="settings-about-copy">
+            <div class="settings-about-title-row">
+              <h4 class="settings-about-title ds-body-strong">{{ APP_NAME }}</h4>
+              <span id="about-app-version" class="settings-version-badge ds-micro">v{{ APP_VERSION }}</span>
+            </div>
+            <p class="settings-about-tagline ds-caption">{{ APP_TAGLINE }}</p>
+          </div>
+        </div>
+        <DsSettingRow v-sync title="检查更新" :description="updateDescription()">
+          <div class="settings-control-inline">
+            <DsButton v-sync v-if="update.version" id="about-download-update-button" variant="primary" size="sm" :disabled="update.opening" @click="callbacks.openUpdateDownload()">{{ update.opening ? '正在打开…' : update.error ? '打开失败，点击重试' : '前往下载' }}</DsButton>
+            <DsButton v-sync id="about-check-update-button" variant="secondary" size="sm" :disabled="update.checking" @click="callbacks.checkUpdate()">{{ update.checking ? '检查中…' : '检查更新' }}</DsButton>
+          </div>
+        </DsSettingRow>
+      </div>
+    </section>
+
+    <section class="settings-group">
+      <h3 class="settings-group-title ds-label">开源许可与第三方声明</h3>
+      <div class="ds-settings-card settings-card">
+        <DsSettingRow v-sync title="开源许可" :description="licenseDescription">
+          <DsButton v-sync variant="quiet" size="sm" :aria-expanded="licenseOpen" @click="licenseOpen = !licenseOpen">{{ licenseOpen ? '收起协议' : '查看协议' }}</DsButton>
+          <template #below>
+            <pre v-if="licenseOpen" class="settings-license-text ds-caption">{{ APP_LICENSE.text }}</pre>
+          </template>
+        </DsSettingRow>
+        <DsSettingRow title="第三方开源组件" description="本应用基于以下开源项目构建。">
+          <template #below>
+            <ul class="settings-notices-list">
+              <li v-for="item in THIRD_PARTY_NOTICES" :key="item.name" class="settings-notice-item">
+                <div class="settings-notice-info">
+                  <span class="settings-notice-name ds-body">{{ item.name }}</span>
+                  <small class="settings-notice-usage ds-caption">{{ item.usage }}</small>
+                </div>
+                <span class="settings-notice-license ds-micro">{{ item.license }}</span>
+              </li>
+            </ul>
+          </template>
+        </DsSettingRow>
+      </div>
+    </section>
+  </div>
+</template>

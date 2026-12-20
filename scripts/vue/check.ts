@@ -5,10 +5,16 @@ import path from "node:path";
 import ts from "typescript";
 import { compileTemplate, parse } from "vue/compiler-sfc";
 
-const productSfc = (file: string) => file === "ui/shared/DsSelect.vue" || /^ui\/(?:app|mini|features\/[^/]+)\/(?:components\/)?[^/]+\.vue$/.test(file);
+const productSfc = (file: string) => /^ui\/shared\/Ds[A-Z][^/]*\.vue$/.test(file) || /^ui\/(?:app|mini|features\/[^/]+)\/(?:components\/)?[^/]+\.vue$/.test(file);
 const fixture = "tests/fixtures/vue/ToolchainSmoke.vue";
 const vueImports: Record<string, string[]> = {
   "ui/shared/DsSelect.vue": ["vue"],
+  "ui/shared/DsIconButton.vue": ["vue"],
+  "ui/shared/DsSwitch.vue": ["vue"],
+  "ui/shared/DsSlider.vue": ["vue"],
+  "ui/shared/DsTextField.vue": ["vue"],
+  "ui/shared/DsDialog.vue": ["vue"],
+  "ui/shared/DsMenu.vue": ["vue"],
   "ui/features/playback/components/QueueDrawer.vue": ["vue"],
   "ui/features/playback/components/QueueDrawerRow.vue": ["vue"],
   "ui/features/settings/components/FloatingBackdrop.vue": ["vue"],
@@ -20,6 +26,10 @@ const vueImports: Record<string, string[]> = {
   "ui/features/search/components/SearchForm.vue":["vue"],
   "ui/mini/root-mount.ts": ["vue"],
   "ui/features/settings/components/SettingsPanel.vue": ["vue"],
+  "ui/features/settings/components/SettingsAppearanceSection.vue": ["vue"],
+  "ui/features/settings/components/SettingsAiSection.vue": ["vue"],
+  "ui/features/settings/components/SettingsSyncSection.vue": ["vue"],
+  "ui/features/settings/components/SettingsAboutSection.vue": ["vue"],
   "ui/features/tracks/components/ListHost.vue": ["vue"],
   "ui/app/root-mount.ts": ["vue"],
   "ui/features/library/components/CoverImage.vue": ["vue"],

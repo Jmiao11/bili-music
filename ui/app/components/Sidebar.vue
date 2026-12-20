@@ -59,7 +59,7 @@ defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationS
             <Icon name="panelLeft" :size="15" />
             <span>{{model.collapsed ? "展开侧栏" : "收起侧栏"}}</span>
           </button>
-          <button id="open-settings-button" :aria-label="model.initialized ? '设置' : undefined" :title="model.initialized ? '设置' : undefined" class="nav-item" type="button">
+          <button id="open-settings-button" :aria-label="model.initialized ? '设置' : undefined" :title="model.initialized ? '设置' : undefined" class="nav-item" :class="{ active: currentView === 'settings' }" :aria-current="currentView === 'settings' ? 'page' : undefined" type="button">
             <Icon name="settings" :size="15" />
             <span>设置</span>
           </button>

@@ -44,13 +44,12 @@ import type { collectionCallbacks } from "../../features/collections/collection-
 import ListHost from "../../features/tracks/components/ListHost.vue";
 import CollectionToolbar from "../../features/collections/components/CollectionToolbar.vue";
 import type { RootLists } from "../../features/tracks/root-lists.ts";
-import FloatingBackdrop from "../../features/settings/components/FloatingBackdrop.vue";
 import DynamicBackground from "../../features/settings/components/DynamicBackground.vue";
 import WindowTitlebar from "./WindowTitlebar.vue";
 import { headerCallbacks } from "../header-discovery-port.ts";
+import DsDialog from "../../shared/DsDialog.vue";
 import ResizeHotspots from "./ResizeHotspots.vue";
 import Sidebar from "./Sidebar.vue";
-import Icon from "./Icon.vue";
 const tokensHref = new URL("../../styles/tokens.css", import.meta.url).href;
 installTrackColumnInitialization(initializeTrackColumns);
 
@@ -271,6 +270,10 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
               <ListHost id="collection-results" class="tracklist library-list" aria-label="合集视频列表" :model="lists.collection" @scroll="collectionCallbacks.scroll" />
           </div>
         </section>
+
+        <section id="view-settings" class="view settings-view" :class="{'is-active':shell.currentView === 'settings'}" :hidden="shell.currentView !== 'settings'">
+          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :on-geometry="observeFloatingSurface" :background="background" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" />
+        </section>
       </main>
     </div>
 
@@ -280,44 +283,67 @@ defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks
     <PlaybackBar :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" />
     <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu" :main-window-refs="mainWindowRefs" :preference="snapshot.settings.audioQuality" :position="snapshot.playbackDisplay.audioQualityMenu" :theme="snapshot.settings.theme" :background="background" :on-geometry="observeFloatingSurface" :on-choose="callbacks.qualityChoose" />
 
-
-    <div :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" id="settings-modal" class="settings-mask" :class="{'is-open':stages.settings.open}" :aria-hidden="!stages.settings.open" :hidden="stages.settings.hidden">
-      <SettingsPanel :surface-visible="!stages.settings.hidden" :on-geometry="observeFloatingSurface" :style="background.surfaces?.settings" :background="background" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" />
-    </div>
-
-    <div :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" id="library-modal" :ref="element => mainWindowRefs.libraryModal(element as HTMLDivElement|null)" class="settings-mask" :class="{'is-open':stages.library.open}" :aria-hidden="!stages.library.open" :hidden="stages.library.hidden">
-      <div class="settings-panel panel library-modal-panel" :style="background.surfaces?.library" role="dialog" aria-modal="true" aria-labelledby="library-modal-title">
-        <FloatingBackdrop v-if="!stages.library.hidden && (snapshot.settings.theme === 'image' || snapshot.settings.theme === 'dynamic')" :model="background" :on-geometry="observeFloatingSurface" />
-        <header class="settings-header">
-          <div>
-            <h2 id="library-modal-title">{{ shell.libraryTitle }}</h2>
-            <p id="library-modal-subtitle" :hidden="!shell.librarySubtitle">{{ shell.librarySubtitle }}</p>
-            <p v-if="modals.library?.kind === 'choose' && modals.library.data.track" class="modal-sub">加入单视频「{{ modals.library.data.track.title }}」</p>
-          </div>
-          <button id="close-library-modal-button" :ref="element => mainWindowRefs.closeLibraryModalButton(element as HTMLButtonElement|null)" class="tool-button" type="button" aria-label="关闭">
-            <Icon name="x" :size="16" />
-          </button>
-        </header>
-
-        <div id="library-modal-body" :ref="element => mainWindowRefs.libraryModalBody(element as HTMLDivElement|null)" class="library-modal-body"><LibraryModalBody v-for="model in modals.library ? [modals.library] : []" v-bind="model" :key="model.key" v-bind.prop="libraryCallbacks" /></div>
+    <DsDialog
+      id="library-modal"
+      panel-class="settings-panel panel library-modal-panel"
+      :open="stages.library.open"
+      :hidden="stages.library.hidden"
+      title-id="library-modal-title"
+      :title="shell.libraryTitle"
+      subtitle-id="library-modal-subtitle"
+      :subtitle="shell.librarySubtitle"
+      close-button-id="close-library-modal-button"
+      close-label="关闭"
+      :cover-color="background.palettes[background.front]?.[0]"
+      :surface-style="background.surfaces?.library"
+      :show-backdrop="!stages.library.hidden && (snapshot.settings.theme === 'image' || snapshot.settings.theme === 'dynamic')"
+      :background="background"
+      :on-geometry="observeFloatingSurface"
+      :mask-ref="mainWindowRefs.libraryModal"
+      :close-button-ref="mainWindowRefs.closeLibraryModalButton"
+      :revision="modals.library"
+      :status="shell.libraryStatus"
+    >
+      <template #header-extra>
+        <p v-if="modals.library?.kind === 'choose' && modals.library.data.track" class="modal-sub">加入单视频「{{ modals.library.data.track.title }}」</p>
+      </template>
+      <div id="library-modal-body" :ref="element => mainWindowRefs.libraryModalBody(element as HTMLDivElement|null)" class="library-modal-body"><LibraryModalBody v-for="model in modals.library ? [modals.library] : []" v-bind="model" :key="model.key" v-bind.prop="libraryCallbacks" /></div>
+      <template #footer>
         <p id="library-modal-status" class="appearance-status" role="status">{{ shell.libraryStatus }}</p>
-      </div>
-    </div>
+      </template>
+    </DsDialog>
 
-    <div :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" id="pages-modal" :ref="element => mainWindowRefs.pagesModal(element as HTMLDivElement|null)" class="modal settings-mask" :class="{'is-open':stages.pages.open}" :aria-hidden="!stages.pages.open" :hidden="stages.pages.hidden">
-      <div class="modal-card settings-panel panel pages-modal-card" :style="background.surfaces?.pages" role="dialog" aria-modal="true" aria-labelledby="pages-modal-title" aria-describedby="pages-modal-sub">
-        <FloatingBackdrop v-if="!stages.pages.hidden && (snapshot.settings.theme === 'image' || snapshot.settings.theme === 'dynamic')" :model="background" :on-geometry="observeFloatingSurface" />
+    <DsDialog
+      id="pages-modal"
+      mask-class="modal settings-mask"
+      panel-class="modal-card settings-panel panel pages-modal-card"
+      :open="stages.pages.open"
+      :hidden="stages.pages.hidden"
+      title-id="pages-modal-title"
+      described-by="pages-modal-sub"
+      :show-header="false"
+      :cover-color="background.palettes[background.front]?.[0]"
+      :surface-style="background.surfaces?.pages"
+      :show-backdrop="!stages.pages.hidden && (snapshot.settings.theme === 'image' || snapshot.settings.theme === 'dynamic')"
+      :background="background"
+      :on-geometry="observeFloatingSurface"
+      :mask-ref="mainWindowRefs.pagesModal"
+      :revision="`${modals.pages?.key ?? ''}|${shell.pagesTitle}|${shell.pagesSub}|${shell.pagesStatus}|${shell.restoreHidden}|${shell.restoreDisabled}|${shell.restoreText}`"
+    >
+      <template #header>
         <div class="pages-modal-heading">
           <h2 id="pages-modal-title">{{ shell.pagesTitle }}</h2>
           <button id="pages-modal-restore-all" :ref="element => mainWindowRefs.pagesModalRestoreAll(element as HTMLButtonElement|null)" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" :hidden="shell.restoreHidden" :disabled="shell.restoreDisabled">{{ shell.restoreText }}</button>
         </div>
-        <p id="pages-modal-sub" class="modal-sub">{{ shell.pagesSub }}</p>
-        <p id="pages-modal-status" class="pages-modal-status" role="alert" aria-live="assertive">{{ shell.pagesStatus }}</p>
-        <ul id="pages-modal-list" :ref="element => mainWindowRefs.pagesModalList(element as HTMLUListElement|null)" class="pages-list"><PagesList v-for="model in modals.pages ? [modals.pages] : []" v-bind="model" :key="model.key" v-bind.prop="pagesCallbacks" /></ul>
+      </template>
+      <p id="pages-modal-sub" class="modal-sub">{{ shell.pagesSub }}</p>
+      <p id="pages-modal-status" class="pages-modal-status" role="alert" aria-live="assertive">{{ shell.pagesStatus }}</p>
+      <ul id="pages-modal-list" :ref="element => mainWindowRefs.pagesModalList(element as HTMLUListElement|null)" class="pages-list"><PagesList v-for="model in modals.pages ? [modals.pages] : []" v-bind="model" :key="model.key" v-bind.prop="pagesCallbacks" /></ul>
+      <template #footer>
         <div class="modal-actions">
           <button id="pages-modal-close" :ref="element => mainWindowRefs.pagesModalClose(element as HTMLButtonElement|null)" class="ds-btn ds-btn--sm ds-caption" type="button">关闭</button>
         </div>
-      </div>
-    </div>
+      </template>
+    </DsDialog>
 
     </template>

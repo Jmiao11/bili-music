@@ -110,7 +110,7 @@ C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collec
 | G0、HTML精确比较、平台产物一致、开发入口 | verify:dist及其内置错误脚本/标签反例，real-module-startup来源与覆盖探针 |
 | 安全隐私与固化边界 | settings-privacy、备份/Rust日志隐私、media-volume-ownership、播放控制/请求/会话/mini宿主守卫 |
 
-G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。批次①（`a0c137e`）为 468 条、首个 `trackchange` 的零基索引 201，Git/LF SHA256 为 `e5df8e689d03869dc20dd56e629452c4c34d9ed596657d84474dd96072ae389f`。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
+G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 477 条、首个 `trackchange` 的零基索引 213，Git/LF SHA256 为 `94cac05457db05cb30bf77ab6ef8b21ac8da2c8ec7d6d17b1b9e6ef59ec53c24`（较前基线 468/201 净增 9 条：移除 2 条已废弃 `#settings-modal` 监听，新增 11 条设置页 Vue 模板界面监听，无播放/媒体/IPC 监听变更）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
 
 列宽展示和设置初始化见[列宽规格](design/track-columns.md)。表头 ARIA 由 Vue 管理，拖动只投影文档根变量并刷新表头。
 

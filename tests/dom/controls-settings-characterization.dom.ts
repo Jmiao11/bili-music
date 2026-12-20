@@ -45,16 +45,15 @@ test("controls real DOM keeps search draft through input composition submits div
   assert.equal(draft.value, "  中文草稿  "); assert.equal(h.doc.getElementById("search-keyword"), draft);
 });
 
-test("controls real DOM settings keeps RAF transition hidden and focus stages", async t => {
+test("controls real DOM settings keeps page visibility active nav and focus stages", async t => {
   const h = await controlsSettingsFixture(); t.after(h.dispose);
-  const panel = h.node("settings-modal"), opener = h.node("open-settings-button");
+  const page = h.node("view-settings"), opener = h.node("open-settings-button");
   opener.focus(); await h.fire(opener, "click");
-  assert.equal(panel.hidden, false); assert.equal(panel.classList.contains("is-open"), false);
-  h.raf(); assert.equal(panel.getAttribute("aria-hidden"), "false");
+  assert.equal(page.hidden, false); assert.equal(page.classList.contains("is-active"), true);
+  assert.equal(opener.classList.contains("active"), true); assert.equal(opener.getAttribute("aria-current"), "page");
   h.node("close-settings-button").focus(); await h.fire(h.window, "keydown", { key: "Escape" });
-  assert.equal(panel.hidden, false); assert.equal(panel.classList.contains("is-open"), false);
-  assert.equal(panel.getAttribute("aria-hidden"), "true"); assert.equal(h.doc.activeElement, opener);
-  await h.fire(panel, "transitionend"); assert.equal(panel.hidden, true);
+  assert.equal(page.hidden, true); assert.equal(page.classList.contains("is-active"), false);
+  assert.equal(opener.classList.contains("active"), false); assert.equal(h.doc.activeElement, opener);
 });
 
 test("controls real DOM submits from the inline search button and keeps accessible filter selection", async t => {
@@ -88,8 +87,9 @@ test("controls real DOM home hint applies raw draft with trimmed request and ope
   await h.home.refreshAiKeyState(); await h.home.loadHomeRanking();
   assert.equal(h.node("home-setup-hint").hidden, false);
   await h.fire(h.node("home-setup-settings"), "click");
-  assert.equal(h.node("settings-modal").hidden, false);
-  assert.equal(h.doc.querySelector(".ai-settings")?.hasAttribute("open"), true);
+  assert.equal(h.node("view-settings").hidden, false);
+  assert.equal(h.node("settings-tab-ai").getAttribute("aria-selected"), "true");
+  assert.equal(h.node("settings-panel-ai").hidden, false);
 });
 
 test("controls real DOM BV submit preserves draft and uses playback instead of keyword search", async t => {
@@ -107,7 +107,7 @@ test("controls real DOM sliders persist every input and project while settings s
     for (const value of values) { await h.input(id + "-slider", String(value)); assert.equal(h.window.localStorage.getItem("bilibili-music." + key), String(value)); }
     assert.equal(h.node(id + "-value").textContent, output);
   }
-  assert.equal(h.node("settings-modal").hidden, true);
+  assert.equal(h.node("view-settings").hidden, true);
   const normalization = h.node<HTMLInputElement>("loudness-normalization-toggle"); normalization.checked = true;
   await h.fire(normalization, "change"); assert.equal(h.store.getState().playbackSettings.normalizationEnabled, true);
 });
@@ -217,7 +217,7 @@ test("DsSelect keyboard opens, navigates, commits once, and releases its window 
     await selectKey(h, h.doc.activeElement!, "Escape");
     assert.equal(trigger.getAttribute("aria-expanded"), "false");
     assert.equal(h.doc.activeElement, trigger);
-    assert.equal(h.node("settings-modal").classList.contains("is-open"), true);
+    assert.equal(h.node("view-settings").hidden, false);
     assert.equal(h.window.localStorage.getItem(key), null);
     assert.ok(h.platform.some(entry => entry.target === h.window && entry.operation === "removeEventListener" &&
       (entry.detail as { callback: unknown }).callback === windowListeners[0].callback));

@@ -21,7 +21,14 @@ function componentProps(root: HTMLElement): unknown[] {
   visit((root as HTMLElement & { _vnode?: ProbeVNode })._vnode); return values;
 }
 function serialize(value: unknown): string {
-  return JSON.stringify(value, (_name, item: unknown) => item instanceof Map ? [...item] : item instanceof Set ? [...item] : item instanceof Error ? item.message : item) ?? "";
+  const seen = new WeakSet<object>();
+  return JSON.stringify(value, (_name, item: unknown) => {
+    if (typeof item === "object" && item !== null) {
+      if (seen.has(item)) return undefined;
+      seen.add(item);
+    }
+    return item instanceof Map ? [...item] : item instanceof Set ? [...item] : item instanceof Error ? item.message : item;
+  }) ?? "";
 }
 
 test("settings WebDAV sync buttons, privacy, library reload, and import warning", async t => {
@@ -72,8 +79,8 @@ test("settings WebDAV sync buttons, privacy, library reload, and import warning"
   assert.deepEqual([urlInput.placeholder, remoteDirInput.placeholder, usernameInput.placeholder, passwordInput.placeholder],
     ["https://你的 WebDAV 地址", "bili-music-sync", "WebDAV 用户名", "应用密码或 WebDAV 密码"]);
   assert.equal(remoteDirInput.value, "bili-music-sync");
-  const group = urlInput.closest("details")!;
-  await h.fire(group.querySelector("summary")!, "click");
+  await h.fire(h.node("settings-tab-sync"), "click");
+  const group = urlInput.closest(".sync-settings")!;
   assert.match(group.querySelector(".setting-note")?.textContent ?? "", /支持任意 WebDAV 服务，例如坚果云、Nextcloud、群晖 NAS。/);
   const examples = group.querySelector<HTMLDetailsElement>(".sync-service-examples")!;
   assert.equal(examples.open, false);

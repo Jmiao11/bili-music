@@ -6,7 +6,7 @@ import { readApplicationStore } from "../store/application-store.ts";
 import {finishPagesTransition} from "../features/pages/pages-view.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
 import { installSettingsCallbacks, installSyncCompletedCallback } from "../features/settings/root-settings.ts";
-import { openAiSettingsDetails, readHomeHintDraft, readSearchDraft, writeSearchDraft } from "../platform/draft-ports.ts";
+import { readHomeHintDraft, readSearchDraft, writeSearchDraft } from "../platform/draft-ports.ts";
 import { installPlaybackCallbacks, playbackCallbacks } from "../features/playback/root-playback.ts";
 import { DEFAULT_MUSIC_TIDS } from "../features/search/search-state.ts";
 import { invoke } from "../platform/runtime-api.ts";
@@ -26,7 +26,7 @@ import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPage
 import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
 import { installPlaybackCloseFlush } from "./window-controls.ts";
 import { flushPlaybackProgressOnClose, restartRememberedPlayback, saveRememberedProgress, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
-import { getPlaybackCommands, isLoudnessNormalizationEnabled, setActiveView } from "../features/settings/appearance.ts";
+import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
 initializeRootLists();
 installRecentController(readApplicationStore(), window);
 installLibraryFilter(readApplicationStore(), cancelLibraryFilterDrag);
@@ -206,12 +206,7 @@ installPageCallbacks({
   homeHintApply?.click();
   },
   setup: () => {
-  document.querySelector<HTMLButtonElement>("#open-settings-button")?.click();
-  const ai = document.querySelector<HTMLDetailsElement>(".ai-settings");
-  if (ai) {
-    openAiSettingsDetails();
-    ai.scrollIntoView({ block: "center" });
-  }
+  openSettings("ai");
   },
 });
 installPageCallbacks({
@@ -281,8 +276,10 @@ window.addEventListener("keydown", (event) => {
   onSearchFilterKey(event, pageCallbacks);
   if (event.key === "Escape") {
     if (pagesModal?.classList.contains("is-open")) {
+      event.preventDefault();
       closePagesModal();
     } else if (libraryModal?.classList.contains("is-open")) {
+      event.preventDefault();
       closeLibraryModal();
     }
   }

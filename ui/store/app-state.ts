@@ -87,7 +87,7 @@ type HomeState = {
   forYouSeeds: CommandContract.HomeFeedSeed[];
   forYouNoSeedsDate: string;
   cooling: boolean;
-  update: { version: string | null; opening: boolean; error: boolean };
+  update: { version: string | null; opening: boolean; error: boolean; checking: boolean; checked: boolean; checkError: string };
   ranking: ReturnType<typeof normalizeTrack>[];
   recommendations: ReturnType<typeof normalizeTrack>[];
   loaded: boolean;
@@ -174,7 +174,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
   const initial: { recent: ReturnType<typeof initialRecentState>; lyricsDisplay: ReturnType<typeof initialLyricsDisplayState>; playbackMessages: ReturnType<typeof initialPlaybackMessagesState>; playbackSession: PlaybackSessionState; playbackRequest: PlaybackRequestState; playbackQueue: ReturnType<typeof initialPlaybackQueueState>; playbackDisplay: ReturnType<typeof initialPlaybackDisplayState>; playbackSettings: ReturnType<typeof initialPlaybackSettingsState>; settings: ReturnType<typeof initialSettingsState>; pages: ReturnType<typeof initialPagesState>; home: HomeState; header: ReturnType<typeof initialHeaderSearch>; search: ReturnType<typeof initialSearchState>; library: ReturnType<typeof initialLibraryState>; collection: ReturnType<typeof initialCollectionState> } = { recent: initialRecentState(), lyricsDisplay: initialLyricsDisplayState(), playbackMessages: initialPlaybackMessagesState(), collection: initialCollectionState(), home: {
     channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "",
     channels: hydrateChannels(adapter),
-    update: { version: null, opening: false, error: false },
+    update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "" },
     feed: {ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
     error: "", generatedAt: 0, description: "", recommendationLoaded: false, recommendationLoading: false, recommendationError: "",
     userHint: "", aiHasKey: null,
@@ -577,24 +577,34 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
 
     function changeHint(userHint: string): void { update({ userHint }); }
     let updateChecked = false;
-    async function checkForUpdate(): Promise<void> {
-      if (updateChecked) return;
-      updateChecked = true;
-      if (adapter.updateCache && adapter.now) {
-        try {
-          const cached = adapter.updateCache.read();
-          const now = adapter.now();
-          if (cached && cached.version === 1 && cached.versionFound === null && typeof cached.checkedAt === "number" && Number.isFinite(cached.checkedAt) && cached.checkedAt <= now && now - cached.checkedAt < UPDATE_CHECK_TTL_MS) {
-            return;
+    async function checkForUpdate(options: { manual?: boolean } = {}): Promise<void> {
+      const manual = options.manual === true;
+      if (!manual) {
+        if (updateChecked) return;
+        updateChecked = true;
+        if (adapter.updateCache && adapter.now) {
+          try {
+            const cached = adapter.updateCache.read();
+            const now = adapter.now();
+            if (cached && cached.version === 1 && cached.versionFound === null && typeof cached.checkedAt === "number" && Number.isFinite(cached.checkedAt) && cached.checkedAt <= now && now - cached.checkedAt < UPDATE_CHECK_TTL_MS) {
+              return;
+            }
+          } catch {
+            // 损坏的更新检查缓存不影响正常检查。
           }
-        } catch {
-          // 损坏的更新检查缓存不影响正常检查。
         }
+      } else {
+        if (home().update.checking) return;
+        update({ update: { ...home().update, checking: true, checkError: "" } });
       }
       try {
         const result = await adapter.invoke("check_for_update");
         const versionFound = typeof result?.version === "string" && result.version ? result.version : null;
-        if (versionFound) update({ update: { version: versionFound, opening: false, error: false } });
+        if (versionFound) {
+          update({ update: { ...home().update, version: versionFound, opening: false, error: false, checking: false, checked: true, checkError: "" } });
+        } else if (manual) {
+          update({ update: { ...home().update, version: null, checking: false, checked: true, checkError: "" } });
+        }
         if (adapter.updateCache && adapter.now) {
           try {
             // 仅节流“已是最新”结果，有更新时下次重启复查以避免升级后残留旧提示。
@@ -604,6 +614,9 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           }
         }
       } catch (error) {
+        if (manual) {
+          update({ update: { ...home().update, checking: false, checked: true, checkError: "检查更新失败，请稍后重试" } });
+        }
         adapter.report("warn", "update check failed:", error);
       }
     }

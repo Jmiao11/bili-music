@@ -56,9 +56,8 @@ test("clearing progress has cancel, failure and success states and restores focu
   try {
     h.window.confirm = () => { throw Error("Unexpected native confirmation"); };
     await h.open();
+    await h.fire(h.doc.querySelector<HTMLButtonElement>("#settings-tab-playback")!, "click");
     const clear = h.doc.querySelector<HTMLButtonElement>("#clear-playback-progress-button")!;
-    const details = clear.closest("details")!;
-    details.open = true;
     await h.fire(clear, "click");
     const cancel = h.doc.querySelector<HTMLButtonElement>("#cancel-clear-playback-progress-button")!;
     assert.equal(h.doc.activeElement, cancel);

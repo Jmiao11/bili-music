@@ -1,3 +1,5 @@
+declare const __APP_VERSION__: string | undefined;
+
 interface PlaybackDiagEntry {
   timestamp: string;
   category: string;

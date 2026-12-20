@@ -1,4 +1,5 @@
 import { miniWindowBundle } from "./scripts/vite/mini-bundle.ts";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
@@ -7,6 +8,7 @@ import { preserveHtmlScripts, ordinaryTypeScriptScripts } from "./scripts/vite/p
 
 const ui = fileURLToPath(new URL("./ui/", import.meta.url));
 const host = process.env.TAURI_DEV_HOST;
+const tauriConfig = JSON.parse(fs.readFileSync(new URL("./src-tauri/tauri.conf.json", import.meta.url), "utf8")) as { version?: string };
 
 export default defineConfig({
   root: "ui",
@@ -14,7 +16,7 @@ export default defineConfig({
   publicDir: false,
   clearScreen: false,
   plugins: [preserveHtmlScripts(), ordinaryTypeScriptScripts(), vue(), miniWindowBundle()],
-  define: vueFeatureFlags,
+  define: { ...vueFeatureFlags, __APP_VERSION__: JSON.stringify(tauriConfig.version ?? "1.1.0") },
   server: {
     port: 1420,
     strictPort: true,

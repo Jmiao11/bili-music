@@ -4,14 +4,14 @@ import { visibleHeaderTracks } from "../features/search/header-search-state.ts";
 import type { PillEvent, SearchTab } from "../features/search/header-search-state.ts";
 import { clearSavedSearchHistory } from "../features/search/search.ts";
 import { playBvId, queueVideoNext } from "../features/playback/playback-core.ts";
-import { getPlaybackCommands } from "../features/settings/appearance.ts";
+import { getPlaybackCommands, openSettings } from "../features/settings/appearance.ts";
 import { isBvId } from "../shared/track-utils.ts";
 import { pageCallbacks } from "./root-controls.ts";
 import { toggleSidebarPanel } from "./sidebar.ts";
 import { toggleMainWindowMaximize } from "./window-controls.ts";
 
 const blocked = (state: ApplicationSnapshot) => state.playbackDisplay.presentation.immersiveOpen
-  || state.settings.session.panelOpen || state.library.session.open || state.pages.modal !== null;
+  || state.library.session.open || state.pages.modal !== null;
 type HeaderDraft = { input: HTMLInputElement; write(value: string): void };
 let draft: HeaderDraft | null = null;
 const panelInput = () => draft?.input;
@@ -122,7 +122,7 @@ function initializeDiscoveryHeader(): void {
       lastPlaybackLoading = false;
       pill = { kind: "resume", text: "已恢复上次播放", duration: 6000, action: "resume" };
     } else if (recommendationFailed) {
-      pill = { kind: "warning", text: "推荐生成失败，详情见 AI 推荐", duration: 6000 };
+      pill = { kind: "warning", text: "推荐生成失败，详情见 AI 推荐", duration: 6000, action: "ai-settings" };
     } else if (resume && state.header.pill?.kind === "resume") {
       return;
     } else if (newStatus) {
@@ -184,6 +184,7 @@ const headerCallbacks = Object.freeze({
     const action = current.getState().header.pill?.action;
     if (action) current.actions.header.showPill(null);
     if (action === "resume" && current.getState().playbackSession.pendingResume) void getPlaybackCommands().togglePlayPause();
+    if (action === "ai-settings") openSettings("ai");
     if (action === "retry") {
       for (const source of ["ranking", "newSongs", "forYou"] as const) {
         if (current.getState().home.feed[source].notice) void current.actions.retryHomeSection(source);

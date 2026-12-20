@@ -20,7 +20,7 @@ function attachSettingsControlPorts(context: vm.Context, clearKey = false) {
   context.clearAiKeyDraft ??= () => { const input = node("aiApiKeyInput"); if (input) input.value = ""; };
   context.installSettingsCallbacks ??= (next: Partial<SettingsCallbacks>) => {
     Object.assign(handlers, next);
-    for (const [key, name] of [["chooseBackground", "chooseBackgroundButton"], ["resetBackground", "resetBackgroundButton"], ["saveAi", "saveAiConfigButton"], ["testAi", "testAiConnectionButton"], ["clearCache", "clearAudioCacheButton"], ["clearHistory", "clearSearchHistoryButton"], ["exportData", "exportDataButton"], ["importData", "importDataButton"], ["purge", "purgeUnavailableTracksButton"]] as const) if (next[key]) bind(key, node(name), "click");
+    for (const [key, name] of [["closeSettings", "closeSettingsButton"], ["chooseBackground", "chooseBackgroundButton"], ["resetBackground", "resetBackgroundButton"], ["saveAi", "saveAiConfigButton"], ["testAi", "testAiConnectionButton"], ["clearCache", "clearAudioCacheButton"], ["clearHistory", "clearSearchHistoryButton"], ["exportData", "exportDataButton"], ["importData", "importDataButton"], ["purge", "purgeUnavailableTracksButton"]] as const) if (next[key]) bind(key, node(name), "click");
     if (next.aiFormat) bind("aiFormat", node("aiApiFormatSelect"), "change", () => [node("aiApiFormatSelect").value]);
     if (next.source) bind("source", node("streamSourceSelect"), "change", () => [node("streamSourceSelect").value]);
     if (next.normalization) bind("normalization", node("loudnessNormalizationToggle"), "change", () => [node("loudnessNormalizationToggle").checked]);

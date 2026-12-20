@@ -9,22 +9,12 @@ const clickExceptions = [
     "file": "ui/app/main.ts",
     "line": "homeHintApply?.click();",
     "reason": "首页表单提交与打开设置，不属于播放控制"
-  },
-  {
-    "file": "ui/app/main.ts",
-    "line": "document.querySelector<HTMLButtonElement>(\"#open-settings-button\")?.click();",
-    "reason": "首页表单提交与打开设置，不属于播放控制"
   }
 ] as const;
 const expected = [
   {
     "file": "ui/app/main.ts",
     "line": "homeHintApply?.click();",
-    "reason": "首页表单提交与打开设置，不属于播放控制"
-  },
-  {
-    "file": "ui/app/main.ts",
-    "line": "document.querySelector<HTMLButtonElement>(\"#open-settings-button\")?.click();",
     "reason": "首页表单提交与打开设置，不属于播放控制"
   }
 ] as const;

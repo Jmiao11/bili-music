@@ -7,7 +7,7 @@ import { createPlaybackCommands } from "../playback/playback-commands.ts";
 import { effectivePlaybackVolume } from "../playback/playback-settings-state.ts";
 import { createMediaAdapter, createMediaSessionAdapter } from "../../platform/media-adapter.ts";
 import { normalizeSettingsAccent } from "./settings-state.ts";
-import type { SettingsSnapshot } from "./settings-state.ts";
+import type { SettingsCategory, SettingsSnapshot } from "./settings-state.ts";
 import { readSettingsPreference } from "./settings-adapter.ts";
 import { readShuffleCollectionPrefs } from "../playback/playback-policy.ts";
 import { clearPlaybackNotice } from "../playback/playback-notice.ts";
@@ -60,9 +60,9 @@ const homeView = document.querySelector<HTMLElement>("#view-home")!;
 const searchView = document.querySelector<HTMLElement>("#view-search")!;
 const favoritesView = document.querySelector<HTMLElement>("#view-favorites")!;
 const playlistsView = document.querySelector<HTMLElement>("#view-playlists")!;
-const settingsModal = document.querySelector<HTMLDivElement>("#settings-modal")!;
+const settingsView = document.querySelector<HTMLElement>("#view-settings");
+const settingsModal = document.querySelector<HTMLDivElement>("#settings-modal");
 const openSettingsButton = document.querySelector<HTMLButtonElement>("#open-settings-button")!;
-const closeSettingsButton = document.querySelector<HTMLButtonElement>("#close-settings-button")!;
 const aiBaseUrlInput = document.querySelector<HTMLInputElement>("#ai-base-url-input")!;
 const aiModelInput = document.querySelector<HTMLInputElement>("#ai-model-input")!;
 const aiApiKeyInput = document.querySelector<HTMLInputElement>("#ai-api-key-input")!;
@@ -83,7 +83,8 @@ let playbackDisplayMounted = false;
 
 
 
-function settingsDom() { return {root,navItems,homeView,searchView,favoritesView,playlistsView,settingsModal,openSettingsButton}; }
+function settingsHost() { return document.querySelector<HTMLElement>("#view-settings") ?? settingsView ?? settingsModal; }
+function settingsDom() { return {root,navItems,homeView,searchView,favoritesView,playlistsView,settingsView:settingsHost(),settingsModal,openSettingsButton}; }
 type SettingsDom = ReturnType<typeof settingsDom>;
 
 let settingsMounted = false;
@@ -157,7 +158,8 @@ function shortcutFromKeyboardEvent(event: KeyboardEvent) {
 
 
 function shortcutButtonFor(action: ShortcutAction) {
-  return shortcutRecordButtons.find((button) => button.dataset.shortcutAction === action);
+  return document.querySelector?.<HTMLButtonElement>(`[data-shortcut-action="${action}"]`)
+    ?? shortcutRecordButtons.find((button) => button.dataset.shortcutAction === action);
 }
 
 
@@ -462,7 +464,11 @@ function closeImmersive() {
   getPlaybackDisplayActions().setImmersiveOpen(false);
 }
 
-function openSettings() {
+function openSettings(category?: SettingsCategory) {
+  const session = getSettingsSnapshot().session;
+  if (session.panelOpen && !category && session.mobileDetailOpen) {
+    cancelShortcutRecording();
+  }
   prepareSettingsPanel(settingsDom());
   restoreStreamSource();
   restoreAudioCacheSettings();
@@ -471,16 +477,24 @@ function openSettings() {
   getSettingsActions().restoreCollection(order, limit === 0 ? "all" : String(limit));
   restoreAiConfig();
   restoreSyncConfig();
-  getSettingsActions().panel(true);
+  if (category) {
+    getSettingsActions().openCategory(category, true);
+  } else {
+    getSettingsActions().openCategory(undefined, false);
+  }
 }
 
 async function restoreAudioCacheSettings() { await getSettingsActions().restoreCache(); }
 
 async function refreshAudioCacheUsage() { await getSettingsActions().refreshCacheUsage(); }
 
-function closeSettings() { getSettingsActions().panel(false); }
+function closeSettings() {
+  cancelShortcutRecording();
+  getSettingsActions().panel(false);
+}
 
 function setActiveView(view: string) {
+  cancelShortcutRecording();
   if (getApplicationStore().getState().collection.active) getApplicationStore().actions.collection.close();
   getSettingsActions().navigate(view);
   window.dispatchEvent(new CustomEvent("bilibili-music-viewchange", { detail: { view } }));
@@ -697,14 +711,7 @@ for (const item of navItems) {
   });
 }
 
-openSettingsButton.addEventListener("click", openSettings);
-closeSettingsButton.addEventListener("click", closeSettings);
-settingsModal.addEventListener("transitionend", (event) => finishSettingsPanelTransition(event, settingsDom()));
-settingsModal.addEventListener("click", (event) => {
-  if (event.target === settingsModal) {
-    closeSettings();
-  }
-});
+openSettingsButton.addEventListener("click", () => openSettings());
 
 let backgroundRestoration: Promise<void> | undefined;
 let themeSwitchVersion = 0;
@@ -769,6 +776,17 @@ async function switchTheme(theme: string) {
 }
 
 installSettingsCallbacks({
+  selectCategory: (category, mobileDetail) => {
+    cancelShortcutRecording();
+    getSettingsActions().selectCategory(category, mobileDetail);
+  },
+  mobileBack: () => {
+    cancelShortcutRecording();
+    getSettingsActions().setMobileDetailOpen(false);
+  },
+  closeSettings: () => closeSettings(),
+  checkUpdate: () => { void getApplicationStore().actions.checkForUpdate({ manual: true }); },
+  openUpdateDownload: () => { void getApplicationStore().actions.openUpdateDownload(); },
   theme: switchTheme, themeKey: changeThemeWithArrow, slider: (kind,value) => { if(kind === "blur") setGlassBlur(value); else setBackgroundDim(value); },
   chooseBackground: async () => { await getSettingsActions().chooseBackground(() => switchTheme("image")); }, resetBackground: () => resetBackground(),
   deleteAiKey: () => {
@@ -783,7 +801,7 @@ installSettingsCallbacks({
   collection: (kind,value) => getSettingsActions().saveCollection(kind,value), clearCache: async () => { await getSettingsActions().clearCache(); },
 });
 window.addEventListener("bilibili-music-audio-cache-updated", () => {
-  if (settingsModal.classList.contains("is-open")) refreshAudioCacheUsage();
+  if (getSettingsSnapshot().session.panelOpen) refreshAudioCacheUsage();
 });
 
 installSettingsCallbacks({
@@ -795,10 +813,10 @@ installSettingsCallbacks({
     const state = getSettingsSnapshot();
     const settings = getSettingsActions();
     if (!state.session.panelOpen || state.progressClear === "clearing") return;
-    const focusClearButton = () => settingsModal.querySelector<HTMLButtonElement>("#clear-playback-progress-button")?.focus();
+    const focusClearButton = () => settingsHost()?.querySelector<HTMLButtonElement>("#clear-playback-progress-button")?.focus();
     if (action === "ask") {
       settings.setProgressClear("confirm");
-      settingsModal.querySelector<HTMLButtonElement>("#cancel-clear-playback-progress-button")?.focus();
+      settingsHost()?.querySelector<HTMLButtonElement>("#cancel-clear-playback-progress-button")?.focus();
       return;
     }
     if (state.progressClear !== "confirm") return;
@@ -879,12 +897,21 @@ installPlaybackCallbacks({
   },
 });
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
+  if (event.key === "Escape" && !event.defaultPrevented) {
     if (immersivePlayer.classList.contains("is-open")) {
       closeImmersive();
+      return;
     }
-    if (settingsModal.classList.contains("is-open") && !(event.target instanceof Element && event.target.closest(".ds-listbox"))) {
-      closeSettings();
+    const state = getApplicationStore().getState();
+    if (state.library.session.open || state.pages.modal !== null) return;
+    if (state.settings.session.panelOpen && !(event.target instanceof Element && event.target.closest(".ds-listbox"))) {
+      const mobile = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches;
+      if (mobile && state.settings.session.mobileDetailOpen) {
+        cancelShortcutRecording();
+        getSettingsActions().setMobileDetailOpen(false);
+      } else {
+        closeSettings();
+      }
     }
   }
 });
@@ -981,6 +1008,6 @@ void backgroundRestoration.finally(() => {
 restoreStreamSource();
 }
 
-export { getPlaybackCommands, isLoudnessNormalizationEnabled, setActiveView, setNormalizationGain, startAppearance };
+export { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView, setNormalizationGain, startAppearance };
 
 export type { SettingsDom };

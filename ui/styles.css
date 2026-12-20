@@ -7288,25 +7288,25 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 }
 
 /* UI-14 & Finalized Scrollbars: refined thin translucent scrollbars across all themes. */
-:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content) {
+:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content) {
   scrollbar-color: var(--line2) transparent;
   scrollbar-width: thin;
 }
-:root #app :is(#view-home, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar {
+:root #app :is(#view-home, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar {
   width: 5px;
   height: 5px;
 }
 :root #app :is(.home-recent-items, .channel-grid, .discover-explore-tabs)::-webkit-scrollbar {
   height: 4px;
 }
-:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-thumb {
+:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-thumb {
   border-radius: var(--r-pill);
   background: var(--scrollbar-thumb);
 }
-:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-thumb:hover {
+:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
 }
-:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-track {
+:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-track {
   background: transparent;
 }
 

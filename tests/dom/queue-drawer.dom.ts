@@ -28,9 +28,9 @@ test("queue drawer phases focus three close paths modal Esc and listener pairing
     if(method==='entry') await h.click(button);
     else if(method==='close') await h.click(drawer.querySelector('header button[aria-label="关闭"]')!);
     else {
-      h.stages!.setModalStage('settings',{hidden:false,open:true});
+      h.stages!.setModalStage('library',{hidden:false,open:true});
       h.doc.dispatchEvent(new h.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(button.getAttribute('aria-expanded'),'true');
-      h.stages!.setModalStage('settings',{hidden:true,open:false});
+      h.stages!.setModalStage('library',{hidden:true,open:false});
       h.doc.dispatchEvent(new h.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
     }
     assert.equal(drawer.getAttribute('aria-hidden'),'true');assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(h.doc.activeElement,button);

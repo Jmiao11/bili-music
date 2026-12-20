@@ -16,7 +16,7 @@ const pageSelection = readFileSync(path.join(import.meta.dirname, "../../ui/feat
 const appearance = readFileSync(path.join(import.meta.dirname, "../../ui/features/settings/appearance.ts"), "utf8");
 const html = mountedApplicationHtml;
 const source = readFileSync(path.join(import.meta.dirname, "../../ui/features/settings/settings-adapter.ts"), "utf8") + sourceSlice(policy, "ui/features/playback/playback-policy.ts", "function readShuffleCollectionPrefs(", "function shouldRecoverAudio(")
-  + sourceSlice(appearance, "ui/features/settings/appearance.ts", "function openSettings()", "async function restoreAudioCacheSettings()")
+  + sourceSlice(appearance, "ui/features/settings/appearance.ts", "function openSettings(", "async function restoreAudioCacheSettings(")
   + "installSettingsCallbacks({" + sourceSlice(appearance, "ui/features/settings/appearance.ts", "collection: (kind,value)", ", clearCache:") + "});";
 
 function setup(stored = new Map()) {

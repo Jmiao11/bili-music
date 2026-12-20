@@ -99,8 +99,9 @@ function createShellProjection() {
     if(settings.session.navigationVersion && settings.session.navigationVersion !== previous?.settings.session.navigationVersion) {
       view.currentView=settings.session.currentView ?? "";
     }
-    if (snapshot.collection.active) view.currentView="collection";
-    else if (previous?.collection.active) view.currentView=settings.session.currentView ?? "home";
+    if (settings.session.panelOpen) view.currentView="settings";
+    else if (snapshot.collection.active) view.currentView="collection";
+    else if (previous?.collection.active || previous?.settings.session.panelOpen) view.currentView=settings.session.currentView ?? "home";
     previous=snapshot;
     return {...view, libraryFilter};
   };

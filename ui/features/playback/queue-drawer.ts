@@ -39,7 +39,7 @@ function confirmClear(): void {
 function keydown(event: KeyboardEvent): void {
   const modals = readShellStages();
   const display = readApplicationStore().getState().playbackDisplay;
-  if (!display.presentation.immersiveHidden || display.audioQualityMenu || !modals.settings.hidden || !modals.library.hidden || !modals.pages.hidden) return;
+  if (!display.presentation.immersiveHidden || display.audioQualityMenu || !modals.library.hidden || !modals.pages.hidden) return;
   if (stage.confirming && queueDrawerRefs.confirm) trapFocus(event, queueDrawerRefs.confirm);
   if (event.key !== "Escape") return;
   event.preventDefault(); event.stopPropagation();

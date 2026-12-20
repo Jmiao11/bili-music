@@ -46,6 +46,8 @@ type SyncInput = {
   password: string;
 };
 const DEFAULT_SYNC_DIRECTORY = "bili-music-sync";
+const SETTINGS_CATEGORIES = ["appearance", "playback", "ai", "shortcuts", "sync", "data", "about"] as const;
+type SettingsCategory = typeof SETTINGS_CATEGORIES[number];
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
 type SettingsState = {
   controls: { dataBusy: { backupExport: boolean; backupImport: boolean; history: boolean } };
@@ -91,7 +93,9 @@ type SettingsState = {
     currentView: string | null;
     navigationVersion: number;
     panelOpen: boolean;
-    panelVersion: number
+    panelVersion: number;
+    activeCategory: SettingsCategory;
+    mobileDetailOpen: boolean;
   };
   view: {
     themeVersion: number;
@@ -164,7 +168,7 @@ function initialSettingsState(): SettingsState {
       autoSync: true, checkIntervalMinutes: 10, status: "unconfigured", hasPendingChanges: false, nextCheckAt: null, exitSyncing: false
     },
     session: {
-      currentView: "home", navigationVersion: 0, panelOpen: false, panelVersion: 0
+      currentView: "home", navigationVersion: 0, panelOpen: false, panelVersion: 0, activeCategory: "appearance", mobileDetailOpen: false
     },
     view: {
       themeVersion: 0, accent: null, sliders: null, backgroundVersion: 0, notice: null, chooseDisabled: false, shortcuts: null, availabilityVersion: 0, stream: {
@@ -898,27 +902,73 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     }
   }
   function navigate(currentView: string): void {
+    const before = read();
+    const closingSettings = currentView !== "settings" && before.session.panelOpen;
     update({
+      ...(closingSettings && before.progressClear === "confirm" && { progressClear: "idle" as const }),
       session: {
-        ...read().session, currentView, navigationVersion: read().session.navigationVersion + 1
+        ...before.session,
+        currentView,
+        navigationVersion: before.session.navigationVersion + 1,
+        ...(closingSettings ? { panelOpen: false, panelVersion: before.session.panelVersion + 1, mobileDetailOpen: false } : {}),
       }
     });
   }
   function panel(open: boolean): void {
+    const before = read();
     update({
-      ...(!open && read().progressClear === "confirm" && { progressClear: "idle" as const }),
+      ...(!open && before.progressClear === "confirm" && { progressClear: "idle" as const }),
       session: {
-        ...read().session, panelOpen: open, panelVersion: read().session.panelVersion + 1
+        ...before.session,
+        panelOpen: open,
+        panelVersion: before.session.panelVersion + 1,
+        ...(!open ? { mobileDetailOpen: false } : {}),
+      }
+    });
+  }
+  function selectCategory(category: SettingsCategory, mobileDetail?: boolean): void {
+    const before = read().session;
+    const nextDetail = mobileDetail ?? before.mobileDetailOpen;
+    if (before.activeCategory === category && before.mobileDetailOpen === nextDetail) return;
+    update({
+      session: {
+        ...before,
+        activeCategory: category,
+        mobileDetailOpen: nextDetail,
+      }
+    });
+  }
+  function setMobileDetailOpen(open: boolean): void {
+    const before = read().session;
+    if (before.mobileDetailOpen === open) return;
+    update({
+      session: {
+        ...before,
+        mobileDetailOpen: open,
+      }
+    });
+  }
+  function openCategory(category?: SettingsCategory, mobileDetail?: boolean): void {
+    const before = read().session;
+    const nextCategory = category ?? before.activeCategory;
+    const nextDetail = mobileDetail ?? (category !== undefined);
+    update({
+      session: {
+        ...before,
+        panelOpen: true,
+        panelVersion: before.panelVersion + 1,
+        activeCategory: nextCategory,
+        mobileDetailOpen: nextDetail,
       }
     });
   }
   function setDataBusy(kind: "backupExport" | "backupImport" | "history", busy: boolean): void { update({controls:{...read().controls,dataBusy:{...read().controls.dataBusy,[kind]:busy}}}); }
   return {
-    setPlaybackProgressMode, restorePlaybackProgressMode, setProgressClear, setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, navigate, panel, setNotice: notice
+    setPlaybackProgressMode, restorePlaybackProgressMode, setProgressClear, setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, navigate, panel, selectCategory, setMobileDetailOpen, openCategory, setNotice: notice
   };
 }
-export { ACCENT_COLORS, accentChannels, accentValues, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
-export type { AiInput, PlaybackProgressMode, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
+export { ACCENT_COLORS, SETTINGS_CATEGORIES, accentChannels, accentValues, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
+export type { AiInput, PlaybackProgressMode, SettingsCategory, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
 
 let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">) => void) | undefined;
 function installImageForegroundPort(port: NonNullable<typeof imageForegroundPort>): void { imageForegroundPort = port; }
