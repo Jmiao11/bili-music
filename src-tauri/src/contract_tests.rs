@@ -46,6 +46,9 @@ mod tests {
         use crate::library::{
             favorites, history, playback_state, playlists, shortcut_config, unavailable,
         };
+        use crate::lyrics::match_info::{
+            Evidence, MatchInfo, Recording, SongIdentity, Source, Synchronization, VersionTag,
+        };
         use crate::lyrics::{Candidate, ScoredCandidate};
 
         assert_fixture(
@@ -232,9 +235,41 @@ mod tests {
                     offset_ms: 100,
                     used_keyword: "歌曲".into(),
                     candidates: vec![scored_candidate()],
+                    match_info: some.then(|| MatchInfo {
+                        identity: SongIdentity::Confirmed,
+                        recording: Recording::OriginalSong,
+                        sync: Synchronization::Line,
+                        time_scale: 1.05,
+                        user_calibrated: true,
+                        version_tags: vec![VersionTag::Cover, VersionTag::SpeedChanged],
+                        source: Some(Source::Vkeys),
+                        evidence: vec![Evidence::ManualBinding],
+                    }),
                 },
             );
         }
+        assert_fixture(
+            "resolve-outcome-pending",
+            &crate::lyrics::ResolveOutcome {
+                status: "candidates".into(),
+                song_id: String::new(),
+                song_name: String::new(),
+                singer: String::new(),
+                lyrics: None,
+                offset_ms: 0,
+                used_keyword: "歌曲".into(),
+                candidates: vec![scored_candidate()],
+                match_info: Some(MatchInfo {
+                    identity: SongIdentity::Pending {
+                        best_candidate: candidate(),
+                    },
+                    version_tags: vec![VersionTag::Live],
+                    source: Some(Source::Vkeys),
+                    evidence: vec![Evidence::Title],
+                    ..MatchInfo::default()
+                }),
+            },
+        );
         assert_fixture(
             "ai-connection-test-result",
             &crate::ai::AiConnectionTestResult {
@@ -293,6 +328,72 @@ mod tests {
                 score: 0.9,
             }
         }
+    }
+
+    #[test]
+    fn lyrics_match_contract_defaults_and_pending_candidate() {
+        use crate::lyrics::match_info::{Recording, SongIdentity, Synchronization};
+        use crate::lyrics::ResolveOutcome;
+        let legacy: ResolveOutcome = serde_json::from_str(include_str!(
+            "../../tests/fixtures/contract/resolve-outcome-none.json"
+        ))
+        .unwrap();
+        assert_eq!(legacy.offset_ms, 100);
+        assert!(legacy.match_info.is_none());
+        let unknown = legacy.match_info.unwrap_or_default();
+        assert!(matches!(unknown.identity, SongIdentity::Unknown));
+        assert!(matches!(unknown.recording, Recording::Unknown));
+        assert!(matches!(unknown.sync, Synchronization::Unknown));
+        assert_eq!(unknown.time_scale, 1.0);
+        assert!(!unknown.user_calibrated);
+        assert!(
+            unknown.source.is_none()
+                && unknown.evidence.is_empty()
+                && unknown.version_tags.is_empty()
+        );
+
+        let calibrated: ResolveOutcome = serde_json::from_str(include_str!(
+            "../../tests/fixtures/contract/resolve-outcome-some.json"
+        ))
+        .unwrap();
+        let info = calibrated.match_info.unwrap();
+        assert!(matches!(info.identity, SongIdentity::Confirmed));
+        assert!(matches!(info.recording, Recording::OriginalSong));
+        assert!(info.user_calibrated);
+        assert_eq!((info.time_scale, calibrated.offset_ms), (1.05, 100));
+
+        let mut pending: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/contract/resolve-outcome-pending.json"
+        ))
+        .unwrap();
+        let result: ResolveOutcome = serde_json::from_value(pending.clone()).unwrap();
+        let SongIdentity::Pending { best_candidate } = result.match_info.unwrap().identity else {
+            panic!("expected pending identity");
+        };
+        assert_eq!(
+            best_candidate.song_id,
+            result.candidates[0].candidate.song_id
+        );
+        assert!(result.lyrics.is_none() && result.song_id.is_empty());
+        pending["matchInfo"]["identity"]
+            .as_object_mut()
+            .unwrap()
+            .remove("bestCandidate");
+        assert!(serde_json::from_value::<ResolveOutcome>(pending).is_err());
+    }
+
+    #[test]
+    fn partial_match_info_defaults_only_missing_fields() {
+        use crate::lyrics::match_info::{MatchInfo, Recording, SongIdentity, Synchronization};
+        for (json, original) in [("{}", false), (r#"{"recording":"originalSong"}"#, true)] {
+            let info: MatchInfo = serde_json::from_str(json).unwrap();
+            assert!(matches!(info.identity, SongIdentity::Unknown));
+            assert!(matches!(info.sync, Synchronization::Unknown));
+            assert_eq!(matches!(info.recording, Recording::OriginalSong), original);
+            assert_eq!(info.time_scale, 1.0);
+            assert!(!info.user_calibrated);
+        }
+        assert!(serde_json::from_str::<MatchInfo>(r#"{"identity":{"state":"pending"}}"#).is_err());
     }
 
     #[test]

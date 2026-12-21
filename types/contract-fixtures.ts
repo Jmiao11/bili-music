@@ -25,7 +25,8 @@ import fixturePurgeResult from "../tests/fixtures/contract/purge-result.json";
 import fixtureRankingTrackNone from "../tests/fixtures/contract/ranking-track-none.json";
 import fixtureRankingTrackSome from "../tests/fixtures/contract/ranking-track-some.json";
 import fixtureResolveOutcomeNone from "../tests/fixtures/contract/resolve-outcome-none.json";
-import fixtureResolveOutcomeSome from "../tests/fixtures/contract/resolve-outcome-some.json";
+import rawResolveOutcomeSome from "../tests/fixtures/contract/resolve-outcome-some.json";
+import rawResolveOutcomePending from "../tests/fixtures/contract/resolve-outcome-pending.json";
 import fixtureScoredCandidate from "../tests/fixtures/contract/scored-candidate.json";
 import fixtureSearchHistoryItem from "../tests/fixtures/contract/search-history-item.json";
 import fixtureSearchVideoNone from "../tests/fixtures/contract/search-video-none.json";
@@ -79,6 +80,34 @@ const fixturePurgeResultOutput: CommandContract.PurgeResult = fixturePurgeResult
 const fixtureRankingTrackNoneOutput: CommandContract.RankingTrack = fixtureRankingTrackNone;
 const fixtureRankingTrackSomeOutput: CommandContract.RankingTrack = fixtureRankingTrackSome;
 const fixtureResolveOutcomeNoneOutput: CommandContract.ResolveOutcome = fixtureResolveOutcomeNone;
+const confirmed = rawResolveOutcomeSome.matchInfo;
+const fixtureResolveOutcomeSome: CommandContract.ResolveOutcome = {
+  ...rawResolveOutcomeSome,
+  matchInfo: {
+    ...confirmed,
+    identity: { ...confirmed.identity, state: fixtureLiteral(confirmed.identity.state, "confirmed") },
+    recording: fixtureLiteral(confirmed.recording, "originalSong"),
+    sync: fixtureLiteral(confirmed.sync, "line"),
+    versionTags: [fixtureLiteral(confirmed.versionTags[0], "cover"), fixtureLiteral(confirmed.versionTags[1], "speedChanged")],
+    source: fixtureLiteral(confirmed.source, "vkeys"),
+    evidence: confirmed.evidence.map(value => fixtureLiteral(value, "manualBinding")),
+  },
+};
+const pending = rawResolveOutcomePending.matchInfo;
+const fixtureResolveOutcomePendingOutput: CommandContract.ResolveOutcome = {
+  ...rawResolveOutcomePending,
+  matchInfo: {
+    ...pending,
+    identity: { ...pending.identity, state: fixtureLiteral(pending.identity.state, "pending") },
+    recording: fixtureLiteral(pending.recording, "unknown"),
+    sync: fixtureLiteral(pending.sync, "unknown"),
+    versionTags: pending.versionTags.map(value => fixtureLiteral(value, "live")),
+    source: fixtureLiteral(pending.source, "vkeys"),
+    evidence: pending.evidence.map(value => fixtureLiteral(value, "title")),
+  },
+};
+// @ts-expect-error A pending match must carry a candidate for confirmation.
+const missingBestCandidate: CommandContract.SongIdentity = { state: "pending" };
 const fixtureResolveOutcomeSomeOutput: CommandContract.ResolveOutcome = fixtureResolveOutcomeSome;
 const fixtureScoredCandidateOutput: CommandContract.ScoredCandidate = fixtureScoredCandidate;
 const fixtureSearchHistoryItemOutput: CommandContract.SearchHistoryItem = fixtureSearchHistoryItem;

@@ -1,0 +1,95 @@
+pub use super::sources::Source;
+use super::Candidate;
+use serde::{Deserialize, Serialize};
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum SongIdentity {
+    #[default]
+    Unknown,
+    Confirmed,
+    Pending {
+        #[serde(rename = "bestCandidate")]
+        best_candidate: Candidate,
+    },
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Recording {
+    #[default]
+    Unknown,
+    SameRecording,
+    OriginalSong,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Synchronization {
+    #[default]
+    Unknown,
+    Word,
+    Line,
+    Plain,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VersionTag {
+    Live,
+    Cover,
+    AiCover,
+    SpeedChanged,
+    Instrumental,
+    Backing,
+    Remix,
+    Piano,
+    Guitar,
+    Acapella,
+    Orchestral,
+    Remaster,
+    Acoustic,
+    Clip,
+    Mandarin,
+    Cantonese,
+    Japanese,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Evidence {
+    PlatformMetadata,
+    Title,
+    Lexicon,
+    Ai,
+    ManualBinding,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MatchInfo {
+    pub identity: SongIdentity,
+    pub recording: Recording,
+    pub sync: Synchronization,
+    // 偏移始终沿用 ResolveOutcome.offset_ms，缩放和用户校准均不改变录音关系。
+    pub time_scale: f64,
+    pub user_calibrated: bool,
+    pub version_tags: Vec<VersionTag>,
+    pub source: Option<Source>,
+    pub evidence: Vec<Evidence>,
+}
+
+impl Default for MatchInfo {
+    fn default() -> Self {
+        Self {
+            identity: SongIdentity::Unknown,
+            recording: Recording::Unknown,
+            sync: Synchronization::Unknown,
+            time_scale: 1.0,
+            user_calibrated: false,
+            version_tags: vec![],
+            source: None,
+            evidence: vec![],
+        }
+    }
+}

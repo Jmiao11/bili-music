@@ -1,4 +1,5 @@
 mod lines;
+pub mod match_info;
 mod matching;
 mod sources;
 pub(crate) use sources::blocked as blocked_response;
@@ -56,7 +57,7 @@ impl crate::library::Versioned for LyricsOffsetsFile {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Lyrics {
     pub lrc: String,
@@ -197,7 +198,7 @@ impl crate::library::Versioned for LyricsBindingsFile {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct ResolveOutcome {
     pub status: String,
     pub song_id: String,
@@ -207,6 +208,8 @@ pub struct ResolveOutcome {
     pub offset_ms: i64,
     pub used_keyword: String,
     pub candidates: Vec<ScoredCandidate>,
+    #[serde(rename = "matchInfo", default, skip_serializing_if = "Option::is_none")]
+    pub match_info: Option<match_info::MatchInfo>,
 }
 
 #[derive(Deserialize)]
@@ -1052,6 +1055,7 @@ fn empty_resolve_outcome(status: &str, offset_ms: i64) -> ResolveOutcome {
         offset_ms,
         used_keyword: String::new(),
         candidates: Vec::new(),
+        match_info: None,
     }
 }
 

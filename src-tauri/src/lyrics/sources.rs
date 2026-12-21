@@ -18,8 +18,9 @@ struct SearchEntry {
 }
 static SEARCH: LazyLock<Mutex<HashMap<String, SearchEntry>>> = LazyLock::new(Default::default);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Source {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
     Vkeys,
     Lrclib,
 }

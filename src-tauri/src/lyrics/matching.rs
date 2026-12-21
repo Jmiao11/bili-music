@@ -228,7 +228,7 @@ pub struct MatchInput {
     pub page_duration: i64,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, serde::Deserialize, Serialize)]
 pub struct Candidate {
     #[serde(skip)]
     pub(crate) instrumental: bool,
@@ -238,7 +238,7 @@ pub struct Candidate {
     pub duration: i64,
 }
 
-#[derive(Serialize)]
+#[derive(serde::Deserialize, Serialize)]
 pub struct ScoredCandidate {
     pub candidate: Candidate,
     pub score: f64,

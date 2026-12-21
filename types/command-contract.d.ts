@@ -1,5 +1,5 @@
-// JSON wire types: output Option fields are present and nullable; input Option
-// fields may be omitted. Numbers describe JSON representation, not u64 validation.
+// Output Option fields are nullable unless serde omits None. Input Option fields
+// may be omitted. Numbers describe JSON representation, not u64 validation.
 declare namespace CommandContract {
   interface MusicMetadata { title: string; artist: string; }
   interface SavedRecommendations { version: number; items: SearchVideo[]; generated_at: number; description?: string }
@@ -83,7 +83,21 @@ declare namespace CommandContract {
   interface CollectionPage { items: SearchVideo[]; total: number; hasMore: boolean; snapshot: LibraryCollection | null; }
   interface VideoMeta { title: string; desc: string; duration: number; videos: number; bgm_name: string | null; pages: PageMeta[]; collection: CollectionSummary | null; }
   interface LyricsBinding { song_id: string; song_name: string; singer: string; source: string; confidence: number; checked_at: number; }
-  interface ResolveOutcome { status: string; song_id: string; song_name: string; singer: string; lyrics: Lyrics | null; offset_ms: number; used_keyword: string; candidates: ScoredCandidate[]; }
+  type SongIdentity =
+    | { state: "pending"; bestCandidate: Candidate }
+    | { state: "confirmed" | "unknown"; bestCandidate?: never };
+  type LyricVersion = "live" | "cover" | "aiCover" | "speedChanged" | "instrumental" | "backing" | "remix" | "piano" | "guitar" | "acapella" | "orchestral" | "remaster" | "acoustic" | "clip" | "mandarin" | "cantonese" | "japanese";
+  interface LyricMatchInfo {
+    identity: SongIdentity;
+    recording: "sameRecording" | "originalSong" | "unknown";
+    sync: "word" | "line" | "plain" | "unknown";
+    timeScale: number;
+    userCalibrated: boolean;
+    versionTags: LyricVersion[];
+    source: "vkeys" | "lrclib" | null;
+    evidence: ("platformMetadata" | "title" | "lexicon" | "ai" | "manualBinding")[];
+  }
+  interface ResolveOutcome { status: string; song_id: string; song_name: string; singer: string; lyrics: Lyrics | null; offset_ms: number; used_keyword: string; candidates: ScoredCandidate[]; matchInfo?: LyricMatchInfo; }
   interface Candidate { song_id: string; name: string; singer: string; duration: number; }
   interface ScoredCandidate { candidate: Candidate; score: number; }
 }
