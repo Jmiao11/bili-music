@@ -24,7 +24,9 @@
 
 ### C1 资料库条目
 
-`list_favorites`、`FavoriteToggleResult.items`、`reorder_favorite` 与 `Playlist.items` 改为 `LibraryEntry` 联合：`kind=video` 携带 entryId 与原 video 快照；`kind=collection` 携带 entryId、合集摘要、完整 snapshot 与 sourceStatus。kind/sourceStatus 的字面量来自真实 Rust enum，未收窄原 Rust String 字段。原 TrackSnapshot、播放状态与取流命令不变。
+`list_favorites`、`FavoriteToggleResult.items`、`reorder_favorite` 与 `Playlist.items` 改为 `LibraryEntry` 联合：`kind=video` 携带 entryId 与原 video 快照；`kind=collection` 携带 entryId、合集摘要、完整 snapshot 与 sourceStatus。kind/sourceStatus 的字面量来自真实 Rust enum，未收窄原 Rust String 字段。取流命令不变。
+
+RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOptions 可携带 `musicMetadata: { title: string, artist: string }`。缺省时省略该字段。仅平台音乐署名使用此字段，普通 UP 主和 AI 推荐不作为明确署名。自动匹配仍核对视频版本、器乐标记和时长，多分 P 不套用整条视频的署名。
 
 新增 `toggle_collection_favorite`、`add_collection_to_playlist`、`add_collection_videos_to_playlist`、`update_collection_entry`、`remove_collection_entry`。合集输入必须包含完整 LibraryCollection；更新/删除以 entryId 与可选 playlistId 定位，更新返回 false 表示引用已移除。批量拆分返回 playlists、added、duplicates，一次原子写入。`get_collection_page` 新增可选 refresh，首屏刷新可带完整 snapshot，分页/缓存返回中的 snapshot 可以为 null。
 
@@ -178,14 +180,15 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `test_ai_connection` | `AiConnectionTestResult` | DTO；`ai-connection-test-result.json`；不需要额外 fixture |
 | `delete_ai_key` | `AiConfigView` | 仅清除已保存的 Key |
 | `get_saved_recommendations` | `SavedRecommendations` | 数组元素；`search-video-none.json`, `search-video-some.json`；不需要额外 fixture |
-| `get_lyrics_by_id` | `Lyrics` | DTO；`lyrics.json`；不需要额外 fixture |
+| `get_lyrics_by_id` | `Lyrics` | 纯文本以 plainText 返回，hasLyric 为 true 且 lines 为空。同步歌词保留 lrc、trans、hasLyric 和 lines（time 为秒，可含 translation、words）；`lyrics.json`；不需要额外 fixture |
 | `search_lyrics_songs` | `Candidate[]` | 数组元素；`candidate.json`；不需要额外 fixture |
 | `clear_lyrics_cache` | `number` | 基本类型；不需要额外 fixture |
 | `get_lyrics_offset` | `number` | 基本类型；不需要额外 fixture |
 | `set_lyrics_offset` | `null` | null；不需要额外 fixture |
-| `resolve_lyrics` | `ResolveOutcome` | DTO；`resolve-outcome-none.json`, `resolve-outcome-some.json`；不需要额外 fixture |
+| `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options，传本地曲名、分 P、秒数、来源和 AI 偏好。可选 recommendation 携带同 BV 推荐标题和已知歌手，禁止用上传者补歌手。手动绑定和缓存的已确认身份优先。推荐与 AI 提取仅用于检索。自动选择按歌名、歌手、版本、时长及实际时间轴筛选，在与最近有效时长差相距 3 秒内择优，优先逐字与翻译。score 仅用于手选列表排序。none 无结果，plain 仅无时间轴，error 来源故障，blocked 风控停止，candidates 需手选，skip 主动跳过，auto 自动绑定，bound 已有绑定。force 绕过候选否决和未命中缓存；`resolve-outcome-none.json`, `resolve-outcome-some.json`；不需要额外 fixture |
 | `get_lyrics_binding` | `LyricsBinding 或 null` | DTO；`lyrics-binding.json`；不需要额外 fixture |
 | `set_lyrics_binding` | `null` | null；不需要额外 fixture |
+| `reject_lyrics_candidates` | `null` | 按 bvid、cid 记录本次展示的 songIds；不需要额外 fixture |
 | `clear_lyrics_binding` | `null` | null；不需要额外 fixture |
 | `get_recommendations` | `SavedRecommendations` | 数组元素；`search-video-none.json`, `search-video-some.json`；不需要额外 fixture |
 | `export_data` | `string 或 null` | 基本类型或 null；不需要额外 fixture |

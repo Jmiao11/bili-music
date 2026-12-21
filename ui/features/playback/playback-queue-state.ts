@@ -37,6 +37,7 @@ function normalizeQueueEntry(entry: DeepReadonly<QueueInput>) {
 
 function playbackQueueEntries(state: PlaybackQueueSnapshot): CommandContract.PlaybackQueueEntry[] {
   return state.queue.map(entry => ({ bvid: entry.bvid, title: entry.title, uploader: entry.uploader, thumbnailUrl: entry.thumbnailUrl, durationSeconds: entry.durationSeconds, addedAt: entry.addedAt,
+    ...(entry.musicMetadata ? { musicMetadata: { ...entry.musicMetadata } } : {}),
     ...(entry.entryId ? { entryId: entry.entryId } : {}), ...(entry.collection ? { collection: { ...entry.collection, data: collectionInput(entry.collection.data), remaining: [...entry.collection.remaining], chargedUnits: [...entry.collection.chargedUnits], ...(entry.collection.historyTrack ? { historyTrack: { ...entry.collection.historyTrack } } : {}) } } : {}) }));
 }
 

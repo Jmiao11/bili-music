@@ -1,0 +1,829 @@
+// LRCLIB client, get, get_by_id and search adapted from LRCGET 58eba220.
+// Copyright (c) 2023 tranxuanthang, MIT. See LRCGET-LICENSE.
+use super::*;
+use serde_json::Value;
+use std::sync::{LazyLock, Mutex};
+use tokio::time::Instant;
+
+const LRCLIB: &str = "https://lrclib.net/api";
+const AGENT: &str = concat!(
+    "Bili Music v",
+    env!("CARGO_PKG_VERSION"),
+    " (https://github.com/Jmiao11/bili-music)"
+);
+static NEXT: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+struct SearchEntry {
+    expires: i64,
+    rows: Vec<Candidate>,
+}
+static SEARCH: LazyLock<Mutex<HashMap<String, SearchEntry>>> = LazyLock::new(Default::default);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    Vkeys,
+    Lrclib,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TrackSummary {
+    id: i64,
+    track_name: Option<String>,
+    artist_name: Option<String>,
+    duration: Option<f64>,
+    #[serde(default)]
+    instrumental: bool,
+    has_synced_lyrics: bool,
+    has_plain_lyrics: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawResponse {
+    id: i64,
+    track_name: Option<String>,
+    artist_name: Option<String>,
+    duration: Option<f64>,
+    instrumental: bool,
+    synced_lyrics: Option<String>,
+    plain_lyrics: Option<String>,
+}
+
+impl TrackSummary {
+    fn candidate(self) -> Result<Candidate, String> {
+        if self.id <= 0 {
+            return Err("LRCLIB 编号无效".into());
+        }
+        Ok(Candidate {
+            instrumental: self.instrumental,
+            song_id: format!("lrclib-{}", self.id),
+            name: self
+                .track_name
+                .filter(|s| !s.trim().is_empty())
+                .ok_or("LRCLIB 缺少曲名")?,
+            singer: self.artist_name.unwrap_or_default(),
+            duration: self.duration.unwrap_or_default().round() as i64,
+        })
+    }
+}
+
+pub(crate) fn blocked(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(blocked),
+        Value::Object(map) => map.iter().any(|(key, v)| match key.as_str() {
+            "code" => {
+                matches!(v.as_i64(), Some(-412 | -352 | 412 | 429))
+                    || matches!(v.as_str(), Some("-412" | "-352" | "412" | "429"))
+            }
+            "v_voucher" | "captcha" => !v.is_null() && v != "" && v != false,
+            "message" | "msg" | "error" => {
+                blocked(v)
+                    || v.as_str().is_some_and(|s| {
+                        s.contains("验证码") || s.to_lowercase().contains("captcha")
+                    })
+            }
+            _ => blocked(v),
+        }),
+        _ => false,
+    }
+}
+
+const BLOCKED: &str = "歌词服务拒绝请求";
+
+pub(super) fn is_blocked(error: &str) -> bool {
+    error.starts_with(BLOCKED)
+}
+
+#[cfg(test)]
+thread_local! {static TEST_SERVER:std::cell::RefCell<Option<std::net::SocketAddr>>=const{std::cell::RefCell::new(None)};}
+
+async fn request(
+    url: &str,
+    params: &[(&str, &str)],
+    generation: Option<u64>,
+) -> Result<Option<Value>, String> {
+    let mut url = reqwest::Url::parse(url).map_err(|_| "歌词来源地址无效")?;
+    #[cfg(test)]
+    {
+        let address = TEST_SERVER.with(|server| {
+            server
+                .borrow()
+                .expect("lyrics tests require a loopback server")
+        });
+        url = reqwest::Url::parse(&format!("http://{address}{}", url.path())).unwrap();
+    }
+    if !params.is_empty() {
+        url.query_pairs_mut().extend_pairs(params);
+    }
+    let mut next = NEXT.lock().await;
+    if let Some(at) = *next {
+        tokio::time::sleep_until(at).await;
+    }
+    check_current(generation)?;
+    static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
+    let client = CLIENT
+        .get_or_try_init(|| async {
+            reqwest::Client::builder()
+                .user_agent(AGENT)
+                .timeout(Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never())
+                .build()
+                .map_err(|_| "无法初始化歌词客户端")
+        })
+        .await?;
+    *next = Some(Instant::now() + Duration::from_millis(1100));
+    let response = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                "歌词服务请求超时"
+            } else {
+                "歌词服务请求失败"
+            }
+        })?;
+    let status = response.status();
+    if matches!(status.as_u16(), 412 | 429) {
+        return Err(format!("{BLOCKED}（HTTP {status}）"));
+    }
+    let bytes = response.bytes().await.map_err(|_| "歌词服务响应读取失败")?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| "歌词服务响应格式错误")?;
+    let value = serde_json::from_str::<Value>(text);
+    if value.as_ref().map_or_else(
+        |_| text.contains("验证码") || text.to_ascii_lowercase().contains("captcha"),
+        blocked,
+    ) {
+        return Err(BLOCKED.into());
+    }
+    if !status.is_success() && status.as_u16() != 404 {
+        return Err(format!("歌词服务 HTTP {status}"));
+    }
+    let value = value.map_err(|_| "歌词服务响应格式错误")?;
+    if status.as_u16() == 404 || value["code"] == 404 {
+        if matches!(value["name"].as_str(), Some("TrackNotFound" | "NotFound"))
+            || value["code"] == 404 && value["message"] == "not found"
+        {
+            return Ok(None);
+        }
+        return Err("歌词服务未找到接口".into());
+    }
+    Ok(Some(value))
+}
+
+fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
+    serde_json::from_value(value).map_err(|_| "歌词数据格式错误".into())
+}
+
+impl RawResponse {
+    fn decode(value: Value) -> Result<Self, String> {
+        if value.get("syncedLyrics").is_none()
+            && !value["plainLyrics"].is_string()
+            && value["instrumental"] != true
+        {
+            return Err("LRCLIB 缺少歌词字段".into());
+        }
+        decode(value)
+    }
+
+    fn lyrics(&mut self) -> Result<Lyrics, String> {
+        if self.instrumental {
+            return Ok(Lyrics {
+                instrumental: true,
+                ..no_lyrics()
+            });
+        }
+        let synced = self.synced_lyrics.take().unwrap_or_default();
+        if synced.trim().is_empty() {
+            return Ok(self
+                .plain_lyrics
+                .take()
+                .filter(|s| !s.trim().is_empty())
+                .map_or_else(no_lyrics, Lyrics::plain));
+        }
+        let lyrics = Lyrics::parse(synced, String::new(), "");
+        if !lyrics.has_lyric {
+            return Err("LRCLIB 时间轴格式异常".into());
+        }
+        Ok(lyrics)
+    }
+}
+
+impl Source {
+    pub(super) fn of(id: &str) -> Self {
+        if id.starts_with("lrclib-") {
+            Self::Lrclib
+        } else {
+            Self::Vkeys
+        }
+    }
+
+    pub(super) async fn search(
+        self,
+        keyword: &str,
+        exact: Option<(&str, &str, i64)>,
+        generation: Option<u64>,
+    ) -> Result<Vec<Candidate>, String> {
+        self.search_with_policy(keyword, exact, generation, false)
+            .await
+    }
+
+    pub(super) async fn search_with_policy(
+        self,
+        keyword: &str,
+        exact: Option<(&str, &str, i64)>,
+        generation: Option<u64>,
+        bypass_miss: bool,
+    ) -> Result<Vec<Candidate>, String> {
+        let key = format!("{self:?}:{exact:?}:{keyword}");
+        if let Some(entry) = SEARCH
+            .lock()
+            .map_err(|_| "歌词缓存锁异常")?
+            .get(&key)
+            .filter(|entry| entry.expires > unix_now() && (!bypass_miss || !entry.rows.is_empty()))
+        {
+            return Ok(entry.rows.clone());
+        }
+        let candidates = match self {
+            Self::Vkeys => {
+                let url = format!("{LYRIC_API_BASE}/music/tencent/search/song");
+                if let Some(value) = request(&url, &[("word", keyword)], generation).await? {
+                    let response: SongSearchResponse = decode(value)?;
+                    if response.code != Some(200) || response.data.is_none() {
+                        return Err("vkeys 搜索异常".into());
+                    }
+                    let empty = response.data.as_ref().is_some_and(Vec::is_empty);
+                    let rows = candidates_from_search_response(response);
+                    if !empty && rows.is_empty() {
+                        return Err("vkeys 候选格式异常".into());
+                    }
+                    rows
+                } else {
+                    vec![]
+                }
+            }
+            Self::Lrclib => {
+                if let Some((track, artist, duration)) = exact {
+                    let params = [
+                        ("track_name", track.trim()),
+                        ("artist_name", artist.trim()),
+                        ("duration", &duration.to_string()),
+                    ];
+                    if let Some(value) =
+                        request(&format!("{LRCLIB}/get"), &params, generation).await?
+                    {
+                        let mut raw = RawResponse::decode(value)?;
+                        let lyrics = raw.lyrics()?;
+                        if !lyrics.instrumental && !lyrics.has_lyric {
+                            vec![]
+                        } else {
+                            let row = TrackSummary {
+                                id: raw.id,
+                                track_name: raw.track_name.take(),
+                                artist_name: raw.artist_name.take(),
+                                duration: raw.duration,
+                                instrumental: raw.instrumental,
+                                has_synced_lyrics: !lyrics.lines.is_empty(),
+                                has_plain_lyrics: Some(lyrics.plain_text.is_some()),
+                            }
+                            .candidate()?;
+                            if !raw.instrumental
+                                && read_lyrics_cache(&row.song_id)?.is_none_or(|cached| {
+                                    !cached.has_lyric
+                                        || cached.lines.is_empty() && !lyrics.lines.is_empty()
+                                })
+                            {
+                                write_lyrics_cache(&row.song_id, &lyrics)?;
+                            }
+                            vec![row]
+                        }
+                    } else {
+                        vec![]
+                    }
+                } else {
+                    let value = request(
+                        &format!("{LRCLIB}/v2/search"),
+                        &[("q", keyword.trim())],
+                        generation,
+                    )
+                    .await?
+                    .ok_or("LRCLIB 搜索接口不可用")?;
+                    let records: Vec<TrackSummary> = decode(value)?;
+                    records
+                        .into_iter()
+                        .filter(|r| {
+                            r.instrumental
+                                || r.has_synced_lyrics
+                                || r.has_plain_lyrics != Some(false)
+                        })
+                        .take(20)
+                        .map(TrackSummary::candidate)
+                        .collect::<Result<Vec<_>, _>>()?
+                }
+            }
+        };
+        let now = unix_now();
+        let mut cache = SEARCH.lock().map_err(|_| "歌词缓存锁异常")?;
+        cache.retain(|_, entry| entry.expires > now);
+        let ttl = if candidates.is_empty() {
+            NEGATIVE_TTL_SECS
+        } else {
+            3600
+        };
+        cache.insert(
+            key,
+            SearchEntry {
+                expires: now + ttl,
+                rows: candidates.clone(),
+            },
+        );
+        Ok(candidates)
+    }
+
+    pub(super) async fn fetch(self, id: &str, generation: Option<u64>) -> Result<Lyrics, String> {
+        self.fetch_with_policy(id, generation, false).await
+    }
+
+    pub(super) async fn fetch_with_policy(
+        self,
+        id: &str,
+        generation: Option<u64>,
+        bypass_miss: bool,
+    ) -> Result<Lyrics, String> {
+        if !is_safe_song_id(id) {
+            return Err("无效的歌词编号".into());
+        }
+        if let Some(lyrics) =
+            read_lyrics_cache(id)?.filter(|l| !bypass_miss || l.has_lyric || l.instrumental)
+        {
+            return Ok(lyrics);
+        }
+        let lyrics = match self {
+            Self::Vkeys => {
+                let url = format!("{LYRIC_API_BASE}/music/tencent/lyric");
+                if let Some(value) = request(&url, &[("id", id)], generation).await? {
+                    if value["code"] == 200 && value["data"]["instrumental"] == true {
+                        let lyrics = Lyrics {
+                            instrumental: true,
+                            ..no_lyrics()
+                        };
+                        write_lyrics_cache(id, &lyrics)?;
+                        return Ok(lyrics);
+                    }
+                    if value["code"] != 200
+                        || !value["data"]["lrc"].is_string() && !value["data"]["yrc"].is_string()
+                    {
+                        return Err("vkeys 歌词响应异常".into());
+                    }
+                    let response: LyricApiResponse = decode(value)?;
+                    let empty = response.data.as_ref().is_some_and(|d| {
+                        [&d.lrc, &d.yrc]
+                            .iter()
+                            .all(|s| s.as_deref().is_none_or(|s| s.trim().is_empty()))
+                    });
+                    let lyrics = lyrics_from_response(response);
+                    if !empty && !lyrics.has_lyric {
+                        return Err("vkeys 时间轴格式异常".into());
+                    }
+                    lyrics
+                } else {
+                    no_lyrics()
+                }
+            }
+            Self::Lrclib => {
+                let number = id["lrclib-".len()..]
+                    .parse::<i64>()
+                    .map_err(|_| "无效的歌词编号")?;
+                if let Some(value) =
+                    request(&format!("{LRCLIB}/get/{number}"), &[], generation).await?
+                {
+                    let mut record = RawResponse::decode(value)?;
+                    if record.id != number {
+                        return Err("LRCLIB 歌词编号不符".into());
+                    }
+                    record.lyrics()?
+                } else {
+                    no_lyrics()
+                }
+            }
+        };
+        write_lyrics_cache(id, &lyrics)?;
+        Ok(lyrics)
+    }
+}
+
+pub(super) fn clear_search_cache() -> Result<(), String> {
+    SEARCH.lock().map_err(|_| "歌词缓存锁异常")?.clear();
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn challenges_interrupt_even_success_responses() {
+        for value in [
+            serde_json::json!({"code":-412}),
+            serde_json::json!({"code":"-352"}),
+            serde_json::json!({"data":{"v_voucher":"challenge"}}),
+            serde_json::json!({"message":"验证码"}),
+        ] {
+            assert!(blocked(&value));
+        }
+        assert!(!blocked(
+            &serde_json::json!({"code":200,"data":{"v_voucher":""}})
+        ));
+    }
+
+    #[test]
+    fn missing_lyrics_are_not_evidence_of_an_instrumental() {
+        for instrumental in [false, true] {
+            let mut raw: RawResponse = decode(
+                serde_json::json!({"id":42,"instrumental":instrumental,"syncedLyrics":null}),
+            )
+            .unwrap();
+            let lyrics = raw.lyrics().unwrap();
+            assert!(!lyrics.has_lyric);
+            assert_eq!(lyrics.instrumental, instrumental);
+        }
+    }
+
+    #[tokio::test]
+    async fn fallback_caching_and_binding_protection() {
+        let root = std::env::temp_dir().join(format!("lyrics-source-{}", uuid::Uuid::new_v4()));
+        crate::storage::set_test_root(root.clone());
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        TEST_SERVER.with(|slot| *slot.borrow_mut() = Some(server.local_addr().unwrap()));
+        let serve = tokio::spawn(async move {
+            for (path, status, body) in [
+                (
+                    "/v2/music/tencent/search/song?word=",
+                    "200 OK",
+                    r#"{"code":200,"data":[]}"#,
+                ),
+                (
+                    "/api/get?track_name=",
+                    "404 Not Found",
+                    r#"{"name":"TrackNotFound","code":404}"#,
+                ),
+                (
+                    "/api/v2/search?q=",
+                    "200 OK",
+                    r#"[{"id":7,"trackName":"无关曲目","artistName":"其他歌手","duration":240,"hasSyncedLyrics":false,"instrumental":true},{"id":8,"trackName":"晴天","artistName":"周杰伦","duration":240,"hasSyncedLyrics":true}]"#,
+                ),
+                (
+                    "/api/get/8",
+                    "200 OK",
+                    r#"{"id":8,"syncedLyrics":"[00:01]晴天","instrumental":false}"#,
+                ),
+                // 主动重匹配用用户绑定的新曲名查询，不再复用旧曲名的结果。
+                (
+                    "/v2/music/tencent/search/song?word=",
+                    "200 OK",
+                    r#"{"code":200,"data":[]}"#,
+                ),
+                (
+                    "/api/get?track_name=",
+                    "404 Not Found",
+                    r#"{"name":"TrackNotFound","code":404}"#,
+                ),
+                (
+                    "/api/v2/search?q=%E6%89%8B%E9%80%89",
+                    "200 OK",
+                    r#"[{"id":8,"trackName":"晴天","artistName":"周杰伦","duration":240,"hasSyncedLyrics":true}]"#,
+                ),
+                (
+                    "/api/get?track_name=",
+                    "200 OK",
+                    r#"{"id":9,"trackName":"River Flows in You","artistName":"Yiruma","duration":187,"instrumental":true}"#,
+                ),
+                (
+                    "/v2/music/tencent/search/song?word=",
+                    "200 OK",
+                    r#"{"code":200,"data":[{"id":10,"song":"梦中的婚礼","singer":"理查德","interval":"2分44秒","instrumental":true},{"id":11,"song":"梦中的婚礼","singer":"理查德","interval":"2分44秒"}]}"#,
+                ),
+                (
+                    "/v2/music/tencent/lyric?id=97",
+                    "412 Precondition Failed",
+                    "{}",
+                ),
+                (
+                    "/v2/music/tencent/lyric?id=98",
+                    "200 OK",
+                    r#"{"code":200,"data":{"lrc":""}}"#,
+                ),
+                (
+                    "/v2/music/tencent/lyric?id=98",
+                    "200 OK",
+                    r#"{"code":200,"data":{"lrc":"尚无时间轴"}}"#,
+                ),
+                (
+                    "/v2/music/tencent/search/song?word=",
+                    "503 Service Unavailable",
+                    "{}",
+                ),
+                (
+                    "/api/get?track_name=",
+                    "404 Not Found",
+                    r#"{"name":"TrackNotFound","code":404}"#,
+                ),
+                (
+                    "/api/v2/search?q=",
+                    "200 OK",
+                    r#"[
+                      {"id":21,"trackName":"晴天","artistName":"周杰伦","duration":240,"hasSyncedLyrics":true},
+                      {"id":22,"trackName":"晴天","artistName":"周杰伦","duration":240,"hasSyncedLyrics":false,"hasPlainLyrics":true},
+                      {"id":23,"trackName":"晴天","artistName":"周杰伦","duration":240,"hasSyncedLyrics":true}
+                    ]"#,
+                ),
+                (
+                    "/api/get/21",
+                    "200 OK",
+                    r#"{"id":21,"syncedLyrics":null,"instrumental":false}"#,
+                ),
+                (
+                    "/api/get/22",
+                    "200 OK",
+                    r#"{"id":22,"syncedLyrics":null,"plainLyrics":"纯文本","instrumental":false}"#,
+                ),
+                (
+                    "/api/get/23",
+                    "200 OK",
+                    r#"{"id":23,"syncedLyrics":"[00:02]晴天","instrumental":false}"#,
+                ),
+                (
+                    "/api/get/21",
+                    "200 OK",
+                    r#"{"id":21,"syncedLyrics":null,"instrumental":false}"#,
+                ),
+                (
+                    "/api/get?track_name=",
+                    "200 OK",
+                    r#"{"id":24,"trackName":"晴天","artistName":"周杰伦","duration":240,"plainLyrics":"无时间轴","instrumental":false}"#,
+                ),
+                ("/api/v2/search?q=", "200 OK", "[]"),
+                (
+                    "/v2/music/tencent/search/song?word=",
+                    "503 Service Unavailable",
+                    "{}",
+                ),
+                (
+                    "/v2/music/tencent/search/song?word=SOLITAIRE",
+                    "200 OK",
+                    r#"{"code":200,"data":[{"id":31,"song":"中字","singer":"Alan Walker","interval":"3分29秒"},{"id":32,"song":"SOLITAIRE","singer":"Alan Walker/Khalid/Era","interval":"3分29秒"}]}"#,
+                ),
+                (
+                    "/api/get?track_name=SOLITAIRE",
+                    "200 OK",
+                    r#"{"id":33,"trackName":"SOLITAIRE","artistName":"Alan Walker","duration":209,"instrumental":false,"syncedLyrics":"[00:01]line"}"#,
+                ),
+                (
+                    "/v2/music/tencent/lyric?id=32",
+                    "200 OK",
+                    r#"{"code":200,"data":{"lrc":"[00:01]line","trans":"[00:01]译"}} "#,
+                ),
+                (
+                    "/v2/music/tencent/search/song?word=%E5%8D%8A%E5%B2%9B%E9%93%81%E7%9B%92",
+                    "200 OK",
+                    r#"{"code":200,"data":[{"id":41,"song":"半岛铁盒","singer":"周杰伦","interval":"4分47秒"},{"id":42,"song":"半岛铁盒","singer":"周杰伦","interval":"4分48秒"}]}"#,
+                ),
+                (
+                    "/v2/music/tencent/lyric?id=41",
+                    "200 OK",
+                    r#"{"code":200,"data":{"lrc":"[00:01]行"}}"#,
+                ),
+                (
+                    "/v2/music/tencent/lyric?id=42",
+                    "200 OK",
+                    r#"{"code":200,"data":{"lrc":"[00:01]行","trans":"[00:01]译"}}"#,
+                ),
+                (
+                    "/v2/music/tencent/search/song?word=",
+                    "429 Too Many Requests",
+                    "{}",
+                ),
+            ] {
+                let (mut stream, _) =
+                    tokio::time::timeout(Duration::from_secs(10), server.accept())
+                        .await
+                        .expect(path)
+                        .unwrap();
+                let mut data = [0; 4096];
+                let n = stream.read(&mut data).await.unwrap();
+                let request = String::from_utf8_lossy(&data[..n]);
+                assert!(request.starts_with(&format!("GET {path}")), "{request}");
+                assert!(request.contains(AGENT));
+                stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+            }
+        });
+        let bv = "BV0000000001";
+        let options = || {
+            serde_json::from_value(serde_json::json!({"title":"周杰伦《晴天》","duration":240}))
+                .unwrap()
+        };
+        let auto = resolve_lyrics(bv, 1, false, options()).await.unwrap();
+        assert_eq!(
+            (auto.status.as_str(), auto.song_id.as_str()),
+            ("auto", "lrclib-8")
+        );
+        assert_eq!(auto.lyrics.unwrap().lines[0].text, "晴天");
+        let piano = || {
+            serde_json::from_value(
+                serde_json::json!({"title":"晴天","part":"钢琴独奏","duration":240}),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            resolve_lyrics(bv, 1, false, piano()).await.unwrap().status,
+            "skip"
+        );
+        assert_eq!(
+            get_lyrics_binding(bv.into(), 1)
+                .await
+                .unwrap()
+                .unwrap()
+                .source,
+            "auto"
+        );
+        set_lyrics_binding(
+            bv.into(),
+            1,
+            "lrclib-8".into(),
+            "晴天".into(),
+            "周杰伦".into(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            resolve_lyrics(bv, 1, false, piano()).await.unwrap().status,
+            "bound"
+        );
+        set_lyrics_binding(bv.into(), 1, "99".into(), "手选".into(), "歌手".into())
+            .await
+            .unwrap();
+        set_lyrics_offset(bv.into(), 1, 500).await.unwrap();
+        let retry = resolve_lyrics(bv, 1, true, options()).await.unwrap();
+        assert_eq!(retry.status, "candidates");
+        assert_eq!(retry.offset_ms, 500);
+        assert_eq!(
+            get_lyrics_binding(bv.into(), 1)
+                .await
+                .unwrap()
+                .unwrap()
+                .song_id,
+            "99"
+        );
+        assert!(get_lyrics_binding(bv.into(), 2).await.unwrap().is_none());
+        for (title, duration, lrclib) in [
+            ("Yiruma《River Flows in You》", 187, true),
+            ("理查德《梦中的婚礼》", 164, false),
+        ] {
+            let prefs = || {
+                serde_json::from_value(serde_json::json!({"title":title,"duration":duration,"lrclib":lrclib,"vkeys":!lrclib,"autoAi":true})).unwrap()
+            };
+            for _ in 0..2 {
+                let result = resolve_lyrics(bv, 2, false, prefs()).await.unwrap();
+                assert_eq!(result.status, "skip");
+                assert!(result.lyrics.is_none());
+            }
+            if !lrclib {
+                let manual = search_lyrics_songs("梦中的婚礼".into(), Some(prefs()))
+                    .await
+                    .unwrap();
+                assert_eq!(manual.len(), 1);
+                assert_eq!(manual[0].song_id, "11");
+            }
+        }
+        assert!(get_lyrics_by_id("97".into())
+            .await
+            .unwrap_err()
+            .contains("412"));
+        assert!(read_lyrics_cache("97").unwrap().is_none());
+        for _ in 0..2 {
+            assert!(!get_lyrics_by_id("98".into()).await.unwrap().has_lyric);
+        }
+        for _ in 0..2 {
+            let lyrics = Source::Vkeys
+                .fetch_with_policy("98", None, true)
+                .await
+                .unwrap();
+            assert_eq!(lyrics.plain_text.as_deref(), Some("尚无时间轴"));
+            assert!(lyrics.has_lyric && lyrics.lines.is_empty());
+        }
+        clear_search_cache().unwrap();
+        let fallback = resolve_lyrics(bv, 3, false, options()).await.unwrap();
+        assert_eq!(fallback.status, "auto");
+        assert_eq!(fallback.song_id, "lrclib-23");
+        assert_eq!(fallback.lyrics.unwrap().lines[0].time, 2.0);
+        let cached = read_lyrics_cache("lrclib-22").unwrap().unwrap();
+        assert_eq!(cached.plain_text.as_deref(), Some("纯文本"));
+        assert!(cached.has_lyric && cached.lines.is_empty());
+        let suggestions = search_lyrics_songs(
+            "晴天".into(),
+            Some(serde_json::from_value(serde_json::json!({"vkeys":false})).unwrap()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(suggestions.len(), 1);
+        assert_eq!(suggestions[0].song_id, "lrclib-23");
+        reject_lyrics_candidates(bv.into(), 3, vec!["lrclib-23".into(), "lrclib-21".into()])
+            .unwrap();
+        let cached_only = || {
+            serde_json::from_value(
+                serde_json::json!({"title":"周杰伦《晴天》","duration":0,"vkeys":false}),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            resolve_lyrics(bv, 3, false, cached_only())
+                .await
+                .unwrap()
+                .status,
+            "plain"
+        );
+        assert_eq!(
+            resolve_lyrics(bv, 7, false, cached_only())
+                .await
+                .unwrap()
+                .song_id,
+            "lrclib-23"
+        );
+        assert_eq!(
+            resolve_lyrics(bv, 3, true, cached_only())
+                .await
+                .unwrap()
+                .song_id,
+            "lrclib-23"
+        );
+        clear_search_cache().unwrap();
+        let only_lrc = serde_json::from_value(
+            serde_json::json!({"title":"周杰伦《晴天》","duration":240,"vkeys":false}),
+        )
+        .unwrap();
+        let plain = resolve_lyrics(bv, 4, false, only_lrc).await.unwrap();
+        assert_eq!(plain.status, "plain");
+        assert!(get_lyrics_binding(bv.into(), 4).await.unwrap().is_none());
+        assert_eq!(
+            read_lyrics_cache("lrclib-24")
+                .unwrap()
+                .unwrap()
+                .plain_text
+                .as_deref(),
+            Some("无时间轴")
+        );
+        let only_vkeys = serde_json::from_value(
+            serde_json::json!({"title":"周杰伦《晴天》","duration":240,"lrclib":false}),
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_lyrics(bv, 6, false, only_vkeys)
+                .await
+                .unwrap()
+                .status,
+            "error"
+        );
+        for (cid, options, song_id) in [
+            (
+                8,
+                serde_json::json!({"title":"「4K中字」SOLITAIRE - Alan Walker, Khalid & ERA","recommendation":{"title":"SOLITAIRE","artist":""},"duration":209}),
+                "32",
+            ),
+            (
+                9,
+                serde_json::json!({"title":"半岛铁盒【3rd 八度空间】","duration":287,"lrclib":false}),
+                "42",
+            ),
+        ] {
+            let selected = resolve_lyrics(bv, cid, false, serde_json::from_value(options).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(selected.status, "auto");
+            assert_eq!(selected.song_id, song_id);
+            assert_eq!(
+                selected.lyrics.unwrap().lines[0].translation.as_deref(),
+                Some("译")
+            );
+            assert_eq!(
+                get_lyrics_binding(bv.into(), cid)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .song_id,
+                song_id
+            );
+        }
+        assert_eq!(
+            resolve_lyrics(bv, 5, false, options())
+                .await
+                .unwrap()
+                .status,
+            "blocked"
+        );
+        serve.await.unwrap();
+        assert!(check_current(Some(0)).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

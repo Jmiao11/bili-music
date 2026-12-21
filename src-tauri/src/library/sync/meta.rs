@@ -282,6 +282,7 @@ mod tests {
             bvid: bvid.to_owned(),
             title: "测试曲目".to_owned(),
             uploader: "测试作者".to_owned(),
+            music_metadata: None,
             thumbnail_url: "https://example.com/cover.jpg".to_owned(),
             duration_seconds: 120,
         }

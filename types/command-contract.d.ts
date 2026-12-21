@@ -1,6 +1,7 @@
 // JSON wire types: output Option fields are present and nullable; input Option
 // fields may be omitted. Numbers describe JSON representation, not u64 validation.
 declare namespace CommandContract {
+  interface MusicMetadata { title: string; artist: string; }
   interface SavedRecommendations { version: number; items: SearchVideo[]; generated_at: number; description?: string }
 
   type AudioQuality = "highest" | "192k" | "132k" | "64k";
@@ -11,13 +12,13 @@ declare namespace CommandContract {
   interface SearchStatePage { keyword: string; tids: number; sortMode: string; items: SearchVideo[]; page: number; hasMore: boolean; }
   interface SearchStateHistoryItem { keyword: string; searchedAt: number; }
   interface SavedSearchState { version: number; history: SearchStateHistoryItem[]; lastResult: (SearchStatePage & { savedAt: number }) | null; }
-  interface RankingTrack { bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; playCount: number | null; }
+  interface RankingTrack { musicMetadata?: MusicMetadata; bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; playCount: number | null; }
   interface YtDlpAvailability { available: boolean; path: string; }
   interface BackgroundImage { path: string; displayName: string; dataUrl: string; width: number; height: number; }
   interface AudioCacheSettings { enabled: boolean; maxBytes: number; }
   interface AudioCacheUsage { bytes: number; items: number; }
-  interface TrackSnapshot { bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; addedAt: string; }
-  interface TrackSnapshotInput { bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
+  interface TrackSnapshot { musicMetadata?: MusicMetadata; bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; addedAt: string; }
+  interface TrackSnapshotInput { musicMetadata?: MusicMetadata; bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
   interface CollectionSnapshot { fetchedAt: string; items: TrackSnapshot[]; }
   interface LibraryCollection { collectionId: number; anchorBvid: string; title: string; thumbnailUrl: string; videoCount: number; addedAt: string; snapshot: CollectionSnapshot; sourceStatus: "active" | "invalid"; }
   type LibraryEntry = { kind: "video"; entryId: string; video: TrackSnapshot } | ({ kind: "collection"; entryId: string } & LibraryCollection);
@@ -35,7 +36,7 @@ declare namespace CommandContract {
     | { kind: "complete"; bvid: string; page: PlaybackProgressPage; next: PlaybackProgressPage | null }
     | { kind: "restart"; bvid: string; page: PlaybackProgressPage }
     | { kind: "clear" };
-  interface PlayHistoryItem { lastCid: number | null; lastPage: number | null; lastPartName: string | null; bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; lastPlayedAt: string; count: number; }
+  interface PlayHistoryItem { musicMetadata?: MusicMetadata; lastCid: number | null; lastPage: number | null; lastPartName: string | null; bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; lastPlayedAt: string; count: number; }
   interface PlaybackCollection { data: LibraryCollection; memberIndex: number; remaining: number[]; playedCount: number; unitCharged: boolean; chargedUnits: string[]; historyTrack?: TrackSnapshot; }
   interface PlaybackQueueEntry extends TrackSnapshot { entryId?: string; collection?: PlaybackCollection; }
   interface PlaybackHistory { index: number; cid: number | null; pageLevel?: boolean; entryId?: string; bvid?: string; track?: TrackSnapshot; }
@@ -71,7 +72,10 @@ declare namespace CommandContract {
   interface SyncExitNotice { active: boolean; }
   interface SyncConnectionTestResult { ok: boolean; message: string; }
   interface SyncReport { downloaded: boolean; uploaded: boolean; favorites: number; playlists: number; history: number; lastSyncedAt: number; }
-  interface Lyrics { lrc: string; trans: string; hasLyric: boolean; }
+  interface LyricWord { time: number; text: string; }
+  interface LyricLine { time: number; text: string; translation?: string; words?: LyricWord[]; }
+  interface Lyrics { lrc: string; trans: string; hasLyric: boolean; lines: LyricLine[]; plainText?: string; }
+  interface LyricsOptions { musicMetadata?: MusicMetadata; vkeys: boolean; lrclib: boolean; autoAi: boolean; useAi: boolean; title: string; part: string; duration: number; recommendation?: { title: string; artist: string }; }
   interface PageMeta { cid: number; page: number; part: string; duration: number; }
   interface CachedVideoPages { videos: number; pages: PageMeta[]; cached_at: number; owner?: { mid: number }; }
   interface HomeFeedSeed { bvid: string; title: string; }
@@ -166,13 +170,14 @@ interface CommandMap {
   delete_ai_key: { args: undefined; result: CommandContract.AiConfigView };
   get_saved_recommendations: { args: undefined; result: CommandContract.SavedRecommendations };
   get_lyrics_by_id: { args: { songId: string }; result: CommandContract.Lyrics };
-  search_lyrics_songs: { args: { keyword: string }; result: CommandContract.Candidate[] };
+  search_lyrics_songs: { args: { keyword: string; options: CommandContract.LyricsOptions }; result: CommandContract.Candidate[] };
   clear_lyrics_cache: { args: undefined; result: number };
   get_lyrics_offset: { args: { bvid: string; cid: number }; result: number };
   set_lyrics_offset: { args: { bvid: string; cid: number; offsetMs: number }; result: null };
-  resolve_lyrics: { args: { bvid: string; cid: number; force?: boolean | null }; result: CommandContract.ResolveOutcome };
+  resolve_lyrics: { args: { bvid: string; cid: number; force?: boolean | null; options: CommandContract.LyricsOptions }; result: CommandContract.ResolveOutcome };
   get_lyrics_binding: { args: { bvid: string; cid: number }; result: CommandContract.LyricsBinding | null };
   set_lyrics_binding: { args: { bvid: string; cid: number; songId: string; songName: string; singer: string }; result: null };
+  reject_lyrics_candidates: { args: { bvid: string; cid: number; songIds: string[] }; result: null };
   clear_lyrics_binding: { args: { bvid: string; cid: number }; result: null };
   get_recommendations: { args: { userHint?: string | null }; result: CommandContract.SavedRecommendations };
   export_data: { args: undefined; result: string | null };

@@ -20,6 +20,7 @@ mod tests {
 
     fn track() -> crate::library::TrackSnapshot {
         crate::library::TrackSnapshot {
+            music_metadata: None,
             bvid: "BV1234567890".into(),
             title: "曲目".into(),
             uploader: "作者".into(),
@@ -121,6 +122,7 @@ mod tests {
         assert_fixture(
             "play-history-item",
             &history::PlayHistoryItem {
+                music_metadata: None,
                 bvid: "BV1234567890".into(),
                 title: "曲目".into(),
                 uploader: "作者".into(),
@@ -166,6 +168,7 @@ mod tests {
             assert_fixture(
                 &format!("ranking-track-{suffix}"),
                 &crate::ranking::RankingTrack {
+                    music_metadata: None,
                     bvid: "BV1234567890".into(),
                     title: "曲目".into(),
                     uploader: "作者".into(),
@@ -265,11 +268,7 @@ mod tests {
         assert_fixture("scored-candidate", &scored_candidate());
 
         fn lyrics() -> crate::lyrics::Lyrics {
-            crate::lyrics::Lyrics {
-                lrc: "[00:01.00]歌词".into(),
-                trans: "译文".into(),
-                has_lyric: true,
-            }
+            crate::lyrics::Lyrics::parse("[00:01.00]歌词".into(), "译文".into(), "")
         }
         fn page_meta() -> crate::lyrics::PageMeta {
             crate::lyrics::PageMeta {
@@ -281,6 +280,7 @@ mod tests {
         }
         fn candidate() -> Candidate {
             Candidate {
+                instrumental: false,
                 song_id: "song-1".into(),
                 name: "歌曲".into(),
                 singer: "歌手".into(),

@@ -1,11 +1,17 @@
+mod lines;
 mod matching;
+mod sources;
+pub(crate) use sources::blocked as blocked_response;
+mod resolve;
+use resolve::check_current;
+#[cfg(test)]
+use resolve::match_song;
+pub use resolve::{resolve_lyrics, LyricsOptions};
+use sources::Source;
 
 use crate::search::normalize_thumbnail_url;
-use matching::{
-    candidates_from_search_response, extract_keywords, judge_confidence, rank_candidates,
-    should_skip_auto,
-};
-pub use matching::{Candidate, Confidence, MatchInput, ScoredCandidate};
+use matching::{candidates_from_search_response, rank_candidates, should_skip_auto};
+pub use matching::{Candidate, MatchInput, ScoredCandidate};
 
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::{Deserialize, Serialize};
@@ -18,7 +24,7 @@ use std::{
 
 const LYRIC_API_BASE: &str = "https://api.vkeys.cn/v2";
 const VIEW_DETAIL_URL: &str = "https://api.bilibili.com/x/web-interface/view/detail";
-const REQUEST_TIMEOUT_SECS: u64 = 5;
+
 const LYRICS_OFFSETS_FILE: &str = "lyrics-offsets.json";
 const OFFSETS_VERSION: u32 = 1;
 const LYRICS_BINDINGS_FILE: &str = "lyrics-bindings.json";
@@ -55,7 +61,12 @@ impl crate::library::Versioned for LyricsOffsetsFile {
 pub struct Lyrics {
     pub lrc: String,
     pub trans: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plain_text: Option<String>,
     pub has_lyric: bool,
+    #[serde(skip)]
+    instrumental: bool,
+    pub lines: Vec<lines::LyricLine>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -64,6 +75,12 @@ struct CachedLyrics {
     song_id: String,
     lrc: String,
     trans: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plain_text: Option<String>,
+    #[serde(default)]
+    lines: Option<Vec<lines::LyricLine>>,
+    #[serde(default)]
+    instrumental: bool,
     cached_at: i64,
 }
 
@@ -146,7 +163,7 @@ pub struct MatchOutcome {
     pub candidates: Vec<ScoredCandidate>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct LyricsBinding {
     pub song_id: String,
     pub song_name: String,
@@ -160,6 +177,8 @@ pub struct LyricsBinding {
 struct LyricsBindingsFile {
     version: u32,
     bindings: HashMap<String, LyricsBinding>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    rejected: HashMap<String, HashSet<String>>,
 }
 
 impl Default for LyricsBindingsFile {
@@ -167,6 +186,7 @@ impl Default for LyricsBindingsFile {
         Self {
             version: BINDINGS_VERSION,
             bindings: HashMap::new(),
+            rejected: HashMap::new(),
         }
     }
 }
@@ -204,8 +224,6 @@ struct LyricApiData {
     trans: Option<String>,
     #[serde(default)]
     yrc: Option<String>,
-    #[serde(default)]
-    roma: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -309,6 +327,8 @@ struct SongSearchResponse {
 #[derive(Deserialize)]
 struct SongSearchItem {
     #[serde(default)]
+    instrumental: bool,
+    #[serde(default)]
     id: Option<i64>,
     #[serde(default)]
     song: Option<String>,
@@ -334,128 +354,81 @@ fn is_safe_song_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
-fn read_lyrics_cache(song_id: &str) -> Option<Lyrics> {
-    read_lyrics_cache_inner(song_id, false)
+impl Lyrics {
+    fn plain(text: String) -> Self {
+        Self {
+            plain_text: Some(text),
+            has_lyric: true,
+            ..no_lyrics()
+        }
+    }
+
+    pub(crate) fn parse(lrc: String, trans: String, yrc: &str) -> Self {
+        let lines = lines::parse(&lrc, &trans, yrc);
+        Self {
+            plain_text: None,
+            has_lyric: !lines.is_empty(),
+            instrumental: false,
+            lines,
+            lrc,
+            trans,
+        }
+    }
 }
 
-fn read_lyrics_cache_allow_expired(song_id: &str) -> Option<Lyrics> {
-    read_lyrics_cache_inner(song_id, true)
-}
-
-fn read_lyrics_cache_inner(song_id: &str, allow_expired: bool) -> Option<Lyrics> {
-    if !is_safe_song_id(song_id) {
-        return None;
+fn read_lyrics_cache(song_id: &str) -> Result<Option<Lyrics>, String> {
+    let guard = crate::storage::lock_storage()?;
+    let path = lyrics_cache_dir()?.join(format!("{song_id}.json"));
+    if !path.try_exists().map_err(|_| "无法检查歌词缓存")? {
+        return Ok(None);
     }
-    let path = lyrics_cache_dir().ok()?.join(format!("{song_id}.json"));
-    let cached = serde_json::from_str::<CachedLyrics>(&fs::read_to_string(path).ok()?).ok()?;
-    if cached.version != CACHE_VERSION
-        || cached.song_id != song_id
-        || cached.lrc.trim().is_empty()
-        || (!allow_expired && unix_now().saturating_sub(cached.cached_at) >= LYRICS_CACHE_TTL_SECS)
-    {
-        return None;
+    let bytes = crate::storage::read(&guard, &path).map_err(|_| "无法读取歌词缓存")?;
+    let mut cached: CachedLyrics =
+        serde_json::from_slice(&bytes).map_err(|_| "歌词缓存格式错误")?;
+    if cached.version != CACHE_VERSION || cached.song_id != song_id {
+        return Err("不支持的歌词缓存".into());
     }
-    Some(Lyrics {
+    if cached.lines.is_none() {
+        cached.lines = Some(lines::parse(&cached.lrc, &cached.trans, ""));
+        crate::library::write_json_atomic(&guard, &path, &cached)?;
+    }
+    let lines = cached.lines.unwrap();
+    let has_lyric = !cached.instrumental && (!lines.is_empty() || cached.plain_text.is_some());
+    let ttl = if has_lyric {
+        LYRICS_CACHE_TTL_SECS
+    } else {
+        NEGATIVE_TTL_SECS
+    };
+    if unix_now().saturating_sub(cached.cached_at) >= ttl {
+        return Ok(None);
+    }
+    Ok(Some(Lyrics {
         lrc: cached.lrc,
         trans: cached.trans,
-        has_lyric: true,
-    })
+        plain_text: cached.plain_text,
+        has_lyric,
+        instrumental: cached.instrumental,
+        lines,
+    }))
 }
 
-fn write_lyrics_cache(song_id: &str, lyrics: &Lyrics) {
-    if !is_safe_song_id(song_id) || !lyrics.has_lyric || lyrics.lrc.trim().is_empty() {
-        return;
-    }
-
-    let dir = match lyrics_cache_dir() {
-        Ok(dir) => dir,
-        Err(error) => {
-            eprintln!("歌词缓存写入失败：{error}");
-            return;
-        }
-    };
-    let target = dir.join(format!("{song_id}.json"));
-    let tmp = dir.join(format!("{song_id}.json.tmp"));
-    let backup = dir.join(format!("{song_id}.old.json.tmp"));
-    let cached = CachedLyrics {
-        version: CACHE_VERSION,
-        song_id: song_id.to_string(),
-        lrc: lyrics.lrc.clone(),
-        trans: lyrics.trans.clone(),
-        cached_at: unix_now(),
-    };
-    let result = (|| -> Result<(), String> {
-        let json = serde_json::to_vec_pretty(&cached)
-            .map_err(|error| format!("歌词缓存序列化失败：{error}"))?;
-        fs::write(&tmp, json).map_err(|error| format!("无法写入 {}：{error}", tmp.display()))?;
-        if target.exists() {
-            if backup.exists() {
-                fs::remove_file(&backup)
-                    .map_err(|error| format!("无法清理 {}：{error}", backup.display()))?;
-            }
-            fs::rename(&target, &backup)
-                .map_err(|error| format!("无法备份 {}：{error}", target.display()))?;
-        }
-        if let Err(error) = fs::rename(&tmp, &target) {
-            if backup.exists() {
-                let _ = fs::rename(&backup, &target);
-            }
-            return Err(format!("无法保存歌词缓存 {}：{error}", target.display()));
-        }
-        if backup.exists() {
-            let _ = fs::remove_file(backup);
-        }
-        Ok(())
-    })();
-    if let Err(error) = result {
-        let _ = fs::remove_file(&tmp);
-        eprintln!("歌词缓存写入失败：{error}");
-    }
-}
-
-pub async fn fetch_lyrics_by_id(song_id: String) -> Result<Lyrics, String> {
-    if let Some(lyrics) = read_lyrics_cache(&song_id) {
-        return Ok(lyrics);
-    }
-
-    let result = async {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
-            .build()
-            .map_err(|error| format!("无法创建歌词请求客户端：{error}"))?;
-        let url = format!(
-            "{LYRIC_API_BASE}/music/tencent/lyric?id={}",
-            utf8_percent_encode(&song_id, NON_ALPHANUMERIC)
-        );
-
-        let response = match client.get(&url).send().await {
-            Ok(response) => response,
-            Err(error) if error.is_timeout() || error.is_connect() || error.is_request() => client
-                .get(&url)
-                .send()
-                .await
-                .map_err(|error| format!("歌词请求失败：{error}"))?,
-            Err(error) => return Err(format!("歌词请求失败：{error}")),
-        };
-        if !response.status().is_success() {
-            return Ok(no_lyrics());
-        }
-
-        let response = response
-            .json::<LyricApiResponse>()
-            .await
-            .map_err(|error| format!("歌词服务响应解析失败：{error}"))?;
-        Ok(lyrics_from_response(response))
-    }
-    .await;
-
-    match result {
-        Ok(lyrics) => {
-            write_lyrics_cache(&song_id, &lyrics);
-            Ok(lyrics)
-        }
-        Err(error) => read_lyrics_cache_allow_expired(&song_id).ok_or(error),
-    }
+fn write_lyrics_cache(song_id: &str, lyrics: &Lyrics) -> Result<(), String> {
+    let guard = crate::storage::lock_storage()?;
+    let path = lyrics_cache_dir()?.join(format!("{song_id}.json"));
+    crate::library::write_json_atomic(
+        &guard,
+        &path,
+        &CachedLyrics {
+            version: CACHE_VERSION,
+            song_id: song_id.into(),
+            lrc: lyrics.lrc.clone(),
+            trans: lyrics.trans.clone(),
+            plain_text: lyrics.plain_text.clone(),
+            lines: Some(lyrics.lines.clone()),
+            instrumental: lyrics.instrumental,
+            cached_at: unix_now(),
+        },
+    )
 }
 
 fn video_detail_client() -> Result<reqwest::Client, String> {
@@ -828,149 +801,69 @@ impl ViewSeason {
     }
 }
 
-async fn search_songs(keyword: &str) -> Result<Vec<Candidate>, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
-        .build()
-        .map_err(|error| format!("无法创建歌曲搜索请求客户端：{error}"))?;
-    let url = format!(
-        "{LYRIC_API_BASE}/music/tencent/search/song?word={}",
-        utf8_percent_encode(keyword, NON_ALPHANUMERIC)
-    );
-
-    let response = match client.get(&url).send().await {
-        Ok(response) => response,
-        Err(error) if error.is_timeout() || error.is_connect() || error.is_request() => client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|error| format!("歌曲搜索请求失败：{error}"))?,
-        Err(error) => return Err(format!("歌曲搜索请求失败：{error}")),
-    };
-    if !response.status().is_success() {
-        return Err(format!("歌曲搜索请求失败：HTTP {}", response.status()));
-    }
-
-    let response = response
-        .json::<SongSearchResponse>()
-        .await
-        .map_err(|error| format!("歌曲搜索响应解析失败：{error}"))?;
-    Ok(candidates_from_search_response(response))
-}
-
-pub async fn match_song(input: MatchInput) -> Result<MatchOutcome, String> {
-    if should_skip_auto(&input) {
-        return Ok(MatchOutcome {
-            confidence: "skip".to_string(),
-            used_keyword: String::new(),
-            candidates: Vec::new(),
-        });
-    }
-
-    let mut attempted = 0;
-    let mut successful_search = false;
-    let mut last_error = None;
-    let mut best: Option<(f64, String, Confidence, Vec<ScoredCandidate>)> = None;
-
-    for keyword in extract_keywords(&input).into_iter().take(3) {
-        attempted += 1;
-        let candidates = match search_songs(&keyword).await {
-            Ok(candidates) => {
-                successful_search = true;
-                candidates
-            }
-            Err(error) => {
-                last_error = Some(format!("关键词“{keyword}”搜索失败：{error}"));
-                continue;
-            }
-        };
-        let mut ranked = rank_candidates(&input, &keyword, candidates);
-        if ranked.is_empty() {
-            continue;
-        }
-
-        let confidence = judge_confidence(&input, &ranked);
-        if confidence == Confidence::High {
-            ranked.truncate(8);
-            return Ok(MatchOutcome {
-                confidence: "high".to_string(),
-                used_keyword: keyword,
-                candidates: ranked,
-            });
-        }
-
-        let top_score = ranked[0].score;
-        if best
-            .as_ref()
-            .is_none_or(|(score, _, _, _)| top_score > *score)
-        {
-            ranked.truncate(8);
-            best = Some((top_score, keyword, confidence, ranked));
-        }
-    }
-
-    if attempted > 0 && !successful_search {
-        return Err(last_error.unwrap_or_else(|| "所有关键词搜索均失败".to_string()));
-    }
-    if let Some((_, used_keyword, confidence, candidates)) = best {
-        return Ok(MatchOutcome {
-            confidence: match confidence {
-                Confidence::High => "high",
-                Confidence::Medium => "medium",
-                Confidence::Low => "low",
-                Confidence::Skip => "skip",
-            }
-            .to_string(),
-            used_keyword,
-            candidates,
-        });
-    }
-    Ok(MatchOutcome {
-        confidence: "low".to_string(),
-        used_keyword: String::new(),
-        candidates: Vec::new(),
-    })
-}
-
 fn lyrics_from_response(response: LyricApiResponse) -> Lyrics {
     let Some(data) = response.data.filter(|_| response.code == 200) else {
         return no_lyrics();
     };
-    let lrc = data.lrc.unwrap_or_default();
-    if lrc.trim().is_empty() {
-        return no_lyrics();
+    let lyrics = Lyrics::parse(
+        data.lrc.unwrap_or_default(),
+        data.trans.unwrap_or_default(),
+        data.yrc.as_deref().unwrap_or_default(),
+    );
+    // 有时间戳或元数据标签却无法解析时，仍按损坏的格式处理。
+    if !lyrics.has_lyric
+        && !lyrics.lrc.trim().is_empty()
+        && !lyrics.lrc.lines().any(|s| s.trim_start().starts_with('['))
+    {
+        return Lyrics::plain(lyrics.lrc);
     }
-    let _ = (data.yrc, data.roma);
-    Lyrics {
-        lrc,
-        trans: data.trans.unwrap_or_default(),
-        has_lyric: true,
-    }
+    lyrics
 }
 
 fn no_lyrics() -> Lyrics {
     Lyrics {
         lrc: String::new(),
         trans: String::new(),
+        plain_text: None,
+        lines: vec![],
         has_lyric: false,
+        instrumental: false,
     }
 }
 
 #[tauri::command]
 pub async fn get_lyrics_by_id(song_id: String) -> Result<Lyrics, String> {
-    fetch_lyrics_by_id(song_id).await
+    Source::of(&song_id).fetch(&song_id, None).await
 }
 
 #[tauri::command]
-pub async fn search_lyrics_songs(keyword: String) -> Result<Vec<Candidate>, String> {
-    if keyword.trim().is_empty() {
-        return Ok(Vec::new());
+pub async fn search_lyrics_songs(
+    keyword: String,
+    options: Option<LyricsOptions>,
+) -> Result<Vec<Candidate>, String> {
+    let mut rows = Vec::new();
+    let mut failure = None;
+    if !keyword.trim().is_empty() {
+        for source in options.unwrap_or_default().sources() {
+            match source.search(keyword.trim(), None, None).await {
+                Ok(found) => rows.extend(found.into_iter().filter(|row| !row.instrumental)),
+                Err(error) if sources::is_blocked(&error) => return Err(error),
+                Err(error) => failure = Some(error),
+            }
+        }
     }
-    search_songs(&keyword).await
+    if rows.is_empty() {
+        if let Some(error) = failure {
+            return Err(error);
+        }
+    }
+    resolve::search_results(rows)
 }
 
 #[tauri::command]
 pub async fn clear_lyrics_cache() -> Result<u32, String> {
+    sources::clear_search_cache()?;
+    let _guard = crate::storage::lock_storage()?;
     let dir = crate::library::library_root()?.join("lyrics");
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
@@ -1060,7 +953,11 @@ fn write_binding(
     }
     let path = bindings_path()?;
     let mut file = crate::library::read_json_or_default::<LyricsBindingsFile>(guard, &path)?;
-    file.bindings.insert(offset_key(bvid, cid), binding);
+    let key = offset_key(bvid, cid);
+    if let Some(ids) = file.rejected.get_mut(&key) {
+        ids.remove(&binding.song_id);
+    }
+    file.bindings.insert(key, binding);
     crate::library::write_json_atomic(guard, &path, &file)
 }
 
@@ -1102,6 +999,28 @@ pub async fn set_lyrics_binding(
 }
 
 #[tauri::command]
+pub fn reject_lyrics_candidates(
+    bvid: String,
+    cid: i64,
+    song_ids: Vec<String>,
+) -> Result<(), String> {
+    if !is_safe_song_id(&bvid)
+        || cid <= 0
+        || song_ids.is_empty()
+        || song_ids.len() > 8
+        || song_ids.iter().any(|id| !is_safe_song_id(id))
+    {
+        return Err("无效的歌词候选".into());
+    }
+    let guard = crate::storage::lock_storage()?;
+    let path = bindings_path()?;
+    let mut file = crate::library::read_json_or_default::<LyricsBindingsFile>(&guard, &path)?;
+    let key = offset_key(&bvid, cid);
+    file.rejected.entry(key).or_default().extend(song_ids);
+    crate::library::write_json_atomic(&guard, &path, &file)
+}
+
+#[tauri::command]
 pub async fn clear_lyrics_binding(bvid: String, cid: i64) -> Result<(), String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
@@ -1116,6 +1035,7 @@ pub async fn clear_lyrics_binding(bvid: String, cid: i64) -> Result<(), String> 
     crate::library::write_json_atomic(guard, &path, &file)
 }
 
+#[cfg(test)]
 fn negative_binding_is_fresh(binding: &LyricsBinding, now: i64) -> bool {
     binding.song_id.is_empty()
         && binding.source == "none"
@@ -1135,6 +1055,7 @@ fn empty_resolve_outcome(status: &str, offset_ms: i64) -> ResolveOutcome {
     }
 }
 
+#[cfg(test)]
 fn lyric_match_input(meta: VideoMeta, cid: i64) -> MatchInput {
     let page = meta.pages.iter().find(|page| page.cid == cid);
     let page_part = page.map(|page| page.part.clone());
@@ -1146,102 +1067,6 @@ fn lyric_match_input(meta: VideoMeta, cid: i64) -> MatchInput {
         videos: meta.videos,
         page_part,
         page_duration,
-    }
-}
-
-pub async fn resolve_lyrics(bvid: &str, cid: i64, force: bool) -> Result<ResolveOutcome, String> {
-    let binding = if force {
-        None
-    } else {
-        get_lyrics_binding(bvid.to_string(), cid).await?
-    };
-    let offset_ms = get_lyrics_offset(bvid.to_string(), cid).await?;
-
-    if let Some(binding) = binding {
-        if !binding.song_id.is_empty() {
-            let lyrics = fetch_lyrics_by_id(binding.song_id.clone()).await.ok();
-            return Ok(ResolveOutcome {
-                status: "bound".to_string(),
-                song_id: binding.song_id,
-                song_name: binding.song_name,
-                singer: binding.singer,
-                lyrics,
-                offset_ms,
-                used_keyword: String::new(),
-                candidates: Vec::new(),
-            });
-        }
-        if negative_binding_is_fresh(&binding, unix_now()) {
-            return Ok(empty_resolve_outcome("none", offset_ms));
-        }
-    }
-
-    let meta = fetch_video_meta(bvid).await?;
-    let matched = match_song(lyric_match_input(meta, cid)).await?;
-
-    match matched.confidence.as_str() {
-        "high" => {
-            let scored = matched
-                .candidates
-                .into_iter()
-                .next()
-                .ok_or_else(|| "高置信匹配缺少候选歌曲".to_string())?;
-            let song_id = scored.candidate.song_id;
-            let song_name = scored.candidate.name;
-            let singer = scored.candidate.singer;
-            write_binding(
-                &crate::storage::lock_storage()?,
-                bvid,
-                cid,
-                LyricsBinding {
-                    song_id: song_id.clone(),
-                    song_name: song_name.clone(),
-                    singer: singer.clone(),
-                    source: "auto".to_string(),
-                    confidence: scored.score,
-                    checked_at: unix_now(),
-                },
-            )?;
-            let lyrics = fetch_lyrics_by_id(song_id.clone()).await.ok();
-            Ok(ResolveOutcome {
-                status: "auto".to_string(),
-                song_id,
-                song_name,
-                singer,
-                lyrics,
-                offset_ms,
-                used_keyword: matched.used_keyword,
-                candidates: Vec::new(),
-            })
-        }
-        "medium" => Ok(ResolveOutcome {
-            status: "candidates".to_string(),
-            song_id: String::new(),
-            song_name: String::new(),
-            singer: String::new(),
-            lyrics: None,
-            offset_ms,
-            used_keyword: matched.used_keyword,
-            candidates: matched.candidates,
-        }),
-        "low" => {
-            write_binding(
-                &crate::storage::lock_storage()?,
-                bvid,
-                cid,
-                LyricsBinding {
-                    song_id: String::new(),
-                    song_name: String::new(),
-                    singer: String::new(),
-                    source: "none".to_string(),
-                    confidence: 0.0,
-                    checked_at: unix_now(),
-                },
-            )?;
-            Ok(empty_resolve_outcome("none", offset_ms))
-        }
-        "skip" => Ok(empty_resolve_outcome("skip", offset_ms)),
-        confidence => Err(format!("未知歌词匹配置信度：{confidence}")),
     }
 }
 
@@ -1320,12 +1145,36 @@ mod tests {
     }
 
     #[test]
+    fn lyric_cache_migrates_and_expires_only_confirmed_misses() {
+        let root = std::env::temp_dir().join(format!("lyrics-{}", uuid::Uuid::new_v4()));
+        crate::storage::set_test_root(root.clone());
+        let path = lyrics_cache_dir().unwrap().join("123.json");
+        fs::write(&path,serde_json::to_vec(&serde_json::json!({"version":1,"song_id":"123","lrc":"[00:01]旧歌词","trans":"","cached_at":unix_now()})).unwrap()).unwrap();
+        assert_eq!(
+            read_lyrics_cache("123").unwrap().unwrap().lines[0].text,
+            "旧歌词"
+        );
+        let mut cache: CachedLyrics = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(cache.lines.is_some());
+        write_lyrics_cache("123", &no_lyrics()).unwrap();
+        assert!(!read_lyrics_cache("123").unwrap().unwrap().has_lyric);
+        cache.lines = Some(vec![]);
+        cache.cached_at = unix_now() - NEGATIVE_TTL_SECS;
+        fs::write(&path, serde_json::to_vec(&cache).unwrap()).unwrap();
+        assert!(read_lyrics_cache("123").unwrap().is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn cached_lyrics_json_round_trips() {
         let cached = CachedLyrics {
             version: CACHE_VERSION,
             song_id: "107192078".to_string(),
             lrc: "[00:00.00]歌词".to_string(),
             trans: "[00:00.00]translation".to_string(),
+            plain_text: None,
+            lines: None,
+            instrumental: false,
             cached_at: 123456789,
         };
         let json = serde_json::to_string(&cached).unwrap();

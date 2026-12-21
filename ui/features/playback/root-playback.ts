@@ -31,7 +31,7 @@ type PlaybackCallbacks = {
   restart(): void; pages(): void; skip(): void; openImmersive(): void; closeImmersive(): void;
   qualityToggle(): void; qualityKeydown(event: KeyboardEvent): void; qualityChoose(quality: CommandContract.AudioQuality): void;
   immersiveTransition(event: TransitionEvent): void; immersiveBackdrop(event: MouseEvent): void;
-  bindLyrics(candidate: LyricsCandidate): void; rejectLyrics(): void; bindManualLyrics(candidate: LyricsCandidate): void;
+  bindLyrics(candidate: LyricsCandidate): void; rejectLyrics(): void; bindManualLyrics(candidate: LyricsCandidate): void; retryLyricsAi(): void;
 };
 
 // The root mounts before controllers evaluate; forwarding keeps its callbacks stable.
@@ -52,6 +52,7 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   immersiveTransition: event => playbackHandlers.immersiveTransition?.(event), immersiveBackdrop: event => playbackHandlers.immersiveBackdrop?.(event),
   bindLyrics: candidate => playbackHandlers.bindLyrics?.(candidate), rejectLyrics: () => playbackHandlers.rejectLyrics?.(),
   bindManualLyrics: candidate => playbackHandlers.bindManualLyrics?.(candidate),
+  retryLyricsAi: () => playbackHandlers.retryLyricsAi?.(),
 });
 function installPlaybackCallbacks(callbacks: Partial<PlaybackCallbacks>): void { Object.assign(playbackHandlers, callbacks); }
 

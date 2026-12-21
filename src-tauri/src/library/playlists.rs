@@ -1245,6 +1245,7 @@ mod tests {
             bvid: bvid.into(),
             title: "  歌名  ".into(),
             uploader: "  ".into(),
+            music_metadata: None,
             thumbnail_url: " https://example.com/cover.jpg ".into(),
             duration_seconds: 12,
         }

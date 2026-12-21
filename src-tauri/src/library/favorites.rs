@@ -354,6 +354,7 @@ mod tests {
             bvid: bvid.to_owned(),
             title: "new favorite".to_owned(),
             uploader: "UP".to_owned(),
+            music_metadata: None,
             thumbnail_url: "https://example.com/cover.jpg".to_owned(),
             duration_seconds: 120,
         }

@@ -15,6 +15,7 @@ const props = defineProps<{
   surfaceVisible: boolean;
   normalization: boolean;
   normalizationVersion: number;
+  aiConfigured?: boolean;
 }>();
 
 const empty: SettingsControl = {};
@@ -68,6 +69,21 @@ const shuffleLimitOptions = [
             <small id="stream-source-status" class="settings-inline-status ds-caption">{{ field('streamSourceStatus').text ?? "" }}</small>
           </template>
           <DsSelect id="stream-source-select" :value="field('streamSourceSelect').value ?? 'guest'" :options="streamOptions()" :disabled="field('streamSourceSelect').disabled ?? false" @change="callbacks.source" />
+        </DsSettingRow>
+      </div>
+    </section>
+
+    <section v-if="surfaceVisible" class="settings-group">
+      <h3 class="settings-group-title ds-label">歌词来源</h3>
+      <div class="ds-settings-card settings-card">
+        <DsSettingRow v-sync title="vkeys（非官方来源）" label-for="lyrics-vkeys-toggle" title-id="lyrics-vkeys-label" description="搜索曲目并获取同步歌词。" description-id="lyrics-vkeys-note">
+          <DsSwitch id="lyrics-vkeys-toggle" aria-labelledby="lyrics-vkeys-label" aria-describedby="lyrics-vkeys-note" :checked="state.lyrics.vkeys" :onChange="checked => callbacks.lyricsSource('vkeys', checked)" />
+        </DsSettingRow>
+        <DsSettingRow v-sync title="LRCLIB" label-for="lyrics-lrclib-toggle" title-id="lyrics-lrclib-label" description="从 LRCLIB 开放歌词库搜索并获取歌词。" description-id="lyrics-lrclib-note">
+          <DsSwitch id="lyrics-lrclib-toggle" aria-labelledby="lyrics-lrclib-label" aria-describedby="lyrics-lrclib-note" :checked="state.lyrics.lrclib" :onChange="checked => callbacks.lyricsSource('lrclib', checked)" />
+        </DsSettingRow>
+        <DsSettingRow v-if="aiConfigured" v-sync title="自动 AI 辅助" label-for="lyrics-auto-ai-toggle" title-id="lyrics-auto-ai-label" description="匹配不确定时，将标题、分 P 名称和时长发送给已配置的 AI 服务，辅助提取曲名、歌手和版本。" description-id="lyrics-auto-ai-note">
+          <DsSwitch id="lyrics-auto-ai-toggle" aria-labelledby="lyrics-auto-ai-label" aria-describedby="lyrics-auto-ai-note" :checked="state.lyrics.autoAi" :onChange="checked => callbacks.lyricsSource('autoAi', checked)" />
         </DsSettingRow>
       </div>
     </section>

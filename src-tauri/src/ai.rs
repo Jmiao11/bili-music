@@ -1,5 +1,8 @@
+mod lyrics;
 mod protocol;
 mod recommendation;
+
+pub(crate) use lyrics::{lyrics_ai_configured, parse_lyrics_title, LyricHint};
 
 use protocol::{
     build_request_for_purpose, extract_content, output_truncated_reason, response_snippet,
@@ -201,6 +204,12 @@ impl AiConfig {
         }
     }
 
+    fn is_configured(&self) -> bool {
+        !self.base_url.trim().is_empty()
+            && !self.model.trim().is_empty()
+            && !self.api_key.is_empty()
+    }
+
     fn ensure_supported_version(&self, path: &Path) -> Result<(), String> {
         if self.version == VERSION {
             Ok(())
@@ -395,24 +404,26 @@ async fn chat_completion_with_purpose(
     timeout_secs: u64,
     purpose: RequestPurpose,
 ) -> Result<String, String> {
-    if config.base_url.trim().is_empty()
-        || config.model.trim().is_empty()
-        || config.api_key.is_empty()
-    {
+    if !config.is_configured() {
         return Err("AI 配置不完整。".to_owned());
     }
 
     let built = build_request_for_purpose(config, &messages, max_tokens, purpose);
-    let client = reqwest::Client::builder()
+    let mut client_builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECS))
-        .timeout(Duration::from_secs(timeout_secs))
-        .build()
-        .map_err(|error| {
-            format!(
-                "无法创建 AI 客户端：{}",
-                safe_error(&error.to_string(), &config.api_key)
-            )
-        })?;
+        .timeout(Duration::from_secs(timeout_secs));
+    if purpose == RequestPurpose::Lyrics {
+        // 歌词解析不跟随重定向，避免鉴权头和请求内容被转发到其它主机。
+        client_builder = client_builder
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never());
+    }
+    let client = client_builder.build().map_err(|error| {
+        format!(
+            "无法创建 AI 客户端：{}",
+            safe_error(&error.to_string(), &config.api_key)
+        )
+    })?;
     let mut request = client
         .post(&built.endpoint)
         .header(CONTENT_TYPE, "application/json")
@@ -432,6 +443,10 @@ async fn chat_completion_with_purpose(
     })?;
 
     let status = response.status();
+    if purpose == RequestPurpose::Lyrics && status.as_u16() == 429 {
+        // 上游限流不等待、不重试，也不回显响应体。
+        return Err("HTTP 429：AI 请求触发限流，请稍后重试。".to_owned());
+    }
     let body_text = response.text().await.map_err(|error| {
         ai_request_error(
             error.is_timeout(),
@@ -441,11 +456,20 @@ async fn chat_completion_with_purpose(
         )
     })?;
     if !status.is_success() {
-        if purpose == RequestPurpose::Recommendation {
-            return Err(format!(
-                "HTTP {}：推荐模型请求失败，请稍后重试。",
-                status.as_u16()
-            ));
+        match purpose {
+            RequestPurpose::Recommendation => {
+                return Err(format!(
+                    "HTTP {}：推荐模型请求失败，请稍后重试。",
+                    status.as_u16()
+                ));
+            }
+            RequestPurpose::Lyrics => {
+                return Err(format!(
+                    "HTTP {}：歌词解析模型请求失败，请稍后重试。",
+                    status.as_u16()
+                ));
+            }
+            RequestPurpose::Default => {}
         }
         // 把服务端返回的真实错误体和请求端点打到终端，否则无法定位网关路径/参数问题。
         let snippet = safe_error(&response_snippet(&body_text), &config.api_key);
@@ -459,8 +483,14 @@ async fn chat_completion_with_purpose(
         return Err(format!("HTTP {}：{}", status.as_u16(), snippet));
     }
     let body: serde_json::Value = serde_json::from_str(&body_text).map_err(|error| {
-        if purpose == RequestPurpose::Recommendation {
-            return "模型未返回有效的推荐 JSON，请稍后重试。".to_owned();
+        match purpose {
+            RequestPurpose::Recommendation => {
+                return "模型未返回有效的推荐 JSON，请稍后重试。".to_owned();
+            }
+            RequestPurpose::Lyrics => {
+                return "模型未返回有效的歌词解析 JSON，请稍后重试。".to_owned();
+            }
+            RequestPurpose::Default => {}
         }
         let snippet = response_snippet(&body_text);
         eprintln!(
@@ -475,16 +505,32 @@ async fn chat_completion_with_purpose(
             &config.api_key,
         )
     })?;
-    if purpose == RequestPurpose::Recommendation
-        && output_truncated_reason(config.api_format, &body).is_some()
+    if purpose == RequestPurpose::Lyrics && crate::lyrics::blocked_response(&body) {
+        return Err("模型服务拒绝请求".into());
+    }
+    if matches!(
+        purpose,
+        RequestPurpose::Recommendation | RequestPurpose::Lyrics
+    ) && output_truncated_reason(config.api_format, &body).is_some()
     {
-        return Err("模型推荐输出被截断，请稍后重试或更换模型。".to_owned());
+        return Err(match purpose {
+            RequestPurpose::Recommendation => {
+                "模型推荐输出被截断，请稍后重试或更换模型。".to_owned()
+            }
+            _ => "模型歌词解析输出被截断，请稍后重试或更换模型。".to_owned(),
+        });
     }
     match extract_content(config.api_format, &body) {
         Some(content) => Ok(content),
         None => {
-            if purpose == RequestPurpose::Recommendation {
-                return Err("模型未返回有效的推荐内容，请稍后重试。".to_owned());
+            match purpose {
+                RequestPurpose::Recommendation => {
+                    return Err("模型未返回有效的推荐内容，请稍后重试。".to_owned());
+                }
+                RequestPurpose::Lyrics => {
+                    return Err("模型未返回有效的歌词解析内容，请稍后重试。".to_owned());
+                }
+                RequestPurpose::Default => {}
             }
             // 按所选规范没提取到文本时，打印端点、模型和原始响应体，定位网关路由/模型/参数问题。
             let snippet = safe_error(&response_snippet(&body_text), &config.api_key);

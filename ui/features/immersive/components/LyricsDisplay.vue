@@ -14,6 +14,7 @@ function draftRef(value:Element|ComponentPublicInstance|null):void {const input=
               <div class="lyrics-match-actions">
                 <button id="lyrics-match-manual" class="small-button quiet" type="button">手动匹配</button>
                 <button id="lyrics-match-rematch" class="small-button quiet" type="button">重新匹配</button>
+                <button v-if="!model.aiRetryHidden" id="lyrics-match-ai-retry" class="small-button quiet" type="button" @click="callbacks.retryLyricsAi()">用 AI 再试</button>
               </div>
               <div id="lyrics-manual-row" class="lyrics-manual-row" :hidden="model.manualHidden" >
                 <input id="lyrics-manual-input" :ref="draftRef" type="text" placeholder="搜索歌名手动匹配，如：晴天 周杰伦" />

@@ -270,6 +270,7 @@ fn collect_page(
                 .unwrap_or_default(),
             title: raw.title.unwrap_or_default(),
             uploader: raw.upper.and_then(|u| u.name).unwrap_or_default(),
+            music_metadata: None,
             thumbnail_url: normalize_thumbnail_url(raw.cover.as_deref().unwrap_or_default()),
             duration_seconds: raw.duration.unwrap_or_default(),
         };
@@ -521,6 +522,7 @@ mod tests {
                     bvid: "BV1234567890".into(),
                     title: "曲目".into(),
                     uploader: "作者".into(),
+                    music_metadata: None,
                     thumbnail_url: "https://example.com/cover.jpg".into(),
                     duration_seconds: 120,
                     added_at: "1700000000000".into(),

@@ -415,7 +415,7 @@ defineProps<{
         </section>
 
         <section id="view-settings" class="view settings-view" :class="{'is-active':shell.currentView === 'settings'}" :hidden="shell.currentView !== 'settings'">
-          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :on-geometry="observeFloatingSurface" :background="background" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" />
+          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :on-geometry="observeFloatingSurface" :background="background" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" />
         </section>
       </main>
     </div>

@@ -3,7 +3,7 @@ import { readShellStages } from "../../app/shell-stages.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import { queueDrawerRefs, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import { trapFocus } from "../../shared/focus-trap.ts";
-import { isBvId, normalizeDisplayTitle } from "../../shared/track-utils.ts";
+import { isBvId, normalizeDisplayTitle, songTitle } from "../../shared/track-utils.ts";
 import { pageCallbacks } from "../../app/root-controls.ts";
 import type { BatchLibraryItem } from "../library/library-state.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
@@ -148,7 +148,7 @@ function openRowMenu(row: QueueDrawerRow, index: number, anchor: { x: number; y:
   const bvid = col ? "" : row.entry.bvid;
   openTrackContextMenu({
     kind: "row",
-    title: normalizeDisplayTitle(row.entry.title || row.entry.bvid),
+    title: normalizeDisplayTitle(songTitle(row.entry) || row.entry.bvid),
     bvid,
     collection: col,
     favorited,

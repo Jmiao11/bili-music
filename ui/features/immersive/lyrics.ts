@@ -1,10 +1,11 @@
 import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
+import { normalizeDisplayTitle } from "../../shared/track-utils.ts";
 function initializeLyrics() {
   "use strict";
 
-  type LyricsLine = { time: number; text: string };
+  type LyricsLine = CommandContract.LyricLine;
   type LyricsCandidateInput = Partial<CommandContract.Candidate> & { songId?: string };
   type LyricsOutcome = CommandContract.ResolveOutcome & { usedKeyword?: string; songName?: string; offsetMs?: number; lyrics: (CommandContract.Lyrics & { has_lyric?: boolean }) | null };
 
@@ -29,7 +30,7 @@ function initializeLyrics() {
     const immersiveTitleElement = document.querySelector<HTMLElement>("#immersive-title");
     const audio = document.querySelector<HTMLAudioElement>("#audio");
   const invoke = window.__TAURI__?.core?.invoke;
-  const timestampPattern = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  const store = getApplicationStore();
 
   let lines: LyricsLine[] = [];
   let lineElements: HTMLParagraphElement[] = [];
@@ -39,45 +40,30 @@ function initializeLyrics() {
   let currentCid = 0;
   let displayMode = "synced";
   let offsetSaveTimer = 0;
+  let pendingOffsetSave: { bvid: string; cid: number; offsetMs: number } | null = null;
+  let offsetSaveChain: Promise<void> = Promise.resolve();
+  let offsetRevision = 0;
   let lyricsRequestVersion = 0;
   let lastTrackKey = "";
+  let loadedTrackKey = "";
+  let manualSearchVersion = 0;
+  let bindingWriteQueue: Promise<void> = Promise.resolve();
+  let aiRetryEligible = false;
   let matchIdleTimer = 0;
   let matchCanIdle = false;
-  const display = getApplicationStore().actions.lyricsDisplay;
+  const display = store.actions.lyricsDisplay;
   const manualDraft = { read:readLyricsDraft,write:writeLyricsDraft };
-
-  function parseLrc(text: unknown) {
-    if (typeof text !== "string") return [];
-
-    const parsed = [];
-    for (const sourceLine of text.split(/\r?\n/)) {
-      const timestamps = [...sourceLine.matchAll(timestampPattern)];
-      if (!timestamps.length) continue;
-
-      const text = sourceLine.replace(timestampPattern, "").trim();
-      if (!text) continue;
-
-      for (const match of timestamps) {
-        parsed.push({
-          time:
-            Number(match[1]) * 60 +
-            Number(match[2]) +
-            Number(`0.${match[3] ?? "0"}`),
-          text,
-        });
-      }
-    }
-    return parsed.sort((left, right) => left.time - right.time);
-  }
 
   function showPlaceholder() {
     lines = [];
     lineElements = [];
     lastActiveIndex = -1;
+    setAiRetryEligible(false);
     display.clearLines();
   }
 
   function render(nextLines: LyricsLine[]) {
+    setAiRetryEligible(false);
     if (!container || !linesElement || !nextLines.length) {
       showPlaceholder();
       return;
@@ -121,18 +107,31 @@ function initializeLyrics() {
     return Math.max(-30000, Math.min(30000, offsetMs));
   }
 
+  function flushOffsetSave(): Promise<void> {
+    if (offsetSaveTimer) {
+      window.clearTimeout(offsetSaveTimer);
+      offsetSaveTimer = 0;
+    }
+    const pending = pendingOffsetSave;
+    pendingOffsetSave = null;
+    if (!invoke || !pending || !pending.bvid || pending.cid <= 0) return offsetSaveChain;
+    const task = offsetSaveChain.then(async () => {
+      await invoke("set_lyrics_offset", { bvid: pending.bvid, cid: pending.cid, offsetMs: pending.offsetMs });
+    });
+    offsetSaveChain = task.catch((error) => {
+      console.warn("歌词偏移保存失败：", error);
+    });
+    return offsetSaveChain;
+  }
+
   function scheduleOffsetSave() {
     if (!invoke || !currentBvid || currentCid <= 0) return;
 
-    const bvid = currentBvid;
-    const cid = currentCid;
-    const offsetMs = currentOffsetMs;
+    pendingOffsetSave = { bvid: currentBvid, cid: currentCid, offsetMs: currentOffsetMs };
     window.clearTimeout(offsetSaveTimer);
     offsetSaveTimer = window.setTimeout(() => {
       offsetSaveTimer = 0;
-      invoke("set_lyrics_offset", { bvid, cid, offsetMs }).catch((error) => {
-        console.warn("歌词偏移保存失败：", error);
-      });
+      void flushOffsetSave();
     }, 400);
   }
 
@@ -181,6 +180,7 @@ function initializeLyrics() {
 
   function adjustOffset(deltaMs: number) {
     currentOffsetMs = clampOffset(currentOffsetMs + deltaMs);
+    offsetRevision++;
     updateOffsetValue();
     updateActiveLine();
     scheduleOffsetSave();
@@ -205,6 +205,15 @@ function initializeLyrics() {
   function setMatchHint(message: string) {
     if (!matchHintElement) return;
     display.setHint(message);
+  }
+
+  function aiConfigured() {
+    return store.getState().home.aiHasKey === true;
+  }
+
+  function setAiRetryEligible(eligible: boolean) {
+    aiRetryEligible = eligible;
+    display.setAiRetryHidden(!(eligible && aiConfigured()));
   }
 
   function keepMatchVisible() {
@@ -251,6 +260,7 @@ function initializeLyrics() {
   }
 
   function resetManualSearchUi() {
+    manualSearchVersion++;
     if (manualRowElement) display.setManualHidden(true);
     manualDraft.write("");
     if (manualResultsElement) {
@@ -268,6 +278,7 @@ function initializeLyrics() {
     if (candidatesElement) {
       display.clearCandidates();
     }
+    setAiRetryEligible(false);
     resetManualSearchUi();
   }
 
@@ -280,10 +291,11 @@ function initializeLyrics() {
     resetManualSearchUi();
   }
 
-  function showNoLyrics(message: string) {
+  function showNoLyrics(message: string, aiEligible = false) {
     disableMatchIdle();
     setPlaceholder(message);
     showMatchActions("");
+    setAiRetryEligible(aiEligible);
   }
 
   function candidateDetails(value: LyricsCandidateInput & { candidate?: LyricsCandidateInput }) {
@@ -296,16 +308,9 @@ function initializeLyrics() {
     };
   }
 
-  function showCandidates(result: LyricsOutcome | null | undefined) {
+  function showCandidates(result: LyricsOutcome, message: string) {
     disableMatchIdle();
-    setPlaceholder("未自动匹配到歌词");
-    const candidates = Array.isArray(result?.candidates)
-      ? result.candidates
-      : [];
-    if (!matchElement || !candidatesElement || !candidates.length) {
-      showNoLyrics("未自动匹配到歌词");
-      return;
-    }
+    setPlaceholder(message);
 
     display.setMatchHidden(false);
     const usedKeyword = String(
@@ -317,57 +322,67 @@ function initializeLyrics() {
         : "请选择匹配的歌词版本",
     );
 
-    display.showCandidates(candidates.map(candidateDetails).filter(candidate => candidate.songId && candidate.name));
+    setAiRetryEligible(result.status !== "blocked");
+    display.showCandidates(result.candidates.map(candidateDetails).filter(candidate => candidate.songId && candidate.name));
   }
 
-  function showResolvedActions(result: LyricsOutcome | null | undefined) {
-    const songName = String(
-      result?.songName ?? result?.song_name ?? "",
-    ).trim();
-    const singer = String(result?.singer ?? "").trim();
+  function showResolvedActions(songName = "", singer = "") {
     showMatchActions(
       songName
         ? `已匹配：${songName}${singer ? ` - ${singer}` : ""}`
         : "歌词已匹配",
     );
+    setAiRetryEligible(true);
     matchCanIdle = true;
     scheduleMatchIdle(3000);
   }
 
-  function applyOutcome(result: LyricsOutcome | null | undefined) {
+  function currentTrackKey() {
+    return currentBvid && currentCid > 0 ? `${currentBvid}:${currentCid}` : "";
+  }
+
+  function applyOutcome(result: LyricsOutcome | null | undefined, revision: number) {
     const status = String(result?.status ?? "");
-    if (status === "bound" || status === "auto") {
-      currentOffsetMs = clampOffset(
-        Number(result?.offsetMs ?? result?.offset_ms) || 0,
-      );
+    const rawOffset = result?.offsetMs ?? result?.offset_ms;
+    if (revision === offsetRevision && rawOffset !== undefined && rawOffset !== null && Number.isFinite(Number(rawOffset))) {
+      currentOffsetMs = clampOffset(Number(rawOffset));
       updateOffsetValue();
+    }
+    if (status === "bound" || status === "auto") {
       const lyric = result?.lyrics;
       const hasLyric = lyric?.hasLyric ?? lyric?.has_lyric;
-      if (hasLyric && lyric?.lrc?.trim()) {
-        const parsed = parseLrc(lyric.lrc);
-        if (parsed.length) {
-          render(parsed);
-          updateActiveLine();
-          showResolvedActions(result);
-          return;
-        }
-        console.warn("歌词中没有可显示的时间行");
+      const parsed = hasLyric ? lyric?.lines ?? [] : [];
+      if (parsed.length) {
+        render(parsed);
+        updateActiveLine();
+        showResolvedActions(result?.songName ?? result?.song_name, result?.singer);
+        loadedTrackKey = currentTrackKey();
+        return;
       }
-      showNoLyrics("暂无歌词");
+      showNoLyrics("暂无歌词", true);
+      loadedTrackKey = currentTrackKey();
       return;
     }
-    if (status === "candidates") {
-      showCandidates(result);
+    if (status === "plain" || status === "error" || status === "blocked" || status === "candidates") {
+      const message = status === "plain" ? "歌词暂无时间轴"
+        : status === "error" ? "歌词服务暂时不可用"
+        : status === "blocked" ? "歌词请求受限，请稍后再试"
+        : "未自动匹配到歌词";
+      if (result?.candidates?.length) showCandidates(result, message);
+      else showNoLyrics(message, status !== "blocked");
+      loadedTrackKey = status === "error" ? "" : currentTrackKey();
       return;
     }
     if (status === "skip") {
       showNoLyrics("纯音乐或合集 · 未自动匹配");
+      loadedTrackKey = currentTrackKey();
       return;
     }
     if (status !== "none") {
       console.warn("未知歌词匹配状态：", status);
     }
-    showNoLyrics("暂无歌词");
+    showNoLyrics("暂无歌词", true);
+    loadedTrackKey = currentTrackKey();
   }
 
   function isCurrentRequest(version: number, bvid: string, cid: number) {
@@ -378,23 +393,108 @@ function initializeLyrics() {
     );
   }
 
-  async function resolveAt(version: number, bvid: string, cid: number, force = false) {
-    if (!invoke) throw new Error("Tauri invoke 不可用");
-    const result = await invoke("resolve_lyrics", { bvid, cid, force });
-    if (!isCurrentRequest(version, bvid, cid)) return;
-    applyOutcome(result);
+  function immersiveVisible() {
+    const presentation = store.getState().playbackDisplay.presentation;
+    return presentation.immersiveOpen && !presentation.immersiveHidden;
   }
 
-  async function handleTrackChanged(event: WindowEventMap["bili-track-changed"]) {
+  function lyricsOptions(useAi: boolean): CommandContract.LyricsOptions {
+    const state = store.getState();
+    const current = state.playbackDisplay.currentTrack;
+    const queue = state.playbackQueue;
+    const active = queue.currentIndex >= 0 ? queue.queue[queue.currentIndex] : undefined;
+    const pages = state.playbackSession.currentPages;
+    const cached = state.pages.videoPagesByBvid.get(currentBvid);
+    const page = pages.find(entry => entry.cid === currentCid);
+    const cachedPage = cached?.pages.find(entry => entry.cid === currentCid);
+    const multi = pages.length > 1 || (cached?.videos ?? 0) > 1 || (page?.page ?? cachedPage?.page ?? 1) > 1;
+    // 多分 P 播放时 current.title 是分 P 标题，actionTrack 保留视频原标题。
+    const original = multi && current.actionTrack?.bvid === currentBvid ? current.actionTrack.title : "";
+    const rawTitle = original || (current.hasCurrent ? current.title : active?.title ?? "");
+    const durationValue = page?.durationSeconds || cachedPage?.durationSeconds || (current.hasCurrent ? current.durationSeconds : active?.durationSeconds) || 0;
+    // 推荐只标识视频，不能代替某一分 P 的信息；首页副标题是 UP 主，不是演唱者。
+    const suggested = multi ? undefined : state.home.recommendations.find(item => item.bvid === currentBvid);
+    const musicMetadata = multi ? undefined : current.actionTrack?.bvid === currentBvid ? current.actionTrack.musicMetadata
+      : active?.bvid === currentBvid ? active.musicMetadata : undefined;
+    return {
+      vkeys: state.settings.lyrics.vkeys,
+      lrclib: state.settings.lyrics.lrclib,
+      autoAi: state.home.aiHasKey === true && state.settings.lyrics.autoAi,
+      useAi,
+      title: normalizeDisplayTitle(rawTitle).trim(),
+      ...(musicMetadata ? { musicMetadata } : {}),
+      ...(suggested?.title ? { recommendation: { title: normalizeDisplayTitle(suggested.title).trim(), artist: "" } } : {}),
+      part: multi ? page?.part || cachedPage?.part || "" : "",
+      duration: Math.max(0, Math.round(Number(durationValue) || 0)),
+    };
+  }
+
+  async function resolveAt(version: number, bvid: string, cid: number, force = false, useAi = false) {
+    if (!invoke) throw new Error("Tauri invoke 不可用");
+    for (let attempt = 0; ; attempt++) {
+      const revision = offsetRevision;
+      await flushOffsetSave();
+      if (!isCurrentRequest(version, bvid, cid)) return;
+      try {
+        const result = await invoke("resolve_lyrics", { bvid, cid, force, options: lyricsOptions(useAi) });
+        if (!isCurrentRequest(version, bvid, cid)) return;
+        applyOutcome(result, revision);
+        return;
+      } catch (error) {
+        if (attempt === 0 && isCurrentRequest(version, bvid, cid) && String(error).includes("歌词绑定或校准已变化")) continue;
+        throw error;
+      }
+    }
+  }
+
+  function writeBinding(version: number, bvid: string, cid: number, binding: { songId: string; songName: string; singer: string }): Promise<void> {
+    const task = bindingWriteQueue.then(async () => {
+      if (!isCurrentRequest(version, bvid, cid) || !invoke) return;
+      await invoke("set_lyrics_binding", { bvid, cid, ...binding });
+    });
+    bindingWriteQueue = task.catch(error => console.warn("歌词绑定保存失败：", error));
+    return task;
+  }
+
+  function startTrackResolve(version: number, bvid: string, cid: number) {
+    setPlaceholder("正在匹配歌词…");
+    resetMatchUi();
+    loadedTrackKey = "";
+    void resolveAt(version, bvid, cid).catch((error) => {
+      if (!isCurrentRequest(version, bvid, cid)) return;
+      console.warn("歌词自动匹配失败：", error);
+      showNoLyrics("暂无歌词", true);
+    });
+  }
+
+  function enterImmersive() {
+    if (!currentBvid || currentCid <= 0) return;
+    if (loadedTrackKey === currentTrackKey()) return;
+    const version = ++lyricsRequestVersion;
+    startTrackResolve(version, currentBvid, currentCid);
+  }
+
+  function leaveImmersive() {
+    ++lyricsRequestVersion;
+    ++manualSearchVersion;
+    if (manualSearchButton) display.setManualBusy(false);
+    void flushOffsetSave();
+  }
+
+  function handleTrackChanged(event: WindowEventMap["bili-track-changed"]) {
     const bvid =
       typeof event?.detail?.bvid === "string"
         ? event.detail.bvid.trim()
         : "";
     const cid = Number(event?.detail?.cid);
     if (event.detail?.bvid === "" && cid === 0) {
+      void flushOffsetSave();
       ++lyricsRequestVersion;
+      ++manualSearchVersion;
       lastTrackKey = currentBvid = "";
       currentCid = currentOffsetMs = 0;
+      offsetRevision++;
+      loadedTrackKey = "";
       updateOffsetValue();
       showPlaceholder();
       resetMatchUi();
@@ -404,22 +504,21 @@ function initializeLyrics() {
 
     const trackKey = `${bvid}:${cid}`;
     if (trackKey === lastTrackKey) return;
+    void flushOffsetSave();
     lastTrackKey = trackKey;
     const version = ++lyricsRequestVersion;
     currentBvid = bvid;
     currentCid = cid;
     currentOffsetMs = 0;
+    offsetRevision++;
+    loadedTrackKey = "";
     updateOffsetValue();
-    setPlaceholder("正在匹配歌词…");
-    resetMatchUi();
-
-    try {
-      await resolveAt(version, bvid, cid);
-    } catch (error) {
-      if (!isCurrentRequest(version, bvid, cid)) return;
-      console.warn("歌词自动匹配失败：", error);
-      showNoLyrics("暂无歌词");
+    if (!immersiveVisible()) {
+      showPlaceholder();
+      resetMatchUi();
+      return;
     }
+    startTrackResolve(version, bvid, cid);
   }
 
   async function bindSong(candidate: ReturnType<typeof candidateDetails>) {
@@ -428,22 +527,45 @@ function initializeLyrics() {
     if (!invoke || !bvid || cid <= 0 || !candidate.songId) return;
 
     const version = ++lyricsRequestVersion;
-    setPlaceholder("正在加载歌词…");
-    resetMatchUi();
+    disableMatchIdle();
+    setMatchHint("正在加载歌词…");
+    loadedTrackKey = "";
     try {
-      await invoke("set_lyrics_binding", {
-        bvid,
-        cid,
+      const lyrics = await invoke("get_lyrics_by_id", { songId: candidate.songId });
+      if (!isCurrentRequest(version, bvid, cid)) return;
+      if (!lyrics.hasLyric || !lyrics.lines.length) {
+        setMatchHint(lyrics.plainText ? "歌词暂无时间轴，未更改绑定" : "此版本暂无歌词，未更改绑定");
+        return;
+      }
+      await writeBinding(version, bvid, cid, {
         songId: candidate.songId,
         songName: candidate.name || candidate.songId,
         singer: candidate.singer || "",
       });
       if (!isCurrentRequest(version, bvid, cid)) return;
-      await resolveAt(version, bvid, cid);
+      render(lyrics.lines);
+      showResolvedActions(candidate.name, candidate.singer);
+      loadedTrackKey = currentTrackKey();
     } catch (error) {
       if (!isCurrentRequest(version, bvid, cid)) return;
-      console.warn("歌词绑定失败：", error);
-      showNoLyrics("暂无歌词");
+      console.warn("加载已选歌词失败：", error);
+      setMatchHint("加载歌词失败，未更改绑定");
+    }
+  }
+
+  async function rejectCandidates() {
+    const bvid = currentBvid;
+    const cid = currentCid;
+    const songIds = store.getState().lyricsDisplay.candidates.map(candidate => candidate.songId);
+    if (!invoke || !bvid || cid <= 0 || !songIds.length) return;
+    const version = ++lyricsRequestVersion;
+    showNoLyrics("未自动匹配到歌词", true);
+    try {
+      await invoke("reject_lyrics_candidates", { bvid, cid, songIds });
+    } catch (error) {
+      if (!isCurrentRequest(version, bvid, cid)) return;
+      console.warn("歌词候选排除失败：", error);
+      setMatchHint("未能保存排除记录");
     }
   }
 
@@ -476,6 +598,10 @@ function initializeLyrics() {
     }));
   }
 
+  function isCurrentManualSearch(requestVersion: number, searchVersion: number, bvid: string, cid: number) {
+    return searchVersion === manualSearchVersion && isCurrentRequest(requestVersion, bvid, cid);
+  }
+
   async function searchManualSongs() {
     if (manualSearchButton?.disabled) return;
     const keyword = manualDraft.read().trim();
@@ -490,7 +616,8 @@ function initializeLyrics() {
       return;
     }
 
-    const version = lyricsRequestVersion;
+    const requestVersion = lyricsRequestVersion;
+    const searchVersion = ++manualSearchVersion;
     const bvid = currentBvid;
     const cid = currentCid;
     if (manualSearchButton) {
@@ -500,15 +627,15 @@ function initializeLyrics() {
       display.clearResults();
     }
     try {
-      const result = await invoke("search_lyrics_songs", { keyword });
-      if (!isCurrentRequest(version, bvid, cid)) return;
+      const result = await invoke("search_lyrics_songs", { keyword, options: lyricsOptions(false) });
+      if (!isCurrentManualSearch(requestVersion, searchVersion, bvid, cid)) return;
       renderManualResults(result);
     } catch (error) {
-      if (!isCurrentRequest(version, bvid, cid)) return;
+      if (!isCurrentManualSearch(requestVersion, searchVersion, bvid, cid)) return;
       console.warn("歌词手动搜索失败：", error);
       showManualMessage("搜索失败，请稍后重试");
     } finally {
-      if (isCurrentRequest(version, bvid, cid) && manualSearchButton) {
+      if (isCurrentManualSearch(requestVersion, searchVersion, bvid, cid) && manualSearchButton) {
         display.setManualBusy(false);
       }
     }
@@ -522,32 +649,76 @@ function initializeLyrics() {
     const version = ++lyricsRequestVersion;
     setPlaceholder("正在重新匹配…");
     resetMatchUi();
+    loadedTrackKey = "";
     try {
-      await invoke("clear_lyrics_binding", { bvid, cid });
-      if (!isCurrentRequest(version, bvid, cid)) return;
       await resolveAt(version, bvid, cid, true);
     } catch (error) {
       if (!isCurrentRequest(version, bvid, cid)) return;
       console.warn("歌词重新匹配失败：", error);
-      showNoLyrics("暂无歌词");
+      showNoLyrics("暂无歌词", true);
+    }
+  }
+
+  async function retryWithAi() {
+    const bvid = currentBvid;
+    const cid = currentCid;
+    if (!invoke || !bvid || cid <= 0) return;
+
+    const version = ++lyricsRequestVersion;
+    setPlaceholder("正在匹配歌词…");
+    resetMatchUi();
+    loadedTrackKey = "";
+    try {
+      await resolveAt(version, bvid, cid, false, true);
+    } catch (error) {
+      if (!isCurrentRequest(version, bvid, cid)) return;
+      console.warn("歌词 AI 匹配失败：", error);
+      showNoLyrics("暂无歌词", true);
     }
   }
 
   installPlaybackCallbacks({
     bindLyrics: candidate => { void bindSong(candidate); },
-    rejectLyrics: () => { display.clearCandidates(); setMatchHint(""); setPlaceholder("未自动匹配到歌词"); },
+    rejectLyrics: () => { void rejectCandidates(); },
+    retryLyricsAi: () => { void retryWithAi(); },
     bindManualLyrics: candidate => {
       if (!currentBvid || currentCid <= 0) { showManualMessage("当前没有可绑定的播放曲目"); return; }
       void bindSong(candidate);
     },
   });
 
+  let lastVisible = false;
+  let lastAiConfigured = false;
+  let lastSources = store.getState().settings.lyrics;
+  function syncLyricsEnvironment() {
+    const state = store.getState();
+    const presentation = state.playbackDisplay.presentation;
+    const visible = presentation.immersiveOpen && !presentation.immersiveHidden;
+    const configured = state.home.aiHasKey === true;
+    if (configured !== lastAiConfigured) {
+      lastAiConfigured = configured;
+      display.setAiRetryHidden(!(aiRetryEligible && configured));
+    }
+    if (lastSources !== state.settings.lyrics) {
+      lastSources = state.settings.lyrics;
+      loadedTrackKey = "";
+      if (visible && lastVisible) enterImmersive();
+    }
+    if (visible !== lastVisible) {
+      lastVisible = visible;
+      if (visible) enterImmersive();
+      else leaveImmersive();
+    }
+  }
+  store.subscribe(syncLyricsEnvironment);
+  syncLyricsEnvironment();
+
   audio?.addEventListener("timeupdate", updateActiveLine);
   offsetMinusButton?.addEventListener("click", () => adjustOffset(-500));
   offsetPlusButton?.addEventListener("click", () => adjustOffset(500));
   modeToggleButton?.addEventListener("click", toggleDisplayMode);
   window.addEventListener("bili-track-changed", (event) => {
-    void handleTrackChanged(event);
+    handleTrackChanged(event);
   });
   matchManualButton?.addEventListener("click", () => {
     if (!manualRowElement) return;
@@ -591,23 +762,29 @@ function initializeLyrics() {
 
   return {
     async loadBySongId(songId: string, context?: { bvid?: unknown; cid?: unknown }) {
+      const version = ++lyricsRequestVersion;
       currentOffsetMs = 0;
       currentBvid = "";
       currentCid = 0;
+      offsetRevision++;
+      loadedTrackKey = "";
       displayMode = "synced";
       updateOffsetValue();
       updateModeUi();
+      showPlaceholder();
+      resetMatchUi();
 
       try {
         if (!invoke) throw new Error("Tauri invoke 不可用");
         const result = await invoke("get_lyrics_by_id", { songId });
-        if (!result?.hasLyric || !result.lrc?.trim()) {
+        if (version !== lyricsRequestVersion) return;
+        if (!result?.hasLyric) {
           console.warn("未找到歌词");
           showPlaceholder();
           return;
         }
 
-        const parsed = parseLrc(result.lrc);
+        const parsed = result.lines;
         if (!parsed.length) {
           console.warn("歌词中没有可显示的时间行");
           showPlaceholder();
@@ -621,18 +798,23 @@ function initializeLyrics() {
         if (bvid && Number.isSafeInteger(cid) && cid > 0) {
           currentBvid = bvid;
           currentCid = cid;
+          const revision = offsetRevision;
           try {
-            currentOffsetMs = clampOffset(
+            const offset = clampOffset(
               Number(await invoke("get_lyrics_offset", { bvid, cid })) || 0,
             );
+            if (version === lyricsRequestVersion && revision === offsetRevision) {
+              currentOffsetMs = offset;
+              updateOffsetValue();
+              updateActiveLine();
+            }
           } catch (error) {
             currentOffsetMs = 0;
             console.warn("歌词偏移读取失败：", error);
           }
-          updateOffsetValue();
-          updateActiveLine();
         }
       } catch (error) {
+        if (version !== lyricsRequestVersion) return;
         console.warn("歌词加载失败：", error);
         showPlaceholder();
       }

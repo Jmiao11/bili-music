@@ -736,8 +736,6 @@ mod tests {
             ("audio_cache.rs", "remove_part_file"),   // Audio-cache partial download cleanup.
             ("audio_cache.rs", "cache_track_audio"),  // Network download into cache/audio.
             ("audio_cache.rs", "clear_cache_at"),     // Clearing cache/audio.
-            ("lyrics.rs", "read_lyrics_cache_inner"), // lyrics/<id>.json subdirectory.
-            ("lyrics.rs", "write_lyrics_cache"),      // lyrics/<id>.json subdirectory.
             ("lyrics.rs", "clear_lyrics_cache"),      // lyrics/<id>.json subdirectory.
             ("loudness.rs", "local_audio_source"),    // Reading an audio-cache file for analysis.
             ("proxy.rs", "proxy_local_audio"), // Playback core: serving a local audio-cache file.

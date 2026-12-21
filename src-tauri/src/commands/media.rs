@@ -72,6 +72,7 @@ pub(crate) async fn get_collection_page(
                 items: items
                     .iter()
                     .map(|item| crate::library::TrackSnapshot {
+                        music_metadata: None,
                         bvid: item.bvid.clone(),
                         title: item.title.clone(),
                         uploader: item.uploader.clone(),
@@ -95,6 +96,13 @@ pub(crate) async fn resolve_lyrics(
     bvid: String,
     cid: i64,
     force: Option<bool>,
+    options: Option<lyrics::LyricsOptions>,
 ) -> Result<lyrics::ResolveOutcome, String> {
-    lyrics::resolve_lyrics(&bvid, cid, force.unwrap_or(false)).await
+    lyrics::resolve_lyrics(
+        &bvid,
+        cid,
+        force.unwrap_or(false),
+        options.unwrap_or_default(),
+    )
+    .await
 }

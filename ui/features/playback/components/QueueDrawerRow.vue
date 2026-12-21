@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { QueueDrawerRow } from "../queue-drawer-view.ts";
-import { formatDuration, normalizeDisplayTitle } from "../../../shared/track-utils.ts";
+import { formatDuration, normalizeDisplayTitle, songArtist, songTitle } from "../../../shared/track-utils.ts";
 import Icon from "../../../app/components/Icon.vue";
 import CoverImage from "../../library/components/CoverImage.vue";
 defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; playing?: boolean; batchSelection?: boolean; toggle: (row: QueueDrawerRow) => void; choose: (index: number, event?: MouseEvent) => void }>();
@@ -15,7 +15,7 @@ defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; playing?: b
         <span v-else class="queue-number">{{ index + 1 }}</span>
       </span>
       <CoverImage :src="row.entry.thumbnailUrl" bucket="thumb" :draggable="false" placeholder-class="queue-cover" />
-      <span class="queue-text"><span class="queue-title" :title="normalizeDisplayTitle(row.entry.title)">{{ normalizeDisplayTitle(row.entry.title) }}</span><span class="queue-meta" :title="row.entry.uploader">{{ row.entry.uploader }}</span></span>
+      <span class="queue-text"><span class="queue-title" :title="normalizeDisplayTitle(songTitle(row.entry))">{{ normalizeDisplayTitle(songTitle(row.entry)) }}</span><span class="queue-meta" :title="songArtist(row.entry)">{{ songArtist(row.entry) }}</span></span>
       <span class="queue-meta queue-duration">{{ formatDuration(row.entry.durationSeconds) }}</span>
     </template>
   </button>

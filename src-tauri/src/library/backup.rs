@@ -702,6 +702,31 @@ mod backup_tests {
     }
 
     #[test]
+    fn music_credits_survive_backup_alongside_legacy_tracks() {
+        let source = temp_root();
+        let target = temp_root();
+        let credits = serde_json::json!({"title":"歌名","artist":"歌手"});
+        let mut legacy = serde_json::json!({"bvid":"BV1GF4X6MEb1","title":"视频标题","uploader":"字幕组",
+            "thumbnailUrl":"","durationSeconds":200,"addedAt":"123","musicMetadata":credits});
+        let mut current = legacy.clone();
+        legacy.as_object_mut().unwrap().remove("musicMetadata");
+        current["bvid"] = serde_json::json!("BV1GF4X6MEb2");
+        let data = serde_json::json!({"version":1,"items":[legacy,current]});
+        fs::write(
+            source.join(FAVORITES_FILE),
+            serde_json::to_vec(&data).unwrap(),
+        )
+        .unwrap();
+        let archive = export_data_at(&source, Cursor::new(Vec::new())).unwrap();
+        import_data_at(&target, archive, crate::storage::write_bytes_atomic).unwrap();
+        let restored: serde_json::Value =
+            serde_json::from_slice(&fs::read(target.join(FAVORITES_FILE)).unwrap()).unwrap();
+        assert_eq!(restored["items"], data["items"]);
+        fs::remove_dir_all(source).unwrap();
+        fs::remove_dir_all(target).unwrap();
+    }
+
+    #[test]
     fn every_backup_json_file_round_trips() {
         let source = temp_root();
         let target = temp_root();
@@ -1081,6 +1106,7 @@ mod backup_tests {
             bvid: "BV1rW4y1Q7o7".into(),
             title: "new".into(),
             uploader: "u".into(),
+            music_metadata: None,
             thumbnail_url: String::new(),
             duration_seconds: 1,
         }

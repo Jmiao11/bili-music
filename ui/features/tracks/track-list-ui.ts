@@ -1,5 +1,5 @@
 import { formatPlayedAt } from "../recent/recent-state.ts";
-import { formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack } from "../../shared/track-utils.ts";
+import { formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, songTitle } from "../../shared/track-utils.ts";
 import { pagesUiVersion, pagesTriggerVersion, observedPagesBvid } from "../pages/pages-ui-state.ts";
 import { installBatchBarProjection, installRootListProjection, readLibraryFilter, setRootTrackList } from "./root-lists.ts";
 import type { BatchBarModel, TrackListTarget } from "./root-lists.ts";
@@ -230,7 +230,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     const duplicate = duplicates.get(identity) ?? 0; duplicates.set(identity, duplicate + 1);
     const hits = hit?.collectionHits ?? (terms.length ? entry
       ? libraryEntryMatch(entry, terms, projection.source === "playlist" ? "" : undefined)
-      : matchesLibraryTerms(terms, video.title, video.uploader) ? 0 : -1 : 0);
+      : matchesLibraryTerms(terms, video.title, video.uploader, video.musicMetadata?.title ?? "", video.musicMetadata?.artist ?? "") ? 0 : -1 : 0);
     if (hits < 0) continue;
     const collectionHits = hits;
     const collection = entry?.kind === "collection" ? entry : undefined;
@@ -269,7 +269,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
         const bvid = rowCollection ? "" : targetSession.video.bvid;
         openTrackContextMenu({
           kind: "row",
-          title: normalizeDisplayTitle(targetSession.video.title || targetSession.video.bvid),
+          title: normalizeDisplayTitle(songTitle(targetSession.video) || targetSession.video.bvid),
           bvid,
           collection: rowCollection,
           favorited: targetSession.favorited,
@@ -411,8 +411,8 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     const playing = active && state.playbackDisplay.sessionState === "playing";
     const previous = session.model;
     const rowVideo = video as TrackRowModel["video"];
-    const sameVideo = previous && (previous.video === video || previous.video.bvid === video.bvid && previous.video.title === video.title && previous.video.uploader === video.uploader && previous.video.thumbnailUrl === video.thumbnailUrl && previous.video.durationSeconds === video.durationSeconds && previous.video.playCount === rowVideo.playCount && previous.video.pubdate === rowVideo.pubdate);
-    const displayTitle = normalizeDisplayTitle(video.title);
+    const sameVideo = previous && (previous.video === video || previous.video.bvid === video.bvid && previous.video.title === video.title && previous.video.uploader === video.uploader && previous.video.musicMetadata?.title === video.musicMetadata?.title && previous.video.musicMetadata?.artist === video.musicMetadata?.artist && previous.video.thumbnailUrl === video.thumbnailUrl && previous.video.durationSeconds === video.durationSeconds && previous.video.playCount === rowVideo.playCount && previous.video.pubdate === rowVideo.pubdate);
+    const displayTitle = normalizeDisplayTitle(songTitle(video));
     const titleParts = terms.length ? libraryTitleParts(displayTitle, terms) : undefined;
     const oldParts = previous?.titleParts;
     const sameParts = titleParts === oldParts || Boolean(titleParts && oldParts && titleParts.length === oldParts.length && titleParts.every((part, idx) => part.match === oldParts[idx].match && part.text === oldParts[idx].text));
@@ -486,7 +486,7 @@ function renderSearchRows(state: Snapshot, search: SearchSnapshot, play: Play): 
 }
 function refreshSearchRows(state: Snapshot): void { if (searchProjection) projectRows("search", searchProjection, state, true); }
 function libraryEntryVideo(entry: Entry): Readonly<CommandContract.TrackSnapshotInput> {
-  return entry.kind === "video" ? entry.video : { ...entry.snapshot.items[0], title: entry.title, thumbnailUrl: entry.thumbnailUrl, durationSeconds: 0 };
+  return entry.kind === "video" ? entry.video : { ...entry.snapshot.items[0], musicMetadata: undefined, title: entry.title, thumbnailUrl: entry.thumbnailUrl, durationSeconds: 0 };
 }
 function renderLibraryTrackRows(_host: HTMLElement, state: Snapshot, videos: Snapshot["library"]["favorites"], source: "favorites" | "playlist", playlistId: string, unavailable: Snapshot["library"]["unavailableBvids"], visual: LibraryDragVisual | null, handlers: LibraryDragHandlers, play: Play): void {
   const projection = source === "favorites" ? favoritesProjection ??= createProjection(state, source, play) : playlistProjection ??= createProjection(state, source, play);

@@ -196,6 +196,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   resolve_lyrics: fixtureResolveOutcomeSome,
   get_lyrics_binding: fixtureLyricsBinding,
   set_lyrics_binding: null,
+  reject_lyrics_candidates: null,
   clear_lyrics_binding: null,
   get_recommendations: {version:1,items:[fixtureSearchVideoSome],generated_at:1,description:"合成"},
   export_data: "sample",

@@ -12,6 +12,7 @@ fn bv(n: u32) -> String {
 
 fn played(n: u32, age: u64, nickname: &str) -> PlayHistoryItem {
     PlayHistoryItem {
+        music_metadata: None,
         bvid: bv(n),
         title: format!("合成种子 {n}"),
         uploader: nickname.into(),
@@ -27,6 +28,7 @@ fn played(n: u32, age: u64, nickname: &str) -> PlayHistoryItem {
 
 fn favorite(n: u32, nickname: &str) -> library::TrackSnapshot {
     library::TrackSnapshot {
+        music_metadata: None,
         bvid: bv(n),
         title: format!("合成收藏 {n}"),
         uploader: nickname.into(),

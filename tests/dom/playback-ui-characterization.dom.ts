@@ -79,11 +79,15 @@ test("playback real DOM immersive phases preserve hidden projection transition a
 
 test("lyrics real DOM preserves placeholder highlight geometry and the hidden-to-open first-highlight phase", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
-  h.reply(async command => command === "resolve_lyrics" ? { status: "auto", lyrics: { hasLyric: true, lrc: "[00:00]第一行\n[00:10]第二行\n[00:20]第三行" }, songName: "测试曲", offsetMs: 0 } : null);
+  h.reply(async command => command === "resolve_lyrics" ? { status: "auto", lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "第一行" }, { time: 10, text: "第二行" }, { time: 20, text: "第三行" }] }, songName: "测试曲", offsetMs: 0 } : null);
   h.media.currentTime = 12;
   h.window.dispatchEvent(new h.window.CustomEvent("bili-track-changed", { detail: { bvid: "BV0000000001", cid: 11 } })); await h.microtasks();
+  assert.equal(h.calls.filter(call => call.command === "resolve_lyrics").length, 0);
+  h.store.actions.playbackDisplay.showImmersive();
+  h.store.actions.playbackDisplay.setImmersiveOpen(true);
+  await h.microtasks();
   const lines = h.node("lyrics-lines"); assert.equal(lines.children.length, 3); assert.equal(lines.children[1].classList.contains("is-active"), true);
-  assert.deepEqual(h.scrolls.at(-1), { top: 100, behavior: "smooth" });
+  assert.deepEqual(h.scrolls.at(-1), { top: 0, behavior: "smooth" });
   const count = h.scrolls.length; h.node("immersive-player").hidden = false; h.dispatch(h.audio, "timeupdate"); assert.equal(h.scrolls.length, count);
   h.media.currentTime = 22; h.dispatch(h.audio, "timeupdate"); assert.equal(lines.children[2].classList.contains("is-active"), true); assert.deepEqual(h.scrolls.at(-1), { top: 80, behavior: "smooth" });
   h.dispatch(h.node("lyrics-mode-toggle"), "click"); assert.equal(lines.classList.contains("mode-full"), true); assert.equal(lines.querySelectorAll(".is-active").length, 0);
@@ -109,6 +113,7 @@ test("lyrics real DOM manual draft remains uncontrolled and candidate UI keeps e
   for (let i = 0; i < 20; i++) h.store.actions.playbackDisplay.observeProgress({ currentTime: i, duration: 100, paused: true, ended: false, playbackRate: 1 });
   assert.equal(input.value, "未提交草稿"); assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
   h.reply(async command => command === "resolve_lyrics" ? { status: "candidates", candidates: [{ song_id: "1", name: "候选", singer: "作者" }], usedKeyword: "测试" } : []);
+  h.store.actions.playbackDisplay.showImmersive(); h.store.actions.playbackDisplay.setImmersiveOpen(true);
   h.window.dispatchEvent(new h.window.CustomEvent("bili-track-changed", { detail: { bvid: "BV0000000001", cid: 11 } })); await h.microtasks();
   assert.equal(h.node("lyrics-placeholder").textContent, "未自动匹配到歌词"); assert.equal(h.node("lyrics-match-hint").textContent, "“测试”有多个可能结果");
   assert.equal(h.node("lyrics-candidates").textContent, "候选 - 作者都不是"); assert.equal(h.node("lyrics-match").hidden, false);
@@ -170,8 +175,9 @@ import { nextDomEventTurn } from "./event-turn.ts";
 
 test("unchanged lyric visibility still cancels and resets the existing idle timer", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
-  h.reply(async command => command === "resolve_lyrics" ? { status: "auto", songName: "计时曲目", lyrics: { hasLyric: true, lrc: "[00:00]歌词" } } : null);
+  h.reply(async command => command === "resolve_lyrics" ? { status: "auto", songName: "计时曲目", lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "歌词" }] } } : null);
   await nextDomEventTurn();
+  h.store.actions.playbackDisplay.showImmersive(); h.store.actions.playbackDisplay.setImmersiveOpen(true);
   h.window.dispatchEvent(new h.window.CustomEvent("bili-track-changed", { detail: { bvid: "BV0000000001", cid: 11 } })); await h.microtasks();
   assert.equal([...h.timers.values()].filter(timer => timer.delay === 3000).length, 1);
   let notifications = 0; h.store.subscribe(() => { notifications++; });

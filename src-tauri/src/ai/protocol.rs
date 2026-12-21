@@ -57,6 +57,7 @@ pub(super) struct BuiltRequest {
 pub(super) enum RequestPurpose {
     Default,
     Recommendation,
+    Lyrics,
 }
 
 // 只扩展已经实测的服务商/模型组合；同名第三方网关保持原请求结构。

@@ -1,5 +1,5 @@
 import type { HomeSnapshot } from "../../store/app-state.ts";
-import { normalizeDisplayTitle } from "../../shared/track-utils.ts";
+import { normalizeDisplayTitle, songArtist, songTitle } from "../../shared/track-utils.ts";
 import type { HomeFeed } from "./home-view.ts";
 
 type DiscoveryTrack = HomeSnapshot["ranking"][number];
@@ -31,7 +31,7 @@ function preview(tracks: readonly DiscoveryTrack[], offset: number, size: number
   let next = start;
   for (let i = 0; i < tracks.length && rows.length < size; i++) {
     const track = tracks[(start + i) % tracks.length];
-    const name = track.uploader.trim().toLowerCase();
+    const name = songArtist(track).trim().toLowerCase();
     const count = artists.get(name) ?? 0;
     if (count >= 2) continue;
     artists.set(name, count + 1);
@@ -150,11 +150,11 @@ function diversePreview(tracks: readonly DiscoveryTrack[], offset: number, size:
       for (let i = 0; i < tracks.length && rows.length < size; i++) {
         const track = tracks[(start + i) % tracks.length];
         if (Boolean(reserved?.has(track.bvid.toLowerCase())) !== deferred || rows.includes(track)) continue;
-        const artist = track.uploader.trim().toLowerCase();
+        const artist = songArtist(track).trim().toLowerCase();
         const count = artists.get(artist) ?? 0;
         if (count >= limit) continue;
         if (reserved && limit === 1) {
-          const key = parseDisplayTitle(track.title).normalizedKey;
+          const key = parseDisplayTitle(songTitle(track)).normalizedKey;
           if (key.length >= 3 && titles.has(key)) continue;
           titles.add(key);
         }

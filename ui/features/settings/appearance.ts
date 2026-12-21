@@ -803,6 +803,7 @@ installSettingsCallbacks({
 window.addEventListener("bilibili-music-audio-cache-updated", () => {
   if (getSettingsSnapshot().session.panelOpen) refreshAudioCacheUsage();
 });
+installSettingsCallbacks({ lyricsSource: (name, value) => getSettingsActions().setLyricsPreference(name, value) });
 
 installSettingsCallbacks({
   playbackProgressMode: value => {
@@ -986,6 +987,7 @@ initializeTrackColumnPreferences();
 initializeShortcutSettings();
 getSettingsActions().restoreAudioQuality();
 getSettingsActions().restorePlaybackProgressMode();
+getSettingsActions().restoreLyricsPreferences();
 applyTheme(readSettingsPreference(THEME_KEY), false);
 applyVolume(localStorage.getItem(VOLUME_KEY), false);
 initializeLoudnessNormalization();

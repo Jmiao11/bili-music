@@ -29,6 +29,8 @@ pub struct PlayHistoryItem {
     pub bvid: String,
     pub title: String,
     pub uploader: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music_metadata: Option<crate::ranking::MusicMetadata>,
     pub thumbnail_url: String,
     pub duration_seconds: u64,
     pub last_played_at: String,
@@ -203,6 +205,7 @@ fn record_play_with_page_at(
         item.bvid = bvid;
         item.title = clean_text(&track.title, "Untitled video");
         item.uploader = clean_text(&track.uploader, "Unknown UP");
+        item.music_metadata = track.music_metadata.or(item.music_metadata);
         item.thumbnail_url = track.thumbnail_url.trim().to_owned();
         item.duration_seconds = track.duration_seconds;
         item.last_played_at = now;
@@ -218,6 +221,7 @@ fn record_play_with_page_at(
                 bvid,
                 title: clean_text(&track.title, "Untitled video"),
                 uploader: clean_text(&track.uploader, "Unknown UP"),
+                music_metadata: track.music_metadata,
                 thumbnail_url: track.thumbnail_url.trim().to_owned(),
                 duration_seconds: track.duration_seconds,
                 last_played_at: now,
@@ -413,9 +417,39 @@ mod tests {
             bvid: bvid.to_owned(),
             title: " title ".to_owned(),
             uploader: " uploader ".to_owned(),
+            music_metadata: None,
             thumbnail_url: " https://example.test/cover ".to_owned(),
             duration_seconds: 123,
         }
+    }
+
+    #[test]
+    fn replay_without_music_fields_preserves_the_original_song_identity() {
+        let root = test_path();
+        fs::create_dir(&root).unwrap();
+        let path = root.join(PLAY_HISTORY_FILE);
+        let guard = crate::storage::lock_storage().unwrap();
+        let bvid = "BV1GF4X6MEb1";
+        let mut song = history_input(bvid);
+        song.music_metadata = Some(crate::ranking::MusicMetadata {
+            title: "歌名".into(),
+            artist: "演唱者".into(),
+        });
+        for track in [song, history_input(bvid)] {
+            record_play_at(&guard, || Ok(path.clone()), track).unwrap();
+        }
+        let rows = get_play_history_at(&guard, || Ok(path.clone())).unwrap();
+        let row = &rows[0];
+        assert_eq!(
+            (row.title.as_str(), row.uploader.as_str()),
+            ("title", "uploader")
+        );
+        let song = row.music_metadata.as_ref().unwrap();
+        assert_eq!(
+            (song.title.as_str(), song.artist.as_str()),
+            ("歌名", "演唱者")
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn history_search_item(keyword: &str, count: u64) -> super::SearchHistoryItem {
@@ -431,6 +465,7 @@ mod tests {
             bvid: bvid.to_owned(),
             title: "old title".to_owned(),
             uploader: "old uploader".to_owned(),
+            music_metadata: None,
             thumbnail_url: "old cover".to_owned(),
             duration_seconds: 1,
             last_played_at: "seed".to_owned(),

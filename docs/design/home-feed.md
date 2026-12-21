@@ -2,7 +2,7 @@
 
 “发现音乐”复用游客客户端和现有播放器。音乐热门请求 ranking/v2 的 rid=1003、type=all，按 pid_v2=1003 筛选。tname 或 tnamev2 为乐评盘点、音乐教学时丢弃，标题复用搜索降权词作硬过滤。保留 60 至 600 秒（含边界），按服务端顺序以 BV 去重，最多 12 条。
 
-新歌速递请求 x/centralization/interface/new/music，读取顶层 bvid、music_title、author 和 cover。去掉空 BV、同栏重复及热门栏已有 BV 后取前 8 条。缺时长沿用曲目行占位，点击才解析 BV。每栏点击只接管自己的列表。
+新歌速递请求 x/centralization/interface/new/music，按顶层 bvid 取视频，music_title 和 author 分别保存到 musicMetadata.title 和 musicMetadata.artist。首页和曲目列表优先展示音乐信息，缺项沿用视频字段。仅在歌名、歌手齐全时将二者用作歌词匹配的明确署名。视频标题和 UP 主只取视频字段或同 BV 的 related_archive，封面取 cover。去掉空 BV、同栏重复及热门栏已有 BV 后取前 8 条。缺时长沿用曲目行占位，点击才解析 BV。每栏点击只接管自己的列表。
 
 ## 为你推荐
 

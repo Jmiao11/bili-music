@@ -439,6 +439,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         const sameSongs = reply.newSongs.length === home().newSongs.length && reply.newSongs.every((row, i) => {
           const prior = home().newSongs[i];
           return row.bvid === prior.bvid && row.title === prior.title && row.uploader === prior.uploader &&
+            row.musicMetadata?.title === prior.musicMetadata?.title && row.musicMetadata?.artist === prior.musicMetadata?.artist &&
             row.durationSeconds === prior.durationSeconds && row.thumbnailUrl === prior.thumbnailUrl;
         });
         const newSongs = reply.sequence >= feedSequence && !sameSongs ? reply.newSongs.map(normalizeTrack) : home().newSongs;

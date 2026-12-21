@@ -1486,7 +1486,8 @@ audio.addEventListener("timeupdate", event => {
   if (!snapshot.bvid) return;
   getSessionActions().setPlayRecorded(true);
   const page = currentVideoPage() ?? getSessionSnapshot().currentPages[0];
-  invoke("record_play", { track: snapshot, lastCid: page?.cid ?? null, lastPage: page?.page ?? null, lastPartName: page?.part ?? null }).catch(() => {});
+  const musicMetadata = getQueueActions().activeTrack()?.musicMetadata;
+  invoke("record_play", { track: musicMetadata ? { ...snapshot, musicMetadata } : snapshot, lastCid: page?.cid ?? null, lastPage: page?.page ?? null, lastPartName: page?.part ?? null }).catch(() => {});
 });
 }
 

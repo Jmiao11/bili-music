@@ -305,6 +305,33 @@ pub(crate) mod tests {
     fn v1() -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({"version":1,"items":[track("原视频")]})).unwrap()
     }
+
+    #[test]
+    fn music_fields_round_trip_through_legacy_and_typed_entries_and_queue() {
+        use crate::library::{playback_state::PlaybackQueueEntry, snapshot_from_input_at};
+
+        let mut json = serde_json::to_value(track("原视频")).unwrap();
+        assert!(json.get("musicMetadata").is_none());
+        json["musicMetadata"] = serde_json::json!({"title":"曲名","artist":"演唱者"});
+        let input = serde_json::from_value(json.clone()).unwrap();
+        let video = snapshot_from_input_at(input, "1".into()).unwrap();
+        assert_eq!(serde_json::to_value(&video).unwrap(), json);
+        let queue = serde_json::to_value(PlaybackQueueEntry::from(video.clone())).unwrap();
+        assert_eq!(
+            serde_json::from_value::<PlaybackQueueEntry>(queue)
+                .unwrap()
+                .video,
+            video
+        );
+        let entries = vec![LibraryEntry::from(video)];
+        for version in [1, 2] {
+            let json = entries_json(&entries, version).unwrap();
+            assert_eq!(
+                decode_entries(version, serde_json::from_value(json).unwrap()).unwrap(),
+                entries
+            );
+        }
+    }
     fn stored_version(path: &Path) -> u64 {
         serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap()["version"]
             .as_u64()
@@ -453,6 +480,7 @@ pub(crate) mod tests {
             bvid: collection().anchor_bvid,
             title: "单视频".to_owned(),
             uploader: "作者".to_owned(),
+            music_metadata: None,
             thumbnail_url: String::new(),
             duration_seconds: 1,
         };
@@ -558,6 +586,7 @@ pub(crate) mod tests {
             bvid: data.anchor_bvid.clone(),
             title: "单视频".to_owned(),
             uploader: "作者".to_owned(),
+            music_metadata: None,
             thumbnail_url: String::new(),
             duration_seconds: 60,
         };

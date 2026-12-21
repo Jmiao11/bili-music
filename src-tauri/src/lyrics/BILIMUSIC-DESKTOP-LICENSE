@@ -1,0 +1,37 @@
+BiliMusic-Desktop
+https://github.com/licpp/BiliMusic-Desktop/tree/ed51a63cbb0554d5caec5679d33febf186f76551
+
+Adapted song identification and test scenarios:
+src/domain/songIdentity.ts, src/domain/musicLexicon.ts,
+src/domain/automaticLyrics.ts, src/domain/lrc.ts (bestCandidate),
+src/services/songLookup.ts, src/services/songRecognition.ts (local/cache),
+tests/song-recognition.test.mjs, tests/lyric-query.test.mjs,
+tests/automatic-lyrics.test.mjs.
+
+Bundled seed: src/domain/musicLexiconSeed.json (2026.12.09.5).
+The upstream generator scripts/build_music_lexicon.py uses public artist and
+song metadata from QQ Music and NetEase and supports optional MusicBrainz
+input. No separate license for the seed is specified in the repository.
+The following notice covers the upstream project's contributions.
+
+MIT License
+
+Copyright (c) 2026 BiliMusic Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

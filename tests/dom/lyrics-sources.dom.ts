@@ -1,0 +1,478 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { deferred, responses, track } from "./tracks-fixture.ts";
+import { playbackFixture } from "./playback-ui-fixture.ts";
+import { controlsSettingsFixture, settingsReply } from "./controls-settings-fixture.ts";
+import { nextDomEventTurn } from "./event-turn.ts";
+
+type PlaybackFixture = Awaited<ReturnType<typeof playbackFixture>>;
+
+function openImmersive(h: PlaybackFixture): void {
+  h.store.actions.playbackDisplay.showImmersive();
+  h.store.actions.playbackDisplay.setImmersiveOpen(true);
+}
+
+function closeImmersive(h: PlaybackFixture): void {
+  h.store.actions.playbackDisplay.setImmersiveOpen(false);
+}
+
+function changeTrack(h: PlaybackFixture, bvid: string, cid: number): void {
+  h.window.dispatchEvent(new h.window.CustomEvent("bili-track-changed", { detail: { bvid, cid } }));
+}
+
+function setCurrentTrack(h: PlaybackFixture, title: string, durationSeconds = 200): void {
+  h.store.actions.playbackDisplay.setCurrentTrack({ bvid: track(1).bvid, title, uploader: "作者", thumbnailUrl: "", durationSeconds, hasCurrent: true });
+}
+
+function resolveCalls(h: PlaybackFixture) {
+  return h.calls.filter(call => call.command === "resolve_lyrics");
+}
+
+function resolveOptions(h: PlaybackFixture): CommandContract.LyricsOptions | undefined {
+  return (resolveCalls(h).at(-1)?.args as { options?: CommandContract.LyricsOptions } | undefined)?.options;
+}
+
+test("lyrics resolve only while visible and send local options with source defaults", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async command => command === "resolve_lyrics" ? { status: "none", lyrics: null, offset_ms: 0 } : responses()(command));
+  setCurrentTrack(h, "周杰伦《晴天》", 200);
+  h.store.actions.playbackSession.setCurrentPages([
+    { page: 1, cid: 11, part: "P1 晴天", durationSeconds: 240 },
+    { page: 2, cid: 22, part: "P2 终点", durationSeconds: 180 },
+  ]);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(resolveCalls(h).length, 0);
+  openImmersive(h); await h.microtasks();
+  assert.equal(resolveCalls(h).length, 1);
+  assert.deepEqual(resolveCalls(h)[0].args.options, {
+    vkeys: true, lrclib: true, autoAi: false, useAi: false,
+    title: "周杰伦《晴天》", part: "P1 晴天", duration: 240,
+  });
+  closeImmersive(h); await h.microtasks();
+  openImmersive(h); await h.microtasks();
+  assert.equal(resolveCalls(h).length, 1);
+});
+
+test("closing stops lyrics requests and stale results are ignored", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred();
+  h.reply(async command => command === "resolve_lyrics" ? gate.promise : responses()(command));
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(resolveCalls(h).length, 1);
+  closeImmersive(h);
+  gate.resolve({ status: "candidates", candidates: [{ song_id: "old", name: "旧候选", singer: "作者" }], lyrics: null });
+  await h.microtasks();
+  assert.equal(h.store.getState().lyricsDisplay.candidates.length, 0);
+  assert.equal(h.node("lyrics-candidates").children.length, 0);
+  h.reply(async command => command === "resolve_lyrics" ? { status: "auto", songName: "新曲", offset_ms: 0, lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "新歌词" }] } } : responses()(command));
+  openImmersive(h); await h.microtasks();
+  assert.equal(resolveCalls(h).length, 2);
+  assert.equal(h.node("lyrics-lines").textContent, "新歌词");
+});
+
+test("track and page changes keep only the current lyrics response", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const first = deferred(), second = deferred();
+  let count = 0;
+  h.reply(async command => {
+    if (command === "resolve_lyrics") return (++count === 1 ? first : second).promise;
+    return responses()(command);
+  });
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  assert.equal(resolveCalls(h).length, 2);
+  second.resolve({ status: "auto", offset_ms: 0, lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "第二分P" }] } });
+  await h.microtasks();
+  assert.equal(h.node("lyrics-lines").textContent, "第二分P");
+  first.resolve({ status: "auto", offset_ms: 0, lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "旧分P" }] } });
+  await h.microtasks();
+  assert.equal(h.node("lyrics-lines").textContent, "第二分P");
+});
+
+test("manual candidate binding keeps the latest selection and renders nested candidates", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async command => {
+    if (command === "resolve_lyrics") return { status: "candidates", candidates: [
+        { candidate: { song_id: "a", name: "候选A", singer: "甲", duration: 180 }, score: 0.4 },
+        { candidate: { song_id: "b", name: "候选B", singer: "乙", duration: 180 }, score: 0.3 },
+      ], used_keyword: "测试", lyrics: null };
+    if (command === "get_lyrics_by_id") return { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "绑定完成" }] };
+    if (command === "set_lyrics_binding") return null;
+    return responses()(command);
+  });
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  const buttons = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-candidate:not(.lyrics-candidate-none)")];
+  assert.deepEqual(buttons.map(button => button.textContent?.trim()), ["候选A - 甲", "候选B - 乙"]);
+  h.dispatch(buttons[0], "click");
+  h.dispatch(buttons[1], "click");
+  await h.microtasks();
+  const bindings = h.calls.filter(call => call.command === "set_lyrics_binding");
+  assert.equal(bindings.length, 1);
+  assert.deepEqual(bindings[0].args, { bvid: track(1).bvid, cid: 11, songId: "b", songName: "候选B", singer: "乙" });
+  assert.equal(resolveOptions(h)?.useAi, false);
+  assert.equal(h.node("lyrics-lines").textContent, "绑定完成");
+});
+
+test("song credits override video labels in discovery, favorites and the queue without altering the track", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const song = { ...track(1), title: "『4K中字』SOLITAIRE - Alan Walker", uploader: "字幕组", musicMetadata: { title: "SOLITAIRE", artist: "Alan Walker" } };
+  const other = { ...track(2), title: "未命名视频", uploader: "未知 UP 主", musicMetadata: { title: "晴天", artist: "周杰伦" } };
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command === "get_music_ranking") return {
+      section: { date: args.today, fetchedAt: h.clock(), items: [] }, newSongs: [song, other],
+      sequence: 1, error: null, restricted: false, requestAt: null,
+    };
+    if (command === "toggle_favorite") return { favorited: true, items: [{ kind: "video", entryId: "song", video: song }] };
+    return responses()(command);
+  });
+  await h.home.refreshAiKeyState();
+  const text = (selector: string) => h.doc.querySelector(selector)?.textContent;
+  assert.equal(text(".discover-spotlight h3"), "SOLITAIRE");
+  assert.equal(text(".discover-spotlight-artist"), "Alan Walker");
+  assert.equal(text("#discover-new .discover-song strong"), "晴天");
+  assert.equal(text("#discover-new .discover-song-up"), "周杰伦");
+  h.store.actions.openHomeSection("newSongs");
+  assert.equal(text("#home-new-songs .track-title"), "SOLITAIRE");
+  assert.equal(text("#home-new-songs .track-up"), "Alan Walker");
+  await h.store.actions.library.toggleFavorite(song);
+  h.store.actions.settings.navigate("favorites");
+  assert.equal(text("#favorites-list .track-title"), "SOLITAIRE");
+  assert.equal(text("#favorites-list .track-up"), "Alan Walker");
+  const queue = h.store.actions.playbackQueue;
+  queue.replaceQueue([song, track(3)]);
+  queue.selectIndex(0, false, null);
+  await nextDomEventTurn();
+  h.dispatch(h.node("queue-position"), "click"); h.raf();
+  assert.equal(text(".queue-title"), "SOLITAIRE");
+  assert.equal(text(".queue-text .queue-meta"), "Alan Walker");
+  assert.equal(text('[data-queue-index="1"] .queue-title'), track(3).title);
+  assert.equal(queue.activeTrack()?.title, song.title);
+  assert.equal(queue.activeTrack()?.uploader, song.uploader);
+});
+
+test("new song metadata survives playback, queue persistence and favorites without rewriting the video fields", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const musicMetadata = { title: "SOLITAIRE", artist: "Alan Walker" };
+  const song = { ...track(1), title: "未命名视频", uploader: "未知 UP 主", musicMetadata };
+  const video = { ...track(1), title: "『4K中字』SOLITAIRE - Alan Walker", uploader: "字幕组" };
+  h.reply(async (command, args) => {
+    if (command === "get_music_ranking") return {
+      section: { date: args.today, fetchedAt: h.clock(), items: [] }, newSongs: [song],
+      sequence: 1, error: null, restricted: false, requestAt: null,
+    };
+    if (command === "get_video_pages") return [{ page: 1, cid: 11, part: video.title, durationSeconds: 60 }];
+    if (command === "prepare_audio") return { ...video, audioUrl: "http://127.0.0.1/audio/fixture" };
+    if (command === "resolve_lyrics") return { status: "none" };
+    if (command === "toggle_favorite") return { favorited: true, items: [{ kind: "video", entryId: "song", video: args.track }] };
+    return responses()(command);
+  });
+  await h.home.loadHomeRanking();
+  const releases = h.store.getState().home.newSongs;
+  assert.equal(releases[0].title, "未命名视频");
+  assert.equal(releases[0].uploader, "未知 UP 主");
+  assert.deepEqual(releases[0].musicMetadata, musicMetadata);
+  const queue = h.store.actions.playbackQueue;
+  queue.replaceQueue([track(2)]);
+  queue.selectIndex(0, false, null);
+  h.core.queueVideoNext(releases[0]);
+  const saved = queue.persistedQueue();
+  assert.deepEqual(saved[1].musicMetadata, musicMetadata);
+  assert.equal(saved[1].title, song.title);
+  queue.replaceQueue(saved);
+  openImmersive(h);
+  h.core.playQueueIndex(1);
+  await h.microtasks();
+  assert.equal(resolveOptions(h)?.title, video.title);
+  assert.deepEqual(resolveOptions(h)?.musicMetadata, musicMetadata);
+  assert.equal(resolveOptions(h)?.recommendation, undefined);
+  const current = h.store.getState().playbackDisplay.currentTrack.actionTrack!;
+  assert.equal(current.title, video.title);
+  assert.equal(current.uploader, video.uploader);
+  await h.store.actions.library.toggleFavorite(current);
+  assert.deepEqual(h.calls.find(call => call.command === "toggle_favorite")?.args.track, current);
+  const favorite = h.store.getState().library.favorites[0];
+  assert.equal(favorite.kind, "video");
+  assert.deepEqual(favorite.video.musicMetadata, musicMetadata);
+  h.store.actions.playbackSession.setCurrentPages([{ page: 2, cid: 22, part: "其他曲目", durationSeconds: 186 }]);
+  changeTrack(h, song.bvid, 22); await h.microtasks();
+  assert.equal(resolveOptions(h)?.musicMetadata, undefined);
+  assert.equal(resolveOptions(h)?.part, "其他曲目");
+});
+
+test("lyrics keep the home recommendation separate from the original title and scoped to a single video", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const original = "『4K中字』SOLITAIRE - Alan Walker";
+  const suggestion = { ...track(1), title: "SOLITAIRE", uploader: "字幕组" };
+  h.reply(async command => {
+    if (command === "get_ai_config") return { hasKey: true };
+    if (command === "get_saved_recommendations") return [suggestion];
+    if (command === "resolve_lyrics") return { status: "none" };
+    return responses()(command);
+  });
+  await h.home.refreshAiKeyState();
+  openImmersive(h);
+  setCurrentTrack(h, original);
+  changeTrack(h, suggestion.bvid, 11); await h.microtasks();
+  assert.equal(resolveOptions(h)?.title, original);
+  assert.deepEqual(resolveOptions(h)?.recommendation, { title: "SOLITAIRE", artist: "" });
+  h.store.actions.playbackDisplay.setCurrentTrack({ ...track(2), hasCurrent: true });
+  changeTrack(h, track(2).bvid, 22); await h.microtasks();
+  assert.equal(resolveOptions(h)?.recommendation, undefined);
+  setCurrentTrack(h, original);
+  changeTrack(h, suggestion.bvid, 11); await h.microtasks();
+  assert.equal(resolveOptions(h)?.recommendation?.title, "SOLITAIRE");
+  h.store.actions.playbackSession.setCurrentPages([{ page: 2, cid: 33, part: "其他曲目", durationSeconds: 186 }]);
+  changeTrack(h, suggestion.bvid, 33); await h.microtasks();
+  assert.equal(resolveOptions(h)?.recommendation, undefined);
+  assert.equal(resolveOptions(h)?.part, "其他曲目");
+  assert.equal(h.calls.filter(call => call.command === "get_saved_recommendations").length, 1);
+});
+
+test("lyrics use the original video title and the same CID's cached part and duration", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const video = { ...track(1), title: "现场合集" };
+  h.reply(async command => command === "resolve_lyrics" ? { status: "none" } : responses()(command));
+  h.store.actions.playbackDisplay.setCurrentTrack({ ...video, title: "晴天", hasCurrent: true }, video);
+  h.store.actions.pages.remember(video.bvid, { videos: 2, pages: [
+    { page: 1, cid: 11, part: "晴天", duration: 184 },
+    { page: 2, cid: 22, part: "夜曲", duration: 210 },
+  ] });
+  openImmersive(h);
+  changeTrack(h, video.bvid, 11); await h.microtasks();
+  assert.equal(resolveOptions(h)?.title, "现场合集");
+  assert.equal(resolveOptions(h)?.part, "晴天");
+  assert.equal(resolveOptions(h)?.duration, 184);
+});
+
+test("lyrics distinguish source failures, restrictions and plain text and reject only shown candidates", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  let status = "plain";
+  h.reply(async command => command === "resolve_lyrics" ? {
+    status, lyrics: { hasLyric: true, plainText: "不展示", lines: [] },
+    candidates: status === "error" ? [{ song_id: "a", name: "甲" }, { song_id: "b", name: "乙" }] : [],
+  } : null);
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(h.node("lyrics-placeholder").textContent, "歌词暂无时间轴");
+  assert.equal(h.node("lyrics-lines").textContent, "");
+  status = "blocked";
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  assert.equal(h.node("lyrics-placeholder").textContent, "歌词请求受限，请稍后再试");
+  status = "error";
+  changeTrack(h, track(1).bvid, 33); await h.microtasks();
+  assert.equal(h.node("lyrics-placeholder").textContent, "歌词服务暂时不可用");
+  closeImmersive(h);
+  openImmersive(h); await h.microtasks();
+  assert.equal(resolveCalls(h).length, 4);
+  await nextDomEventTurn();
+  h.dispatch(h.node("lyrics-candidates").lastElementChild!, "click"); await h.microtasks();
+  assert.deepEqual(h.calls.find(call => call.command === "reject_lyrics_candidates")?.args, {
+    bvid: track(1).bvid, cid: 33, songIds: ["a", "b"],
+  });
+  h.dispatch(h.node("lyrics-match-rematch"), "click"); await h.microtasks();
+  assert.equal(resolveCalls(h).at(-1)?.args.force, true);
+});
+
+test("loading plain, failed or stale candidate lyrics never replaces the manual binding", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred();
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return { status: "bound", lyrics: { hasLyric: true, lines: [{ time: 0, text: "已绑定" }] } };
+    if (command === "search_lyrics_songs") return ["plain", "err", "late"].map(song_id => ({ song_id, name: song_id }));
+    if (command === "get_lyrics_by_id") {
+      if (args.songId === "plain") return { hasLyric: true, lines: [], plainText: "纯文本" };
+      if (args.songId === "err") throw Error("synthetic detail error");
+      return gate.promise;
+    }
+    return responses()(command);
+  });
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  h.dispatch(h.node("lyrics-match-manual"), "click");
+  h.node<HTMLInputElement>("lyrics-manual-input").value = "版本";
+  h.dispatch(h.node("lyrics-manual-search"), "click");
+  await h.microtasks(); await nextDomEventTurn();
+  const buttons = h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-manual-result");
+  h.dispatch(buttons[0], "click"); await h.microtasks();
+  assert.match(h.node("lyrics-match-hint").textContent!, /暂无时间轴/);
+  h.dispatch(buttons[1], "click"); await h.microtasks();
+  assert.match(h.node("lyrics-match-hint").textContent!, /加载歌词失败/);
+  assert.equal(h.node("lyrics-lines").textContent, "已绑定");
+  h.dispatch(buttons[2], "click"); await h.microtasks();
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  gate.resolve({ hasLyric: true, lines: [{ time: 0, text: "旧选择" }] }); await h.microtasks();
+  assert.equal(h.node("lyrics-lines").textContent, "已绑定");
+  assert.equal(h.calls.some(call => call.command === "set_lyrics_binding"), false);
+});
+
+test("manual lyrics search sends local options and ignores stale results", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred();
+  h.reply(async command => {
+    if (command === "resolve_lyrics") return { status: "none", lyrics: null, offset_ms: 0 };
+    if (command === "search_lyrics_songs") return gate.promise;
+    return responses()(command);
+  });
+  h.store.actions.settings.setLyricsPreference("lrclib", false);
+  setCurrentTrack(h, "本地歌名", 200);
+  h.store.actions.playbackSession.setCurrentPages([{ page: 2, cid: 22, part: "P2 副歌", durationSeconds: 200 }]);
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  h.dispatch(h.node("lyrics-match-manual"), "click");
+  h.node<HTMLInputElement>("lyrics-manual-input").value = "晴天";
+  h.dispatch(h.node("lyrics-manual-search"), "click");
+  await h.microtasks();
+  const search = h.calls.find(call => call.command === "search_lyrics_songs");
+  assert.deepEqual(search?.args, {
+    keyword: "晴天",
+    options: { vkeys: true, lrclib: false, autoAi: false, useAi: false, title: "本地歌名", part: "P2 副歌", duration: 200 },
+  });
+  h.dispatch(h.node("lyrics-match-manual"), "click");
+  gate.resolve([{ song_id: "x", name: "旧结果", singer: "作者", duration: 100 }]);
+  await h.microtasks();
+  assert.equal(h.store.getState().lyricsDisplay.results.length, 0);
+  assert.equal(h.store.getState().lyricsDisplay.manualBusy, false);
+  assert.equal(h.node("lyrics-manual-results").hidden, true);
+});
+
+test("rematch keeps manual binding and offset and flushes pending calibration", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return args.force
+      ? { status: "auto", songName: "重匹配", offset_ms: 500, lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "重匹配歌词" }] } }
+      : { status: "auto", songName: "初匹配", offset_ms: 0, lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "初匹配歌词" }] } };
+    if (command === "clear_lyrics_binding") return null;
+    return responses()(command);
+  });
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  h.dispatch(h.node("lyrics-offset-plus"), "click");
+  assert.equal(h.node("lyrics-offset-value").textContent, "+0.5s");
+  h.dispatch(h.node("lyrics-match-rematch"), "click");
+  await h.microtasks();
+  assert.equal(h.calls.filter(call => call.command === "clear_lyrics_binding").length, 0);
+  const writes = h.calls.filter(call => call.command === "set_lyrics_offset");
+  assert.deepEqual(writes.at(-1)?.args, { bvid: track(1).bvid, cid: 11, offsetMs: 500 });
+  const rematchCall = resolveCalls(h).at(-1)!;
+  assert.equal(rematchCall.args.force, true);
+  assert.equal(h.node("lyrics-offset-value").textContent, "+0.5s");
+  assert.equal(h.node("lyrics-lines").textContent, "重匹配歌词");
+});
+
+test("calibration changes during resolve retry the current lyrics request", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  let attempts = 0;
+  h.reply(async command => {
+    if (command === "resolve_lyrics") {
+      attempts++;
+      if (attempts === 1) throw Error("歌词绑定或校准已变化");
+      return { status: "auto", offset_ms: 500, lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "重试歌词" }] } };
+    }
+    return responses()(command);
+  });
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(attempts, 2);
+  assert.equal(h.node("lyrics-lines").textContent, "重试歌词");
+  assert.equal(h.node("lyrics-offset-value").textContent, "+0.5s");
+  assert.equal(resolveOptions(h)?.useAi, false);
+});
+
+test("offset changes during an in-flight resolve are not overwritten by its stored offset", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred();
+  h.reply(async command => command === "resolve_lyrics" ? gate.promise : responses()(command));
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  h.dispatch(h.node("lyrics-offset-plus"), "click");
+  gate.resolve({ status: "auto", offset_ms: -1000, lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "歌词" }] } });
+  await h.microtasks();
+  assert.equal(h.node("lyrics-offset-value").textContent, "+0.5s");
+  assert.equal(h.store.getState().lyricsDisplay.offset, "+0.5s");
+});
+
+test("AI retry appears only when configured for misses and errors and sends useAi", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  let aiConfigured = false;
+  let resolveMode: "error" | "miss" | "ai" = "miss";
+  h.reply(async (command, args) => {
+    if (command === "get_ai_config") return { apiFormat: "openai-chat-completions", baseUrl: "", model: "", hasKey: aiConfigured, keyHint: null };
+    if (command === "resolve_lyrics") {
+      if (resolveMode === "error") throw Error("synthetic match failure");
+      if (resolveMode === "ai" || (args as { options?: CommandContract.LyricsOptions }).options?.useAi) return { status: "auto", offset_ms: 0, lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "AI 歌词" }] } };
+      return { status: "none", lyrics: null, offset_ms: 0 };
+    }
+    return responses()(command);
+  });
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(h.doc.getElementById("lyrics-match-ai-retry"), null);
+  aiConfigured = true;
+  await h.home.refreshAiKeyState(); await h.microtasks();
+  const retry = h.node<HTMLButtonElement>("lyrics-match-ai-retry");
+  assert.ok(retry);
+  assert.equal(retry.textContent?.trim(), "用 AI 再试");
+  h.store.actions.settings.setLyricsPreference("autoAi", true);
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  assert.equal(resolveOptions(h)?.autoAi, true);
+  resolveMode = "ai";
+  h.dispatch(h.node("lyrics-match-ai-retry"), "click");
+  await h.microtasks();
+  assert.equal(resolveOptions(h)?.useAi, true);
+  assert.equal(h.node("lyrics-lines").textContent, "AI 歌词");
+  assert.ok(h.doc.getElementById("lyrics-match-ai-retry"));
+  resolveMode = "error";
+  changeTrack(h, track(1).bvid, 33); await h.microtasks();
+  assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
+  assert.ok(h.doc.getElementById("lyrics-match-ai-retry"));
+  resolveMode = "ai";
+  h.dispatch(h.node("lyrics-match-ai-retry"), "click");
+  await h.microtasks();
+  assert.equal(h.node("lyrics-lines").textContent, "AI 歌词");
+});
+
+test("settings lyrics source switches persist preferences and hide AI when unconfigured", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose);
+  h.reply(async (command, args) => command === "get_ai_config"
+    ? { apiFormat: "openai-chat-completions", baseUrl: "", model: "", hasKey: false, keyHint: null }
+    : settingsReply(command, args));
+  await h.home.refreshAiKeyState();
+  await h.open();
+  await h.fire(h.node("settings-tab-playback"), "click");
+  await nextDomEventTurn();
+  const vkeys = h.node<HTMLInputElement>("lyrics-vkeys-toggle");
+  const lrclib = h.node<HTMLInputElement>("lyrics-lrclib-toggle");
+  assert.equal(vkeys.checked, true);
+  assert.equal(lrclib.checked, true);
+  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: true, autoAi: false });
+  assert.equal(h.doc.getElementById("lyrics-auto-ai-toggle"), null);
+  vkeys.checked = false;
+  await h.fire(vkeys, "change");
+  lrclib.checked = false;
+  await h.fire(lrclib, "change");
+  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: false, lrclib: false, autoAi: false });
+  assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-vkeys"), "false");
+  assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-lrclib"), "false");
+  h.window.localStorage.setItem("bilibili-music.lyrics-vkeys", "true");
+  h.window.localStorage.setItem("bilibili-music.lyrics-lrclib", "false");
+  h.window.localStorage.setItem("bilibili-music.lyrics-auto-ai", "true");
+  h.store.actions.settings.restoreLyricsPreferences();
+  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: false, autoAi: true });
+  assert.equal(vkeys.checked, true);
+  assert.equal(lrclib.checked, false);
+  h.reply(async (command, args) => command === "get_ai_config"
+    ? { apiFormat: "openai-chat-completions", baseUrl: "https://example.test/v1", model: "test-model", hasKey: true, keyHint: "••••1234" }
+    : settingsReply(command, args));
+  await h.home.refreshAiKeyState();
+  await h.microtasks();
+  const autoAi = h.node<HTMLInputElement>("lyrics-auto-ai-toggle");
+  assert.equal(autoAi.checked, true);
+  autoAi.checked = false;
+  await h.fire(autoAi, "change");
+  assert.equal(h.store.getState().settings.lyrics.autoAi, false);
+  assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-auto-ai"), "false");
+});

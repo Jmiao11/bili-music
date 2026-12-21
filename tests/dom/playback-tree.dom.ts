@@ -96,7 +96,12 @@ test("playback tree commits synchronously while all unrelated lists skip 100 pro
 
 test("lyrics tree keeps offset limits candidate binding and manual input ownership", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
-  h.reply(async command => command === "resolve_lyrics" ? { status: "candidates", candidates: [{ song_id: "selected", name: "候选", singer: "作者", duration: 180 }], lyrics: null } : null);
+  h.reply(async command => {
+    if (command === "resolve_lyrics") return { status: "candidates", candidates: [{ song_id: "selected", name: "候选", singer: "作者", duration: 180 }], lyrics: null };
+    if (command === "get_lyrics_by_id") return { hasLyric: true, lines: [{ time: 0, text: "歌词" }] };
+    return null;
+  });
+  h.store.actions.playbackDisplay.showImmersive(); h.store.actions.playbackDisplay.setImmersiveOpen(true);
   h.window.dispatchEvent(new h.window.CustomEvent("bili-track-changed", { detail: { bvid: track(1).bvid, cid: 11 } })); await h.microtasks();
   const candidate = h.doc.querySelector<HTMLButtonElement>(".lyrics-candidate")!;
   h.dispatch(candidate, "click"); await h.microtasks();
@@ -117,6 +122,7 @@ test("stopping the current song invalidates its pending lyrics result", async t 
   const change = (bvid: string, cid: number) => {
     h.window.dispatchEvent(new h.window.CustomEvent("bili-track-changed", { detail: { bvid, cid } }));
   };
+  h.store.actions.playbackDisplay.showImmersive(); h.store.actions.playbackDisplay.setImmersiveOpen(true);
   change(track(1).bvid, 11); await h.microtasks();
   assert.ok(h.calls.some(call => call.command === "resolve_lyrics"));
   change("", 0); await h.microtasks();

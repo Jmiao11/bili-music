@@ -219,6 +219,7 @@ fn main() {
             commands::media::resolve_lyrics,
             lyrics::get_lyrics_binding,
             lyrics::set_lyrics_binding,
+            lyrics::reject_lyrics_candidates,
             lyrics::clear_lyrics_binding,
             commands::discovery::get_recommendations,
             library::backup::export_data,

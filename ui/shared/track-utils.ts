@@ -108,11 +108,20 @@ function homeTrackThumbnail(url: string): string {
   return displayThumbnailUrl(url).replace(/^(https?:\/\/i\d+\.hdslb\.com\/[^?#]+)(?=[?#]|$)/i, "$1@64w_64h_1c.webp");
 }
 
+function songTitle(track: Pick<CommandContract.TrackSnapshot, "title" | "musicMetadata">) {
+  return track.musicMetadata?.title || track.title;
+}
+
+function songArtist(track: Pick<CommandContract.TrackSnapshot, "uploader" | "musicMetadata">) {
+  return track.musicMetadata?.artist || track.uploader;
+}
+
 function normalizeTrack(video: TrackInput | null | undefined): CommandContract.SearchVideo & CommandContract.TrackSnapshot {
   const playCount = Number(video?.playCount);
   const pubdate = Number(video?.pubdate);
   return {
     bvid: String(video?.bvid ?? "").trim(),
+    ...(video?.musicMetadata ? { musicMetadata: { ...video.musicMetadata } } : {}),
     title: String(video?.title ?? video?.bvid ?? "未命名视频"),
     uploader: String(video?.uploader ?? "未知 UP 主"),
     thumbnailUrl: displayThumbnailUrl(video?.thumbnailUrl ?? ""),
@@ -133,6 +142,7 @@ function snapshotForLibrary(video: TrackInput | null | undefined): CommandContra
   const track = normalizeTrack(video);
   return {
     bvid: track.bvid,
+    ...(track.musicMetadata ? { musicMetadata: track.musicMetadata } : {}),
     title: track.title,
     uploader: track.uploader,
     thumbnailUrl: track.thumbnailUrl,
@@ -221,4 +231,4 @@ function formatPubdate(value: unknown): string {
   ).padStart(2, "0")}`;
 }
 
-export { buildDisplayTrack, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, unavailableTrackLocations, unavailableTrackReason };
+export { buildDisplayTrack, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };

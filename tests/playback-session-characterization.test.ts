@@ -50,6 +50,16 @@ test("session same identity still broadcasts without resetting triggers and swit
   assert.equal(Object.values(payload).some(value => typeof value === "string" && value === h.audio.currentSrc), false);
 });
 
+test("session history preserves independent music metadata after video info arrives", async () => {
+  const h = await fixture({ pageCount: 1 });
+  const musicMetadata = { title: "SOLITAIRE", artist: "Alan Walker" };
+  h.store.actions.playbackQueue.replaceQueue([{ ...track(1), title: "未命名视频", uploader: "未知 UP 主", musicMetadata }]);
+  const loading = await h.start(); await h.finish(0, true); await loading.running;
+  h.context.initPlaybackRecord(); h.audio.currentTime = 30; await h.audio.fire("timeupdate");
+  const argument = h.calls.find(c => c.command === "record_play")!.args.track;
+  assert.deepEqual(JSON.parse(JSON.stringify(argument)), { ...track(1), hasCurrent: true, musicMetadata });
+});
+
 test("session record threshold and identity deduplication retain the exact track argument", async () => {
   const h = await fixture({ pageCount: 2 }); const loading = await h.start(); await h.finish(0, true); await loading.running;
   h.context.initPlaybackRecord(); h.audio.currentTime = 29; await h.audio.fire("timeupdate");

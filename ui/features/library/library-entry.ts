@@ -41,14 +41,14 @@ function matchesLibraryTerms(terms: readonly string[], ...fields: string[]): boo
 
 function libraryEntryMatch(entry: Readonly<{
   kind: "video";
-  video: Readonly<Pick<CommandContract.TrackSnapshot, "title" | "uploader">>;
+  video: Readonly<Pick<CommandContract.TrackSnapshot, "title" | "uploader" | "musicMetadata">>;
 }> | Readonly<{
   kind: "collection";
   title: string;
   snapshot: Readonly<{items: readonly Readonly<Pick<CommandContract.TrackSnapshot, "title">>[]}>;
 }>, terms: readonly string[], playlistName?: string): number {
   if (entry.kind === "video") {
-    return matchesLibraryTerms(terms, entry.video.title, entry.video.uploader, playlistName ?? "") ? 0 : -1;
+    return matchesLibraryTerms(terms, entry.video.title, entry.video.uploader, entry.video.musicMetadata?.title ?? "", entry.video.musicMetadata?.artist ?? "", playlistName ?? "") ? 0 : -1;
   }
   if (matchesLibraryTerms(terms, entry.title)) return 0;
   if (playlistName === undefined) return -1;

@@ -4,6 +4,7 @@
 
 `favorites.json` / `playlists.json` 分别支持 v1、v2；共用 `VERSION` 不变，播放状态的独立升级见下节。v1 只在内存转成 `LibraryEntry`，读取或无效操作不写回。每次真实修改按内容选择格式：没有合集写 v1 的原视频数组；含合集写 v2，歌单文件的所有 items 统一使用带类型条目。删除最后一个合集后可写回 v1，原保护备份仍保留。
 
+- 曲目快照和播放历史可选的 musicMetadata 与视频 title、uploader 分开保存，随队列、收藏、歌单、备份及云同步传递，不升级格式版本。缺少署名的旧数据沿用本地身份识别，不联网补全。旧版可读取这类数据，回写时可能丢失署名。新版合并同 BV 的收藏或歌单条目时保留另一端已有的署名，删除前的署名不跨删除记录恢复。
 - 视频条目：`{kind:"video",entryId:"video:<小写BV>",video:TrackSnapshot}`；v1 不保存 entryId，按 BV 推导。
 - 合集条目：`{kind:"collection",entryId:<UUID>,collectionId,anchorBvid,title,thumbnailUrl,videoCount,addedAt,snapshot:{fetchedAt,items:TrackSnapshot[]},sourceStatus:"active"|"invalid"}`。
 - 歌单可选来源字段 `source`：从 B 站公开收藏夹导入时保存 `{kind:"bili-fav",mediaId,url,importedAt}`；手动新建或旧版歌单不含该字段。`playlists.json` 版本号不变，旧文件照常读取，无 `source` 的歌单行为不变；改名、加歌、删歌、排序与备份导出/导入均保留 `source`。注意：v1.1.0 能读取含 `source` 的文件，但回写时会丢掉这个字段。
@@ -50,7 +51,8 @@ ZIP 继续使用原白名单和容器：导出只包含当前活动资料库，�
 
 - 同步资料库命令在入口取得锁，覆盖读取、修改、写回的完整区间。
 - AI 配置读写和推荐保存各自在存储入口加锁。联网调用只在同步读取配置时短暂取得锁，网络阶段不持锁。
-- 歌词偏移、绑定与分P缓存入口加锁。自动匹配在网络请求结束后的写入调用处取得锁。
+- 歌词偏移、绑定与分P缓存入口加锁。自动匹配只在请求仍有效且绑定与偏移未变时提交。手选绑定或已校准的重匹配只给候选，显式选择才改绑定。绑定文件可选 rejected 按 BV 和 CID 保存否决的来源歌曲 ID，重新选中只解除对应 ID。旧版来源为 none 的空绑定无法区分低置信度与真未命中，读取时忽略。
+- 歌词缓存保留 vkeys 原编号，LRCLIB 使用 lrclib-数字编号。旧版 JSON 首次读取时补写 lines，保留原时间。同步和纯文本歌词缓存 30 天，明确无歌词缓存 7 天。来源搜索结果仅缓存在内存，命中 1 小时，明确无结果 7 天。请求出错不缓存。AI 只缓存按视频和分 P 提取的曲名、歌手和版本，随歌词缓存清除。
 - 背景图片读取为锁内内存快照；解码、缩放和 JPEG 压缩在释放锁后执行。保存副本的删除与复制处于同一次持锁区间。
 - 快捷键写入释放存储锁后才调用系统快捷键重载，避免重载读取配置时重入。
 - purge 在同一令牌下处理收藏、歌单和失效标记，保留原执行顺序和失败边界：第二个文件写入失败时，第一个文件的更新不回滚。
@@ -118,8 +120,6 @@ Q-2 的音频缓存/响度测量用 `BV:CID:音轨ID` 区分实际 AAC 轨，旧
 | `audio_cache.rs` | `remove_part_file` | 缓存下载残留清理 |
 | `audio_cache.rs` | `cache_track_audio` | 联网写入缓存子目录 |
 | `audio_cache.rs` | `clear_cache_at` | 清空缓存子目录 |
-| `lyrics.rs` | `read_lyrics_cache_inner` | 读取 `lyrics/<id>.json` 子目录 |
-| `lyrics.rs` | `write_lyrics_cache` | 写入歌词缓存子目录 |
 | `lyrics.rs` | `clear_lyrics_cache` | 清空歌词缓存子目录 |
 | `loudness.rs` | `local_audio_source` | 响度分析读取音频缓存 |
 | `main.rs` | `proxy_local_audio` | 播放核心读取本地音频缓存 |

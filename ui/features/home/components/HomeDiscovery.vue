@@ -8,7 +8,7 @@ import type { RecentSnapshot } from "../../recent/recent-state.ts";
 import type { TrackListModel } from "../../tracks/root-lists.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
-import { formatHomeTrackDuration, formatPlayCount } from "../../../shared/track-utils.ts";
+import { formatHomeTrackDuration, formatPlayCount, songArtist, songTitle } from "../../../shared/track-utils.ts";
 import { formatAiGeneratedDate, formatHomeUpdatedAt, homeFeeds } from "../home-view.ts";
 import type { HomeFeed } from "../home-view.ts";
 import { diverseDiscoveryContent, feedTracks, parseDisplayTitle } from "../discover-content.ts";
@@ -256,7 +256,7 @@ function seedLabel(): string {
       <div class="discover-stage" :class="{ 'discover-stage--solo': !home.aiHasKey }">
         <section class="discover-lead-section" aria-labelledby="discover-spotlight-title">
           <div v-for="spotlight in spotlightEntries" :key="spotlight.track.bvid" class="discover-spotlight" :style="spotlightStyle(spotlight.track.bvid)">
-            <button type="button" class="discover-spotlight-cover" :aria-label="`播放${spotlight.track.title}`" @click="playEntry(spotlight)">
+            <button type="button" class="discover-spotlight-cover" :aria-label="`播放${songTitle(spotlight.track)}`" @click="playEntry(spotlight)">
               <CoverImage :src="spotlight.track.thumbnailUrl" bucket="wide" :lazy="false" :icon-size="32" @resolved="url => onSpotlightCover(spotlight.track.bvid, url)" />
               <span class="discover-spotlight-cover-play" aria-hidden="true"><Icon name="play" :size="18" /></span>
             </button>
@@ -266,12 +266,12 @@ function seedLabel(): string {
                   <span id="discover-spotlight-title" class="discover-spotlight-kicker">今日精选</span>
                   <span class="discover-spotlight-source">{{ homeFeeds[spotlight.source].title }}</span>
                   <span class="discover-spotlight-label">{{ formatHomeTrackDuration(spotlight.track.durationSeconds) }}<span v-if="Number(spotlight.track.playCount) > 0"> · {{ formatPlayCount(spotlight.track.playCount) }}播放</span></span>
-                  <span v-for="tag in parsed(spotlight.track.title).tags" :key="tag" class="discover-micro-tag">{{ tag }}</span>
+                  <span v-for="tag in parsed(songTitle(spotlight.track)).tags" :key="tag" class="discover-micro-tag">{{ tag }}</span>
                 </div>
                 <button v-if="content.nextSpotlight" type="button" class="discover-quiet-action" @click="changeSpotlight"><Icon name="refresh" :size="13" /><span>换一首</span></button>
               </header>
-              <h3 :title="spotlight.track.title">{{ parsed(spotlight.track.title).title }}</h3>
-              <p v-if="spotlight.track.uploader" class="discover-spotlight-artist">{{ spotlight.track.uploader }}</p>
+              <h3 :title="songTitle(spotlight.track)">{{ parsed(songTitle(spotlight.track)).title }}</h3>
+              <p v-if="songArtist(spotlight.track)" class="discover-spotlight-artist">{{ songArtist(spotlight.track) }}</p>
               <div class="discover-spotlight-actions">
                 <button type="button" class="discover-primary" @click="playEntry(spotlight)"><Icon name="play" :size="14" />立即播放</button>
                 <button type="button" class="discover-round" :aria-pressed="spotlightFavorite" :aria-label="spotlightFavorite ? '取消收藏推荐曲目' : '收藏推荐曲目'" :title="spotlightFavorite ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(spotlight.track)"><Icon name="heart" :size="15" /></button>
@@ -331,14 +331,14 @@ function seedLabel(): string {
         </header>
         <ul ref="recentStrip" class="home-recent-items" @scroll.passive="syncRecentBounds">
           <li v-for="(item, index) in items.slice(0, 10)" :key="item.bvid">
-            <button type="button" :title="item.title" class="home-recent-item" :aria-current="currentBvid === item.bvid ? 'true' : undefined" @click="callbacks.playRecent(index)">
+            <button type="button" :title="songTitle(item)" class="home-recent-item" :aria-current="currentBvid === item.bvid ? 'true' : undefined" @click="callbacks.playRecent(index)">
               <span class="home-recent-cover">
                 <CoverImage :src="item.thumbnailUrl" bucket="wide" :icon-size="16" />
                 <span class="recent-play-hint" aria-hidden="true"><Icon name="play" :size="14" /></span>
               </span>
               <span class="home-recent-copy">
-                <span class="home-recent-track">{{ parsed(item.title).title }}</span>
-                <span class="home-recent-uploader">{{ item.uploader || 'Bilibili' }}</span>
+                <span class="home-recent-track">{{ parsed(songTitle(item)).title }}</span>
+                <span class="home-recent-uploader">{{ songArtist(item) || 'Bilibili' }}</span>
               </span>
             </button>
           </li>

@@ -29,6 +29,7 @@ const props = defineProps<{
   normalization: boolean;
   normalizationVersion: number;
   update: HomeSnapshot["update"];
+  aiConfigured?: boolean;
 }>();
 
 const categories: readonly Readonly<{
@@ -181,6 +182,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
             :surface-visible="isSurfaceVisible()"
             :normalization="normalization"
             :normalization-version="normalizationVersion"
+            :ai-configured="aiConfigured ?? false"
           />
         </section>
 

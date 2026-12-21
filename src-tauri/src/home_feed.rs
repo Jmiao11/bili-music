@@ -336,6 +336,7 @@ mod tests {
     fn rows(n: usize) -> Vec<RankingTrack> {
         (0..n)
             .map(|i| RankingTrack {
+                music_metadata: None,
                 bvid: format!("BV{i:010}"),
                 title: format!("曲目{i}"),
                 uploader: "合成作者".into(),

@@ -93,6 +93,29 @@ fn pick_timed<T: Serialize>(a: Option<Timed<T>>, b: Option<Timed<T>>) -> Option<
     }
 }
 
+// 旧客户端写回同一 BV 时可能没有音乐字段，保留另一端已有的曲目信息。
+fn pick_entry(
+    a: Option<&Timed<LibraryEntry>>,
+    b: Option<&Timed<LibraryEntry>>,
+    deleted_at: Option<&u64>,
+) -> Option<Timed<LibraryEntry>> {
+    let mut winner = pick_timed(a.cloned(), b.cloned())?;
+    if deleted_at.is_some_and(|&del| del >= winner.time) {
+        return None;
+    }
+    if let LibraryEntry::Video { video, .. } = &mut winner.value {
+        if video.music_metadata.is_none() {
+            video.music_metadata = a
+                .into_iter()
+                .chain(b)
+                .filter(|row| deleted_at.is_none_or(|&del| row.time > del))
+                .filter_map(|row| row.value.video())
+                .find_map(|v| v.music_metadata.clone());
+        }
+    }
+    Some(winner)
+}
+
 fn valid_time_from_map(times: &BTreeMap<String, u64>, key: &str) -> Option<u64> {
     times.get(key).copied().and_then(validate_ts_ms)
 }
@@ -261,14 +284,11 @@ fn merge_favorites(
     for stable_key in all_keys {
         let entry_a = map_a.remove(&stable_key);
         let entry_b = map_b.remove(&stable_key);
-        let chosen = pick_timed(entry_a.clone(), entry_b.clone());
+        let t_key = fav_entry_key(&stable_key);
+        let chosen = pick_entry(entry_a.as_ref(), entry_b.as_ref(), tombstones.get(&t_key));
         let Some(timed) = chosen else {
             continue;
         };
-        let t_key = fav_entry_key(&stable_key);
-        if tombstones.get(&t_key).is_some_and(|&del| del >= timed.time) {
-            continue;
-        }
         tombstones.remove(&t_key);
         if timed.explicit {
             times.insert(t_key, timed.time);
@@ -500,16 +520,11 @@ fn merge_playlists(
         for item_key in item_keys {
             let ea = items_a.remove(&item_key);
             let eb = items_b.remove(&item_key);
-            let Some(timed) = pick_timed(ea.clone(), eb.clone()) else {
+            let full_key = playlist_item_key(&id, &item_key);
+            let Some(timed) = pick_entry(ea.as_ref(), eb.as_ref(), tombstones.get(&full_key))
+            else {
                 continue;
             };
-            let full_key = playlist_item_key(&id, &item_key);
-            if tombstones
-                .get(&full_key)
-                .is_some_and(|&del| del >= timed.time)
-            {
-                continue;
-            }
             tombstones.remove(&full_key);
             if timed.explicit {
                 times.insert(full_key.clone(), timed.time);
@@ -592,6 +607,8 @@ struct PlayHistoryComparable<'a> {
     bvid: &'a str,
     title: &'a str,
     uploader: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    music_metadata: Option<&'a crate::ranking::MusicMetadata>,
     thumbnail_url: &'a str,
     duration_seconds: u64,
     last_played_at: String,
@@ -605,6 +622,7 @@ fn history_comparable(item: &PlayHistoryItem) -> PlayHistoryComparable<'_> {
         bvid: &item.bvid,
         title: &item.title,
         uploader: &item.uploader,
+        music_metadata: item.music_metadata.as_ref(),
         thumbnail_url: &item.thumbnail_url,
         duration_seconds: item.duration_seconds,
         last_played_at: normalize_timestamp_str(&item.last_played_at),
@@ -618,15 +636,16 @@ fn pick_history_item(a: PlayHistoryItem, b: PlayHistoryItem) -> PlayHistoryItem 
     let count = a.count.max(b.count);
     let t_a = ts_or_zero(&a.last_played_at);
     let t_b = ts_or_zero(&b.last_played_at);
-    let mut winner = if t_a > t_b {
-        a
+    let (mut winner, other) = if t_a > t_b {
+        (a, b)
     } else if t_b > t_a {
-        b
+        (b, a)
     } else if canonical_json(&history_comparable(&a)) >= canonical_json(&history_comparable(&b)) {
-        a
+        (a, b)
     } else {
-        b
+        (b, a)
     };
+    winner.music_metadata = winner.music_metadata.or(other.music_metadata);
     winner.last_played_at = normalize_timestamp_str(&winner.last_played_at);
     winner.count = count;
     winner
@@ -943,11 +962,48 @@ mod tests {
             bvid: bvid.to_owned(),
             title: title.to_owned(),
             uploader: "UP".to_owned(),
+            music_metadata: None,
             thumbnail_url: "https://example.com/c.jpg".to_owned(),
             duration_seconds: 100,
             added_at: added_at.to_string(),
         }
         .into()
+    }
+
+    #[test]
+    fn merging_a_newer_legacy_video_preserves_song_metadata_on_both_devices() {
+        let bvid = "BV1rW4y1Q7o7";
+        let mut old = SyncState::default();
+        let mut latest = SyncState::default();
+        let mut song = video_track(bvid, "原视频", BASE_TS);
+        let LibraryEntry::Video { video, .. } = &mut song else {
+            unreachable!()
+        };
+        video.music_metadata = Some(crate::ranking::MusicMetadata {
+            title: "曲名".into(),
+            artist: "歌手".into(),
+        });
+        old.snapshot.favorites.items.push(song);
+        latest
+            .snapshot
+            .favorites
+            .items
+            .push(video_track(bvid, "新标题", BASE_TS + 1));
+        let merged = merge(&old, &latest);
+        assert_eq!(merged, merge(&latest, &old));
+        let track = merged.snapshot.favorites.items[0].video().unwrap();
+        assert_eq!(track.title, "新标题");
+        assert_eq!(track.music_metadata.as_ref().unwrap().artist, "歌手");
+        latest.tombstones.push(Tombstone {
+            key: fav_entry_key(&old.snapshot.favorites.items[0].key()),
+            at: BASE_TS,
+        });
+        let restored = merge(&old, &latest);
+        assert!(restored.snapshot.favorites.items[0]
+            .video()
+            .unwrap()
+            .music_metadata
+            .is_none());
     }
 
     fn collection_entry(entry_id: &str, id: i64, title: &str, added_at: u64) -> LibraryEntry {
@@ -966,6 +1022,7 @@ mod tests {
                         bvid: "BV1rW4y1Q7o7".to_owned(),
                         title: "成员".to_owned(),
                         uploader: "UP".to_owned(),
+                        music_metadata: None,
                         thumbnail_url: String::new(),
                         duration_seconds: 60,
                         added_at: added_at.to_string(),
@@ -1008,6 +1065,7 @@ mod tests {
             bvid: "BV1rW4y1Q7o7".into(),
             title: "合法播放".into(),
             uploader: "u".into(),
+            music_metadata: None,
             thumbnail_url: String::new(),
             duration_seconds: 10,
             last_played_at: BASE_TS.to_string(),
@@ -1022,6 +1080,7 @@ mod tests {
             bvid: "BV1rW4y1Q7o7".into(),
             title: "越界未来".into(),
             uploader: "u".into(),
+            music_metadata: None,
             thumbnail_url: String::new(),
             duration_seconds: 10,
             added_at: "9999999999999".into(),
@@ -1037,6 +1096,7 @@ mod tests {
                 bvid: "BV1rW4y1Q7o7".into(),
                 title: "越界未来播放".into(),
                 uploader: "u".into(),
+                music_metadata: None,
                 thumbnail_url: String::new(),
                 duration_seconds: 10,
                 last_played_at: "9999999999999".into(),
@@ -1049,6 +1109,7 @@ mod tests {
                 bvid: "BV1gB7m6eEHm".into(),
                 title: "非数字播放".into(),
                 uploader: "u".into(),
+                music_metadata: None,
                 thumbnail_url: String::new(),
                 duration_seconds: 10,
                 last_played_at: "invalid".into(),
@@ -1285,6 +1346,7 @@ mod tests {
                 bvid: "BV1rW4y1Q7o7".into(),
                 title: "旧记录".into(),
                 uploader: "u".into(),
+                music_metadata: None,
                 thumbnail_url: String::new(),
                 duration_seconds: 100,
                 last_played_at: (BASE_TS + 100).to_string(),
@@ -1297,6 +1359,7 @@ mod tests {
                 bvid: "BV1FEQuBXEn1".into(),
                 title: "清空后单条删除".into(),
                 uploader: "u".into(),
+                music_metadata: None,
                 thumbnail_url: String::new(),
                 duration_seconds: 100,
                 last_played_at: (BASE_TS + 350).to_string(),
@@ -1309,6 +1372,7 @@ mod tests {
                 bvid: "BV1gB7m6eEHm".into(),
                 title: "清空后新播放".into(),
                 uploader: "u".into(),
+                music_metadata: None,
                 thumbnail_url: String::new(),
                 duration_seconds: 100,
                 last_played_at: (BASE_TS + 500).to_string(),
@@ -1352,6 +1416,7 @@ mod tests {
                 bvid: "BV1rW4y1Q7o7".into(),
                 title: "远端未来1小时".into(),
                 uploader: "u".into(),
+                music_metadata: None,
                 thumbnail_url: String::new(),
                 duration_seconds: 100,
                 last_played_at: one_hour_ahead.to_string(),
@@ -1364,6 +1429,7 @@ mod tests {
                 bvid: "BV1gB7m6eEHm".into(),
                 title: "非法时间播放".into(),
                 uploader: "u".into(),
+                music_metadata: None,
                 thumbnail_url: String::new(),
                 duration_seconds: 100,
                 last_played_at: "not-a-ts".into(),
@@ -1386,6 +1452,7 @@ mod tests {
                 bvid: "BV1rW4y1Q7o7".into(),
                 title: "本机之后播放".into(),
                 uploader: "u".into(),
+                music_metadata: None,
                 thumbnail_url: String::new(),
                 duration_seconds: 100,
                 last_played_at: local_ts.to_string(),
@@ -1398,6 +1465,7 @@ mod tests {
                 bvid: "BV1gB7m6eEHm".into(),
                 title: "本机合法播放".into(),
                 uploader: "u".into(),
+                music_metadata: None,
                 thumbnail_url: String::new(),
                 duration_seconds: 100,
                 last_played_at: local_ts.to_string(),
@@ -1726,6 +1794,7 @@ mod tests {
                     bvid: bvid.to_owned(),
                     title: format!("H{}", rng.range(4)),
                     uploader: "U".into(),
+                    music_metadata: None,
                     thumbnail_url: String::new(),
                     duration_seconds: 100,
                     last_played_at: (BASE_TS + step * 10).to_string(),

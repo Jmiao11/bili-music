@@ -395,6 +395,7 @@ impl Device {
             bvid: bvid.to_owned(),
             title: bvid.to_owned(),
             uploader: "test".to_owned(),
+            music_metadata: None,
             thumbnail_url: String::new(),
             duration_seconds: 0,
         })
@@ -442,6 +443,7 @@ fn one_favorite(bvid: &str, title: String, clock: u64) -> SyncState {
         bvid: bvid.to_owned(),
         title,
         uploader: "test".to_owned(),
+        music_metadata: None,
         thumbnail_url: String::new(),
         duration_seconds: 0,
         added_at: clock.to_string(),
@@ -647,6 +649,7 @@ async fn first_sync_on_new_device_downloads_all_library_types() {
             bvid: A.to_owned(),
             title: "track".to_owned(),
             uploader: "test".to_owned(),
+            music_metadata: None,
             thumbnail_url: String::new(),
             duration_seconds: 0,
             last_played_at: now.to_string(),

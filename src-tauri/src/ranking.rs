@@ -13,9 +13,17 @@ const RELATED_URL: &str = "https://api.bilibili.com/x/web-interface/archive/rela
 pub(crate) const MIN_SECONDS: u64 = 60;
 pub(crate) const MAX_SECONDS: u64 = 600;
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct MusicMetadata {
+    pub title: String,
+    pub artist: String,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RankingTrack {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music_metadata: Option<MusicMetadata>,
     pub bvid: String,
     pub title: String,
     pub uploader: String,
@@ -183,16 +191,38 @@ struct NewMusicData {
 #[derive(Deserialize)]
 struct NewSong {
     bvid: Option<String>,
+    title: Option<String>,
+    owner: Option<RankingOwner>,
+    related_archive: Option<RankingV2Item>,
     music_title: Option<String>,
     author: Option<String>,
     cover: Option<String>,
     duration: Option<u64>,
 }
 fn new_track(row: NewSong) -> Option<RankingTrack> {
+    let bvid = clean_required(row.bvid)?;
+    let archive = row
+        .related_archive
+        .filter(|v| v.bvid.as_ref() == Some(&bvid));
+    let title = clean_required(row.music_title).unwrap_or_default();
+    let artist = clean_required(row.author).unwrap_or_default();
+    let music_metadata =
+        (!title.is_empty() || !artist.is_empty()).then_some(MusicMetadata { title, artist });
     Some(RankingTrack {
-        bvid: clean_required(row.bvid)?,
-        title: clean_required(row.music_title).unwrap_or_else(|| "未命名视频".into()),
-        uploader: clean_required(row.author).unwrap_or_else(|| "未知 UP 主".into()),
+        bvid,
+        music_metadata,
+        title: clean_required(row.title)
+            .or_else(|| {
+                archive
+                    .as_ref()
+                    .and_then(|v| clean_required(v.title.clone()))
+            })
+            .unwrap_or_else(|| "未命名视频".into()),
+        uploader: row
+            .owner
+            .or_else(|| archive.and_then(|v| v.owner))
+            .and_then(|owner| clean_required(owner.name))
+            .unwrap_or_else(|| "未知 UP 主".into()),
         thumbnail_url: normalize_url(row.cover),
         duration_seconds: row.duration.unwrap_or_default(),
         play_count: None,
@@ -204,6 +234,7 @@ impl RankingTrack {
         let bvid = clean_required(raw.bvid)?;
         Some(Self {
             bvid,
+            music_metadata: None,
             title: clean_required(raw.title).unwrap_or_else(|| "未命名视频".to_owned()),
             uploader: raw
                 .owner
@@ -396,18 +427,51 @@ mod tests {
     fn maps_top_level_new_song() {
         let row = serde_json::json!({"bvid":"BV0000000001","related_archive":{"bvid":"BV0000000002"},"music_title":"曲目","author":"歌手"});
         let track = new_track(serde_json::from_value(row).unwrap()).unwrap();
+        let music = track.music_metadata.as_ref().unwrap();
         assert_eq!(
             (
                 track.bvid.as_str(),
-                track.title.as_str(),
-                track.uploader.as_str(),
+                music.title.as_str(),
+                music.artist.as_str(),
                 track.duration_seconds
             ),
             ("BV0000000001", "曲目", "歌手", 0)
         );
+        assert_eq!(track.title, "未命名视频");
+        assert_eq!(track.uploader, "未知 UP 主");
         assert!(
             new_track(serde_json::from_value(serde_json::json!({"bvid":" "})).unwrap()).is_none()
         );
+    }
+
+    #[test]
+    fn partial_music_credits_do_not_replace_the_video_uploader() {
+        let row = serde_json::json!({"bvid":"BV0000000001","music_title":"曲名","owner":{"name":"字幕组"}});
+        let track = new_track(serde_json::from_value(row).unwrap()).unwrap();
+        let music = track.music_metadata.unwrap();
+        assert_eq!(music.title, "曲名");
+        assert!(music.artist.is_empty());
+        assert_eq!(track.uploader, "字幕组");
+    }
+
+    #[test]
+    fn new_song_keeps_the_video_identity_and_legacy_cache_separate() {
+        let row = serde_json::json!({
+            "bvid":"BV0000000001", "music_title":" SOLITAIRE ", "author":"Alan Walker",
+            "related_archive":{"bvid":"BV0000000001","title":"视频标题","owner":{"name":"字幕组"}}
+        });
+        let track = new_track(serde_json::from_value(row).unwrap()).unwrap();
+        let mut json = serde_json::to_value(track).unwrap();
+        assert_eq!(json["title"], "视频标题");
+        assert_eq!(json["uploader"], "字幕组");
+        assert_eq!(
+            json["musicMetadata"],
+            serde_json::json!({"title":"SOLITAIRE","artist":"Alan Walker"})
+        );
+        json.as_object_mut().unwrap().remove("musicMetadata");
+        let legacy: RankingTrack = serde_json::from_value(json.clone()).unwrap();
+        assert!(legacy.music_metadata.is_none());
+        assert_eq!(serde_json::to_value(legacy).unwrap(), json);
     }
 
     #[test]

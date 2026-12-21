@@ -49,6 +49,8 @@ pub struct TrackSnapshot {
     pub bvid: String,
     pub title: String,
     pub uploader: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music_metadata: Option<crate::ranking::MusicMetadata>,
     pub thumbnail_url: String,
     pub duration_seconds: u64,
     pub added_at: String,
@@ -60,6 +62,8 @@ pub struct TrackSnapshotInput {
     pub bvid: String,
     pub title: String,
     pub uploader: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music_metadata: Option<crate::ranking::MusicMetadata>,
     pub thumbnail_url: String,
     #[serde(deserialize_with = "deserialize_input_duration_seconds")]
     pub duration_seconds: u64,
@@ -166,6 +170,7 @@ pub(crate) fn snapshot_from_input_at(
         bvid: normalize_bvid(&input.bvid)?,
         title: clean_text(&input.title, "未命名视频"),
         uploader: clean_text(&input.uploader, "未知 UP 主"),
+        music_metadata: input.music_metadata,
         thumbnail_url: input.thumbnail_url.trim().to_owned(),
         duration_seconds: input.duration_seconds,
         added_at,
@@ -477,6 +482,7 @@ pub(super) mod test_support {
             bvid: "BV1rW4y1Q7o7".to_owned(),
             title: title.to_owned(),
             uploader: "UP".to_owned(),
+            music_metadata: None,
             thumbnail_url: "https://example.com/cover.jpg".to_owned(),
             duration_seconds: 120,
             added_at: "1".to_owned(),

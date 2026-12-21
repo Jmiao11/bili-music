@@ -1,5 +1,5 @@
 
-import type { SettingsCategory } from "./settings-state.ts";
+import type { LyricsPreference, SettingsCategory } from "./settings-state.ts";
 
 type SettingsCallbacks = {
   selectCategory(category: SettingsCategory, mobileDetail?: boolean): void;
@@ -16,6 +16,7 @@ type SettingsCallbacks = {
   saveSync(): void; testSync(): void; syncNow(): void; clearSync(): void;
   syncAutoSettings(autoSync: boolean, checkIntervalMinutes: CommandContract.SyncCheckInterval): void;
   source(value: string): void; cache(enabled: boolean, maxBytes: number): void; collection(kind: "order" | "limit", value: string): void;
+  lyricsSource(name: LyricsPreference, value: boolean): void;
   clearCache(): void; clearHistory(): void; exportData(): void; importData(): void; purge(): void;
   shortcut(action: keyof CommandContract.ShortcutBindings): void; clearShortcut(action: keyof CommandContract.ShortcutBindings): void; normalization(enabled: boolean): void;
 };
@@ -33,7 +34,7 @@ const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   chooseBackground: () => settingsHandlers.chooseBackground?.(), resetBackground: () => settingsHandlers.resetBackground?.(), saveAi: () => settingsHandlers.saveAi?.(), deleteAiKey: () => settingsHandlers.deleteAiKey?.(), testAi: () => settingsHandlers.testAi?.(), aiFormat: value => settingsHandlers.aiFormat?.(value),
   saveSync: () => settingsHandlers.saveSync?.(), testSync: () => settingsHandlers.testSync?.(), syncNow: () => settingsHandlers.syncNow?.(), clearSync: () => settingsHandlers.clearSync?.(),
   syncAutoSettings: (enabled, minutes) => settingsHandlers.syncAutoSettings?.(enabled, minutes),
-  source: value => settingsHandlers.source?.(value), cache: (enabled, maxBytes) => settingsHandlers.cache?.(enabled, maxBytes), collection: (kind, value) => settingsHandlers.collection?.(kind, value), clearCache: () => settingsHandlers.clearCache?.(), clearHistory: () => settingsHandlers.clearHistory?.(),
+  source: value => settingsHandlers.source?.(value), cache: (enabled, maxBytes) => settingsHandlers.cache?.(enabled, maxBytes), collection: (kind, value) => settingsHandlers.collection?.(kind, value), lyricsSource: (name, value) => settingsHandlers.lyricsSource?.(name, value), clearCache: () => settingsHandlers.clearCache?.(), clearHistory: () => settingsHandlers.clearHistory?.(),
   exportData: () => settingsHandlers.exportData?.(), importData: () => settingsHandlers.importData?.(), purge: () => settingsHandlers.purge?.(), shortcut: action => settingsHandlers.shortcut?.(action), clearShortcut: action => settingsHandlers.clearShortcut?.(action),
   normalization: enabled => settingsHandlers.normalization?.(enabled),
 });

@@ -7,6 +7,7 @@ type QueueDrawerRow = Readonly<{ id: number; entry: Entry; active: boolean; memb
 function sameDisplay(a: Entry, b: Entry): boolean {
   if (a === b) return true;
   if (a.bvid !== b.bvid || a.entryId !== b.entryId || a.title !== b.title || a.uploader !== b.uploader ||
+      a.musicMetadata?.title !== b.musicMetadata?.title || a.musicMetadata?.artist !== b.musicMetadata?.artist ||
       a.thumbnailUrl !== b.thumbnailUrl || a.durationSeconds !== b.durationSeconds) return false;
   const x = a.collection, y = b.collection;
   return x === y || (!!x && !!y && x.data.title === y.data.title && x.data.videoCount === y.data.videoCount &&
