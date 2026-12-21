@@ -229,3 +229,30 @@ test("Vue library drag survives unrelated patches and ends on existing row refre
 test("Vue library component and compatibility registrations keep public boundaries", () => {
   assert.doesNotThrow(() => execFileSync(process.execPath, ["scripts/vue/check.ts"], { cwd: new URL("../..", import.meta.url), stdio: "pipe" }));
 });
+
+test("library search retains loaded artwork and resumes loading immediately on clear", async t => {
+  const h = await realApp({ playback: true });
+  t.after(h.dispose);
+  const entries = demoTracks.map((video, index) => libraryEntry({ ...video, thumbnailUrl: "https://example.invalid/" + index + ".jpg" }));
+  const normal = responses();
+  h.reply(async command => {
+    if (command === "list_favorites") return entries;
+    if (["list_playlists", "list_unavailable_tracks", "check_audio_cache"].includes(command)) return [];
+    return normal(command);
+  });
+  await navLibrary(h, "favorites");
+  await h.advance(800);
+  const images = () => [...h.doc.querySelectorAll<HTMLImageElement>("#favorites-list .track-cover img")];
+  const loaded = images()[1];
+  await h.fire(loaded, "load");
+  await queryLibrary(h, "夜曲");
+  assert.deepEqual(images().map(image => image.src), [loaded.src]);
+  const input = libraryDraft(h);
+  input.value = "晨雾";
+  await h.fire(input, "input");
+  input.value = "";
+  await h.fire(input, "input");
+  assert.equal(images().length, entries.length);
+  await h.advance(100);
+  assert.equal(images().length, entries.length);
+});

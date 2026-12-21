@@ -180,6 +180,7 @@ const headerCallbacks = Object.freeze({
   keywordSearch,
   inputKey,
   selectTab: (tab: SearchTab) => headerActions().selectTab(tab),
+  deleteHistory: pageCallbacks.deleteSearchHistory,
   clearHistory: () => { void clearSavedSearchHistory().catch(() => store().actions.playbackMessages.setStatus("清空搜索历史失败")); },
   play,
   favorite: (track: CommandContract.TrackSnapshotInput) => pageCallbacks.favoriteTrack(track),

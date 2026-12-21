@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import type { ApplicationSnapshot } from "../../../store/application-store.ts";
+import { normalizeDisplayTitle } from "../../../shared/track-utils.ts";
+
+defineProps<{
+  history: ApplicationSnapshot["search"]["history"];
+  hot?: ApplicationSnapshot["home"]["ranking"];
+  selected?: number;
+}>();
+defineEmits<{ select: [keyword: string]; remove: [keyword: string]; clear: [] }>();
+
+function hotKeyword(title: string): string {
+  return [...normalizeDisplayTitle(title).replace(/\s+/g, " ").trim()].slice(0, 36).join("");
+}
+</script>
+
+<template>
+  <div class="header-preview-section header-preview-history">
+    <header>
+      <h2>最近搜索</h2>
+      <button v-if="history.length" type="button" class="header-preview-link search-history-clear" @click="$emit('clear')">清空</button>
+    </header>
+    <ul v-if="history.length" class="header-preview-chips" :id="selected !== undefined ? 'search-history-list' : undefined"
+      :role="selected !== undefined ? 'listbox' : undefined" aria-label="搜索历史">
+      <li v-for="(item, index) in history" :key="item.keyword" role="presentation">
+        <button type="button" class="search-history-keyword" :title="item.keyword"
+          :id="selected !== undefined ? 'search-history-option-' + index : undefined"
+          :role="selected !== undefined ? 'option' : undefined" :aria-selected="selected !== undefined ? index === selected : undefined"
+          @click="$emit('select', item.keyword)">{{ item.keyword }}</button>
+        <button type="button" class="search-history-delete" :aria-label="'删除历史 ' + item.keyword" @click="$emit('remove', item.keyword)">×</button>
+      </li>
+    </ul>
+    <p v-else class="header-preview-empty">暂无搜索记录</p>
+  </div>
+  <div v-if="hot" class="header-preview-section">
+    <h2>B 站音乐区热门</h2>
+    <ol v-if="hot.length" class="header-preview-hot">
+      <li v-for="(track, index) in hot.slice(0, 8)" :key="track.bvid">
+        <button type="button" :title="normalizeDisplayTitle(track.title)" @click="$emit('select', hotKeyword(track.title))"><span>{{ index + 1 }}</span><strong>{{ normalizeDisplayTitle(track.title) }}</strong></button>
+      </li>
+    </ol>
+    <p v-else class="header-preview-empty">暂无热门曲目</p>
+  </div>
+</template>

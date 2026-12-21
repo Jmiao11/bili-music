@@ -177,7 +177,7 @@ defineProps<{
                 </div>
               </div>
 
-              <SearchForm :draft-bindings="draftBindings" :disabled="snapshot.search.view.buttonDisabled" :active="shell.currentView === 'search'" :search="snapshot.search" :callbacks="pageCallbacks" />
+              <SearchForm :ranking="snapshot.home.ranking" :draft-bindings="draftBindings" :disabled="snapshot.search.view.buttonDisabled" :active="shell.currentView === 'search'" :search="snapshot.search" :callbacks="pageCallbacks" />
             </section>
 
             <section class="search-results-panel" aria-label="搜索结果">

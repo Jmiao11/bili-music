@@ -369,3 +369,17 @@ test("about page shows version manual update checks license and notices", async 
     assert.ok(item.querySelector(".settings-notice-license")?.textContent?.trim());
   }
 });
+
+test("appearance ranges retain their values and fill after another slider updates", async t => {
+  const h = await controlsSettingsFixture();
+  t.after(h.dispose);
+  await h.open();
+  await h.input("glass-blur-slider", "20");
+  await h.input("background-dim-slider", "19");
+  for (const [name, value, text, percent] of [["glass-blur", "20", "20px", "25%"], ["background-dim", "19", "19%", "20%"]]) {
+    const slider = h.node<HTMLInputElement>(name + "-slider");
+    assert.equal(slider.value, value);
+    assert.equal(slider.closest("label")!.style.getPropertyValue("--p"), percent);
+    assert.equal(h.node(name + "-value").textContent, text);
+  }
+});

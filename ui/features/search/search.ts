@@ -214,6 +214,7 @@ function onSearchHistoryKey(event: KeyboardEvent): boolean {
   if ((event.key === "ArrowDown" || event.key === "ArrowUp") && matches.length) {
     event.preventDefault();
     getSearchActions().moveHistory(event.key === "ArrowDown" ? 1 : -1);
+    document.querySelector("#search-history-list [aria-selected='true']")?.scrollIntoView({ block: "nearest" });
   } else if (event.key === "Enter" && state.historyOpen && matches[state.historyIndex]) {
     event.preventDefault();
     selectSearchHistory(matches[state.historyIndex].keyword);

@@ -1,16 +1,19 @@
 <script setup lang="ts">
+import SearchSuggestions from "./SearchSuggestions.vue";
+import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import { computed } from "vue";
 import type {ComponentPublicInstance} from "vue";
 import type {draftBindings} from "../../../platform/draft-ports.ts";
 import type {PageCallbacks} from '../../../app/root-controls.ts';
 import type {SearchSnapshot} from "../search-state.ts";
 import {matchingSearchHistory} from "../search-state.ts";
-const props=defineProps<{draftBindings:typeof draftBindings;disabled:boolean | null; active:boolean; search:SearchSnapshot; callbacks:PageCallbacks}>();
+const props=defineProps<{draftBindings:typeof draftBindings;disabled:boolean | null; active:boolean; search:SearchSnapshot; ranking:ApplicationSnapshot["home"]["ranking"]; callbacks:PageCallbacks}>();
 function draftRef(value:Element|ComponentPublicInstance|null):void {
  const input=value as HTMLInputElement|null;
  props.draftBindings.search(input ? {read:()=>input.value,write:value=>{input.value=value;}} : null);
 }
 const history = computed(() => props.search.historyOpen && props.active ? matchingSearchHistory(props.search) : []);
+const hot = computed(() => props.active && props.search.historyOpen && !props.search.historyQuery.trim() ? props.ranking : undefined);
 function focusOut(event: FocusEvent): void { props.callbacks.closeSearchHistory(event.relatedTarget); }
 </script>
 <template>
@@ -27,14 +30,9 @@ function focusOut(event: FocusEvent): void { props.callbacks.closeSearchHistory(
                   <span class="search-hint sr-only">BV 号自动识别</span>
                   <button id="search-button" class="ds-btn ds-btn--primary ds-label" type="submit" :disabled="disabled ?? undefined">搜索</button>
                 </div>
-                <div v-if="history.length" class="search-history ds-glass ds-pop">
-                  <ul id="search-history-list" role="listbox" aria-label="搜索历史">
-                    <li v-for="(item, index) in history" :key="item.keyword" role="presentation">
-                      <button :id="'search-history-option-' + index" type="button" class="search-history-keyword ds-option ds-body" role="option" :aria-selected="index === search.historyIndex" :title="item.keyword" @click="callbacks.selectSearchHistory(item.keyword)">{{ item.keyword }}</button>
-                      <button type="button" class="search-history-delete ds-ib" :aria-label="'删除历史 ' + item.keyword" @click="callbacks.deleteSearchHistory(item.keyword)">×</button>
-                    </li>
-                  </ul>
-                  <button type="button" class="search-history-clear ds-btn ds-btn--sm ds-btn--quiet ds-btn--danger ds-caption" @click="callbacks.clearSearchHistory()">清空历史</button>
+                <div v-if="history.length || hot?.length" class="search-history header-search-panel" @mousedown.prevent>
+                  <SearchSuggestions :history="history" :hot="hot" :selected="search.historyIndex"
+                    @select="callbacks.selectSearchHistory" @remove="callbacks.deleteSearchHistory" @clear="callbacks.clearSearchHistory" />
                 </div>
               </form>
 

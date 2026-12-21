@@ -450,3 +450,21 @@ test("灵动岛后台任务静默，保留重要提醒与操作反馈并在空�
   assert.equal(pill()?.kind, "warning");
   assert.equal(pill()?.text, "打开 B站失败：synthetic");
 });
+
+test("两处搜索共用历史，顶栏删除后搜索页同步且不触发搜索", async t => {
+  const h = await rootFixture({ playback: true });
+  t.after(h.dispose);
+  const history = ["夜曲", "雨天"].map(keyword => ({ keyword, searchedAt: 1 }));
+  h.store.actions.header.enable();
+  h.store.actions.search.setHistory(history);
+  h.reply(async (command, args) => command === "delete_search_state_history"
+    ? history.filter(item => item.keyword !== args.keyword) : null);
+  await h.fire(h.doc.querySelector("#header-search-input")!, "click");
+  await h.fire(h.doc.querySelector('#header-search-panel [aria-label="删除历史 夜曲"]')!, "click");
+  await h.fire(h.doc.querySelector("#app > .header-search-scrim")!, "click");
+  await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
+  await nextDomEventTurn();
+  h.nodes.searchKeyword.focus();
+  assert.deepEqual([...h.doc.querySelectorAll("#search-form .search-history-keyword")].map(node => node.textContent), ["雨天"]);
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, 0);
+});

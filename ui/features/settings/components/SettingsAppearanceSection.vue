@@ -30,14 +30,6 @@ const themeItems = [
   { id: "image", label: "背景图", caption: "自定义壁纸" },
   { id: "dynamic", label: "动态", caption: "封面色场" },
 ] as const;
-
-function blurPercent(): number {
-  return Math.min(100, Math.max(0, Number(field("glassBlurSlider").value ?? 40) / 0.8));
-}
-
-function dimPercent(): number {
-  return Math.min(100, Math.max(0, Number(field("backgroundDimSlider").value ?? 90) / 0.95));
-}
 </script>
 <template>
   <div class="settings-section-stack">
@@ -107,10 +99,8 @@ function dimPercent(): number {
             description="背景图的虚化强度"
             :min="0"
             :max="80"
-            :default-value="40"
+            :value="state.glassBlur"
             :value-text="field('glassBlurValue').text ?? '40px'"
-            :percent="blurPercent()"
-            :field="field('glassBlurSlider')"
             :on-input="value => callbacks.slider('blur', value)"
           />
           <DsSlider
@@ -120,10 +110,8 @@ function dimPercent(): number {
             description="提高遮罩可增强文字对比度"
             :min="0"
             :max="95"
-            :default-value="90"
+            :value="state.backgroundDim"
             :value-text="field('backgroundDimValue').text ?? '90%'"
-            :percent="dimPercent()"
-            :field="field('backgroundDimSlider')"
             :on-input="value => callbacks.slider('dim', value)"
           />
         </div>

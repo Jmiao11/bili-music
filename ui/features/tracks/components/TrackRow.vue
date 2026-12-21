@@ -4,6 +4,7 @@ import Icon from "../../../app/components/Icon.vue";
 import type { PropType } from "vue";
 import type { TrackRowModel } from "../track-list-model.ts";
 import { displayThumbnailUrl, formatDuration, displaySongTitle, songArtist, songTitle } from "../../../shared/track-utils.ts";
+import { isCoverLoaded, markCoverLoaded } from "../../library/cover-art.ts";
 import { localLibraryArtwork } from "../../library/library-entry.ts";
 import { formatLocalDate } from "../../../shared/timestamp.ts";
 
@@ -22,7 +23,8 @@ export default defineComponent({
     });
     return () => {
       const row = props.row, video = row.video;
-      const thumbnail = row.localArtwork ? localLibraryArtwork(video.thumbnailUrl) : video.thumbnailUrl;
+      const thumbnail = row.thumbnailSrc ?? displayThumbnailUrl(video.thumbnailUrl);
+      const showThumbnail = thumbnail && (!row.localArtwork || localLibraryArtwork(thumbnail) || isCoverLoaded(thumbnail));
       const normalizedTitle = displaySongTitle(songTitle(video) || video.bvid);
       const titleNodes = [
         ...(row.titleParts?.map(part => part.match ? h("span", { class: "library-title-match" }, part.text) : part.text) ?? [normalizedTitle]),
@@ -49,8 +51,8 @@ export default defineComponent({
       ]);
 
       const coverCell = h("span", { class: "track-cover" }, [
-        thumbnail
-          ? h("img", { src: row.thumbnailSrc ?? displayThumbnailUrl(thumbnail), alt: "", ".loading": "lazy", ".referrerPolicy": "no-referrer", draggable: row.draggable || row.filterDragDisabled ? false : undefined })
+        showThumbnail
+          ? h("img", { src: thumbnail, onLoad: () => markCoverLoaded(thumbnail), alt: "", ".loading": "lazy", ".referrerPolicy": "no-referrer", draggable: row.draggable || row.filterDragDisabled ? false : undefined })
           : h("span", { class: "cover-placeholder" }),
         ...(row.active ? [h("span", { class: "track-cover-eq" + (row.playing ? "" : " is-paused"), "aria-hidden": "true" }, [h("span"), h("span"), h("span")])] : []),
       ]);

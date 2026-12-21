@@ -168,7 +168,7 @@ function observePageCount(item: HTMLElement, bvid: string): void {
       ? new window.IntersectionObserver((entries: IntersectionObserverEntry[]) => {
           for (const entry of entries) {
             const targetBvid = observedPagesBvid(entry.target as HTMLElement);
-            if (!targetBvid) {
+            if (!targetBvid || !observedPageCountTargets.get(targetBvid)?.has(entry.target as HTMLElement)) {
               continue;
             }
             if (
@@ -203,7 +203,7 @@ function observePageCount(item: HTMLElement, bvid: string): void {
   if (!pageCountObserver) {
     return;
   }
-  observePagesRow(item,bvid);
+  if (observedPagesBvid(item) !== bvid) observePagesRow(item, bvid);
   let observedTargets = observedPageCountTargets.get(bvid);
   if (!observedTargets) {
     observedTargets = new Set();
@@ -275,8 +275,9 @@ function createTrackActivationSession(item: HTMLElement, playButton: HTMLButtonE
   };
 }
 function observeTrackRow(item: HTMLElement, bvid: string): void {
-  suspendedRowLookups.delete(item);
-  queueCachedVideoPagesLookup(item, bvid);
+  // A previously observed row already passed the local page-cache lookup.
+  if (suspendedRowLookups.delete(item) && observedPagesBvid(item) === bvid) observePageCount(item, bvid);
+  else queueCachedVideoPagesLookup(item, bvid);
 }
 function suspendTrackRowLookup(item: HTMLElement): void {
   suspendedRowLookups.add(item);

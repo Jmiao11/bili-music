@@ -312,13 +312,16 @@
 .ds-range--setting::-webkit-slider-runnable-track {
   height: var(--ds-space-1);
   border-radius: var(--ds-radius-pill);
-  background: linear-gradient(to right, var(--ds-ink) var(--p), var(--ds-track) var(--p));
+  /* The thumb center travels one thumb width less than the track. */
+  background:
+    linear-gradient(to right, var(--ds-ink) var(--p), transparent var(--p)) center / calc(100% - var(--ds-space-4)) 100% no-repeat,
+    linear-gradient(to right, var(--ds-ink) calc(var(--ds-space-4) / 2), var(--ds-track) 0);
 }
 .ds-range--setting::-webkit-slider-thumb {
   appearance: none;
   width: var(--ds-space-4);
   height: var(--ds-space-4);
-  margin-top: calc(-1 * var(--ds-radius-xs));
+  margin-top: calc((var(--ds-space-1) - var(--ds-space-4)) / 2);
   border: 0;
   border-radius: var(--ds-radius-pill);
   background: var(--ds-thumb);

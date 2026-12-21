@@ -2999,7 +2999,7 @@ svg {
   text-align: right;
 }
 
-input[type="range"] {
+input[type="range"]:not(:where(.ds-range)) {
   width: 100%;
   height: 4px;
   margin: 0;
@@ -3008,7 +3008,7 @@ input[type="range"] {
   background: var(--track-line);
 }
 
-input[type="range"]::-webkit-slider-thumb {
+input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
   border-radius: 50%;
@@ -4154,12 +4154,15 @@ input[type="range"]::-webkit-slider-thumb {
 :root #app #view-search .search-history {
   position: absolute;
   z-index: var(--ds-z-menu);
-  inset: calc(100% + var(--ds-space-1)) 0 auto;
+  inset: calc(100% + 10px) 0 auto;
+  width: auto;
+  max-height: 55dvh;
 }
-.search-history ul { max-height: min(var(--ds-listbox-max), 50vh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.search-history li { display: flex; align-items: center; }
-.search-history-keyword { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.search-history .search-history-clear { display: block; margin-inline-start: auto; }
+#app .header-preview-history ul { margin: 0; padding: 0; list-style: none; }
+#app .header-preview-history li { display: flex; min-width: 0; max-width: 100%; border: 1px solid var(--preview-border); border-radius: var(--ds-radius-xs); }
+#app .header-preview-history li button { min-width: 0; border: 0; }
+#app .header-preview-history .search-history-delete { flex: none; }
+#app .header-preview-history button[aria-selected="true"] { background: var(--preview-hover); color: var(--preview-text); }
 .search-restored { margin: 0 0 8px; color: var(--text3); font-size: var(--fs-sm); }
 :root #app .library-search-view {
   --library-bar-height: 44px;
@@ -4187,7 +4190,7 @@ input[type="range"]::-webkit-slider-thumb {
   scrollbar-gutter: auto;
   background: transparent;
 }
-:root #app .library-search-view .tracklist { padding-bottom: 0; }
+:root #app .library-search-view .tracklist { padding-bottom: 0; overflow-anchor: none; }
 :root #app .library-filter-bar {
   position: sticky;
   z-index: 5;
@@ -6530,9 +6533,11 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 
 #app .header-discover-search {
   position: relative; z-index: var(--ds-z-content); width: clamp(168px, 16vw, 224px); flex: none;
+  transition: width var(--ds-t-base) var(--ds-ease);
+}
+#app :is(.header-discover-search, .search-history) {
   --preview-text: var(--ds-text); --preview-secondary: var(--ds-text-2);
   --preview-surface: var(--ds-hover); --preview-hover: var(--ds-sel); --preview-border: var(--ds-field-line);
-  transition: width var(--ds-t-base) var(--ds-ease);
 }
 #app .header-discover-search--open { width: clamp(188px, 18.5vw, 256px); }
 #app .header-search-field { position: relative; z-index: var(--ds-z-content); display: flex; height: var(--ds-control-sm); align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--preview-border); border-radius: var(--ds-radius-pill); background: var(--preview-surface); color: var(--preview-secondary); transition: border-color var(--ds-t-fast) var(--ds-ease), background var(--ds-t-fast) var(--ds-ease), box-shadow var(--ds-t-fast) var(--ds-ease); }
@@ -6928,7 +6933,9 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   :root #app .queue-more { visibility: visible; width: var(--ds-touch); height: var(--ds-touch); flex-basis: var(--ds-touch); }
   :root #app .playback-notice { max-width: calc(100vw - var(--ds-space-6)); }
   #app { --queue-drawer-width: 100vw; }
-  #app .header-preview-hot button { min-height: var(--ds-touch); }
+  #app .header-preview-hot { grid-template-columns: minmax(0, 1fr); }
+  #app .header-preview-hot button, #app .header-preview-history .search-history-clear { min-height: var(--ds-touch); }
+  #app .header-preview-history .search-history-delete { min-width: var(--ds-touch); }
   :root #app #view-search .search-tabs-row { flex: none; height: auto; min-height: var(--ds-touch); }
   :root #app #view-search .search-tabs-groups { display: grid; grid-template-columns: auto auto; justify-content: start; }
   :root #app #view-search .search-filter-label { margin: 0; }

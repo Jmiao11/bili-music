@@ -91,7 +91,7 @@ function setDraft(draft: string): void {
   const scope = filterScope(state);
   if (!scope) return;
   window.clearTimeout(timer);
-  filter = { ...readLibraryFilter(state), scope, draft, pauseLookups: true };
+  filter = { ...readLibraryFilter(state), scope, draft, pauseLookups: Boolean(draft.trim()) };
   if (!draft.trim()) {
     filter = { ...filter, query: "", terms: emptyFilter.terms, firstRow: 0 };
   } else {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SearchSuggestions from "./SearchSuggestions.vue";
 import Icon from "../../../app/components/Icon.vue";
 import CoverImage from "../../library/components/CoverImage.vue";
 import type { headerCallbacks } from "../../../app/header-discovery.ts";
@@ -74,10 +75,6 @@ function onInput(event: InputEvent | CompositionEvent): void {
   if (value !== input.value) input.value = value;
   props.callbacks.query(value);
 }
-
-function hotKeyword(title: string): string {
-  return [...normalizeDisplayTitle(title).replace(/\s+/g, " ").trim()].slice(0, 36).join("");
-}
 </script>
 
 <template>
@@ -91,24 +88,8 @@ function hotKeyword(title: string): string {
     </form>
     <template v-if="model.open">
       <section id="header-search-panel" class="header-search-panel" aria-label="即时搜索">
-        <template v-if="!hasQuery()">
-          <div class="header-preview-section header-preview-history">
-            <header><h2>最近搜索</h2><button v-if="history.length" type="button" class="header-preview-link" @click="callbacks.clearHistory">清空</button></header>
-            <div v-if="history.length" class="header-preview-chips">
-              <button v-for="item in history.slice(0, 8)" :key="item.keyword" type="button" @click="callbacks.useKeyword(item.keyword)">{{ item.keyword }}</button>
-            </div>
-            <p v-else class="header-preview-empty">暂无搜索记录</p>
-          </div>
-          <div class="header-preview-section">
-            <h2>B 站音乐区热门</h2>
-            <ol v-if="hot.length" class="header-preview-hot">
-              <li v-for="(track, index) in hot.slice(0, 8)" :key="track.bvid">
-                <button type="button" :title="normalizeDisplayTitle(track.title)" @click="callbacks.useKeyword(hotKeyword(track.title))"><span>{{ index + 1 }}</span><strong>{{ normalizeDisplayTitle(track.title) }}</strong></button>
-              </li>
-            </ol>
-            <p v-else class="header-preview-empty">暂无热门曲目</p>
-          </div>
-        </template>
+        <SearchSuggestions v-if="!hasQuery()" :history="history" :hot="hot"
+          @select="callbacks.useKeyword" @remove="callbacks.deleteHistory" @clear="callbacks.clearHistory" />
         <template v-else>
           <header class="header-preview-toolbar">
             <div class="header-preview-tabs" aria-label="结果类型">

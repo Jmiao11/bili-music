@@ -54,7 +54,6 @@ type Projection = {
   recent?: Snapshot["recent"];
   library?: { entries: Snapshot["library"]["favorites"]; playlistId: string; visual: LibraryDragVisual | null; handlers: LibraryDragHandlers };
   cross?: { hits: readonly PlaylistHit[]; playlists: readonly Playlist[]; terms: readonly string[]; total: number };
-  pauseLookups?: boolean;
   terms?: readonly string[];
   lastActiveIndex?: number;
   inputs: readonly unknown[];
@@ -204,8 +203,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     ? state.collection.active
     : !state.collection.active && (target === "playlist" ? view === "playlists" && state.library.view.playlistDetail : target === view);
   const terms = projection.cross?.terms ?? projection.terms ?? noTerms;
-  if (filterable && shown) projection.pauseLookups = filter.pauseLookups;
-  const lookup = !projection.pauseLookups && !projection.cross && !projection.terms;
+  const lookup = !(filterable && shown && filter.pauseLookups) && !projection.cross && !projection.terms;
   const crossActive = projection.cross && queue.queueSource === "playlist" ? queue.queue[queue.currentIndex] : undefined;
   const scope = selectionScopeFor(target, projection);
   const selection = readTrackSelection(scope);
