@@ -13,11 +13,9 @@ pub(crate) async fn get_video_pages(
 pub(crate) async fn get_video_meta(bvid: String) -> Result<lyrics::VideoMeta, String> {
     let meta = lyrics::fetch_video_meta(&bvid).await?;
     if meta.videos >= 1 {
-        let videos = meta.videos;
-        let pages = meta.pages.clone();
-        let owner = meta.owner.clone();
+        let entry = lyrics::CachedVideoPages::from(&meta);
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(error) = lyrics::cache_video_pages(bvid, videos, pages, owner) {
+            if let Err(error) = lyrics::cache_video_pages(bvid, entry) {
                 eprintln!("[video-pages-cache] write failed: {error}");
             }
         });

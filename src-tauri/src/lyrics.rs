@@ -2,7 +2,9 @@ mod lines;
 pub mod match_info;
 mod matching;
 mod sources;
+mod traditional;
 pub(crate) use sources::blocked as blocked_response;
+use traditional::simplify;
 mod resolve;
 use resolve::check_current;
 #[cfg(test)]
@@ -10,6 +12,7 @@ use resolve::match_song;
 pub use resolve::{resolve_lyrics, LyricsOptions};
 use sources::Source;
 
+use crate::ranking::MusicMetadata;
 use crate::search::normalize_thumbnail_url;
 use matching::{candidates_from_search_response, rank_candidates, should_skip_auto};
 pub use matching::{Candidate, MatchInput, ScoredCandidate};
@@ -98,6 +101,12 @@ pub struct CachedVideoPages {
     pub videos: i64,
     pub pages: Vec<PageMeta>,
     pub cached_at: i64,
+    #[serde(
+        default,
+        rename = "musicMetadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) music_metadata: Option<MusicMetadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) owner: Option<VideoOwner>,
 }
@@ -135,6 +144,8 @@ pub struct VideoMeta {
     pub duration: i64,
     pub videos: i64,
     pub bgm_name: Option<String>,
+    #[serde(rename = "musicMetadata", skip_serializing_if = "Option::is_none")]
+    pub(crate) music_metadata: Option<MusicMetadata>,
     pub pages: Vec<PageMeta>,
     pub collection: Option<CollectionSummary>,
     #[serde(skip_serializing)]
@@ -174,12 +185,36 @@ pub struct LyricsBinding {
     pub checked_at: i64,
 }
 
+// 倍率取决于这次绑定的录音版本，用户偏移仍独立保存在原偏移文件。
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct AutoMatch {
+    recording: match_info::Recording,
+    evidence: Vec<match_info::Evidence>,
+    version_tags: Vec<match_info::VersionTag>,
+    #[serde(deserialize_with = "deserialize_scale")]
+    time_scale: f64,
+}
+
+fn deserialize_scale<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    checked_scale(f64::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+}
+
+fn checked_scale(scale: f64) -> Result<f64, &'static str> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err("歌词时间轴倍率无效");
+    }
+    Ok(scale)
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 struct LyricsBindingsFile {
     version: u32,
     bindings: HashMap<String, LyricsBinding>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     rejected: HashMap<String, HashSet<String>>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    automatic: HashMap<String, AutoMatch>,
 }
 
 impl Default for LyricsBindingsFile {
@@ -188,6 +223,7 @@ impl Default for LyricsBindingsFile {
             version: BINDINGS_VERSION,
             bindings: HashMap::new(),
             rejected: HashMap::new(),
+            automatic: HashMap::new(),
         }
     }
 }
@@ -641,40 +677,34 @@ pub fn get_cached_video_pages(
     Ok(fresh_video_pages_entries(file, bvids, unix_now()))
 }
 
-pub fn cache_video_pages(
-    bvid: String,
-    videos: i64,
-    pages: Vec<PageMeta>,
-    owner: Option<VideoOwner>,
-) -> Result<(), String> {
-    let storage_guard = crate::storage::lock_storage()?;
-    let guard = &storage_guard;
-    if bvid.trim().is_empty() || videos < 1 {
+impl From<&VideoMeta> for CachedVideoPages {
+    fn from(meta: &VideoMeta) -> Self {
+        Self {
+            videos: meta.videos,
+            pages: meta.pages.clone(),
+            cached_at: unix_now(),
+            owner: meta.owner.clone(),
+            music_metadata: meta.music_metadata.clone(),
+        }
+    }
+}
+
+pub fn cache_video_pages(bvid: String, entry: CachedVideoPages) -> Result<(), String> {
+    if bvid.trim().is_empty() || entry.videos < 1 {
         return Ok(());
     }
-    let path = video_pages_cache_path()?;
-    write_video_pages(guard, &path, bvid, videos, pages, owner)
+    let guard = crate::storage::lock_storage()?;
+    write_video_pages(&guard, &video_pages_cache_path()?, bvid, entry)
 }
 
 fn write_video_pages(
     guard: &crate::storage::StorageGuard,
     path: &std::path::Path,
     bvid: String,
-    videos: i64,
-    pages: Vec<PageMeta>,
-    owner: Option<VideoOwner>,
+    entry: CachedVideoPages,
 ) -> Result<(), String> {
-    let mut file = crate::library::read_json_or_default::<VideoPagesCacheFile>(guard, path)
-        .unwrap_or_default();
-    file.entries.insert(
-        bvid.trim().to_owned(),
-        CachedVideoPages {
-            videos,
-            pages,
-            cached_at: unix_now(),
-            owner,
-        },
-    );
+    let mut file = crate::library::read_json_or_default::<VideoPagesCacheFile>(guard, path)?;
+    file.entries.insert(bvid.trim().to_owned(), entry);
     crate::library::write_json_atomic(guard, path, &file)
 }
 
@@ -729,20 +759,19 @@ fn video_meta_from_response(response: ViewDetailResponse) -> Result<VideoMeta, S
     let view = data
         .view
         .ok_or_else(|| "B站视频元数据响应缺少 View".to_string())?;
-    let bgm_name = data
+    let mut bgms = data
         .tags
         .unwrap_or_default()
         .into_iter()
-        .find(|tag| tag.tag_type.as_deref() == Some("bgm"))
-        .and_then(|tag| tag.tag_name)
-        .and_then(|name| {
-            let name = name.trim();
-            name.strip_prefix("发现《")
-                .and_then(|name| name.strip_suffix('》'))
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .map(str::to_owned)
-        });
+        .filter(|tag| tag.tag_type.as_deref() == Some("bgm"));
+    let bgm_name = bgms.next().and_then(|tag| tag.tag_name).and_then(|name| {
+        let name = name.trim();
+        name.strip_prefix("发现《")
+            .and_then(|name| name.strip_suffix('》'))
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+    });
     let collection = view
         .ugc_season
         .and_then(|value| serde_json::from_value::<ViewSeason>(value).ok())
@@ -761,7 +790,16 @@ fn video_meta_from_response(response: ViewDetailResponse) -> Result<VideoMeta, S
         })
         .collect();
 
+    // 详情的“发现《…》”只提供曲名。首条标签仍供旧接口使用，多首或多 P 不作为署名。
+    let music_metadata = bgm_name
+        .as_ref()
+        .filter(|_| view.videos == Some(1) && bgms.next().is_none())
+        .map(|title| MusicMetadata {
+            title: title.clone(),
+            artist: String::new(),
+        });
     Ok(VideoMeta {
+        music_metadata,
         title: view.title.unwrap_or_default(),
         desc: view.desc.unwrap_or_default(),
         duration: view.duration.unwrap_or_default(),
@@ -945,11 +983,33 @@ fn unix_now() -> i64 {
         .map_or(0, |duration| duration.as_secs().min(i64::MAX as u64) as i64)
 }
 
+fn write_auto_binding(
+    guard: &crate::storage::StorageGuard,
+    bvid: &str,
+    cid: i64,
+    binding: LyricsBinding,
+    info: &match_info::MatchInfo,
+) -> Result<(), String> {
+    write_binding(
+        guard,
+        bvid,
+        cid,
+        binding,
+        Some(AutoMatch {
+            recording: info.recording.clone(),
+            evidence: info.evidence.clone(),
+            version_tags: info.version_tags.clone(),
+            time_scale: checked_scale(info.time_scale)?,
+        }),
+    )
+}
+
 fn write_binding(
     guard: &crate::storage::StorageGuard,
     bvid: &str,
     cid: i64,
     binding: LyricsBinding,
+    automatic: Option<AutoMatch>,
 ) -> Result<(), String> {
     if bvid.trim().is_empty() || cid <= 0 {
         return Ok(());
@@ -959,6 +1019,11 @@ fn write_binding(
     let key = offset_key(bvid, cid);
     if let Some(ids) = file.rejected.get_mut(&key) {
         ids.remove(&binding.song_id);
+    }
+    if let Some(info) = automatic {
+        file.automatic.insert(key.clone(), info);
+    } else {
+        file.automatic.remove(&key);
     }
     file.bindings.insert(key, binding);
     crate::library::write_json_atomic(guard, &path, &file)
@@ -998,6 +1063,7 @@ pub async fn set_lyrics_binding(
             confidence: 1.0,
             checked_at: unix_now(),
         },
+        None,
     )
 }
 
@@ -1032,9 +1098,11 @@ pub async fn clear_lyrics_binding(bvid: String, cid: i64) -> Result<(), String> 
     }
     let path = bindings_path()?;
     let mut file = crate::library::read_json_or_default::<LyricsBindingsFile>(guard, &path)?;
-    if file.bindings.remove(&offset_key(&bvid, cid)).is_none() {
+    let key = offset_key(&bvid, cid);
+    if file.bindings.remove(&key).is_none() {
         return Ok(());
     }
+    file.automatic.remove(&key);
     crate::library::write_json_atomic(guard, &path, &file)
 }
 
@@ -1120,15 +1188,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        write_video_pages(
-            &guard,
-            &path,
-            bvid.into(),
-            detail.videos,
-            detail.pages,
-            detail.owner,
-        )
-        .unwrap();
+        write_video_pages(&guard, &path, bvid.into(), (&detail).into()).unwrap();
         let updated: VideoPagesCacheFile =
             crate::library::read_json_or_default(&guard, &path).unwrap();
         assert_eq!(updated.entries[bvid].owner.as_ref().unwrap().mid, 700);
@@ -1204,6 +1264,7 @@ mod tests {
                 (
                     "BVfresh".to_owned(),
                     CachedVideoPages {
+                        music_metadata: None,
                         videos: 1,
                         pages: vec![page.clone()],
                         cached_at: 100,
@@ -1213,6 +1274,7 @@ mod tests {
                 (
                     "BVstale".to_owned(),
                     CachedVideoPages {
+                        music_metadata: None,
                         videos: 1,
                         pages: vec![page],
                         cached_at: 100 - VIDEO_PAGES_TTL_SECS,
@@ -1249,6 +1311,68 @@ mod tests {
         assert_eq!(offset_key("  BV1xx411c7mD  ", 123), "BV1xx411c7mD:123");
     }
 
+    #[tokio::test]
+    async fn automatic_timing_is_scoped_to_binding_and_independent_of_user_offset() {
+        use match_info::{Evidence, MatchInfo, Recording, VersionTag};
+        let root = std::env::temp_dir().join(format!("lyrics-timing-{}", uuid::Uuid::new_v4()));
+        crate::storage::set_test_root(root.clone());
+        let bv = "BV0000000001";
+        let read = || -> LyricsBindingsFile {
+            crate::library::read_json_or_default(
+                &crate::storage::lock_storage().unwrap(),
+                &bindings_path().unwrap(),
+            )
+            .unwrap()
+        };
+        for (cid, scale) in [(1, 1.05), (2, 0.94)] {
+            let binding = LyricsBinding {
+                song_id: cid.to_string(),
+                song_name: "测试曲".into(),
+                singer: "歌手".into(),
+                source: "auto".into(),
+                confidence: 1.0,
+                checked_at: 123,
+            };
+            let info = MatchInfo {
+                recording: Recording::OriginalSong,
+                evidence: vec![Evidence::Title],
+                version_tags: vec![VersionTag::Cover],
+                time_scale: scale,
+                ..MatchInfo::default()
+            };
+            write_auto_binding(
+                &crate::storage::lock_storage().unwrap(),
+                bv,
+                cid,
+                binding,
+                &info,
+            )
+            .unwrap();
+        }
+        let first = offset_key(bv, 1);
+        let second = offset_key(bv, 2);
+        for offset in [120, 0, -230] {
+            set_lyrics_offset(bv.into(), 1, offset).await.unwrap();
+            assert_eq!(get_lyrics_offset(bv.into(), 1).await.unwrap(), offset);
+            let file = read();
+            let saved = &file.automatic[&first];
+            assert_eq!(saved.time_scale, 1.05);
+            assert_eq!(saved.recording, Recording::OriginalSong);
+            assert_eq!(saved.evidence, [Evidence::Title]);
+            assert_eq!(saved.version_tags, [VersionTag::Cover]);
+        }
+        set_lyrics_binding(bv.into(), 1, "3".into(), "手选".into(), "歌手".into())
+            .await
+            .unwrap();
+        let file = read();
+        assert!(!file.automatic.contains_key(&first));
+        assert_eq!(file.automatic[&second].time_scale, 0.94);
+        assert_eq!(get_lyrics_offset(bv.into(), 1).await.unwrap(), -230);
+        clear_lyrics_binding(bv.into(), 2).await.unwrap();
+        assert!(read().automatic.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn video_meta_extracts_first_bgm_and_pages() {
         let response = serde_json::from_str::<ViewDetailResponse>(
@@ -1272,6 +1396,7 @@ mod tests {
         .unwrap();
         let meta = video_meta_from_response(response).unwrap();
         assert_eq!(meta.bgm_name.as_deref(), Some("告白气球"));
+        assert!(meta.music_metadata.is_none());
         assert_eq!(meta.pages.len(), 1);
         assert_eq!(meta.pages[0].cid, 456);
 

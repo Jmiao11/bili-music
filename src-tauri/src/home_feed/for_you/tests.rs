@@ -40,6 +40,7 @@ fn favorite(n: u32, nickname: &str) -> library::TrackSnapshot {
 
 fn detail(videos: i64, duration: i64, mid: Option<u64>) -> CachedVideoPages {
     CachedVideoPages {
+        music_metadata: None,
         videos,
         pages: vec![PageMeta {
             cid: 1,

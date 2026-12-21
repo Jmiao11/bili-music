@@ -47,7 +47,7 @@ mod tests {
             favorites, history, playback_state, playlists, shortcut_config, unavailable,
         };
         use crate::lyrics::match_info::{
-            Evidence, MatchInfo, Recording, SongIdentity, Source, Synchronization, VersionTag,
+            Evidence, MatchInfo, Recording, SongIdentity, Synchronization, VersionTag,
         };
         use crate::lyrics::{Candidate, ScoredCandidate};
 
@@ -210,6 +210,7 @@ mod tests {
             assert_fixture(
                 &format!("video-meta-{suffix}"),
                 &crate::lyrics::VideoMeta {
+                    music_metadata: None,
                     title: "视频".into(),
                     desc: "说明".into(),
                     duration: 120,
@@ -227,7 +228,7 @@ mod tests {
             assert_fixture(
                 &format!("resolve-outcome-{suffix}"),
                 &crate::lyrics::ResolveOutcome {
-                    status: "matched".into(),
+                    status: if some { "bound" } else { "matched" }.into(),
                     song_id: "song-1".into(),
                     song_name: "歌曲".into(),
                     singer: "歌手".into(),
@@ -242,8 +243,8 @@ mod tests {
                         time_scale: 1.05,
                         user_calibrated: true,
                         version_tags: vec![VersionTag::Cover, VersionTag::SpeedChanged],
-                        source: Some(Source::Vkeys),
-                        evidence: vec![Evidence::ManualBinding],
+                        source: Some("vkeys".into()),
+                        evidence: vec![Evidence::Title],
                     }),
                 },
             );
@@ -264,7 +265,7 @@ mod tests {
                         best_candidate: candidate(),
                     },
                     version_tags: vec![VersionTag::Live],
-                    source: Some(Source::Vkeys),
+                    source: Some("vkeys".into()),
                     evidence: vec![Evidence::Title],
                     ..MatchInfo::default()
                 }),
@@ -282,6 +283,7 @@ mod tests {
         assert_fixture(
             "cached-video-pages",
             &crate::lyrics::CachedVideoPages {
+                music_metadata: None,
                 videos: 1,
                 pages: vec![page_meta()],
                 cached_at: 1700000000000,
@@ -380,6 +382,18 @@ mod tests {
             .unwrap()
             .remove("bestCandidate");
         assert!(serde_json::from_value::<ResolveOutcome>(pending).is_err());
+    }
+
+    #[test]
+    fn lyrics_match_sources_round_trip_without_a_provider_enum() {
+        use crate::lyrics::match_info::MatchInfo;
+        for source in ["vkeys", "lrclib", "import", "future-source"] {
+            let info: MatchInfo =
+                serde_json::from_value(serde_json::json!({ "source": source })).unwrap();
+            assert_eq!(info.source.as_deref(), Some(source));
+            assert_eq!(serde_json::to_value(info).unwrap()["source"], source);
+        }
+        assert!(serde_json::to_value(MatchInfo::default()).unwrap()["source"].is_null());
     }
 
     #[test]

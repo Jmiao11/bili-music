@@ -1,5 +1,6 @@
 use super::*;
-use crate::ranking::MusicMetadata;
+use match_info::{Evidence, MatchInfo, Recording, SongIdentity, Synchronization, VersionTag};
+use matching::{Eligibility, Identity};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -75,9 +76,10 @@ impl LyricsOptions {
 #[derive(Default)]
 struct SearchState {
     failed: Vec<Source>,
-    verified: Option<LyricsBinding>,
+    explicit: bool,
+    instrumental: Option<Source>,
     blocked: bool,
-    plain: Option<Lyrics>,
+    plain: Option<(Candidate, Lyrics)>,
     attempted: HashSet<String>,
     rejected: HashSet<String>,
     force: bool,
@@ -113,6 +115,7 @@ impl SearchState {
 pub(super) async fn match_song(input: MatchInput) -> Result<MatchOutcome, String> {
     Ok(find(
         &input,
+        &Identity::new(&input, None),
         None,
         &LyricsOptions::default(),
         None,
@@ -133,6 +136,17 @@ fn skip_match() -> (MatchOutcome, Option<Lyrics>) {
     )
 }
 
+fn instrumental_lyrics(lyrics: &Lyrics) -> bool {
+    lyrics.instrumental
+        || lyrics.lines.iter().any(|line| {
+            if !line.text.contains("纯音乐") && !line.text.contains("純音樂") {
+                return false;
+            }
+            let text = matching::normalize(&line.text);
+            text.contains("纯音乐请欣赏") || text.contains("纯音乐请您欣赏")
+        })
+}
+
 fn quality(lyrics: &Lyrics) -> u8 {
     let words = lyrics
         .lines
@@ -143,6 +157,73 @@ fn quality(lyrics: &Lyrics) -> u8 {
         .iter()
         .any(|l| l.translation.as_ref().is_some_and(|s| !s.trim().is_empty()));
     2 * u8::from(words) + u8::from(translation)
+}
+
+fn source_name(source: Source) -> String {
+    match source {
+        Source::Lrclib => "lrclib",
+        Source::Vkeys => "vkeys",
+    }
+    .into()
+}
+
+impl MatchInfo {
+    fn outcome(self, status: &str, offset: i64) -> ResolveOutcome {
+        ResolveOutcome {
+            match_info: Some(self),
+            ..empty_resolve_outcome(status, offset)
+        }
+    }
+
+    fn mark_instrumental(&mut self, source: Option<Source>) {
+        self.source = source.map(source_name);
+        if !self.version_tags.contains(&VersionTag::Instrumental) {
+            self.version_tags.push(VersionTag::Instrumental);
+        }
+    }
+
+    fn confirmed(&mut self, id: &str, lyrics: &Lyrics) {
+        self.identity = SongIdentity::Confirmed;
+        self.source = Some(source_name(Source::of(id)));
+        self.sync = if lyrics.plain_text.is_some() {
+            Synchronization::Plain
+        } else if quality(lyrics) >= 2 {
+            Synchronization::Word
+        } else {
+            Synchronization::Line
+        };
+    }
+
+    fn selected(&mut self, identity: &Identity, row: &Candidate, lyrics: &Lyrics) {
+        self.confirmed(&row.song_id, lyrics);
+        if identity.selection(row) == Some(Eligibility::OriginalSong) {
+            self.recording = Recording::OriginalSong;
+            self.time_scale = identity.scale(row.duration);
+        } else {
+            self.recording = Recording::SameRecording;
+        }
+    }
+
+    fn binding_evidence(&mut self, binding: &LyricsBinding, saved: Option<&AutoMatch>) {
+        if binding.source != "auto" {
+            self.evidence = vec![Evidence::ManualBinding];
+        } else if let Some(saved) = saved {
+            self.evidence.clone_from(&saved.evidence);
+        }
+    }
+
+    fn bound(&mut self, binding: &LyricsBinding, saved: Option<&AutoMatch>, lyrics: &Lyrics) {
+        self.confirmed(&binding.song_id, lyrics);
+        self.binding_evidence(binding, saved);
+        if binding.source == "import" {
+            self.source = Some("import".into());
+        }
+        if let Some(saved) = saved.filter(|_| binding.source == "auto") {
+            self.time_scale = saved.time_scale;
+            self.version_tags.clone_from(&saved.version_tags);
+            self.recording = saved.recording.clone();
+        }
+    }
 }
 
 fn best_candidate(rows: &[(Candidate, Lyrics)], seconds: i64) -> Option<usize> {
@@ -218,6 +299,7 @@ fn manual_rows(input: &MatchInput, rows: Vec<Candidate>) -> Vec<ScoredCandidate>
 
 async fn find(
     input: &MatchInput,
+    identity: &Identity,
     query: Option<&MatchInput>,
     options: &LyricsOptions,
     generation: Option<u64>,
@@ -226,20 +308,19 @@ async fn find(
     if should_skip_auto(input) {
         return Ok(skip_match());
     }
-    let credits = state
-        .verified
-        .as_ref()
-        .and_then(binding_credits)
-        .or_else(|| options.platform_credits(input));
-    let identity = matching::Identity::new(input, credits);
     let mut pairs = query.map_or_else(|| identity.pairs.clone(), |q| matching::queries(q));
-    if query.is_none() && credits.is_none() && input.videos == 1 {
+    if query.is_none() && !state.explicit && input.videos == 1 {
         if let Some(rec) = &options.recommendation {
             if let Some(pair) = matching::recommendation_query(input, &rec.title, &rec.artist) {
                 if !pairs.contains(&pair) {
                     pairs.insert(0, pair);
                 }
             }
+        }
+    }
+    if query.is_none() && identity.tags & matching::TAG_COVER != 0 {
+        if let Some(original) = &identity.original {
+            pairs.insert(1, (identity.pairs[0].0.clone(), original.clone()));
         }
     }
     let mut seen = HashSet::new();
@@ -285,12 +366,13 @@ async fn find(
                         continue;
                     }
                     if row.instrumental {
-                        if params.is_some() || identity.eligible(&row).is_some() {
+                        if identity.confirms_instrumental(&row) {
+                            state.instrumental = Some(source);
                             return Ok(skip_match());
                         }
                         continue;
                     }
-                    if params.is_some() && identity.eligible(&row).is_some() {
+                    if params.is_some() && identity.selection(&row).is_some() {
                         match read_lyrics_cache(&row.song_id) {
                             Ok(cached) => exact_timed = cached.is_some_and(|l| !l.lines.is_empty()),
                             Err(error) => {
@@ -307,18 +389,40 @@ async fn find(
             }
             if state.failed.contains(&source)
                 || rows.iter().any(|row| {
-                    Source::of(&row.song_id) == source && identity.eligible(row).is_some()
+                    Source::of(&row.song_id) == source && identity.selection(row).is_some()
                 })
             {
                 break;
             }
         }
     }
+    let target = |kind| {
+        if kind == Eligibility::OriginalSong {
+            identity.speed_ratio.map_or(identity.seconds, |rate| {
+                (identity.seconds as f64 * rate).round() as i64
+            })
+        } else {
+            identity.seconds
+        }
+    };
     let mut eligible: Vec<_> = rows
         .iter()
-        .filter_map(|row| identity.eligible(row).map(|kind| (kind, row)))
+        .filter_map(|row| identity.selection(row).map(|kind| (kind, row)))
         .collect();
-    eligible.sort_by_key(|(kind, row)| (*kind, matching::delta(identity.seconds, row)));
+    // 裸曲名和时长仍能对应不同歌手时，留给用户确认。
+    if identity.pairs[0].1.is_empty() && identity.original.is_none() {
+        if let Some((_, first)) = eligible.first() {
+            let singers = matching::credits(&first.singer);
+            if eligible
+                .iter()
+                .skip(1)
+                .any(|(_, row)| singers.is_disjoint(&matching::credits(&row.singer)))
+            {
+                eligible.clear();
+            }
+        }
+    }
+    eligible.sort_by_key(|(kind, row)| (*kind, matching::delta(target(*kind), row)));
     let groups = recording_groups(eligible.into_iter().map(|(_, row)| row));
     let mut timed = Vec::new();
     let mut tier = None;
@@ -326,13 +430,14 @@ async fn find(
         if state.blocked {
             break;
         }
-        let kind = identity.eligible(group[0]);
+        let kind = identity.selection(group[0]).unwrap();
+        let seconds = target(kind);
         if !timed.is_empty()
-            && (kind != tier
-                || matching::delta(identity.seconds, group[0])
+            && (Some(kind) != tier
+                || matching::delta(seconds, group[0])
                     > timed
                         .iter()
-                        .map(|(c, _)| matching::delta(identity.seconds, c))
+                        .map(|(c, _)| matching::delta(seconds, c))
                         .min()
                         .unwrap()
                         + 3)
@@ -365,26 +470,29 @@ async fn find(
                     continue;
                 }
             };
-            if lyrics.instrumental
-                || lyrics.lines.iter().any(|line| {
-                    line.text.contains("纯音乐，请欣赏") || line.text.contains("纯音乐，请您欣赏")
-                })
-            {
-                return Ok(skip_match());
+            if instrumental_lyrics(&lyrics) {
+                if identity.confirms_instrumental(row) {
+                    state.instrumental = Some(source);
+                    return Ok(skip_match());
+                }
+                continue;
+            }
+            if identity.lyrics_conflict(&lyrics) {
+                continue;
             }
             if lyrics.plain_text.is_some() {
-                state.plain.get_or_insert(lyrics);
+                state.plain.get_or_insert_with(|| (row.clone(), lyrics));
                 continue;
             }
             if !lyrics.lines.iter().any(|l| !l.text.trim().is_empty()) {
                 continue;
             }
-            tier = kind;
+            tier = Some(kind);
             timed.push((row.clone(), lyrics));
         }
     }
     if !state.blocked {
-        if let Some(index) = best_candidate(&timed, identity.seconds) {
+        if let Some(index) = best_candidate(&timed, tier.map(target).unwrap_or(identity.seconds)) {
             let (candidate, lyrics) = timed.swap_remove(index);
             return Ok((
                 MatchOutcome {
@@ -443,6 +551,7 @@ async fn hint_for(
 #[derive(PartialEq)]
 struct Snapshot {
     binding: Option<LyricsBinding>,
+    automatic: Option<AutoMatch>,
     offset: i64,
     rejected: HashSet<String>,
 }
@@ -454,6 +563,7 @@ fn snapshot(guard: &crate::storage::StorageGuard, key: &str) -> Result<Snapshot,
         crate::library::read_json_or_default::<LyricsOffsetsFile>(guard, &offsets_path()?)?;
     Ok(Snapshot {
         binding: bindings.bindings.remove(key),
+        automatic: bindings.automatic.remove(key),
         offset: offsets.offsets.get(key).copied().unwrap_or(0),
         rejected: bindings.rejected.remove(key).unwrap_or_default(),
     })
@@ -464,6 +574,16 @@ fn binding_credits(binding: &LyricsBinding) -> Option<(&str, &str)> {
     (!pair.0.is_empty() && !pair.1.is_empty()).then_some(pair)
 }
 
+fn binding_candidate(binding: &LyricsBinding) -> Candidate {
+    Candidate {
+        song_id: binding.song_id.clone(),
+        name: binding.song_name.clone(),
+        singer: binding.singer.clone(),
+        duration: 0,
+        instrumental: false,
+    }
+}
+
 fn compatible_binding(
     input: &MatchInput,
     credits: Option<(&str, &str)>,
@@ -471,13 +591,7 @@ fn compatible_binding(
 ) -> bool {
     credits.is_none()
         || matching::Identity::new(input, credits)
-            .eligible(&Candidate {
-                song_id: binding.song_id.clone(),
-                name: binding.song_name.clone(),
-                singer: binding.singer.clone(),
-                duration: 0,
-                instrumental: false,
-            })
+            .selection(&binding_candidate(binding))
             .is_some()
 }
 
@@ -509,6 +623,7 @@ pub async fn resolve_lyrics(
     let offset_ms = &initial.offset;
     let bound = binding.as_ref().filter(|b| !b.song_id.is_empty());
     let mut input = options.input();
+    let mut bgm = None;
     if let Some(meta) = get_cached_video_pages(vec![bvid.to_owned()])?.get(bvid) {
         if let Some(page) = meta.pages.iter().find(|page| page.cid == cid) {
             input.videos = meta.videos;
@@ -518,20 +633,37 @@ pub async fn resolve_lyrics(
             if page.duration > 0 {
                 input.page_duration = page.duration;
             }
+            if meta.videos == 1 && meta.pages.len() == 1 {
+                bgm = meta
+                    .music_metadata
+                    .as_ref()
+                    .map(|music| music.title.clone());
+            }
         }
     }
     let credits = options.platform_credits(&input);
     let protected = bound.is_some_and(|b| b.source != "auto" || *offset_ms != 0);
+    let trusted = bound.filter(|b| protected || !matching::language_conflict(&input, &b.song_name));
+    let verified = trusted.filter(|_| protected || credits.is_none());
+    let explicit = verified.and_then(binding_credits).or(credits);
+    if explicit.is_none() {
+        input.bgm_name = bgm.filter(|name| matching::supported_bgm(&input, name));
+    }
+    state.explicit = explicit.is_some() || input.bgm_name.is_some();
+    let identity = Identity::new(&input, explicit);
+    let mut info = MatchInfo {
+        version_tags: identity.labels(),
+        user_calibrated: *offset_ms != 0,
+        ..Default::default()
+    };
     if !protected
         && (matching::is_instrumental(&input)
             || credits.is_some_and(|(title, _)| matching::has_instrumental_evidence(title)))
     {
-        return Ok(empty_resolve_outcome("skip", *offset_ms));
+        info.mark_instrumental(None);
+        return Ok(info.outcome("skip", *offset_ms));
     }
-    if protected || credits.is_none() {
-        state.verified = bound.cloned();
-    }
-    if let Some(b) = bound {
+    if let Some(b) = trusted {
         let source = Source::of(&b.song_id);
         if !force && !options.use_ai && options.sources().any(|s| s == source) {
             if protected
@@ -544,38 +676,58 @@ pub async fn resolve_lyrics(
                     return Err("歌词绑定或校准已变化".into());
                 }
                 match result {
-                    Ok(lyrics) if lyrics.instrumental => {
-                        return Ok(empty_resolve_outcome("skip", *offset_ms))
+                    Ok(lyrics)
+                        if lyrics.instrumental || !protected && instrumental_lyrics(&lyrics) =>
+                    {
+                        info.mark_instrumental(Some(source));
+                        return Ok(info.outcome("skip", *offset_ms));
+                    }
+                    Ok(lyrics) if !protected && identity.lyrics_conflict(&lyrics) => {
+                        state.rejected.insert(b.song_id.clone());
                     }
                     Ok(lyrics) if !lyrics.lines.is_empty() => {
+                        info.bound(b, initial.automatic.as_ref(), &lyrics);
                         return Ok(ResolveOutcome {
                             song_id: b.song_id.clone(),
                             song_name: b.song_name.clone(),
                             singer: b.singer.clone(),
                             lyrics: Some(lyrics),
-                            ..empty_resolve_outcome("bound", *offset_ms)
-                        })
+                            ..info.outcome("bound", *offset_ms)
+                        });
                     }
-                    Ok(lyrics) if lyrics.plain_text.is_some() => state.plain = Some(lyrics),
+                    Ok(lyrics) if lyrics.plain_text.is_some() => {
+                        state.plain = Some((binding_candidate(b), lyrics));
+                    }
                     Ok(_) => {}
                     Err(e) => state.failure(source, e, Some(generation))?,
                 }
                 if state.blocked {
-                    return Ok(empty_resolve_outcome("blocked", *offset_ms));
+                    return Ok(info.outcome("blocked", *offset_ms));
                 }
             }
         }
     }
     if options.sources().next().is_none() {
-        return Ok(empty_resolve_outcome("none", *offset_ms));
+        return Ok(info.outcome("none", *offset_ms));
     }
     if options.use_ai && should_skip_auto(&input) {
-        return Ok(empty_resolve_outcome("skip", *offset_ms));
+        return Ok(info.outcome("skip", *offset_ms));
     }
+    let mut assisted_query = false;
     let mut result = if options.use_ai {
         None
     } else {
-        Some(find(&input, None, &options, Some(generation), &mut state).await?)
+        Some(
+            find(
+                &input,
+                &identity,
+                None,
+                &options,
+                Some(generation),
+                &mut state,
+            )
+            .await?,
+        )
     };
     if (options.use_ai
         || options.auto_ai
@@ -591,6 +743,7 @@ pub async fn resolve_lyrics(
         let assisted = matching::with_hint(&input, &hint.title, &hint.artist, &hint.version);
         let retry = find(
             &input,
+            &identity,
             Some(&assisted),
             &options,
             Some(generation),
@@ -601,6 +754,7 @@ pub async fn resolve_lyrics(
             || retry.1.is_some()
             || result.as_ref().is_none_or(|(m, _)| m.candidates.is_empty())
         {
+            assisted_query = true;
             result = Some(retry);
         }
     }
@@ -610,22 +764,48 @@ pub async fn resolve_lyrics(
     if initial != snapshot(&guard, &key)? {
         return Err("歌词绑定或校准已变化".into());
     }
-    let mut outcome = empty_resolve_outcome(
-        if matched.confidence == "skip" {
-            "skip"
+    let status = if matched.confidence == "skip" {
+        if state.instrumental.is_some() {
+            info.mark_instrumental(state.instrumental);
+        }
+        "skip"
+    } else {
+        state.status()
+    };
+    if status != "skip"
+        && status != "blocked"
+        && (!matched.candidates.is_empty() || status == "plain")
+    {
+        if let Some(b) = verified {
+            info.binding_evidence(b, initial.automatic.as_ref());
+        } else if credits.is_some() || input.bgm_name.is_some() {
+            info.evidence.push(Evidence::PlatformMetadata);
         } else {
-            state.status()
-        },
-        *offset_ms,
-    );
-    if outcome.status == "plain" {
-        outcome.lyrics = state.plain;
+            info.evidence.push(Evidence::Title);
+        }
+        if identity.via_lexicon && !info.evidence.contains(&Evidence::Lexicon) {
+            info.evidence.push(Evidence::Lexicon);
+        }
+        if assisted_query {
+            info.evidence.push(Evidence::Ai);
+        }
+    }
+    let mut outcome = empty_resolve_outcome(status, *offset_ms);
+    if status == "plain" && lyrics.is_none() {
+        let (row, text) = state.plain.unwrap();
+        if let Some(b) = bound.filter(|b| b.song_id == row.song_id) {
+            info.bound(b, initial.automatic.as_ref(), &text);
+        } else {
+            info.selected(&identity, &row, &text);
+        }
+        outcome.lyrics = Some(text);
     }
     outcome.used_keyword = matched.used_keyword;
     if let Some(first) = matched.candidates.first() {
-        if lyrics.is_some() && bound.is_none_or(|b| b.source == "auto") && *offset_ms == 0 {
+        if let Some(lyrics) = lyrics.filter(|_| !protected && *offset_ms == 0) {
             let c = &first.candidate;
-            write_binding(
+            info.selected(&identity, c, &lyrics);
+            write_auto_binding(
                 &guard,
                 bvid,
                 cid,
@@ -637,19 +817,27 @@ pub async fn resolve_lyrics(
                     confidence: first.score,
                     checked_at: unix_now(),
                 },
+                &info,
             )?;
             outcome.status = "auto".into();
             outcome.song_id = c.song_id.clone();
             outcome.song_name = c.name.clone();
             outcome.singer = c.singer.clone();
-            outcome.lyrics = lyrics;
+            outcome.lyrics = Some(lyrics);
         } else {
-            if outcome.status == "none" {
+            if outcome.lyrics.is_none() && status != "blocked" {
+                info.source = Some(source_name(Source::of(&first.candidate.song_id)));
+                info.identity = SongIdentity::Pending {
+                    best_candidate: first.candidate.clone(),
+                };
+            }
+            if outcome.status == "none" || outcome.status == "plain" && outcome.lyrics.is_none() {
                 outcome.status = "candidates".into();
             }
             outcome.candidates = matched.candidates;
         }
     }
+    outcome.match_info = Some(info);
     Ok(outcome)
 }
 
@@ -664,6 +852,125 @@ mod tests {
             singer: singer.into(),
             duration: seconds,
             instrumental: false,
+        }
+    }
+
+    #[test]
+    fn language_guard_uses_explicit_editions_and_original_lines_only() {
+        let input = LyricsOptions {
+            title: "【韩】《鸣潮》先约电台EP2.1——菲比《Daisy Crown》".into(),
+            duration: 210,
+            ..Default::default()
+        }
+        .input();
+        let id = Identity::new(&input, None);
+        assert!(id.labels().contains(&VersionTag::Korean));
+        let chinese = row("1", "Daisy Crown (中文)", "鸣潮先约电台/芜桃", 198);
+        assert!(matching::language_conflict(&input, &chinese.name));
+        assert!(id.selection(&chinese).is_none());
+        assert!(id
+            .selection(&row("2", "Daisy Crown", "鸣潮先约电台", 210))
+            .is_some());
+        let text = |body: &str| {
+            Lyrics::parse(
+                format!("[00:01]{body}"),
+                "[00:01]这里是很长的中文翻译文字不应影响原文判断".into(),
+                "",
+            )
+        };
+        assert!(id.lyrics_conflict(&text("这是完全不同的中文歌曲版本")));
+        assert!(!id.lyrics_conflict(&text("하늘에 핀 작은 꽃 Daisy Crown")));
+        assert!(!id.lyrics_conflict(&text("Oh")));
+        for (title, body, conflict) in [
+            ("Daisy Crown", "하늘에 피어나는 작은 꽃", false),
+            ("紅蓮華", "ありがとう世界の光が輝く", false),
+            ("日语版《紅蓮華》", "ありがとう世界の光が輝く", false),
+            ("日语版《紅蓮華》", "全是汉字没有假名的另一首歌", true),
+            ("英文版《测试曲》", "하늘에 피어나는 작은 꽃", true),
+            ("国语版《测试曲》", "This is an English song", true),
+            ("韩语版《测试曲》", "这是中文翻译 하늘에 피어난 꽃", false),
+            ("中英字幕《测试曲》", "하늘에 피어나는 작은 꽃", false),
+        ] {
+            let input = LyricsOptions {
+                title: title.into(),
+                ..Default::default()
+            }
+            .input();
+            assert_eq!(
+                Identity::new(&input, None).lyrics_conflict(&text(body)),
+                conflict,
+                "{title}"
+            );
+        }
+    }
+
+    #[test]
+    fn original_reuse_needs_identity_and_never_crosses_editions() {
+        let studio = row("1", "晴天", "周杰伦", 180);
+        for title in [
+            "小明翻唱《晴天》",
+            "小明AI翻唱《晴天》",
+            "周杰倫《晴天》现场",
+        ] {
+            let input = LyricsOptions {
+                title: title.into(),
+                duration: 230,
+                ..Default::default()
+            }
+            .input();
+            let id = Identity::new(&input, None);
+            assert_eq!(
+                id.selection(&studio),
+                Some(Eligibility::OriginalSong),
+                "{title}"
+            );
+            assert_eq!(id.selection(&row("2", "晴天", "其他歌手", 230)), None);
+            assert_eq!(id.selection(&row("3", "晴天 (Remix)", "周杰伦", 230)), None);
+            assert_eq!(id.selection(&row("4", "雨天", "周杰伦", 230)), None);
+        }
+        let input = LyricsOptions {
+            title: "翻唱《没有署名的测试曲》".into(),
+            duration: 180,
+            ..Default::default()
+        }
+        .input();
+        let id = Identity::new(&input, None);
+        assert_eq!(
+            id.selection(&row("5", "没有署名的测试曲", "任意", 180)),
+            None
+        );
+        assert_eq!(
+            id.selection(&row("6", "没有署名的测试曲 (Cover)", "任意", 180)),
+            None
+        );
+    }
+
+    #[test]
+    fn speed_confirmation_compares_relative_error_and_preserves_actual_ratio() {
+        for (label, seconds, duration, expected) in [
+            ("0.9倍速", 200, 180, 200.0 / 180.0),
+            ("0.9倍速", 206, 180, 206.0 / 180.0),
+            ("0.9倍速", 207, 180, 1.0),
+            ("1.25x", 145, 180, 145.0 / 180.0),
+            ("1.25x", 0, 180, 1.0),
+            ("1.25x", 144, 0, 1.0),
+            ("加速版", 144, 180, 1.0),
+        ] {
+            let input = LyricsOptions {
+                title: format!("周杰伦《晴天》{label}"),
+                duration: seconds,
+                ..Default::default()
+            }
+            .input();
+            let id = Identity::new(&input, None);
+            let studio = row("1", "晴天", "周杰伦", duration);
+            assert_eq!(
+                id.selection(&studio),
+                Some(Eligibility::OriginalSong),
+                "{label}"
+            );
+            assert_eq!(id.scale(duration), expected, "{label}");
+            assert!(id.labels().contains(&VersionTag::SpeedChanged));
         }
     }
 

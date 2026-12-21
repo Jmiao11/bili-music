@@ -80,8 +80,11 @@ const fixturePurgeResultOutput: CommandContract.PurgeResult = fixturePurgeResult
 const fixtureRankingTrackNoneOutput: CommandContract.RankingTrack = fixtureRankingTrackNone;
 const fixtureRankingTrackSomeOutput: CommandContract.RankingTrack = fixtureRankingTrackSome;
 const fixtureResolveOutcomeNoneOutput: CommandContract.ResolveOutcome = fixtureResolveOutcomeNone;
+// @ts-expect-error Legacy responses remain readable but current resolutions always include matchInfo.
+const missingMatchInfo: CommandMap["resolve_lyrics"]["result"] = fixtureResolveOutcomeNone;
+const lyricSources: CommandContract.LyricMatchInfo["source"][] = ["vkeys", "lrclib", "import", "future-source", null];
 const confirmed = rawResolveOutcomeSome.matchInfo;
-const fixtureResolveOutcomeSome: CommandContract.ResolveOutcome = {
+const fixtureResolveOutcomeSome: CommandMap["resolve_lyrics"]["result"] = {
   ...rawResolveOutcomeSome,
   matchInfo: {
     ...confirmed,
@@ -90,11 +93,11 @@ const fixtureResolveOutcomeSome: CommandContract.ResolveOutcome = {
     sync: fixtureLiteral(confirmed.sync, "line"),
     versionTags: [fixtureLiteral(confirmed.versionTags[0], "cover"), fixtureLiteral(confirmed.versionTags[1], "speedChanged")],
     source: fixtureLiteral(confirmed.source, "vkeys"),
-    evidence: confirmed.evidence.map(value => fixtureLiteral(value, "manualBinding")),
+    evidence: confirmed.evidence.map(value => fixtureLiteral(value, "title")),
   },
 };
 const pending = rawResolveOutcomePending.matchInfo;
-const fixtureResolveOutcomePendingOutput: CommandContract.ResolveOutcome = {
+const fixtureResolveOutcomePendingOutput: CommandMap["resolve_lyrics"]["result"] = {
   ...rawResolveOutcomePending,
   matchInfo: {
     ...pending,

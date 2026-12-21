@@ -28,25 +28,30 @@
 
 RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOptions 可携带 `musicMetadata: { title: string, artist: string }`。缺省时省略该字段。仅平台音乐署名使用此字段，普通 UP 主和 AI 推荐不作为明确署名。自动匹配仍核对视频版本、器乐标记和时长，多分 P 不套用整条视频的署名。
 
+已有视频详情和分 P 缓存（`VideoMeta`、`CachedVideoPages`）可携带单 P 唯一 BGM 的 `musicMetadata`，仅含曲名，`artist` 为空。命中相同 BV、CID 且有时长和标题佐证时，可作为 `platformMetadata` 补充曲名。它不覆盖已有署名或绑定，不用于翻唱、现场、片段等版本，不触发额外请求。
+
 新增 `toggle_collection_favorite`、`add_collection_to_playlist`、`add_collection_videos_to_playlist`、`update_collection_entry`、`remove_collection_entry`。合集输入必须包含完整 LibraryCollection；更新/删除以 entryId 与可选 playlistId 定位，更新返回 false 表示引用已移除。批量拆分返回 playlists、added、duplicates，一次原子写入。`get_collection_page` 新增可选 refresh，首屏刷新可带完整 snapshot，分页/缓存返回中的 snapshot 可以为 null。
 
 `library-entry-video`、`library-entry-collection`、`library-collection`、`collection-page` 由真实 DTO 生成；JSON 模块把枚举判别字段推宽为 string，因此类型样例用带运行时校验的字面量转换，另有 Node 回归检查真实 fixture 的判别值。资料库文件 v1/v2 与按需写出规则见 [存储](storage.md)。
 
 ### 歌词匹配结果
 
-`resolve_lyrics` 保留原有 `ResolveOutcome` 字段和状态。可选的 `matchInfo` 由 Rust 的 `lyrics::match_info::MatchInfo` 与 TS 的 `CommandContract.LyricMatchInfo` 约定。当前匹配器仍省略它，契约样例用于后续后端和显示层接入。缓存和绑定文件的结构不变。
+`resolve_lyrics` 的成功响应均携带 `matchInfo`，包括未命中、跳过和待确认的结果。Rust 的 `lyrics::match_info::MatchInfo` 对应 TS 的 `CommandContract.LyricMatchInfo`。旧响应仍可按 `ResolveOutcome` 读取。
 
 | 字段 | 含义与缺省值 |
 |---|---|
 | `identity.state` | `confirmed` 已确定，`pending` 有最佳候选但未采用，`unknown` 未知（默认）。仅 `pending` 必须携带 `identity.bestCandidate`，结构为现有 `Candidate`。确认时可使用其 `song_id`。 |
-| `recording` | `sameRecording` 同一录音，`originalSong` 翻唱或现场等复用原曲歌词，`unknown` 无法判断（默认）。 |
+| `recording` | `sameRecording` 同一录音。翻唱、现场、变速等特殊版本复用原曲歌词时为 `originalSong`。无法判断时为 `unknown`（默认）。 |
 | `sync` | `word` 逐字，`line` 逐行，`plain` 无时间轴，`unknown` 未知（默认）。 |
 | `timeScale` 与顶层 `offset_ms` | 倍率默认 1，偏移沿用旧毫秒值。显示时刻（秒）为 `原时间戳 × timeScale + offset_ms / 1000`，正偏移使歌词延后。两项可同时生效。 |
-| `userCalibrated` | 默认 false。用户确认校准后为 true，可隐藏偏差提示。校准不改变歌曲身份和录音关系，旧偏移非零也不能推定用户已确认。 |
-| `versionTags` | 版本标签数组，如 `live`、`cover`、`aiCover`、`speedChanged`，默认空数组。 |
-| `source` 与 `evidence` | 来源为 `vkeys` 或 `lrclib`，未知时为 null。依据数组可包含 `platformMetadata`、`title`、`lexicon`、`ai`、`manualBinding`，默认空数组。 |
+| `userCalibrated` | 默认 false。解析已有数据时，当前 BV 和分 P 的旧偏移非零即视为已校准。校准不改变歌曲身份和录音关系。 |
+| `versionTags` | 版本标签数组，如 `live`、`cover`、`aiCover`、`speedChanged`、`korean`、`english`，默认空数组。 |
+| `source` | 歌词来源为开放字符串，支持 `vkeys`、`lrclib`、`import` 和后续新增来源。未知时为 null。备份恢复沿用原绑定来源。 |
+| `evidence` | 依据数组可包含 `platformMetadata`、`title`、`lexicon`、`ai`、`manualBinding`，默认空数组。 |
 
-旧响应未携带 `matchInfo` 时采用上表保守默认值。三个样例分别覆盖旧响应（`resolve-outcome-none.json`）、已确认且同时缩放与校准（`resolve-outcome-some.json`）、待确认（`resolve-outcome-pending.json`）。
+自动绑定把录音关系、依据、版本和倍率按 BV 与分 P 的 CID 保存在 `lyrics-bindings.json` 的 `automatic` 中。手动改绑或清除绑定会移除对应的自动信息。用户偏移仍独立保存在 `lyrics-offsets.json`。
+
+三个样例分别覆盖缺少 `matchInfo` 的旧响应（`resolve-outcome-none.json`）、已确认且同时缩放与校准的自动绑定（`resolve-outcome-some.json`）、待确认（`resolve-outcome-pending.json`）。
 
 ### DTO 方向（按命令传输用途分类）
 
@@ -201,7 +206,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `clear_lyrics_cache` | `number` | 基本类型；不需要额外 fixture |
 | `get_lyrics_offset` | `number` | 基本类型；不需要额外 fixture |
 | `set_lyrics_offset` | `null` | null；不需要额外 fixture |
-| `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options，传本地曲名、分 P、秒数、来源和 AI 偏好。可选 recommendation 携带同 BV 推荐标题和已知歌手，禁止用上传者补歌手。手动绑定和缓存的已确认身份优先。推荐与 AI 提取仅用于检索。自动选择按歌名、歌手、版本、时长及实际时间轴筛选，在与最近有效时长差相距 3 秒内择优，优先逐字与翻译。score 仅用于手选列表排序。none 无结果，plain 仅无时间轴，error 来源故障，blocked 风控停止，candidates 需手选，skip 主动跳过，auto 自动绑定，bound 已有绑定。force 绕过候选否决和未命中缓存。可选 matchInfo 与样例见[歌词匹配结果](#歌词匹配结果) |
+| `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options，传本地曲名、分 P、秒数、来源和 AI 偏好。可选 recommendation 携带同 BV 推荐标题和已知歌手，禁止用上传者补歌手。手动绑定和缓存的已确认身份优先。推荐与 AI 提取仅用于检索。自动选择按歌名、歌手、版本、时长及实际时间轴筛选，在与最近有效时长差相距 3 秒内择优，优先逐字与翻译。score 仅用于手选列表排序。none 无结果，plain 仅无时间轴，error 来源故障，blocked 风控停止，candidates 需手选，skip 主动跳过，auto 自动绑定，bound 已有绑定。force 绕过候选否决和未命中缓存。matchInfo 与样例见[歌词匹配结果](#歌词匹配结果) |
 | `get_lyrics_binding` | `LyricsBinding 或 null` | DTO；`lyrics-binding.json`；不需要额外 fixture |
 | `set_lyrics_binding` | `null` | null；不需要额外 fixture |
 | `reject_lyrics_candidates` | `null` | 按 bvid、cid 记录本次展示的 songIds；不需要额外 fixture |

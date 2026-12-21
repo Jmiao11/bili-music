@@ -1,5 +1,10 @@
 // Adapted from licpp/BiliMusic-Desktop ed51a63c (songIdentity.ts, musicLexicon.ts,
 // song-recognition, automatic-lyrics and lyric-query tests). See BILIMUSIC-DESKTOP-LICENSE.
+mod edition;
+mod language;
+pub(super) use language::language_conflict;
+use language::same_edition;
+
 use super::SongSearchResponse;
 use serde::Serialize;
 use std::{
@@ -31,7 +36,11 @@ static LEXICON: LazyLock<Lexicon> = LazyLock::new(|| {
     for (alias, name) in seed.aliases {
         artists.insert(normalize(&alias), normalize(&name));
     }
-    let mut songs = seed.hot_songs;
+    let mut songs: HashMap<_, _> = seed
+        .hot_songs
+        .into_iter()
+        .map(|(name, artist)| (normalize(&name), artist))
+        .collect();
     for (index, titles) in seed.artist_songs {
         for title in titles {
             let name = &seed.artists[index];
@@ -53,12 +62,32 @@ fn artist_key(value: &str) -> String {
     LEXICON.artists.get(&key).cloned().unwrap_or(key)
 }
 
-fn credits(value: &str) -> HashSet<String> {
-    value
-        .to_lowercase()
-        .replace("feat.", "/")
-        .replace("ft.", "/")
-        .split(['/', '、', ',', '，', '&', '×'])
+pub(super) fn credits(value: &str) -> HashSet<String> {
+    let folded = fold_text(value);
+    if LEXICON.artists.contains_key(&normalize(&folded)) {
+        return HashSet::from([artist_key(&folded)]);
+    }
+    // An x between words or next to a Han character joins performers, not the x in EXO.
+    let mut joined = folded.clone();
+    for (index, _) in folded.match_indices('x') {
+        let left = folded[..index].chars().next_back();
+        let right = folded[index + 1..].chars().next();
+        if let (Some(a), Some(b)) = (left, right) {
+            if !a.is_ascii() || !b.is_ascii() || a.is_whitespace() && b.is_whitespace() {
+                joined.replace_range(index..index + 1, "/");
+            }
+        }
+    }
+    for marker in ["featuring", "feat", "ft"] {
+        let lower = joined.clone();
+        for (start, _) in lower.rmatch_indices(marker) {
+            if marker_boundaries_ok(&lower, start, marker) {
+                joined.replace_range(start..start + marker.len(), "/");
+            }
+        }
+    }
+    joined
+        .split(['/', '、', ',', '&', '×', '+'])
         .map(artist_key)
         .filter(|key| !key.is_empty())
         .collect()
@@ -66,14 +95,21 @@ fn credits(value: &str) -> HashSet<String> {
 
 // 裸曲名的词库歌手可以限定候选，但不能放宽时长容差。
 pub(super) fn queries(input: &MatchInput) -> Vec<(String, String)> {
-    let (title, mut artist) = track_artist(input);
-    if normalize(&artist).is_empty() {
+    query_pairs(input, track_artist(input)).0
+}
+
+fn query_pairs(
+    input: &MatchInput,
+    (title, mut artist): (String, String),
+) -> (Vec<(String, String)>, bool) {
+    if normalize(&artist).is_empty() || artist.starts_with(['“', '「']) {
         artist.clear();
     }
+    let credited = !artist.is_empty();
     let caption = input.page_part.as_ref().unwrap_or(&input.title);
     let ambiguous = !artist.is_empty()
         && !caption.contains(['《', '「', '“'])
-        && !artist.contains([',', '、', '&', '/'])
+        && credits(&artist).len() == 1
         && !LEXICON.artists.contains_key(&normalize(&artist))
         && !LEXICON.artists.contains_key(&normalize(&title))
         && caption.contains(['-', '—', '–']);
@@ -88,13 +124,14 @@ pub(super) fn queries(input: &MatchInput) -> Vec<(String, String)> {
     if ambiguous {
         pairs.push((artist.clone(), title.clone()));
     }
-    pairs
+    (pairs, credited)
 }
 
 const NOISE_WORDS: &[&str] = &[
     "杜比全景声",
     "逐字歌词",
-    "SQ无损音质",
+    "sq无损音质",
+    "sq音质",
     "无损音质",
     "4k",
     "中字",
@@ -125,15 +162,26 @@ const NOISE_WORDS: &[&str] = &[
     "铃声",
 ];
 
-const TAG_LIVE: u32 = 1 << 0;
-const TAG_COVER: u32 = 1 << 1;
-const TAG_INSTRUMENTAL: u32 = 1 << 2;
-const TAG_BACKING: u32 = 1 << 3;
-const TAG_REMIX: u32 = 1 << 4;
-const TAG_SPEED: u32 = 1 << 5;
-const TAG_PIANO: u32 = 1 << 6;
-const TAG_GUITAR: u32 = 1 << 7;
-const TAG_ACAPPELLA: u32 = 1 << 8;
+pub(super) const TAG_LIVE: u32 = 1 << 0;
+pub(super) const TAG_COVER: u32 = 1 << 1;
+pub(super) const TAG_INSTRUMENTAL: u32 = 1 << 2;
+pub(super) const TAG_BACKING: u32 = 1 << 3;
+pub(super) const TAG_REMIX: u32 = 1 << 4;
+pub(super) const TAG_SPEED: u32 = 1 << 5;
+pub(super) const TAG_PIANO: u32 = 1 << 6;
+pub(super) const TAG_GUITAR: u32 = 1 << 7;
+pub(super) const TAG_ACAPPELLA: u32 = 1 << 8;
+pub(super) const TAG_ORCHESTRAL: u32 = 1 << 9;
+pub(super) const TAG_REMASTER: u32 = 1 << 10;
+pub(super) const TAG_CANTONESE: u32 = 1 << 11;
+pub(super) const TAG_JAPANESE: u32 = 1 << 12;
+pub(super) const TAG_CLIP: u32 = 1 << 13;
+pub(super) const TAG_ACOUSTIC: u32 = 1 << 14;
+pub(super) const TAG_SLOWED: u32 = 1 << 15;
+pub(super) const TAG_MANDARIN: u32 = 1 << 16;
+pub(super) const TAG_AI_COVER: u32 = 1 << 17;
+const TAG_KOREAN: u32 = 1 << 18;
+const TAG_ENGLISH: u32 = 1 << 19;
 
 // 版本标记在搜索关键词中去掉，但打分时按组严格区分；英文标记按整词边界匹配。
 const VERSION_GROUPS: &[(u32, &[&str])] = &[
@@ -192,17 +240,82 @@ const VERSION_GROUPS: &[(u32, &[&str])] = &[
             "降调",
         ],
     ),
-    (1 << 15, &["降速", "慢速", "slowed"]),
-    (1 << 16, &["国语版", "国语", "國語", "普通话", "mandarin"]),
+    (TAG_SLOWED, &["降速", "慢速", "slowed"]),
     (
-        1 << 9,
-        &["管弦乐版", "管弦", "交响", "orchestral", "orchestra"],
+        TAG_MANDARIN,
+        &[
+            "国语版",
+            "国语",
+            "普通话",
+            "mandarin",
+            "中文版",
+            "中文版本",
+            "【中】",
+            "(中文)",
+            "【中文】",
+            "chinese version",
+        ],
     ),
-    (1 << 10, &["重制版", "remastered", "remaster"]),
-    (1 << 11, &["粤语版", "粤语", "粵語", "cantonese"]),
-    (1 << 12, &["日语版", "japanese version"]),
     (
-        1 << 13,
+        TAG_ORCHESTRAL,
+        &[
+            "管弦乐版",
+            "管弦",
+            "交响",
+            "orchestral",
+            "orchestra",
+            "orch",
+        ],
+    ),
+    (TAG_REMASTER, &["重制版", "remastered", "remaster"]),
+    (TAG_CANTONESE, &["粤语版", "粤语", "粵語", "cantonese"]),
+    (
+        TAG_JAPANESE,
+        &[
+            "日语版",
+            "日文版",
+            "【日】",
+            "(日语)",
+            "(日文)",
+            "【日语】",
+            "【日文】",
+            "japanese version",
+            "japanese ver",
+            "jp ver",
+        ],
+    ),
+    (
+        TAG_KOREAN,
+        &[
+            "韩语版",
+            "韩文版",
+            "【韩】",
+            "(韩语)",
+            "(韩文)",
+            "【韩语】",
+            "【韩文】",
+            "korean version",
+            "korean ver",
+            "kr ver",
+        ],
+    ),
+    (
+        TAG_ENGLISH,
+        &[
+            "英语版",
+            "英文版",
+            "【英】",
+            "(英语)",
+            "(英文)",
+            "【英语】",
+            "【英文】",
+            "english version",
+            "english ver",
+            "en ver",
+        ],
+    ),
+    (
+        TAG_CLIP,
         &[
             "片段",
             "循环版",
@@ -213,7 +326,7 @@ const VERSION_GROUPS: &[(u32, &[&str])] = &[
             "剪辑版",
         ],
     ),
-    (1 << 14, &["acoustic", "不插电"]),
+    (TAG_ACOUSTIC, &["acoustic", "不插电版", "不插电"]),
     (TAG_PIANO, &["钢琴版"]),
     (TAG_GUITAR, &["吉他版"]),
     (TAG_ACAPPELLA, &["清唱", "无伴奏", "acapella"]),
@@ -245,7 +358,7 @@ pub struct ScoredCandidate {
 }
 
 pub(super) fn normalize(value: &str) -> String {
-    value
+    super::simplify(value)
         .chars()
         .map(|character| fold_math_alphanumeric(to_halfwidth(character)))
         .flat_map(char::to_lowercase)
@@ -254,7 +367,7 @@ pub(super) fn normalize(value: &str) -> String {
 }
 
 fn fold_text(value: &str) -> String {
-    value
+    super::simplify(value)
         .chars()
         .map(|character| fold_math_alphanumeric(to_halfwidth(character)))
         .flat_map(char::to_lowercase)
@@ -341,7 +454,43 @@ fn contains_marker(text: &str, marker: &str) -> bool {
             .any(|(start, _)| marker_boundaries_ok(text, start, marker))
 }
 
-fn version_tags(value: &str) -> u32 {
+// Only parse explicit speed units. Dates, track numbers and artist separators are not ratios.
+fn speed_marker(value: &str) -> Option<(std::ops::Range<usize>, f64)> {
+    for (start, c) in value.char_indices() {
+        if !c.is_ascii_digit() || value[..start].ends_with(|c: char| c.is_ascii_digit() || c == '.')
+        {
+            continue;
+        }
+        let digits = &value[start..];
+        let n = digits
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(digits.len());
+        let Ok(ratio) = digits[..n].parse::<f64>() else {
+            continue;
+        };
+        if !(0.25..=4.0).contains(&ratio) || ratio == 1.0 {
+            continue;
+        }
+        let prefix = value[..start].trim_end();
+        let rest = value[start + n..].trim_start();
+        if let Some(unit) = ["倍速", "倍", "×", "x", "X"]
+            .into_iter()
+            .find(|u| rest.starts_with(u))
+        {
+            if !rest[unit.len()..].starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                return Some((start..value.len() - rest.len() + unit.len(), ratio));
+            }
+        }
+        if let Some(base) = prefix.strip_suffix(['×', 'x', 'X']) {
+            if prefix.ends_with('×') || !base.ends_with(|c: char| c.is_ascii_alphanumeric()) {
+                return Some((base.len()..start + n, ratio));
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn version_tags(value: &str) -> u32 {
     let folded = fold_text(value);
     let mut tags = 0_u32;
     for &(tag, markers) in VERSION_GROUPS {
@@ -352,21 +501,31 @@ fn version_tags(value: &str) -> u32 {
             tags |= tag;
         }
     }
+    if speed_marker(&folded).is_some() && tags & TAG_SLOWED == 0 {
+        tags |= TAG_SPEED;
+    }
+    if tags & TAG_COVER != 0 && contains_marker(&folded, "ai") {
+        tags |= TAG_AI_COVER;
+    }
     tags
 }
 
 // 简介可能提到钢琴、伴奏等编曲/试听信息，这些弱信号不能造成版本错配封顶。
-const STRONG_VERSION_TAGS: u32 = TAG_LIVE | TAG_COVER | TAG_REMIX | TAG_SPEED | TAG_ACAPPELLA;
+const STRONG_VERSION_TAGS: u32 =
+    TAG_LIVE | TAG_COVER | TAG_AI_COVER | TAG_REMIX | TAG_SPEED | TAG_SLOWED | TAG_ACAPPELLA;
 
 fn input_version_tags(input: &MatchInput) -> u32 {
-    let strong_fields = [
-        Some(input.title.as_str()),
-        input.bgm_name.as_deref(),
-        input.page_part.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .fold(0_u32, |tags, value| tags | version_tags(value));
+    let mut strong_fields = version_tags(&input.title);
+    if let Some(name) = &input.bgm_name {
+        strong_fields |= version_tags(name);
+    }
+    if let Some(part) = &input.page_part {
+        let part_tags = version_tags(part);
+        if part_tags & language::LANGUAGES != 0 {
+            strong_fields &= !language::LANGUAGES;
+        }
+        strong_fields |= part_tags;
+    }
     strong_fields | (version_tags(&input.desc) & STRONG_VERSION_TAGS)
 }
 
@@ -448,14 +607,54 @@ fn push_keyword(keywords: &mut Vec<String>, seen: &mut HashSet<String>, keyword:
     }
 }
 
+// A work quote preceding OP, ED or a theme label names the film/game rather than the song.
+fn song_after_work(value: &str) -> Option<&str> {
+    let (_, tail) = value.split_once('》')?;
+    let tail = tail.trim_start();
+    if [
+        "主题曲",
+        "插曲",
+        "片头曲",
+        "片尾曲",
+        "原声",
+        "EP",
+        "OP",
+        "ED",
+        "OST",
+    ]
+    .iter()
+    .any(|m| tail.starts_with(m))
+    {
+        Some(tail)
+    } else {
+        None
+    }
+}
+
 fn book_title(value: &str) -> Option<&str> {
-    if !value.contains('《') && !value.contains(['｜', '|']) {
-        for (open, close) in [('「', '」'), ('“', '”')] {
+    if let Some((_, rest)) = value.split_once('《') {
+        if let Some((outer, _)) = rest.split_once("《") {
+            if let Some(inside) = outer.strip_suffix(['(', '（']) {
+                return Some(inside.trim());
+            }
+        }
+        if let Some(tail) = song_after_work(value) {
+            let (_, rest) = tail.split_once(['《', '「', '“', '『', '"'])?;
+            return rest
+                .split_once(['》', '」', '”', '』', '"'])
+                .map(|pair| pair.0);
+        }
+        let (_, rest) = value.rsplit_once('《')?;
+        return rest.split_once('》').map(|pair| pair.0);
+    }
+    if !value.contains(['｜', '|']) {
+        for (open, close) in [('「', '」'), ('“', '”'), ('『', '』'), ('"', '"')] {
             if let Some((_, rest)) = value.split_once(open) {
                 if let Some((title, tail)) = rest.split_once(close) {
                     if value.starts_with(open)
                         && !tail.trim().is_empty()
-                        && (clean_keyword(title).is_empty() || tail.contains(" - "))
+                        && (clean_keyword(title).is_empty()
+                            || tail.contains(" - ") && !tail.trim_start().starts_with('-'))
                     {
                         return None;
                     }
@@ -464,10 +663,7 @@ fn book_title(value: &str) -> Option<&str> {
             }
         }
     }
-    let start = value.rfind('《')?;
-    let rest = &value[start + '《'.len_utf8()..];
-    let end = rest.find('》')?;
-    Some(&rest[..end])
+    None
 }
 
 fn trim_markers(value: &str) -> &str {
@@ -489,37 +685,62 @@ fn clean_keyword(value: &str) -> String {
     } else {
         value
     };
-    let value = html_escape::decode_html_entities(value);
+    let value = super::simplify(&html_escape::decode_html_entities(value));
     let value: String = value
         .chars()
-        .map(|character| fold_math_alphanumeric(to_halfwidth(character)))
+        .map(|c| fold_math_alphanumeric(to_halfwidth(c)))
         .collect();
-    let stripped = remove_enclosed(&remove_enclosed(&value, '【', '】'), '[', ']');
-    let value = if stripped.trim().is_empty() {
-        value
-    } else {
-        stripped
-    };
-    let value = remove_noise_words(value);
-    trim_markers(strip_leading_sequence(&value)).to_owned()
-}
-
-fn remove_enclosed(value: &str, open: char, close: char) -> String {
+    let mut stripped = String::new();
     let mut depth = 0;
-    value
-        .chars()
-        .filter(|character| {
-            if *character == open {
-                depth += 1;
-                false
-            } else if *character == close && depth > 0 {
-                depth -= 1;
-                false
-            } else {
-                depth == 0
+    let mut start = 0;
+    let mut content = 0;
+    for (at, c) in value.char_indices() {
+        if matches!(c, '【' | '[' | '(') {
+            if depth == 0 {
+                start = at;
+                content = at + c.len_utf8();
             }
-        })
-        .collect()
+            depth += 1;
+        } else if depth > 0 && matches!(c, '】' | ']' | ')') {
+            depth -= 1;
+            if depth == 0 {
+                let lower = value[content..at].to_ascii_lowercase();
+                let compact = lower.split_whitespace().collect::<String>();
+                let official = matches!(
+                    compact.as_str(),
+                    "officialmv"
+                        | "officialvideo"
+                        | "officialaudio"
+                        | "officialmusicvideo"
+                        | "officiallyrics"
+                        | "officiallyricvideo"
+                );
+                if !official
+                    && (lower.trim_start().starts_with("official")
+                        || c == ')'
+                            && !lower.starts_with("原唱")
+                            && version_tags(&lower) == 0
+                            && !lower.starts_with("feat.")
+                            && !lower.starts_with("ft."))
+                {
+                    stripped.push_str(&value[start..at + c.len_utf8()]);
+                }
+            }
+        } else if depth == 0 {
+            stripped.push(c);
+        }
+    }
+    if depth > 0 {
+        stripped.push_str(&value[start..]);
+    }
+    if stripped.trim().is_empty() {
+        stripped = value;
+    }
+    if let Some((range, _)) = speed_marker(&stripped) {
+        stripped.replace_range(range, "");
+    }
+    let value = remove_noise_words(stripped);
+    trim_markers(strip_leading_sequence(&value)).to_owned()
 }
 
 fn collect_best_match(lowered: &str, marker: &str, best: &mut Option<(usize, usize)>) {
@@ -567,7 +788,8 @@ fn remove_empty_brackets(mut value: String) -> String {
 
 fn strip_leading_sequence(value: &str) -> &str {
     let value = value.trim_start();
-    let digit_bytes = value
+    let number = value.strip_prefix(['P', 'p']).unwrap_or(value).trim_start();
+    let digit_bytes = number
         .char_indices()
         .take_while(|(_, character)| character.is_ascii_digit())
         .map(|(index, character)| index + character.len_utf8())
@@ -577,9 +799,9 @@ fn strip_leading_sequence(value: &str) -> &str {
         return value;
     }
 
-    let rest = value[digit_bytes..].trim_start();
+    let rest = number[digit_bytes..].trim_start();
     match rest.chars().next() {
-        Some(marker) if matches!(marker, '.' | '、' | '-') => {
+        Some(marker) if matches!(marker, '.' | '、' | '-' | ')') => {
             rest[marker.len_utf8()..].trim_start()
         }
         _ => value,
@@ -610,58 +832,161 @@ fn first_field_value(value: &str, fields: &[&str]) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-fn split_title_artist(value: &str, known_singer: Option<&str>) -> (String, String) {
-    if let Some(inner) = book_title(value) {
-        let title = trim_markers(&clean_keyword(inner)).to_owned();
-        if !title.is_empty() {
-            let (prefix, tail) = value.rsplit_once(inner).unwrap();
-            let before = prefix
-                .trim_end_matches(['《', '「', '“'])
-                .trim()
-                .trim_end_matches("演唱的")
-                .trim_end_matches('的');
-            let mut artist = clean_keyword(
-                before
-                    .rsplit(['听', '：', ':', '|', '｜', '丨'])
-                    .next()
-                    .unwrap_or("")
-                    .trim_start_matches("原唱"),
-            );
-            if let Some(label) = prefix
-                .strip_prefix('【')
-                .and_then(|s| s.split_once('】'))
-                .map(|p| p.0)
-                .filter(|label| LEXICON.artists.contains_key(&normalize(label)))
-            {
-                artist = label.to_owned();
-            } else if let Some((work, series)) = prefix.split_once("》") {
-                let credit = work.rsplit_once('《').map_or("", |p| p.1);
-                if let Some((series, _)) = series.split_once("EP") {
-                    artist = format!("{}{}", credit, series.trim());
-                }
-            } else if artist.is_empty() || artist.starts_with('【') {
-                let after = tail.trim_start_matches(['》', '」', '”']).trim();
-                let credit = after
-                    .trim_start_matches(['-', '—', '–'])
-                    .trim()
-                    .split(" -")
-                    .next()
-                    .unwrap();
-                let named = credit.split_whitespace().next().unwrap_or("");
-                if after.starts_with(['-', '—', '–'])
-                    || credit.contains('/')
-                    || credit.contains("完整版")
-                    || LEXICON.artists.contains_key(&normalize(named))
-                {
-                    artist = clean_keyword(if credit.contains("完整版") {
-                        named
-                    } else {
-                        credit
-                    });
-                }
-            }
-            return (title, artist);
+fn clean_credit(raw: &str) -> String {
+    if raw.starts_with(['“', '「']) {
+        return raw.to_owned();
+    }
+    let credit = clean_keyword(raw);
+    let credit = credit
+        .trim_start_matches("原唱")
+        .trim_start_matches("演唱")
+        .trim_end_matches("演唱的")
+        .trim_end_matches('的')
+        .trim();
+    let credit = if contains_marker(&credit.to_ascii_lowercase(), "ai") {
+        credit
+            .trim_start_matches("AI")
+            .trim_start_matches("Ai")
+            .trim_start_matches("ai")
+            .trim_end_matches("AI")
+            .trim_end_matches("ai")
+            .trim()
+    } else {
+        credit
+    };
+    if credits(credit).len() > 1 {
+        return credit.to_owned();
+    }
+    // Only accept an artist next to the song. Exclude distant recommendations and location text.
+    if let Some((_, last)) = credit.rsplit_once(['和', ' ']) {
+        if LEXICON.artists.contains_key(&normalize(last))
+            && !LEXICON.artists.contains_key(&normalize(credit))
+        {
+            return last.to_owned();
         }
+    }
+    if contains_any(
+        credit,
+        &[
+            "神曲",
+            "金曲",
+            "经典",
+            "不朽",
+            "热播",
+            "试听",
+            "推荐",
+            "字幕",
+            "珍藏",
+            "音质",
+            "画质",
+            "无损",
+            "私藏馆",
+            "歌曲",
+            "录音棚",
+            "动画",
+            "片头曲",
+            "片尾曲",
+            "主题曲",
+        ],
+    ) || credit.contains(['【', '】', '《', '》', '!', '?', '！', '？'])
+        || credit.chars().count() > 60
+    {
+        return String::new();
+    }
+    credit.to_owned()
+}
+
+fn performer_before_event(value: &str) -> Option<String> {
+    let at = ["演唱会", "音乐会", "巡演", "现场"]
+        .iter()
+        .filter_map(|word| value.find(word))
+        .min()?;
+    let left = clean_credit(&value[..at]);
+    // A known artist immediately followed by a tour stop, e.g. 余佳运宁波演唱会.
+    left.char_indices()
+        .take(30)
+        .map(|(i, c)| &left[..i + c.len_utf8()])
+        .filter(|name| LEXICON.artists.contains_key(&normalize(name)))
+        .last()
+        .map(str::to_owned)
+}
+
+fn split_title_artist(value: &str, known_singer: Option<&str>) -> (String, String) {
+    let decoded = super::simplify(&html_escape::decode_html_entities(value));
+    let value = decoded.trim();
+    if let Some(inner) = book_title(value).filter(|s| !s.trim().is_empty()) {
+        let title = clean_keyword(inner);
+        if let Some((left, right)) = title.split_once('/') {
+            if LEXICON.artists.contains_key(&normalize(left)) {
+                return (right.trim().into(), left.trim().into());
+            }
+            if LEXICON.artists.contains_key(&normalize(right)) {
+                return (left.trim().into(), right.trim().into());
+            }
+        }
+        let (prefix, tail) = value.rsplit_once(inner).unwrap();
+        let before = prefix.trim_end_matches(['《', '「', '“', '『', '"']).trim();
+        if let Some((work, series)) = before.split_once('》') {
+            if let Some((series, _)) = series.split_once("EP") {
+                let work = work.rsplit_once('《').map_or("", |pair| pair.1);
+                return (title, format!("{}{}", work, series.trim()));
+            }
+        }
+        let mut artist = String::new();
+        if !before.contains('》') {
+            let label = before
+                .strip_suffix('】')
+                .and_then(|s| s.rsplit_once('【'))
+                .map(|pair| pair.1);
+            let raw = before
+                .rsplit(['听', '：', ':', '|', '｜', '丨'])
+                .next()
+                .unwrap();
+            artist =
+                performer_before_event(raw).unwrap_or_else(|| clean_credit(label.unwrap_or(raw)));
+            if label.is_some_and(|s| {
+                version_tags(&format!("【{s}】")) & language::LANGUAGES != 0
+                    || s.to_ascii_lowercase().ends_with("bgm")
+                    || contains_any(s, &["中英歌词", "画质", "音质", "无损", "字幕"])
+            }) {
+                artist.clear();
+            }
+        }
+        let after = tail.trim_start_matches(['》', '」', '”', '』', '"']).trim();
+        let credit = after
+            .trim_start_matches(['-', '—', '–'])
+            .trim()
+            .split(" -")
+            .next()
+            .unwrap();
+        let credit = match credit.split_once([',', '，']) {
+            Some((first, tail))
+                if LEXICON.artists.contains_key(&normalize(first))
+                    && tail.split_whitespace().count() >= 3
+                    && !LEXICON.artists.contains_key(&normalize(tail)) =>
+            {
+                first
+            }
+            _ => credit,
+        };
+        let named = credit.split_whitespace().next().unwrap_or("");
+        if artist.is_empty()
+            && (after.starts_with(['-', '—', '–'])
+                || credit.contains('/')
+                || credit.contains("完整版")
+                || LEXICON.artists.contains_key(&normalize(named))
+                || LEXICON.artists.contains_key(&normalize(credit)))
+        {
+            artist = clean_credit(if credit.contains("完整版") {
+                named
+            } else {
+                credit
+            });
+        }
+        if let Some(performer) = performer_before_event(after) {
+            artist = performer;
+        }
+        return (title, artist);
     }
     let cleaned = clean_keyword(value);
     if let Some((song, suffix)) = cleaned.strip_suffix(')').and_then(|s| s.rsplit_once('(')) {
@@ -669,16 +994,16 @@ fn split_title_artist(value: &str, known_singer: Option<&str>) -> (String, Strin
             return (song.trim().to_owned(), suffix.trim().to_owned());
         }
     }
+    let cleaned = cleaned.trim();
     let primary = cleaned.contains(" - ");
+    let slash_separator = !cleaned.contains(['-', '—', '–']);
     let segments: Vec<&str> = if primary {
         cleaned.split(" - ").map(str::trim).collect()
     } else {
         cleaned
             .split(|character: char| {
-                matches!(
-                    character,
-                    '-' | '—' | '–' | '|' | '｜' | '/' | '／' | ':' | '：'
-                )
+                matches!(character, '-' | '—' | '–' | '|' | '｜' | ':' | '：')
+                    || (slash_separator && matches!(character, '/' | '／'))
             })
             .map(str::trim)
             .filter(|segment| !segment.is_empty())
@@ -700,32 +1025,79 @@ fn split_title_artist(value: &str, known_singer: Option<&str>) -> (String, Strin
             let right_artist = LEXICON.artists.contains_key(&normalize(right));
             let left_artist = LEXICON.artists.contains_key(&normalize(left));
             let numbered = strip_leading_sequence(value) != value.trim_start();
-            let right_credit = right.contains([',', '、', '_'])
+            let right_credit = credits(right).len() > 1
+                || right.contains('_')
                 || right.ends_with("电台")
                 || (primary
                     && left.contains(' ')
                     && !right.contains(' ')
                     && right.chars().any(|c| c.is_ascii_digit()));
+            let event = performer_before_event(value);
+            if let Some(artist) = event {
+                if left.starts_with(&artist) {
+                    return (trim_markers(right).to_owned(), artist);
+                }
+                if right.starts_with(&artist) {
+                    return (trim_markers(left).to_owned(), artist);
+                }
+            }
             if !left_matches
                 && (right_matches
                     || (!left_artist && (right_artist || right_credit || numbered && primary)))
             {
-                (
-                    trim_markers(left).to_owned(),
-                    trim_markers(right).to_owned(),
-                )
+                (trim_markers(left).to_owned(), clean_credit(right))
             } else {
-                (
-                    trim_markers(right).to_owned(),
-                    trim_markers(left).to_owned(),
-                )
+                (trim_markers(right).to_owned(), clean_credit(left))
             }
+        }
+        [first, song, year, ..]
+            if LEXICON.artists.contains_key(&normalize(first))
+                && year.starts_with(|c: char| c.is_ascii_digit()) =>
+        {
+            (song.trim().to_string(), clean_credit(first))
         }
         [first, rest @ ..] => (
             trim_markers(&rest.join(" ")).to_owned(),
             trim_markers(first).to_owned(),
         ),
     }
+}
+
+fn cover_performer(text: &str) -> Option<String> {
+    // Explicit credits can appear before or after the song, or as a separate badge.
+    let after = text
+        .split_once("翻唱：")
+        .or_else(|| text.split_once("翻唱:"))
+        .map(|p| p.1);
+    let badge = text
+        .split(['【', '】', '(', ')', '（', '）', '《', '》'])
+        .find(|p| p.contains("翻唱"));
+    let raw = after
+        .or(badge)?
+        .split(['《', '，', '（', '(', '）', ')', '】', '|', '｜'])
+        .next()?;
+    if raw.contains("原唱") || raw.contains('-') {
+        return None;
+    }
+    let artist = clean_credit(raw);
+    (!artist.is_empty()).then_some(artist)
+}
+
+fn original_credit(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let start = lower.find("原唱").map(|i| i + "原唱".len()).or_else(|| {
+        ["cover.", "cover:", "cover："]
+            .iter()
+            .find_map(|m| lower.find(m).map(|i| i + m.len()))
+    })?;
+    let split = text[start..].trim_start_matches([':', '：', ' ']);
+    let credit = split
+        .split([
+            '）', ')', '】', ']', '《', '|', '｜', '，', ';', '；', '/', '、',
+        ])
+        .next()?;
+    let artist = clean_credit(credit.split("翻唱").next()?);
+    (!artist.is_empty()).then_some(artist)
 }
 
 fn extract_title_singer(title: &str) -> Option<String> {
@@ -787,6 +1159,15 @@ pub(super) fn track_artist(input: &MatchInput) -> (String, String) {
     }
     if artist.is_empty() {
         artist = input_artist;
+    }
+    let caption = input.page_part.as_deref().unwrap_or(&input.title);
+    if version_tags(caption) & TAG_COVER != 0 {
+        if let Some(performer) = cover_performer(caption) {
+            artist = performer;
+        }
+        if original_credit(caption).is_some_and(|a| !credits(&artist).is_disjoint(&credits(&a))) {
+            artist.clear();
+        }
     }
     (
         trim_markers(&title).to_owned(),
@@ -868,6 +1249,11 @@ const INSTRUMENTAL_MARKERS: &[&str] = &[
     "纯器乐",
     "钢琴曲",
     "钢琴独奏",
+    "小提琴独奏",
+    "小提琴演奏",
+    "小提琴/演奏",
+    "小提琴版",
+    "violin solo",
     "轻音乐",
     "雨声",
     "白噪音",
@@ -906,11 +1292,42 @@ pub(super) fn is_instrumental(input: &MatchInput) -> bool {
             .is_some_and(has_instrumental_evidence)
 }
 
+// 单条 BGM 只能补充视频自身支持的曲名，不提供歌手，也不能放宽版本和时长条件。
+pub(super) fn supported_bgm(input: &MatchInput, title: &str) -> bool {
+    if input.videos != 1
+        || input.page_part.is_some()
+        || input.page_duration <= 0
+        || should_skip_auto(input)
+        || contains_any(&input.title, &["剪辑", "混剪", "片段"])
+        || input_version_tags(input) != 0
+        || version_tags(title) != 0
+        || has_instrumental_evidence(title)
+    {
+        return false;
+    }
+    let key = primary_title(title);
+    if key.is_empty() {
+        return false;
+    }
+    let (song, artist) = track_artist(input);
+    primary_title(&song) == key
+        || (artist.is_empty()
+            && book_title(&input.title).is_none()
+            && key.chars().count() >= 3
+            && contains_marker(&fold_text(&input.title), &fold_text(title)))
+}
+
 pub(super) fn should_skip_auto(input: &MatchInput) -> bool {
     const COLLECTION_WORDS: &[&str] = &["合集", "playlist", "歌单", "精选", "串烧"];
 
     let current = input.page_part.as_ref().unwrap_or(&input.title);
-    if current.matches('《').count() > 1 && !current.contains("EP") || is_instrumental(input) {
+    if current.matches('《').count() > 1
+        && !current.contains("EP")
+        && !current.contains("（《")
+        && !current.contains("(《")
+        && song_after_work(current).is_none()
+        || is_instrumental(input)
+    {
         return true;
     }
     if input.videos > 1 {
@@ -1048,13 +1465,17 @@ pub(super) fn rank_candidates(
 pub(super) enum Eligibility {
     Exact,
     PerformerSuffix,
+    OriginalSong,
 }
 
 pub(super) struct Identity {
     pub pairs: Vec<(String, String)>,
-    tags: u32,
+    pub tags: u32,
     credited: bool,
-    original: Option<String>,
+    pub original: Option<String>,
+    pub performer: Option<String>,
+    pub speed_ratio: Option<f64>,
+    pub via_lexicon: bool,
     pub seconds: i64,
 }
 
@@ -1081,7 +1502,7 @@ pub(super) fn recommendation_query(
     Some((song, credit))
 }
 
-fn primary_title(title: &str) -> String {
+pub(super) fn primary_title(title: &str) -> String {
     let folded = fold_text(title);
     let mut base = folded.trim();
     while let Some((main, label)) = base.strip_suffix(')').and_then(|s| s.rsplit_once('(')) {
@@ -1089,7 +1510,7 @@ fn primary_title(title: &str) -> String {
         let ost = ["主题曲", "片头曲", "片尾曲", "插曲", "ost"]
             .iter()
             .any(|s| label.ends_with(s));
-        let bilingual = main.is_ascii() != label.is_ascii()
+        let bilingual = main.is_ascii() != label.chars().all(|c| c.is_ascii() || c.is_whitespace())
             && !label.contains('版')
             && ![
                 "loop", "demo", "edit", "mix", "part", "chapter", "take", "vol", "version",
@@ -1135,23 +1556,37 @@ impl Identity {
             tags |= version_tags(song);
             (vec![(song.to_owned(), artist.to_owned())], true)
         } else {
-            (
-                queries(input),
-                !normalize(&track_artist(input).1).is_empty(),
-            )
+            query_pairs(input, track_artist(input))
         };
-        let original = if tags & TAG_COVER != 0 {
-            first_field_value(&input.desc, &["原唱"])
-        } else {
-            None
-        };
+        let caption = input.page_part.as_deref().unwrap_or(&input.title);
+        let song = &pairs[0].0;
+        let performer = credited.then(|| pairs[0].1.clone());
+        let explicit =
+            original_credit(caption).or_else(|| first_field_value(&input.desc, &["原唱"]));
+        let inferred = LEXICON
+            .songs
+            .get(&normalize(song))
+            .filter(|name| !name.is_empty());
+        let via_lexicon =
+            inferred.is_some() && (!credited || tags & TAG_COVER != 0 && explicit.is_none());
+        let original = explicit.or_else(|| inferred.cloned());
         Self {
+            speed_ratio: speed_marker(&fold_text(caption))
+                .or_else(|| speed_marker(&fold_text(&input.title)))
+                .map(|(_, ratio)| ratio),
+            performer,
+            via_lexicon,
             pairs,
             tags,
             credited,
             original,
             seconds: input.page_duration,
         }
+    }
+
+    // 只有同一曲目的器乐标记能否决整次匹配，不能仅凭同名或精确查询入口判断。
+    pub(super) fn confirms_instrumental(&self, row: &Candidate) -> bool {
+        !self.pairs[0].1.is_empty() && self.eligible(row).is_some()
     }
 
     pub fn eligible(&self, row: &Candidate) -> Option<Eligibility> {
@@ -1161,14 +1596,22 @@ impl Identity {
         } else {
             15.max(self.seconds * 8 / 100)
         };
-        if difference > tolerance as u64 || self.tags != version_tags(&row.name) {
+        if difference > tolerance as u64
+            || !same_edition(self.tags, version_tags(&row.name))
+            || self
+                .speed_ratio
+                .zip(speed_marker(&fold_text(&row.name)))
+                .is_some_and(|(wanted, (_, actual))| wanted != actual)
+        {
             return None;
         }
         let actual = credits(&row.singer);
-        if self
-            .original
-            .as_ref()
-            .is_some_and(|a| !credits(a).is_disjoint(&actual))
+        if self.tags & TAG_COVER != 0
+            && self.performer.is_none()
+            && self
+                .original
+                .as_ref()
+                .is_some_and(|a| !credits(a).is_disjoint(&actual))
         {
             return None;
         }
@@ -1305,6 +1748,230 @@ mod tests {
             singer: singer.to_string(),
             duration,
         }
+    }
+
+    // Adapted from tests/song-recognition.test.mjs, licpp/BiliMusic-Desktop (MIT).
+    #[test]
+    fn nearby_credits_and_work_quotes() {
+        for (text, title, artist) in [
+            ("司南《冬眠》百万豪装录音棚大声听", "冬眠", "司南"),
+            (
+                "在百万豪装录音棚大声听 仙剑奇侠传ost 吴雨霏《生生世世爱》【Hi-res】",
+                "生生世世爱",
+                "吴雨霏",
+            ),
+            ("【房东的猫】《下一站茶山刘》MV", "下一站茶山刘", "房东的猫"),
+            (
+                "【4K极品画质】TV动画《魔卡少女樱》OP2「扉をあけて/ANZA」MAD",
+                "扉をあけて",
+                "ANZA",
+            ),
+            (
+                "【4K珍藏】剧场版《魔卡少女樱》OP2「ANZA/扉をあけて」MAD",
+                "扉をあけて",
+                "ANZA",
+            ),
+            (
+                "【Hi-Res无损音质】｜《晴天》- 周杰伦 - ‘故事的小黄花’",
+                "晴天",
+                "周杰伦",
+            ),
+            ("【无损音乐4K MV】《晴天》—周杰伦", "晴天", "周杰伦"),
+            (
+                "【中英歌词/完整版/无限大】「Billie Jean」- Michael Jackson",
+                "Billie Jean",
+                "Michael Jackson",
+            ),
+            (
+                "《Whatever Happens》- Michael Jackson, Ado also mentioned",
+                "Whatever Happens",
+                "Michael Jackson",
+            ),
+            ("推荐周杰伦和司南《冬眠》", "冬眠", "司南"),
+            (
+                "7854 Sea Mistt Beat-油壶&DrIft",
+                "7854 Sea Mistt Beat",
+                "油壶&DrIft",
+            ),
+            ("【未录艺人】《好天气》MV", "好天气", "未录艺人"),
+            (
+                "【4K60FPS】Adele &quot;Someone Like You&quot;",
+                "Someone Like You",
+                "Adele",
+            ),
+            ("动画《说好不哭》片尾曲「晴天」周深", "晴天", "周深"),
+            ("周深《光亮（《说好不哭》主题曲）》", "光亮", "周深"),
+            (
+                "华语不朽经典金曲《生僻标题》百万级豪装录音室试听",
+                "生僻标题",
+                "",
+            ),
+            ("周杰倫《說好不哭》", "说好不哭", "周杰伦"),
+        ] {
+            let mut input = match_input();
+            input.title = text.into();
+            assert_eq!(
+                track_artist(&input),
+                (title.into(), artist.into()),
+                "{text}"
+            );
+            if !artist.is_empty() {
+                assert_eq!(
+                    Identity::new(&input, None).eligible(&candidate("1", title, artist, 120)),
+                    Some(Eligibility::Exact),
+                    "{text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn automatic_caption_and_edition_boundaries() {
+        let mut input = match_input();
+        for (caption, song, singer) in [
+            ("在百万豪装录音棚听王菲《红豆》", "红豆", "王菲"),
+            (
+                "【私藏馆】孙燕姿 《遇见》 爆火神曲！祝大家节日快乐",
+                "遇见",
+                "孙燕姿",
+            ),
+        ] {
+            input.title = caption.into();
+            let id = Identity::new(&input, None);
+            assert_eq!(
+                id.selection(&candidate("1", song, singer, 120)),
+                Some(Eligibility::Exact)
+            );
+            assert!(id
+                .selection(&candidate("2", song, "其他歌手", 120))
+                .is_none());
+            assert!(id.selection(&candidate("3", song, singer, 600)).is_none());
+            assert!(id
+                .selection(&candidate("4", &format!("{song} (Live)"), singer, 120))
+                .is_none());
+        }
+        for version in [
+            "Live",
+            "Cover",
+            "Remastered",
+            "Acoustic",
+            "Remix",
+            "Sped Up",
+            "Slowed",
+            "Orchestral",
+            "Live) (Cover",
+        ] {
+            let name = format!("红豆 ({version})");
+            input.title = format!("王菲《红豆》 ({version})");
+            let id = Identity::new(&input, None);
+            assert_eq!(
+                id.selection(&candidate("1", &name, "王菲", 120)),
+                Some(Eligibility::Exact),
+                "{version}"
+            );
+            assert!(id
+                .selection(&candidate("2", &name, "其他歌手", 120))
+                .is_none());
+            assert!(id.selection(&candidate("3", &name, "王菲", 600)).is_none());
+        }
+    }
+
+    #[test]
+    fn numbered_titles_official_boundaries_and_editions() {
+        for caption in [
+            "P1. 红豆",
+            "P 1、红豆",
+            "1. 红豆",
+            "红豆【Official MV】",
+            "红豆【officialmv】",
+            "红豆【Official  Audio】",
+            "红豆【Official Video】",
+            "红豆 (Official Music Video)",
+        ] {
+            assert_eq!(clean_keyword(caption), "红豆", "{caption}");
+        }
+        assert_eq!(
+            clean_keyword("红豆【Official Song】"),
+            "红豆【Official Song】"
+        );
+        assert_eq!(clean_keyword("P1 红豆"), "P1 红豆");
+        assert_eq!(clean_keyword("Hello (feat. Adele)"), "Hello");
+        assert_eq!(
+            primary_title("雨 (Live (2024))"),
+            primary_title("雨 (Live)")
+        );
+        assert_eq!(
+            version_tags("王菲《红豆 (Live)》翻唱"),
+            TAG_LIVE | TAG_COVER
+        );
+        assert_eq!(
+            version_tags("王菲《红豆》粤语不插电版"),
+            TAG_CANTONESE | TAG_ACOUSTIC
+        );
+        assert_eq!(
+            version_tags("王菲《红豆》Inst. Orch."),
+            TAG_INSTRUMENTAL | TAG_ORCHESTRAL
+        );
+        assert_eq!(
+            primary_title("君の名は (Your\u{2028}Name)"),
+            primary_title("君の名は")
+        );
+        assert_eq!(clean_keyword("红豆 (Live (2024))"), "红豆");
+    }
+
+    #[test]
+    fn performers_original_and_speed_are_separate() {
+        for sep in [
+            "、",
+            " x ",
+            "x",
+            "×",
+            "/",
+            "&",
+            " feat. ",
+            " ft. ",
+            " featuring ",
+            " feat ",
+        ] {
+            assert_eq!(
+                credits(&format!("小缘{sep}Hanser")),
+                HashSet::from(["小缘".into(), "hanser".into()]),
+                "{sep}"
+            );
+        }
+        for name in ["EXO", "Leftfield", "Maxwell"] {
+            assert_eq!(credits(name), HashSet::from([artist_key(name)]));
+        }
+        let mut input = match_input();
+        input.title = "余佳运宁波演唱会《太聪明》".into();
+        assert_eq!(track_artist(&input), ("太聪明".into(), "余佳运".into()));
+        input.title = "王橹杰AI翻唱《太聪明》（原唱：陈绮贞）".into();
+        let ai = Identity::new(&input, None);
+        assert_eq!(ai.performer.as_deref(), Some("王橹杰"));
+        assert_eq!(ai.original.as_deref(), Some("陈绮贞"));
+        assert_eq!(ai.tags, TAG_AI_COVER | TAG_COVER);
+        for text in [
+            "【王橹杰AI翻唱】太聪明（原唱：陈绮贞）",
+            "《太聪明》王橹杰AI翻唱（原唱：陈绮贞）",
+            "《太聪明》原唱：陈绮贞 翻唱：王橹杰",
+        ] {
+            input.title = text.into();
+            let id = Identity::new(&input, None);
+            assert_eq!(id.performer.as_deref(), Some("王橹杰"), "{text}");
+            assert_eq!(id.original.as_deref(), Some("陈绮贞"), "{text}");
+            assert_eq!(id.pairs[0].0, "太聪明", "{text}");
+        }
+        input.title = "小缘xHanser「破晓」Cover".into();
+        assert!(Identity::new(&input, None)
+            .eligible(&candidate("1", "破晓 (Cover)", "Hanser", 120))
+            .is_some());
+        for text in ["追逐水星×0.9", "追逐水星 0.9倍速", "追逐水星 (0.9x)"] {
+            input.title = text.into();
+            assert_eq!(track_artist(&input).0, "追逐水星");
+            assert_eq!(Identity::new(&input, None).speed_ratio, Some(0.9), "{text}");
+        }
+        input.title = "3. 1979".into();
+        assert_eq!(Identity::new(&input, None).speed_ratio, None);
     }
 
     #[test]
@@ -1650,6 +2317,61 @@ mod tests {
         let concert = Identity::new(&input, None);
         assert_eq!(concert.eligible(&live), Some(Eligibility::Exact));
         assert!(concert.eligible(&studio).is_none());
+    }
+
+    #[test]
+    fn instrumental_evidence_belongs_to_the_recording() {
+        let mut input = match_input();
+        input.title = "Shooting Stars".into();
+        input.page_duration = 0;
+        let mut other = candidate("1", "Shooting Stars", "另一位歌手", 180);
+        other.instrumental = true;
+        assert!(!Identity::new(&input, None).confirms_instrumental(&other));
+        let official = Identity::new(&input, Some(("Shooting Stars", "BC221")));
+        assert!(!official.confirms_instrumental(&other));
+        assert_eq!(
+            official.selection(&candidate("2", "Shooting Stars", "BC221", 180)),
+            Some(Eligibility::Exact)
+        );
+
+        input.title = "【鸣潮BGM】《山霁浮古今》-鸣潮先约电台/jixwang".into();
+        input.page_duration = 113;
+        assert!(!is_instrumental(&input));
+        let id = Identity::new(&input, None);
+        assert_eq!(id.pairs[0].1, "鸣潮先约电台/jixwang");
+        let mut same = candidate("3", "山霁浮古今", "jixwang", 113);
+        same.instrumental = true;
+        assert!(id.confirms_instrumental(&same));
+        same.duration = 300;
+        assert!(!id.confirms_instrumental(&same));
+
+        input.title = "【小提琴/演奏】《玫瑰少年》小提琴直击灵魂的声音".into();
+        assert!(is_instrumental(&input));
+        assert!(should_skip_auto(&input));
+        input.title = "歌手《玫瑰少年》小提琴伴唱".into();
+        assert!(!is_instrumental(&input));
+    }
+
+    #[test]
+    fn bgm_needs_current_video_support() {
+        let mut input = match_input();
+        input.title = "循环播放半岛铁盒的夏天".into();
+        assert!(supported_bgm(&input, "半岛铁盒"));
+        for caption in [
+            "歌手《另一首》简介提到半岛铁盒",
+            "翻唱《半岛铁盒》",
+            "半岛铁盒 片段",
+            "半岛铁盒 Live",
+            "歌单《半岛铁盒》",
+        ] {
+            input.title = caption.into();
+            assert!(!supported_bgm(&input, "半岛铁盒"), "{caption}");
+        }
+        input.title = "Beloved".into();
+        assert!(!supported_bgm(&input, "Love"));
+        input.title = "周杰伦《半岛铁盒》".into();
+        input.videos = 2;
+        assert!(!supported_bgm(&input, "半岛铁盒"));
     }
 
     #[test]

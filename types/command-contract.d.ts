@@ -77,16 +77,16 @@ declare namespace CommandContract {
   interface Lyrics { lrc: string; trans: string; hasLyric: boolean; lines: LyricLine[]; plainText?: string; }
   interface LyricsOptions { musicMetadata?: MusicMetadata; vkeys: boolean; lrclib: boolean; autoAi: boolean; useAi: boolean; title: string; part: string; duration: number; recommendation?: { title: string; artist: string }; }
   interface PageMeta { cid: number; page: number; part: string; duration: number; }
-  interface CachedVideoPages { videos: number; pages: PageMeta[]; cached_at: number; owner?: { mid: number }; }
+  interface CachedVideoPages { musicMetadata?: MusicMetadata; videos: number; pages: PageMeta[]; cached_at: number; owner?: { mid: number }; }
   interface HomeFeedSeed { bvid: string; title: string; }
   interface CollectionSummary { id: number; title: string; total: number; }
   interface CollectionPage { items: SearchVideo[]; total: number; hasMore: boolean; snapshot: LibraryCollection | null; }
-  interface VideoMeta { title: string; desc: string; duration: number; videos: number; bgm_name: string | null; pages: PageMeta[]; collection: CollectionSummary | null; }
+  interface VideoMeta { musicMetadata?: MusicMetadata; title: string; desc: string; duration: number; videos: number; bgm_name: string | null; pages: PageMeta[]; collection: CollectionSummary | null; }
   interface LyricsBinding { song_id: string; song_name: string; singer: string; source: string; confidence: number; checked_at: number; }
   type SongIdentity =
     | { state: "pending"; bestCandidate: Candidate }
     | { state: "confirmed" | "unknown"; bestCandidate?: never };
-  type LyricVersion = "live" | "cover" | "aiCover" | "speedChanged" | "instrumental" | "backing" | "remix" | "piano" | "guitar" | "acapella" | "orchestral" | "remaster" | "acoustic" | "clip" | "mandarin" | "cantonese" | "japanese";
+  type LyricVersion = "live" | "cover" | "aiCover" | "speedChanged" | "instrumental" | "backing" | "remix" | "piano" | "guitar" | "acapella" | "orchestral" | "remaster" | "acoustic" | "clip" | "mandarin" | "cantonese" | "japanese" | "korean" | "english";
   interface LyricMatchInfo {
     identity: SongIdentity;
     recording: "sameRecording" | "originalSong" | "unknown";
@@ -94,7 +94,7 @@ declare namespace CommandContract {
     timeScale: number;
     userCalibrated: boolean;
     versionTags: LyricVersion[];
-    source: "vkeys" | "lrclib" | null;
+    source: string | null;
     evidence: ("platformMetadata" | "title" | "lexicon" | "ai" | "manualBinding")[];
   }
   interface ResolveOutcome { status: string; song_id: string; song_name: string; singer: string; lyrics: Lyrics | null; offset_ms: number; used_keyword: string; candidates: ScoredCandidate[]; matchInfo?: LyricMatchInfo; }
@@ -188,7 +188,7 @@ interface CommandMap {
   clear_lyrics_cache: { args: undefined; result: number };
   get_lyrics_offset: { args: { bvid: string; cid: number }; result: number };
   set_lyrics_offset: { args: { bvid: string; cid: number; offsetMs: number }; result: null };
-  resolve_lyrics: { args: { bvid: string; cid: number; force?: boolean | null; options: CommandContract.LyricsOptions }; result: CommandContract.ResolveOutcome };
+  resolve_lyrics: { args: { bvid: string; cid: number; force?: boolean | null; options: CommandContract.LyricsOptions }; result: CommandContract.ResolveOutcome & { matchInfo: CommandContract.LyricMatchInfo } };
   get_lyrics_binding: { args: { bvid: string; cid: number }; result: CommandContract.LyricsBinding | null };
   set_lyrics_binding: { args: { bvid: string; cid: number; songId: string; songName: string; singer: string }; result: null };
   reject_lyrics_candidates: { args: { bvid: string; cid: number; songIds: string[] }; result: null };

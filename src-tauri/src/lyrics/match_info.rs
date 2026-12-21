@@ -1,4 +1,3 @@
-pub use super::sources::Source;
 use super::Candidate;
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +13,7 @@ pub enum SongIdentity {
     },
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Recording {
     #[default]
@@ -23,7 +22,7 @@ pub enum Recording {
     OriginalSong,
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Synchronization {
     #[default]
@@ -33,7 +32,7 @@ pub enum Synchronization {
     Plain,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum VersionTag {
     Live,
@@ -53,9 +52,11 @@ pub enum VersionTag {
     Mandarin,
     Cantonese,
     Japanese,
+    Korean,
+    English,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Evidence {
     PlatformMetadata,
@@ -75,7 +76,7 @@ pub struct MatchInfo {
     pub time_scale: f64,
     pub user_calibrated: bool,
     pub version_tags: Vec<VersionTag>,
-    pub source: Option<Source>,
+    pub source: Option<String>,
     pub evidence: Vec<Evidence>,
 }
 

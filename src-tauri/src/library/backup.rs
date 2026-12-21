@@ -727,6 +727,53 @@ mod backup_tests {
     }
 
     #[test]
+    fn automatic_timing_survives_backup_and_legacy_bindings_replace_it() {
+        let source = temp_root();
+        let target = temp_root();
+        let bindings = "lyrics-bindings.json";
+        let offsets = "lyrics-offsets.json";
+        let mut data = serde_json::json!({
+            "version":1,
+            "bindings":{"BV0000000001:2":{"song_id":"1","song_name":"歌曲","singer":"歌手",
+                "source":"auto","confidence":1.0,"checked_at":123}},
+            "automatic":{"BV0000000001:2":{"recording":"originalSong","timeScale":1.04,
+                "versionTags":["cover"],"evidence":["title"]}}
+        });
+        fs::write(source.join(bindings), serde_json::to_vec(&data).unwrap()).unwrap();
+        fs::write(
+            source.join(offsets),
+            br#"{"version":1,"offsets":{"BV0000000001:2":-140}}"#,
+        )
+        .unwrap();
+        let archive = export_data_at(&source, Cursor::new(Vec::new())).unwrap();
+        import_data_at(&target, archive, crate::storage::write_bytes_atomic).unwrap();
+        for file in [bindings, offsets] {
+            assert_eq!(
+                fs::read(target.join(file)).unwrap(),
+                fs::read(source.join(file)).unwrap()
+            );
+        }
+        data["automatic"]["BV0000000001:2"]["timeScale"] = serde_json::json!(0);
+        assert_invalid_import_unchanged(bindings, &serde_json::to_vec(&data).unwrap());
+        data.as_object_mut().unwrap().remove("automatic");
+        data["bindings"]["BV0000000001:2"]["source"] = serde_json::json!("manual");
+        let old = serde_json::to_vec(&data).unwrap();
+        import_data_at(
+            &target,
+            backup(&[(bindings, &old)]),
+            crate::storage::write_bytes_atomic,
+        )
+        .unwrap();
+        assert_eq!(fs::read(target.join(bindings)).unwrap(), old);
+        assert_eq!(
+            fs::read(target.join(offsets)).unwrap(),
+            fs::read(source.join(offsets)).unwrap()
+        );
+        fs::remove_dir_all(source).unwrap();
+        fs::remove_dir_all(target).unwrap();
+    }
+
+    #[test]
     fn every_backup_json_file_round_trips() {
         let source = temp_root();
         let target = temp_root();

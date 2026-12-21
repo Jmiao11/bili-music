@@ -620,6 +620,7 @@ mod tests {
                 stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
             }
         });
+        use match_info::{Evidence, Recording, SongIdentity, Synchronization, VersionTag};
         let bv = "BV0000000001";
         let options = || {
             serde_json::from_value(serde_json::json!({"title":"周杰伦《晴天》","duration":240}))
@@ -630,6 +631,11 @@ mod tests {
             (auto.status.as_str(), auto.song_id.as_str()),
             ("auto", "lrclib-8")
         );
+        let info = auto.match_info.unwrap();
+        assert_eq!(info.source.as_deref(), Some("lrclib"));
+        assert_eq!(info.recording, Recording::SameRecording);
+        assert_eq!(info.sync, Synchronization::Line);
+        assert!(matches!(info.identity, SongIdentity::Confirmed));
         assert_eq!(auto.lyrics.unwrap().lines[0].text, "晴天");
         let piano = || {
             serde_json::from_value(
@@ -669,6 +675,11 @@ mod tests {
         let retry = resolve_lyrics(bv, 1, true, options()).await.unwrap();
         assert_eq!(retry.status, "candidates");
         assert_eq!(retry.offset_ms, 500);
+        let pending = retry.match_info.unwrap();
+        assert!(pending.user_calibrated);
+        assert!(
+            matches!(pending.identity, SongIdentity::Pending { best_candidate } if best_candidate.song_id == retry.candidates[0].candidate.song_id)
+        );
         assert_eq!(
             get_lyrics_binding(bv.into(), 1)
                 .await
@@ -766,6 +777,9 @@ mod tests {
         .unwrap();
         let plain = resolve_lyrics(bv, 4, false, only_lrc).await.unwrap();
         assert_eq!(plain.status, "plain");
+        let info = plain.match_info.unwrap();
+        assert_eq!(info.sync, Synchronization::Plain);
+        assert_eq!(info.source.as_deref(), Some("lrclib"));
         assert!(get_lyrics_binding(bv.into(), 4).await.unwrap().is_none());
         assert_eq!(
             read_lyrics_cache("lrclib-24")
@@ -803,6 +817,11 @@ mod tests {
                 .unwrap();
             assert_eq!(selected.status, "auto");
             assert_eq!(selected.song_id, song_id);
+            let info = selected.match_info.unwrap();
+            assert_eq!(info.source.as_deref(), Some("vkeys"));
+            if cid == 9 {
+                assert!(info.evidence.contains(&Evidence::Lexicon));
+            }
             assert_eq!(
                 selected.lyrics.unwrap().lines[0].translation.as_deref(),
                 Some("译")
@@ -816,6 +835,97 @@ mod tests {
                 song_id
             );
         }
+        // 使用刚保存的候选，检查自动绑定、旧偏移和重新读取。
+        let slow = || {
+            serde_json::from_value(serde_json::json!({
+                "title":"周杰伦《半岛铁盒》0.9倍速", "duration":319, "lrclib":false,
+                "musicMetadata":{"title":"半岛铁盒", "artist":"周杰伦"}
+            }))
+            .unwrap()
+        };
+        for (offset, status) in [(0, "auto"), (-300, "bound")] {
+            set_lyrics_offset(bv.into(), 10, offset).await.unwrap();
+            let result = resolve_lyrics(bv, 10, false, slow()).await.unwrap();
+            assert_eq!(result.status, status);
+            let info = result.match_info.unwrap();
+            assert_eq!(info.evidence, [Evidence::PlatformMetadata]);
+            assert_eq!(info.time_scale, 319.0 / 288.0);
+            assert_eq!(info.user_calibrated, offset != 0);
+            assert_eq!(info.recording, Recording::OriginalSong);
+            assert_eq!(info.version_tags, [VersionTag::SpeedChanged]);
+        }
+        // 旧自动绑定没有语种信息，缓存正文也必须复核。手选不参与自动筛选。
+        let korean = || {
+            serde_json::from_value(serde_json::json!({
+                "title":"【韩】SOLITAIRE - Alan Walker, Khalid & ERA", "duration":209,"lrclib":false
+            }))
+            .unwrap()
+        };
+        write_lyrics_cache(
+            "32",
+            &Lyrics::parse("[00:01]完全不同的中文版本".into(), String::new(), ""),
+        )
+        .unwrap();
+        for force in [false, true] {
+            let rejected = resolve_lyrics(bv, 8, force, korean()).await.unwrap();
+            assert!(rejected.lyrics.is_none());
+            assert_eq!(rejected.status, "candidates");
+        }
+        set_lyrics_binding(
+            bv.into(),
+            8,
+            "32".into(),
+            "SOLITAIRE".into(),
+            "Alan Walker".into(),
+        )
+        .await
+        .unwrap();
+        let manual = resolve_lyrics(bv, 8, false, korean()).await.unwrap();
+        assert_eq!(manual.status, "bound");
+        assert_eq!(
+            manual.match_info.unwrap().evidence,
+            [Evidence::ManualBinding]
+        );
+
+        // 已有详情和歌词缓存足够，无需新请求。BGM 没有歌手，仍由词库独立补充。
+        let detail = video_meta_from_response(
+            serde_json::from_value(serde_json::json!({
+                "code":0,"data":{"View":{"videos":1,"pages":[{"cid":12,"page":1,"duration":287}]},
+                "Tags":[{"tag_type":"bgm","tag_name":"发现《半岛铁盒》"}]}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let music = serde_json::json!({"title":"半岛铁盒", "artist":""});
+        assert_eq!(
+            serde_json::to_value(&detail).unwrap()["musicMetadata"],
+            music
+        );
+        cache_video_pages(bv.into(), (&detail).into()).unwrap();
+        let cache = get_cached_video_pages(vec![bv.into()]).unwrap();
+        assert_eq!(
+            serde_json::to_value(&cache[bv]).unwrap()["musicMetadata"],
+            music
+        );
+        let bgm_options = serde_json::from_value(serde_json::json!({
+            "title":"循环播放半岛铁盒的夏天","lrclib":false
+        }))
+        .unwrap();
+        let bgm = resolve_lyrics(bv, 12, false, bgm_options).await.unwrap();
+        assert_eq!(bgm.status, "auto");
+        assert_eq!(bgm.song_id, "42");
+        assert_eq!(
+            bgm.match_info.unwrap().evidence,
+            [Evidence::PlatformMetadata, Evidence::Lexicon]
+        );
+
+        let disabled =
+            serde_json::from_value(serde_json::json!({"vkeys":false, "lrclib":false})).unwrap();
+        let none = resolve_lyrics(bv, 11, false, disabled).await.unwrap();
+        assert!(matches!(
+            none.match_info.unwrap().identity,
+            SongIdentity::Unknown
+        ));
         assert_eq!(
             resolve_lyrics(bv, 5, false, options())
                 .await
