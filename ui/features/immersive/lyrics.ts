@@ -2,6 +2,15 @@ import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { displaySongTitle, normalizeDisplayTitle } from "../../shared/track-utils.ts";
+import { getPlaybackCommands } from "../settings/appearance.ts";
+import { calibrationOffsetMsForLine, createLyricClock, seekTimeForLyricLine } from "./lyric-clock.ts";
+import { publishLyricFrame, resetLyricFrame } from "./lyric-frame.ts";
+import {
+  activeLineIndexAt, buildLineWordRanges, computeWordProgress, detectLyricSource, formatCandidateDuration,
+  formatLyricsSearchKeyword, isWordSyncReliable, mergeLyricsCandidates, parseLocalTrackIdentity,
+  resolveEffectiveMatchInfo, splitPlainLyrics, type TimedWordRange,
+} from "./lyric-timeline.ts";
+import type { LyricsPreviewState, MergedLyricsCandidate, ResolvedTrackIdentity } from "./lyrics-display-state.ts";
 function initializeLyrics() {
   "use strict";
 
@@ -12,7 +21,6 @@ function initializeLyrics() {
     const container = document.querySelector<HTMLElement>(".immersive-lyrics");
     const linesElement = document.querySelector<HTMLDivElement>("#lyrics-lines");
     const offsetMinusButton = document.querySelector<HTMLButtonElement>("#lyrics-offset-minus");
-    const offsetValueElement = document.querySelector<HTMLSpanElement>("#lyrics-offset-value");
     const offsetPlusButton = document.querySelector<HTMLButtonElement>("#lyrics-offset-plus");
     const modeToggleButton = document.querySelector<HTMLButtonElement>("#lyrics-mode-toggle");
     const placeholderElement = document.querySelector<HTMLParagraphElement>("#lyrics-placeholder");
@@ -27,7 +35,6 @@ function initializeLyrics() {
     const manualResultsElement = document.querySelector<HTMLDivElement>(
     "#lyrics-manual-results",
   );
-    const immersiveTitleElement = document.querySelector<HTMLElement>("#immersive-title");
     const audio = document.querySelector<HTMLAudioElement>("#audio");
   const invoke = window.__TAURI__?.core?.invoke;
   const store = getApplicationStore();
@@ -53,8 +60,46 @@ function initializeLyrics() {
   let matchCanIdle = false;
   const display = store.actions.lyricsDisplay;
   const manualDraft = { read:readLyricsDraft,write:writeLyricsDraft };
+  const model = () => store.getState().lyricsDisplay;
+  const clock = createLyricClock();
+  const clockEvents = ["play", "pause", "seeked", "ratechange"];
+  const scrollIntentEvents = ["wheel", "touchstart", "pointerdown"];
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const wordKey = "bilibili-music.lyrics-word-sync";
+  const translationKey = "bilibili-music.lyrics-translation";
+  let frameId = 0;
+  let ranges: TimedWordRange[] = [];
+  let scrollTimer = 0;
+  let ignoreScrollUntil = 0;
+  let noticeTimer = 0;
+  let previewVersion = 0;
+  let matchInfo: CommandContract.LyricMatchInfo | null = null;
+
+  try {
+    display.setPreferences({
+      wordSyncEnabled: window.localStorage.getItem(wordKey) !== "false",
+      translationEnabled: window.localStorage.getItem(translationKey) !== "false",
+    });
+  } catch (error) {
+    console.warn("歌词偏好读取失败：", error);
+  }
+
+  function togglePreference(key: typeof wordKey | typeof translationKey) {
+    const word = key === wordKey;
+    const enabled = !(word ? model().wordSyncEnabled : model().translationEnabled);
+    display.setPreferences(word ? { wordSyncEnabled: enabled } : { translationEnabled: enabled });
+    if (word) syncClock();
+    else centerActiveLine();
+    try {
+      window.localStorage.setItem(key, String(enabled));
+    } catch (error) {
+      console.warn("歌词偏好保存失败：", error);
+    }
+  }
 
   function showPlaceholder() {
+    stopFrames();
+    clearScrolling();
     lines = [];
     lineElements = [];
     lastActiveIndex = -1;
@@ -70,33 +115,23 @@ function initializeLyrics() {
     }
 
     lines = nextLines;
+    clearScrolling();
     lastActiveIndex = -1;
     display.showLines(nextLines);
     lineElements = [...linesElement.querySelectorAll<HTMLParagraphElement>(".lyrics-line")];
     linesElement.scrollTop = 0;
-    updateActiveLine();
+    syncClock();
   }
 
-  function activeIndexAt(time: number) {
-    let low = 0;
-    let high = lines.length - 1;
-    let result = -1;
-    while (low <= high) {
-      const middle = Math.floor((low + high) / 2);
-      if (lines[middle].time <= time) {
-        result = middle;
-        low = middle + 1;
-      } else {
-        high = middle - 1;
-      }
-    }
-    return result;
-  }
-
-  function updateOffsetValue() {
-    if (!offsetValueElement) return;
+  function updateOffsetValue(userCalibrated = currentOffsetMs !== 0) {
     const seconds = currentOffsetMs / 1000;
-    display.setOffset(`${seconds > 0 ? "+" : ""}${seconds.toFixed(1)}s`);
+    display.setOffsetMs(currentOffsetMs, `${seconds > 0 ? "+" : ""}${seconds.toFixed(1)}s`, userCalibrated);
+  }
+
+  function updateMatchMeta(parsed: LyricsLine[], userCalibrated: boolean, resolvedTrack: ResolvedTrackIdentity | null, bestCandidate: MergedLyricsCandidate | null) {
+    if (matchInfo && matchInfo.userCalibrated !== userCalibrated) matchInfo = { ...matchInfo, userCalibrated };
+    display.setMatchMeta({ matchInfo, timeScale: matchInfo?.timeScale ?? 1, userCalibrated, resolvedTrack, bestCandidate,
+      wordSyncReliable: isWordSyncReliable(parsed, matchInfo, userCalibrated) });
   }
 
   function updateModeUi() {
@@ -124,10 +159,11 @@ function initializeLyrics() {
     return offsetSaveChain;
   }
 
-  function scheduleOffsetSave() {
+  function scheduleOffsetSave(immediate: boolean) {
     if (!invoke || !currentBvid || currentCid <= 0) return;
 
     pendingOffsetSave = { bvid: currentBvid, cid: currentCid, offsetMs: currentOffsetMs };
+    if (immediate) return void flushOffsetSave();
     window.clearTimeout(offsetSaveTimer);
     offsetSaveTimer = window.setTimeout(() => {
       offsetSaveTimer = 0;
@@ -135,8 +171,10 @@ function initializeLyrics() {
     }, 400);
   }
 
-  function scrollActiveIntoCenter(scrollContainer: HTMLElement | null, lineElement: HTMLElement | null) {
-    if (!scrollContainer || !lineElement) return;
+  function centerActiveLine() {
+    const scrollContainer = linesElement;
+    const lineElement = lineElements[lastActiveIndex];
+    if (!scrollContainer || !lineElement || model().userScrolling) return;
 
     const target =
       lineElement.offsetTop -
@@ -149,52 +187,133 @@ function initializeLyrics() {
         scrollContainer.scrollHeight - scrollContainer.clientHeight,
       ),
     );
+    ignoreScrollUntil = performance.now() + 700;
     scrollContainer.scrollTo?.({
       top,
-      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
-        ? "auto"
-        : "smooth",
+      behavior: reducedMotion?.matches ? "auto" : "smooth",
     });
   }
 
-  function updateActiveLine() {
-    if (
-      displayMode !== "synced" ||
-      !audio ||
-      !Number.isFinite(audio.currentTime)
-    ) {
-      return;
+  function clearScrolling() {
+    window.clearTimeout(scrollTimer);
+    ignoreScrollUntil = 0;
+    display.setUserScrolling(false);
+  }
+
+  function resumeLyricsAutoScroll() {
+    clearScrolling();
+    centerActiveLine();
+  }
+
+  function pauseAutoScrollForUser() {
+    if (!lines.length || displayMode === "full") return;
+    ignoreScrollUntil = 0;
+    display.setUserScrolling(true);
+    window.clearTimeout(scrollTimer);
+    scrollTimer = window.setTimeout(resumeLyricsAutoScroll, 3500);
+  }
+
+  function notifyLyricsUserScroll() {
+    if (!lines.length || displayMode === "full" || performance.now() < ignoreScrollUntil) return;
+    pauseAutoScrollForUser();
+  }
+
+  function cancelFrame() {
+    if (frameId) window.cancelAnimationFrame(frameId);
+    frameId = 0;
+  }
+
+  function stopFrames() {
+    cancelFrame();
+    clock.reset();
+    ranges = [];
+    resetLyricFrame();
+  }
+
+  function updateFrame(audioTime: number, refreshRanges = false) {
+    const { timeScale, wordSyncEnabled, wordSyncReliable } = model();
+    const index = activeLineIndexAt(lines, audioTime, timeScale, currentOffsetMs);
+    const changed = index !== lastActiveIndex;
+    if (changed) {
+      lastActiveIndex = index;
+      display.setActive(index);
+      centerActiveLine();
     }
+    if (changed || refreshRanges) {
+      ranges = wordSyncEnabled && wordSyncReliable ? buildLineWordRanges(lines, index, timeScale, currentOffsetMs) : [];
+    }
+    const playing = Boolean(audio && !audio.paused && !audio.ended);
+    const wordProgress = ranges.length ? computeWordProgress(ranges, audioTime) : [];
+    if (changed || refreshRanges || ranges.length) {
+      publishLyricFrame({ audioTime, activeIndex: index, wordProgress, playing });
+    }
+    const hasMoreLines = index < lines.length - 1;
+    const hasActiveWords = ranges.length > 0 && audioTime < ranges[ranges.length - 1].end;
+    if (playing && !reducedMotion?.matches && lines.length > 0 && (hasActiveWords || hasMoreLines)) {
+      if (!frameId) frameId = window.requestAnimationFrame(tick);
+    } else cancelFrame();
+  }
 
-    const effective = audio.currentTime - currentOffsetMs / 1000;
-    const index = activeIndexAt(effective);
-    if (index === lastActiveIndex) return;
+  function tick() {
+    frameId = 0;
+    updateFrame(clock.now(performance.now()));
+  }
 
-    lastActiveIndex = index;
-    display.setActive(index);
-    const activeLine = lineElements[index];
-    if (!activeLine || !linesElement) return;
+  function sampleClock(force: boolean) {
+    if (!audio || !immersiveVisible() || !lines.length || displayMode === "full") return;
+    const audioTime = clock.sync({ audioTime: audio.currentTime, playing: !audio.paused && !audio.ended,
+      playbackRate: audio.playbackRate, nowMs: performance.now(), force });
+    updateFrame(audioTime, force);
+  }
 
-    scrollActiveIntoCenter(linesElement, activeLine);
+  function updateActiveLine() { sampleClock(false); }
+  function syncClock() { sampleClock(true); }
+
+  function applyOffset(offset: number, userCalibrated: boolean, immediate: boolean) {
+    currentOffsetMs = clampOffset(offset);
+    offsetRevision++;
+    updateOffsetValue(userCalibrated);
+    updateMatchMeta(lines, userCalibrated, model().resolvedTrack, model().bestCandidate);
+    syncClock();
+    scheduleOffsetSave(immediate);
   }
 
   function adjustOffset(deltaMs: number) {
-    currentOffsetMs = clampOffset(currentOffsetMs + deltaMs);
-    offsetRevision++;
-    updateOffsetValue();
-    updateActiveLine();
-    scheduleOffsetSave();
+    const offset = currentOffsetMs + deltaMs;
+    applyOffset(offset, offset !== 0, false);
+  }
+
+  function seekLyricLine(index: number) {
+    const line = lines[index];
+    if (!audio || !line) return;
+    const previous = lastActiveIndex;
+    clearScrolling();
+    const { timeScale, tapCalibrateMode } = model();
+    if (tapCalibrateMode) {
+      const result = calibrationOffsetMsForLine(audio.currentTime, line.time, timeScale);
+      display.setTapCalibrateMode(false);
+      applyOffset(result.offsetMs, true, true);
+      window.clearTimeout(noticeTimer);
+      display.setCalibrationNotice(result.clamped ? "已达 ±30.0s 上限" : "已对齐当前播放位置");
+      noticeTimer = window.setTimeout(() => display.setCalibrationNotice(""), 2500);
+    } else if (displayMode === "synced") {
+      getPlaybackCommands().seekTo(seekTimeForLyricLine(line.time, timeScale, currentOffsetMs, audio.duration));
+      syncClock();
+    }
+    if (previous === lastActiveIndex) centerActiveLine();
   }
 
   function toggleDisplayMode() {
+    clearScrolling();
     displayMode = displayMode === "synced" ? "full" : "synced";
     updateModeUi();
     if (displayMode === "full") {
+      stopFrames();
       display.setActive(-1);
       lastActiveIndex = -1;
       return;
     }
-    updateActiveLine();
+    syncClock();
   }
 
   function setPlaceholder(message: string) {
@@ -239,6 +358,7 @@ function initializeLyrics() {
     if (
       !matchElement ||
       !matchCanIdle ||
+      model().matchPanelOpen ||
       matchElement.hidden ||
       !manualRowElement?.hidden ||
       isMatchInteractionActive()
@@ -250,6 +370,7 @@ function initializeLyrics() {
       if (
         matchElement &&
         matchCanIdle &&
+        !model().matchPanelOpen &&
         !matchElement.hidden &&
         manualRowElement?.hidden &&
         !isMatchInteractionActive()
@@ -273,6 +394,9 @@ function initializeLyrics() {
 
   function resetMatchUi() {
     disableMatchIdle();
+    clearInteraction();
+    matchInfo = null;
+    updateMatchMeta([], currentOffsetMs !== 0, null, null);
     if (matchElement) display.setMatchHidden(true);
     setMatchHint("");
     if (candidatesElement) {
@@ -298,6 +422,93 @@ function initializeLyrics() {
     setAiRetryEligible(aiEligible);
   }
 
+  function clearInteraction() {
+    clearScrolling();
+    window.clearTimeout(noticeTimer);
+    display.setCalibrationNotice("");
+    display.setTapCalibrateMode(false);
+    display.setCalibrationOpen(false);
+    display.setMatchPanelOpen(false);
+    closeLyricsPreview();
+  }
+
+  function suggestedManualKeyword(): string {
+    const state = store.getState();
+    const current = state.playbackDisplay.currentTrack;
+    const resolved = state.lyricsDisplay.resolvedTrack;
+    const pages = state.playbackSession.currentPages;
+    const cached = state.pages.videoPagesByBvid.get(currentBvid);
+    const multi = pages.length > 1 || (cached?.videos ?? 0) > 1;
+    const isMultiPart = multi && Boolean(current.actionTrack?.title) && current.title !== current.actionTrack?.title;
+    const local = parseLocalTrackIdentity({
+      title: current.hasCurrent ? current.title : "",
+      uploader: current.uploader,
+      musicMetadata: isMultiPart ? null : current.actionTrack?.musicMetadata ?? null,
+      isMultiPage: isMultiPart,
+    });
+    const song = local.source === "metadata" ? local.title
+      : resolved?.confirmed && resolved.songName ? displaySongTitle(resolved.songName)
+      : local.title;
+    const artist = local.source === "metadata" ? local.artist
+      : local.artist || (resolved?.confirmed ? resolved.singer : "");
+    return formatLyricsSearchKeyword(song, artist);
+  }
+
+  function prefillManualInput() {
+    if (!manualInputElement) return;
+    if (!manualDraft.read().trim()) {
+      const keyword = suggestedManualKeyword();
+      if (keyword) manualDraft.write(keyword);
+    }
+  }
+
+  function openLyricsMatchPanel(focusSearch = false) {
+    keepMatchVisible();
+    display.setMatchPanelOpen(true);
+    if (manualRowElement) display.setManualHidden(false);
+    prefillManualInput();
+    if (focusSearch && manualInputElement) {
+      manualInputElement.focus();
+      manualInputElement.select();
+    }
+  }
+
+  function closeLyricsPreview() {
+    previewVersion++;
+    display.setPreview(null);
+  }
+
+  function closeLyricsMatchPanel() {
+    closeLyricsPreview();
+    manualSearchVersion++;
+    if (manualSearchButton) display.setManualBusy(false);
+    display.setMatchPanelOpen(false);
+    if (manualRowElement) display.setManualHidden(true);
+    scheduleMatchIdle(3000);
+  }
+
+  async function previewLyricsCandidate(candidate: MergedLyricsCandidate) {
+    if (!invoke || !candidate.songId) return;
+    const version = ++previewVersion;
+    const preview: LyricsPreviewState = { songId: candidate.songId, candidate, status: "loading",
+      lines: [], plainLines: [], sync: "unknown", message: "" };
+    openLyricsMatchPanel();
+    display.setPreview(preview);
+    try {
+      const lyrics = await invoke("get_lyrics_by_id", { songId: candidate.songId });
+      if (version !== previewVersion) return;
+      const plainLines = splitPlainLyrics(lyrics.plainText);
+      const timed = lyrics.hasLyric && lyrics.lines.length > 0;
+      display.setPreview({ ...preview, lines: timed ? lyrics.lines : [], plainLines,
+        status: timed ? "ready" : plainLines.length ? "plain" : "empty",
+        sync: resolveEffectiveMatchInfo({ lyrics }).sync, message: timed || plainLines.length ? "" : "暂无可预览的歌词" });
+    } catch (error) {
+      if (version !== previewVersion) return;
+      console.warn("歌词预览失败：", error);
+      display.setPreview({ ...preview, status: "error", message: "歌词预览失败，请稍后重试" });
+    }
+  }
+
   function candidateDetails(value: LyricsCandidateInput & { candidate?: LyricsCandidateInput }) {
     const candidate: LyricsCandidateInput = value?.candidate ?? value ?? {};
     return {
@@ -308,7 +519,7 @@ function initializeLyrics() {
     };
   }
 
-  function showCandidates(result: LyricsOutcome, message: string) {
+  function showCandidates(result: LyricsOutcome, message: string, candidates: ReturnType<typeof candidateDetails>[]) {
     disableMatchIdle();
     setPlaceholder(message);
 
@@ -323,15 +534,18 @@ function initializeLyrics() {
     );
 
     setAiRetryEligible(result.status !== "blocked");
-    display.showCandidates(result.candidates.map(candidateDetails).filter(candidate => candidate.songId && candidate.name));
+    display.showCandidates(candidates);
   }
 
-  function showResolvedActions(songName = "", singer = "") {
+  function showResolvedActions(songName = "", singer = "", preservedCandidates?: readonly MergedLyricsCandidate[]) {
     showMatchActions(
       songName
         ? `已匹配：${displaySongTitle(songName)}${singer ? ` - ${singer}` : ""}`
         : "歌词已匹配",
     );
+    if (preservedCandidates?.length) {
+      display.setMergedCandidates(preservedCandidates, null);
+    }
     setAiRetryEligible(true);
     matchCanIdle = true;
     scheduleMatchIdle(3000);
@@ -342,47 +556,58 @@ function initializeLyrics() {
   }
 
   function applyOutcome(result: LyricsOutcome | null | undefined, revision: number) {
-    const status = String(result?.status ?? "");
+    const status = result?.status;
     const rawOffset = result?.offsetMs ?? result?.offset_ms;
     if (revision === offsetRevision && rawOffset !== undefined && rawOffset !== null && Number.isFinite(Number(rawOffset))) {
       currentOffsetMs = clampOffset(Number(rawOffset));
-      updateOffsetValue();
     }
+    matchInfo = resolveEffectiveMatchInfo(result, currentOffsetMs);
+    const userCalibrated = revision === offsetRevision ? matchInfo.userCalibrated || currentOffsetMs !== 0 : model().userCalibrated;
+    updateOffsetValue(userCalibrated);
+    const songName = (result?.songName ?? result?.song_name ?? "").trim();
+    const singer = result?.singer ?? "";
+    const resolvedTrack = songName ? { songName, singer, confirmed: result?.matchInfo?.identity?.state === "confirmed" } : null;
+    const candidates = (result?.candidates ?? []).map(candidateDetails).filter(candidate => candidate.songId && candidate.name);
+    const merged = mergeLyricsCandidates(candidates);
+    const identity = matchInfo.identity;
+    const preferred = identity.state === "pending" ? candidateDetails(identity.bestCandidate) : null;
+    const best = preferred ? mergeLyricsCandidates([preferred, ...candidates])[0] : status === "candidates" ? merged[0] ?? null : null;
+    const lyric = result?.lyrics;
+    const parsed = (lyric?.hasLyric ?? lyric?.has_lyric) === false ? [] : lyric?.lines ?? [];
+    updateMatchMeta(parsed, userCalibrated, resolvedTrack, best);
+    loadedTrackKey = status === "error" ? "" : currentTrackKey();
     if (status === "bound" || status === "auto") {
-      const lyric = result?.lyrics;
-      const hasLyric = lyric?.hasLyric ?? lyric?.has_lyric;
-      const parsed = hasLyric ? lyric?.lines ?? [] : [];
+      display.setStatus(status);
       if (parsed.length) {
         render(parsed);
-        updateActiveLine();
-        showResolvedActions(result?.songName ?? result?.song_name, result?.singer);
-        loadedTrackKey = currentTrackKey();
+        showResolvedActions(songName, singer, merged);
         return;
       }
       showNoLyrics("暂无歌词", true);
-      loadedTrackKey = currentTrackKey();
       return;
     }
     if (status === "plain" || status === "error" || status === "blocked" || status === "candidates") {
+      display.setStatus(status);
       const message = status === "plain" ? "歌词暂无时间轴"
         : status === "error" ? "歌词服务暂时不可用"
         : status === "blocked" ? "歌词请求受限，请稍后再试"
         : "未自动匹配到歌词";
-      if (result?.candidates?.length) showCandidates(result, message);
+      if (result && candidates.length) showCandidates(result, message, candidates);
       else showNoLyrics(message, status !== "blocked");
-      loadedTrackKey = status === "error" ? "" : currentTrackKey();
+      display.setMergedCandidates(merged, best);
+      if (status === "plain") display.setPlainLines(splitPlainLyrics(lyric?.plainText));
       return;
     }
     if (status === "skip") {
+      display.setStatus(status);
       showNoLyrics("纯音乐或合集 · 未自动匹配");
-      loadedTrackKey = currentTrackKey();
       return;
     }
     if (status !== "none") {
       console.warn("未知歌词匹配状态：", status);
     }
+    display.setStatus("none");
     showNoLyrics("暂无歌词", true);
-    loadedTrackKey = currentTrackKey();
   }
 
   function isCurrentRequest(version: number, bvid: string, cid: number) {
@@ -457,17 +682,28 @@ function initializeLyrics() {
   }
 
   function startTrackResolve(version: number, bvid: string, cid: number) {
+    display.setStatus("loading");
     setPlaceholder("正在匹配歌词…");
     resetMatchUi();
     loadedTrackKey = "";
     void resolveAt(version, bvid, cid).catch((error) => {
       if (!isCurrentRequest(version, bvid, cid)) return;
       console.warn("歌词自动匹配失败：", error);
+      display.setStatus("error");
       showNoLyrics("暂无歌词", true);
     });
   }
 
   function enterImmersive() {
+    for (const event of clockEvents) audio?.addEventListener(event, syncClock);
+    for (const event of scrollIntentEvents) linesElement?.addEventListener(event, pauseAutoScrollForUser, { passive: true });
+    linesElement?.addEventListener("scroll", notifyLyricsUserScroll);
+    syncClock();
+    if (matchCanIdle) scheduleMatchIdle(3000);
+    resolveCurrentTrack();
+  }
+
+  function resolveCurrentTrack() {
     if (!currentBvid || currentCid <= 0) return;
     if (loadedTrackKey === currentTrackKey()) return;
     const version = ++lyricsRequestVersion;
@@ -475,6 +711,12 @@ function initializeLyrics() {
   }
 
   function leaveImmersive() {
+    for (const event of clockEvents) audio?.removeEventListener(event, syncClock);
+    for (const event of scrollIntentEvents) linesElement?.removeEventListener(event, pauseAutoScrollForUser);
+    linesElement?.removeEventListener("scroll", notifyLyricsUserScroll);
+    stopFrames();
+    clearInteraction();
+    keepMatchVisible();
     ++lyricsRequestVersion;
     ++manualSearchVersion;
     if (manualSearchButton) display.setManualBusy(false);
@@ -493,6 +735,7 @@ function initializeLyrics() {
       ++manualSearchVersion;
       lastTrackKey = currentBvid = "";
       currentCid = currentOffsetMs = 0;
+      display.setStatus("idle");
       offsetRevision++;
       loadedTrackKey = "";
       updateOffsetValue();
@@ -514,6 +757,7 @@ function initializeLyrics() {
     loadedTrackKey = "";
     updateOffsetValue();
     if (!immersiveVisible()) {
+      display.setStatus("idle");
       showPlaceholder();
       resetMatchUi();
       return;
@@ -521,30 +765,53 @@ function initializeLyrics() {
     startTrackResolve(version, bvid, cid);
   }
 
-  async function bindSong(candidate: ReturnType<typeof candidateDetails>) {
+  function confirmLyricsPreview() {
+    const preview = model().preview;
+    if (preview?.status !== "ready" || !preview.lines.length) return;
+    const parsed = preview.lines.map(line => ({ ...line, words: line.words?.slice() }));
+    void bindSong(preview.candidate, parsed);
+  }
+
+  function confirmBestLyricsCandidate() {
+    const best = model().bestCandidate;
+    if (best) void bindSong(best);
+  }
+
+  async function bindSong(candidate: ReturnType<typeof candidateDetails> & { rawName?: string }, parsed?: LyricsLine[]) {
     const bvid = currentBvid;
     const cid = currentCid;
     if (!invoke || !bvid || cid <= 0 || !candidate.songId) return;
 
     const version = ++lyricsRequestVersion;
+    closeLyricsPreview();
+    display.setManualBusy(false);
     disableMatchIdle();
     setMatchHint("正在加载歌词…");
     loadedTrackKey = "";
     try {
-      const lyrics = await invoke("get_lyrics_by_id", { songId: candidate.songId });
-      if (!isCurrentRequest(version, bvid, cid)) return;
-      if (!lyrics.hasLyric || !lyrics.lines.length) {
-        setMatchHint(lyrics.plainText ? "歌词暂无时间轴，未更改绑定" : "此版本暂无歌词，未更改绑定");
-        return;
+      if (!parsed) {
+        const lyrics = await invoke("get_lyrics_by_id", { songId: candidate.songId });
+        if (!isCurrentRequest(version, bvid, cid)) return;
+        if (!lyrics.hasLyric || !lyrics.lines.length) {
+          setMatchHint(lyrics.plainText ? "歌词暂无时间轴，未更改绑定" : "此版本暂无歌词，未更改绑定");
+          return;
+        }
+        parsed = lyrics.lines;
       }
-      await writeBinding(version, bvid, cid, {
-        songId: candidate.songId,
-        songName: candidate.name || candidate.songId,
-        singer: candidate.singer || "",
-      });
+      const songName = candidate.rawName || candidate.name || candidate.songId;
+      const singer = candidate.singer || "";
+      await writeBinding(version, bvid, cid, { songId: candidate.songId, songName, singer });
       if (!isCurrentRequest(version, bvid, cid)) return;
-      render(lyrics.lines);
-      showResolvedActions(candidate.name, candidate.singer);
+      const previousCandidates = model().mergedResults.length ? model().mergedResults : model().mergedCandidates;
+      clearInteraction();
+      const userCalibrated = model().userCalibrated;
+      matchInfo = { identity: { state: "confirmed" }, recording: "unknown", timeScale: 1, userCalibrated,
+        sync: parsed.some(line => line.words?.length) ? "word" : "line", versionTags: [],
+        source: detectLyricSource(candidate.songId), evidence: ["manualBinding"] };
+      display.setStatus("bound");
+      updateMatchMeta(parsed, userCalibrated, { songName, singer, confirmed: true }, null);
+      render(parsed);
+      showResolvedActions(songName, singer, previousCandidates);
       loadedTrackKey = currentTrackKey();
     } catch (error) {
       if (!isCurrentRequest(version, bvid, cid)) return;
@@ -556,9 +823,12 @@ function initializeLyrics() {
   async function rejectCandidates() {
     const bvid = currentBvid;
     const cid = currentCid;
-    const songIds = store.getState().lyricsDisplay.candidates.map(candidate => candidate.songId);
+    const { mergedCandidates, bestCandidate } = model();
+    const songIds = [...new Set([...mergedCandidates.flatMap(candidate => candidate.songIds), ...(bestCandidate?.songIds ?? [])])];
     if (!invoke || !bvid || cid <= 0 || !songIds.length) return;
     const version = ++lyricsRequestVersion;
+    closeLyricsPreview();
+    display.setStatus("none");
     showNoLyrics("未自动匹配到歌词", true);
     try {
       await invoke("reject_lyrics_candidates", { bvid, cid, songIds });
@@ -574,12 +844,6 @@ function initializeLyrics() {
     display.showResultMessage(message);
   }
 
-  function formatDuration(duration: number) {
-    const seconds = Math.max(0, Math.floor(Number(duration) || 0));
-    if (!seconds) return "";
-    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  }
-
   function renderManualResults(result: CommandMap["search_lyrics_songs"]["result"] | null | undefined) {
     if (!manualResultsElement) return;
     const candidates = (Array.isArray(result) ? result : [])
@@ -591,8 +855,9 @@ function initializeLyrics() {
       return;
     }
 
+    display.setMergedResults(mergeLyricsCandidates(candidates));
     display.showResults(candidates.map(candidate => {
-      const duration = formatDuration(candidate.duration);
+      const duration = formatCandidateDuration(candidate.duration);
       const details = [candidate.singer ? `- ${candidate.singer}` : "", duration ? `· ${duration}` : ""].filter(Boolean);
       return { ...candidate, metadata: details.join(" ") };
     }));
@@ -647,6 +912,7 @@ function initializeLyrics() {
     if (!invoke || !bvid || cid <= 0) return;
 
     const version = ++lyricsRequestVersion;
+    display.setStatus("loading");
     setPlaceholder("正在重新匹配…");
     resetMatchUi();
     loadedTrackKey = "";
@@ -655,6 +921,7 @@ function initializeLyrics() {
     } catch (error) {
       if (!isCurrentRequest(version, bvid, cid)) return;
       console.warn("歌词重新匹配失败：", error);
+      display.setStatus("error");
       showNoLyrics("暂无歌词", true);
     }
   }
@@ -665,6 +932,7 @@ function initializeLyrics() {
     if (!invoke || !bvid || cid <= 0) return;
 
     const version = ++lyricsRequestVersion;
+    display.setStatus("loading");
     setPlaceholder("正在匹配歌词…");
     resetMatchUi();
     loadedTrackKey = "";
@@ -673,11 +941,25 @@ function initializeLyrics() {
     } catch (error) {
       if (!isCurrentRequest(version, bvid, cid)) return;
       console.warn("歌词 AI 匹配失败：", error);
+      display.setStatus("error");
       showNoLyrics("暂无歌词", true);
     }
   }
 
   installPlaybackCallbacks({
+    seekLyricLine,
+    adjustLyricsOffset: adjustOffset,
+    resetLyricsOffset: () => applyOffset(0, false, true),
+    toggleLyricsCalibration: () => {
+      if (model().calibrationOpen) display.setTapCalibrateMode(false);
+      display.setCalibrationOpen(!model().calibrationOpen);
+    },
+    toggleLyricsTapCalibrate: () => display.setTapCalibrateMode(!model().tapCalibrateMode),
+    toggleLyricsWordSync: () => togglePreference(wordKey),
+    toggleLyricsTranslation: () => togglePreference(translationKey),
+    openLyricsMatchPanel, closeLyricsMatchPanel, previewLyricsCandidate, closeLyricsPreview,
+    confirmLyricsPreview, confirmBestLyricsCandidate, notifyLyricsUserScroll, resumeLyricsAutoScroll,
+    rematchLyrics: () => { void rematchCurrentTrack(); },
     bindLyrics: candidate => { void bindSong(candidate); },
     rejectLyrics: () => { void rejectCandidates(); },
     retryLyricsAi: () => { void retryWithAi(); },
@@ -702,7 +984,7 @@ function initializeLyrics() {
     if (lastSources !== state.settings.lyrics) {
       lastSources = state.settings.lyrics;
       loadedTrackKey = "";
-      if (visible && lastVisible) enterImmersive();
+      if (visible && lastVisible) resolveCurrentTrack();
     }
     if (visible !== lastVisible) {
       lastVisible = visible;
@@ -724,20 +1006,11 @@ function initializeLyrics() {
     if (!manualRowElement) return;
     keepMatchVisible();
     if (!manualRowElement.hidden) {
+      display.setMatchPanelOpen(false);
       resetManualSearchUi();
       return;
     }
-    display.setManualHidden(false);
-    if (manualInputElement) {
-      manualDraft.write(String(
-        immersiveTitleElement?.textContent ?? "",
-      )
-        .replace(/【[^】]*】|\[[^\]]*\]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim());
-      manualInputElement.focus();
-      manualInputElement.select();
-    }
+    openLyricsMatchPanel(true);
   });
   matchRematchButton?.addEventListener("click", () => {
     void rematchCurrentTrack();
@@ -762,7 +1035,9 @@ function initializeLyrics() {
 
   return {
     async loadBySongId(songId: string, context?: { bvid?: unknown; cid?: unknown }) {
+      void flushOffsetSave();
       const version = ++lyricsRequestVersion;
+      display.setStatus("loading");
       currentOffsetMs = 0;
       currentBvid = "";
       currentCid = 0;
@@ -779,17 +1054,23 @@ function initializeLyrics() {
         const result = await invoke("get_lyrics_by_id", { songId });
         if (version !== lyricsRequestVersion) return;
         if (!result?.hasLyric) {
+          display.setStatus("none");
           console.warn("未找到歌词");
           showPlaceholder();
           return;
         }
 
         const parsed = result.lines;
+        matchInfo = resolveEffectiveMatchInfo({ song_id: songId, lyrics: result }, currentOffsetMs);
+        updateMatchMeta(parsed, model().userCalibrated, null, null);
         if (!parsed.length) {
-          console.warn("歌词中没有可显示的时间行");
-          showPlaceholder();
+          const plain = splitPlainLyrics(result.plainText);
+          display.setStatus(plain.length ? "plain" : "none");
+          setPlaceholder(plain.length ? "歌词暂无时间轴" : "暂无歌词");
+          display.setPlainLines(plain);
           return;
         }
+        display.setStatus("bound");
         render(parsed);
 
         const bvid =
@@ -806,16 +1087,18 @@ function initializeLyrics() {
             if (version === lyricsRequestVersion && revision === offsetRevision) {
               currentOffsetMs = offset;
               updateOffsetValue();
-              updateActiveLine();
+              updateMatchMeta(parsed, offset !== 0, null, null);
+              syncClock();
             }
           } catch (error) {
-            currentOffsetMs = 0;
+            if (version !== lyricsRequestVersion || revision !== offsetRevision) return;
             console.warn("歌词偏移读取失败：", error);
           }
         }
       } catch (error) {
         if (version !== lyricsRequestVersion) return;
         console.warn("歌词加载失败：", error);
+        display.setStatus("error");
         showPlaceholder();
       }
     },

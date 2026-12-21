@@ -187,7 +187,7 @@ test("bare playlist fallback input, scrollbars, and immersive slider use theme t
   assert.match(controls, /\.ds-input[^,]+:focus-within,[\s\S]*?box-shadow: inset 0 0 0 1px var\(--ds-ink\)/);
   for (const selector of [".tracklist", ".library-search-view", ".settings-content", ".search-history ul", "#queue-drawer-list", ".sidebar-playlists", ".lyrics-match"]) assert.ok(css.includes(selector), selector);
   assert.match(css, /scrollbar-color: var\(--line2\) transparent/);
-  assert.match(css, /#immersive-progress-slider::-webkit-slider-thumb \{[\s\S]*?background: var\(--accent\);[\s\S]*?border: 2px solid var\(--play-bg\);/);
+  assert.match(css, /#immersive-progress-slider::-webkit-slider-thumb \{[\s\S]*?background: var\(--ds-thumb\);[\s\S]*?box-shadow: var\(--ds-shadow-thumb\);/);
 });
 
 test("list rows reclaim the action column for the title and reveal actions at its right edge", () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApplicationStore } from "../ui/store/app-state.ts";
+import { mergeLyricsCandidates, resolveEffectiveMatchInfo } from "../ui/features/immersive/lyric-timeline.ts";
 
 test("lyrics display copies external rows and candidates without changing playback domains", () => {
   const store = createApplicationStore({ invoke: async () => null, setTimeout: () => 0, clearTimeout() {}, report() {} }, { freeze: true });
@@ -30,6 +31,15 @@ test("unchanged lyric scalars preserve the snapshot while changes notify synchro
     { same: () => a.setMode(false), change: () => a.setMode(true) },
     { same: () => a.setOffset("0.0s"), change: () => a.setOffset("+0.5s") },
     { same: () => a.setPlaceholder("暂无歌词"), change: () => a.setPlaceholder("正在匹配") },
+    { same: () => a.setStatus("idle"), change: () => a.setStatus("loading") },
+    { same: () => a.setOffsetMs(0, "+0.5s"), change: () => a.setOffsetMs(100, "+0.1s", true) },
+    { same: () => a.setPreferences({ wordSyncEnabled: true }), change: () => a.setPreferences({ wordSyncEnabled: false }) },
+    { same: () => a.setPreferences({ translationEnabled: true }), change: () => a.setPreferences({ translationEnabled: false }) },
+    { same: () => a.setMatchPanelOpen(false), change: () => a.setMatchPanelOpen(true) },
+    { same: () => a.setCalibrationOpen(false), change: () => a.setCalibrationOpen(true) },
+    { same: () => a.setTapCalibrateMode(false), change: () => a.setTapCalibrateMode(true) },
+    { same: () => a.setCalibrationNotice(""), change: () => a.setCalibrationNotice("已对齐") },
+    { same: () => a.setUserScrolling(false), change: () => a.setUserScrolling(true) },
   ];
   for (const item of cases) {
     const before = store.getState(), count = notifications;
@@ -56,4 +66,51 @@ test("lyric reset short circuits still apply changed companion flags and preserv
   const lines = [{ time: 0, text: "歌词" }];
   a.showLines(lines); a.showLines(lines); assert.equal(store.getState().lyricsDisplay.generation, 2);
   a.clearLines(); const cleared = store.getState(); a.clearLines(); assert.equal(store.getState(), cleared);
+});
+
+test("timed, plain and preview lyrics own their nested data and clear companion flags", () => {
+  const store = createApplicationStore({ invoke: async () => null, setTimeout: () => 0, clearTimeout() {}, report() {} }, { freeze: true });
+  const model = () => store.getState().lyricsDisplay;
+  const a = store.actions.lyricsDisplay;
+  assert.equal(model().candidatesHidden, false);
+  assert.equal(model().preview, null);
+  assert.equal(model().timeScale, 1);
+  const plain = ["歌词"];
+  a.setPlainLines(plain);
+  plain[0] = "外部";
+  assert.deepEqual(model().plainLines, ["歌词"]);
+  const lines = [{ text: "你", time: 1, translation: "you", words: [{ time: 1, text: "你" }] }];
+  a.showLines(lines);
+  assert.equal(model().hasWords, true);
+  assert.equal(model().hasTranslation, true);
+  assert.deepEqual(model().plainLines, []);
+  const candidates = mergeLyricsCandidates([{ songId: "1", name: "歌", singer: "甲", duration: 80 }]);
+  const best = candidates[0];
+  const info = resolveEffectiveMatchInfo(null);
+  info.identity = { state: "pending", bestCandidate: { name: "歌", song_id: "1", singer: "甲", duration: 80 } };
+  const resolvedTrack = { songName: "歌", singer: "甲", confirmed: false };
+  a.setMatchMeta({ matchInfo: info, timeScale: 1, userCalibrated: false, wordSyncReliable: true, resolvedTrack, bestCandidate: best });
+  a.setMergedCandidates(candidates, best);
+  a.setMergedResults(candidates);
+  a.setPreview({ songId: "1", candidate: best, status: "ready", lines, plainLines: [], sync: "word", message: "" });
+  best.songIds.push("2");
+  info.identity.bestCandidate.name = resolvedTrack.songName = lines[0].words[0].text = "外部";
+  assert.equal(model().matchInfo?.identity.bestCandidate?.name, "歌");
+  assert.equal(model().resolvedTrack?.songName, "歌");
+  assert.equal(model().lines[0].words?.[0].text, "你");
+  assert.equal(model().preview?.lines[0].words?.[0].text, "你");
+  for (const copy of [model().bestCandidate, model().mergedCandidates[0], model().mergedResults[0], model().preview?.candidate]) {
+    assert.deepEqual(copy?.songIds, ["1"]);
+  }
+  a.setPreview(null);
+  a.clearCandidates();
+  a.clearResults();
+  a.setPlainLines(["原文"]);
+  assert.equal(model().hasWords || model().hasTranslation || model().wordSyncReliable, false);
+  assert.equal(model().bestCandidate, null);
+  assert.deepEqual(model().mergedResults, []);
+  assert.deepEqual(model().mergedCandidates, []);
+  assert.deepEqual(model().lines, []);
+  a.clearLines();
+  assert.deepEqual(model().plainLines, []);
 });

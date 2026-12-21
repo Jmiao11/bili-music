@@ -1,0 +1,362 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { deferred, responses, track } from "./tracks-fixture.ts";
+import { playbackFixture } from "./playback-ui-fixture.ts";
+import { nextDomEventTurn } from "./event-turn.ts";
+
+type PlaybackFixture = Awaited<ReturnType<typeof playbackFixture>>;
+
+function openImmersive(h: PlaybackFixture): void {
+  h.store.actions.playbackDisplay.showImmersive();
+  h.store.actions.playbackDisplay.setImmersiveOpen(true);
+}
+
+function changeTrack(h: PlaybackFixture, bvid: string, cid: number): void {
+  h.window.dispatchEvent(new h.window.CustomEvent("bili-track-changed", { detail: { bvid, cid } }));
+}
+
+test("word-by-word lyrics, translations, toggles and track identity with original video disclosure", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const rawTrack = {
+    ...track(1),
+    title: "【4K官方MV】晴天 - 周杰伦",
+    uploader: "华语音乐搬运君",
+    musicMetadata: { title: "晴天", artist: "周杰伦" },
+  };
+  h.store.actions.playbackDisplay.setCurrentTrack({ ...rawTrack, hasCurrent: true }, rawTrack);
+  h.reply(async command => command === "resolve_lyrics" ? {
+    status: "auto",
+    song_id: "1001",
+    song_name: "晴天",
+    singer: "周杰伦",
+    offset_ms: 0,
+    matchInfo: {
+      identity: { state: "confirmed" },
+      recording: "sameRecording",
+      sync: "word",
+      timeScale: 1,
+      userCalibrated: false,
+      versionTags: ["mv"],
+      source: "vkeys",
+      evidence: ["platformMetadata"],
+    },
+    lyrics: {
+      hasLyric: true,
+      lrc: "",
+      trans: "",
+      lines: [
+        {
+          time: 10,
+          text: "故事的小黄花",
+          translation: "The little yellow flower in the story",
+          words: [
+            { time: 10, text: "故事" },
+            { time: 11, text: "的小黄花" },
+          ],
+        },
+        { time: 20, text: "从出生那年就飘着", translation: "Floating since the year I was born" },
+      ],
+    },
+  } : responses()(command));
+
+  h.media.currentTime = 10.5;
+  openImmersive(h);
+  changeTrack(h, rawTrack.bvid, 11);
+  await h.microtasks();
+
+  // 可靠 musicMetadata 优先展示，并保留查看原视频标题和 UP 主的能力
+  assert.equal(h.node("immersive-title").textContent?.trim(), "晴天");
+  assert.equal(h.node("immersive-uploader").textContent?.trim(), "周杰伦");
+  const originBtn = h.doc.querySelector<HTMLButtonElement>(".immersive-origin-trigger");
+  assert.ok(originBtn, "expected original video disclosure button");
+  assert.equal(h.doc.querySelector(".immersive-origin-card"), null);
+  await h.fire(originBtn, "click");
+  const originCard = h.doc.querySelector(".immersive-origin-card");
+  assert.ok(originCard);
+  assert.match(originCard.textContent ?? "", /【4K官方MV】晴天 - 周杰伦/);
+  assert.match(originCard.textContent ?? "", /华语音乐搬运君/);
+
+  // 逐字高亮与翻译显示
+  const activeWords = h.doc.querySelectorAll(".lyrics-line.is-active .lyric-word");
+  assert.equal(activeWords.length, 2);
+  assert.equal(h.doc.querySelectorAll(".lyrics-line-translation").length, 2);
+
+  // 关闭逐字高亮并持久化
+  const wordToggle = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.trim() === "逐字");
+  assert.ok(wordToggle);
+  await h.fire(wordToggle, "click");
+  assert.equal(h.doc.querySelectorAll(".lyrics-line.is-active .lyric-word").length, 0);
+  assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-word-sync"), "false");
+
+  // 关闭译文并持久化
+  const transToggle = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.trim() === "译");
+  assert.ok(transToggle);
+  await h.fire(transToggle, "click");
+  assert.equal(h.doc.querySelectorAll(".lyrics-line-translation").length, 0);
+  assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-translation"), "false");
+});
+
+test("originalSong deviation prompt, tap-to-calibrate, click-to-seek with timeScale and offset reset", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async command => {
+    if (command === "resolve_lyrics") {
+      return {
+        status: "auto",
+        song_id: "2001",
+        song_name: "七里香",
+        singer: "周杰伦",
+        offset_ms: 0,
+        matchInfo: {
+          identity: { state: "confirmed" },
+          recording: "originalSong",
+          sync: "line",
+          timeScale: 1.1,
+          userCalibrated: false,
+          versionTags: ["speedChanged"],
+          source: "vkeys",
+          evidence: ["title"],
+        },
+        lyrics: {
+          hasLyric: true,
+          lrc: "",
+          trans: "",
+          lines: [
+            { time: 10, text: "窗外的麻雀" },
+            { time: 20, text: "在电线杆上多嘴" },
+          ],
+        },
+      };
+    }
+    if (command === "set_lyrics_offset") return null;
+    return responses()(command);
+  });
+
+  h.media.duration = 200;
+  h.media.currentTime = 12;
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11);
+  await h.microtasks();
+
+  // 未校准的复用原曲展示低调偏差提示
+  const banner = h.doc.querySelector(".lyrics-status-banner");
+  assert.ok(banner);
+  assert.match(banner.textContent ?? "", /复用原曲歌词/);
+
+  // 点击第二句按 rawTime * timeScale + offset/1000 = 20 * 1.1 + 0 = 22s 跳转
+  const lines = h.doc.querySelectorAll<HTMLElement>(".lyrics-line");
+  await h.fire(lines[1], "click");
+  assert.ok(Math.abs(h.audio.currentTime - 22) < 0.01);
+
+  // 开启点句校准：当前播放 25s，点第二句 (20 * 1.1 = 22s) => 新偏移 +3000ms
+  h.media.currentTime = 25;
+  const tapBtn = banner.querySelector<HTMLButtonElement>(".lyrics-banner-action");
+  assert.ok(tapBtn);
+  await h.fire(tapBtn, "click");
+  assert.equal(h.store.getState().lyricsDisplay.tapCalibrateMode, true);
+  await h.fire(lines[1], "click");
+
+  const stateAfter = h.store.getState().lyricsDisplay;
+  assert.equal(stateAfter.offsetMs, 3000);
+  assert.equal(stateAfter.offset, "+3.0s");
+  assert.equal(stateAfter.userCalibrated, true);
+  // 校准不改变真实录音关系，但隐藏偏差提示
+  assert.equal(stateAfter.matchInfo?.recording, "originalSong");
+  assert.equal(h.doc.querySelector(".lyrics-status-banner")?.textContent?.includes("复用原曲"), false);
+  const saved = h.calls.filter(c => c.command === "set_lyrics_offset").at(-1);
+  assert.deepEqual(saved?.args, { bvid: track(1).bvid, cid: 11, offsetMs: 3000 });
+
+  // 展开校准条并恢复默认偏移 0.0s
+  const calToggle = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.includes("+3.0s"));
+  assert.ok(calToggle);
+  await h.fire(calToggle, "click");
+  const resetBtn = h.doc.querySelector<HTMLButtonElement>('[aria-label="恢复默认时间轴偏移"]');
+  assert.ok(resetBtn);
+  await h.fire(resetBtn, "click");
+  assert.equal(h.store.getState().lyricsDisplay.offsetMs, 0);
+  assert.equal(h.store.getState().lyricsDisplay.userCalibrated, false);
+  assert.ok(h.doc.querySelector(".lyrics-status-banner")?.textContent?.includes("复用原曲"));
+});
+
+test("pending best candidate, duplicate recording merge, preview-then-confirm and plain lyrics reading", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  let detailCalls = 0;
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") {
+      return {
+        status: "candidates",
+        used_keyword: "晴天",
+        offset_ms: 0,
+        lyrics: null,
+        matchInfo: {
+          identity: {
+            state: "pending",
+            bestCandidate: { song_id: "3001", name: "晴天 (Live)", singer: "周杰伦", duration: 269 },
+          },
+          recording: "unknown",
+          sync: "unknown",
+          timeScale: 1,
+          userCalibrated: false,
+          versionTags: [],
+          source: "vkeys",
+          evidence: ["title"],
+        },
+        candidates: [
+          { candidate: { song_id: "3001", name: "晴天 (Live)", singer: "周杰伦", duration: 269 }, score: 0.9 },
+          { candidate: { song_id: "lrclib-99", name: "晴天 (Live)", singer: "周杰伦", duration: 270 }, score: 0.85 },
+          { candidate: { song_id: "3002", name: "晴天", singer: "周杰伦", duration: 269 }, score: 0.8 },
+        ],
+      };
+    }
+    if (command === "get_lyrics_by_id") {
+      detailCalls++;
+      return {
+        hasLyric: true,
+        lrc: "",
+        trans: "",
+        lines: [{ time: 1, text: `预览确认歌词-${args.songId}` }],
+      };
+    }
+    if (command === "set_lyrics_binding") return null;
+    return responses()(command);
+  });
+
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11);
+  await h.microtasks();
+
+  // 同录音跨来源候选合并：3 条合并为 2 条，首条汇聚 vkeys + LRCLIB 与 Live 版本标签
+  const merged = h.store.getState().lyricsDisplay.mergedCandidates;
+  assert.equal(merged.length, 2);
+  assert.deepEqual(merged[0].sourceLabels, ["vkeys", "LRCLIB"]);
+  assert.deepEqual(merged[0].versionTags, ["Live"]);
+
+  // 待确认卡片轻展示最佳候选，点击预览 -> 加载预览 -> 确认绑定（仅 1 次 get_lyrics_by_id）
+  const pendingCard = h.doc.querySelector(".lyrics-pending-card");
+  assert.ok(pendingCard);
+  assert.match(pendingCard.textContent ?? "", /晴天/);
+  assert.match(pendingCard.textContent ?? "", /Live/);
+  const previewBtn = [...pendingCard.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "预览");
+  assert.ok(previewBtn);
+  await h.fire(previewBtn, "click");
+  assert.equal(detailCalls, 1);
+  assert.match(h.doc.querySelector(".lyrics-preview-pane")?.textContent ?? "", /预览确认歌词-3001/);
+
+  const confirmBtn = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-preview-footer button")].find(b => b.textContent?.includes("确认使用此歌词"));
+  assert.ok(confirmBtn);
+  await h.fire(confirmBtn, "click");
+  assert.equal(detailCalls, 1, "confirming preview must reuse loaded lyrics without refetching");
+  assert.equal(h.node("lyrics-lines").textContent?.trim(), "预览确认歌词-3001");
+  assert.equal(h.store.getState().lyricsDisplay.matchPanelOpen, false);
+
+  // 无时间轴纯文本歌词可阅读但不进入 #lyrics-lines
+  h.reply(async command => command === "resolve_lyrics" ? {
+    status: "plain",
+    offset_ms: 0,
+    lyrics: { hasLyric: true, lrc: "", trans: "", lines: [], plainText: "第一段纯文本\n第二段纯文本" },
+  } : responses()(command));
+  changeTrack(h, track(2).bvid, 22);
+  await h.microtasks();
+  assert.equal(h.node("lyrics-lines").textContent, "");
+  assert.equal(h.node("lyrics-placeholder").textContent, "歌词暂无时间轴");
+  const plainLines = [...h.doc.querySelectorAll(".lyrics-plain-line")].map(n => n.textContent);
+  assert.deepEqual(plainLines, ["第一段纯文本", "第二段纯文本"]);
+});
+
+test("manual scroll pauses auto-follow, resume button restores it, and skip enters centered mode", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async command => command === "resolve_lyrics" ? {
+    status: "auto",
+    offset_ms: 0,
+    lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "甲" }, { time: 10, text: "乙" }, { time: 20, text: "丙" }] },
+  } : responses()(command));
+
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11);
+  await h.microtasks();
+
+  const linesEl = h.node("lyrics-lines");
+  const scrollsBefore = h.scrolls.length;
+  await nextDomEventTurn();
+  linesEl.dispatchEvent(new h.window.Event("wheel", { bubbles: true }));
+  await h.microtasks();
+  assert.equal(h.store.getState().lyricsDisplay.userScrolling, true);
+
+  // 手动滚动期间切行不强制自动滚动
+  h.media.currentTime = 12;
+  h.dispatch(h.audio, "timeupdate");
+  assert.equal(h.scrolls.length, scrollsBefore);
+
+  // 点击“回到当前句”立即恢复并居中
+  const resumeBtn = h.doc.querySelector<HTMLButtonElement>(".lyrics-resume-follow");
+  assert.ok(resumeBtn);
+  await h.fire(resumeBtn, "click");
+  assert.equal(h.store.getState().lyricsDisplay.userScrolling, false);
+  assert.ok(h.scrolls.length > scrollsBefore);
+
+  // 纯音乐状态切换为居中沉浸模式
+  h.reply(async command => command === "resolve_lyrics" ? { status: "skip", offset_ms: 0, lyrics: null } : responses()(command));
+  changeTrack(h, track(2).bvid, 22);
+  await h.microtasks();
+  assert.equal(h.doc.querySelector(".immersive-content")?.classList.contains("is-centered"), true);
+});
+
+test("immediate local track recognition, clean search prefill and match panel previous candidates or empty guide", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred();
+  const noisyTrack = {
+    ...track(1),
+    title: "【4K60FPS】| 晴天 - 周杰伦",
+    uploader: "华语音乐搬运君",
+  };
+  h.store.actions.playbackDisplay.setCurrentTrack({ ...noisyTrack, hasCurrent: true }, noisyTrack);
+  h.reply(async command => command === "resolve_lyrics" ? gate.promise : responses()(command));
+
+  openImmersive(h);
+  changeTrack(h, noisyTrack.bvid, 11);
+  await h.microtasks();
+
+  // 歌词尚未匹配完成时，沉浸页已立即展示本地识别的歌名与歌手，不等待 resolve_lyrics
+  assert.equal(h.node("immersive-title").textContent?.trim(), "晴天");
+  assert.equal(h.node("immersive-uploader").textContent?.trim(), "周杰伦");
+
+  // 匹配完成返回已绑定歌词与上次候选
+  gate.resolve({
+    status: "auto",
+    song_id: "1001",
+    song_name: "晴天",
+    singer: "周杰伦",
+    offset_ms: 0,
+    candidates: [
+      { candidate: { song_id: "1001", name: "晴天", singer: "周杰伦", duration: 269 }, score: 1 },
+      { candidate: { song_id: "1002", name: "晴天 (Live)", singer: "周杰伦", duration: 280 }, score: 0.85 },
+    ],
+    lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "故事的小黄花" }] },
+  });
+  await h.microtasks();
+
+  // 点击底部“匹配”打开匹配面板：搜索框预填干净的“歌名 歌手”（无开头“|”或视频噪词），且直接列出上次候选
+  const matchBtn = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.includes("匹配"));
+  assert.ok(matchBtn);
+  await h.fire(matchBtn, "click");
+  assert.equal(h.node<HTMLInputElement>("lyrics-manual-input").value, "晴天 周杰伦");
+  assert.equal(h.node("lyrics-candidates").hidden, false);
+  assert.equal(h.doc.querySelectorAll("#lyrics-candidates .lyrics-candidate-row").length, 2);
+  assert.equal(h.doc.querySelector(".lyrics-match-empty"), null);
+
+  // 切换到无候选曲目并打开匹配面板：搜索前展示简短说明而非空白
+  const bareTrack = { ...track(2), title: "【Hi-Res】| 稻香", uploader: "分享君" };
+  h.store.actions.playbackDisplay.setCurrentTrack({ ...bareTrack, hasCurrent: true }, bareTrack);
+  h.reply(async command => command === "resolve_lyrics" ? { status: "none", offset_ms: 0, lyrics: null, candidates: [] } : responses()(command));
+  changeTrack(h, bareTrack.bvid, 22);
+  await h.microtasks();
+
+  assert.equal(h.node("immersive-title").textContent?.trim(), "稻香");
+  const centeredMatchBtn = h.doc.querySelector<HTMLButtonElement>(".immersive-centered-actions button");
+  assert.ok(centeredMatchBtn);
+  await h.fire(centeredMatchBtn, "click");
+  assert.equal(h.node<HTMLInputElement>("lyrics-manual-input").value, "稻香");
+  assert.equal(h.node("lyrics-candidates").hidden, true);
+  const emptyGuide = h.doc.querySelector(".lyrics-match-empty");
+  assert.ok(emptyGuide);
+  assert.match(emptyGuide.textContent ?? "", /搜索/);
+});

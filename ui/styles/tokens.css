@@ -98,6 +98,11 @@
   --icon-stroke: 1.75;
   --progress-size: 3px;
   --progress-hover-size: 4px;
+  --imm-row-mix: var(--ds-hover);
+  --imm-row-hover-mix: rgba(255, 255, 255, 0.11);
+  --imm-field-mix: var(--ds-hover);
+  --imm-field-hover-mix: rgba(255, 255, 255, 0.12);
+  --imm-pill-mix: rgba(20, 20, 20, 0.74);
 }
 
 :root[data-theme="light"] {
@@ -140,6 +145,11 @@
   --cover-teal: linear-gradient(140deg, #5fcac2, #4679b4);
   --cover-purple: linear-gradient(140deg, #be8bdb, #8256aa);
   --cover-green: linear-gradient(140deg, #9dc880, #4b9673);
+  --imm-row-mix: var(--ds-hover);
+  --imm-row-hover-mix: rgba(0, 0, 0, 0.095);
+  --imm-field-mix: rgba(0, 0, 0, 0.055);
+  --imm-field-hover-mix: rgba(0, 0, 0, 0.095);
+  --imm-pill-mix: rgba(250, 250, 250, 0.84);
 }
 
 :root[data-theme="image"] {
@@ -170,6 +180,11 @@
   --cover-teal: linear-gradient(140deg, #298f92, #254577);
   --cover-purple: linear-gradient(140deg, #935eaa, #4c386e);
   --cover-green: linear-gradient(140deg, #649053, #2d5843);
+  --imm-row-mix: var(--ds-hover);
+  --imm-row-hover-mix: rgba(255, 255, 255, 0.12);
+  --imm-field-mix: var(--ds-hover);
+  --imm-field-hover-mix: rgba(255, 255, 255, 0.13);
+  --imm-pill-mix: rgba(18, 18, 18, 0.76);
 }
 
 :root[data-theme="image"][data-image-scheme="light"],
@@ -188,6 +203,11 @@
   --home-hairline: rgba(0, 0, 0, 0.10);
   --scrollbar-thumb: rgba(0, 0, 0, 0.20);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.36);
+  --imm-row-mix: var(--ds-hover);
+  --imm-row-hover-mix: rgba(0, 0, 0, 0.095);
+  --imm-field-mix: rgba(0, 0, 0, 0.055);
+  --imm-field-hover-mix: rgba(0, 0, 0, 0.095);
+  --imm-pill-mix: rgba(250, 250, 250, 0.84);
 }
 
 :root[data-theme="image"] [data-image-region-scheme="dark"] {
@@ -231,4 +251,9 @@
   --cover-teal: linear-gradient(140deg, #319e9a, #2e578d);
   --cover-purple: linear-gradient(140deg, #a069c4, #573d86);
   --cover-green: linear-gradient(140deg, #71a561, #38664f);
+  --imm-row-mix: var(--ds-hover);
+  --imm-row-hover-mix: rgba(255, 255, 255, 0.12);
+  --imm-field-mix: var(--ds-hover);
+  --imm-field-hover-mix: rgba(255, 255, 255, 0.13);
+  --imm-pill-mix: rgba(18, 18, 18, 0.74);
 }

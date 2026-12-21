@@ -1,6 +1,6 @@
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
 import { projectPlaybackControls } from "./playback-display-view.ts";
-import type { LyricsCandidate } from "../immersive/lyrics-display-state.ts";
+import type { LyricsCandidate, MergedLyricsCandidate } from "../immersive/lyrics-display-state.ts";
 import { readApplicationStore } from "../../store/application-store.ts";
 import { playerQualityRefs } from "../../platform/main-window-refs.ts";
 
@@ -32,6 +32,22 @@ type PlaybackCallbacks = {
   qualityToggle(): void; qualityKeydown(event: KeyboardEvent): void; qualityChoose(quality: CommandContract.AudioQuality): void;
   immersiveTransition(event: TransitionEvent): void; immersiveBackdrop(event: MouseEvent): void;
   bindLyrics(candidate: LyricsCandidate): void; rejectLyrics(): void; bindManualLyrics(candidate: LyricsCandidate): void; retryLyricsAi(): void;
+  seekLyricLine(index: number): void;
+  adjustLyricsOffset(deltaMs: number): void;
+  resetLyricsOffset(): void;
+  toggleLyricsCalibration(): void;
+  toggleLyricsTapCalibrate(): void;
+  toggleLyricsWordSync(): void;
+  toggleLyricsTranslation(): void;
+  openLyricsMatchPanel(focusSearch?: boolean): void;
+  closeLyricsMatchPanel(): void;
+  previewLyricsCandidate(candidate: MergedLyricsCandidate): void;
+  closeLyricsPreview(): void;
+  confirmLyricsPreview(): void;
+  confirmBestLyricsCandidate(): void;
+  notifyLyricsUserScroll(): void;
+  resumeLyricsAutoScroll(): void;
+  rematchLyrics(): void;
 };
 
 // The root mounts before controllers evaluate; forwarding keeps its callbacks stable.
@@ -53,6 +69,22 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   bindLyrics: candidate => playbackHandlers.bindLyrics?.(candidate), rejectLyrics: () => playbackHandlers.rejectLyrics?.(),
   bindManualLyrics: candidate => playbackHandlers.bindManualLyrics?.(candidate),
   retryLyricsAi: () => playbackHandlers.retryLyricsAi?.(),
+  seekLyricLine: index => playbackHandlers.seekLyricLine?.(index),
+  adjustLyricsOffset: deltaMs => playbackHandlers.adjustLyricsOffset?.(deltaMs),
+  resetLyricsOffset: () => playbackHandlers.resetLyricsOffset?.(),
+  toggleLyricsCalibration: () => playbackHandlers.toggleLyricsCalibration?.(),
+  toggleLyricsTapCalibrate: () => playbackHandlers.toggleLyricsTapCalibrate?.(),
+  toggleLyricsWordSync: () => playbackHandlers.toggleLyricsWordSync?.(),
+  toggleLyricsTranslation: () => playbackHandlers.toggleLyricsTranslation?.(),
+  openLyricsMatchPanel: focusSearch => playbackHandlers.openLyricsMatchPanel?.(focusSearch),
+  closeLyricsMatchPanel: () => playbackHandlers.closeLyricsMatchPanel?.(),
+  previewLyricsCandidate: candidate => playbackHandlers.previewLyricsCandidate?.(candidate),
+  closeLyricsPreview: () => playbackHandlers.closeLyricsPreview?.(),
+  confirmLyricsPreview: () => playbackHandlers.confirmLyricsPreview?.(),
+  confirmBestLyricsCandidate: () => playbackHandlers.confirmBestLyricsCandidate?.(),
+  notifyLyricsUserScroll: () => playbackHandlers.notifyLyricsUserScroll?.(),
+  resumeLyricsAutoScroll: () => playbackHandlers.resumeLyricsAutoScroll?.(),
+  rematchLyrics: () => playbackHandlers.rematchLyrics?.(),
 });
 function installPlaybackCallbacks(callbacks: Partial<PlaybackCallbacks>): void { Object.assign(playbackHandlers, callbacks); }
 

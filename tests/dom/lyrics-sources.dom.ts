@@ -64,7 +64,8 @@ test("MV display cleanup keeps the original caption for lyrics resolution", asyn
   openImmersive(h);
   changeTrack(h, track(1).bvid, 11); await h.microtasks();
   assert.equal(resolveOptions(h)?.title, title);
-  assert.equal(h.node("immersive-title").textContent, "希林娜依·高《没有人会来》");
+  assert.equal(h.node("immersive-title").textContent, "没有人会来");
+  assert.equal(h.node("immersive-uploader").textContent, "希林娜依·高");
   assert.equal(h.node("lyrics-match-hint").textContent, "已匹配：没有人会来 - 希林娜依高");
 });
 
@@ -120,7 +121,15 @@ test("manual candidate binding keeps the latest selection and renders nested can
   openImmersive(h);
   changeTrack(h, track(1).bvid, 11); await h.microtasks();
   const buttons = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-candidate:not(.lyrics-candidate-none)")];
-  assert.deepEqual(buttons.map(button => button.textContent?.trim()), ["候选A - 甲", "候选B - 乙"]);
+  assert.deepEqual(buttons.map(button => ({
+    title: button.querySelector(".lyrics-candidate-title")?.textContent?.trim(),
+    singer: button.querySelector(".lyrics-candidate-singer")?.textContent?.trim(),
+    duration: button.querySelector(".lyrics-candidate-duration")?.textContent?.trim(),
+    sources: [...button.querySelectorAll(".lyrics-source-chip")].map(node => node.textContent?.trim()),
+  })), [
+    { title: "候选A", singer: "甲", duration: "· 3:00", sources: ["vkeys"] },
+    { title: "候选B", singer: "乙", duration: "· 3:00", sources: ["vkeys"] },
+  ]);
   h.dispatch(buttons[0], "click");
   h.dispatch(buttons[1], "click");
   await h.microtasks();

@@ -8,12 +8,12 @@
     "ds/z-index": 4
   },
   "ui/styles.css": {
-    "ds/color": 162,
-    "ds/font-size": 133,
-    "ds/font-weight": 46,
-    "ds/motion-easing": 32,
-    "ds/motion-time": 32,
-    "ds/radius": 65,
-    "ds/z-index": 33
+    "ds/color": 158,
+    "ds/font-size": 116,
+    "ds/font-weight": 41,
+    "ds/motion-easing": 26,
+    "ds/motion-time": 25,
+    "ds/radius": 60,
+    "ds/z-index": 32
   }
 }

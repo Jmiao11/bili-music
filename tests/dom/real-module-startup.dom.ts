@@ -10,7 +10,7 @@ import { loadMountedApplication as loadNativeModules } from "../../scripts/vue/s
 test("real module graph dispatches once during main before appearance starts once", async () => {
   const ui = path.join(import.meta.dirname, "../../ui");
   const { modules } = collectBusinessScripts(ui);
-  assert.equal(modules.length, 79); // 登记曲目多选与右键菜单状态模块；启动行为断言保持。
+  assert.equal(modules.length, 82); // 登记歌词时钟、时间轴与逐字帧模块；启动行为断言保持。
   const loaded = await loadNativeModules(ui, modules, "app.ts");
   const changes = loaded.events.filter((event) => event.type === "bilibili-music-trackchange");
   const dispatches = changes.filter((event) => event.action === "dispatch");

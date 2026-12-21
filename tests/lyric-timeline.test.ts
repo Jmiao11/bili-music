@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  activeLineIndexAt, buildLineWordRanges, computeWordProgress, detectLyricSource, extractCandidateDisplay,
+  formatCandidateDuration, formatLyricsSearchKeyword, isWordSyncReliable, lyricSourceLabel, mergeLyricsCandidates,
+  parseLocalTrackIdentity, resolveEffectiveMatchInfo, splitPlainLyrics,
+} from "../ui/features/immersive/lyric-timeline.ts";
+import { publishLyricFrame, readLyricFrame, resetLyricFrame, subscribeLyricFrame } from "../ui/features/immersive/lyric-frame.ts";
+
+test("candidate titles keep meaningful text and separate independent version markers", () => {
+  assert.deepEqual(extractCandidateDisplay("晴天【官方MV】 (Live) [吉他版]"), { cleanName: "晴天", versionTags: ["Live", "吉他版"] });
+  assert.deepEqual(extractCandidateDisplay("Alive (Cover)"), { cleanName: "Alive", versionTags: ["翻唱"] });
+  assert.equal(extractCandidateDisplay("Live").cleanName, "Live");
+  assert.equal(extractCandidateDisplay("现场的风").cleanName, "现场的风");
+  assert.equal(formatCandidateDuration(225.5), "3:45");
+  assert.equal(formatCandidateDuration(-1), "");
+  assert.equal(detectLyricSource(""), "unknown");
+  assert.equal(detectLyricSource("123"), "vkeys");
+  assert.equal(detectLyricSource("123", "lrclib"), "lrclib");
+  assert.equal(lyricSourceLabel(detectLyricSource("a", "import")), "导入");
+  assert.equal(lyricSourceLabel("unknown"), "");
+});
+
+test("merging keeps priority, all IDs and sources without bridging dissimilar durations or versions", () => {
+  const item = { songId: "1", name: "晴天 (Live) (Remix)", singer: "Jay", duration: 225 };
+  const other = { songId: "lrclib-2", name: "晴天【REMIX】【现场】", singer: " JAY ", duration: 228 };
+  const merged = mergeLyricsCandidates([item, other, item, { ...item, songId: "3", duration: 222 },
+    { ...item, songId: "4", name: "晴天" }, { ...item, songId: "5", singer: "其他" }]);
+  assert.equal(merged.length, 4);
+  assert.equal(merged[0].rawName, item.name);
+  assert.equal(merged[0].name, "晴天");
+  assert.deepEqual(merged[0].songIds, ["1", "lrclib-2"]);
+  assert.deepEqual(merged[0].sources, ["vkeys", "lrclib"]);
+  assert.equal(merged[0].metadata, "Jay · 3:45 · vkeys · LRCLIB");
+  const unknown = { ...item, duration: 0 };
+  assert.deepEqual(mergeLyricsCandidates([unknown, unknown, { ...unknown, songId: "2" }, other]).map(c => c.songIds),
+    [["1", "lrclib-2"], ["2"]]);
+});
+
+const lines = [
+  { time: 1, text: "前" },
+  { time: 1, text: "你好", words: [{ time: 1, text: "你" }, { time: 2, text: "好" }] },
+  { time: 15, text: "尾" },
+];
+
+test("legacy lyrics infer sync, source and calibration without asserting confirmed identity", () => {
+  const info = resolveEffectiveMatchInfo({ song_id: "lrclib-1", lyrics: { hasLyric: true, lines, lrc: "", trans: "" } }, 250);
+  assert.equal(info.identity.state, "unknown");
+  assert.equal(info.sync, "word");
+  assert.equal(info.source, "lrclib");
+  assert.equal(info.userCalibrated, true);
+  assert.equal(resolveEffectiveMatchInfo(undefined).timeScale, 1);
+  assert.equal(resolveEffectiveMatchInfo({ status: "plain" }).sync, "plain");
+  const normalized = resolveEffectiveMatchInfo({ matchInfo: { ...info, source: "new-source", timeScale: NaN } });
+  assert.deepEqual(normalized, { ...info, source: "new-source", timeScale: 1 });
+});
+
+test("original-song word sync requires calibration for drifting versions", () => {
+  const info = resolveEffectiveMatchInfo(null);
+  info.recording = "originalSong";
+  assert.equal(isWordSyncReliable([], info, true), false);
+  assert.equal(isWordSyncReliable(lines, null, false), true);
+  assert.equal(isWordSyncReliable(lines, { ...info, timeScale: 1.01 }, false), true);
+  assert.equal(isWordSyncReliable(lines, { ...info, timeScale: 1.05 }, false), false);
+  for (const tag of ["cover", "aiCover", "speedChanged", "live"] as const) {
+    const drift = { ...info, versionTags: [tag] };
+    assert.equal(isWordSyncReliable(lines, drift, false), false);
+    assert.equal(isWordSyncReliable(lines, drift, true), true);
+    assert.equal(isWordSyncReliable(lines, { ...drift, recording: "sameRecording" }, false), true);
+  }
+});
+
+test("scaled line and word boundaries prefer the final equal timestamp and cap trailing syllables", () => {
+  assert.equal(activeLineIndexAt([], 100), -1);
+  assert.equal(activeLineIndexAt(lines, 1.49, 2, -500), -1);
+  assert.equal(activeLineIndexAt(lines, 1.5, 2, -500), 1);
+  assert.equal(activeLineIndexAt(lines, 29.5, 2, -500), 2);
+  assert.deepEqual(buildLineWordRanges(lines, -1), []);
+  const ranges = buildLineWordRanges(lines, 1, 2, -500);
+  assert.deepEqual(ranges, [{ text: "你", start: 1.5, end: 3.5 }, { text: "好", start: 3.5, end: 3.88 }]);
+  assert.deepEqual(computeWordProgress(ranges, 1.5), [0, 0]);
+  assert.deepEqual(computeWordProgress(ranges, 2.5), [0.5, 0]);
+  assert.deepEqual(computeWordProgress(ranges, 3.5), [1, 0]);
+  assert.deepEqual(computeWordProgress(ranges, 3.88), [1, 1]);
+  const line = { time: 0, text: "a chorus", words: [{ time: 0, text: "a" }, { time: 0, text: "chorus" }] };
+  assert.deepEqual(buildLineWordRanges([line], 0).map(word => word.end), [0.06, 1.8]);
+  assert.equal(buildLineWordRanges([line, { time: 0.2, text: "next" }], 0)[1].end, 0.2);
+  assert.deepEqual(splitPlainLyrics(" \r\n 第一段 \n\n第二段\n"), ["第一段", "", "第二段"]);
+  assert.deepEqual(splitPlainLyrics(null), []);
+});
+
+test("frame notifications are synchronous, independent and cancellable", () => {
+  const observed: number[] = [];
+  const unsubscribe = subscribeLyricFrame(() => observed.push(readLyricFrame().activeIndex));
+  publishLyricFrame({ activeIndex: 2, audioTime: 12, wordProgress: [0.5], playing: true });
+  resetLyricFrame();
+  unsubscribe();
+  resetLyricFrame();
+  assert.deepEqual(observed, [2, -1]);
+  assert.deepEqual(readLyricFrame().wordProgress, []);
+});
+
+test("local track identity recognizes metadata, book quotes, separators and strips leading pipes", () => {
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "【4K官方MV】晴天 - 周杰伦", uploader: "搬运君", musicMetadata: { title: "晴天 (MV)", artist: "周杰伦" } }),
+    { title: "晴天", artist: "周杰伦", source: "metadata" },
+  );
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "【4K60FPS】| 晴天 - 周杰伦", uploader: "搬运君" }),
+    { title: "晴天", artist: "周杰伦", source: "parsed" },
+  );
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "希林娜依·高《没有人会来》官方MV", uploader: "作者" }),
+    { title: "没有人会来", artist: "希林娜依·高", source: "parsed" },
+  );
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "【无损音质|纯音乐】《Verdurous Mountains（青山绿野）》-渡辺雅二" }),
+    { title: "Verdurous Mountains（青山绿野）", artist: "渡辺雅二", source: "parsed" },
+  );
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "[Hi-Res + 5.1声道] 予以明日的花束 - 鸣潮先约电台 / YuShu… | DTS/Dolby Atmos杜比环绕全景声试音音频可视化" }),
+    { title: "予以明日的花束", artist: "鸣潮先约电台 / YuShu…", source: "parsed" },
+  );
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "016. 你和我 - 小歪-黄奕晨、樊音悦动", isMultiPage: true }),
+    { title: "你和我", artist: "小歪-黄奕晨、樊音悦动", source: "parsed" },
+  );
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "[MV] ABM - 鬼帰・羌羌水越来 (feat. 音街鳗)" }),
+    { title: "鬼帰・羌羌水越来 (feat. 音街鳗)", artist: "ABM", source: "parsed" },
+  );
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "太好听了！《晴天》", uploader: "分享君" }),
+    { title: "晴天", artist: "", source: "parsed" },
+  );
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "曲目1" }),
+    { title: "曲目1", artist: "", source: "raw" },
+  );
+  assert.deepEqual(
+    parseLocalTrackIdentity({ title: "分P 1-1", isMultiPage: true }),
+    { title: "分P 1-1", artist: "", source: "raw" },
+  );
+  assert.equal(formatLyricsSearchKeyword("| 晴天", "周杰伦"), "晴天 周杰伦");
+  assert.equal(formatLyricsSearchKeyword("晴天 周杰伦", "周杰伦"), "晴天 周杰伦");
+  assert.equal(formatLyricsSearchKeyword("【4K】| 稻香", ""), "【4K】| 稻香");
+  const parsedPipe = parseLocalTrackIdentity({ title: "【4K】| 稻香" });
+  assert.equal(formatLyricsSearchKeyword(parsedPipe.title, parsedPipe.artist), "稻香");
+});

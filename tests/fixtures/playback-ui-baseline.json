@@ -789,7 +789,7 @@
     "attributes": {
       "aria-hidden": "true",
       "aria-label": "沉浸播放页",
-      "class": "immersive-player",
+      "class": "immersive-player is-centered-mode",
       "hidden": "",
       "id": "immersive-player"
     },
@@ -818,80 +818,471 @@
             },
             "children": [
               {
-                "tag": "span",
-                "attributes": {},
-                "children": [
-                  "正在播放"
-                ]
-              },
-              {
                 "tag": "button",
                 "attributes": {
-                  "class": "small-button quiet",
+                  "aria-label": "收起沉浸播放页",
+                  "class": "imm-close-btn",
                   "id": "close-immersive-button",
                   "type": "button"
                 },
                 "children": [
-                  "收起"
-                ]
-              }
-            ]
-          },
-          {
-            "tag": "div",
-            "attributes": {
-              "class": "immersive-content"
-            },
-            "children": [
-              {
-                "tag": "div",
-                "attributes": {
-                  "class": "immersive-art"
-                },
-                "children": [
                   {
-                    "tag": "img",
+                    "tag": "svg",
                     "attributes": {
-                      "alt": "当前歌曲封面",
-                      "id": "immersive-cover",
-                      "referrerpolicy": "no-referrer"
+                      "aria-hidden": "true",
+                      "class": "ui-icon",
+                      "fill": "none",
+                      "focusable": "false",
+                      "height": "16",
+                      "stroke": "currentColor",
+                      "stroke-linecap": "round",
+                      "stroke-linejoin": "round",
+                      "stroke-width": "1.75",
+                      "viewBox": "0 0 24 24",
+                      "width": "16"
                     },
-                    "children": []
+                    "children": [
+                      {
+                        "tag": "path",
+                        "attributes": {
+                          "d": "m6 9 6 6 6-6"
+                        },
+                        "children": []
+                      }
+                    ]
                   },
                   {
-                    "tag": "img",
-                    "attributes": {
-                      "alt": "",
-                      "aria-hidden": "true",
-                      "id": "immersive-reflection",
-                      "referrerpolicy": "no-referrer"
-                    },
-                    "children": []
+                    "tag": "span",
+                    "attributes": {},
+                    "children": [
+                      "收起"
+                    ]
                   }
                 ]
               },
               {
                 "tag": "div",
                 "attributes": {
-                  "class": "immersive-track"
+                  "aria-hidden": "true",
+                  "class": "immersive-header-spacer"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "tag": "div",
+            "attributes": {
+              "class": "immersive-content is-centered"
+            },
+            "children": [
+              {
+                "tag": "div",
+                "attributes": {
+                  "class": "immersive-stage"
                 },
                 "children": [
                   {
-                    "tag": "h2",
+                    "tag": "div",
                     "attributes": {
-                      "id": "immersive-title"
+                      "class": "immersive-art is-empty"
                     },
                     "children": [
-                      "尚未播放"
+                      {
+                        "tag": "img",
+                        "attributes": {
+                          "alt": "当前歌曲封面",
+                          "id": "immersive-cover",
+                          "referrerpolicy": "no-referrer"
+                        },
+                        "children": []
+                      },
+                      {
+                        "tag": "div",
+                        "attributes": {
+                          "aria-hidden": "true",
+                          "class": "immersive-cover-fallback"
+                        },
+                        "children": [
+                          {
+                            "tag": "svg",
+                            "attributes": {
+                              "aria-hidden": "true",
+                              "class": "ui-icon",
+                              "fill": "none",
+                              "focusable": "false",
+                              "height": "48",
+                              "stroke": "currentColor",
+                              "stroke-linecap": "round",
+                              "stroke-linejoin": "round",
+                              "stroke-width": "1.75",
+                              "viewBox": "0 0 24 24",
+                              "width": "48"
+                            },
+                            "children": [
+                              {
+                                "tag": "path",
+                                "attributes": {
+                                  "d": "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
+                                },
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      }
                     ]
                   },
                   {
-                    "tag": "p",
+                    "tag": "div",
                     "attributes": {
-                      "id": "immersive-uploader"
+                      "class": "immersive-track"
                     },
                     "children": [
-                      "—"
+                      {
+                        "tag": "h2",
+                        "attributes": {
+                          "id": "immersive-title"
+                        },
+                        "children": [
+                          "尚未播放"
+                        ]
+                      },
+                      {
+                        "tag": "div",
+                        "attributes": {
+                          "class": "immersive-byline"
+                        },
+                        "children": [
+                          {
+                            "tag": "p",
+                            "attributes": {
+                              "id": "immersive-uploader"
+                            },
+                            "children": [
+                              "—"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "div",
+                    "attributes": {
+                      "class": "immersive-controls"
+                    },
+                    "children": [
+                      {
+                        "tag": "div",
+                        "attributes": {
+                          "aria-label": "沉浸播放控制",
+                          "class": "transport-controls"
+                        },
+                        "children": [
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "aria-label": "上一首",
+                              "class": "icon-button imm-transport-btn",
+                              "id": "immersive-previous-button",
+                              "type": "button"
+                            },
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "class": "ui-icon",
+                                  "fill": "none",
+                                  "focusable": "false",
+                                  "height": "20",
+                                  "stroke": "currentColor",
+                                  "stroke-linecap": "round",
+                                  "stroke-linejoin": "round",
+                                  "stroke-width": "1.75",
+                                  "viewBox": "0 0 24 24",
+                                  "width": "20"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432zM3 20V4"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "aria-label": "播放",
+                              "class": "play-button imm-play-btn",
+                              "data-playing": "false",
+                              "id": "immersive-play-pause-button",
+                              "type": "button"
+                            },
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "class": "ui-icon icon-play",
+                                  "fill": "none",
+                                  "focusable": "false",
+                                  "height": "22",
+                                  "stroke": "currentColor",
+                                  "stroke-linecap": "round",
+                                  "stroke-linejoin": "round",
+                                  "stroke-width": "1.75",
+                                  "viewBox": "0 0 24 24",
+                                  "width": "22"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "aria-label": "下一首",
+                              "class": "icon-button imm-transport-btn",
+                              "id": "immersive-next-button",
+                              "type": "button"
+                            },
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "class": "ui-icon",
+                                  "fill": "none",
+                                  "focusable": "false",
+                                  "height": "20",
+                                  "stroke": "currentColor",
+                                  "stroke-linecap": "round",
+                                  "stroke-linejoin": "round",
+                                  "stroke-width": "1.75",
+                                  "viewBox": "0 0 24 24",
+                                  "width": "20"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "M21 4v16M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "div",
+                        "attributes": {
+                          "class": "timeline immersive-timeline"
+                        },
+                        "children": [
+                          {
+                            "tag": "input",
+                            "attributes": {
+                              "aria-label": "沉浸播放进度",
+                              "id": "immersive-progress-slider",
+                              "max": "0",
+                              "min": "0",
+                              "step": "0.01",
+                              "style": "--progress: 0%;",
+                              "type": "range"
+                            },
+                            "value": "0",
+                            "checked": false,
+                            "children": []
+                          },
+                          {
+                            "tag": "div",
+                            "attributes": {
+                              "class": "immersive-time-row"
+                            },
+                            "children": [
+                              {
+                                "tag": "span",
+                                "attributes": {
+                                  "id": "immersive-current-time"
+                                },
+                                "children": [
+                                  "0:00"
+                                ]
+                              },
+                              {
+                                "tag": "span",
+                                "attributes": {
+                                  "id": "immersive-duration"
+                                },
+                                "children": [
+                                  "0:00"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "div",
+                        "attributes": {
+                          "aria-label": "歌曲操作",
+                          "class": "immersive-utility-bar"
+                        },
+                        "children": [
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "class": "imm-utility-btn imm-utility-btn--bilibili",
+                              "disabled": "",
+                              "id": "open-bilibili-button",
+                              "title": "在 B 站打开原视频",
+                              "type": "button"
+                            },
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "class": "ui-icon",
+                                  "fill": "none",
+                                  "focusable": "false",
+                                  "height": "16",
+                                  "stroke": "currentColor",
+                                  "stroke-linecap": "round",
+                                  "stroke-linejoin": "round",
+                                  "stroke-width": "1.75",
+                                  "viewBox": "0 0 24 24",
+                                  "width": "16"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              },
+                              {
+                                "tag": "span",
+                                "attributes": {},
+                                "children": [
+                                  "在 B 站打开"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "aria-label": "收藏当前歌曲",
+                              "class": "imm-utility-btn imm-utility-btn--favorite favorite-current-button",
+                              "data-favorite-bvid": "",
+                              "disabled": "",
+                              "id": "immersive-favorite-button",
+                              "title": "收藏当前歌曲",
+                              "type": "button"
+                            },
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "class": "ui-icon",
+                                  "fill": "none",
+                                  "focusable": "false",
+                                  "height": "16",
+                                  "stroke": "currentColor",
+                                  "stroke-linecap": "round",
+                                  "stroke-linejoin": "round",
+                                  "stroke-width": "1.75",
+                                  "viewBox": "0 0 24 24",
+                                  "width": "16"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              },
+                              {
+                                "tag": "span",
+                                "attributes": {},
+                                "children": [
+                                  "收藏"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "class": "imm-utility-btn imm-utility-btn--playlist",
+                              "disabled": "",
+                              "id": "immersive-add-playlist-button",
+                              "title": "加入歌单",
+                              "type": "button"
+                            },
+                            "children": [
+                              {
+                                "tag": "svg",
+                                "attributes": {
+                                  "aria-hidden": "true",
+                                  "class": "ui-icon",
+                                  "fill": "none",
+                                  "focusable": "false",
+                                  "height": "16",
+                                  "stroke": "currentColor",
+                                  "stroke-linecap": "round",
+                                  "stroke-linejoin": "round",
+                                  "stroke-width": "1.75",
+                                  "viewBox": "0 0 24 24",
+                                  "width": "16"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "path",
+                                    "attributes": {
+                                      "d": "M21 15V6M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM12 12H3M16 6H3M12 18H3"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              },
+                              {
+                                "tag": "span",
+                                "attributes": {},
+                                "children": [
+                                  "加入歌单"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
                     ]
                   }
                 ]
@@ -905,7 +1296,7 @@
                   {
                     "tag": "div",
                     "attributes": {
-                      "class": "lyrics-match",
+                      "class": "lyrics-match is-compact",
                       "hidden": "",
                       "id": "lyrics-match"
                     },
@@ -921,81 +1312,155 @@
                       {
                         "tag": "div",
                         "attributes": {
-                          "class": "lyrics-candidates",
-                          "id": "lyrics-candidates"
-                        },
-                        "children": []
-                      },
-                      {
-                        "tag": "div",
-                        "attributes": {
-                          "class": "lyrics-match-actions"
+                          "class": "lyrics-match-body"
                         },
                         "children": [
                           {
-                            "tag": "button",
+                            "tag": "div",
                             "attributes": {
-                              "class": "small-button quiet",
-                              "id": "lyrics-match-manual",
-                              "type": "button"
+                              "class": "lyrics-manual-row",
+                              "hidden": "",
+                              "id": "lyrics-manual-row"
                             },
                             "children": [
-                              "手动匹配"
+                              {
+                                "tag": "div",
+                                "attributes": {
+                                  "class": "lyrics-search-field"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "svg",
+                                    "attributes": {
+                                      "aria-hidden": "true",
+                                      "class": "ui-icon",
+                                      "fill": "none",
+                                      "focusable": "false",
+                                      "height": "15",
+                                      "stroke": "currentColor",
+                                      "stroke-linecap": "round",
+                                      "stroke-linejoin": "round",
+                                      "stroke-width": "1.75",
+                                      "viewBox": "0 0 24 24",
+                                      "width": "15"
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "path",
+                                        "attributes": {
+                                          "d": "m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"
+                                        },
+                                        "children": []
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "tag": "input",
+                                    "attributes": {
+                                      "aria-label": "搜索歌词关键词",
+                                      "id": "lyrics-manual-input",
+                                      "placeholder": "搜索歌名或歌手，如：晴天 周杰伦",
+                                      "type": "text"
+                                    },
+                                    "value": "",
+                                    "checked": false,
+                                    "children": []
+                                  }
+                                ]
+                              },
+                              {
+                                "tag": "button",
+                                "attributes": {
+                                  "class": "imm-pill-btn imm-pill-btn--primary lyrics-search-submit",
+                                  "id": "lyrics-manual-search",
+                                  "type": "button"
+                                },
+                                "children": [
+                                  "搜索"
+                                ]
+                              }
                             ]
                           },
                           {
-                            "tag": "button",
+                            "tag": "div",
                             "attributes": {
-                              "class": "small-button quiet",
-                              "id": "lyrics-match-rematch",
-                              "type": "button"
+                              "class": "lyrics-match-actions"
                             },
                             "children": [
-                              "重新匹配"
+                              {
+                                "tag": "button",
+                                "attributes": {
+                                  "class": "imm-pill-btn",
+                                  "id": "lyrics-match-manual",
+                                  "type": "button"
+                                },
+                                "children": [
+                                  "手动匹配"
+                                ]
+                              },
+                              {
+                                "tag": "button",
+                                "attributes": {
+                                  "class": "imm-pill-btn",
+                                  "id": "lyrics-match-rematch",
+                                  "type": "button"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "svg",
+                                    "attributes": {
+                                      "aria-hidden": "true",
+                                      "class": "ui-icon",
+                                      "fill": "none",
+                                      "focusable": "false",
+                                      "height": "13",
+                                      "stroke": "currentColor",
+                                      "stroke-linecap": "round",
+                                      "stroke-linejoin": "round",
+                                      "stroke-width": "1.75",
+                                      "viewBox": "0 0 24 24",
+                                      "width": "13"
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "path",
+                                        "attributes": {
+                                          "d": "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"
+                                        },
+                                        "children": []
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "tag": "span",
+                                    "attributes": {},
+                                    "children": [
+                                      "重新匹配"
+                                    ]
+                                  }
+                                ]
+                              }
                             ]
-                          }
-                        ]
-                      },
-                      {
-                        "tag": "div",
-                        "attributes": {
-                          "class": "lyrics-manual-row",
-                          "hidden": "",
-                          "id": "lyrics-manual-row"
-                        },
-                        "children": [
+                          },
                           {
-                            "tag": "input",
+                            "tag": "div",
                             "attributes": {
-                              "id": "lyrics-manual-input",
-                              "placeholder": "搜索歌名手动匹配，如：晴天 周杰伦",
-                              "type": "text"
+                              "class": "lyrics-manual-results",
+                              "hidden": "",
+                              "id": "lyrics-manual-results"
                             },
-                            "value": "",
-                            "checked": false,
                             "children": []
                           },
                           {
-                            "tag": "button",
+                            "tag": "div",
                             "attributes": {
-                              "class": "small-button",
-                              "id": "lyrics-manual-search",
-                              "type": "button"
+                              "class": "lyrics-candidates",
+                              "hidden": "",
+                              "id": "lyrics-candidates"
                             },
-                            "children": [
-                              "搜索"
-                            ]
+                            "children": []
                           }
                         ]
-                      },
-                      {
-                        "tag": "div",
-                        "attributes": {
-                          "class": "lyrics-manual-results",
-                          "hidden": "",
-                          "id": "lyrics-manual-results"
-                        },
-                        "children": []
                       }
                     ]
                   },
@@ -1025,265 +1490,94 @@
                         ]
                       }
                     ]
-                  }
-                ]
-              },
-              {
-                "tag": "div",
-                "attributes": {
-                  "aria-label": "歌词控制",
-                  "class": "lyrics-controls"
-                },
-                "children": [
-                  {
-                    "tag": "span",
-                    "attributes": {
-                      "class": "lyrics-controls-label"
-                    },
-                    "children": [
-                      "歌词校准"
-                    ]
                   },
-                  {
-                    "tag": "button",
-                    "attributes": {
-                      "aria-label": "歌词提前 0.5 秒",
-                      "class": "small-button quiet",
-                      "id": "lyrics-offset-minus",
-                      "type": "button"
-                    },
-                    "children": [
-                      "−0.5s"
-                    ]
-                  },
-                  {
-                    "tag": "span",
-                    "attributes": {
-                      "class": "lyrics-offset-value",
-                      "id": "lyrics-offset-value"
-                    },
-                    "children": [
-                      "0.0s"
-                    ]
-                  },
-                  {
-                    "tag": "button",
-                    "attributes": {
-                      "aria-label": "歌词延后 0.5 秒",
-                      "class": "small-button quiet",
-                      "id": "lyrics-offset-plus",
-                      "type": "button"
-                    },
-                    "children": [
-                      "+0.5s"
-                    ]
-                  },
-                  {
-                    "tag": "button",
-                    "attributes": {
-                      "class": "small-button quiet",
-                      "id": "lyrics-mode-toggle",
-                      "type": "button"
-                    },
-                    "children": [
-                      "全文"
-                    ]
-                  }
-                ]
-              },
-              {
-                "tag": "div",
-                "attributes": {
-                  "class": "immersive-controls"
-                },
-                "children": [
                   {
                     "tag": "div",
                     "attributes": {
-                      "aria-label": "沉浸播放控制",
-                      "class": "transport-controls"
+                      "aria-label": "歌词控制",
+                      "class": "lyrics-controls"
                     },
                     "children": [
                       {
-                        "tag": "button",
+                        "tag": "div",
                         "attributes": {
-                          "aria-label": "上一首",
-                          "class": "icon-button",
-                          "id": "immersive-previous-button",
-                          "type": "button"
+                          "aria-label": "歌词时间轴校准",
+                          "class": "lyrics-calibration-tray",
+                          "role": "group"
                         },
                         "children": [
                           {
-                            "tag": "svg",
+                            "tag": "span",
                             "attributes": {
-                              "aria-hidden": "true",
-                              "viewBox": "0 0 24 24"
+                              "class": "lyrics-controls-label sr-only"
                             },
                             "children": [
-                              {
-                                "tag": "path",
-                                "attributes": {
-                                  "d": "M6 5h2v14H6Zm3 7 9-7v14Z"
-                                },
-                                "children": []
-                              }
-                            ]
-                          }
-                        ]
-                      },
-                      {
-                        "tag": "button",
-                        "attributes": {
-                          "aria-label": "播放",
-                          "class": "play-button",
-                          "data-playing": "false",
-                          "id": "immersive-play-pause-button",
-                          "type": "button"
-                        },
-                        "children": [
-                          {
-                            "tag": "svg",
-                            "attributes": {
-                              "aria-hidden": "true",
-                              "class": "icon-play",
-                              "viewBox": "0 0 24 24"
-                            },
-                            "children": [
-                              {
-                                "tag": "path",
-                                "attributes": {
-                                  "d": "M8 5.6v12.8a1 1 0 0 0 1.53.85l9.6-6.4a1 1 0 0 0 0-1.7l-9.6-6.4A1 1 0 0 0 8 5.6Z"
-                                },
-                                "children": []
-                              }
+                              "歌词校准"
                             ]
                           },
                           {
-                            "tag": "svg",
+                            "tag": "button",
                             "attributes": {
-                              "aria-hidden": "true",
-                              "class": "icon-pause",
-                              "viewBox": "0 0 24 24"
+                              "aria-label": "歌词提前 0.5 秒",
+                              "class": "imm-pill-btn imm-pill-btn--compact",
+                              "id": "lyrics-offset-minus",
+                              "type": "button"
                             },
                             "children": [
-                              {
-                                "tag": "path",
-                                "attributes": {
-                                  "d": "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"
-                                },
-                                "children": []
-                              }
+                              "−0.5s"
+                            ]
+                          },
+                          {
+                            "tag": "span",
+                            "attributes": {
+                              "class": "lyrics-offset-value",
+                              "id": "lyrics-offset-value"
+                            },
+                            "children": [
+                              "0.0s"
+                            ]
+                          },
+                          {
+                            "tag": "button",
+                            "attributes": {
+                              "aria-label": "歌词延后 0.5 秒",
+                              "class": "imm-pill-btn imm-pill-btn--compact",
+                              "id": "lyrics-offset-plus",
+                              "type": "button"
+                            },
+                            "children": [
+                              "+0.5s"
                             ]
                           }
                         ]
                       },
                       {
-                        "tag": "button",
+                        "tag": "div",
                         "attributes": {
-                          "aria-label": "下一首",
-                          "class": "icon-button",
-                          "id": "immersive-next-button",
-                          "type": "button"
+                          "class": "lyrics-toolbar-row"
                         },
                         "children": [
                           {
-                            "tag": "svg",
+                            "tag": "div",
                             "attributes": {
-                              "aria-hidden": "true",
-                              "viewBox": "0 0 24 24"
+                              "class": "lyrics-toolbar-pills"
                             },
                             "children": [
                               {
-                                "tag": "path",
+                                "tag": "button",
                                 "attributes": {
-                                  "d": "M16 5h2v14h-2ZM15 12 6 5v14Z"
+                                  "class": "imm-pill-btn imm-pill-btn--compact",
+                                  "id": "lyrics-mode-toggle",
+                                  "type": "button"
                                 },
-                                "children": []
+                                "children": [
+                                  "全文"
+                                ]
                               }
                             ]
                           }
                         ]
                       }
-                    ]
-                  },
-                  {
-                    "tag": "div",
-                    "attributes": {
-                      "class": "timeline immersive-timeline"
-                    },
-                    "children": [
-                      {
-                        "tag": "span",
-                        "attributes": {
-                          "id": "immersive-current-time"
-                        },
-                        "children": [
-                          "0:00"
-                        ]
-                      },
-                      {
-                        "tag": "input",
-                        "attributes": {
-                          "aria-label": "沉浸播放进度",
-                          "id": "immersive-progress-slider",
-                          "max": "0",
-                          "min": "0",
-                          "step": "0.01",
-                          "style": "--progress: 0%;",
-                          "type": "range"
-                        },
-                        "value": "0",
-                        "checked": false,
-                        "children": []
-                      },
-                      {
-                        "tag": "span",
-                        "attributes": {
-                          "id": "immersive-duration"
-                        },
-                        "children": [
-                          "0:00"
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "tag": "button",
-                    "attributes": {
-                      "class": "secondary-button",
-                      "disabled": "",
-                      "id": "open-bilibili-button",
-                      "type": "button"
-                    },
-                    "children": [
-                      "在 B站打开"
-                    ]
-                  },
-                  {
-                    "tag": "button",
-                    "attributes": {
-                      "aria-label": "收藏当前歌曲",
-                      "class": "secondary-button favorite-current-button",
-                      "data-favorite-bvid": "",
-                      "disabled": "",
-                      "id": "immersive-favorite-button",
-                      "title": "收藏当前歌曲",
-                      "type": "button"
-                    },
-                    "children": [
-                      "♡ 收藏"
-                    ]
-                  },
-                  {
-                    "tag": "button",
-                    "attributes": {
-                      "class": "secondary-button",
-                      "disabled": "",
-                      "id": "immersive-add-playlist-button",
-                      "type": "button"
-                    },
-                    "children": [
-                      "+ 加入歌单"
                     ]
                   }
                 ]
