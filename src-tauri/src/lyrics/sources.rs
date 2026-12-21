@@ -603,6 +603,16 @@ mod tests {
                 ),
                 (
                     "/v2/music/tencent/search/song?word=",
+                    "200 OK",
+                    r#"{"code":200,"data":[{"id":51,"song":"没有人会来","singer":"希林娜依高","interval":"3分45秒"}]}"#,
+                ),
+                (
+                    "/v2/music/tencent/lyric?id=51",
+                    "200 OK",
+                    r#"{"code":200,"data":{"lrc":"[00:01]合成歌词"}}"#,
+                ),
+                (
+                    "/v2/music/tencent/search/song?word=",
                     "429 Too Many Requests",
                     "{}",
                 ),
@@ -919,6 +929,20 @@ mod tests {
             [Evidence::PlatformMetadata, Evidence::Lexicon]
         );
 
+        for status in ["auto", "bound"] {
+            let mv = serde_json::from_value(serde_json::json!({
+                "title":"希林娜依·高《没有人会来》官方MV", "duration":293,"lrclib":false
+            }))
+            .unwrap();
+            let result = resolve_lyrics(bv, 13, false, mv).await.unwrap();
+            assert_eq!(result.status, status);
+            assert_eq!(result.song_name, "没有人会来");
+            assert!(!result.used_keyword.contains("MV"));
+            let info = result.match_info.unwrap();
+            assert_eq!(info.recording, Recording::OriginalSong);
+            assert_eq!(info.time_scale, 1.0);
+            assert_eq!(info.version_tags, [VersionTag::Mv]);
+        }
         let disabled =
             serde_json::from_value(serde_json::json!({"vkeys":false, "lrclib":false})).unwrap();
         let none = resolve_lyrics(bv, 11, false, disabled).await.unwrap();

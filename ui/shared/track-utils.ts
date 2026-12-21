@@ -6,6 +6,16 @@ function normalizeDisplayTitle(value: string): string {
   return value ? value.replace(MATH_ALPHANUMERIC_RE, ch => ch.normalize("NFKC")) : "";
 }
 
+// 保留视频原标题供歌词识别，仅在曲名展示处移除独立的 MV 标签。
+const mvLabel = /(?<![a-z0-9_])(?:(?:官方\s*|official\s*)?mv版?|official\s+music\s+video)(?![a-z0-9_])/iu;
+function displaySongTitle(value: string): string {
+  const title = normalizeDisplayTitle(value);
+  if (!mvLabel.test(title)) return title;
+  const stripped = title.replace(mvLabel, "").replace(/【\s*】|\[\s*\]|\(\s*\)|（\s*）/gu, "").trim()
+    .replace(/^[-|｜·—]\s*|\s*[-|｜·—]$/gu, "");
+  return stripped || title;
+}
+
 function playbackFailureMessage(error: unknown, isPage: boolean = false): string {
   const subject = isPage ? "该分P" : "该视频";
   let message = "";
@@ -231,4 +241,4 @@ function formatPubdate(value: unknown): string {
   ).padStart(2, "0")}`;
 }
 
-export { buildDisplayTrack, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };
+export { buildDisplayTrack, displaySongTitle, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };

@@ -45,9 +45,11 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 | `sync` | `word` 逐字，`line` 逐行，`plain` 无时间轴，`unknown` 未知（默认）。 |
 | `timeScale` 与顶层 `offset_ms` | 倍率默认 1，偏移沿用旧毫秒值。显示时刻（秒）为 `原时间戳 × timeScale + offset_ms / 1000`，正偏移使歌词延后。两项可同时生效。 |
 | `userCalibrated` | 默认 false。解析已有数据时，当前 BV 和分 P 的旧偏移非零即视为已校准。校准不改变歌曲身份和录音关系。 |
-| `versionTags` | 版本标签数组，如 `live`、`cover`、`aiCover`、`speedChanged`、`korean`、`english`，默认空数组。 |
+| `versionTags` | 版本标签数组，如 `live`、`cover`、`aiCover`、`speedChanged`、`korean`、`english`、`mv`，默认空数组。 |
 | `source` | 歌词来源为开放字符串，支持 `vkeys`、`lrclib`、`import` 和后续新增来源。未知时为 null。备份恢复沿用原绑定来源。 |
 | `evidence` | 依据数组可包含 `platformMetadata`、`title`、`lexicon`、`ai`、`manualBinding`，默认空数组。 |
+
+`mv` 标识视频形式。单曲 MV 超出常规时长容差时，只有视频比原曲长且延长不超过原曲时长的 50%、原始标题明示的完整歌名和歌手与候选一致、版本和语种相容，才允许复用原曲。多分 P、合集、循环、串烧、片段、剪辑和加长版不适用。复用时 `recording=originalSong`、`timeScale=1`。显示曲名去除 MV 标签，匹配保留原始标题。
 
 自动绑定把录音关系、依据、版本和倍率按 BV 与分 P 的 CID 保存在 `lyrics-bindings.json` 的 `automatic` 中。手动改绑或清除绑定会移除对应的自动信息。用户偏移仍独立保存在 `lyrics-offsets.json`。
 

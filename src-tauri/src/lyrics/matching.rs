@@ -146,6 +146,9 @@ const NOISE_WORDS: &[&str] = &[
     "官方",
     "mv",
     "mv版",
+    "official mv",
+    "officialmv",
+    "official music video",
     "中文cc字幕",
     "字幕",
     "动态歌词",
@@ -1472,6 +1475,8 @@ pub(super) struct Identity {
     pub pairs: Vec<(String, String)>,
     pub tags: u32,
     credited: bool,
+    mv: bool,
+    extended_mv: bool,
     pub original: Option<String>,
     pub performer: Option<String>,
     pub speed_ratio: Option<f64>,
@@ -1570,7 +1575,10 @@ impl Identity {
         let via_lexicon =
             inferred.is_some() && (!credited || tags & TAG_COVER != 0 && explicit.is_none());
         let original = explicit.or_else(|| inferred.cloned());
+        let mv = edition::has_mv_label(caption);
         Self {
+            mv,
+            extended_mv: mv && edition::can_extend_mv(input, &pairs[0]),
             speed_ratio: speed_marker(&fold_text(caption))
                 .or_else(|| speed_marker(&fold_text(&input.title)))
                 .map(|(_, ratio)| ratio),
@@ -1586,7 +1594,11 @@ impl Identity {
 
     // 只有同一曲目的器乐标记能否决整次匹配，不能仅凭同名或精确查询入口判断。
     pub(super) fn confirms_instrumental(&self, row: &Candidate) -> bool {
-        !self.pairs[0].1.is_empty() && self.eligible(row).is_some()
+        !self.pairs[0].1.is_empty()
+            && matches!(
+                self.eligible(row),
+                Some(Eligibility::Exact | Eligibility::PerformerSuffix)
+            )
     }
 
     pub fn eligible(&self, row: &Candidate) -> Option<Eligibility> {
@@ -1596,14 +1608,16 @@ impl Identity {
         } else {
             15.max(self.seconds * 8 / 100)
         };
-        if difference > tolerance as u64
-            || !same_edition(self.tags, version_tags(&row.name))
+        if !same_edition(self.tags, version_tags(&row.name))
             || self
                 .speed_ratio
                 .zip(speed_marker(&fold_text(&row.name)))
                 .is_some_and(|(wanted, (_, actual))| wanted != actual)
         {
             return None;
+        }
+        if difference > tolerance as u64 {
+            return self.extended_mv_match(row);
         }
         let actual = credits(&row.singer);
         if self.tags & TAG_COVER != 0

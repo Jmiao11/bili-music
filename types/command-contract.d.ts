@@ -86,7 +86,7 @@ declare namespace CommandContract {
   type SongIdentity =
     | { state: "pending"; bestCandidate: Candidate }
     | { state: "confirmed" | "unknown"; bestCandidate?: never };
-  type LyricVersion = "live" | "cover" | "aiCover" | "speedChanged" | "instrumental" | "backing" | "remix" | "piano" | "guitar" | "acapella" | "orchestral" | "remaster" | "acoustic" | "clip" | "mandarin" | "cantonese" | "japanese" | "korean" | "english";
+  type LyricVersion = "mv" | "live" | "cover" | "aiCover" | "speedChanged" | "instrumental" | "backing" | "remix" | "piano" | "guitar" | "acapella" | "orchestral" | "remaster" | "acoustic" | "clip" | "mandarin" | "cantonese" | "japanese" | "korean" | "english";
   interface LyricMatchInfo {
     identity: SongIdentity;
     recording: "sameRecording" | "originalSong" | "unknown";

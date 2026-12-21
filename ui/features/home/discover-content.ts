@@ -1,5 +1,5 @@
 import type { HomeSnapshot } from "../../store/app-state.ts";
-import { normalizeDisplayTitle, songArtist, songTitle } from "../../shared/track-utils.ts";
+import { displaySongTitle, normalizeDisplayTitle, songArtist, songTitle } from "../../shared/track-utils.ts";
 import type { HomeFeed } from "./home-view.ts";
 
 type DiscoveryTrack = HomeSnapshot["ranking"][number];
@@ -128,6 +128,11 @@ function parseDisplayTitle(rawTitle: string): DisplayTitle {
     if (!tags.length) break;
     trailing.unshift(...tags);
     title = title.slice(0, -block.length).trimEnd();
+  }
+  const song = displaySongTitle(title);
+  if (song !== title) {
+    title = song;
+    trailing.push("MV");
   }
   let tags = [...new Set([...leading, ...trailing])].slice(0, 2);
   if ((bare && [...title].length < 2) || !/[\p{L}\p{N}]/u.test(title.replace(edgeBlock, ""))) {

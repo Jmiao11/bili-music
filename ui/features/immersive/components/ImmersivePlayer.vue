@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type {draftBindings} from "../../../platform/draft-ports.ts";
 import LyricsDisplay from "./LyricsDisplay.vue";
-import { normalizeDisplayTitle } from "../../../shared/track-utils.ts";
+import { displaySongTitle } from "../../../shared/track-utils.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../../playback/root-playback.ts";
 import { projectPlaybackProgress } from "../../playback/playback-display-view.ts";
@@ -25,7 +25,7 @@ const playing = () => props.display.view.buttonVersion ? String(props.display.bu
           </div>
 
           <div class="immersive-track">
-            <h2 id="immersive-title">{{ normalizeDisplayTitle(display.currentTrack.title) || '尚未播放' }}</h2>
+            <h2 id="immersive-title">{{ displaySongTitle(display.currentTrack.title) || '尚未播放' }}</h2>
             <p id="immersive-uploader">{{ display.currentTrack.uploader || '—' }}</p>
           </div>
 

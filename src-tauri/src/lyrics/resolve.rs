@@ -61,7 +61,7 @@ impl LyricsOptions {
 
     fn input(&self) -> MatchInput {
         let part = self.part.trim();
-        let multi = !part.is_empty() && part != self.title.trim();
+        let multi = !part.is_empty();
         MatchInput {
             title: self.title.clone(),
             desc: String::new(),
@@ -220,7 +220,11 @@ impl MatchInfo {
         }
         if let Some(saved) = saved.filter(|_| binding.source == "auto") {
             self.time_scale = saved.time_scale;
+            let mv = self.version_tags.contains(&VersionTag::Mv);
             self.version_tags.clone_from(&saved.version_tags);
+            if mv && !self.version_tags.contains(&VersionTag::Mv) {
+                self.version_tags.push(VersionTag::Mv);
+            }
             self.recording = saved.recording.clone();
         }
     }
@@ -626,7 +630,7 @@ pub async fn resolve_lyrics(
     let mut bgm = None;
     if let Some(meta) = get_cached_video_pages(vec![bvid.to_owned()])?.get(bvid) {
         if let Some(page) = meta.pages.iter().find(|page| page.cid == cid) {
-            input.videos = meta.videos;
+            input.videos = meta.videos.max(input.videos);
             if meta.videos > 1 && !page.part.trim().is_empty() {
                 input.page_part = Some(page.part.clone());
             }
@@ -853,6 +857,80 @@ mod tests {
             duration: seconds,
             instrumental: false,
         }
+    }
+
+    #[test]
+    fn extended_mv_requires_explicit_matching_title_and_full_artist() {
+        let studio = row("1", "没有人会来", "希林娜依高", 225);
+        let video = |caption: &str| {
+            LyricsOptions {
+                title: caption.into(),
+                duration: 293,
+                ..Default::default()
+            }
+            .input()
+        };
+        let caption = "希林娜依·高《没有人会来》";
+        for label in ["MV", "官方 MV", "【官方MV】", "Official Music Video"] {
+            let input = video(&format!("{caption}{label}"));
+            let id = Identity::new(&input, None);
+            assert_eq!(
+                id.selection(&studio),
+                Some(Eligibility::OriginalSong),
+                "{label}"
+            );
+            assert_eq!(id.pairs[0].0, "没有人会来");
+            assert_eq!(id.labels(), [VersionTag::Mv]);
+            assert!(!id.confirms_instrumental(&studio));
+            assert_eq!(
+                id.selection(&row("2", "没有人会来", "希林娜依高", 290)),
+                Some(Eligibility::Exact)
+            );
+            for wrong in [
+                row("3", "没有人会来", "希林娜依高/另一位", 225),
+                row("4", "没有人会来 (Live)", "希林娜依高", 225),
+                row("5", "没有人会来 (韩语版)", "希林娜依高", 225),
+                row("6", "没有人会来 (另一首)", "希林娜依高", 225),
+                row("7", "没有人会来", "希林娜依高", 370),
+                row("8", "没有人会来", "希林娜依高", 90),
+            ] {
+                assert_eq!(id.selection(&wrong), None);
+            }
+        }
+        for suffix in [
+            "",
+            "AMV",
+            "MV循环",
+            "MV循环版",
+            "MV合集",
+            "MV串烧",
+            "MV剪辑版",
+            "MV片段",
+            "MV加长版",
+            "MV (Extended)",
+            "MV《另一首》",
+        ] {
+            let input = video(&format!("{caption}{suffix}"));
+            assert_eq!(
+                Identity::new(&input, None).selection(&studio),
+                None,
+                "{suffix}"
+            );
+        }
+        let mut multi = video(&format!("{caption}MV"));
+        multi.videos = 2;
+        assert_eq!(Identity::new(&multi, None).selection(&studio), None);
+        let mut inferred = video("《没有人会来》官方MV");
+        inferred.desc = "歌手：希林娜依高".into();
+        assert_eq!(
+            Identity::new(&inferred, Some(("没有人会来", "希林娜依高"))).selection(&studio),
+            None
+        );
+        let bare = video("晴天 MV");
+        assert_eq!(
+            Identity::new(&bare, None).selection(&row("9", "晴天", "周杰伦", 225)),
+            None
+        );
     }
 
     #[test]

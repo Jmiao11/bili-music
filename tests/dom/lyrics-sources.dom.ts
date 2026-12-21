@@ -53,6 +53,21 @@ test("lyrics resolve only while visible and send local options with source defau
   assert.equal(resolveCalls(h).length, 1);
 });
 
+test("MV display cleanup keeps the original caption for lyrics resolution", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const title = "希林娜依·高《没有人会来》官方MV";
+  h.reply(async command => command === "resolve_lyrics" ? {
+    status: "auto", song_name: "没有人会来 (MV)", singer: "希林娜依高", offset_ms: 0,
+    lyrics: { hasLyric: true, lines: [{ time: 0, text: "合成歌词" }] },
+  } : responses()(command));
+  setCurrentTrack(h, title, 293);
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(resolveOptions(h)?.title, title);
+  assert.equal(h.node("immersive-title").textContent, "希林娜依·高《没有人会来》");
+  assert.equal(h.node("lyrics-match-hint").textContent, "已匹配：没有人会来 - 希林娜依高");
+});
+
 test("closing stops lyrics requests and stale results are ignored", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const gate = deferred();

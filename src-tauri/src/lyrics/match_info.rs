@@ -35,6 +35,7 @@ pub enum Synchronization {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum VersionTag {
+    Mv,
     Live,
     Cover,
     AiCover,

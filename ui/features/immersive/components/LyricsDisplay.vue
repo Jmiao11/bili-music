@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displaySongTitle } from "../../../shared/track-utils.ts";
 import type {ComponentPublicInstance} from "vue";
 import type {draftBindings} from "../../../platform/draft-ports.ts";
 import type { LyricsDisplaySnapshot } from "../lyrics-display-state.ts";
@@ -10,7 +11,7 @@ function draftRef(value:Element|ComponentPublicInstance|null):void {const input=
 <div class="lyrics-pane">
             <div id="lyrics-match" class="lyrics-match" :hidden="model.matchHidden" :class="{ 'is-idle': model.idle }" >
               <p id="lyrics-match-hint" class="lyrics-match-hint" :hidden="model.hintHidden" >{{ model.hint }}</p>
-              <div id="lyrics-candidates" class="lyrics-candidates" :hidden="model.candidatesHidden" ><button v-for="(candidate, index) in model.candidates" :key="index" type="button" class="lyrics-candidate" @click="callbacks.bindLyrics(candidate)">{{ candidate.singer ? `${candidate.name} - ${candidate.singer}` : candidate.name }}</button><button v-if="model.rejectCandidate" type="button" class="lyrics-candidate lyrics-candidate-none" @click="callbacks.rejectLyrics()">都不是</button></div>
+              <div id="lyrics-candidates" class="lyrics-candidates" :hidden="model.candidatesHidden" ><button v-for="(candidate, index) in model.candidates" :key="index" type="button" class="lyrics-candidate" @click="callbacks.bindLyrics(candidate)">{{ candidate.singer ? `${displaySongTitle(candidate.name)} - ${candidate.singer}` : displaySongTitle(candidate.name) }}</button><button v-if="model.rejectCandidate" type="button" class="lyrics-candidate lyrics-candidate-none" @click="callbacks.rejectLyrics()">都不是</button></div>
               <div class="lyrics-match-actions">
                 <button id="lyrics-match-manual" class="small-button quiet" type="button">手动匹配</button>
                 <button id="lyrics-match-rematch" class="small-button quiet" type="button">重新匹配</button>
@@ -20,7 +21,7 @@ function draftRef(value:Element|ComponentPublicInstance|null):void {const input=
                 <input id="lyrics-manual-input" :ref="draftRef" type="text" placeholder="搜索歌名手动匹配，如：晴天 周杰伦" />
                 <button id="lyrics-manual-search" class="small-button" type="button" :disabled="model.manualBusy" >{{ model.manualBusy ? '搜索中…' : '搜索' }}</button>
               </div>
-              <div id="lyrics-manual-results" class="lyrics-manual-results" :hidden="model.resultsHidden" ><p v-if="model.resultMessage !== null" class="lyrics-manual-empty">{{ model.resultMessage }}</p><button v-for="(candidate, index) in model.results" :key="index" type="button" class="lyrics-manual-result" @click="callbacks.bindManualLyrics(candidate)"><span>{{ candidate.name }}</span><span v-if="candidate.metadata" class="lyrics-manual-result-meta">{{ candidate.metadata }}</span></button></div>
+              <div id="lyrics-manual-results" class="lyrics-manual-results" :hidden="model.resultsHidden" ><p v-if="model.resultMessage !== null" class="lyrics-manual-empty">{{ model.resultMessage }}</p><button v-for="(candidate, index) in model.results" :key="index" type="button" class="lyrics-manual-result" @click="callbacks.bindManualLyrics(candidate)"><span>{{ displaySongTitle(candidate.name) }}</span><span v-if="candidate.metadata" class="lyrics-manual-result-meta">{{ candidate.metadata }}</span></button></div>
             </div>
 
             <div class="immersive-lyrics" :class="{ 'has-lyrics': model.lines.length > 0 }" aria-label="歌词">

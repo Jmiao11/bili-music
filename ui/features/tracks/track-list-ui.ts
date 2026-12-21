@@ -1,5 +1,5 @@
 import { formatPlayedAt } from "../recent/recent-state.ts";
-import { formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, songTitle } from "../../shared/track-utils.ts";
+import { formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, displaySongTitle, normalizeTrack, songTitle } from "../../shared/track-utils.ts";
 import { pagesUiVersion, pagesTriggerVersion, observedPagesBvid } from "../pages/pages-ui-state.ts";
 import { installBatchBarProjection, installRootListProjection, readLibraryFilter, setRootTrackList } from "./root-lists.ts";
 import type { BatchBarModel, TrackListTarget } from "./root-lists.ts";
@@ -269,7 +269,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
         const bvid = rowCollection ? "" : targetSession.video.bvid;
         openTrackContextMenu({
           kind: "row",
-          title: normalizeDisplayTitle(songTitle(targetSession.video) || targetSession.video.bvid),
+          title: displaySongTitle(songTitle(targetSession.video) || targetSession.video.bvid),
           bvid,
           collection: rowCollection,
           favorited: targetSession.favorited,
@@ -412,7 +412,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     const previous = session.model;
     const rowVideo = video as TrackRowModel["video"];
     const sameVideo = previous && (previous.video === video || previous.video.bvid === video.bvid && previous.video.title === video.title && previous.video.uploader === video.uploader && previous.video.musicMetadata?.title === video.musicMetadata?.title && previous.video.musicMetadata?.artist === video.musicMetadata?.artist && previous.video.thumbnailUrl === video.thumbnailUrl && previous.video.durationSeconds === video.durationSeconds && previous.video.playCount === rowVideo.playCount && previous.video.pubdate === rowVideo.pubdate);
-    const displayTitle = normalizeDisplayTitle(songTitle(video));
+    const displayTitle = displaySongTitle(songTitle(video));
     const titleParts = terms.length ? libraryTitleParts(displayTitle, terms) : undefined;
     const oldParts = previous?.titleParts;
     const sameParts = titleParts === oldParts || Boolean(titleParts && oldParts && titleParts.length === oldParts.length && titleParts.every((part, idx) => part.match === oldParts[idx].match && part.text === oldParts[idx].text));

@@ -3,7 +3,7 @@ import { defineComponent, h, onBeforeUnmount, withModifiers } from "vue";
 import Icon from "../../../app/components/Icon.vue";
 import type { PropType } from "vue";
 import type { TrackRowModel } from "../track-list-model.ts";
-import { displayThumbnailUrl, formatDuration, normalizeDisplayTitle, songArtist, songTitle } from "../../../shared/track-utils.ts";
+import { displayThumbnailUrl, formatDuration, displaySongTitle, songArtist, songTitle } from "../../../shared/track-utils.ts";
 import { localLibraryArtwork } from "../../library/library-entry.ts";
 import { formatLocalDate } from "../../../shared/timestamp.ts";
 
@@ -23,7 +23,7 @@ export default defineComponent({
     return () => {
       const row = props.row, video = row.video;
       const thumbnail = row.localArtwork ? localLibraryArtwork(video.thumbnailUrl) : video.thumbnailUrl;
-      const normalizedTitle = normalizeDisplayTitle(songTitle(video) || video.bvid);
+      const normalizedTitle = displaySongTitle(songTitle(video) || video.bvid);
       const titleNodes = [
         ...(row.titleParts?.map(part => part.match ? h("span", { class: "library-title-match" }, part.text) : part.text) ?? [normalizedTitle]),
         ...(row.collectionHits ? [h("small", { class: "library-match-detail" }, "合集内 " + row.collectionHits + " 首匹配")] : []),

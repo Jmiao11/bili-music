@@ -1,7 +1,7 @@
 import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
-import { normalizeDisplayTitle } from "../../shared/track-utils.ts";
+import { displaySongTitle, normalizeDisplayTitle } from "../../shared/track-utils.ts";
 function initializeLyrics() {
   "use strict";
 
@@ -329,7 +329,7 @@ function initializeLyrics() {
   function showResolvedActions(songName = "", singer = "") {
     showMatchActions(
       songName
-        ? `已匹配：${songName}${singer ? ` - ${singer}` : ""}`
+        ? `已匹配：${displaySongTitle(songName)}${singer ? ` - ${singer}` : ""}`
         : "歌词已匹配",
     );
     setAiRetryEligible(true);
@@ -424,7 +424,7 @@ function initializeLyrics() {
       title: normalizeDisplayTitle(rawTitle).trim(),
       ...(musicMetadata ? { musicMetadata } : {}),
       ...(suggested?.title ? { recommendation: { title: normalizeDisplayTitle(suggested.title).trim(), artist: "" } } : {}),
-      part: multi ? page?.part || cachedPage?.part || "" : "",
+      part: multi ? page?.part || cachedPage?.part || rawTitle : "",
       duration: Math.max(0, Math.round(Number(durationValue) || 0)),
     };
   }

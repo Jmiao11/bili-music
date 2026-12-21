@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeDisplayTitle } from "../ui/shared/track-utils.ts";
+import { displaySongTitle, normalizeDisplayTitle } from "../ui/shared/track-utils.ts";
 import { libraryFilterTerms, libraryTitleParts, matchesLibraryTerms } from "../ui/features/library/library-entry.ts";
 import { parseDisplayTitle } from "../ui/features/home/discover-content.ts";
 import { computeVirtualRange } from "../ui/features/tracks/virtual-window.ts";
@@ -64,4 +64,15 @@ test("computeVirtualRange returns null below threshold or without viewport heigh
   assert.equal(winMid.rowHeight, 48);
   assert.equal(winMid.start, 488);
   assert.ok(winMid.end > 510 && winMid.end < 550);
+});
+
+test("MV labels stay out of displayed song names and remain available to matching", () => {
+  const raw = "希林娜依·高《没有人会来》官方MV";
+  assert.equal(displaySongTitle(raw), "希林娜依·高《没有人会来》");
+  assert.equal(normalizeDisplayTitle(raw), raw);
+  assert.equal(displaySongTitle("没有人会来 (Official MV)"), "没有人会来");
+  assert.equal(displaySongTitle("【MV】没有人会来"), "没有人会来");
+  assert.equal(displaySongTitle("AMV / MVision"), "AMV / MVision");
+  assert.equal(displaySongTitle("MV"), "MV");
+  assert.deepEqual(parseDisplayTitle(raw).tags, ["MV"]);
 });
