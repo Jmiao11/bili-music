@@ -63,5 +63,11 @@ function createProgressRecorder(bvid: string, page: Page, next: Page | null, pag
   };
 }
 
-export { createProgressRecorder, lufsToGain, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio };
+const HIRES_AUDIO_ID = 30251;
+
+function isHiresDecodeError(audioId: number | null | undefined, errorCode: number | undefined): boolean {
+  return audioId === HIRES_AUDIO_ID && (errorCode === 3 || errorCode === 4);
+}
+
+export { HIRES_AUDIO_ID, createProgressRecorder, isHiresDecodeError, lufsToGain, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio };
 export type { PlaybackProgressMode };

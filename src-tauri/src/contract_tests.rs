@@ -42,6 +42,75 @@ mod tests {
     }
 
     #[test]
+    fn account_contract_fixtures() {
+        use crate::account::*;
+        use bilibili_music_core::CookieFileStatus;
+        let account = AccountStatusView {
+            generation: 1,
+            status: AccountAuthStatus::Authenticated,
+            profile: Some(AccountProfile {
+                mid: 12345,
+                uname: "示例用户".into(),
+                avatar_url: "https://example.com/avatar.jpg".into(),
+                level: 6,
+                senior_member: true,
+                vip_active: true,
+                vip_type: 2,
+                vip_label: Some("年度大会员".into()),
+                vip_theme: Some("annual".into()),
+                vip_due_date: Some(1800000000000),
+            }),
+            health: AccountSyncHealth::Restricted,
+            notice: Some("账号状态刷新暂时受限，请稍后再试".into()),
+            active_playback_source: "account".into(),
+            cookies_file_state: CookieFileStatus::Valid,
+            checked_at: Some(1700000000000),
+        };
+        assert_fixture("account-status-view-some", &account);
+        assert_fixture(
+            "account-status-view-none",
+            &AccountStatusView {
+                generation: 0,
+                status: AccountAuthStatus::Guest,
+                profile: None,
+                health: AccountSyncHealth::Idle,
+                notice: None,
+                active_playback_source: "guest".into(),
+                cookies_file_state: CookieFileStatus::Missing,
+                checked_at: None,
+            },
+        );
+        assert_fixture(
+            "qr-login-session",
+            &QrLoginSession {
+                key: "example-qr".into(),
+                qr_size: 25,
+                qr_path: "M2 2h7v1h-7z".into(),
+            },
+        );
+        assert_fixture(
+            "qr-poll-result-some",
+            &QrPollResult {
+                status: QrPollStatus::Authenticated,
+                message: "登录成功".into(),
+                account: Some(AccountStatusView {
+                    health: AccountSyncHealth::Ok,
+                    notice: None,
+                    ..account
+                }),
+            },
+        );
+        assert_fixture(
+            "qr-poll-result-none",
+            &QrPollResult {
+                status: QrPollStatus::Waiting,
+                message: "请使用哔哩哔哩 App 扫码".into(),
+                account: None,
+            },
+        );
+    }
+
+    #[test]
     fn public_dto_output_contract_fixtures() {
         use crate::library::{
             favorites, history, playback_state, playlists, shortcut_config, unavailable,
@@ -55,6 +124,7 @@ mod tests {
             "audio-response",
             &crate::resolve::AudioResponse {
                 audio_id: Some(30280),
+                available_audio_ids: vec![30280, 30232, 30216],
                 is_fallback: false,
                 audio_url: "http://127.0.0.1:1234/audio/token".into(),
                 title: "曲目".into(),

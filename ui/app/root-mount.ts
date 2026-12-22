@@ -21,6 +21,7 @@ import { readTrackSelection } from "../features/tracks/track-selection.ts";
 import { createSettingsPlatform } from "../features/settings/settings-adapter.ts";
 import { invoke } from "../platform/runtime-api.ts";
 import { collectionCallbacks } from "../features/collections/collection-port.ts";
+import { accountCallbacks } from "../features/account/account-port.ts";
 import { createQueueDrawerProjection } from "../features/playback/queue-drawer-view.ts";
 import { queueDrawerCallbacks, readQueueDrawerStage, syncQueueDrawer } from "../features/playback/queue-drawer.ts";
 const projectDrawer = createQueueDrawerProjection();
@@ -54,7 +55,7 @@ function renderSnapshot(snapshot: ApplicationSnapshot): void {
   const drawer = projectDrawer(snapshot.playbackQueue, readQueueDrawerStage(), readTrackSelection("queue"), snapshot.playbackDisplay.sessionState === "playing");
   const contextMenu = readTrackContextMenu();
   const batchBar = projectBatchBar(snapshot);
-  render(h(App, { drawer, drawerCallbacks:queueDrawerCallbacks, contextMenu, batchBar, mainWindowRefs,draftBindings,shell:projectShell(snapshot, window.Date.now(), readLibraryFilter(snapshot)), stages:readShellStages(),sidebar:readSidebarPresentation(),maximized:readMaximizedPresentation(),background:readDynamicBackgroundPresentation(),foreground:readImageForegroundPresentation(drawer.stage.open), modals, libraryCallbacks, pagesCallbacks, settingsCallbacks, settingsControls:projectSettingsControls(snapshot.settings,document.documentElement.dataset.platform),homeControls: projectHomeControls(snapshot.home), pageCallbacks, snapshot, callbacks: playbackCallbacks, collectionCallbacks, lists, playback: projectRootPlayback(snapshot) }), host);
+  render(h(App, { drawer, drawerCallbacks:queueDrawerCallbacks, contextMenu, batchBar, mainWindowRefs,draftBindings,shell:projectShell(snapshot, window.Date.now(), readLibraryFilter(snapshot)), stages:readShellStages(),sidebar:readSidebarPresentation(),maximized:readMaximizedPresentation(),background:readDynamicBackgroundPresentation(),foreground:readImageForegroundPresentation(drawer.stage.open), modals, libraryCallbacks, pagesCallbacks, settingsCallbacks, settingsControls:projectSettingsControls(snapshot.settings,document.documentElement.dataset.platform),homeControls: projectHomeControls(snapshot.home), pageCallbacks, snapshot, callbacks: playbackCallbacks, collectionCallbacks, accountCallbacks, lists, playback: projectRootPlayback(snapshot) }), host);
   syncQueueDrawer(drawer);
   if (pageFocus) pagesModalClose?.focus({preventScroll:true});
 }

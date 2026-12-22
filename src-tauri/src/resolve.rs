@@ -1,5 +1,7 @@
-use crate::audio_cache;
-use crate::guest_playurl::{AudioQuality, GuestPageHint, GuestPlayurlClient};
+use crate::audio_cache::{self, CacheScope};
+use crate::guest_playurl::{
+    AudioQuality, GuestPageHint, GuestPlayurlClient, HIRES_AUDIO_ID, PLAYABLE_AUDIO_IDS,
+};
 #[cfg(test)]
 use crate::proxy::{build_proxy_client, ProxyState};
 use crate::proxy::{validate_cdn_url, StreamEntry, StreamLocation, STREAM_SESSION_TTL};
@@ -87,6 +89,7 @@ impl ResolveCoordinator {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioResponse {
     pub(crate) audio_id: Option<i64>,
+    pub(crate) available_audio_ids: Vec<i64>,
     pub(crate) is_fallback: bool,
     pub(crate) audio_url: String,
     pub(crate) title: String,
@@ -108,6 +111,7 @@ pub(crate) async fn prepare_audio(
     duration_seconds: Option<f64>,
     quality: Option<AudioQuality>,
     audio_id: Option<i64>,
+    allow_hires: Option<bool>,
 ) -> Result<AudioResponse, String> {
     prepare_audio_with_dependencies(
         &state,
@@ -119,6 +123,7 @@ pub(crate) async fn prepare_audio(
         duration_seconds,
         quality.unwrap_or_default(),
         audio_id,
+        allow_hires,
         &RealPrepareDependencies,
     )
     .await
@@ -131,6 +136,8 @@ trait PrepareDependencies: Sync {
         cid: Option<u64>,
         quality: AudioQuality,
         audio_id: i64,
+        available_audio_ids: &[i64],
+        auth_uid: Option<u64>,
     );
 
     fn lookup_cached_file(
@@ -139,6 +146,7 @@ trait PrepareDependencies: Sync {
         cid: Option<u64>,
         quality: AudioQuality,
         audio_id: Option<i64>,
+        scope: CacheScope,
     ) -> Result<Option<audio_cache::CachedAudio>, String>;
 
     fn guest(
@@ -146,6 +154,7 @@ trait PrepareDependencies: Sync {
         guest: &GuestPlayurlClient,
         bvid: &str,
         page_hint: Option<GuestPageHint>,
+        auth_cookie: Option<&str>,
         cancellation: &AtomicBool,
     ) -> impl std::future::Future<Output = Result<bilibili_music_core::StreamAudioInfo, String>> + Send;
 
@@ -173,8 +182,19 @@ impl PrepareDependencies for RealPrepareDependencies {
         cid: Option<u64>,
         quality: AudioQuality,
         audio_id: i64,
+        available_audio_ids: &[i64],
+        auth_uid: Option<u64>,
     ) {
-        let _ = audio_cache::remember_audio_quality(bvid, cid, quality, audio_id);
+        if let Err(error) = audio_cache::remember_audio_quality(
+            bvid,
+            cid,
+            quality,
+            audio_id,
+            available_audio_ids,
+            auth_uid,
+        ) {
+            eprintln!("[audio-cache] memo write failed: {error}");
+        }
     }
 
     fn lookup_cached_file(
@@ -183,8 +203,9 @@ impl PrepareDependencies for RealPrepareDependencies {
         cid: Option<u64>,
         quality: AudioQuality,
         audio_id: Option<i64>,
+        scope: CacheScope,
     ) -> Result<Option<audio_cache::CachedAudio>, String> {
-        audio_cache::lookup_cached_file(bvid, cid, quality, audio_id)
+        audio_cache::lookup_cached_file(bvid, cid, quality, audio_id, scope)
     }
 
     async fn guest(
@@ -192,9 +213,12 @@ impl PrepareDependencies for RealPrepareDependencies {
         guest: &GuestPlayurlClient,
         bvid: &str,
         page_hint: Option<GuestPageHint>,
+        auth_cookie: Option<&str>,
         cancellation: &AtomicBool,
     ) -> Result<bilibili_music_core::StreamAudioInfo, String> {
-        guest.resolve(bvid, page_hint, cancellation).await
+        guest
+            .resolve_with_auth(bvid, page_hint, auth_cookie, cancellation)
+            .await
     }
 
     async fn ytdlp(
@@ -219,16 +243,24 @@ async fn prepare_audio_with_dependencies(
     duration_seconds: Option<f64>,
     quality: AudioQuality,
     audio_id: Option<i64>,
+    allow_hires: Option<bool>,
     dependencies: &impl PrepareDependencies,
 ) -> Result<AudioResponse, String> {
     let job = state.resolver.begin();
     let job_id = job.id;
     let cancellation = job.cancellation;
     let result = async {
-        if audio_id.is_some_and(|id| !crate::guest_playurl::AAC_AUDIO_IDS.contains(&id)) {
+        let (auth_generation, auth) = state.account.active_playback_auth().await;
+        let is_authenticated = auth.is_some();
+        let auth_cookie = auth.as_ref().map(|auth| auth.cookie_header.as_str());
+        let scope = CacheScope {
+            auth_uid: auth.as_ref().map(|auth| auth.uid),
+            allow_hires: allow_hires.unwrap_or(true) && auth.is_some(),
+        };
+        if audio_id.is_some_and(|id| !PLAYABLE_AUDIO_IDS.contains(&id) || (id == HIRES_AUDIO_ID && !scope.allow_hires)) {
             return Err("invalid audio track ID".to_owned());
         }
-        let cached = match dependencies.lookup_cached_file(&bv_id, cache_cid, quality, audio_id) {
+        let cached = match dependencies.lookup_cached_file(&bv_id, cache_cid, quality, audio_id, scope) {
             Ok(cached) => cached,
             Err(error) => {
                 #[cfg(debug_assertions)]
@@ -239,13 +271,31 @@ async fn prepare_audio_with_dependencies(
             }
         };
         if let Some(cached) = cached {
-            if !state.resolver.is_current(job_id) {
+            if !state.resolver.is_current(job_id)
+                || (is_authenticated && state.account.generation() != auth_generation)
+            {
                 return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
             }
             let token = Uuid::new_v4().simple().to_string();
             let now = Instant::now();
             #[cfg(test)]
             dependencies.before_streams_lock().await;
+            let _auth_guard = if is_authenticated {
+                Some(
+                    state
+                        .account
+                        .lock_generation(auth_generation)
+                        .await
+                        .ok_or_else(|| AUDIO_RESOLUTION_CANCELLED.to_owned())?,
+                )
+            } else {
+                None
+            };
+            let source = if cached.audio_id == HIRES_AUDIO_ID {
+                crate::proxy::open_detached_local_stream(cached.path)
+            } else {
+                StreamLocation::Local(cached.path)
+            };
             let mut streams = state.proxy.streams.write().await;
             if !state.resolver.is_current(job_id) {
                 return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
@@ -254,17 +304,19 @@ async fn prepare_audio_with_dependencies(
             streams.insert(
                 token.clone(),
                 StreamEntry {
-                    source: StreamLocation::Local(cached.path),
+                    source,
                     expires_at: now + STREAM_SESSION_TTL,
                 },
             );
             drop(streams);
+            drop(_auth_guard);
             #[cfg(debug_assertions)]
             eprintln!("[audio-cache] hit key={}", cached.key);
 
             // 索引中的封面 URL 来自前端已规范化的值，命中时直接使用。
             return Ok(AudioResponse {
                 audio_id: Some(cached.audio_id),
+                available_audio_ids: cached.available_audio_ids,
                 is_fallback: false,
                 audio_url: format!("{}/audio/{token}", state.proxy_base_url),
                 title: cached.metadata.title,
@@ -275,7 +327,9 @@ async fn prepare_audio_with_dependencies(
         }
         let resolving_bv_id = bv_id.clone();
         let page_hint = GuestPageHint {
+            allow_hires: scope.allow_hires,
             quality: match audio_id {
+                Some(HIRES_AUDIO_ID) => AudioQuality::HiRes,
                 Some(30280) => AudioQuality::Aac192,
                 Some(30232) => AudioQuality::Aac132,
                 Some(30216) => AudioQuality::Aac64,
@@ -294,47 +348,75 @@ async fn prepare_audio_with_dependencies(
         let info = match source {
             StreamSource::Auto => {
                 match dependencies
-                    .guest(&state.guest, &resolving_bv_id, Some(page_hint.clone()), &cancellation)
+                    .guest(&state.guest, &resolving_bv_id, Some(page_hint.clone()), auth_cookie, &cancellation)
                     .await
                 {
                     Ok(info) => info,
                     Err(guest_error) => {
                         if guest_error == AUDIO_RESOLUTION_CANCELLED
                             || !state.resolver.is_current(job_id)
+                            || (is_authenticated && state.account.generation() != auth_generation)
                         {
                             return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
+                        }
+                        if guest_error == crate::guest_playurl::PLAYURL_RESTRICTED || guest_error == "Bilibili playurl returned HTTP 412" {
+                            return Err(guest_error);
                         }
                         eprintln!(
                             "[prepare_audio][auto] guest failed for {bv_id}: {guest_error}; falling back to yt-dlp"
                         );
-                        dependencies.ytdlp(
-                            &bv_id,
-                            &resolving_bv_id,
-                            page_hint.page,
-                            cancellation.clone(),
-                            "auto fallback",
-                        )
-                            .await?
+                        match dependencies
+                            .ytdlp(
+                                &bv_id,
+                                &resolving_bv_id,
+                                page_hint.page,
+                                cancellation.clone(),
+                                "auto fallback",
+                            )
+                            .await
+                        {
+                            Ok(info) => info,
+                            Err(error) => {
+                                if is_authenticated && state.account.generation() != auth_generation
+                                {
+                                    return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
+                                }
+                                return Err(error);
+                            }
+                        }
                     }
                 }
             }
             StreamSource::YtDlp => {
-                dependencies.ytdlp(
-                    &bv_id,
-                    &resolving_bv_id,
-                    page_hint.page,
-                    cancellation.clone(),
-                    "yt-dlp",
-                )
-                .await?
-            }
-            StreamSource::Guest => {
                 match dependencies
-                    .guest(&state.guest, &resolving_bv_id, Some(page_hint.clone()), &cancellation)
+                    .ytdlp(
+                        &bv_id,
+                        &resolving_bv_id,
+                        page_hint.page,
+                        cancellation.clone(),
+                        "yt-dlp",
+                    )
                     .await
                 {
                     Ok(info) => info,
                     Err(error) => {
+                        if is_authenticated && state.account.generation() != auth_generation {
+                            return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+            StreamSource::Guest => {
+                match dependencies
+                    .guest(&state.guest, &resolving_bv_id, Some(page_hint.clone()), auth_cookie, &cancellation)
+                    .await
+                {
+                    Ok(info) => info,
+                    Err(error) => {
+                        if is_authenticated && state.account.generation() != auth_generation {
+                            return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
+                        }
                         if error != AUDIO_RESOLUTION_CANCELLED {
                             eprintln!("[prepare_audio][guest] {bv_id}: {error}");
                         }
@@ -350,7 +432,9 @@ async fn prepare_audio_with_dependencies(
             );
         }
 
-        if !state.resolver.is_current(job_id) {
+        if !state.resolver.is_current(job_id)
+            || (is_authenticated && state.account.generation() != auth_generation)
+        {
             return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
         }
 
@@ -370,6 +454,17 @@ async fn prepare_audio_with_dependencies(
         let now = Instant::now();
         #[cfg(test)]
         dependencies.before_streams_lock().await;
+        let _auth_guard = if is_authenticated {
+            Some(
+                state
+                    .account
+                    .lock_generation(auth_generation)
+                    .await
+                    .ok_or_else(|| AUDIO_RESOLUTION_CANCELLED.to_owned())?,
+            )
+        } else {
+            None
+        };
         let mut streams = state.proxy.streams.write().await;
         if !state.resolver.is_current(job_id) {
             return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
@@ -385,11 +480,21 @@ async fn prepare_audio_with_dependencies(
         drop(streams);
 
         if let Some(audio_id) = info.audio_id {
-            state.resolver.run_if_current(job_id, || {
-                // 备忘写入与请求替换互斥，磁盘故障不阻断已经成功的取流。
-                dependencies.remember_audio_quality(&bv_id, cache_cid, quality, audio_id);
-            });
+            if _auth_guard.is_some() {
+                state.resolver.run_if_current(job_id, || {
+                    // 已持有同代际账号读锁，直接核验任务并记录备忘，避免同任务重入 RwLock。
+                    dependencies.remember_audio_quality(&bv_id, cache_cid, quality, audio_id, &info.available_audio_ids, scope.auth_uid);
+                });
+            } else {
+                state.account.with_generation(auth_generation, || {
+                    state.resolver.run_if_current(job_id, || {
+                        // 备忘写入与请求替换互斥，磁盘故障不阻断已经成功的取流。
+                        dependencies.remember_audio_quality(&bv_id, cache_cid, quality, audio_id, &info.available_audio_ids, scope.auth_uid);
+                    });
+                }).await;
+            }
         }
+        drop(_auth_guard);
 
         let thumbnail_url = info
             .thumbnail_url
@@ -403,6 +508,7 @@ async fn prepare_audio_with_dependencies(
 
         Ok(AudioResponse {
             audio_id: info.audio_id,
+            available_audio_ids: info.available_audio_ids,
             is_fallback: info.is_fallback,
             audio_url: format!("{}/audio/{token}", state.proxy_base_url),
             title: info.title,
@@ -584,6 +690,8 @@ mod prepare_tests {
             _cid: Option<u64>,
             _quality: AudioQuality,
             audio_id: i64,
+            _available_audio_ids: &[i64],
+            _auth_uid: Option<u64>,
         ) {
             self.remembered.lock().unwrap().push(audio_id);
         }
@@ -594,6 +702,7 @@ mod prepare_tests {
             cid: Option<u64>,
             _quality: AudioQuality,
             _audio_id: Option<i64>,
+            _scope: CacheScope,
         ) -> Result<Option<CachedAudio>, String> {
             assert_eq!(bvid, "BV1234567890");
             assert_eq!(cid, Some(29));
@@ -606,6 +715,7 @@ mod prepare_tests {
             _guest: &GuestPlayurlClient,
             bvid: &str,
             page_hint: Option<GuestPageHint>,
+            _auth_cookie: Option<&str>,
             _cancellation: &AtomicBool,
         ) -> Result<StreamAudioInfo, String> {
             assert_eq!(bvid, "BV1234567890");
@@ -654,6 +764,7 @@ mod prepare_tests {
             .unwrap();
         StreamAudioInfo {
             audio_id: Some(30280),
+            available_audio_ids: vec![30280],
             is_fallback: false,
             audio_url: format!("https://{host}/audio.m4s"),
             title: "曲目".into(),
@@ -667,6 +778,7 @@ mod prepare_tests {
     fn cached_audio() -> CachedAudio {
         CachedAudio {
             audio_id: 30280,
+            available_audio_ids: vec![30280],
             key: "BV1234567890:29".into(),
             path: std::env::temp_dir().join(format!("prepare-{}.m4a", Uuid::new_v4())),
             metadata: AudioCacheMetadata {
@@ -682,6 +794,7 @@ mod prepare_tests {
         // 构造客户端不会发送请求；prepare 的全部 I/O 依赖均由 FakeDependencies 接管。
         let guest = Arc::new(GuestPlayurlClient::new().unwrap());
         Arc::new(AppState {
+            account: crate::account::AccountService::test("http://127.0.0.1:1"),
             loudness_busy: Arc::new(AtomicBool::new(false)),
             cache_busy: Arc::new(AtomicBool::new(false)),
             proxy: ProxyState {
@@ -717,6 +830,7 @@ mod prepare_tests {
             Some("分P".into()),
             Some(120.5),
             AudioQuality::Highest,
+            None,
             None,
             dependencies,
         )
@@ -802,6 +916,53 @@ mod prepare_tests {
                 assert!(dependencies.remembered.lock().unwrap().is_empty());
             }
         });
+    }
+
+    #[tokio::test]
+    async fn logout_during_prepare_discards_late_quality_memo() {
+        let state = app_state(StreamSource::Guest);
+        crate::storage::set_test_root(std::env::temp_dir().join(Uuid::new_v4().to_string()));
+        let mut dependencies = FakeDependencies::new();
+        let (gate, ready, release) = Gate::new();
+        dependencies.guest_gate = Some(gate);
+        let (response, _) = tokio::join!(prepare(&state, &dependencies), async {
+            ready.await.unwrap();
+            state.account.logout().await.unwrap();
+            release.send(()).unwrap();
+        });
+        assert_eq!(response.unwrap().available_audio_ids, [30280]);
+        assert!(dependencies.remembered.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn guest_rejects_private_and_unknown_audio_ids_before_cache_lookup() {
+        let state = app_state(StreamSource::Auto);
+        let dependencies = FakeDependencies::new();
+        for id in [30250, 30251, 99999] {
+            let result = prepare_audio_with_dependencies(
+                &state,
+                "BV1234567890".into(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                AudioQuality::Highest,
+                Some(id),
+                Some(true),
+                &dependencies,
+            )
+            .await;
+            assert_eq!(result.err().as_deref(), Some("invalid audio track ID"));
+        }
+        assert!(dependencies.calls().is_empty());
+        *dependencies.guest_result.lock().unwrap() =
+            Some(Err(crate::guest_playurl::PLAYURL_RESTRICTED.into()));
+        assert_eq!(
+            prepare(&state, &dependencies).await.err().as_deref(),
+            Some(crate::guest_playurl::PLAYURL_RESTRICTED)
+        );
+        assert_eq!(dependencies.calls(), ["cache", "guest"]);
     }
 
     #[test]
@@ -1016,6 +1177,302 @@ mod prepare_tests {
             assert!(state.resolver.is_current(new_job.id));
             assert!(!new_job.cancellation.load(Ordering::Acquire));
             assert!(state.proxy.streams.read().await.is_empty());
+        });
+    }
+
+    async fn stale_authenticated_prepare(
+        cached: bool,
+        pause_at_streams: bool,
+        switch_account: bool,
+    ) {
+        let temp_root = std::env::temp_dir().join(format!("bili-resolve-auth-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_root).unwrap();
+        crate::storage::set_test_root(temp_root.clone());
+
+        let state = app_state(StreamSource::Auto);
+        state.account.set_test_authenticated(1001).await;
+
+        let mut dependencies = FakeDependencies::new();
+        let mut hires_info = stream_info();
+        hires_info.audio_id = Some(HIRES_AUDIO_ID);
+        hires_info.available_audio_ids = vec![HIRES_AUDIO_ID, 30280];
+        *dependencies.guest_result.lock().unwrap() = Some(Ok(hires_info));
+        if cached {
+            let mut item = cached_audio();
+            item.audio_id = HIRES_AUDIO_ID;
+            item.available_audio_ids = vec![HIRES_AUDIO_ID, 30280];
+            item.path = temp_root.join("cached_30251.m4a");
+            std::fs::write(&item.path, b"synthetic-hires-bytes").unwrap();
+            *dependencies.cached.lock().unwrap() = Some(Ok(Some(item)));
+        }
+
+        let (gate, ready, release) = Gate::new();
+        if pause_at_streams {
+            dependencies.streams_gate = Some(gate);
+        } else {
+            dependencies.guest_gate = Some(gate);
+        }
+        let dependencies = Arc::new(dependencies);
+        let worker_state = state.clone();
+        let worker_dependencies = dependencies.clone();
+        let task = tauri::async_runtime::spawn(async move {
+            prepare(&worker_state, &worker_dependencies).await
+        });
+
+        ready.await.unwrap();
+        if switch_account {
+            state.account.set_test_authenticated(2002).await;
+        } else {
+            state.account.logout().await.unwrap();
+        }
+        release.send(()).unwrap();
+
+        assert_eq!(
+            task.await.unwrap().err().unwrap(),
+            AUDIO_RESOLUTION_CANCELLED
+        );
+        assert!(state.proxy.streams.read().await.is_empty());
+        assert!(dependencies.remembered.lock().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn stale_authenticated_remote_prepare_after_logout_or_switch_registers_no_stream() {
+        tauri::async_runtime::block_on(async {
+            for (pause_at_streams, switch_account) in
+                [(false, false), (false, true), (true, false), (true, true)]
+            {
+                stale_authenticated_prepare(false, pause_at_streams, switch_account).await;
+            }
+        });
+    }
+
+    #[test]
+    fn stale_authenticated_cache_hit_after_logout_or_switch_registers_no_stream() {
+        tauri::async_runtime::block_on(async {
+            for switch_account in [false, true] {
+                stale_authenticated_prepare(true, true, switch_account).await;
+            }
+        });
+    }
+
+    #[test]
+    fn guest_prepare_survives_login_mid_flight() {
+        tauri::async_runtime::block_on(async {
+            let state = app_state(StreamSource::Guest);
+            let mut dependencies = FakeDependencies::new();
+            let (gate, ready, release) = Gate::new();
+            dependencies.guest_gate = Some(gate);
+            let dependencies = Arc::new(dependencies);
+            let worker_state = state.clone();
+            let worker_dependencies = dependencies.clone();
+            let task = tauri::async_runtime::spawn(async move {
+                prepare(&worker_state, &worker_dependencies).await
+            });
+
+            ready.await.unwrap();
+            state.account.set_test_authenticated(3003).await;
+            release.send(()).unwrap();
+
+            let response = task.await.unwrap().unwrap();
+            assert_eq!(response.audio_id, Some(30280));
+            assert_eq!(state.proxy.streams.read().await.len(), 1);
+        });
+    }
+
+    #[test]
+    fn active_cached_hires_playback_and_seeking_survive_logout_cache_cleanup() {
+        use axum::body::Body;
+        use axum::extract::{Path as AxumPath, State as AxumState};
+        use axum::http::{header, Method, Request, StatusCode};
+
+        tauri::async_runtime::block_on(async {
+            let temp_root =
+                std::env::temp_dir().join(format!("bili-hires-logout-seek-{}", Uuid::new_v4()));
+            let cache_dir = temp_root.join("cache").join("audio");
+            std::fs::create_dir_all(&cache_dir).unwrap();
+            crate::storage::set_test_root(temp_root.clone());
+
+            let hires_bytes: Vec<u8> = (0..(200 * 1024))
+                .map(|index| ((index * 31 + 7) % 251) as u8)
+                .collect();
+            let hires_key = "BV1234567890:29:30251";
+            let public_key = "BV1234567890:29:30280";
+            let hires_file = crate::audio_cache::cache_file_name(hires_key);
+            let public_file = crate::audio_cache::cache_file_name(public_key);
+            let hires_path = cache_dir.join(&hires_file);
+            let public_path = cache_dir.join(&public_file);
+            std::fs::write(&hires_path, &hires_bytes).unwrap();
+            std::fs::write(&public_path, b"public-aac-audio").unwrap();
+
+            let index_json = serde_json::json!({
+                "version": 1,
+                "enabled": true,
+                "maxBytes": 1073741824_u64,
+                "items": [
+                    {
+                        "key": hires_key,
+                        "fileName": hires_file,
+                        "bytes": hires_bytes.len(),
+                        "lastAccessAt": 1,
+                        "title": "无损曲目",
+                        "uploader": "测试作者",
+                        "thumbnailUrl": "",
+                        "durationSeconds": 180,
+                        "accountScoped": true
+                    },
+                    {
+                        "key": public_key,
+                        "fileName": public_file,
+                        "bytes": 16,
+                        "lastAccessAt": 1,
+                        "title": "公共曲目",
+                        "uploader": "测试作者",
+                        "thumbnailUrl": "",
+                        "durationSeconds": 180,
+                        "accountScoped": false
+                    }
+                ],
+                "accountMemoUid": 1001,
+                "accountQualityMemos": {
+                    "BV1234567890:29:hires": {
+                        "audioId": 30251,
+                        "recordedAt": 1700000000000_u64,
+                        "availableAudioIds": [30251, 30280]
+                    }
+                }
+            });
+            std::fs::write(
+                cache_dir.join("index.json"),
+                serde_json::to_vec(&index_json).unwrap(),
+            )
+            .unwrap();
+
+            let state = app_state(StreamSource::Guest);
+            state.account.set_test_authenticated(1001).await;
+            let dependencies = FakeDependencies::new();
+            *dependencies.cached.lock().unwrap() = Some(Ok(Some(CachedAudio {
+                audio_id: HIRES_AUDIO_ID,
+                available_audio_ids: vec![HIRES_AUDIO_ID, 30280],
+                key: "BV1234567890:29:30251".into(),
+                path: hires_path.clone(),
+                metadata: AudioCacheMetadata {
+                    title: "无损曲目".into(),
+                    uploader: "测试作者".into(),
+                    thumbnail_url: String::new(),
+                    duration_seconds: 180,
+                },
+            })));
+
+            let response = prepare_audio_with_dependencies(
+                &state,
+                "BV1234567890".into(),
+                Some(29),
+                Some(29),
+                Some(1),
+                None,
+                Some(180.0),
+                AudioQuality::HiRes,
+                None,
+                Some(true),
+                &dependencies,
+            )
+            .await
+            .unwrap();
+            assert_eq!(response.audio_id, Some(HIRES_AUDIO_ID));
+            let token = response
+                .audio_url
+                .strip_prefix("http://127.0.0.1:1234/audio/")
+                .unwrap()
+                .to_owned();
+            assert!(matches!(
+                state
+                    .proxy
+                    .streams
+                    .read()
+                    .await
+                    .get(&token)
+                    .map(|e| &e.source),
+                Some(StreamLocation::DetachedLocal { .. })
+            ));
+
+            // 退出登录清理私有 Hi-Res 缓存与账号备忘，同时保留公共 AAC 缓存。
+            let logout_view = state.account.logout().await.unwrap();
+            assert_eq!(logout_view.status, crate::account::AccountAuthStatus::Guest);
+            assert!(!hires_path.exists());
+            assert!(public_path.exists());
+
+            // 退出后，正在播放的缓存 Hi-Res 流仍支持 HEAD、整段读取、前进/后退拖动及并发 Range 请求。
+            let fetch = |method: Method, range: Option<&str>| {
+                let proxy = state.proxy.clone();
+                let token = token.clone();
+                let range = range.map(str::to_owned);
+                async move {
+                    let mut builder = Request::builder().method(method).uri("/audio");
+                    if let Some(range) = range {
+                        builder = builder.header(header::RANGE, range);
+                    }
+                    let res = crate::proxy::proxy_audio(
+                        AxumState(proxy),
+                        AxumPath(token),
+                        builder.body(Body::empty()).unwrap(),
+                    )
+                    .await;
+                    let status = res.status();
+                    let headers = res.headers().clone();
+                    let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+                        .await
+                        .unwrap()
+                        .to_vec();
+                    (status, headers, body)
+                }
+            };
+
+            let (head_status, head_headers, head_body) = fetch(Method::HEAD, None).await;
+            assert_eq!(head_status, StatusCode::OK);
+            assert_eq!(
+                head_headers[header::CONTENT_LENGTH],
+                hires_bytes.len().to_string()
+            );
+            assert!(head_body.is_empty());
+
+            let (full_status, _, full_body) = fetch(Method::GET, None).await;
+            assert_eq!(full_status, StatusCode::OK);
+            assert_eq!(full_body, hires_bytes);
+
+            let ((fwd_status, fwd_headers, fwd_body), (back_status, back_headers, back_body)) = tokio::join!(
+                fetch(Method::GET, Some("bytes=131072-196607")),
+                fetch(Method::GET, Some("bytes=1024-8191")),
+            );
+            assert_eq!(fwd_status, StatusCode::PARTIAL_CONTENT);
+            assert_eq!(
+                fwd_headers[header::CONTENT_RANGE],
+                format!("bytes 131072-196607/{}", hires_bytes.len())
+            );
+            assert_eq!(fwd_body, hires_bytes[131072..=196607]);
+
+            assert_eq!(back_status, StatusCode::PARTIAL_CONTENT);
+            assert_eq!(
+                back_headers[header::CONTENT_RANGE],
+                format!("bytes 1024-8191/{}", hires_bytes.len())
+            );
+            assert_eq!(back_body, hires_bytes[1024..=8191]);
+
+            let (oob_status, _, oob_body) =
+                fetch(Method::GET, Some(&format!("bytes={}-", hires_bytes.len()))).await;
+            assert_eq!(oob_status, StatusCode::RANGE_NOT_SATISFIABLE);
+            assert!(oob_body.is_empty());
+
+            // 即使旧播放句柄仍在读取，原缓存文件名已可立即重新写入（Windows 下无占用冲突）。
+            std::fs::write(&hires_path, b"replacement-after-relogin").unwrap();
+            let (still_old_status, _, still_old_body) =
+                fetch(Method::GET, Some("bytes=0-31")).await;
+            assert_eq!(still_old_status, StatusCode::PARTIAL_CONTENT);
+            assert_eq!(still_old_body, hires_bytes[0..=31]);
+
+            state.proxy.streams.write().await.clear();
+            let _ = std::fs::remove_dir_all(&temp_root);
         });
     }
 }

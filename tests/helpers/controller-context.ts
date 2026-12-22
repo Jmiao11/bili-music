@@ -10,7 +10,7 @@ import { initialPlaybackRequestState } from "../../ui/features/playback/playback
 import { initialPlaybackSessionState } from "../../ui/features/playback/playback-session-state.ts";
 import { createPlaybackCommands } from "../../ui/features/playback/playback-commands.ts";
 import { createMediaAdapter, seekToRememberedProgress } from "../../ui/platform/media-adapter.ts";
-import { createProgressRecorder, progressPageMatches, remembersProgress } from "../../ui/features/playback/playback-policy.ts";
+import { HIRES_AUDIO_ID, createProgressRecorder, isHiresDecodeError, progressPageMatches, remembersProgress } from "../../ui/features/playback/playback-policy.ts";
 import { isBvId } from "../../ui/shared/track-utils.ts";
 import { recentPage } from "../../ui/features/recent/recent-state.ts";
 import { mountPlaybackFixtureRoot } from "./playback-root-fixture.ts";
@@ -46,6 +46,10 @@ function createControllerContext(seed: vm.Context, options?: vm.CreateContextOpt
   seed.getSessionSnapshot=()=>store.getState().playbackSession; seed.getSessionActions=()=>store.actions.playbackSession;
   const context=vm.createContext(seed,options);
   Object.assign(context, {
+    HIRES_AUDIO_ID, isHiresDecodeError,
+    hiresRuntimeUnsupported: false,
+    supportsHiresPlayback: () => true,
+    visibleAvailableAudioIds: (ids?: readonly number[]) => (Array.isArray(ids) ? [...ids] : []),
     createProgressRecorder, progressPageMatches, remembersProgress, seekToRememberedProgress, isBvId, recentPage,
     performance: seed.performance ?? performance,
     progressRevision: 0,

@@ -33,6 +33,8 @@ const vueImports: Record<string, string[]> = {
   "ui/features/settings/components/SettingsSyncSection.vue": ["vue"],
   "ui/features/settings/components/SettingsAboutSection.vue": ["vue"],
   "ui/features/tracks/components/ListHost.vue": ["vue"],
+  "ui/app/components/Sidebar.vue": ["vue"],
+  "ui/features/account/components/AccountDialog.vue": ["vue"],
   "ui/app/root-mount.ts": ["vue"],
   "ui/features/library/components/CoverImage.vue": ["vue"],
   "ui/features/library/components/PlaylistList.vue": ["vue"],

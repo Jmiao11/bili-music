@@ -1,4 +1,4 @@
-use crate::guest_playurl::{AudioQuality, AAC_AUDIO_IDS};
+use crate::guest_playurl::{AudioQuality, HIRES_AUDIO_ID, PLAYABLE_AUDIO_IDS};
 use crate::AppState;
 use crate::{
     library::{library_root, Versioned},
@@ -33,6 +33,8 @@ const QUALITY_MEMO_TTL_MS: u128 = 7 * 24 * 60 * 60 * 1000;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AudioQualityMemo {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    available_audio_ids: Vec<i64>,
     audio_id: i64,
     recorded_at: u128,
 }
@@ -68,6 +70,8 @@ pub(crate) struct AudioCacheMetadata {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioCacheItem {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) account_scoped: bool,
     pub(crate) key: String,
     pub(crate) file_name: String,
     pub(crate) bytes: u64,
@@ -76,7 +80,24 @@ pub(crate) struct AudioCacheItem {
     pub(crate) metadata: AudioCacheMetadata,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+impl AudioCacheItem {
+    fn is_private(&self) -> bool {
+        self.account_scoped || self.key.ends_with(":30251")
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct CacheScope {
+    pub auth_uid: Option<u64>,
+    pub allow_hires: bool,
+}
+
 pub(crate) struct CachedAudio {
+    pub(crate) available_audio_ids: Vec<i64>,
     pub(crate) audio_id: i64,
     // 仅用于 debug 诊断日志。
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
@@ -88,6 +109,14 @@ pub(crate) struct CachedAudio {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioCacheIndex {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    account_memo_uid: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_quality_memos",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    account_quality_memos: BTreeMap<String, AudioQualityMemo>,
     #[serde(default, deserialize_with = "deserialize_quality_memos")]
     quality_memos: BTreeMap<String, AudioQualityMemo>,
     pub(crate) version: u32,
@@ -113,6 +142,8 @@ pub(crate) struct AudioCacheUsage {
 impl Default for AudioCacheIndex {
     fn default() -> Self {
         Self {
+            account_memo_uid: None,
+            account_quality_memos: BTreeMap::new(),
             quality_memos: BTreeMap::new(),
             version: VERSION,
             max_bytes: DEFAULT_MAX_BYTES,
@@ -144,7 +175,7 @@ pub(crate) fn audio_cache_key(
     cid: Option<u64>,
     audio_id: Option<i64>,
 ) -> Option<String> {
-    let audio_id = audio_id.filter(|id| AAC_AUDIO_IDS.contains(id))?;
+    let audio_id = audio_id.filter(|id| PLAYABLE_AUDIO_IDS.contains(id))?;
     Some(format!("{}:{audio_id}", cache_key(bvid, cid)?))
 }
 
@@ -152,23 +183,24 @@ fn memo_key(bvid: &str, cid: Option<u64>, quality: AudioQuality) -> Option<Strin
     Some(format!("{}:{}", cache_key(bvid, cid)?, quality.as_str()))
 }
 
-fn remembered_audio_id(
-    index: &AudioCacheIndex,
+fn quality_memo<'a>(
+    index: &'a AudioCacheIndex,
     key: &str,
-    quality: AudioQuality,
+    scope: CacheScope,
     now: u128,
-) -> i64 {
-    index
-        .quality_memos
-        .get(key)
-        .filter(|memo| {
-            AAC_AUDIO_IDS.contains(&memo.audio_id)
-                && now
-                    .checked_sub(memo.recorded_at)
-                    .is_some_and(|age| age < QUALITY_MEMO_TTL_MS)
-        })
-        .map(|memo| memo.audio_id)
-        .unwrap_or(quality.candidates()[0])
+) -> Option<&'a AudioQualityMemo> {
+    let memos = match scope.auth_uid {
+        Some(uid) if index.account_memo_uid == Some(uid) => &index.account_quality_memos,
+        Some(_) => return None,
+        None => &index.quality_memos,
+    };
+    memos.get(key).filter(|memo| {
+        PLAYABLE_AUDIO_IDS.contains(&memo.audio_id)
+            && (memo.audio_id != HIRES_AUDIO_ID || (scope.auth_uid.is_some() && scope.allow_hires))
+            && now
+                .checked_sub(memo.recorded_at)
+                .is_some_and(|age| age < QUALITY_MEMO_TTL_MS)
+    })
 }
 
 pub(crate) fn remember_audio_quality(
@@ -176,17 +208,27 @@ pub(crate) fn remember_audio_quality(
     cid: Option<u64>,
     quality: AudioQuality,
     audio_id: i64,
+    available_audio_ids: &[i64],
+    auth_uid: Option<u64>,
 ) -> Result<(), String> {
     let Some(key) = memo_key(bvid, cid, quality) else {
         return Ok(());
     };
-    if !AAC_AUDIO_IDS.contains(&audio_id) {
+    if !PLAYABLE_AUDIO_IDS.contains(&audio_id) || (audio_id == HIRES_AUDIO_ID && auth_uid.is_none())
+    {
         return Ok(());
     }
     let _lock = AUDIO_CACHE_INDEX_LOCK
         .lock()
         .map_err(|_| "音频缓存索引锁异常。")?;
-    remember_audio_quality_at(&cache_dir()?, key, audio_id, now_millis())
+    remember_audio_quality_at(
+        &cache_dir()?,
+        key,
+        audio_id,
+        now_millis(),
+        available_audio_ids,
+        auth_uid,
+    )
 }
 
 fn remember_audio_quality_at(
@@ -194,12 +236,24 @@ fn remember_audio_quality_at(
     key: String,
     audio_id: i64,
     now: u128,
+    available_audio_ids: &[i64],
+    auth_uid: Option<u64>,
 ) -> Result<(), String> {
     let path = dir.join(INDEX_FILE);
     let mut index = read_index_at(&path)?;
-    index.quality_memos.insert(
+    let memos = if let Some(uid) = auth_uid {
+        if index.account_memo_uid != Some(uid) {
+            remove_account_items(dir, &mut index)?;
+            index.account_memo_uid = Some(uid);
+        }
+        &mut index.account_quality_memos
+    } else {
+        &mut index.quality_memos
+    };
+    memos.insert(
         key,
         AudioQualityMemo {
+            available_audio_ids: available_audio_ids.to_vec(),
             audio_id,
             recorded_at: now,
         },
@@ -233,6 +287,7 @@ pub(crate) fn record_item(
 ) {
     index.items.retain(|item| item.key != key);
     index.items.push(AudioCacheItem {
+        account_scoped: key.ends_with(":30251"),
         key: key.to_owned(),
         file_name: file_name.to_owned(),
         bytes,
@@ -278,6 +333,7 @@ pub(crate) fn lookup_cached_file(
     cid: Option<u64>,
     quality: AudioQuality,
     audio_id: Option<i64>,
+    scope: CacheScope,
 ) -> Result<Option<CachedAudio>, String> {
     if cid.is_none() {
         return Ok(None);
@@ -285,18 +341,25 @@ pub(crate) fn lookup_cached_file(
     let _lock = AUDIO_CACHE_INDEX_LOCK
         .lock()
         .map_err(|_| "音频缓存索引锁异常。")?;
-    lookup_cached_file_at(&cache_dir()?, bvid, cid, quality, audio_id)
+    lookup_cached_file_at(&cache_dir()?, bvid, cid, quality, audio_id, scope)
 }
 
-pub(crate) fn cached_file_path_for_analysis(key: &str) -> Result<Option<PathBuf>, String> {
+pub(crate) fn cached_file_path_for_analysis(
+    key: &str,
+    auth_uid: Option<u64>,
+) -> Result<Option<PathBuf>, String> {
     let _lock = AUDIO_CACHE_INDEX_LOCK
         .lock()
         .map_err(|_| "音频缓存索引锁异常。")?;
     let dir = library_root()?.join("cache").join("audio");
-    cached_file_path_for_analysis_at(&dir, key)
+    cached_file_path_for_analysis_at(&dir, key, auth_uid)
 }
 
-fn cached_file_path_for_analysis_at(dir: &Path, key: &str) -> Result<Option<PathBuf>, String> {
+fn cached_file_path_for_analysis_at(
+    dir: &Path,
+    key: &str,
+    auth_uid: Option<u64>,
+) -> Result<Option<PathBuf>, String> {
     let index = read_index_at(&dir.join(INDEX_FILE))?;
     if !index.enabled {
         return Ok(None);
@@ -304,6 +367,9 @@ fn cached_file_path_for_analysis_at(dir: &Path, key: &str) -> Result<Option<Path
     let Some(item) = index.items.iter().find(|item| item.key == key) else {
         return Ok(None);
     };
+    if item.is_private() && (auth_uid.is_none() || auth_uid != index.account_memo_uid) {
+        return Ok(None);
+    }
     validate_cache_file_name(&item.file_name)?;
     let path = dir.join(&item.file_name);
     Ok(path.is_file().then_some(path))
@@ -323,6 +389,7 @@ fn inspect_cached_file_at(
     quality: AudioQuality,
     audio_id: Option<i64>,
     now: u128,
+    scope: CacheScope,
 ) -> Result<CacheLookup, String> {
     let Some(memo_key) = memo_key(bvid, cid, quality) else {
         return Ok(CacheLookup::Miss);
@@ -330,17 +397,36 @@ fn inspect_cached_file_at(
     if !index.enabled {
         return Ok(CacheLookup::Miss);
     }
-    let audio_id = audio_id.unwrap_or_else(|| remembered_audio_id(index, &memo_key, quality, now));
+    let memo = quality_memo(index, &memo_key, scope, now);
+    let allow_hires = scope.allow_hires && scope.auth_uid.is_some();
+    let audio_id = audio_id
+        .or_else(|| memo.map(|memo| memo.audio_id))
+        .unwrap_or_else(|| quality.candidates_with_hires(allow_hires)[0]);
     let Some(key) = audio_cache_key(bvid, cid, Some(audio_id)) else {
         return Ok(CacheLookup::Miss);
     };
     let Some(item) = index.items.iter().find(|item| item.key == key) else {
         return Ok(CacheLookup::Miss);
     };
+    if item.is_private() && (!allow_hires || scope.auth_uid != index.account_memo_uid) {
+        return Ok(CacheLookup::Miss);
+    }
     validate_cache_file_name(&item.file_name)?;
     let file_path = dir.join(&item.file_name);
     if file_path.is_file() {
+        let available_audio_ids = memo
+            .map(|memo| {
+                PLAYABLE_AUDIO_IDS
+                    .into_iter()
+                    .filter(|id| {
+                        (*id != HIRES_AUDIO_ID || allow_hires)
+                            && memo.available_audio_ids.contains(id)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         return Ok(CacheLookup::Hit(CachedAudio {
+            available_audio_ids,
             audio_id,
             key,
             path: file_path,
@@ -357,13 +443,23 @@ fn lookup_cached_file_at(
     cid: Option<u64>,
     quality: AudioQuality,
     audio_id: Option<i64>,
+    scope: CacheScope,
 ) -> Result<Option<CachedAudio>, String> {
     if cid.is_none() {
         return Ok(None);
     }
     let path = dir.join(INDEX_FILE);
     let mut index = read_index_at(&path)?;
-    match inspect_cached_file_at(dir, &index, bvid, cid, quality, audio_id, now_millis())? {
+    match inspect_cached_file_at(
+        dir,
+        &index,
+        bvid,
+        cid,
+        quality,
+        audio_id,
+        now_millis(),
+        scope,
+    )? {
         CacheLookup::Hit(cached) => {
             lookup_file_name(&mut index, &cached.key, now_millis());
             write_index_at(&path, &index)?;
@@ -385,9 +481,26 @@ pub(crate) struct AudioCacheIdentity {
 }
 
 #[tauri::command]
-pub(crate) fn check_audio_cache(
+pub(crate) async fn check_audio_cache(
+    state: tauri::State<'_, AppState>,
     tracks: Vec<AudioCacheIdentity>,
     quality: AudioQuality,
+) -> Result<Vec<bool>, String> {
+    let (_, auth) = state.account.active_playback_auth().await;
+    check_audio_cache_for(
+        tracks,
+        quality,
+        CacheScope {
+            auth_uid: auth.map(|auth| auth.uid),
+            allow_hires: true,
+        },
+    )
+}
+
+fn check_audio_cache_for(
+    tracks: Vec<AudioCacheIdentity>,
+    quality: AudioQuality,
+    scope: CacheScope,
 ) -> Result<Vec<bool>, String> {
     if tracks.len() > 200 {
         return Err("缓存查询最多200项。".to_owned());
@@ -420,6 +533,7 @@ pub(crate) fn check_audio_cache(
                 quality,
                 None,
                 now,
+                scope,
             )
             .map(|result| matches!(result, CacheLookup::Hit(_)))
         })
@@ -464,7 +578,23 @@ fn delete_items_at(
 ) -> Result<(), String> {
     for item in items {
         let path = dir.join(&item.file_name);
-        match fs::remove_file(&path) {
+        // Windows 下若当前播放仍持有已打开句柄，先原子改名再标记删除，可立即释放原缓存文件名并保证句柄关闭后由系统回收。
+        #[cfg(windows)]
+        let delete_result = {
+            let tombstone = dir.join(format!(
+                "{}.{}.del",
+                item.file_name,
+                uuid::Uuid::new_v4().simple()
+            ));
+            match fs::rename(&path, &tombstone) {
+                Ok(()) => fs::remove_file(&tombstone),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(_) => fs::remove_file(&path),
+            }
+        };
+        #[cfg(not(windows))]
+        let delete_result = fs::remove_file(&path);
+        match delete_result {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(format!("无法删除音频缓存文件 {}：{error}", path.display())),
@@ -663,6 +793,15 @@ pub(crate) async fn cache_track_audio(
     let Some(key) = audio_cache_key(&bvid, cid, audio_id) else {
         return Ok("unknown_quality".to_owned());
     };
+    let generation = if audio_id == Some(HIRES_AUDIO_ID) {
+        let (generation, auth) = state.account.active_playback_auth().await;
+        if auth.is_none() {
+            return Ok("skipped".into());
+        }
+        Some(generation)
+    } else {
+        None
+    };
     let max_bytes = match cache_status(&key)? {
         CachePreflight::Disabled => return Ok("disabled".to_owned()),
         CachePreflight::AlreadyCached => return Ok("already_cached".to_owned()),
@@ -728,18 +867,28 @@ pub(crate) async fn cache_track_audio(
         if content_length.is_some_and(|length| length != bytes) {
             return Err("音频缓存下载字节数与 Content-Length 不一致。".to_owned());
         }
-        finish_download_at(
-            &dir,
-            &part_path,
-            &key,
-            AudioCacheMetadata {
-                title,
-                uploader,
-                thumbnail_url,
-                duration_seconds,
-            },
-            bytes,
-        )?;
+        let finish = || {
+            finish_download_at(
+                &dir,
+                &part_path,
+                &key,
+                AudioCacheMetadata {
+                    title,
+                    uploader,
+                    thumbnail_url,
+                    duration_seconds,
+                },
+                bytes,
+            )
+        };
+        if let Some(generation) = generation {
+            let Some(result) = state.account.with_generation(generation, finish).await else {
+                return Ok("skipped".into());
+            };
+            result?;
+        } else {
+            finish()?;
+        }
         Ok("cached".to_owned())
     })
     .await
@@ -749,6 +898,44 @@ pub(crate) async fn cache_track_audio(
     eprintln!("[audio-cache] key={key} result={result:?}");
     cleanup?;
     result
+}
+
+fn remove_account_items(dir: &Path, index: &mut AudioCacheIndex) -> Result<u32, String> {
+    let items: Vec<_> = index
+        .items
+        .iter()
+        .filter(|item| item.is_private())
+        .cloned()
+        .collect();
+    for item in &items {
+        validate_cache_file_name(&item.file_name)?;
+        if item.file_name != cache_file_name(&item.key) {
+            return Err("账号音频缓存文件名与缓存键不符。".into());
+        }
+    }
+    let count = items.len() as u32;
+    delete_items_at(dir, index, items)?;
+    index.account_memo_uid = None;
+    index.account_quality_memos.clear();
+    Ok(count)
+}
+
+pub(crate) fn clear_account_cache() -> Result<u32, String> {
+    let _lock = AUDIO_CACHE_INDEX_LOCK
+        .lock()
+        .map_err(|_| "音频缓存索引锁异常。")?;
+    let dir = library_root()?.join("cache").join("audio");
+    let path = dir.join(INDEX_FILE);
+    if !path
+        .try_exists()
+        .map_err(|error| format!("无法检查音频缓存索引：{error}"))?
+    {
+        return Ok(0);
+    }
+    let mut index = read_index_at(&path)?;
+    let removed = remove_account_items(&dir, &mut index)?;
+    write_index_at(&path, &index)?;
+    Ok(removed)
 }
 
 pub(crate) fn clear_cache() -> Result<u32, String> {
@@ -783,6 +970,8 @@ fn clear_cache_at(dir: &Path) -> Result<u32, String> {
     }
     index.items.clear();
     index.quality_memos.clear();
+    index.account_memo_uid = None;
+    index.account_quality_memos.clear();
     write_index_at(&index_path, &index)?;
     Ok(removed)
 }
@@ -827,7 +1016,7 @@ mod tests {
             }]
         };
         assert_eq!(
-            check_audio_cache(tracks(), AudioQuality::Highest).unwrap(),
+            check_audio_cache_for(tracks(), AudioQuality::Highest, CacheScope::default()).unwrap(),
             vec![false]
         );
         let dir = temp.path().join("cache/audio");
@@ -839,40 +1028,44 @@ mod tests {
             memo_key("BV1xx411c7mD", Some(42), AudioQuality::Highest).unwrap(),
             30232,
             now_millis(),
+            &[],
+            None,
         )
         .unwrap();
         let path = dir.join(INDEX_FILE);
         let before = fs::read(&path).unwrap();
         assert_eq!(
-            check_audio_cache(tracks(), AudioQuality::Highest).unwrap(),
+            check_audio_cache_for(tracks(), AudioQuality::Highest, CacheScope::default()).unwrap(),
             vec![true]
         );
         assert_eq!(fs::read(&path).unwrap(), before);
         let index = read_index_at(&path).unwrap();
         fs::remove_file(dir.join(&index.items[0].file_name)).unwrap();
         assert_eq!(
-            check_audio_cache(tracks(), AudioQuality::Highest).unwrap(),
+            check_audio_cache_for(tracks(), AudioQuality::Highest, CacheScope::default()).unwrap(),
             vec![false]
         );
         assert_eq!(fs::read(&path).unwrap(), before);
         for (bvid, cid) in [("invalid", 42), ("BV1xx411c7mD", 0)] {
-            assert!(check_audio_cache(
+            assert!(check_audio_cache_for(
                 vec![AudioCacheIdentity {
                     bvid: bvid.into(),
                     cid
                 }],
-                AudioQuality::Highest
+                AudioQuality::Highest,
+                CacheScope::default()
             )
             .is_err());
         }
-        assert!(check_audio_cache(
+        assert!(check_audio_cache_for(
             (0..201)
                 .map(|_| AudioCacheIdentity {
                     bvid: "BV1xx411c7mD".into(),
                     cid: 42
                 })
                 .collect(),
-            AudioQuality::Highest
+            AudioQuality::Highest,
+            CacheScope::default()
         )
         .is_err());
     }
@@ -883,8 +1076,15 @@ mod tests {
         quality_cache(temp.path(), &[30232, 30216]);
         let memo = memo_key("BV1xx411c7mD", Some(42), AudioQuality::Highest).unwrap();
         for age in [0, QUALITY_MEMO_TTL_MS] {
-            remember_audio_quality_at(temp.path(), memo.clone(), 30232, now_millis() - age)
-                .unwrap();
+            remember_audio_quality_at(
+                temp.path(),
+                memo.clone(),
+                30232,
+                now_millis() - age,
+                &[],
+                None,
+            )
+            .unwrap();
             for quality in [
                 AudioQuality::Highest,
                 AudioQuality::Aac192,
@@ -902,12 +1102,19 @@ mod tests {
                     quality,
                     None,
                     now_millis(),
+                    CacheScope::default(),
                 )
                 .unwrap();
                 assert_eq!(fs::read(&path).unwrap(), before);
-                let actual =
-                    lookup_cached_file_at(temp.path(), "BV1xx411c7mD", Some(42), quality, None)
-                        .unwrap();
+                let actual = lookup_cached_file_at(
+                    temp.path(),
+                    "BV1xx411c7mD",
+                    Some(42),
+                    quality,
+                    None,
+                    CacheScope::default(),
+                )
+                .unwrap();
                 let readonly = match readonly {
                     CacheLookup::Hit(cached) => Some((cached.audio_id, cached.path)),
                     _ => None,
@@ -933,7 +1140,8 @@ mod tests {
                 Some(42),
                 AudioQuality::Highest,
                 None,
-                now_millis()
+                now_millis(),
+                CacheScope::default()
             )
             .unwrap(),
             CacheLookup::Miss
@@ -943,7 +1151,8 @@ mod tests {
             "BV1xx411c7mD",
             Some(42),
             AudioQuality::Highest,
-            None
+            None,
+            CacheScope::default()
         )
         .unwrap()
         .is_none());
@@ -959,7 +1168,8 @@ mod tests {
                 Some(42),
                 AudioQuality::Highest,
                 None,
-                now_millis()
+                now_millis(),
+                CacheScope::default()
             )
             .unwrap(),
             CacheLookup::Missing(_)
@@ -970,7 +1180,8 @@ mod tests {
             "BV1xx411c7mD",
             Some(42),
             AudioQuality::Highest,
-            None
+            None,
+            CacheScope::default()
         )
         .unwrap()
         .is_none());
@@ -993,6 +1204,75 @@ mod tests {
     }
 
     #[test]
+    fn account_memos_are_isolated_and_cleanup_preserves_public_audio() {
+        let temp = TempDir::new();
+        crate::storage::set_test_root(temp.path().to_owned());
+        let dir = cache_dir().unwrap();
+        let bvid = "BV1xx411c7mD";
+        let quality = AudioQuality::Highest;
+        let memo = memo_key(bvid, Some(42), quality).unwrap();
+        let guest = CacheScope::default();
+        let account = CacheScope {
+            auth_uid: Some(1),
+            allow_hires: true,
+        };
+        let other = CacheScope {
+            auth_uid: Some(2),
+            ..account
+        };
+        let lookup =
+            |scope, id| lookup_cached_file_at(&dir, bvid, Some(42), quality, id, scope).unwrap();
+        let remember = |uid, id, ids: &[i64]| {
+            remember_audio_quality_at(&dir, memo.clone(), id, now_millis(), ids, uid).unwrap()
+        };
+        quality_cache(&dir, &[30280, 30232]);
+        remember(None, 30232, &[30280, 30232]);
+        assert_eq!(lookup(guest, None).unwrap().audio_id, 30232);
+        assert!(lookup(account, None).is_none());
+        remember(Some(1), 30280, &[30280, 30232]);
+        assert_eq!(
+            lookup(account, None).unwrap().available_audio_ids,
+            [30280, 30232]
+        );
+        assert!(lookup(other, None).is_none());
+        let part = dir.join("hires.part");
+        fs::write(&part, b"flac").unwrap();
+        let key = audio_cache_key(bvid, Some(42), Some(HIRES_AUDIO_ID)).unwrap();
+        finish_download_at(&dir, &part, &key, metadata(), 4).unwrap();
+        remember(Some(1), HIRES_AUDIO_ID, &[HIRES_AUDIO_ID, 30280]);
+        let private = lookup(account, None).unwrap();
+        assert_eq!(private.audio_id, HIRES_AUDIO_ID);
+        assert_eq!(private.available_audio_ids, [HIRES_AUDIO_ID, 30280]);
+        for scope in [
+            guest,
+            other,
+            CacheScope {
+                allow_hires: false,
+                ..account
+            },
+        ] {
+            assert!(lookup(scope, Some(HIRES_AUDIO_ID)).is_none());
+        }
+        assert!(cached_file_path_for_analysis(&key, None).unwrap().is_none());
+        assert!(cached_file_path_for_analysis(&key, Some(1))
+            .unwrap()
+            .is_some());
+        assert_eq!(clear_account_cache().unwrap(), 1);
+        assert!(!private.path.exists());
+        let index = read_index_at(&dir.join(INDEX_FILE)).unwrap();
+        assert_eq!(index.version, 1);
+        assert_eq!(index.account_memo_uid, None);
+        assert!(index.account_quality_memos.is_empty());
+        assert_eq!(index.items.len(), 2);
+        assert!(index
+            .items
+            .iter()
+            .all(|item| !item.account_scoped && dir.join(&item.file_name).exists()));
+        assert_eq!(lookup(guest, None).unwrap().audio_id, 30232);
+        assert_eq!(clear_account_cache().unwrap(), 0);
+    }
+
+    #[test]
     fn quality_keys_and_legacy_cache_are_separate() {
         assert_eq!(
             audio_cache_key("BV1xx411c7mD", Some(42), Some(30280)).as_deref(),
@@ -1004,7 +1284,11 @@ mod tests {
         );
         assert!(audio_cache_key("BV1xx411c7mD", None, Some(30280)).is_none());
         assert!(audio_cache_key("BV1xx411c7mD", Some(42), None).is_none());
-        assert!(audio_cache_key("BV1xx411c7mD", Some(42), Some(30251)).is_none());
+        assert!(audio_cache_key("BV1xx411c7mD", Some(42), Some(30250)).is_none());
+        assert_eq!(
+            audio_cache_key("BV1xx411c7mD", Some(42), Some(30251)).as_deref(),
+            Some("BV1xx411c7mD:42:30251")
+        );
         let temp = TempDir::new();
         let old = "BV1xx411c7mD:42";
         fs::write(temp.path().join(cache_file_name(old)), b"old").unwrap();
@@ -1019,7 +1303,8 @@ mod tests {
             "BV1xx411c7mD",
             Some(42),
             AudioQuality::Highest,
-            None
+            None,
+            CacheScope::default()
         )
         .unwrap()
         .is_none());
@@ -1037,18 +1322,21 @@ mod tests {
             "BV1xx411c7mD",
             Some(42),
             AudioQuality::Highest,
-            None
+            None,
+            CacheScope::default()
         )
         .unwrap()
         .is_none());
-        remember_audio_quality_at(temp.path(), key.clone(), 30232, now_millis()).unwrap();
+        remember_audio_quality_at(temp.path(), key.clone(), 30232, now_millis(), &[], None)
+            .unwrap();
         assert_eq!(
             lookup_cached_file_at(
                 temp.path(),
                 "BV1xx411c7mD",
                 Some(42),
                 AudioQuality::Highest,
-                None
+                None,
+                CacheScope::default()
             )
             .unwrap()
             .unwrap()
@@ -1060,6 +1348,8 @@ mod tests {
             key.clone(),
             30232,
             now_millis() - QUALITY_MEMO_TTL_MS,
+            &[],
+            None,
         )
         .unwrap();
         assert!(lookup_cached_file_at(
@@ -1067,18 +1357,20 @@ mod tests {
             "BV1xx411c7mD",
             Some(42),
             AudioQuality::Highest,
-            None
+            None,
+            CacheScope::default()
         )
         .unwrap()
         .is_none());
-        remember_audio_quality_at(temp.path(), key, 30216, now_millis()).unwrap();
+        remember_audio_quality_at(temp.path(), key, 30216, now_millis(), &[], None).unwrap();
         assert_eq!(
             lookup_cached_file_at(
                 temp.path(),
                 "BV1xx411c7mD",
                 Some(42),
                 AudioQuality::Highest,
-                None
+                None,
+                CacheScope::default()
             )
             .unwrap()
             .unwrap()
@@ -1110,7 +1402,8 @@ mod tests {
                     "BV1xx411c7mD",
                     Some(42),
                     AudioQuality::Highest,
-                    None
+                    None,
+                    CacheScope::default()
                 )
                 .unwrap()
                 .unwrap()
@@ -1125,10 +1418,17 @@ mod tests {
             (AudioQuality::Aac64, 30216),
         ] {
             assert_eq!(
-                lookup_cached_file_at(temp.path(), "BV1xx411c7mD", Some(42), quality, None)
-                    .unwrap()
-                    .unwrap()
-                    .audio_id,
+                lookup_cached_file_at(
+                    temp.path(),
+                    "BV1xx411c7mD",
+                    Some(42),
+                    quality,
+                    None,
+                    CacheScope::default()
+                )
+                .unwrap()
+                .unwrap()
+                .audio_id,
                 id
             );
         }
@@ -1137,6 +1437,8 @@ mod tests {
             memo_key("BV1xx411c7mD", Some(42), AudioQuality::Highest).unwrap(),
             30216,
             now_millis(),
+            &[],
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -1145,7 +1447,8 @@ mod tests {
                 "BV1xx411c7mD",
                 Some(42),
                 AudioQuality::Highest,
-                Some(30232)
+                Some(30232),
+                CacheScope::default()
             )
             .unwrap()
             .unwrap()
@@ -1200,6 +1503,7 @@ mod tests {
 
     fn item(key: &str, bytes: u64, last_access_at: u128) -> AudioCacheItem {
         AudioCacheItem {
+            account_scoped: false,
             key: key.to_owned(),
             file_name: cache_file_name(key),
             bytes,
@@ -1300,6 +1604,7 @@ mod tests {
             Some(42),
             AudioQuality::Highest,
             None,
+            CacheScope::default(),
         )
         .unwrap()
         .unwrap();
@@ -1324,7 +1629,7 @@ mod tests {
         write_index_at(&temp.path().join(INDEX_FILE), &index).unwrap();
 
         assert_eq!(
-            cached_file_path_for_analysis_at(temp.path(), key),
+            cached_file_path_for_analysis_at(temp.path(), key, None),
             Ok(Some(file_path))
         );
         assert_eq!(read_index_at(&temp.path().join(INDEX_FILE)).unwrap(), index);
@@ -1341,7 +1646,10 @@ mod tests {
         };
         write_index_at(&temp.path().join(INDEX_FILE), &index).unwrap();
 
-        assert_eq!(cached_file_path_for_analysis_at(temp.path(), key), Ok(None));
+        assert_eq!(
+            cached_file_path_for_analysis_at(temp.path(), key, None),
+            Ok(None)
+        );
         assert_eq!(read_index_at(&temp.path().join(INDEX_FILE)).unwrap(), index);
     }
 
@@ -1357,7 +1665,10 @@ mod tests {
         };
         write_index_at(&temp.path().join(INDEX_FILE), &index).unwrap();
 
-        assert_eq!(cached_file_path_for_analysis_at(temp.path(), key), Ok(None));
+        assert_eq!(
+            cached_file_path_for_analysis_at(temp.path(), key, None),
+            Ok(None)
+        );
         assert_eq!(read_index_at(&temp.path().join(INDEX_FILE)).unwrap(), index);
     }
 
@@ -1380,7 +1691,8 @@ mod tests {
             "BV1xx411c7mD",
             Some(42),
             AudioQuality::Highest,
-            None
+            None,
+            CacheScope::default()
         )
         .unwrap()
         .is_none());
@@ -1405,7 +1717,8 @@ mod tests {
             "BV1xx411c7mD",
             Some(42),
             AudioQuality::Highest,
-            None
+            None,
+            CacheScope::default()
         )
         .unwrap()
         .is_none());
@@ -1426,7 +1739,8 @@ mod tests {
             "BV1xx411c7mD",
             Some(42),
             AudioQuality::Highest,
-            None
+            None,
+            CacheScope::default()
         )
         .unwrap()
         .is_none());
@@ -1448,7 +1762,8 @@ mod tests {
             "BV1xx411c7mD",
             None,
             AudioQuality::Highest,
-            None
+            None,
+            CacheScope::default()
         )
         .unwrap()
         .is_none());
@@ -1477,6 +1792,7 @@ mod tests {
         assert_eq!(
             index.items,
             vec![AudioCacheItem {
+                account_scoped: false,
                 key: "key".to_owned(),
                 file_name: "second.m4a".to_owned(),
                 bytes: 20,

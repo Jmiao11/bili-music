@@ -72,6 +72,7 @@ async function fixture(options: { playback?: boolean } = {}) {
     if (command === "get_audio_cache_usage") return { bytes: 0, items: 0 };
     if (command === "get_yt_dlp_availability") return { available: true };
     if (command === "get_stream_source") return "auto";
+    if (command === "get_account_status") return { status: "guest", profile: null, health: "idle", notice: null, activePlaybackSource: "guest", cookiesFileState: "missing", generation: 0, checkedAt: null };
     if (["set_taskbar_playback_state", "get_playback_progress", "update_playback_progress"].includes(command)) return null;
     throw Error("Unconfigured fixture IPC: " + command);
   };

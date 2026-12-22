@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, Method, Request, Response, StatusCode};
 use bilibili_music_core::{BILIBILI_REFERER, DESKTOP_USER_AGENT};
 use reqwest::redirect::Policy;
 use std::collections::HashMap;
+use std::future::Future;
 use std::io::{self, SeekFrom};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path as FilePath, PathBuf};
@@ -77,6 +78,20 @@ pub(crate) struct StreamEntry {
 pub(crate) enum StreamLocation {
     Remote(reqwest::Url),
     Local(PathBuf),
+    DetachedLocal {
+        path: PathBuf,
+        file: Arc<std::fs::File>,
+    },
+}
+
+pub(crate) fn open_detached_local_stream(path: PathBuf) -> StreamLocation {
+    match std::fs::File::open(&path) {
+        Ok(file) => StreamLocation::DetachedLocal {
+            path,
+            file: Arc::new(file),
+        },
+        Err(_) => StreamLocation::Local(path),
+    }
 }
 
 #[cfg(any(debug_assertions, test))]
@@ -128,6 +143,19 @@ pub(crate) async fn proxy_audio(
                 .map(str::to_owned);
             // 本地响应没有 ETag / Last-Modified，因此刻意忽略 If-Range。
             let response = proxy_local_audio(&path, method, range.as_deref()).await;
+            #[cfg(debug_assertions)]
+            if response.status() == StatusCode::NOT_FOUND {
+                eprintln!("[audio-proxy] token=...{token_tail} status=404");
+            }
+            return response;
+        }
+        StreamLocation::DetachedLocal { path, file } => {
+            let range = request
+                .headers()
+                .get(RANGE)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            let response = proxy_detached_local_audio(&path, file, method, range.as_deref()).await;
             #[cfg(debug_assertions)]
             if response.status() == StatusCode::NOT_FOUND {
                 eprintln!("[audio-proxy] token=...{token_tail} status=404");
@@ -385,6 +413,165 @@ async fn proxy_local_audio(
         let reader = LoggingReader {
             inner: file.take(content_length),
             path: path.to_owned(),
+        };
+        Body::from_stream(ReaderStream::new(reader))
+    };
+
+    let mut response = Response::builder()
+        .status(status)
+        .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(ACCEPT_RANGES, "bytes")
+        .header(
+            ACCESS_CONTROL_EXPOSE_HEADERS,
+            "Accept-Ranges, Content-Length, Content-Range, Content-Type, ETag, Last-Modified",
+        )
+        .header(CONTENT_TYPE, "audio/mp4")
+        .header(CONTENT_LENGTH, content_length);
+    if let Some(content_range) = local_content_range(range, len) {
+        response = response.header(CONTENT_RANGE, content_range);
+    }
+    response
+        .body(body)
+        .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
+const DETACHED_READ_CHUNK_BYTES: usize = 64 * 1024;
+
+#[cfg(unix)]
+fn read_file_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    use std::os::unix::fs::FileExt;
+    file.read_at(buf, offset)
+}
+
+#[cfg(windows)]
+fn read_file_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    use std::os::windows::fs::FileExt;
+    file.seek_read(buf, offset)
+}
+
+struct PositionedFileReader {
+    file: Arc<std::fs::File>,
+    path: PathBuf,
+    offset: u64,
+    remaining: u64,
+    pending: Option<tokio::task::JoinHandle<io::Result<Vec<u8>>>>,
+    buffer: Vec<u8>,
+    buffer_pos: usize,
+}
+
+impl AsyncRead for PositionedFileReader {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        dst: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        loop {
+            if this.buffer_pos < this.buffer.len() {
+                let available = &this.buffer[this.buffer_pos..];
+                let count = available.len().min(dst.remaining());
+                dst.put_slice(&available[..count]);
+                this.buffer_pos += count;
+                if this.buffer_pos == this.buffer.len() {
+                    this.buffer.clear();
+                    this.buffer_pos = 0;
+                }
+                return Poll::Ready(Ok(()));
+            }
+            if let Some(handle) = this.pending.as_mut() {
+                match Pin::new(handle).poll(context) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(result) => {
+                        this.pending = None;
+                        match result {
+                            Ok(Ok(bytes)) => {
+                                if bytes.is_empty() {
+                                    this.remaining = 0;
+                                    return Poll::Ready(Ok(()));
+                                }
+                                let read_len = bytes.len() as u64;
+                                this.offset = this.offset.saturating_add(read_len);
+                                this.remaining = this.remaining.saturating_sub(read_len);
+                                this.buffer = bytes;
+                                this.buffer_pos = 0;
+                                continue;
+                            }
+                            Ok(Err(error)) => {
+                                eprintln!(
+                                    "[audio-proxy] detached local stream read failed for {}: {error}",
+                                    this.path.display()
+                                );
+                                return Poll::Ready(Err(error));
+                            }
+                            Err(error) => {
+                                return Poll::Ready(Err(io::Error::other(format!(
+                                    "detached local stream read task failed: {error}"
+                                ))));
+                            }
+                        }
+                    }
+                }
+            }
+            if this.remaining == 0 || dst.remaining() == 0 {
+                return Poll::Ready(Ok(()));
+            }
+            let chunk_len = this.remaining.min(DETACHED_READ_CHUNK_BYTES as u64) as usize;
+            let file = Arc::clone(&this.file);
+            let offset = this.offset;
+            this.pending = Some(tokio::task::spawn_blocking(move || {
+                let mut buf = vec![0u8; chunk_len];
+                let n = read_file_at(&file, &mut buf, offset)?;
+                buf.truncate(n);
+                Ok(buf)
+            }));
+        }
+    }
+}
+
+async fn proxy_detached_local_audio(
+    path: &FilePath,
+    file: Arc<std::fs::File>,
+    method: Method,
+    range_header: Option<&str>,
+) -> Response<Body> {
+    let file_for_meta = Arc::clone(&file);
+    let metadata = match tokio::task::spawn_blocking(move || file_for_meta.metadata()).await {
+        Ok(Ok(metadata)) if metadata.is_file() => metadata,
+        Ok(Ok(_)) => return empty_response(StatusCode::NOT_FOUND),
+        Ok(Err(error)) => {
+            #[cfg(debug_assertions)]
+            eprintln!(
+                "[audio-proxy] failed to read detached local stream metadata {}: {error}",
+                path.display()
+            );
+            return empty_response(local_file_error_status(&error));
+        }
+        Err(_) => return empty_response(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let len = metadata.len();
+    let range = parse_local_range(range_header, len);
+    let (status, start, content_length) = match range {
+        LocalByteRange::Full => (StatusCode::OK, 0, len),
+        LocalByteRange::Partial { start, end } => {
+            (StatusCode::PARTIAL_CONTENT, start, end - start + 1)
+        }
+        LocalByteRange::Unsatisfiable => (StatusCode::RANGE_NOT_SATISFIABLE, 0, 0),
+    };
+
+    let body = if method == Method::HEAD
+        || range == LocalByteRange::Unsatisfiable
+        || content_length == 0
+    {
+        Body::empty()
+    } else {
+        let reader = PositionedFileReader {
+            file,
+            path: path.to_owned(),
+            offset: start,
+            remaining: content_length,
+            pending: None,
+            buffer: Vec::new(),
+            buffer_pos: 0,
         };
         Body::from_stream(ReaderStream::new(reader))
     };
@@ -1153,5 +1340,63 @@ mod tests {
             stream.write_all(&response).unwrap();
         });
         (url, receiver, thread)
+    }
+
+    #[test]
+    fn detached_local_stream_serves_full_head_and_concurrent_seeks_after_delete() {
+        let dir = std::env::temp_dir().join(format!("bili-detached-proxy-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("private_30251.m4a");
+        let payload: Vec<u8> = (0..(150 * 1024))
+            .map(|index| ((index * 17 + 3) % 251) as u8)
+            .collect();
+        std::fs::write(&path, &payload).unwrap();
+
+        let source = super::open_detached_local_stream(path.clone());
+        assert!(matches!(source, StreamLocation::DetachedLocal { .. }));
+        #[cfg(windows)]
+        {
+            let tombstone = dir.join("private_30251.m4a.del");
+            std::fs::rename(&path, &tombstone).unwrap();
+            std::fs::remove_file(&tombstone).unwrap();
+        }
+        #[cfg(not(windows))]
+        std::fs::remove_file(&path).unwrap();
+        assert!(!path.exists());
+
+        let state = super::ProxyState {
+            client: super::build_proxy_client().unwrap(),
+            streams: std::sync::Arc::new(tokio::sync::RwLock::new(
+                std::collections::HashMap::from([(
+                    "detached-token".to_owned(),
+                    StreamEntry {
+                        source,
+                        expires_at: Instant::now() + Duration::from_secs(60),
+                    },
+                )]),
+            )),
+        };
+
+        tauri::async_runtime::block_on(async {
+            let (status, headers, body) = test_proxy_request(
+                state.clone(),
+                Method::GET,
+                "detached-token",
+                axum::http::HeaderMap::from_iter([(
+                    header::RANGE,
+                    header::HeaderValue::from_static("bytes=70000-139999"),
+                )]),
+            )
+            .await;
+            assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+            assert_eq!(
+                headers[header::CONTENT_RANGE],
+                format!("bytes 70000-139999/{}", payload.len())
+            );
+            assert_eq!(body, payload[70000..=139999]);
+        });
+
+        drop(state);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

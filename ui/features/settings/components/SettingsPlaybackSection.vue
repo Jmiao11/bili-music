@@ -7,6 +7,8 @@ import { audioQualityOptions, compatibilityQualityHint } from "../../playback/pl
 import type { SettingsControl, SettingsControls } from "../settings-controls.ts";
 import type { SettingsSnapshot } from "../settings-state.ts";
 import type { SettingsCallbacks } from "../root-settings.ts";
+import type { AccountSnapshot } from "../../account/account-state.ts";
+import { resolveVipBadge } from "../../account/account-state.ts";
 
 const props = defineProps<{
   state: SettingsSnapshot;
@@ -16,6 +18,7 @@ const props = defineProps<{
   normalization: boolean;
   normalizationVersion: number;
   aiConfigured?: boolean;
+  account?: AccountSnapshot;
 }>();
 
 const empty: SettingsControl = {};
@@ -33,6 +36,31 @@ function streamOptions() {
     { value: "guest", label: "游客直连", title: "游客直连（免登录，推荐）" },
     { value: "auto", label: "自动兜底", disabled: auto.disabled, title: auto.title ?? "自动（游客优先，失败用 yt-dlp 兜底）" },
   ];
+}
+function activeAuthSourceText(): string {
+  const account = props.account;
+  if (!account) return "当前直连取流：游客";
+  if (account.status === "authenticated" && account.profile) {
+    const vip = resolveVipBadge(account.profile);
+    return `当前直连取流：扫码账号（${account.profile.uname}${vip ? ` · ${vip.label}` : ""}）`;
+  }
+  if (account.status === "expired") {
+    return "当前直连取流：游客（扫码登录已失效）";
+  }
+  return "当前直连取流：游客";
+}
+function cookiesFileStatusText(): string {
+  const state = props.account?.cookiesFileState ?? "missing";
+  if (state === "valid") return "cookies.txt：已检测到可用文件（仅用于 yt-dlp 兜底与游客标识补充）";
+  if (state === "expired") return "cookies.txt：检测到文件，但登录态可能已失效（仅保留兼容用途）";
+  if (state === "invalid") return "cookies.txt：文件格式异常，已忽略";
+  return "cookies.txt：未检测到";
+}
+function accountActionLabel(): string {
+  const status = props.account?.status ?? "guest";
+  if (status === "authenticated") return "管理账号";
+  if (status === "expired") return "重新登录";
+  return "扫码登录";
 }
 const cacheOptions = [
   { value: "536870912", label: "512 MB" },
@@ -69,6 +97,18 @@ const shuffleLimitOptions = [
             <small id="stream-source-status" class="settings-inline-status ds-caption">{{ field('streamSourceStatus').text ?? "" }}</small>
           </template>
           <DsSelect id="stream-source-select" :value="field('streamSourceSelect').value ?? 'guest'" :options="streamOptions()" :disabled="field('streamSourceSelect').disabled ?? false" @change="callbacks.source" />
+        </DsSettingRow>
+        <DsSettingRow
+          v-if="surfaceVisible && account"
+          v-sync
+          title="B 站账号与取流凭据"
+          description="扫码登录仅用于应用内直连高音质取流与账号信息，搜索保持游客身份；cookies.txt 仅保留用于 yt-dlp 兜底与游客基础标识补充。"
+        >
+          <template #meta>
+            <small id="account-auth-source-status" class="settings-inline-status ds-caption">{{ activeAuthSourceText() }}</small>
+            <small id="account-cookies-file-status" class="settings-inline-status ds-caption">{{ cookiesFileStatusText() }}</small>
+          </template>
+          <DsButton id="settings-account-action-button" variant="quiet" size="sm" @click="callbacks.openAccount()">{{ accountActionLabel() }}</DsButton>
         </DsSettingRow>
       </div>
     </section>

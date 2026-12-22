@@ -347,8 +347,8 @@ test("quality select persists immediately and switches the current track at its 
   await h.fire(h.node("open-settings-button"), "click"); h.raf(); await h.microtasks();
   const list = await openSelect(h, select);
   const options = [...list.querySelectorAll<HTMLElement>("[role=option]")];
-  assert.deepEqual(options.map(option => option.textContent), ["自动", "高品质", "标准", "省流"]);
-  assert.deepEqual(options.map(option => option.title), ["按可用的最高音质", "AAC · 192 kbps", "AAC · 132 kbps", "AAC · 64 kbps"]);
+  assert.deepEqual(options.map(option => option.textContent), ["自动", "Hi-Res 无损", "高品质", "标准", "省流"]);
+  assert.deepEqual(options.map(option => option.title), ["按可用的最高音质", "FLAC · 需大会员及视频支持", "AAC · 192 kbps", "AAC · 132 kbps", "AAC · 64 kbps"]);
   await selectKey(h, options[0], "Escape");
   await selectValue(h, select, "64k");
   assert.equal(h.node("audio-quality-description").textContent, "AAC · 64 kbps");
@@ -475,7 +475,7 @@ test("late quality response cannot overwrite the current label or its cache iden
 test("choosing a quality reports the actual track in the playback bar and the preference in settings", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const items = [track(1), track(2)];
-  const audioIds = { highest: 30280, "192k": 30280, "132k": 30232, "64k": 30216 };
+  const audioIds = { highest: 30280, hires: 30251, "192k": 30280, "132k": 30232, "64k": 30216 };
   Object.defineProperties(h.audio, { currentSrc: { get: () => h.audio.src }, readyState: { get: () => 1 } });
   h.reply(async (command, args) => {
     if (command !== "prepare_audio") return responses(items)(command);

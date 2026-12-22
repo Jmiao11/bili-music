@@ -1,6 +1,7 @@
 import { installPageCallbacks, pageCallbacks } from "../../app/root-controls.ts";
 import { clearSavedSearchHistory } from "../search/search.ts";
 import { installSettingsCallbacks, initializeTrackColumnPreferences, notifySyncCompleted } from "./root-settings.ts";
+import { accountCallbacks } from "../account/account-port.ts";
 import { clearAiKeyDraft, clearSyncPasswordDraft, readAiKeyDraft, readSyncPasswordDraft } from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { createPlaybackCommands } from "../playback/playback-commands.ts";
@@ -711,7 +712,10 @@ for (const item of navItems) {
   });
 }
 
-openSettingsButton.addEventListener("click", () => openSettings());
+openSettingsButton.addEventListener("click", () => {
+  openSettings();
+  void getApplicationStore().actions.account.hydrateStatus();
+});
 
 let backgroundRestoration: Promise<void> | undefined;
 let themeSwitchVersion = 0;
@@ -779,12 +783,14 @@ installSettingsCallbacks({
   selectCategory: (category, mobileDetail) => {
     cancelShortcutRecording();
     getSettingsActions().selectCategory(category, mobileDetail);
+    if (category === "playback") void getApplicationStore().actions.account.hydrateStatus();
   },
   mobileBack: () => {
     cancelShortcutRecording();
     getSettingsActions().setMobileDetailOpen(false);
   },
   closeSettings: () => closeSettings(),
+  openAccount: () => accountCallbacks.open(),
   checkUpdate: () => { void getApplicationStore().actions.checkForUpdate({ manual: true }); },
   openUpdateDownload: () => { void getApplicationStore().actions.openUpdateDownload(); },
   theme: switchTheme, themeKey: changeThemeWithArrow, slider: (kind,value) => { if(kind === "blur") setGlassBlur(value); else setBackgroundDim(value); },

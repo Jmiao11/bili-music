@@ -373,7 +373,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   const sourceLabel = (source: string) => source === "guest" ? "当前：游客直连" : "当前：自动（游客优先，yt-dlp 兜底）";
   function setAudioQuality(value: unknown, persist = true): void {
-    const audioQuality: CommandContract.AudioQuality = value === "192k" || value === "132k" || value === "64k" ? value : "highest";
+    const audioQuality: CommandContract.AudioQuality = value === "hires" || value === "192k" || value === "132k" || value === "64k" ? value : "highest";
     update({ audioQuality });
     if (persist) try {
       adapter.settings?.setItem(key("audio-quality"), audioQuality);

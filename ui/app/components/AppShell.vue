@@ -39,6 +39,9 @@ import type { HomeControls, PageCallbacks } from "../root-controls.ts";
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../../features/playback/root-playback.ts";
 import type { collectionCallbacks } from "../../features/collections/collection-port.ts";
+import type { AccountCallbacks } from "../../features/account/account-port.ts";
+import { bindAccountDialogRef } from "../../features/account/account-controller.ts";
+import AccountDialog from "../../features/account/components/AccountDialog.vue";
 import ListHost from "../../features/tracks/components/ListHost.vue";
 import TrackTable from "../../features/tracks/components/TrackTable.vue";
 import LibraryPageHeader from "../../features/tracks/components/LibraryPageHeader.vue";
@@ -87,6 +90,7 @@ defineProps<{
   snapshot: ApplicationSnapshot;
   callbacks: PlaybackCallbacks;
   collectionCallbacks: typeof collectionCallbacks;
+  accountCallbacks: AccountCallbacks;
   playback: PlaybackControls;
 }>();
 </script>
@@ -102,7 +106,7 @@ defineProps<{
       class="header-search-scrim" type="button" tabindex="-1" aria-label="关闭即时搜索" @click="headerCallbacks.close" />
     <ResizeHotspots />
     <div class="app-shell" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
-      <Sidebar :data-image-region-scheme="foreground?.regions.sidebar" :model="sidebar" :current-view="shell.currentView" :playlists="snapshot.library.playlists" :selected-playlist-id="snapshot.library.selectedPlaylistId" :playlist-detail="snapshot.library.view.playlistDetail" :on-playlist="pageCallbacks.playlist" :sync="shell.sync" :on-sync="settingsCallbacks.syncNow" />
+      <Sidebar :data-image-region-scheme="foreground?.regions.sidebar" :model="sidebar" :current-view="shell.currentView" :playlists="snapshot.library.playlists" :selected-playlist-id="snapshot.library.selectedPlaylistId" :playlist-detail="snapshot.library.view.playlistDetail" :on-playlist="pageCallbacks.playlist" :sync="shell.sync" :on-sync="settingsCallbacks.syncNow" :account="snapshot.account" :on-account="accountCallbacks.open" />
 
       <main :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'queue-drawer-sliding': !drawer.stage.hidden, 'queue-drawer-open': drawer.stage.open, 'queue-drawer-reserved': drawer.stage.opening || drawer.stage.open }" aria-labelledby="queue-heading">
         <section id="view-home" :ref="node => mainWindowRefs.homeViewport(node as HTMLElement | null)" class="view" :class="{'is-active':shell.currentView === 'home','needs-setup':shell.homeNeedsSetup}" :hidden="shell.currentView !== 'home'" :data-home-mode="shell.homeMode">
@@ -415,7 +419,7 @@ defineProps<{
         </section>
 
         <section id="view-settings" class="view settings-view" :class="{'is-active':shell.currentView === 'settings'}" :hidden="shell.currentView !== 'settings'">
-          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :on-geometry="observeFloatingSurface" :background="background" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" />
+          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :on-geometry="observeFloatingSurface" :background="background" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" :account="snapshot.account" />
         </section>
       </main>
     </div>
@@ -443,7 +447,19 @@ defineProps<{
     <PlaybackNotice :on-geometry="observeFloatingSurface" :surface-style="background.surfaces?.notice" :background="background" :theme="snapshot.settings.theme" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" />
     <QueueDrawer :model="drawer" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />
     <PlaybackBar :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" />
-    <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu" :main-window-refs="mainWindowRefs" :preference="snapshot.settings.audioQuality" :position="snapshot.playbackDisplay.audioQualityMenu" :theme="snapshot.settings.theme" :background="background" :on-geometry="observeFloatingSurface" :on-choose="callbacks.qualityChoose" />
+    <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu" :main-window-refs="mainWindowRefs" :preference="snapshot.settings.audioQuality" :available-audio-ids="snapshot.playbackDisplay.audioQuality.availableAudioIds" :position="snapshot.playbackDisplay.audioQualityMenu" :theme="snapshot.settings.theme" :background="background" :on-geometry="observeFloatingSurface" :on-choose="callbacks.qualityChoose" />
+
+    <AccountDialog
+      v-if="snapshot.account.dialogOpen"
+      :account="snapshot.account"
+      :callbacks="accountCallbacks"
+      :mask-ref="bindAccountDialogRef"
+      :cover-color="background.palettes[background.front]?.[0]"
+      :surface-style="background.surfaces?.account"
+      :show-backdrop="snapshot.settings.theme === 'image' || snapshot.settings.theme === 'dynamic'"
+      :background="background"
+      :on-geometry="observeFloatingSurface"
+    />
 
     <DsDialog
       id="library-modal"

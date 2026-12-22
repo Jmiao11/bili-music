@@ -1,6 +1,6 @@
-# 游客 AAC 音质
+# 音频音质（游客 AAC 与登录后 Hi-Res 无损）
 
-游客 AAC 提供自动（默认，按可用的最高音质）、高品质（AAC · 192 kbps）、标准（AAC · 132 kbps）和省流（AAC · 64 kbps）。设置使用 `bilibili-music.audio-quality`，缺失或无效时使用自动。播放栏显示实际音轨档位，yt-dlp 显示“兼容”，未知音轨显示“音质”。“兼容”是实际播放状态，仅在播放栏显示。
+音质偏好提供自动（默认，按可用的最高音质）、Hi-Res 无损（FLAC · 需大会员及视频支持）、高品质（AAC · 192 kbps）、标准（AAC · 132 kbps）和省流（AAC · 64 kbps）。设置使用 `bilibili-music.audio-quality`，缺失或无效时使用自动。播放栏显示实际音轨档位（`30251` 显示“Hi-Res”，AAC 显示对应档位名，yt-dlp 显示“兼容”，未知音轨显示“音质”）。播放栏菜单项按当前响应实际返回的 `availableAudioIds` 动态过滤，不按会员等级臆测。未登录时与既有游客 AAC 行为完全一致。
 
 ## Q-6 同曲切换
 
@@ -16,27 +16,26 @@
 
 ## 选轨与数据接线
 
-| 请求档位 | 候选顺序 |
-|---|---|
-| highest / 192k | 30280 → 30232 → 30216 |
-| 132k | 30232 → 30216 → 30280 |
-| 64k | 30216 → 30232 → 30280 |
+| 请求档位 | 候选顺序（登录后且允许 Hi-Res） | 候选顺序（游客或禁用 Hi-Res） |
+|---|---|---|
+| highest / hires | 30251 → 30280 → 30232 → 30216 | 30280 → 30232 → 30216 |
+| 192k | 30280 → 30232 → 30216 | 30280 → 30232 → 30216 |
+| 132k | 30232 → 30216 → 30280 | 30232 → 30216 → 30280 |
+| 64k | 30216 → 30232 → 30280 | 30216 → 30232 → 30280 |
 
-只识别以上三条 AAC 轨，特殊/未知 ID 忽略。先所选档，再向低档；没有低档则选高于目标的最低档。沿用原先无 DASH 时的 durl 兜底，durl 不虚构音轨 ID。
+识别 `dash.flac.audio`（`30251`，`codecs` 忽略大小写等于 `flac`）与三条 AAC 轨；`dash.dolby`（`30250`）仅在模型与契约测试中解析，不参与选轨与 UI 展示，其余未知 ID 忽略。先所选档，再向低档；没有低档则选高于目标的最低档。沿用原先无 DASH 时的 durl 兜底，durl 不虚构音轨 ID。
 
-`prepare_audio` 显式接收请求档位，GuestPageHint 将其传至原位置的 select_audio；StreamAudioInfo/AudioResponse 传回 audioId（可空）和 isFallback。yt-dlp 只新增空 ID/兜底标记，不改命令、选轨、cookie、取消或兜底行为。网络执行顺序、游客身份/WBI、CDN 探测、代理/Range、现有请求核验和 auto 分支保持。
+`prepare_audio` 显式接收请求档位与可选 `allowHires`，`GuestPageHint` 传至 `select_audio_with_hires`；`StreamAudioInfo`/`AudioResponse` 传回 `audioId`（可空）、`availableAudioIds` 和 `isFallback`。登录凭据仅附于直连 `playurl`（加 `fourk=1`、`fnval=4048`）与账号 `nav`，不进入搜索、详情或 `yt-dlp`；风控（412/-352/`v_voucher`）不回退 `yt-dlp`。
+
+前端通过 `canPlayType('audio/mp4; codecs="flac"')` 检测真实 WebView 解码能力；若运行时播放 `30251` 仍触发 `MEDIA_ERR_DECODE`/`MEDIA_ERR_SRC_NOT_SUPPORTED` 或 `NotSupportedError`，自动携带 `allowHires: false` 回退至 AAC 并在本会话抑制 Hi-Res，不计入连续解析失败，也不跳过曲目。响度分析启用 Symphonia `flac` 解码，同时支持原生 FLAC 与 ISO-BMFF 封装 `fLaC`。
 
 自动断流恢复使用已捕获的 preference，并显式携带当前 audioId；该 ID 在原缓存检查处精确查询，不受另一档备忘影响，远端选轨以该实际档位优先。缺轨仍按同一有限回退规则处理。拖动不更换媒体，若触发既有重连则沿用此参数。URL 不用于推断音轨。
 
 ## 实际音轨备忘与存储
 
-媒体缓存键：`BV:CID:音轨ID`。缓存索引保持 version 1，增加可缺省的 `qualityMemos`：`BV:CID:请求档位 → {audioId, recordedAt}`，recordedAt 为 Unix 毫秒，7 天有效。备忘字段损坏/无效项按无备忘读取，整个索引读取失败沿用 prepare 的缓存未命中处理，不覆盖损坏文件。写入复用缓存索引锁及既有原子写入。
+媒体缓存键：`BV:CID:音轨ID`（合法音轨 ID 含 `30251`、`30280`、`30232`、`30216`）。缓存索引保持 version 1，游客备忘沿用 `qualityMemos`，登录态备忘单独存放在 `accountQualityMemos`（按 `accountMemoUid` 绑定），避免登录后受游客 7 天备忘阻挡 Hi-Res。备忘损坏项按无备忘读取，写入沿用缓存索引锁、原子写入与账号代际锁（`lock_generation` / `with_generation`）+ `ResolveCoordinator` 核验；带登录态的在途 `prepare_audio` 在退出或切号后不注册新代理流、不写入备忘也不被前端采纳（游客取流不受登录后移影响）。退出或切换账号仅清理 `accountScoped` / `:30251` 私有音频缓存与 `accountQualityMemos`，保留公共 AAC 缓存与游客备忘；已开始播放的本地缓存 Hi-Res 流在代理中持有独立只读文件句柄（Windows 下删除先改名再标删），清理私有缓存不打断当前播放与进度拖动。
 
-原位置的缓存检查：有效备忘指向的实际轨精确命中则返回；无备忘或过期时，highest/192k 查 30280，132k 查 30232，64k 查 30216。未命中即执行原远端流程，不在选轨后再插入缓存检查。有效备忘指向的文件缺失时同样走远端，不擅自用另一档文件替代。
-
-仅远端成功且有真实 AAC ID 时更新备忘。写入在 ResolveCoordinator 的 current 互斥锁内核验有效任务，取消/新任务替换不能与旧备忘写入交错；保留原有两次身份核验，测试注入备忘写入端口不访问真实数据目录。备忘写失败不使成功取流失败。缓存命中不刷新备忘时间。
-
-旧 `BV:CID` 缓存不用于新查找，不删除或迁移；容量淘汰继续处理旧项，清空时一并删除旧媒体和备忘。响度 command 保留 `key=BV:CID` 并显式传 audioId，Rust 在内部组成三段测量键；不读取/迁移旧测量值。未知 ID 的媒体不生成新缓存/测量记录。状态恢复、队列、收藏/歌单、歌词与播放记录身份保持原样。
+响度 command 保留 `key=BV:CID` 并显式传 `audioId`，Rust 在内部组成三段测量键（合法 ID 含 `30251`）；不读取/迁移旧测量值。未知 ID（如 `30250`）不生成新缓存或测量记录。状态恢复、队列、收藏/歌单、歌词与播放记录身份保持原样。
 
 ## 播放栏音质入口补充
 

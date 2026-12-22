@@ -785,7 +785,7 @@ let floatingPresentation: DynamicBackgroundPresentation | undefined;
 function projectFloatingSurfaceBackground(base: DynamicBackgroundPresentation): DynamicBackgroundPresentation {
   if (typeof document === "undefined" || !["image","dynamic"].includes(document.documentElement?.dataset.theme ?? "")) return base;
   const surfaces: Record<string,Record<string,string>> = {};
-  for (const [name,selector] of Object.entries({settings:"#settings-modal > .settings-panel",library:"#library-modal > .settings-panel",pages:"#pages-modal > .settings-panel",help:"#ai-help-bubble",notice:"#playback-notice",quality:"#player-quality-menu"})) {
+  for (const [name,selector] of Object.entries({settings:"#settings-modal > .settings-panel",library:"#library-modal > .settings-panel",pages:"#pages-modal > .settings-panel",account:"#account-dialog > .settings-panel",help:"#ai-help-bubble",notice:"#playback-notice",quality:"#player-quality-menu"})) {
     const surface = document.querySelector?.<HTMLElement>(selector);
     const rect = surface?.getBoundingClientRect?.();
     if (!surface || !rect || rect.width <= 0 || rect.height <= 0) continue;

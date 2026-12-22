@@ -7,18 +7,47 @@ import type { DeepReadonly } from "../../store/state-store.ts";
 
 const audioQualityOptions = {
   highest: { label: "自动", description: "按可用的最高音质" },
+  hires: { label: "Hi-Res 无损", description: "FLAC · 需大会员及视频支持" },
   "192k": { label: "高品质", description: "AAC · 192 kbps" },
   "132k": { label: "标准", description: "AAC · 132 kbps" },
   "64k": { label: "省流", description: "AAC · 64 kbps" },
 } satisfies Record<CommandContract.AudioQuality, { label: string; description: string }>;
 
 const compatibilityQualityHint = "通过兼容通道播放，音质以实际为准";
-const qualityByAudioId: Partial<Record<number, CommandContract.AudioQuality>> = { 30280: "192k", 30232: "132k", 30216: "64k" };
+const qualityByAudioId: Partial<Record<number, CommandContract.AudioQuality>> = { 30251: "hires", 30280: "192k", 30232: "132k", 30216: "64k" };
+const qualityTrackOrder: readonly (readonly [number, Exclude<CommandContract.AudioQuality, "highest">])[] = [
+  [30251, "hires"],
+  [30280, "192k"],
+  [30232, "132k"],
+  [30216, "64k"],
+];
 
 function projectAudioQualityLabel({ audioId, isFallback }: PlaybackDisplaySnapshot["audioQuality"]): string {
   if (isFallback) return "兼容";
+  if (audioId === 30251) return "Hi-Res";
   const quality = audioId === null ? undefined : qualityByAudioId[audioId];
   return quality ? audioQualityOptions[quality].label : "音质";
+}
+
+function projectQualityMenuOptions(
+  availableAudioIds: readonly number[],
+): readonly Readonly<{ value: CommandContract.AudioQuality; label: string; description: string }>[] {
+  const result: { value: CommandContract.AudioQuality; label: string; description: string }[] = [
+    { value: "highest", ...audioQualityOptions.highest },
+  ];
+  if (availableAudioIds.length === 0) {
+    for (const value of ["192k", "132k", "64k"] as const) {
+      result.push({ value, ...audioQualityOptions[value] });
+    }
+    return result;
+  }
+  const available = new Set(availableAudioIds);
+  for (const [audioId, value] of qualityTrackOrder) {
+    if (available.has(audioId)) {
+      result.push({ value, ...audioQualityOptions[value] });
+    }
+  }
+  return result;
 }
 
 function projectPlaybackControls(queue: PlaybackQueueSnapshot, session: DeepReadonly<PlaybackSessionState>, favorites: ReadonlySet<string>) {
@@ -51,4 +80,4 @@ function renderPlaybackMediaSession(state: PlaybackDisplaySnapshot, previous: Pl
   if (state.view.sessionVersion && state.view.sessionVersion !== previous?.view.sessionVersion) bindings.setPlaybackState(state.sessionState);
   if (state.view.positionVersion && state.view.positionVersion !== previous?.view.positionVersion) bindings.setPosition(state.position);
 }
-export { audioQualityOptions, compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackControls, projectPlaybackProgress, renderPlaybackMediaSession };
+export { audioQualityOptions, compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackControls, projectPlaybackProgress, projectQualityMenuOptions, renderPlaybackMediaSession };

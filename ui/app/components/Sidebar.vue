@@ -1,10 +1,27 @@
 <script setup lang="ts">
+import { ref, watch } from "vue";
 import type { SidebarPresentation } from "../shell-stages.ts";
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
 import type { ShellProjection } from "../shell-projection.ts";
 import CoverImage from "../../features/library/components/CoverImage.vue";
 import Icon from "./Icon.vue";
-defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;sync:ShellProjection["sync"];onSync:()=>void}>();
+const props = defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;sync:ShellProjection["sync"];onSync:()=>void;account:ApplicationSnapshot["account"];onAccount:()=>void}>();
+const avatarFailed = ref(false);
+watch(() => props.account.profile?.avatarUrl, () => { avatarFailed.value = false; });
+function accountLabel(): string {
+  if (props.account.status === "authenticated" && props.account.profile) return props.account.profile.uname;
+  if (props.account.status === "expired") return "登录已失效";
+  return "登录";
+}
+function accountTitle(): string {
+  if (props.account.status === "authenticated" && props.account.profile) {
+    return props.account.profile.vipActive
+      ? `${props.account.profile.uname}（${props.account.profile.vipLabel || "大会员"}）`
+      : props.account.profile.uname;
+  }
+  if (props.account.status === "expired") return "登录状态已失效，点击重新登录";
+  return "扫码登录 B 站账号";
+}
 </script>
 <template>
 <aside id="sidebar" class="sidebar panel" aria-label="侧边栏">
@@ -62,6 +79,30 @@ defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationS
           <button id="open-settings-button" :aria-label="model.initialized ? '设置' : undefined" :title="model.initialized ? '设置' : undefined" class="nav-item" :class="{ active: currentView === 'settings' }" :aria-current="currentView === 'settings' ? 'page' : undefined" type="button">
             <Icon name="settings" :size="15" />
             <span>设置</span>
+          </button>
+          <button
+            id="sidebar-account-button"
+            class="sidebar-account-button ds-body"
+            :class="{ 'is-authenticated': account.status === 'authenticated', 'is-expired': account.status === 'expired' }"
+            :aria-label="accountTitle()"
+            :title="accountTitle()"
+            type="button"
+            @click="onAccount"
+          >
+            <img
+              v-if="account.status === 'authenticated' && account.profile?.avatarUrl && !avatarFailed"
+              class="sidebar-account-avatar"
+              :src="account.profile.avatarUrl"
+              alt=""
+              width="20"
+              height="20"
+              referrerpolicy="no-referrer"
+              @error="avatarFailed = true"
+            />
+            <Icon v-else-if="account.status === 'expired'" name="alertCircle" :size="15" />
+            <Icon v-else name="user" :size="15" />
+            <span class="sidebar-account-name">{{ accountLabel() }}</span>
+            <span v-if="!model.collapsed && account.status === 'authenticated' && account.profile?.vipActive" class="sidebar-account-vip-dot" aria-hidden="true"></span>
           </button>
         </div>
         <div id="sidebar-resize" role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical" aria-controls="sidebar" aria-valuemin="72" aria-valuemax="320" :aria-valuenow="String(model.width)" :aria-valuetext="model.initialized ? model.collapsed ? '已折叠，按右方向键展开' : model.width+' 像素' : undefined" tabindex="0"></div>

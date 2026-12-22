@@ -5,6 +5,7 @@ type SettingsCallbacks = {
   selectCategory(category: SettingsCategory, mobileDetail?: boolean): void;
   mobileBack(): void;
   closeSettings(): void;
+  openAccount(): void;
   checkUpdate(): void;
   openUpdateDownload(): void;
   quality(value: string): void;
@@ -25,6 +26,7 @@ const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   selectCategory: (category, mobileDetail) => settingsHandlers.selectCategory?.(category, mobileDetail),
   mobileBack: () => settingsHandlers.mobileBack?.(),
   closeSettings: () => settingsHandlers.closeSettings?.(),
+  openAccount: () => settingsHandlers.openAccount?.(),
   checkUpdate: () => settingsHandlers.checkUpdate?.(),
   openUpdateDownload: () => settingsHandlers.openUpdateDownload?.(),
   quality: value => settingsHandlers.quality?.(value),

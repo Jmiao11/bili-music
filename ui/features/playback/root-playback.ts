@@ -117,7 +117,7 @@ function qualityMenuKeydown(event: KeyboardEvent): void {
   } else if ((event.key === "Enter" || event.key === " ") && current >= 0) {
     event.preventDefault(); event.stopPropagation();
     const quality = items[current]?.dataset.quality;
-    if (quality === "highest" || quality === "192k" || quality === "132k" || quality === "64k") chooseAudioQuality(quality);
+    if (quality === "highest" || quality === "hires" || quality === "192k" || quality === "132k" || quality === "64k") chooseAudioQuality(quality);
   }
 }
 function toggleAudioQualityMenu(): void {

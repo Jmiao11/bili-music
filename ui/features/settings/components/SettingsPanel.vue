@@ -5,6 +5,7 @@ import type { HomeSnapshot } from "../../../store/app-state.ts";
 import type { SettingsControls } from "../settings-controls.ts";
 import type { SettingsCategory, SettingsSnapshot } from "../settings-state.ts";
 import type { SettingsCallbacks } from "../root-settings.ts";
+import type { AccountSnapshot } from "../../account/account-state.ts";
 import Icon from "../../../app/components/Icon.vue";
 import DsButton from "../../../shared/DsButton.vue";
 import DsIconButton from "../../../shared/DsIconButton.vue";
@@ -30,6 +31,7 @@ const props = defineProps<{
   normalizationVersion: number;
   update: HomeSnapshot["update"];
   aiConfigured?: boolean;
+  account?: AccountSnapshot;
 }>();
 
 const categories: readonly Readonly<{
@@ -183,6 +185,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
             :normalization="normalization"
             :normalization-version="normalizationVersion"
             :ai-configured="aiConfigured ?? false"
+            :account="account"
           />
         </section>
 

@@ -1,4 +1,5 @@
 import { installQueueDrawerPlayback } from "../features/playback/queue-drawer.ts";
+import { initializeAccountOnStartup, installAccountController } from "../features/account/account-controller.ts";
 import { clearPlaybackQueue, playListItem, queueVideoNext, playQueueIndex, removeQueueEntries, removeQueueEntry } from "../features/playback/playback-core.ts";
 import { installRecentController } from "../features/recent/recent-controller.ts";
 import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/root-lists.ts";
@@ -29,6 +30,7 @@ import { installPlaybackCloseFlush } from "./window-controls.ts";
 import { flushPlaybackProgressOnClose, restartRememberedPlayback, saveRememberedProgress, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
 initializeRootLists();
+installAccountController();
 installRecentController(readApplicationStore(), window);
 installLibraryFilter(readApplicationStore(), cancelLibraryFilterDrag);
 installTrackSelection(readApplicationStore());
@@ -327,7 +329,10 @@ getApplicationStore();
 void checkForUpdate();
 const initialHome = getApplicationStore().actions.refreshAiKeyState(true);
 installHeaderDiscovery(headerCallbacks);
-void windowReady.then(() => window.requestAnimationFrame(initializeDiscoveryHeader));
+void windowReady.then(() => {
+  window.requestAnimationFrame(initializeDiscoveryHeader);
+  void initializeAccountOnStartup();
+});
 let channelObserver: IntersectionObserver | null = null;
 let channelObservationPending = false;
 function stopChannelObserver(): void {

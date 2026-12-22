@@ -23,6 +23,7 @@ async function settingsReply(command: string, args: Record<string, unknown> = {}
   if (command === "get_stream_source") return "guest";
   if (command === "set_stream_source") return args.source;
   if (command === "get_yt_dlp_availability") return { available: true };
+  if (command === "get_account_status") return { status: "guest", profile: null, health: "idle", notice: null, activePlaybackSource: "guest", cookiesFileState: "missing", generation: 0, checkedAt: null };
   if (command === "choose_background_image") return { path: "X:/test/背景.jpg", displayName: "背景.jpg", dataUrl: "data:image/jpeg;base64,/9j/2Q==", width: 2, height: 3 };
   return responses()(command);
 }

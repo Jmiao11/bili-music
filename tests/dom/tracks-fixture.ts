@@ -105,6 +105,7 @@ async function fixture(options: { coverCounters?: boolean; queueLifecycle?: bool
     if (command === "get_audio_cache_usage") return { bytes: 0, items: 0 };
     if (command === "get_yt_dlp_availability") return { available: true };
     if (command === "get_stream_source") return "auto";
+    if (command === "get_account_status") return { status: "guest", profile: null, health: "idle", notice: null, activePlaybackSource: "guest", cookiesFileState: "missing", generation: 0, checkedAt: null };
     if (command === "set_taskbar_playback_state") return null;
     throw Error("Unconfigured fixture IPC: " + command);
   };
@@ -222,6 +223,7 @@ function responses(items = [track(1)]) {
     if (command === "get_video_meta") return videoMeta;
     if (command === "get_video_pages") return videoMeta.pages.map(page => ({ ...page, durationSeconds: page.duration }));
     if (command === "prepare_audio") return { audioUrl: "http://127.0.0.1/audio/fixture", title: items[0]?.title, uploader: "作者", thumbnailUrl: "", durationSeconds: 60 };
+    if (command === "get_account_status") return { status: "guest", profile: null, health: "idle", notice: null, activePlaybackSource: "guest", cookiesFileState: "missing", generation: 0, checkedAt: null };
     if (command === "toggle_favorite") return { favorited: true, items };
     return null;
   };

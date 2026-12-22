@@ -4,7 +4,7 @@ import { snapshotForLibrary } from "../../shared/track-utils.ts";
 type PlaybackMediaObservation = { currentTime: number; duration: number; paused: boolean; ended: boolean; playbackRate: number };
 type PlaybackSessionTrack = { hasCurrent: boolean; title: string; uploader: string; thumbnailUrl: string };
 function initialPlaybackDisplayState() {
-  const audioQuality = { preference: "highest" as CommandContract.AudioQuality, audioId: null as number | null, isFallback: false };
+  const audioQuality = { preference: "highest" as CommandContract.AudioQuality, audioId: null as number | null, isFallback: false, availableAudioIds: [] as number[] };
   return { currentTime: 0, duration: NaN, paused: true, ended: false, playbackRate: 1, isPlaying: false, buttonPlaying: false, isSeeking: false,
     audioQuality, audioQualityMenu: null as { left: number; bottom: number } | null, renderedTrack: { title: "尚未播放", uploader: "—", thumbnailUrl: "", videoTitle: "", actionTrack: null as CommandContract.TrackSnapshotInput | null },
     currentTrack: { bvid: "", title: "尚未播放", uploader: "—", thumbnailUrl: "", durationSeconds: 0, hasCurrent: false, actionTrack: null as CommandContract.TrackSnapshotInput | null },
@@ -19,7 +19,9 @@ type PlaybackDisplaySnapshot = DeepReadonly<ReturnType<typeof initialPlaybackDis
 function createPlaybackDisplayActions(read: () => PlaybackDisplaySnapshot, commit: (state: PlaybackDisplaySnapshot) => void) {
   const observed = (media: PlaybackMediaObservation) => ({ ...read(), ...media, isPlaying: !media.paused && !media.ended });
   return {
-    setAudioQuality(audioQuality: PlaybackDisplaySnapshot["audioQuality"]) { commit({ ...read(), audioQuality }); },
+    setAudioQuality(audioQuality: Omit<PlaybackDisplaySnapshot["audioQuality"], "availableAudioIds"> & { availableAudioIds?: readonly number[] }) {
+      commit({ ...read(), audioQuality: { ...audioQuality, availableAudioIds: [...(audioQuality.availableAudioIds ?? [])] } });
+    },
     setAudioQualityMenu(audioQualityMenu: PlaybackDisplaySnapshot["audioQualityMenu"]) { commit({ ...read(), audioQualityMenu }); },
     setTrackDuration(durationText: string) {
       const state = read(); commit({ ...state, presentation: { ...state.presentation, duration: durationText } });
@@ -39,7 +41,7 @@ function createPlaybackDisplayActions(read: () => PlaybackDisplaySnapshot, commi
     clearRenderedPlayback() {
       const state = read(), blank = initialPlaybackDisplayState();
       commit({ ...blank,
-        audioQuality: { ...state.audioQuality, audioId: null, isFallback: false },
+        audioQuality: { ...state.audioQuality, audioId: null, isFallback: false, availableAudioIds: [] },
         presentation: { ...blank.presentation, immersiveHidden: state.presentation.immersiveHidden, immersiveOpen: state.presentation.immersiveOpen },
         view: { ...state.view, progressVersion: state.view.progressVersion + 1, buttonVersion: state.view.buttonVersion + 1,
           trackVersion: state.view.trackVersion + 1, sessionVersion: state.view.sessionVersion + 1,

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod ai;
 mod appearance;
 mod audio_cache;
@@ -76,6 +77,8 @@ fn main() {
     }
     let guest =
         Arc::new(GuestPlayurlClient::new().expect("failed to create the guest playurl client"));
+    let account = account::AccountService::new(cookie_path.clone())
+        .expect("failed to create the account client");
     let search = SearchClient::new(cookie_path, Arc::clone(&guest))
         .expect("failed to create the search client");
     let ranking =
@@ -99,6 +102,7 @@ fn main() {
             }
         })
         .manage(AppState {
+            account,
             loudness_busy: Arc::new(AtomicBool::new(false)),
             cache_busy: Arc::new(AtomicBool::new(false)),
             proxy,
@@ -137,6 +141,11 @@ fn main() {
             mini_player::open_mini_player,
             mini_player::mini_player_ready,
             mini_player::exit_mini_player,
+            account::get_account_status,
+            account::refresh_account_profile,
+            account::account_qr_generate,
+            account::account_qr_poll,
+            account::account_logout,
             resolve::prepare_audio,
             analyze_track_loudness,
             audio_cache::cache_track_audio,

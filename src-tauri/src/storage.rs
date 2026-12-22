@@ -739,6 +739,7 @@ mod tests {
             ("lyrics.rs", "clear_lyrics_cache"),      // lyrics/<id>.json subdirectory.
             ("loudness.rs", "local_audio_source"),    // Reading an audio-cache file for analysis.
             ("proxy.rs", "proxy_local_audio"), // Playback core: serving a local audio-cache file.
+            ("proxy.rs", "open_detached_local_stream"), // Playback core: retaining a handle for active private cache playback.
             ("search.rs", "read_netscape_cookies"), // External cookie file, not stored application data.
             ("library/backup.rs", "export_data_blocking"), // User-selected ZIP output, outside snapshot lock.
             ("library/backup.rs", "import_data_blocking"), // User-selected ZIP input, decompressed outside lock.

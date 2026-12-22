@@ -1,0 +1,668 @@
+mod client;
+mod credentials;
+
+use crate::{audio_cache, AppState};
+use bilibili_music_core::{inspect_cookie_file_status, CookieFileStatus};
+use client::{AccountClient, NavOutcome};
+use credentials::{AccountCredentialStore, AccountCredentials, KeyringAccountCredentialStore};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::RwLock;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AccountProfile {
+    pub mid: u64,
+    pub uname: String,
+    pub avatar_url: String,
+    pub level: u32,
+    pub senior_member: bool,
+    pub vip_active: bool,
+    pub vip_type: u32,
+    pub vip_label: Option<String>,
+    pub vip_theme: Option<String>,
+    pub vip_due_date: Option<u64>,
+}
+
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum AccountAuthStatus {
+    #[default]
+    Guest,
+    Authenticated,
+    Expired,
+}
+
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum AccountSyncHealth {
+    #[default]
+    Idle,
+    Ok,
+    #[serde(rename = "network_error")]
+    NetworkError,
+    Restricted,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AccountStatusView {
+    pub generation: u64,
+    pub status: AccountAuthStatus,
+    pub profile: Option<AccountProfile>,
+    pub health: AccountSyncHealth,
+    pub notice: Option<String>,
+    pub active_playback_source: String,
+    pub cookies_file_state: CookieFileStatus,
+    pub checked_at: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct QrLoginSession {
+    pub key: String,
+    pub qr_size: u32,
+    pub qr_path: String,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum QrPollStatus {
+    Waiting,
+    Scanned,
+    Authenticated,
+    Expired,
+    Restricted,
+    Error,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct QrPollResult {
+    pub status: QrPollStatus,
+    pub message: String,
+    pub account: Option<AccountStatusView>,
+}
+
+impl QrPollResult {
+    fn new(status: QrPollStatus, account: Option<AccountStatusView>) -> Self {
+        let message = match status {
+            QrPollStatus::Waiting => "请使用哔哩哔哩 App 扫码",
+            QrPollStatus::Scanned => "已扫码，请在手机上确认登录",
+            QrPollStatus::Expired => "二维码已过期，请刷新重试",
+            QrPollStatus::Restricted => "扫码登录暂时受限，请稍后再试",
+            QrPollStatus::Error => "扫码登录失败，请重试",
+            QrPollStatus::Authenticated => "登录成功",
+        };
+        Self {
+            status,
+            message: message.into(),
+            account,
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+pub(crate) struct PlaybackAuth {
+    pub uid: u64,
+    pub cookie_header: String,
+}
+
+pub(crate) struct GenerationGuard<'a> {
+    _guard: tokio::sync::RwLockReadGuard<'a, AccountInternalState>,
+}
+
+#[derive(Default)]
+struct AccountInternalState {
+    loaded: bool,
+    credentials: Option<AccountCredentials>,
+    profile: Option<AccountProfile>,
+    status: AccountAuthStatus,
+    health: AccountSyncHealth,
+    notice: Option<String>,
+    checked_at: Option<u64>,
+    auth_wbi_cache: Option<String>,
+}
+
+pub(crate) struct AccountService {
+    generation: AtomicU64,
+    state: RwLock<AccountInternalState>,
+    store: Box<dyn AccountCredentialStore>,
+    client: AccountClient,
+    cookie_path: PathBuf,
+}
+
+impl AccountService {
+    pub(crate) fn new(cookie_path: PathBuf) -> Result<Self, String> {
+        Ok(Self {
+            generation: AtomicU64::new(0),
+            state: RwLock::default(),
+            store: Box::new(KeyringAccountCredentialStore),
+            client: AccountClient::new(
+                "https://passport.bilibili.com",
+                "https://api.bilibili.com",
+            )?,
+            cookie_path,
+        })
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    async fn ensure_loaded(&self) {
+        if self.state.read().await.loaded {
+            return;
+        }
+        let mut state = self.state.write().await;
+        if !state.loaded {
+            match self.store.load() {
+                Ok(Some(creds)) => {
+                    state.status = AccountAuthStatus::Authenticated;
+                    state.credentials = Some(creds);
+                }
+                Ok(None) => {}
+                Err(message) => state.notice = Some(message),
+            }
+            state.loaded = true;
+        }
+    }
+
+    fn view(&self, state: &AccountInternalState) -> AccountStatusView {
+        AccountStatusView {
+            generation: self.generation(),
+            status: state.status,
+            profile: state.profile.clone(),
+            health: state.health,
+            notice: state.notice.clone(),
+            active_playback_source: if state.status == AccountAuthStatus::Authenticated {
+                "account"
+            } else {
+                "guest"
+            }
+            .into(),
+            cookies_file_state: inspect_cookie_file_status(&self.cookie_path),
+            checked_at: state.checked_at,
+        }
+    }
+
+    async fn status(&self) -> AccountStatusView {
+        self.ensure_loaded().await;
+        self.view(&*self.state.read().await)
+    }
+
+    pub(crate) async fn active_playback_auth(&self) -> (u64, Option<PlaybackAuth>) {
+        self.ensure_loaded().await;
+        let state = self.state.read().await;
+        let auth = state
+            .credentials
+            .as_ref()
+            .filter(|_| state.status == AccountAuthStatus::Authenticated)
+            .and_then(|creds| {
+                Some(PlaybackAuth {
+                    uid: creds.uid()?,
+                    cookie_header: creds.cookie_header(),
+                })
+            });
+        (self.generation(), auth)
+    }
+
+    // 读取代际与落盘之间保持读锁，避免退出清理后旧请求又写回。
+    pub(crate) async fn with_generation<T>(
+        &self,
+        expected: u64,
+        write: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let _guard = self.lock_generation(expected).await?;
+        Some(write())
+    }
+
+    // 在持有账号状态读锁期间确认账号代际未变，避免退出或切号清理与在途取流注册交错。
+    pub(crate) async fn lock_generation(&self, expected: u64) -> Option<GenerationGuard<'_>> {
+        let guard = self.state.read().await;
+        (self.generation() == expected).then_some(GenerationGuard { _guard: guard })
+    }
+
+    async fn refresh_profile(&self) -> AccountStatusView {
+        self.ensure_loaded().await;
+        let (expected, creds) = {
+            let state = self.state.read().await;
+            let Some(creds) = &state.credentials else {
+                return self.view(&state);
+            };
+            (self.generation(), creds.clone())
+        };
+        let outcome = self.client.fetch_nav(&creds).await;
+        let mut state = self.state.write().await;
+        if self.generation() != expected {
+            return self.view(&state);
+        }
+        match outcome {
+            NavOutcome::Authenticated { profile, mixin_key } => {
+                state.profile = Some(profile);
+                state.auth_wbi_cache = mixin_key;
+                state.status = AccountAuthStatus::Authenticated;
+                state.health = AccountSyncHealth::Ok;
+                state.notice = None;
+                state.checked_at = Some(now_ms());
+            }
+            NavOutcome::Expired => {
+                state.status = AccountAuthStatus::Expired;
+                state.health = AccountSyncHealth::Ok;
+                state.notice = Some("登录已过期，请重新扫码".into());
+            }
+            NavOutcome::Restricted => {
+                state.health = AccountSyncHealth::Restricted;
+                state.notice = Some("账号状态刷新暂时受限，请稍后再试".into());
+            }
+            NavOutcome::TransientError(message) => {
+                state.health = AccountSyncHealth::NetworkError;
+                state.notice = Some(message);
+            }
+        }
+        self.view(&state)
+    }
+
+    async fn qr_poll(&self, key: &str) -> Result<QrPollResult, String> {
+        let expected = self.generation();
+        let mut creds = match self.client.poll(key).await {
+            Ok(creds) => creds,
+            Err(status) => return Ok(QrPollResult::new(status, None)),
+        };
+        let (profile, mixin_key) = match self.client.fetch_nav(&creds).await {
+            NavOutcome::Authenticated { profile, mixin_key } => (profile, mixin_key),
+            NavOutcome::Restricted => return Ok(QrPollResult::new(QrPollStatus::Restricted, None)),
+            _ => return Ok(QrPollResult::new(QrPollStatus::Error, None)),
+        };
+        let mut state = self.state.write().await;
+        if self.generation() != expected {
+            return Ok(QrPollResult::new(QrPollStatus::Error, None));
+        }
+        creds.dede_user_id = profile.mid.to_string();
+        self.store.save(&creds)?;
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        let cleanup = audio_cache::clear_account_cache();
+        *state = AccountInternalState {
+            loaded: true,
+            credentials: Some(creds),
+            profile: Some(profile),
+            status: AccountAuthStatus::Authenticated,
+            health: AccountSyncHealth::Ok,
+            checked_at: Some(now_ms()),
+            auth_wbi_cache: mixin_key,
+            notice: None,
+        };
+        cleanup?;
+        Ok(QrPollResult::new(
+            QrPollStatus::Authenticated,
+            Some(self.view(&state)),
+        ))
+    }
+
+    pub(crate) async fn logout(&self) -> Result<AccountStatusView, String> {
+        let mut state = self.state.write().await;
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        let cleared = self.store.clear();
+        *state = AccountInternalState {
+            loaded: true,
+            ..Default::default()
+        };
+        let cleanup = audio_cache::clear_account_cache();
+        cleared?;
+        cleanup?;
+        Ok(self.view(&state))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test(base: &str) -> Self {
+        Self {
+            generation: AtomicU64::new(0),
+            state: RwLock::default(),
+            store: Box::<credentials::MemoryAccountCredentialStore>::default(),
+            client: AccountClient::new(base, base).unwrap(),
+            cookie_path: std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn set_test_authenticated(&self, uid: u64) -> u64 {
+        let mut state = self.state.write().await;
+        let next = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let creds = AccountCredentials {
+            sessdata: format!("synthetic-session-{uid}"),
+            bili_jct: String::new(),
+            dede_user_id: uid.to_string(),
+            dede_user_id_ck_md5: String::new(),
+            refresh_token: None,
+            saved_at: 1,
+        };
+        self.store.save(&creds).unwrap();
+        *state = AccountInternalState {
+            loaded: true,
+            credentials: Some(creds),
+            profile: None,
+            status: AccountAuthStatus::Authenticated,
+            health: AccountSyncHealth::Ok,
+            notice: None,
+            checked_at: Some(1),
+            auth_wbi_cache: None,
+        };
+        next
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn get_account_status(
+    state: tauri::State<'_, AppState>,
+) -> Result<AccountStatusView, String> {
+    Ok(state.account.status().await)
+}
+
+#[tauri::command]
+pub(crate) async fn refresh_account_profile(
+    state: tauri::State<'_, AppState>,
+) -> Result<AccountStatusView, String> {
+    Ok(state.account.refresh_profile().await)
+}
+
+#[tauri::command]
+pub(crate) async fn account_qr_generate(
+    state: tauri::State<'_, AppState>,
+) -> Result<QrLoginSession, String> {
+    state.account.client.generate().await
+}
+
+#[tauri::command]
+pub(crate) async fn account_qr_poll(
+    state: tauri::State<'_, AppState>,
+    key: String,
+) -> Result<QrPollResult, String> {
+    state.account.qr_poll(&key).await
+}
+
+#[tauri::command]
+pub(crate) async fn account_logout(
+    state: tauri::State<'_, AppState>,
+) -> Result<AccountStatusView, String> {
+    state.account.logout().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        http::{HeaderMap, Uri},
+        response::{IntoResponse, Response},
+        routing::get,
+        Json, Router,
+    };
+    use serde_json::json;
+    use tokio::sync::{mpsc, oneshot};
+
+    type Requests = mpsc::UnboundedReceiver<(Uri, HeaderMap, oneshot::Sender<Response>)>;
+
+    async fn setup() -> (AccountService, Requests) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let app = Router::new().fallback(get(move |uri: Uri, headers: HeaderMap| {
+            let tx = tx.clone();
+            async move {
+                let (reply, response) = oneshot::channel();
+                tx.send((uri, headers, reply)).unwrap();
+                response.await.unwrap()
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let account = AccountService::test(&format!("http://{}", listener.local_addr().unwrap()));
+        crate::storage::set_test_root(account.cookie_path.with_extension("empty"));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (account, rx)
+    }
+
+    fn creds() -> AccountCredentials {
+        AccountCredentials {
+            sessdata: "synthetic".into(),
+            bili_jct: String::new(),
+            dede_user_id: "77".into(),
+            dede_user_id_ck_md5: String::new(),
+            refresh_token: None,
+            saved_at: 1,
+        }
+    }
+
+    fn nav() -> Response {
+        Json(json!({"code":0, "data":{
+            "isLogin":true,"mid":42,"uname":"示例","face":"http://example.invalid/face",
+            "level_info":{"current_level":6},"is_senior_member":1,
+            "vip":{"status":1,"type":2,"label":{"text":"会员","label_theme":"annual"}},
+            "vipDueDate":1800000000000_u64,
+            "wbi_img":{"img_url":"https://example.invalid/0123456789abcdef0123456789abcdef.png",
+                       "sub_url":"https://example.invalid/abcdef0123456789abcdef0123456789.png"}
+        }}))
+        .into_response()
+    }
+
+    async fn answer_poll(rx: &mut Requests) -> oneshot::Sender<Response> {
+        let (uri, headers, reply) = rx.recv().await.unwrap();
+        assert_eq!(
+            uri,
+            "/x/passport-login/web/qrcode/poll?qrcode_key=test%26key"
+        );
+        assert!(!headers.contains_key("cookie"));
+        let mut response = Json(json!({"code":0,"data":{"code":0,
+            "url":"https://example.invalid/?SESSDATA=ignored&DedeUserID=42&DedeUserID__ckMd5=hash",
+            "refresh_token":"private-refresh"}}))
+        .into_response();
+        response.headers_mut().append(
+            "set-cookie",
+            "SESSDATA=private-session; HttpOnly".parse().unwrap(),
+        );
+        response.headers_mut().append(
+            "set-cookie",
+            "bili_jct=private-jct; Path=/".parse().unwrap(),
+        );
+        reply.send(response).unwrap();
+        let (uri, headers, reply) = rx.recv().await.unwrap();
+        assert_eq!(uri, "/x/web-interface/nav");
+        assert!(headers["cookie"] == "SESSDATA=private-session; bili_jct=private-jct; DedeUserID=42; DedeUserID__ckMd5=hash");
+        assert_eq!(
+            headers["user-agent"],
+            bilibili_music_core::DESKTOP_USER_AGENT
+        );
+        assert_eq!(headers["referer"], bilibili_music_core::BILIBILI_REFERER);
+        reply
+    }
+
+    #[tokio::test]
+    async fn local_status_login_profile_and_logout_keep_credentials_private() {
+        let (service, mut rx) = setup().await;
+        assert_eq!(
+            service.refresh_profile().await.status,
+            AccountAuthStatus::Guest
+        );
+        assert!(rx.try_recv().is_err());
+        let (session, _) = tokio::join!(service.client.generate(), async {
+            let (uri, _, reply) = rx.recv().await.unwrap();
+            assert_eq!(uri, "/x/passport-login/web/qrcode/generate");
+            reply.send(Json(json!({"code":0,"data":{"qrcode_key":"test&key","url":"https://example.invalid/qr"}})).into_response()).unwrap();
+        });
+        let session = session.unwrap();
+        assert!(session.qr_size >= 25 && session.qr_path.starts_with("M2 2h7v1h-7z"));
+        let (result, _) = tokio::join!(service.qr_poll(&session.key), async {
+            answer_poll(&mut rx).await.send(nav()).unwrap();
+        });
+        let result = result.unwrap();
+        assert_eq!(result.status, QrPollStatus::Authenticated);
+        assert!(!serde_json::to_string(&result).unwrap().contains("private-"));
+        let profile = result.account.unwrap().profile.unwrap();
+        assert_eq!((profile.mid, profile.level, profile.vip_type), (42, 6, 2));
+        assert!(profile.senior_member && profile.vip_active);
+        assert_eq!(profile.avatar_url, "https://example.invalid/face");
+        assert_eq!(profile.vip_label.as_deref(), Some("会员"));
+        assert_eq!(profile.vip_theme.as_deref(), Some("annual"));
+        assert_eq!(profile.vip_due_date, Some(1800000000000));
+        assert_eq!(
+            service
+                .state
+                .read()
+                .await
+                .auth_wbi_cache
+                .as_ref()
+                .unwrap()
+                .len(),
+            32
+        );
+        let stored = service.store.load().unwrap().unwrap();
+        assert!(stored.refresh_token.as_deref() == Some("private-refresh"));
+        assert_eq!(format!("{stored:?}").matches("[REDACTED]").count(), 5);
+        assert!(!format!("{stored:?}").contains("private-"));
+        let (generation, auth) = service.active_playback_auth().await;
+        assert_eq!((generation, auth.unwrap().uid), (1, 42));
+        let view = service.logout().await.unwrap();
+        assert_eq!(
+            (view.generation, view.status),
+            (2, AccountAuthStatus::Guest)
+        );
+        assert!(view.profile.is_none() && service.store.load().unwrap().is_none());
+        assert!(service.active_playback_auth().await.1.is_none());
+        assert!(service.state.read().await.auth_wbi_cache.is_none());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn poll_maps_codes_and_stops_before_extracting_restricted_sessions() {
+        use QrPollStatus::*;
+        let (service, mut rx) = setup().await;
+        for (body, expected) in [
+            (json!({"code":0,"data":{"code":86101}}), Waiting),
+            (json!({"code":0,"data":{"code":86090}}), Scanned),
+            (json!({"code":0,"data":{"code":86038}}), Expired),
+            (json!({"code":0,"data":{"code":0}}), Error),
+            (
+                json!({"code":0,"data":{"code":0,"captcha":"required"}}),
+                Restricted,
+            ),
+            (json!({"code":-412}), Restricted),
+            (json!({"code":0,"data":{"code":-352}}), Restricted),
+        ] {
+            let (poll, _) = tokio::join!(service.qr_poll("key"), async {
+                rx.recv()
+                    .await
+                    .unwrap()
+                    .2
+                    .send(Json(body).into_response())
+                    .unwrap();
+            });
+            let result = poll.unwrap();
+            assert_eq!(result.status, expected);
+            assert!(result.account.is_none());
+        }
+        assert_eq!(service.generation(), 0);
+    }
+
+    #[tokio::test]
+    async fn only_explicit_unrestricted_logout_expires_credentials() {
+        use AccountSyncHealth::*;
+        let (service, mut rx) = setup().await;
+        service.store.save(&creds()).unwrap();
+        assert_eq!(service.status().await.active_playback_source, "account");
+        assert!(rx.try_recv().is_err());
+        for (response, health) in [
+            (Json(json!({"code":0,"data":{"isLogin":true,"mid":77,"uname":"user","vipStatus":1,"vipType":1,"vip_label":{"text":"vip"},"vipDueDate":0}})).into_response(), Ok),
+            (axum::http::StatusCode::PRECONDITION_FAILED.into_response(), Restricted),
+            (Json(json!({"code":-101,"data":{"v_voucher":"verify"}})).into_response(), Restricted),
+            (Json(json!({"code":0,"data":{"isLogin":false,"geetest":{"id":1}}})).into_response(), Restricted),
+            (Json(json!({"code":-352})).into_response(), Restricted),
+            (Json(json!({"code":-101,"ga_data":"verify"})).into_response(), Restricted),
+            (axum::http::StatusCode::BAD_GATEWAY.into_response(), NetworkError),
+            ("bad json private-body".into_response(), NetworkError),
+            (Json(json!({"code":0,"data":{}})).into_response(), NetworkError),
+        ] {
+            let (view, _) = tokio::join!(service.refresh_profile(), async {
+                rx.recv().await.unwrap().2.send(response).unwrap();
+            });
+            assert_eq!(view.health, health);
+            assert_eq!(view.status, AccountAuthStatus::Authenticated);
+            let profile = view.profile.unwrap();
+            assert!(profile.vip_active && profile.vip_due_date.is_none());
+            assert_eq!(profile.vip_label.as_deref(), Some("vip"));
+            assert!(view.checked_at.is_some());
+            assert!(!view.notice.unwrap_or_default().contains("private-body"));
+            assert_eq!(service.active_playback_auth().await.1.unwrap().uid,77);
+        }
+        for body in [
+            json!({"code":-101}),
+            json!({"code":0,"data":{"isLogin":false}}),
+        ] {
+            let (view, _) = tokio::join!(service.refresh_profile(), async {
+                rx.recv()
+                    .await
+                    .unwrap()
+                    .2
+                    .send(Json(body).into_response())
+                    .unwrap();
+            });
+            assert_eq!(view.status, AccountAuthStatus::Expired);
+            assert_eq!(view.active_playback_source, "guest");
+            assert!(service.active_playback_auth().await.1.is_none());
+            assert!(service.store.load().unwrap().is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn late_refresh_and_poll_cannot_restore_logged_out_account() {
+        let (service, mut rx) = setup().await;
+        service.store.save(&creds()).unwrap();
+        let (view, _) = tokio::join!(service.refresh_profile(), async {
+            let reply = rx.recv().await.unwrap().2;
+            service.logout().await.unwrap();
+            reply
+                .send(Json(json!({"code":-101})).into_response())
+                .unwrap();
+        });
+        assert_eq!(view.status, AccountAuthStatus::Guest);
+        let (poll, _) = tokio::join!(service.qr_poll("test&key"), async {
+            let reply = answer_poll(&mut rx).await;
+            service.logout().await.unwrap();
+            reply.send(nav()).unwrap();
+        });
+        assert_eq!(poll.unwrap().status, QrPollStatus::Error);
+        assert_eq!(service.generation(), 2);
+        assert!(service.store.load().unwrap().is_none());
+        assert!(service.status().await.profile.is_none());
+    }
+
+    struct ReadOnlyStore;
+
+    impl AccountCredentialStore for ReadOnlyStore {
+        fn load(&self) -> Result<Option<AccountCredentials>, String> {
+            Ok(Some(creds()))
+        }
+        fn save(&self, _: &AccountCredentials) -> Result<(), String> {
+            Err("save failed".into())
+        }
+        fn clear(&self) -> Result<(), String> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_save_preserves_previous_session() {
+        let (mut service, mut rx) = setup().await;
+        service.store = Box::new(ReadOnlyStore);
+        assert_eq!(service.active_playback_auth().await.1.unwrap().uid, 77);
+        let (result, _) = tokio::join!(service.qr_poll("test&key"), async {
+            answer_poll(&mut rx).await.send(nav()).unwrap();
+        });
+        assert_eq!(result.err().as_deref(), Some("save failed"));
+        assert_eq!(service.generation(), 0);
+        assert_eq!(service.active_playback_auth().await.1.unwrap().uid, 77);
+    }
+}

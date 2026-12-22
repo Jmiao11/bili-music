@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 pub(super) struct AppState {
+    pub(crate) account: crate::account::AccountService,
     pub(crate) loudness_busy: Arc<AtomicBool>,
     pub(crate) cache_busy: Arc<AtomicBool>,
     pub(crate) proxy: ProxyState,

@@ -9,7 +9,7 @@ import type { SearchPageCommit } from "../search/search-state.ts";
 import { invoke } from "../../platform/runtime-api.ts";
 import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLAYBACK_STATE_SAVE_INTERVAL_MS } from "../../shared/controller-runtime.ts";
-import { createProgressRecorder, lufsToGain, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio } from "./playback-policy.ts";
+import { HIRES_AUDIO_ID, createProgressRecorder, isHiresDecodeError, lufsToGain, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio } from "./playback-policy.ts";
 import { clearPlaybackNotice, showPlaybackNotice } from "./playback-notice.ts";
 import type { PageSelection } from "../tracks/track-list-model.ts";
 import type { QueueInput } from "./playback-queue-state.ts";
@@ -25,7 +25,9 @@ type PlaybackStartPage = Partial<Omit<CommandContract.VideoPage, "page" | "cid">
 let cacheRequestPromise: Promise<void> | null = null;
 let recoveryPromise: Promise<void> | null = null;
 
-type AudioSource = Pick<CommandContract.AudioResponse, "audioUrl" | "audioId" | "isFallback">;
+type AudioSource = Pick<CommandContract.AudioResponse, "audioUrl" | "audioId" | "isFallback"> & {
+  availableAudioIds?: readonly number[];
+};
 type SourcePosition = { position: number; playing: boolean };
 type QualitySourceSwap = {
   version: number;
@@ -499,7 +501,12 @@ async function replaceAudioAndSeek(
   const isCurrent = ownsSource ?? (() => getRequestActions().isCurrent(version));
   const previousId = getApplicationStore().getState().playbackDisplay.audioQuality.audioId;
   getRequestActions().replaceAudio(info.audioUrl, performance.now());
-  getApplicationStore().actions.playbackDisplay.setAudioQuality({ preference, audioId: info.audioId ?? null, isFallback: info.isFallback ?? false });
+  getApplicationStore().actions.playbackDisplay.setAudioQuality({
+    preference,
+    audioId: info.audioId ?? null,
+    isFallback: info.isFallback ?? false,
+    availableAudioIds: visibleAvailableAudioIds(info.availableAudioIds),
+  });
   if (previousId !== (info.audioId ?? null)) {
     getSessionActions().setCacheRequested(false);
     getSessionActions().setLoudnessAnalyzed(false);
@@ -526,12 +533,18 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
   if (!video) return;
   const page = currentVideoPage();
   const quality = getApplicationStore().getState().playbackDisplay.audioQuality;
+  const startedAccount = getApplicationStore().getState().account;
+  const startedAuthenticated = startedAccount?.status === "authenticated";
+  const startedAccountEpoch = startedAccount?.epoch ?? 0;
+  const accountStale = () =>
+    startedAuthenticated && (getApplicationStore().getState().account?.epoch ?? 0) !== startedAccountEpoch;
   getSessionActions().setRecoveryAttempts(getSessionSnapshot().recoveryAttempts + 1);
   window.recordPlaybackDiag("audio-recovery", `start attempt=${getSessionSnapshot().recoveryAttempts} position=${position}`);
   try {
     const info = await invoke("prepare_audio", {
       ...(quality.preference !== "highest" ? { quality: quality.preference } : {}),
       ...(quality.audioId !== null ? { audioId: quality.audioId } : {}),
+      ...(supportsHiresPlayback() ? {} : { allowHires: false }),
       bvId: video.bvid,
       cid: page?.cid ?? null,
       cacheCid: currentAudioCacheCid(),
@@ -539,7 +552,7 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
       part: page?.part ?? null,
       durationSeconds: page?.durationSeconds ?? null,
     });
-    if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl) {
+    if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl || accountStale()) {
       refundRecoveryAttempt(version);
       window.recordPlaybackDiag("audio-recovery", "abandoned after prepare_audio");
       return;
@@ -560,6 +573,74 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
     window.recordPlaybackDiag("audio-recovery", `failed: ${error}`);
     showPlaybackNotice(`${playbackFailureMessage(error)}，播放已中断。`, { persistent: true });
   }
+}
+
+async function fallbackFromHiresDecodeError(version: number, sourceUrl: string, position: number, wasPlaying: boolean) {
+  if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl) {
+    window.recordPlaybackDiag("audio-hires-fallback", "abandoned before prepare_audio");
+    return;
+  }
+  const video = getQueueActions().activeTrack();
+  if (!video) return;
+  hiresRuntimeUnsupported = true;
+  const page = currentVideoPage();
+  const currentQuality = getApplicationStore().getState().playbackDisplay.audioQuality;
+  const startedAccount = getApplicationStore().getState().account;
+  const startedAuthenticated = startedAccount?.status === "authenticated";
+  const startedAccountEpoch = startedAccount?.epoch ?? 0;
+  const accountStale = () =>
+    startedAuthenticated && (getApplicationStore().getState().account?.epoch ?? 0) !== startedAccountEpoch;
+  const fallbackQuality: CommandContract.AudioQuality =
+    currentQuality.preference === "highest" || currentQuality.preference === "hires" ? "192k" : currentQuality.preference;
+  window.recordPlaybackDiag("audio-hires-fallback", `start position=${position} preference=${currentQuality.preference}`);
+  try {
+    const info = await invoke("prepare_audio", {
+      quality: fallbackQuality,
+      allowHires: false,
+      bvId: video.bvid,
+      cid: page?.cid ?? null,
+      cacheCid: currentAudioCacheCid(),
+      page: page?.page ?? null,
+      part: page?.part ?? null,
+      durationSeconds: page?.durationSeconds ?? null,
+    });
+    if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl || accountStale()) {
+      window.recordPlaybackDiag("audio-hires-fallback", "abandoned after prepare_audio");
+      return;
+    }
+    const abandoned = await replaceAudioAndSeek(version, info, currentQuality.preference, () => ({ position, playing: wasPlaying }));
+    if (abandoned) {
+      window.recordPlaybackDiag("audio-hires-fallback", `abandoned ${abandoned}`);
+      return;
+    }
+    window.recordPlaybackDiag("audio-hires-fallback", `success audioId=${info.audioId ?? "none"}`);
+    showPlaybackNotice("当前系统无法解码 Hi-Res 无损，已自动切换为高品质音轨", { kind: "info" });
+  } catch (error) {
+    if (!getRequestActions().isCurrent(version) || accountStale() || String(error).includes("audio resolution was cancelled")) {
+      window.recordPlaybackDiag("audio-hires-fallback", `abandoned: ${error}`);
+      return;
+    }
+    window.recordPlaybackDiag("audio-hires-fallback", `failed: ${error}`);
+    showPlaybackNotice(`${playbackFailureMessage(error)}，播放已中断。`, { persistent: true });
+  }
+}
+
+let hiresRuntimeUnsupported = false;
+
+function supportsHiresPlayback(): boolean {
+  if (hiresRuntimeUnsupported) return false;
+  if (typeof audio.canPlayType !== "function") return true;
+  const aacSupport = audio.canPlayType('audio/mp4; codecs="mp4a.40.2"');
+  if (!aacSupport) return true;
+  return Boolean(
+    audio.canPlayType('audio/mp4; codecs="flac"') ||
+    audio.canPlayType('audio/mp4; codecs="fLaC"'),
+  );
+}
+
+function visibleAvailableAudioIds(ids?: readonly number[]): number[] {
+  const list = Array.isArray(ids) ? [...ids] : [];
+  return supportsHiresPlayback() ? list : list.filter(id => id !== HIRES_AUDIO_ID);
 }
 
 function getQualitySourceSwap() {
@@ -592,13 +673,19 @@ async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) 
   const video = getQueueActions().activeTrack();
   if (!video) return;
   const page = currentVideoPage();
+  const startedAccount = getApplicationStore().getState().account;
+  const startedAuthenticated = startedAccount?.status === "authenticated";
+  const startedAccountEpoch = startedAccount?.epoch ?? 0;
+  const accountStale = () =>
+    startedAuthenticated && (getApplicationStore().getState().account?.epoch ?? 0) !== startedAccountEpoch;
   const isSameAudio = () => getRequestActions().isCurrent(version) &&
     getRequestSnapshot().activeAudioUrl === sourceUrl && audio.currentSrc === sourceUrl && !audio.ended;
-  const stillSelected = () => choice === qualityChoice && !recoveryPromise;
+  const stillSelected = () => choice === qualityChoice && !recoveryPromise && !accountStale();
   let info: CommandContract.AudioResponse;
   try {
     info = await invoke("prepare_audio", {
       quality,
+      ...(supportsHiresPlayback() ? {} : { allowHires: false }),
       bvId: video.bvid,
       cid: page?.cid ?? null,
       cacheCid: currentAudioCacheCid(),
@@ -642,11 +729,16 @@ async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) 
     } catch (error) {
       if (!ownsSource()) return;
       if (!swap.waitingForPosition && audio.paused && error instanceof DOMException && error.name === "AbortError") return;
+      const hiresFailed = isHiresDecodeError(info.audioId, audio.error?.code) ||
+        (info.audioId === HIRES_AUDIO_ID && error instanceof DOMException && error.name === "NotSupportedError");
+      if (hiresFailed) hiresRuntimeUnsupported = true;
       swap.sourceUrl = sourceUrl;
       swap.waitingForPosition = true;
       try {
         const abandoned = await replaceAudioAndSeek(version, { ...previousQuality, audioUrl: sourceUrl }, previousQuality.preference, seekAndResume, ownsSource);
-        if (!abandoned && choice === qualityChoice) showPlaybackNotice("切换音质失败，已恢复原音质");
+        if (!abandoned && choice === qualityChoice) {
+          showPlaybackNotice(hiresFailed ? "当前系统无法解码 Hi-Res 无损，已恢复原音质" : "切换音质失败，已恢复原音质", hiresFailed ? { kind: "info" } : undefined);
+        }
       } catch {
         if (ownsSource() && choice === qualityChoice) showPlaybackNotice("切换音质失败，播放已中断。", { persistent: true });
       }
@@ -666,6 +758,19 @@ function handleAudioRecoveryError(event: Event) {
     getRequestSnapshot().activeAudioUrl === audio.currentSrc &&
     event.timeStamp >= getRequestSnapshot().audioActivatedAt;
   if (!isCurrent) return;
+  const activeQuality = getApplicationStore().getState().playbackDisplay.audioQuality;
+  if (isHiresDecodeError(activeQuality.audioId, audio.error?.code) && !hiresRuntimeUnsupported) {
+    if (recoveryPromise) return;
+    const sourceUrl = audio.currentSrc;
+    const position = audio.currentTime;
+    const wasPlaying = getSessionSnapshot().playbackIntended || getSessionSnapshot().playingAudioVersion !== version;
+    ++qualityChoice;
+    const fallback = Promise.resolve().then(() => fallbackFromHiresDecodeError(version, sourceUrl, position, wasPlaying));
+    recoveryPromise = fallback;
+    const clear = () => { if (recoveryPromise === fallback) recoveryPromise = null; };
+    void fallback.then(clear, clear);
+    return;
+  }
   const attempts = recoveryAttemptsFor(version);
   if (recoveryPromise) {
     if (audio.error?.code === 2 && isCurrent) {
@@ -771,6 +876,7 @@ async function loadCurrentTrack({
   setSearchPlaybackBusy(true);
   revealPlaybackBar();
   setPlaybackStatus("正在解析音频…");
+  let isAccountStale = () => false;
 
   try {
     const entry = owner;
@@ -847,8 +953,14 @@ async function loadCurrentTrack({
       await recovery.catch(() => {});
       if (!getRequestActions().isCurrent(requestVersion)) return;
     }
+    const startedAccount = getApplicationStore().getState().account;
+    const startedAuthenticated = startedAccount?.status === "authenticated";
+    const startedAccountEpoch = startedAccount?.epoch ?? 0;
+    isAccountStale = () =>
+      startedAuthenticated && (getApplicationStore().getState().account?.epoch ?? 0) !== startedAccountEpoch;
     const info = await invoke("prepare_audio", {
       ...(quality !== "highest" ? { quality } : {}),
+      ...(supportsHiresPlayback() ? {} : { allowHires: false }),
       bvId: video.bvid,
       cid: page?.cid ?? null,
       cacheCid: currentAudioCacheCid(),
@@ -859,10 +971,18 @@ async function loadCurrentTrack({
     if (!getRequestActions().isCurrent(requestVersion)) {
       return;
     }
+    if (isAccountStale()) {
+      setPlaybackStatus("账号状态已变更，请重新播放。");
+      return;
+    }
 
     if (!loadedProgress && isBvId(video.bvid) && remembersProgress(progressMode(), info.durationSeconds, pages.length)) {
       remembered = await readRememberedProgress(video.bvid);
       if (!getRequestActions().isCurrent(requestVersion)) return;
+      if (isAccountStale()) {
+        setPlaybackStatus("账号状态已变更，请重新播放。");
+        return;
+      }
     }
     const selectedPage = page ?? pages[0];
     const progressPage = { page: selectedPage?.page ?? 1, cid: selectedPage?.cid ?? null };
@@ -877,7 +997,12 @@ async function loadCurrentTrack({
       getSessionActions().setCacheRequested(false);
       getSessionActions().setLoudnessAnalyzed(false);
     }
-    getApplicationStore().actions.playbackDisplay.setAudioQuality({ preference: quality, audioId: info.audioId ?? null, isFallback: info.isFallback ?? false });
+    getApplicationStore().actions.playbackDisplay.setAudioQuality({
+      preference: quality,
+      audioId: info.audioId ?? null,
+      isFallback: info.isFallback ?? false,
+      availableAudioIds: visibleAvailableAudioIds(info.availableAudioIds),
+    });
     const unavailableKey = video.bvid.toLowerCase();
     if (clearLibraryUnavailable(unavailableKey)) {
       invoke("clear_track_unavailable", { bvid: video.bvid })
@@ -975,6 +1100,21 @@ async function loadCurrentTrack({
       }
     } catch (error) {
       if (getRequestActions().isCurrent(requestVersion)) {
+        if (info.audioId === HIRES_AUDIO_ID && !hiresRuntimeUnsupported && (
+          isHiresDecodeError(info.audioId, audio.error?.code) ||
+          (error instanceof DOMException && error.name === "NotSupportedError")
+        )) {
+          if (!recoveryPromise) {
+            const sourceUrl = info.audioUrl;
+            const position = resumedAt ?? (resumePosition ?? 0);
+            ++qualityChoice;
+            const fallback = Promise.resolve().then(() => fallbackFromHiresDecodeError(requestVersion, sourceUrl, position, true));
+            recoveryPromise = fallback;
+            const clear = () => { if (recoveryPromise === fallback) recoveryPromise = null; };
+            void fallback.then(clear, clear);
+          }
+          return;
+        }
         setPlaybackStatus("音频已就绪，点击播放。");
       }
       if (resumePosition !== null) {
@@ -986,6 +1126,10 @@ async function loadCurrentTrack({
       return;
     }
 
+    if (isAccountStale()) {
+      setPlaybackStatus("账号状态已变更，请重新播放。");
+      return;
+    }
     if (String(error).includes("audio resolution was cancelled")) return;
     if (resumePosition !== null) {
       clearPendingResume();

@@ -386,7 +386,9 @@ pub async fn analyze_track_loudness(
     let Some(key) = crate::library::loudness_store::measurement_key(&key, audio_id)? else {
         return Ok(None);
     };
-    let local_path = crate::audio_cache::cached_file_path_for_analysis(&key)?;
+    let (_, auth) = state.account.active_playback_auth().await;
+    let local_path =
+        crate::audio_cache::cached_file_path_for_analysis(&key, auth.map(|auth| auth.uid))?;
     #[cfg(debug_assertions)]
     let source = if local_path.is_some() {
         "local"
@@ -452,6 +454,45 @@ mod tests {
     use std::f64::consts::TAU;
 
     const RATE: u32 = 48_000;
+
+    #[test]
+    fn decode_loudness_reads_native_and_isobmff_flac() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        // FFmpeg 合成的 8 kHz 单声道方波，每 512 个采样在 ±8192 间切换，10 帧。
+        let mp4 = STANDARD.decode(concat!(
+            "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAAAdm1kYXT/+JQIACABAAl9ev/4lAgBJwEADxEW//iUCAIu",
+            "AQAJpYr/+JQIAykBAA/J5v/4lAgEPAEACUyf//iUCAU7AQAPIPP/+JQIBjIBAAmUb//4lAgHNQEAD/gD//iUCAgYAQAJHrD/",
+            "+JQICR8BAA9y3AAAAqhtb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAB9AAAAUAAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAA",
+            "AAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAB93RyYWsAAABcdGtoZAAA",
+            "AAMAAAAAAAAAAAAAAAEAAAAAAAAUAAAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAA",
+            "AAAAAAAAAAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAFAAAAAAAAAEAAAAAAW9tZGlhAAAAIG1kaGQAAAAAAAAAAAAA",
+            "AAAAAB9AAAAUAFXEAAAAAAAtaGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAEabWluZgAAABBz",
+            "bWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAADec3RibAAAAHpzdHNkAAAAAAAAAAEA",
+            "AABqZkxhQwAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAB9AAAAAAAAyZGZMYQAAAACAAAAiAgACAAAACwAACwH0APAAABQA96Ea",
+            "naXLEoI1vL6tqJskzgAAABRidHJ0AAAAAAAB9AAAAAVfAAAAGHN0dHMAAAAAAAAAAQAAAAoAAAIAAAAAHHN0c2MAAAAAAAAA",
+            "AQAAAAEAAAAKAAAAAQAAABRzdHN6AAAAAAAAAAsAAAAKAAAAFHN0Y28AAAAAAAAAAQAAACwAAAA9dWR0YQAAADVtZXRhAAAA",
+            "AAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAAAhpbHN0",
+        )).unwrap();
+        let atom = |name: &[u8]| mp4.windows(4).position(|bytes| bytes == name).unwrap();
+        let metadata = atom(b"dfLa") + 8;
+        let native = [
+            b"fLaC".as_slice(),
+            &mp4[metadata..metadata + 38],
+            &mp4[atom(b"mdat") + 4..atom(b"moov") - 4],
+        ]
+        .concat();
+        let decode = |bytes| {
+            decode_loudness(
+                Box::new(Cursor::new(bytes)),
+                Instant::now() + ANALYSIS_TIMEOUT,
+            )
+            .unwrap()
+            .unwrap()
+        };
+        let lufs = decode(mp4);
+        assert!(lufs.is_finite() && (-70.0..0.0).contains(&lufs));
+        assert!((decode(native) - lufs).abs() < 0.01);
+    }
 
     #[test]
     fn lufs_gain_matches_shared_fixture() {

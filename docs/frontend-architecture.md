@@ -110,7 +110,7 @@ C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collec
 | G0、HTML精确比较、平台产物一致、开发入口 | verify:dist及其内置错误脚本/标签反例，real-module-startup来源与覆盖探针 |
 | 安全隐私与固化边界 | settings-privacy、备份/Rust日志隐私、media-volume-ownership、播放控制/请求/会话/mini宿主守卫 |
 
-G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 485 条、首个 `trackchange` 的零基索引 221，Git/LF SHA256 为 `e58302c88bff127c64df92918e245592198cf46c8befbe389dac27a2ff362c2b`（较前基线 477/213 净增 8 条、0 移除：新增 6 条收藏/最近播放/歌单详情页「播放全部」「随机播放」按钮 `click` 监听与 2 条 `#recent-list-columns` 指针/键盘监听，无播放/媒体/IPC 监听变更）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
+G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 495 条、首个 `trackchange` 的零基索引 222，Git/LF SHA256 为 `64f86c20cde830dbcfe789747b709ea2163fdcb62fc9b3542c4aa4de9880c478`（较前基线 485/221 净增 10 条、0 移除：新增 1 条 `#sidebar-account-button` `click` 监听与 9 条设置页 `#audio-quality-select` 新增 `Hi-Res 无损` 选项的 Reka `SelectItem` 监听，播放/请求/trackchange/媒体/跨窗与四项 IPC 监听均零变更）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
 
 列宽展示和设置初始化见[列宽规格](design/track-columns.md)。表头 ARIA 由 Vue 管理，拖动只投影文档根变量并刷新表头。
 

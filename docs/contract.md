@@ -63,9 +63,13 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 | 双向 | TrackSnapshot | 输出金样；同时是 PlaybackState.queue 的输入元素，Rust 单独及嵌套反序列化、TS 队列赋值 |
 | 双向 | PlaybackState | some/none 输出金样复用为输入；输出 page/cid 必有字段，输入可以省略 |
 | 双向 | ShortcutBindings | some/none 输出金样复用为输入；输入允许省略绑定字段 |
-| 仅输出 | AudioResponse、VideoPage、SearchVideo、RankingTrack、YtDlpAvailability、BackgroundImage、AudioCacheSettings、AudioCacheUsage、FavoriteToggleResult、Playlist、ImportPage、SearchHistoryItem、PlayHistoryItem、UnavailableTrack、PurgeResult、Shortcuts、AiConfigView、AiConnectionTestResult、Lyrics、PageMeta、CachedVideoPages、VideoMeta、LyricsBinding、ResolveOutcome、Candidate、ScoredCandidate | 各自序列化金样与 TS 输出赋值；有 Option 或嵌套 Option 的样例包括 Some/None |
+| 仅输出 | AudioResponse（含 availableAudioIds）、AccountProfile、AccountStatusView、QrLoginSession、QrPollResult、VideoPage、SearchVideo、RankingTrack、YtDlpAvailability、BackgroundImage、AudioCacheSettings、AudioCacheUsage、FavoriteToggleResult、Playlist、ImportPage、SearchHistoryItem、PlayHistoryItem、UnavailableTrack、PurgeResult、Shortcuts、AiConfigView、AiConnectionTestResult、Lyrics、PageMeta、CachedVideoPages、VideoMeta、LyricsBinding、ResolveOutcome、Candidate、ScoredCandidate | 各自序列化金样与 TS 输出赋值；有 Option 或嵌套 Option 的样例包括 Some/None |
 
-部分“仅输出”类型也实现 Deserialize 以读取数据文件；这不意味着它是前端命令的输入类型。AiConfig 含 key，是内部存储类型，不生成契约 fixture。
+部分“仅输出”类型也实现 Deserialize 以读取数据文件；这不意味着它是前端命令的输入类型。AiConfig 含 key、AccountCredentials 含扫码 cookie 与 refresh_token，均是内部存储类型，不生成契约 fixture 也不进入前端。
+
+### 账号与高音质命令（8a-1）
+
+新增 5 个 release 命令：`get_account_status`、`refresh_account_profile`、`account_qr_generate`、`account_qr_poll`、`account_logout`。`prepare_audio` 新增可选 `allowHires?: boolean | null`，`AudioQuality` 扩展 `"hires"`，`AudioResponse` 新增 `availableAudioIds: number[]`。账号 DTO 金样位于 `tests/fixtures/contract/account-status-view-{some,none}.json`、`qr-login-session.json`、`qr-poll-result-{some,none}.json`，由真实 Rust DTO 序列化生成并经 `types/contract-fixtures.ts` 编译期核验。
 
 ## fixture 生成与更新
 

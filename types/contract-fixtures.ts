@@ -45,6 +45,11 @@ import rawLibraryVideo from "../tests/fixtures/contract/library-entry-video.json
 import rawLibraryCollection from "../tests/fixtures/contract/library-collection.json";
 import rawLibraryCollectionEntry from "../tests/fixtures/contract/library-entry-collection.json";
 import rawCollectionPage from "../tests/fixtures/contract/collection-page.json";
+import rawAccountStatusNone from "../tests/fixtures/contract/account-status-view-none.json";
+import rawAccountStatusSome from "../tests/fixtures/contract/account-status-view-some.json";
+import fixtureQrLoginSession from "../tests/fixtures/contract/qr-login-session.json";
+import rawQrPollNone from "../tests/fixtures/contract/qr-poll-result-none.json";
+import rawQrPollSome from "../tests/fixtures/contract/qr-poll-result-some.json";
 // JSON modules widen discriminants to string; validate the literal instead of casting the payload.
 function fixtureLiteral<T extends string>(value: string, expected: T): T {
   if (value !== expected) throw Error("Unexpected contract fixture discriminant");
@@ -56,6 +61,33 @@ const fixtureLibraryCollectionEntry: CommandContract.LibraryEntry = { ...rawLibr
 const fixtureFavoriteToggleResult = { ...rawFavoriteToggleResult, items: rawFavoriteToggleResult.items.map(item => ({ ...item, kind: fixtureLiteral(item.kind, "video") })) };
 const fixturePlaylist = { ...rawPlaylist, items: rawPlaylist.items.map(item => ({ ...item, kind: fixtureLiteral(item.kind, "video") })) };
 const fixtureCollectionPage: CommandContract.CollectionPage = { ...rawCollectionPage, snapshot: { ...rawCollectionPage.snapshot, sourceStatus: fixtureLiteral(rawCollectionPage.snapshot.sourceStatus, "active") } };
+const fixtureAccountStatusNone: CommandContract.AccountStatusView = {
+  ...rawAccountStatusNone,
+  status: fixtureLiteral(rawAccountStatusNone.status, "guest"),
+  health: fixtureLiteral(rawAccountStatusNone.health, "idle"),
+  cookiesFileState: fixtureLiteral(rawAccountStatusNone.cookiesFileState, "missing"),
+};
+const fixtureAccountStatusSome: CommandContract.AccountStatusView = {
+  ...rawAccountStatusSome,
+  status: fixtureLiteral(rawAccountStatusSome.status, "authenticated"),
+  health: fixtureLiteral(rawAccountStatusSome.health, "restricted"),
+  cookiesFileState: fixtureLiteral(rawAccountStatusSome.cookiesFileState, "valid"),
+};
+const fixtureQrLoginSessionOutput: CommandContract.QrLoginSession = fixtureQrLoginSession;
+const fixtureQrPollNone: CommandContract.QrPollResult = {
+  ...rawQrPollNone,
+  status: fixtureLiteral(rawQrPollNone.status, "waiting"),
+};
+const fixtureQrPollSome: CommandContract.QrPollResult = {
+  ...rawQrPollSome,
+  status: fixtureLiteral(rawQrPollSome.status, "authenticated"),
+  account: {
+    ...rawQrPollSome.account,
+    status: fixtureLiteral(rawQrPollSome.account.status, "authenticated"),
+    health: fixtureLiteral(rawQrPollSome.account.health, "ok"),
+    cookiesFileState: fixtureLiteral(rawQrPollSome.account.cookiesFileState, "valid"),
+  },
+};
 const fixtureAiConfigViewNoneOutput: CommandContract.AiConfigView = fixtureAiConfigViewNone;
 const fixtureAiConfigViewSomeOutput: CommandContract.AiConfigView = fixtureAiConfigViewSome;
 const fixtureAiConnectionTestResultOutput: CommandContract.AiConnectionTestResult = fixtureAiConnectionTestResult;
@@ -244,6 +276,11 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
     configured: false, deviceId: "", lastSyncedAt: null, lastResult: "idle",
     status: "unconfigured", nextCheckAt: null,
   },
+  get_account_status: fixtureAccountStatusNone,
+  refresh_account_profile: fixtureAccountStatusSome,
+  account_qr_generate: fixtureQrLoginSessionOutput,
+  account_qr_poll: fixtureQrPollSome,
+  account_logout: fixtureAccountStatusNone,
 } satisfies { [K in keyof CommandMap]: CommandMap[K]["result"] };
 declare const invoke: CommandInvoke;
 invoke("toggle_collection_favorite", { collection: fixtureLibraryCollection });
@@ -258,6 +295,14 @@ invoke("record_play", trackInput);
 invoke("save_playback_state", playbackSomeInput);
 invoke("set_shortcuts", bindingsSomeInput);
 invoke("get_recommendations");
+invoke("get_account_status");
+invoke("refresh_account_profile");
+invoke("account_qr_generate");
+invoke("account_qr_poll", { key: fixtureQrLoginSessionOutput.key });
+invoke("account_logout");
+// @ts-expect-error account_qr_poll requires key.
+invoke("account_qr_poll");
+const qrPollNoneOutput: CommandContract.QrPollResult = fixtureQrPollNone;
 // @ts-expect-error Unknown command names must be rejected.
 invoke("get_ai_confi");
 // @ts-expect-error Rust bv_id uses bvId at the top-level boundary.

@@ -101,6 +101,7 @@ pub struct AudioInfo {
 
 #[derive(Debug)]
 pub struct StreamAudioInfo {
+    pub available_audio_ids: Vec<i64>,
     pub audio_id: Option<i64>,
     pub is_fallback: bool,
     pub audio_url: String,
@@ -321,6 +322,7 @@ pub fn resolve_bilibili_audio_cancellable_with_page(
     }
 
     Ok(StreamAudioInfo {
+        available_audio_ids: Vec::new(),
         audio_id: None,
         is_fallback: true,
         audio_url: parsed.audio_url,
@@ -468,6 +470,24 @@ fn is_valid_bv_id(value: &str) -> bool {
         && value[2..].bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CookieFileStatus {
+    Missing,
+    Valid,
+    Expired,
+    Invalid,
+}
+
+pub fn inspect_cookie_file_status(path: &Path) -> CookieFileStatus {
+    match validate_cookie(path) {
+        Ok(()) => CookieFileStatus::Valid,
+        Err(AudioError::CookieFileNotFound(_)) => CookieFileStatus::Missing,
+        Err(AudioError::CookieExpired) => CookieFileStatus::Expired,
+        Err(_) => CookieFileStatus::Invalid,
+    }
+}
+
 fn validate_cookie(path: &Path) -> Result<(), AudioError> {
     if !path.is_file() {
         return Err(AudioError::CookieFileNotFound(path.to_owned()));
@@ -527,6 +547,33 @@ mod tests {
     use std::path::PathBuf;
     use std::process::Command;
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn cookie_status_only_reports_file_health() {
+        use super::{inspect_cookie_file_status as inspect, CookieFileStatus::*};
+        let path = std::env::temp_dir().join(format!(
+            "bili-cookie-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        assert_eq!(inspect(&path), Missing);
+        for (bytes, status) in [
+            (
+                &b".bilibili.com\tTRUE\t/\tFALSE\t0\tSESSDATA\tsynthetic"[..],
+                Valid,
+            ),
+            (
+                b".bilibili.com\tTRUE\t/\tFALSE\t1\tSESSDATA\tsynthetic",
+                Expired,
+            ),
+            (b"# no session", Invalid),
+            (b"\xff", Invalid),
+        ] {
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(inspect(&path), status);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn validates_bv_id_shape() {

@@ -41,7 +41,8 @@ fn validate_loudness_key(key: &str) -> Result<(), String> {
         if base.contains(':') {
             validate_loudness_key(base)?;
             let id = audio_id.parse::<i64>().map_err(|_| "无效的响度音轨 ID。")?;
-            if !crate::guest_playurl::AAC_AUDIO_IDS.contains(&id) || audio_id != id.to_string() {
+            if !crate::guest_playurl::PLAYABLE_AUDIO_IDS.contains(&id) || audio_id != id.to_string()
+            {
                 return Err("无效的响度音轨 ID。".to_owned());
             }
             return Ok(());
@@ -65,7 +66,7 @@ pub(crate) fn measurement_key(key: &str, audio_id: Option<i64>) -> Result<Option
     let Some(id) = audio_id else {
         return Ok(None);
     };
-    if key.matches(':').count() != 1 || !crate::guest_playurl::AAC_AUDIO_IDS.contains(&id) {
+    if key.matches(':').count() != 1 || !crate::guest_playurl::PLAYABLE_AUDIO_IDS.contains(&id) {
         return Err("无效的响度音轨 ID。".to_owned());
     }
     Ok(Some(format!("{key}:{id}")))
@@ -161,7 +162,14 @@ mod tests {
             Some("BV1GF4X6MEb1:1:30280")
         );
         assert_eq!(measurement_key("BV1GF4X6MEb1:1", None).unwrap(), None);
-        assert!(measurement_key("BV1GF4X6MEb1:1", Some(30251)).is_err());
+        assert!(measurement_key("BV1GF4X6MEb1:1", Some(30250)).is_err());
+        assert_eq!(
+            measurement_key("BV1GF4X6MEb1:1", Some(30251))
+                .unwrap()
+                .as_deref(),
+            Some("BV1GF4X6MEb1:1:30251")
+        );
+        validate_loudness_key("BV1GF4X6MEb1:1:30251").unwrap();
         let path = test_path();
         let guard = crate::storage::lock_storage().unwrap();
         save_track_loudness_at(&guard, &path, "BV1GF4X6MEb1:1", -8.0, 1).unwrap();

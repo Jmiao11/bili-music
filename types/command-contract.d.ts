@@ -4,9 +4,17 @@ declare namespace CommandContract {
   interface MusicMetadata { title: string; artist: string; }
   interface SavedRecommendations { version: number; items: SearchVideo[]; generated_at: number; description?: string }
 
-  type AudioQuality = "highest" | "192k" | "132k" | "64k";
+  type AudioQuality = "highest" | "hires" | "192k" | "132k" | "64k";
   interface AvailableUpdate { version: string; }
-  interface AudioResponse { audioUrl: string; audioId: number | null; isFallback: boolean; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
+  interface AudioResponse { audioUrl: string; audioId: number | null; isFallback: boolean; availableAudioIds: number[]; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
+  interface AccountProfile { mid: number; uname: string; avatarUrl: string; level: number; seniorMember: boolean; vipActive: boolean; vipType: number; vipLabel: string | null; vipTheme: string | null; vipDueDate: number | null; }
+  type AccountAuthStatus = "guest" | "authenticated" | "expired";
+  type AccountSyncHealth = "idle" | "ok" | "network_error" | "restricted";
+  type CookiesFileState = "missing" | "valid" | "expired" | "invalid";
+  interface AccountStatusView { generation: number; status: AccountAuthStatus; profile: AccountProfile | null; health: AccountSyncHealth; notice: string | null; activePlaybackSource: string; cookiesFileState: CookiesFileState; checkedAt: number | null; }
+  interface QrLoginSession { key: string; qrSize: number; qrPath: string; }
+  type QrPollStatus = "waiting" | "scanned" | "authenticated" | "expired" | "restricted" | "error";
+  interface QrPollResult { status: QrPollStatus; message: string; account: AccountStatusView | null; }
   interface VideoPage { page: number; cid: number; part: string; durationSeconds: number; }
   interface SearchVideo { bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; playCount: number | null; pubdate: number | null; }
   interface SearchStatePage { keyword: string; tids: number; sortMode: string; items: SearchVideo[]; page: number; hasMore: boolean; }
@@ -112,7 +120,7 @@ interface CommandMap {
   open_mini_player: { args: undefined; result: null };
   mini_player_ready: { args: undefined; result: null };
   exit_mini_player: { args: undefined; result: null };
-  prepare_audio: { args: { bvId: string; cid?: number | null; cacheCid?: number | null; page?: number | null; part?: string | null; durationSeconds?: number | null; quality?: CommandContract.AudioQuality; audioId?: number | null }; result: CommandContract.AudioResponse };
+  prepare_audio: { args: { bvId: string; cid?: number | null; cacheCid?: number | null; page?: number | null; part?: string | null; durationSeconds?: number | null; quality?: CommandContract.AudioQuality; audioId?: number | null; allowHires?: boolean | null }; result: CommandContract.AudioResponse };
   analyze_track_loudness: { args: { audioUrl: string; key: string; audioId?: number | null }; result: number | null };
   cache_track_audio: { args: { audioUrl: string; bvid: string; cid?: number | null; audioId?: number | null; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number }; result: string };
   get_audio_cache_settings: { args: undefined; result: CommandContract.AudioCacheSettings };
@@ -203,6 +211,11 @@ interface CommandMap {
   test_sync_connection: { args: { url: string; remoteDir: string; username: string; password?: string | null }; result: CommandContract.SyncConnectionTestResult };
   sync_now: { args: undefined; result: CommandContract.SyncReport };
   clear_sync_credentials: { args: undefined; result: CommandContract.SyncConfigView };
+  get_account_status: { args: undefined; result: CommandContract.AccountStatusView };
+  refresh_account_profile: { args: undefined; result: CommandContract.AccountStatusView };
+  account_qr_generate: { args: undefined; result: CommandContract.QrLoginSession };
+  account_qr_poll: { args: { key: string }; result: CommandContract.QrPollResult };
+  account_logout: { args: undefined; result: CommandContract.AccountStatusView };
 }
 
 type CommandArguments<K extends keyof CommandMap> = CommandMap[K]["args"] extends undefined

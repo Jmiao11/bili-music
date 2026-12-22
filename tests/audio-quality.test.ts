@@ -360,3 +360,86 @@ test("switching to a cached variant still leaves the last automatic recovery ava
   assert.equal(h.store.getState().playbackSession.recoveryAttempts, 2);
   assert.deepEqual(h.notices, []);
 });
+
+test("hires preference persists and restores cleanly alongside AAC tiers", () => {
+  const values = new Map<string, string>();
+  const store = createApplicationStore({
+    invoke: async () => { throw Error("Unexpected IPC"); },
+    setTimeout: () => 0,
+    clearTimeout() {},
+    report() {},
+    settings: {
+      getItem: key => values.get(key) ?? null,
+      setItem: (key, value) => { values.set(key, value); },
+      removeItem() {},
+      cancelCacheNotice() {},
+      scheduleCacheNotice() {},
+    },
+  }, { freeze: true });
+  store.actions.settings.setAudioQuality("hires");
+  assert.equal(values.get("bilibili-music.audio-quality"), "hires");
+  store.actions.settings.restoreAudioQuality();
+  assert.equal(store.getState().settings.audioQuality, "hires");
+});
+
+for (const errorCode of [3, 4] as const) {
+  test(`Hi-Res decode error (code ${errorCode}) falls back to AAC with allowHires=false without consuming recovery attempts`, async () => {
+    const h = qualityFixture({ audioId: 30251 });
+    h.audio.paused = false;
+    h.store.actions.playbackSession.setPlaybackIntended(true);
+    h.audio.error = { code: errorCode };
+    h.audio.dispatchEvent(new Event("error"));
+    await h.flush();
+    assert.equal(h.calls.length, 1);
+    assert.equal(h.calls[0].args.allowHires, false);
+    assert.equal(h.calls[0].args.quality, "192k");
+    assert.equal("audioId" in h.calls[0].args, false);
+
+    h.calls[0].resolve({
+      audioUrl: "http://127.0.0.1/audio/fallback-aac",
+      audioId: 30280,
+      isFallback: false,
+      availableAudioIds: [30251, 30280, 30232, 30216],
+    });
+    await h.flush();
+    h.metadata();
+    await h.flush();
+
+    assert.equal(h.audio.src, "http://127.0.0.1/audio/fallback-aac");
+    assert.equal(h.audio.currentTime, 19);
+    assert.equal(h.playCount(), 1);
+    assert.equal(h.store.getState().playbackDisplay.audioQuality.audioId, 30280);
+    assert.deepEqual(h.store.getState().playbackDisplay.audioQuality.availableAudioIds, [30280, 30232, 30216]);
+    assert.equal(h.store.getState().playbackSession.recoveryAttempts, 1);
+    assert.equal(h.store.getState().playbackRequest.consecutiveResolveFailures, 0);
+    assert.deepEqual(h.notices, ["当前系统无法解码 Hi-Res 无损，已自动切换为高品质音轨"]);
+  });
+}
+
+test("manual switch to Hi-Res that fails decode restores previous AAC source and disables Hi-Res", async () => {
+  const h = qualityFixture({ audioId: 30280 });
+  const switching = h.choose("hires");
+  h.calls[0].resolve({
+    audioUrl: "http://127.0.0.1/audio/hires-broken",
+    audioId: 30251,
+    isFallback: false,
+    availableAudioIds: [30251, 30280, 30232, 30216],
+  });
+  await h.flush();
+  h.audio.error = { code: 4 };
+  h.audio.dispatchEvent(new Event("error"));
+  await h.flush();
+  h.metadata();
+  await switching;
+
+  assert.equal(h.audio.src, oldUrl);
+  assert.equal(h.store.getState().playbackDisplay.audioQuality.audioId, 30280);
+  assert.deepEqual(h.notices, ["当前系统无法解码 Hi-Res 无损，已恢复原音质"]);
+
+  const followUp = h.choose("132k");
+  assert.equal(h.calls[1].args.allowHires, false);
+  h.calls[1].resolve({ audioUrl: "http://127.0.0.1/audio/132k", audioId: 30232, isFallback: false, availableAudioIds: [30280, 30232, 30216] });
+  await h.flush();
+  h.metadata();
+  await followUp;
+});

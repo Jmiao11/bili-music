@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 221,
+  "firstTrackchange": 222,
   "sequence": [
     {
       "action": "window-set",
@@ -13,6 +13,12 @@
       "options": {
         "once": true
       }
+    },
+    {
+      "action": "listen",
+      "target": "#sidebar-account-button",
+      "type": "click",
+      "options": null
     },
     {
       "action": "listen",
@@ -1705,6 +1711,60 @@
       "options": {
         "once": true
       }
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "focus",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "blur",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerdown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "pointerleave",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keydown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "div",
+      "type": "keyup",
+      "options": null
     },
     {
       "action": "listen",
