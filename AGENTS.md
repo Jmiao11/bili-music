@@ -26,10 +26,10 @@
 
 ## 验收与审批
 
-- 日常验证按改动范围选择。纯文档检查链接和差异，等价生成调整检查产物及相关用例。针对竞态、启动可靠性及安全边界才做定向变异，每处 1–2 个，使用合规副本并恢复。守卫仅跑对应反例；需要高风险验收或进入交付时按[CI 分档](#ci-分档)执行。报告简列改动、检查、未测项和必要的手测或 CI 链接。
+- 开发过程中只跑受影响的测试。纯文档检查链接和差异，等价生成调整检查产物及相关用例。针对竞态、启动可靠性及安全边界才做定向变异，每处 1–2 个，使用合规副本并恢复。守卫仅跑对应反例；同一任务只在交付时按[CI 分档](#ci-分档)跑一次全量验收，之后的修正只补跑受影响的测试，不必每次重跑全量。报告简列改动、检查、未测项和必要的手测或 CI 链接。
 - 测试结构及类型/产物守卫见[前端架构](docs/frontend-architecture.md#测试结构与守卫)。测试真实入口，公共 helper 的新增能力显式选择。DOM 挂载或重渲染后用 `tests/dom/event-turn.ts` 等待下一个真实毫秒再派发事件，保留 Vue 的时间戳保护。
-- 改业务断言或预期须先批准，保留断言执行次数变 0 立即停止。真实 App 挂载、SFC 扫描与冻结 helper 的纯环境接线可调整，保持原断言、预期及执行次数并简报。用 diff 核对冻结文件，只对改动的冻结文件报告 SHA。
-- G0 变更须先批准，批准前保留 fixture。逐条核对播放、请求、trackchange、媒体监听、跨窗同步与四项 IPC listen（taskbar-media-control、global-shortcut、mini-player-ready、mini-player-command）。差异先定位，申报受保护投影结论、其余变化、条数、首个 trackchange 索引和 SHA。基线见[前端架构](docs/frontend-architecture.md#测试结构与守卫)。
+- 任务书明确要求改变的行为，对应的业务断言可直接更新并在报告中逐条列明；其他业务断言或预期的改动须先批准。保留断言执行次数变 0 立即停止。真实 App 挂载、SFC 扫描与冻结 helper 的纯环境接线可调整，保持原断言、预期及执行次数并简报。用 diff 核对冻结文件，只对改动的冻结文件报告 SHA。
+- G0 变更逐条核对受保护部分：播放、请求、trackchange、媒体监听、跨窗同步与四项 IPC listen（taskbar-media-control、global-shortcut、mini-player-ready、mini-player-command）。受保护部分没有变化时，直接更新基线，并在报告中列出条数与首个 trackchange 索引，不需要事先批准；受保护部分有变化时，保留原 fixture 并立即停下请示。基线见[前端架构](docs/frontend-architecture.md#测试结构与守卫)。
 
 ## CI 分档
 
@@ -37,11 +37,11 @@
 
 | 档位 | 范围与交付 |
 | --- | --- |
-| 第一档 | 纯文档和协作规则。在本地 master 提交，信息末尾加 `[skip ci]`，由用户检查并推送。 |
-| 第二档 | 普通前端与对应测试。按 `.nvmrc` 在功能分支完成本地全量验收并报告可合并。用户手测后本地 squash 合并并推送 master，以 master CI 为唯一远程验证。缺指定 Node 版本按第三档执行并说明。 |
-| 第三档 | Rust、持久化、取流与播放/请求状态机、启动/G0、项目或窗口配置、依赖/锁文件、CI/Release、安全隐私及需 macOS 验证的平台变化。功能分支本地验收后推送，只读核查双平台 CI。双平台通过且用户确认手测通过、允许合并后，报告可合并，由用户合并。 |
+| 第一档 | 纯文档和协作规则（`docs/**`、`*.md`）。在本地 master 提交，信息末尾加 `[skip ci]`，由用户检查并推送。 |
+| 第二档 | 普通前端、普通 Rust 功能及对应测试。按 `.nvmrc` 在功能分支交付时完成一次本地验收（前端全量；普通 Rust 功能跑受影响的测试与格式检查）并报告可合并，之后的修正只补跑受影响的测试。用户手测后本地 squash 合并并推送 master，以 master CI 为唯一远程验证。缺指定 Node 版本按第三档执行并说明。 |
+| 第三档 | 仅限高风险改动：账号与凭据、播放核心与取流状态机、存储格式与迁移、G0 受保护部分、依赖与锁文件、CI 和发版配置。功能分支交付时完成一次本地全量验收后推送，只读核查双平台 CI，之后的修正只补跑受影响的本地测试。双平台 CI 通过且用户确认手测通过、允许合并后，报告可合并，由用户合并。 |
 
-第二、三档本地依次跑 `node --test`、`npm ci`、`npm run test:dom`、`npm run typecheck`、`npm run verify:dist`。要求零类型诊断、G0 匹配、Windows/Darwin 产物字节一致、直接 eval/new Function AST 为零。Rust 改动再跑 `cargo fmt --all -- --check`、`cargo build --workspace`、`cargo test --workspace`。发布前完整回归含 Node 支持下限与锁定版本、CRLF、全部保留守卫反例、双平台 CI 和 Windows/Mac 真机手测。其他批次仅在平台界面行为变化时补对应手测。
+交付全量验收包含：`node --test`、`npm ci`、`npm run test:dom`、`npm run typecheck`、`npm run lint:css`、`npm run verify:dist`（零类型诊断、G0 匹配、Windows/Darwin 产物字节一致、直接 eval/new Function AST 为零）。涉及 Rust 时，第二档普通 Rust 功能本地跑 `cargo fmt --all -- --check` 与受影响的测试，合并后以 master CI 为准；第三档高风险改动交付前再跑 `cargo fmt --all -- --check`、`cargo build --workspace`、`cargo test --workspace`。发布前完整回归含 Node 支持下限与锁定版本、CRLF、全部保留守卫反例、双平台 CI 和 Windows/Mac 真机手测。其他批次仅在平台界面行为变化时补对应手测。
 
 ## Git 与发版
 

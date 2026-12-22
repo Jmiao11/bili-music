@@ -3,15 +3,111 @@ name: CI
 on:
   push:
     branches: ["**"]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "docs/design/stylelint-baseline.json"
+      - "docs/design/system/tokens.json"
+      - "!*.md"
   pull_request:
+    paths:
+      - "**"
+      - "!docs/**"
+      - "docs/design/stylelint-baseline.json"
+      - "docs/design/system/tokens.json"
+      - "!*.md"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: ${{ matrix.os }}
+  changes:
+    name: 检测变更路径
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+
+      - name: 判断是否涉及 Rust 相关路径
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          BASE=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ]; then
+            BASE="$PR_BASE"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ -n "$DEFAULT_BRANCH" ] && [ "$REF_NAME" != "$DEFAULT_BRANCH" ] && git rev-parse --verify "origin/$DEFAULT_BRANCH" >/dev/null 2>&1; then
+              BASE="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD || true)"
+            elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              BASE="$PUSH_BEFORE"
+            fi
+          fi
+
+          if [ -z "$BASE" ]; then
+            echo "无法确定基线提交，默认执行 Rust 作业。"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only "$BASE" HEAD)"
+          echo "变更文件："
+          echo "$CHANGED"
+          if echo "$CHANGED" | grep -Eq '^(Cargo\.toml|Cargo\.lock|src/|src-tauri/|tests/fixtures/|tests/playback-error-contract\.json|\.github/workflows/ci\.yml$)'; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  frontend:
+    name: 前端检查 (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - name: 设置 Node.js 22.23.3（最低 22.18，原生类型擦除）
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.3
+
+      - name: 校验前端脚本语法
+        run: npm run check:ui-syntax
+
+      - name: 运行 Node 测试
+        run: node --test
+
+      - name: 安装前端开发依赖
+        run: npm ci
+
+      - name: 运行安装后 DOM 测试
+        run: npm run test:dom
+
+      - name: 检查前端类型诊断清单
+        run: npm run typecheck
+
+      - name: 检查前端构建产物与开发页面
+        run: npm run verify:dist
+
+      - name: 检查 CSS 设计令牌棘轮
+        run: npm run lint:css
+
+      - name: 检查 Tauri 平台配置一致性
+        run: node scripts/check-tauri-window-config.ts
+
+  rust:
+    name: Rust (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -21,38 +117,21 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
-      - name: 设置 Node.js 22.23.3（最低 22.18，原生类型擦除）
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: 22.23.3
-
-      - name: 安装前端开发依赖
-        run: npm ci
-
-      - name: 运行安装后 DOM 测试
-        run: npm run test:dom
-
-      - name: 检查前端构建产物与开发页面
-        run: npm run verify:dist
-
-      - name: 检查 CSS 设计令牌棘轮
-        run: npm run lint:css
-
-      - name: 安装 Rust 工具链
+      - name: 安装 Rust 工具链（含 rustfmt）
+        if: matrix.os == 'macos-latest'
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt
+
+      - name: 安装 Rust 工具链
+        if: matrix.os != 'macos-latest'
+        uses: dtolnay/rust-toolchain@stable
 
       - name: 缓存 Cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: 安装 Linux 系统依赖
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-
       - name: 检查格式
+        if: matrix.os == 'macos-latest'
         run: cargo fmt --all -- --check
 
       - name: 构建
@@ -60,17 +139,3 @@ jobs:
 
       - name: 测试
         run: cargo test --workspace
-
-      - name: 校验前端脚本语法
-        shell: bash
-        run: npm run check:ui-syntax
-
-      - name: 运行 Node 测试
-        run: node --test
-
-      - name: 检查前端类型诊断清单
-        run: npm run typecheck
-
-      - name: 检查 Tauri 平台配置一致性
-        if: matrix.os == 'windows-latest'
-        run: node scripts/check-tauri-window-config.ts
