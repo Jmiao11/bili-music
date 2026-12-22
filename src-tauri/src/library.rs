@@ -4,6 +4,7 @@ pub(crate) mod disabled_pages;
 pub(crate) mod entries;
 pub(crate) mod favorites;
 pub(crate) mod history;
+pub(crate) mod linked;
 pub(crate) mod loudness_store;
 pub(crate) mod playback_progress;
 pub(crate) mod playback_state;

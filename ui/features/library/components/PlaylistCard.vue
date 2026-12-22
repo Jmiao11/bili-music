@@ -19,7 +19,7 @@ export default defineComponent({
         h("button", { type: "button", class: "playlist-card" + (row.selected ? " is-selected" : ""), "data-playlist-id": row.key, "aria-label": "打开歌单 " + row.name, onClick: row.onChoose }, [
           h(StackedCover, { tracks: tracks.value, localArtwork: row.localArtwork, nominalSide: 220, shown: props.shown, tone: playlistTone(row.key) }),
           h("span", { class: "playlist-name" }, row.name),
-          h("small", row.count + " 首"),
+          h("small", row.count + " 首" + (row.linkLabel ? " · " + row.linkLabel : "")),
         ]),
         row.count ? h("button", { type: "button", class: "playlist-card-play", "aria-label": "播放歌单 " + row.name, onClick: (event: MouseEvent) => { event.stopPropagation(); row.onPlay(); } }, [h(Icon, { name: "play", size: 16 })]) : null,
       ]);

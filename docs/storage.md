@@ -8,6 +8,7 @@
 - 视频条目：`{kind:"video",entryId:"video:<小写BV>",video:TrackSnapshot}`；v1 不保存 entryId，按 BV 推导。
 - 合集条目：`{kind:"collection",entryId:<UUID>,collectionId,anchorBvid,title,thumbnailUrl,videoCount,addedAt,snapshot:{fetchedAt,items:TrackSnapshot[]},sourceStatus:"active"|"invalid"}`。
 - 歌单可选来源字段 `source`：从 B 站公开收藏夹导入时保存 `{kind:"bili-fav",mediaId,url,importedAt}`；手动新建或旧版歌单不含该字段。`playlists.json` 版本号不变，旧文件照常读取，无 `source` 的歌单行为不变；改名、加歌、删歌、排序与备份导出/导入均保留 `source`。注意：v1.1.0 能读取含 `source` 的文件，但回写时会丢掉这个字段。
+- 歌单可选关联来源字段 `linkedSource`（8a-2）：关联 B 站收藏夹（公开/私密）、UP 主合集/系列或稍后再看时保存 `{linkId,kind,mediaId?,targetMid?,collectionId?,accountMid?,isPrivate,url?,sourceTitle?,linkedAt,lastRefreshedAt?,sourceTracks?,trackDecisions?}`，空时省略序列化；不含合集条目时继续写 v1，旧客户端可忽略该字段并当作普通歌单读取（回写可能丢失关联信息）。仅完整且可信的来源快照才允许标记 `sourceTracks` 为 `removed`；用户主动移除记录持久 `trackDecisions="excluded"`，手动加入记录 `manual`，同步与合并规则见[云同步设计说明](design/sync.md)。备份导入 `prepare_sync_import` 保留 `linkedSource` 并按导入时钟重建 `@link`、`seen`、`decision` 时间键。
 - 去重键分别为 `video:<小写BV>` / `collection:<id>`；同一视频单独存在与出现在合集快照中互不影响。合集在收藏与每个歌单中独立保存 entryId、加入时间和最近完整快照，不新增独立快照文件。
 - 快照须非空、成员 BV 有效且不重复、计数一致。刷新只替换相同合集 id 的存活 entryId，保留原加入时间；删除后重加取得新 UUID，旧结果不能恢复原引用。合集缩减为一个视频仍可更新。
 

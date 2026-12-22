@@ -259,3 +259,108 @@ test("audio quality projection renders Hi-Res label and filters menu strictly by
     ["highest", "192k", "132k", "64k"],
   );
 });
+
+test("account switch or expiry discards in-flight folders, following and recommendations even at equal generation", async () => {
+  const folders = deferred<CommandContract.AccountFavoriteFoldersResponse>();
+  const following = deferred<CommandContract.FollowingMusicFeedResponse>();
+  const ranking = deferred<CommandMap["get_music_ranking"]["result"]>();
+  const calls: string[] = [];
+  const store = createApplicationStore({
+    now: () => 1760000000000, setTimeout: () => 0, clearTimeout() {}, report() {},
+    invoke: (async (command: string) => {
+      calls.push(command);
+      if (command === "list_account_favorite_folders") return folders.promise;
+      if (command === "get_following_music_feed") return following.promise;
+      if (command === "get_music_ranking") return ranking.promise;
+      throw Error(command);
+    }) as never,
+  }, { freeze: true });
+  const { account, library, loadFollowing, loadAccountRecommendations } = store.actions;
+  await Promise.all([library.browseFolders(), loadFollowing("auto")]);
+  assert.deepEqual(calls, []);
+  account.applyView(sampleView({ status: "authenticated", profile: sampleProfile(), generation: 1 }));
+  const pending = Promise.all([library.browseFolders(), loadFollowing("auto"), loadAccountRecommendations()]);
+  assert.equal(calls.length, 3);
+  account.applyView(sampleView({ status: "expired", generation: 1 }));
+  const items = [{ bvid: "BV0000000001", title: "旧账号", uploader: "甲", durationSeconds: 180, thumbnailUrl: "", playCount: 1 }];
+  folders.resolve({ created: [], collected: [] });
+  following.resolve({ status: "ok", items, error: null, fetchedAt: 1760000000000 });
+  ranking.resolve({ section: { date: "", fetchedAt: 1760000000000, items }, available: true, newSongs: [], sequence: 1, restricted: false, requestAt: null, error: null });
+  await pending;
+  assert.equal(store.getState().library.view.biliFavoritesOpen, false);
+  assert.equal(store.getState().library.view.folders, null);
+  assert.deepEqual(store.getState().home.following, []);
+  assert.deepEqual(store.getState().home.forYou, []);
+  assert.equal(store.getState().home.feed.following.busy, false);
+  assert.equal(store.getState().home.feed.forYou.busy, false);
+  account.applyView(sampleView({ status: "authenticated", profile: sampleProfile(), generation: 2 }));
+  await loadFollowing("auto");
+  assert.equal(store.getState().home.following.length, 1);
+  account.applyView(sampleView({ status: "authenticated", profile: sampleProfile({ mid: 99 }), generation: 3 }));
+  assert.deepEqual(store.getState().home.following, []);
+});
+
+test("startup waits for account hydration and serially refreshes public links, skipping private links for guests", async () => {
+  const first = deferred<CommandContract.LinkedPlaylistRefreshResult>();
+  const calls: string[] = [];
+  const list = (id: string, isPrivate = false) => ({
+    id, name: id, createdAt: "1760000000000", items: [],
+    linkedSource: { kind: "bili-fav", mediaId: id, linkId: id, isPrivate, accountMid: 123, linkedAt: 1760000000000 },
+  });
+  const reply: CommandContract.LinkedPlaylistRefreshResult = {
+    status: "up_to_date", playlist: null, playlists: null, added: 0, markedRemoved: 0, restored: 0, message: null,
+  };
+  const store = createApplicationStore({
+    invoke: (async (command: string, args: { playlistId: string; manual: boolean }) => {
+      if (command === "list_playlists") return [list("1"), list("2", true), list("3")];
+      if (command === "list_favorites" || command === "list_unavailable_tracks") return [];
+      if (command === "list_disabled_pages") return {};
+      if (command === "refresh_linked_playlist") {
+        calls.push(args.playlistId + ":" + args.manual);
+        return args.playlistId === "1" ? first.promise : reply;
+      }
+      throw Error(command);
+    }) as never,
+    setTimeout: () => 0, clearTimeout() {}, report() {},
+  }, { freeze: true });
+  const { account, library } = store.actions;
+  await library.loadLibrary();
+  await library.refreshLinkedOnStartup();
+  assert.deepEqual(calls, []);
+  account.applyView(sampleView());
+  const pending = library.refreshLinkedOnStartup();
+  assert.deepEqual(calls, ["1:false"]);
+  first.resolve(reply);
+  await pending;
+  assert.deepEqual(calls, ["1:false", "3:false"]);
+  account.applyView(sampleView({ status: "authenticated", profile: sampleProfile(), generation: 1 }));
+  await library.refreshLink("2", true);
+  assert.equal(calls.length, 2);
+  account.applyView(sampleView({ status: "authenticated", profile: sampleProfile({ mid: 123 }), generation: 2 }));
+  await library.refreshLink("2", true);
+  assert.equal(calls.at(-1), "2:true");
+});
+
+test("linked refresh feedback reports added, source-removed and restored counts together", async () => {
+  const playlist = {
+    id: "p1", name: "关联歌单", createdAt: "1760000000000", items: [],
+    linkedSource: { kind: "bili-fav" as const, mediaId: "1", linkId: "l1", isPrivate: false, linkedAt: 1760000000000 },
+  };
+  const store = createApplicationStore({
+    invoke: (async (command: string) => {
+      if (command === "list_playlists") return [playlist];
+      if (command === "list_favorites" || command === "list_unavailable_tracks") return [];
+      if (command === "list_disabled_pages") return {};
+      if (command === "refresh_linked_playlist") {
+        return { status: "updated", playlist, playlists: [playlist], added: 2, markedRemoved: 1, restored: 0, message: null };
+      }
+      throw Error(command);
+    }) as never,
+    setTimeout: () => 0, clearTimeout() {}, report() {},
+  }, { freeze: true });
+  store.actions.account.applyView(sampleView());
+  await store.actions.library.loadLibrary();
+  await store.actions.library.refreshLink("p1", true);
+  assert.equal(store.getState().library.view.linkFeedback["p1"]?.text, "已更新（新增 2 首，1 首来源已移除）");
+  assert.equal(store.getState().library.view.linkFeedback["p1"]?.retry, false);
+});

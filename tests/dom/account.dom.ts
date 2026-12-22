@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { controlsSettingsFixture, settingsReply } from "./controls-settings-fixture.ts";
+import { nextDomEventTurn } from "./event-turn.ts";
+import { fixture as libraryFixture, deferred, importPage, playlist } from "./library-modal-fixture.ts";
 import { responses, track } from "./tracks-fixture.ts";
 
 function guestView(cookiesFileState: CommandContract.CookiesFileState = "missing", generation = 0): CommandContract.AccountStatusView {
@@ -302,4 +304,173 @@ test("in-flight authenticated prepare_audio is discarded after logout while gues
   await h.microtasks();
   assert.equal(h.doc.querySelector<HTMLAudioElement>("#audio")!.src, "http://127.0.0.1/audio/guest-aac");
   assert.equal(h.store.getState().playbackDisplay.audioQuality.audioId, 30280);
+});
+
+const privateFolder: CommandContract.AccountFavoriteFolder = {
+  kind: "bili-fav", mediaId: "123", targetMid: null, collectionId: null, title: "私人收藏",
+  isPrivate: true, count: 1, coverUrl: null, url: "https://space.bilibili.com/98765432/favlist?fid=123",
+};
+const linked = {
+  ...playlist("linked", "已关联的歌单", [track(2)]),
+  linkedSource: { kind: "bili-fav", mediaId: "123", linkId: "link", isPrivate: true, accountMid: 98765432,
+    linkedAt: 1760000000000, lastRefreshedAt: 1760000000000, url: privateFolder.url,
+    sourceTracks: { "video:bv0000000002": "removed" } },
+};
+
+async function linkedFixture() {
+  const h = await libraryFixture();
+  const button = (selector: string) => {
+    const element = h.doc.querySelector<HTMLButtonElement>(selector);
+    assert.ok(element, selector);
+    return element;
+  };
+  const click = async (selector: string) => { await nextDomEventTurn(); await h.click(button(selector)); };
+  const { account, settings } = h.store.actions;
+  let signedIn = false;
+  const reply = async (command: string) => {
+    if (command === "list_account_favorite_folders") return { created: [privateFolder], collected: [
+      { ...privateFolder, kind: "bili-season", isPrivate: false, mediaId: null, targetMid: 123, collectionId: "456", url: "https://space.bilibili.com/123/lists/456?type=season" },
+    ] };
+    if (command === "get_following_music_feed") return { status: "ok", items: [track(7)], fetchedAt: 1760000000000, error: null };
+    if (command === "get_music_ranking") return { section: { items: [track(signedIn ? 8 : 9)], fetchedAt: 1760000000000, date: "2025-10-09" },
+      available: true, sequence: 1, newSongs: [], requestAt: null, restricted: false, error: null };
+    if (command === "read_account_favorite_page") return importPage;
+    if (command === "create_imported_playlist") return playlist("ordinary");
+    if (command === "create_linked_playlist") return { playlist: linked, playlists: [linked], complete: true, added: 1, skipped: 0, warning: null };
+    if (command === "refresh_linked_playlist") return { status: "up_to_date", playlist: null, playlists: null, added: 0, markedRemoved: 0, restored: 0, message: null };
+    if (command === "unlink_playlist") return [playlist("linked")];
+    if (command === "remove_from_playlist") return [{ ...linked, items: [] }];
+    if (command === "get_cached_video_pages") return {};
+    if (command === "account_qr_generate") return { key: "test", qrSize: 1, qrPath: "M0 0" };
+    if (command === "prepare_audio") return new Promise<never>(() => {});
+    return responses([track(2)])(command);
+  };
+  h.reply(reply);
+  const login = async () => { signedIn = true; account.applyView(vipView()); await h.microtasks(); };
+  const logout = async () => { signedIn = false; account.applyView(guestView("missing", 2)); await h.microtasks(); };
+  return { ...h, button, clickSelector: click, login, logout, respond: reply, settings };
+}
+
+test("account folders reload on every visit, restore focus, ignore old responses and import private videos once", async t => {
+  const h = await linkedFixture();
+  t.after(h.dispose);
+  h.settings.navigate("playlists");
+  assert.equal(h.doc.querySelector("#sidebar-bili-favorites"), null);
+  await h.login();
+  const trigger = h.button("#import-playlist-button");
+  trigger.focus();
+  const first = deferred();
+  h.reply(async command => command === "list_account_favorite_folders" ? first.promise : h.respond(command));
+  await h.clickSelector("#import-playlist-button");
+  assert.match(h.button("#bili-favorites").textContent!, /正在读取/);
+  await nextDomEventTurn();
+  await h.fire(h.button("#bili-favorites-back"), "keydown", { key: "Escape" });
+  assert.equal(h.doc.activeElement, trigger);
+  assert.equal(h.doc.querySelector("#bili-favorites"), null);
+  h.reply(h.respond);
+  await h.clickSelector("#sidebar-bili-favorites");
+  first.resolve({ created: [], collected: [] });
+  await h.microtasks();
+  assert.equal(h.calls.filter(c => c.command === "list_account_favorite_folders").length, 2);
+  assert.equal(h.doc.querySelectorAll("#bili-favorites section:last-child .folder-tools button").length, 1);
+  assert.equal(h.button("#bili-favorites section:last-child .folder-tools button").textContent, "关联歌单");
+  assert.match(h.button("#bili-favorites").textContent!, /私人收藏.*私密/s);
+  await h.clickSelector("#bili-favorites section .folder-tools button");
+  assert.deepEqual(h.calls.find(c => c.command === "read_account_favorite_page")?.args, { mediaId: "123", page: 1, existing: [] });
+  assert.equal(h.input().value, privateFolder.url);
+  await h.clickSelector("#library-modal-body [data-library-primary]");
+  assert.equal(h.state().selectedPlaylistId, "ordinary");
+  assert.equal(h.calls.some(c => c.command === "create_linked_playlist"), false);
+  assert.equal(h.calls.some(c => c.command === "create_imported_playlist"), true);
+});
+
+test("folder, watch later, season and series link actions dispatch their specific arguments", async t => {
+  const h = await linkedFixture();
+  t.after(h.dispose);
+  h.settings.navigate("playlists");
+  for (const type of ["season", "series"]) {
+    const url = "https://space.bilibili.com/123/lists/456?type=" + type;
+    h.store.actions.library.showPlaylistOverview();
+    await h.clickSelector("#import-playlist-button");
+    assert.match(h.button(".import-options").textContent!, /登录浏览/);
+    await nextDomEventTurn();
+    h.input().value = url;
+    await h.fire(h.input(), "input");
+    assert.equal(h.primary().textContent, "关联歌单");
+    await h.clickSelector("#library-modal-body [data-library-primary]");
+    assert.deepEqual(h.calls.filter(c => c.command === "create_linked_playlist").at(-1)?.args, { url });
+  }
+  await h.seed([], []);
+  h.reply(h.respond);
+  await h.login();
+  await h.clickSelector("#sidebar-bili-favorites");
+  await h.clickSelector("#bili-favorites section .ds-btn--primary");
+  assert.deepEqual(h.calls.filter(c => c.command === "create_linked_playlist").at(-1)?.args,
+    { kind: "bili-fav", isPrivate: true, mediaId: "123", collectionId: null, targetMid: null, url: privateFolder.url });
+  await h.clickSelector("#sidebar-bili-favorites");
+  assert.match(h.button("#bili-favorites section").textContent!, /已关联.*打开歌单/s);
+  await h.clickSelector("#bili-favorites > .folder-grid article:first-child button");
+  assert.deepEqual(h.calls.filter(c => c.command === "create_linked_playlist").at(-1)?.args, { kind: "bili-toview" });
+});
+
+test("linked playlist refresh, playable removed row, local removal and confirmed unlink", async t => {
+  const h = await linkedFixture();
+  t.after(h.dispose);
+  await h.seed([linked], []);
+  h.reply(h.respond);
+  await h.login();
+  h.settings.navigate("playlists");
+  await h.clickSelector('[data-playlist-id="linked"]');
+  assert.match(h.button("#playlist-source").textContent!, /B 站私密收藏夹.*上次更新/s);
+  h.reply(async command => command === "refresh_linked_playlist" ? { status: "incomplete", message: "来源读取不完整", playlist: null, playlists: null } : h.respond(command));
+  await h.clickSelector("#refresh-linked-playlist");
+  assert.match(h.button("#playlist-source").textContent!, /来源读取不完整/);
+  assert.equal(h.button("#refresh-linked-playlist").textContent, "重试");
+  h.reply(h.respond);
+  await h.clickSelector("#refresh-linked-playlist");
+  assert.deepEqual(h.calls.filter(c => c.command === "refresh_linked_playlist").map(c => c.args.manual), [false, true, true]);
+  await h.clickSelector("#open-playlist-source-button");
+  assert.deepEqual(h.calls.at(-1)?.args, { url: privateFolder.url });
+  assert.equal(h.calls.at(-1)?.command, "open_bilibili_source_url");
+  assert.equal(h.button("#playlist-tracks .source-removed").textContent, "来源已移除");
+  assert.equal(h.button("#playlist-tracks .queue-next-button").disabled, false);
+  assert.equal(h.doc.querySelector("#playlist-tracks .track-unavailable"), null);
+  await h.clickSelector("#playlist-tracks .track");
+  assert.equal(h.store.getState().playbackQueue.queue[0].bvid, track(2).bvid);
+  await h.clickSelector("#playlist-tracks .track-playlist-button");
+  assert.equal(h.calls.some(c => c.command === "remove_from_playlist" && c.args.bvid === track(2).bvid), true);
+  assert.equal(h.doc.querySelector("#playlist-tracks .source-removed"), null);
+  await h.clickSelector("#unlink-playlist");
+  assert.equal(h.calls.some(c => c.command === "unlink_playlist"), false);
+  await h.clickSelector("#library-modal-body [data-library-primary]");
+  assert.equal(h.calls.some(c => c.command === "unlink_playlist"), true);
+  assert.equal(h.doc.querySelector("#playlist-source"), null);
+});
+
+test("guest has no following section, login loads a full feed, logout clears account data and pauses private links", async t => {
+  const h = await linkedFixture();
+  t.after(h.dispose);
+  h.store.actions.account.applyView(guestView());
+  await h.microtasks();
+  assert.equal(h.doc.querySelector("#discover-following"), null);
+  assert.equal(h.calls.some(c => c.command === "get_following_music_feed"), false);
+  await h.seed([linked], []);
+  h.reply(h.respond);
+  await h.login();
+  assert.deepEqual(h.calls.find(c => c.command === "get_following_music_feed")?.args, { mode: "auto" });
+  assert.equal(h.store.getState().home.forYou[0].bvid, track(8).bvid);
+  await h.clickSelector("#discover-following .home-feed-open");
+  assert.equal(h.button("#home-following .track").dataset.bvid, track(7).bvid);
+  await h.logout();
+  assert.equal(h.store.getState().home.view.section, null);
+  assert.deepEqual(h.store.getState().home.following, []);
+  assert.equal(h.store.getState().home.forYou[0].bvid, track(9).bvid);
+  assert.equal(h.doc.querySelector("#discover-following, #home-following"), null);
+  h.settings.navigate("playlists");
+  await h.clickSelector('[data-playlist-id="linked"]');
+  assert.equal(h.button("#refresh-linked-playlist").disabled, true);
+  assert.match(h.button("#playlist-source").textContent!, /需要登录，已暂停更新/);
+  assert.equal(h.calls.some(c => c.command === "refresh_linked_playlist"), false);
+  await h.clickSelector("#linked-login");
+  assert.ok(h.doc.querySelector("#account-dialog"));
 });

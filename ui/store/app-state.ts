@@ -1,4 +1,4 @@
-import { createAccountActions, initialAccountState } from "../features/account/account-state.ts";
+import { accountIdentity, createAccountActions, initialAccountState } from "../features/account/account-state.ts";
 import type { AccountCommand } from "../features/account/account-state.ts";
 import { createLyricsDisplayActions, initialLyricsDisplayState } from "../features/immersive/lyrics-display-state.ts";
 import { createPlaybackMessagesActions, initialPlaybackMessagesState, messagesWithStatus } from "../features/playback/playback-messages-state.ts";
@@ -82,7 +82,8 @@ type HomeState = {
   channelDetail: boolean;
   recommendationOffset: number;
   spotlightBvid: string;
-  feed: Record<FeedSource, FeedView>;
+  feed: Record<FeedSource | "following", FeedView>;
+  following: ReturnType<typeof normalizeTrack>[];
   newSongs: ReturnType<typeof normalizeTrack>[];
   forYou: ReturnType<typeof normalizeTrack>[];
   forYouAvailable: boolean;
@@ -103,7 +104,7 @@ type HomeState = {
   userHint: string;
   aiHasKey: boolean | null;
   view: {
-    section: FeedSource | "ai" | null;
+    section: FeedSource | "following" | "ai" | null;
 
     content: { kind: "mode" | "ranking" | "recommendations" };
     status: string | null;
@@ -127,7 +128,7 @@ type HomeAdapter = {
     read: () => StoredUpdateCheck | null;
     write: (entry: StoredUpdateCheck) => void;
   };
-  invoke: <K extends "check_for_update" | "open_update_download" | "get_ai_config" | "get_music_ranking" | "get_saved_recommendations" | "get_recommendations" | "search_videos" | "record_search_history" | LibraryCommand | SettingsCommand | AccountCommand | "get_video_meta" | "get_cached_video_pages" | "get_collection_page" | "get_play_history" | "check_audio_cache">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
+  invoke: <K extends "check_for_update" | "open_update_download" | "get_ai_config" | "get_music_ranking" | "get_following_music_feed" | "get_saved_recommendations" | "get_recommendations" | "search_videos" | "record_search_history" | LibraryCommand | SettingsCommand | AccountCommand | "get_video_meta" | "get_cached_video_pages" | "get_collection_page" | "get_play_history" | "check_audio_cache">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
   setTimeout: (callback: () => void, delay: number) => number;
   clearTimeout: (id: number) => void;
   report: (level: "warn" | "error", message: string, error: unknown) => void;
@@ -177,7 +178,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "",
     channels: hydrateChannels(adapter),
     update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "" },
-    feed: {ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
+    following: [], feed: {following: emptyFeed(),ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
     error: "", generatedAt: 0, description: "", recommendationLoaded: false, recommendationLoading: false, recommendationError: "",
     userHint: "", aiHasKey: null,
     view: { section: null, content: { kind: "mode" }, status: null, rankingError: null, hintDisabled: null, hintText: null, refreshDisabled: null },
@@ -190,7 +191,8 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       commit({ ...current, home: { ...current.home, ...fields, view: Object.keys(view).length ? { ...current.home.view, ...view } : current.home.view } });
     };
     const content = (kind: "mode" | "ranking" | "recommendations") => ({ kind });
-    function openHomeSection(section: FeedSource | "ai" | null) {
+    function openHomeSection(section: FeedSource | "following" | "ai" | null) {
+      if (section === "following" && !accountIdentity(getState().account)) return;
       if (home().view.section === section || (section === "ai" && !home().aiHasKey)) return;
       if (section === null || home().aiHasKey !== null) update({}, { section, content: content(section === "ai" ? "recommendations" : "ranking") });
     }
@@ -403,11 +405,38 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       return mode === "retry" || mode === "refresh" ? "更新失败，点击重试" : "";
     }
 
+    let identityVersion = 0;
+    async function loadFollowing(mode: FeedMode): Promise<void> {
+      const previous = home().feed.following;
+      if (!accountIdentity(getState().account) || previous.busy) return;
+      const version = identityVersion;
+      const setFeed = (fields: Partial<FeedView>, following = home().following) => {
+        if (version !== identityVersion) return;
+        update({ following, feed: { ...home().feed, following: { ...previous, ...fields } } });
+      };
+      setFeed({ busy: true, notice: "" });
+      try {
+        const reply = await adapter.invoke("get_following_music_feed", { mode });
+        if (reply.status === "ok" || reply.status === "empty") {
+          setFeed({ fetchedAt: reply.fetchedAt ?? 0, notice: "", restricted: false }, reply.items.map(normalizeTrack));
+        } else if (reply.status === "unauthenticated") {
+          setFeed({ notice: "需要重新登录", fetchedAt: 0 }, []);
+        } else {
+          const restricted = reply.status === "restricted";
+          setFeed({ notice: restricted ? "请求受限，请稍后重试" : "新作加载失败，点击重试", restricted });
+        }
+      } catch {
+        setFeed({ notice: "新作加载失败，点击重试" });
+      }
+    }
+
     async function loadSection(source: FeedSource, mode: FeedMode, start = clock()): Promise<void> {
       const today = localDate(start);
       const previous = home().feed[source];
       const oldItems = home()[source];
       const isForYou = source === "forYou";
+      const version = identityVersion;
+      const stale = () => isForYou && version !== identityVersion;
       if (previous.busy || (mode === "retry" && previous.restricted && cooldownUntil > start)) return;
       if (mode === "auto" && isForYou && home().forYouNoSeedsDate === today) return;
       if (mode === "auto" && previous.date === today && (oldItems.length || isForYou && home().forYouSeeds.length)) return;
@@ -429,6 +458,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       if (!isForYou && (mode === "refresh" || mode === "retry")) markRequest(start);
       try {
         const reply = await adapter.invoke("get_music_ranking", { source, mode, today });
+        if (stale()) return;
         if (reply.requestAt !== null) markRequest(isForYou ? reply.requestAt : Math.min(start,reply.requestAt));
         const { section } = reply;
         const time = new Date(section.fetchedAt).toTimeString().slice(0, 5);
@@ -451,7 +481,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           ...(isForYou ? {
             forYouAvailable: reply.available === true,
             forYouNoSeedsDate: section.noSeedsDate ?? "",
-            ...(section.fetchedAt !== previous.fetchedAt ? { forYou: section.items.map(normalizeTrack), forYouSeeds: section.seeds ?? [] } : {}),
+            ...(accountIdentity(getState().account) || section.fetchedAt !== previous.fetchedAt ? { forYou: section.items.map(normalizeTrack), forYouSeeds: section.seeds ?? [] } : {}),
           } : {}),
           ...(isRanking ? { ranking, loaded: true, loading: false, error: ranking.length ? "" : notice } : {}),
         }, {
@@ -459,6 +489,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           ...(isRanking ? { status: reply.error ? "" : "已加载 " + ranking.length + " 首音乐区热门视频。", rankingError: { text: notice } } : {}),
         });
       } catch (error) {
+        if (stale()) return;
         if (!isForYou && mode !== "cache") markRequest(start);
         const notice = sourceNotice(mode, oldItems.length > 0);
         const feed = patchSection({ busy: false, notice, restricted: false });
@@ -477,7 +508,9 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       if (forceRefresh && (cooldownUntil > start || Object.values(home().feed).some(section => section.busy))) return;
       const mode = cacheOnly ? "cache" : forceRefresh ? "refresh" : "auto";
       const sources: FeedSource[] = isHomePopular(home()) ? ["ranking", "newSongs", "forYou"] : ["ranking", "newSongs"];
-      await Promise.all(sources.map(source => loadSection(source, mode, start)));
+      const requests = sources.map(source => loadSection(source, mode, start));
+      if (forceRefresh && accountIdentity(getState().account)) requests.push(loadFollowing("refresh"));
+      await Promise.all(requests);
     }
 
     async function loadSavedRecommendations(): Promise<void> {
@@ -634,7 +667,20 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         adapter.report("warn", "update download page open failed:", error);
       }
     }
-    const account = createAccountActions(() => getState().account, next => commit({ ...getState(), account: next }), adapter);
+    const account = createAccountActions(() => getState().account, next => {
+      const current = getState();
+      if (accountIdentity(current.account) === accountIdentity(next)) {
+        commit({ ...current, account: next });
+        return;
+      }
+      identityVersion++;
+      const { view, feed } = current.home;
+      commit({ ...current, account: next, library: library.resetAccount(), home: {
+        ...current.home, following: [], forYou: [], forYouSeeds: [], forYouNoSeedsDate: "", forYouAvailable: false,
+        feed: { ...feed, following: emptyFeed(), forYou: emptyFeed() },
+        view: view.section === "following" ? { ...view, section: null } : view,
+      } });
+    }, adapter);
     const recent = createRecentActions(() => getState().recent, next => commit({ ...getState(), recent: next }), adapter);
     const lyricsDisplay = createLyricsDisplayActions(() => getState().lyricsDisplay, next => commit({ ...getState(), lyricsDisplay: next }));
     const playbackSession = createPlaybackSessionActions(() => getState().playbackSession, next => commit({ ...getState(), playbackSession: next }));
@@ -663,9 +709,9 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         playbackMessages: next.view.playbackVersion !== current.library.view.playbackVersion && next.view.playbackStatus !== null
           ? messagesWithStatus(current.playbackMessages, next.view.playbackStatus) : current.playbackMessages,
         ...(disabledResult ? { pages: pagesWithDisabledError(current.pages, disabledResult.bvid, disabledResult.error) } : {}) });
-    }, adapter);
+    }, adapter, () => getState().account);
     const playbackMessages = createPlaybackMessagesActions(() => getState().playbackMessages, next => commit({ ...getState(), playbackMessages: next }));
-    return { account, recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, header, collection, checkForUpdate, openUpdateDownload, openHomeSection, discovery, loadHomeRanking: loadRanking, retryHomeSection: (source:FeedSource)=>loadSection(source,"retry"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
+    return { account, recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, header, collection, checkForUpdate, openUpdateDownload, openHomeSection, discovery, loadHomeRanking: loadRanking, loadFollowing, retryHomeSection: (source:FeedSource | "following") => source === "following" ? loadFollowing(home().feed.following.notice ? "retry" : "refresh") : loadSection(source,"retry"), loadAccountRecommendations: () => loadSection("forYou", "auto"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
   }, options);
 }
 

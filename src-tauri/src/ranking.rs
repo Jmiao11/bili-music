@@ -22,6 +22,8 @@ pub struct MusicMetadata {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RankingTrack {
+    #[serde(skip)]
+    pub(crate) owner_mid: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music_metadata: Option<MusicMetadata>,
     pub bvid: String,
@@ -209,6 +211,7 @@ fn new_track(row: NewSong) -> Option<RankingTrack> {
     let music_metadata =
         (!title.is_empty() || !artist.is_empty()).then_some(MusicMetadata { title, artist });
     Some(RankingTrack {
+        owner_mid: None,
         bvid,
         music_metadata,
         title: clean_required(row.title)
@@ -233,6 +236,7 @@ impl RankingTrack {
     fn from_v2(raw: RankingV2Item) -> Option<Self> {
         let bvid = clean_required(raw.bvid)?;
         Some(Self {
+            owner_mid: raw.owner.as_ref().and_then(|o| o.mid),
             bvid,
             music_metadata: None,
             title: clean_required(raw.title).unwrap_or_else(|| "未命名视频".to_owned()),
@@ -288,15 +292,19 @@ struct RankingV2Item {
     stat: Option<RankingStat>,
 }
 
+pub(crate) fn negative_title(title: &str) -> bool {
+    crate::search::NEGATIVE_TITLE_WORDS
+        .iter()
+        .any(|word| title.contains(word))
+}
+
 impl RankingV2Item {
     fn is_song(&self) -> bool {
         ![self.tname.as_deref(), self.tnamev2.as_deref()]
             .into_iter()
             .flatten()
             .any(|name| matches!(name, "乐评盘点" | "音乐教学"))
-            && !crate::search::NEGATIVE_TITLE_WORDS
-                .iter()
-                .any(|word| self.title.as_deref().unwrap_or_default().contains(word))
+            && !self.title.as_deref().is_some_and(negative_title)
     }
 }
 

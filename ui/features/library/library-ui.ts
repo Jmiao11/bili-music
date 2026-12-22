@@ -1,7 +1,8 @@
 import { rowDragHandlers } from "../../shared/controller-runtime.ts";
 import { installModalBindings } from "../../app/root-modals.ts";
 import { readLibraryFilter, refreshRootLists, setRootPlaylistList } from "../tracks/root-lists.ts";
-import { isLibraryDragClickSuppressed } from "./library-state.ts";
+import { accountMid } from "../account/account-state.ts";
+import { linkPaused, isLibraryDragClickSuppressed } from "./library-state.ts";
 import type { BatchLibraryItem, BatchRemoveItem, LibrarySnapshot } from "./library-state.ts";
 import { favoritesList, playlistTracks, playlistsList } from "../../platform/main-window-refs.ts";
 import type { LibraryDragHandlers, LibraryDragVisual, PageSelection, PlaylistRowModel } from "../tracks/track-list-model.ts";
@@ -100,7 +101,8 @@ function projectLibraryLists(state: ReturnType<ReturnType<typeof getApplicationS
   const filter = readLibraryFilter(state);
   const terms = filter.scope === "playlists" && filter.terms.length ? filter.terms : null;
   const localArtwork = filter.scope === "playlists" && filter.pauseLookups;
-  const visual = libraryDragVisuals?.get("playlists"), inputs = [library.playlists, library.selectedPlaylistId, visual, terms, localArtwork];
+  const mid = accountMid(state.account);
+  const visual = libraryDragVisuals?.get("playlists"), inputs = [mid, library.playlists, library.selectedPlaylistId, visual, terms, localArtwork];
   const queue = state.playbackQueue;
   const playing = queue.queueSource === "playlist" ? queue.queue[queue.currentIndex] : null;
   const playbackInputs = [playing && queue.playlistId, playing?.entryId, playing?.bvid];
@@ -114,7 +116,7 @@ function projectLibraryLists(state: ReturnType<ReturnType<typeof getApplicationS
     const before = playlistCards[index];
     if (sameCards) return before.start === start ? before : { ...before, start };
     return { key: playlist.id, name: playlist.name, count: playlist.items.length, selected: playlist.id === library.selectedPlaylistId, index, handlers, localArtwork,
-      items: playlist.items, start,
+      items: playlist.items, start, linkLabel: playlist.linkedSource ? linkPaused(playlist.linkedSource, mid) ? "需登录" : "关联" : "",
       onPlay: () => playListItem("playlist", libraryQueueEntries(playlist.items), 0, { playlistId: playlist.id }),
       onChoose: () => getLibraryActions().choosePlaylist(playlist.id),
       dragClass: visual?.sourceKey === playlist.id ? "is-dragging" : visual?.targetKey === playlist.id ? "is-drop-" + visual.direction : visual?.touched.has(playlist.id) ? "" : undefined };
@@ -180,7 +182,7 @@ function openLoudnessModal(): void { getLibraryActions().openModal("loudness", "
 function copySelectedPlaylistSource(): void {
   const { playlists, selectedPlaylistId } = getLibrarySnapshot();
   const playlist = playlists.find(p => p.id === selectedPlaylistId) ?? playlists[0];
-  const url = playlist?.source?.url;
+  const url = playlist?.linkedSource?.url ?? playlist?.source?.url;
   if (!playlist || !url) return;
   const actions = getLibraryActions();
   const fallback = () => actions.setSourceFeedback(playlist.id, "剪贴板不可用，已选中链接，请手动复制", true);

@@ -99,7 +99,7 @@ pub(super) fn plan(now: u64, previous: &[Seed]) -> Result<Option<Selection>, Str
     Ok(select(&recent, &favorites, &details, previous))
 }
 
-fn recent_history(history: &[PlayHistoryItem], now: u64) -> Vec<&PlayHistoryItem> {
+pub(super) fn recent_history(history: &[PlayHistoryItem], now: u64) -> Vec<&PlayHistoryItem> {
     let window = now.saturating_sub(WEEK_MS)..=now;
     let mut recent: Vec<_> = history
         .iter()
@@ -200,6 +200,67 @@ impl Selection {
         }
         result
     }
+}
+
+pub(super) fn mix(
+    guest: &[RankingTrack],
+    personal: &[RankingTrack],
+    seeds: &[Seed],
+    history: &[PlayHistoryItem],
+    now: u64,
+) -> Vec<RankingTrack> {
+    let mut seen: HashSet<_> = recent_history(history, now)
+        .iter()
+        .map(|p| p.bvid.to_ascii_lowercase())
+        .chain(seeds.iter().map(|s| s.bvid.to_ascii_lowercase()))
+        .collect();
+    let mut owners = HashMap::new();
+    let mut result = Vec::new();
+    let mut accept = |track: &RankingTrack| {
+        let mid = track.owner_mid.or_else(|| {
+            personal
+                .iter()
+                .find(|p| p.uploader == track.uploader)
+                .and_then(|p| p.owner_mid)
+        });
+        if !seen.insert(track.bvid.to_ascii_lowercase()) {
+            return false;
+        }
+        if let Some(mid) = mid {
+            let n = owners.entry(mid).or_insert(0);
+            if *n >= TRACKS_PER_OWNER {
+                return false;
+            }
+            *n += 1;
+        }
+        true
+    };
+    let mut local = guest.iter();
+    let mut account = personal
+        .iter()
+        .filter(|p| !guest.iter().any(|g| g.bvid.eq_ignore_ascii_case(&p.bvid)));
+    let mut remaining = if seeds.is_empty() { MAX_TRACKS } else { 6 };
+    while result.len() < MAX_TRACKS {
+        let before = result.len();
+        for _ in 0..2 {
+            if let Some(t) = local.find(|t| accept(t)) {
+                result.push(t.clone())
+            }
+            if result.len() == MAX_TRACKS {
+                return result;
+            }
+        }
+        if remaining > 0 {
+            if let Some(t) = account.find(|t| accept(t)) {
+                result.push(t.clone());
+                remaining -= 1;
+            }
+        }
+        if before == result.len() {
+            break;
+        }
+    }
+    result
 }
 
 #[cfg(test)]

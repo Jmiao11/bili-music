@@ -442,7 +442,7 @@ fn prepare_sync_import(
 
         let mut pls: super::playlists::PlaylistsFile =
             serde_json::from_slice(bytes).map_err(|_| "无法解析备份中的歌单资料库。".to_owned())?;
-        pls.times.clear();
+        let old_times = std::mem::take(&mut pls.times);
         pls.positions.clear();
         let mut new_pl_ids = HashSet::with_capacity(pls.playlists.len());
         let pl_positions = generate_initial_positions(pls.playlists.len());
@@ -452,6 +452,23 @@ fn prepare_sync_import(
             pls.times.insert(pl_key.clone(), ts);
             pls.times.insert(playlist_name_key(&pl.id), ts);
             pls.times.insert(playlist_source_key(&pl.id), ts);
+            let link_key = super::sync::meta::playlist_link_key(&pl.id);
+            if pl.linked_source.is_some() || old_times.contains_key(&link_key) {
+                pls.times.insert(link_key, ts);
+            }
+            if let Some(link) = &pl.linked_source {
+                for (field, key) in link
+                    .source_tracks
+                    .keys()
+                    .map(|k| ("seen", k))
+                    .chain(link.track_decisions.keys().map(|k| ("decision", k)))
+                {
+                    pls.times.insert(
+                        super::sync::meta::link_time_key(&pl.id, &link.link_id, field, key),
+                        ts,
+                    );
+                }
+            }
             pls.times.insert(playlist_pos_key(&pl.id), ts);
             pls.positions.insert(pl_key.clone(), pl_pos);
             meta.remove_tombstone(&pl_key);
@@ -1567,6 +1584,57 @@ mod backup_tests {
         assert!(error.starts_with("本机 AI 配置格式损坏："));
         assert!(!error.contains("damaged-local-secret"));
         assert_eq!(disk_snapshot(&root), before);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn linked_zip_rebuilds_per_key_times_and_preserves_legacy_video_arrays() {
+        use super::super::playlists::{Playlist, PlaylistsFile};
+        let root = temp_root();
+        let pl: Playlist = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/contract/playlist-linked.json"
+        ))
+        .unwrap();
+        let mut file = PlaylistsFile::default();
+        file.playlists.push(pl.clone());
+        file.times.insert("pl/playlist-1/@link".into(), 1);
+        let bytes = serde_json::to_vec(&file).unwrap();
+        let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(wire["version"], 1);
+        let legacy: Vec<super::super::TrackSnapshot> =
+            serde_json::from_value(wire["playlists"][0]["items"].clone()).unwrap();
+        assert_eq!(legacy[0].bvid, "BV1234567890");
+        import_data_at(
+            &root,
+            backup(&[(PLAYLISTS_FILE, &bytes)]),
+            crate::storage::write_bytes_atomic,
+        )
+        .unwrap();
+        let restored: PlaylistsFile =
+            serde_json::from_slice(&fs::read(root.join(PLAYLISTS_FILE)).unwrap()).unwrap();
+        assert_eq!(restored.playlists[0], pl);
+        let at = restored.times["pl/playlist-1"];
+        assert!(validate_ts_ms(at).is_some());
+        for key in [
+            "@link",
+            "link/link-1/seen/video:bv1234567890",
+            "link/link-1/decision/video:bv0000000001",
+        ] {
+            assert_eq!(restored.times[&format!("pl/playlist-1/{key}")], at)
+        }
+        let mut restored = restored;
+        restored.playlists[0].linked_source = None;
+        let bytes = serde_json::to_vec(&restored).unwrap();
+        import_data_at(
+            &root,
+            backup(&[(PLAYLISTS_FILE, &bytes)]),
+            crate::storage::write_bytes_atomic,
+        )
+        .unwrap();
+        let detached: PlaylistsFile =
+            serde_json::from_slice(&fs::read(root.join(PLAYLISTS_FILE)).unwrap()).unwrap();
+        assert!(detached.times["pl/playlist-1/@link"] > at);
+        assert!(!detached.times.keys().any(|k| k.contains("/link/")));
         fs::remove_dir_all(root).unwrap();
     }
 

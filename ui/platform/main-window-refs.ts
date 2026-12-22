@@ -5,7 +5,7 @@ let searchResults: HTMLUListElement;
 let homeRankingError: HTMLParagraphElement | null = null;
 let homeRankingRetry: (() => void) | null = null;
 let channelPreviewChanged: ((node: HTMLElement | null) => void) | null = null;
-const homeFeedRefs = { viewport: null as HTMLElement | null, channel: null as HTMLButtonElement | null, channelPreview: null as HTMLElement | null, back: null as HTMLButtonElement | null, open: { ranking: null, newSongs: null, forYou: null } as Record<HomeFeed, HTMLButtonElement | null> };
+const homeFeedRefs = { viewport: null as HTMLElement | null, channel: null as HTMLButtonElement | null, channelPreview: null as HTMLElement | null, back: null as HTMLButtonElement | null, open: { ranking: null, newSongs: null, forYou: null, following: null } as Record<HomeFeed, HTMLButtonElement | null> };
 let refreshRankingButton: HTMLButtonElement;
 let homeHintInput: HTMLInputElement;
 let homeHintApply: HTMLButtonElement;

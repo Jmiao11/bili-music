@@ -57,6 +57,7 @@ export default defineComponent({
         ...(row.active ? [h("span", { class: "track-cover-eq" + (row.playing ? "" : " is-paused"), "aria-hidden": "true" }, [h("span"), h("span"), h("span")])] : []),
       ]);
 
+      const removedBadge = row.removedFromSource ? h("small", { class: "source-removed ds-caption" }, "来源已移除") : null;
       const badges = [
         ...(row.collection ? [h("button", { type: "button", class: "page-count-badge", "data-collection": "true", title: "展开合集", "aria-label": `展开共 ${row.collection.videoCount} 个视频的合集`, onClick: withModifiers(() => row.onBadge(), ["prevent", "stop"]), onDblclick: withModifiers(() => {}, ["stop"]) }, `合集 ${row.collection.videoCount}`)] : row.pageCount > 1 ? [h("button", { ref: (node: unknown) => row.onBadgeNode?.(node as HTMLButtonElement | null), "aria-busy": row.badgePagesVersion === undefined ? undefined : "true", "data-pages-request-version": row.badgePagesVersion, type: "button", class: "page-count-badge", title: "查看分P", "aria-label": `查看 ${row.pageCount} 个分P`, onClick: withModifiers(() => row.onBadge(), ["prevent", "stop"]), onDblclick: withModifiers(() => {}, ["stop"]) }, `${row.pageCount}P`)] : []),
         ...(row.unavailableReason ? [h("span", { class: "track-unavailable", title: row.unavailableReason, "aria-label": row.unavailableReason }, "!")] : []),
@@ -77,11 +78,13 @@ export default defineComponent({
             h("span", { class: "track-title", title: normalizedTitle }, row.cached
               ? [h("span", { class: "track-title-text" }, titleNodes), h("span", { class: "track-cached", title: "已缓存,可离线播放" }, [h(Icon, { name: "bolt", size: 12 })])]
               : titleNodes),
+            ...(removedBadge ? [removedBadge] : []),
           ]),
         ]),
         h("span", { class: "track-sub-line" }, [
           h("span", { class: "track-up-line" }, [
             h("span", { class: "track-up", title: uploaderTitle }, uploaderText),
+            ...(row.removedFromSource ? [h("small", { class: "source-removed ds-caption" }, "来源已移除")] : []),
             ...(row.fromPlaylist ? [h("small", { class: "library-match-detail track-playlist-origin", title: row.fromPlaylist }, " · " + row.fromPlaylist)] : []),
           ]),
           ...(badges.length ? [h("span", { class: "track-badges" }, badges)] : []),

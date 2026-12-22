@@ -10,7 +10,9 @@ use super::meta::{
     playlist_item_key, playlist_item_pos_key, playlist_key, playlist_name_key, playlist_pos_key,
     playlist_source_key, validate_ts_ms, Tombstone, HIST_CLEARED_AT_KEY,
 };
+use super::meta::{link_time_key, playlist_link_key};
 use super::pos::{generate_initial_positions, pos_after};
+use crate::library::linked::{LinkedSource, LinkedTrackDecision};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Reverse;
@@ -382,6 +384,82 @@ fn deduplicate_playlists_map(file: &PlaylistsFile) -> BTreeMap<String, Timed<Pla
     map
 }
 
+fn merge_link(
+    id: &str,
+    sides: [(Option<&Timed<Playlist>>, &PlaylistsFile); 2],
+    times: &mut BTreeMap<String, u64>,
+) -> Option<LinkedSource> {
+    let key = playlist_link_key(id);
+    // Only compare the link itself here. Observation and decision maps have their own clocks.
+    let (stamp, _, _, base) = sides
+        .iter()
+        .filter_map(|(pl, file)| {
+            let mut link = pl.as_ref()?.value.linked_source.clone();
+            let stamp = valid_time_from_map(&file.times, &key)
+                .or_else(|| validate_ts_ms(link.as_ref()?.linked_at))?;
+            if let Some(l) = &mut link {
+                l.last_refreshed_at = None;
+                l.source_tracks.clear();
+                l.track_decisions.clear();
+            }
+            Some((stamp, link.is_none(), canonical_json(&link), link))
+        })
+        .max_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)))?;
+    times.insert(key, stamp);
+    let mut out = base?;
+    for (pl, file) in sides {
+        let Some(link) = pl
+            .and_then(|p| p.value.linked_source.as_ref())
+            .filter(|l| l.link_id == out.link_id)
+        else {
+            continue;
+        };
+        out.last_refreshed_at = out
+            .last_refreshed_at
+            .max(link.last_refreshed_at.and_then(validate_ts_ms));
+        merge_link_values(
+            &mut out.source_tracks,
+            &link.source_tracks,
+            |k| link_time_key(id, &link.link_id, "seen", k),
+            times,
+            &file.times,
+            link.linked_at,
+        );
+        merge_link_values(
+            &mut out.track_decisions,
+            &link.track_decisions,
+            |k| link_time_key(id, &link.link_id, "decision", k),
+            times,
+            &file.times,
+            link.linked_at,
+        );
+    }
+    Some(out)
+}
+
+fn merge_link_values<T: Ord + Copy>(
+    out: &mut BTreeMap<String, T>,
+    values: &BTreeMap<String, T>,
+    time_key: impl Fn(&str) -> String,
+    times: &mut BTreeMap<String, u64>,
+    input: &BTreeMap<String, u64>,
+    linked_at: u64,
+) {
+    for (key, &value) in values {
+        let k = time_key(key);
+        let at = valid_time_from_map(input, &k)
+            .or_else(|| validate_ts_ms(linked_at))
+            .unwrap_or(0);
+        if out
+            .get(key)
+            .is_none_or(|prev| (at, value) > (times[&k], *prev))
+        {
+            times.insert(k, at);
+            out.insert(key.clone(), value);
+        }
+    }
+}
+
 fn merge_playlists(
     a: &PlaylistsFile,
     b: &PlaylistsFile,
@@ -485,6 +563,7 @@ fn merge_playlists(
             times.insert(source_key, merged_source.time);
         }
 
+        let linked_source = merge_link(&id, [(pl_a.as_ref(), a), (pl_b.as_ref(), b)], &mut times);
         // items & item positions
         let mut items_a = pl_a
             .as_ref()
@@ -518,8 +597,21 @@ fn merge_playlists(
         let mut live_items: BTreeMap<String, Timed<LibraryEntry>> = BTreeMap::new();
         let mut live_item_pos: BTreeMap<String, String> = BTreeMap::new();
         for item_key in item_keys {
-            let ea = items_a.remove(&item_key);
-            let eb = items_b.remove(&item_key);
+            let decision = linked_source
+                .as_ref()
+                .and_then(|l| l.track_decisions.get(&item_key));
+            if decision == Some(&LinkedTrackDecision::Excluded) {
+                continue;
+            }
+            // 离线自动导入的时间可能更新，不能盖过用户明确加回的条目与位置。
+            let eligible = |p: &Option<Timed<Playlist>>| {
+                decision != Some(&LinkedTrackDecision::Manual)
+                    || p.as_ref()
+                        .and_then(|p| p.value.linked_source.as_ref())
+                        .is_none_or(|l| l.track_decisions.get(&item_key) == decision)
+            };
+            let ea = items_a.remove(&item_key).filter(|_| eligible(&pl_a));
+            let eb = items_b.remove(&item_key).filter(|_| eligible(&pl_b));
             let full_key = playlist_item_key(&id, &item_key);
             let Some(timed) = pick_entry(ea.as_ref(), eb.as_ref(), tombstones.get(&full_key))
             else {
@@ -578,6 +670,7 @@ fn merge_playlists(
                 created_at: base_pl.value.created_at,
                 items: ordered_items,
                 source: merged_source.value,
+                linked_source,
             },
         ));
     }
@@ -925,6 +1018,15 @@ pub fn max_timestamp_in_state(state: &SyncState) -> u64 {
     }
     for pl in &state.snapshot.playlists.playlists {
         max_ts = max_ts.max(ts_or_zero(&pl.created_at));
+        if let Some(link) = &pl.linked_source {
+            for at in [Some(link.linked_at), link.last_refreshed_at]
+                .into_iter()
+                .flatten()
+                .filter_map(validate_ts_ms)
+            {
+                max_ts = max_ts.max(at);
+            }
+        }
         if let Some(src) = &pl.source {
             max_ts = max_ts.max(ts_or_zero(&src.imported_at));
         }
@@ -1514,6 +1616,7 @@ mod tests {
                 video_track("BV1FPjy6TEiE", "歌单1", BASE_TS),
                 video_track("BV1FEQuBXEn1", "歌单2", BASE_TS),
             ],
+            linked_source: None,
             source: None,
         });
         let legacy_b = legacy_a.clone();
@@ -1768,6 +1871,7 @@ mod tests {
                 name: format!("歌单{}", rng.range(5)),
                 created_at: ct.to_string(),
                 items,
+                linked_source: None,
                 source,
             });
         }
@@ -1849,6 +1953,121 @@ mod tests {
         for t in &state.tombstones {
             assert!(tomb_keys.insert(t.key.clone()));
         }
+    }
+
+    #[test]
+    fn linked_merge_is_symmetric_and_persistent_across_offline_refreshes() {
+        use crate::library::linked::{fetch::Target, LinkedTrackPresence::*};
+        use crate::library::sync::bundle::{states_equivalent, SyncBundle};
+        use LinkedTrackDecision::*;
+        let key = "video:bv0000000001";
+        let item = playlist_item_key("p", key);
+        let seen = link_time_key("p", "l", "seen", key);
+        let decision = link_time_key("p", "l", "decision", key);
+        let mut base = SyncState::default();
+        let mut link = LinkedSource::new(Target::Favorite(1), false, None);
+        link.link_id = "l".into();
+        link.linked_at = BASE_TS;
+        link.source_tracks.insert(key.into(), Active);
+        let file = &mut base.snapshot.playlists;
+        file.playlists.push(Playlist {
+            id: "p".into(),
+            name: "测试".into(),
+            created_at: BASE_TS.to_string(),
+            source: None,
+            linked_source: Some(link),
+            items: vec![video_track("BV0000000001", "作品", BASE_TS)],
+        });
+        file.times.insert(playlist_link_key("p"), BASE_TS);
+        file.times.insert(seen.clone(), BASE_TS);
+        file.times.insert(item.clone(), BASE_TS);
+        file.positions.insert(item.clone(), "abcd".into());
+        let mut removed = base.clone();
+        let f = &mut removed.snapshot.playlists;
+        f.record_decision("p", key, Excluded, BASE_TS + 10);
+        f.playlists[0].items.clear();
+        f.times.remove(&item);
+        f.positions.remove(&item);
+        removed.tombstones.push(Tombstone {
+            key: item.clone(),
+            at: BASE_TS + 10,
+        });
+        let mut offline = base.clone();
+        let f = &mut offline.snapshot.playlists;
+        f.times.insert(item.clone(), BASE_TS + 20);
+        f.times.insert(seen.clone(), BASE_TS + 20);
+        let link = f.playlists[0].linked_source.as_mut().unwrap();
+        link.last_refreshed_at = Some(BASE_TS + 20);
+        link.source_tracks.insert(key.into(), Removed);
+        let mut other = base.clone();
+        let f = &mut other.snapshot.playlists;
+        f.record_decision("p", key, Manual, BASE_TS + 10);
+        f.times.insert(seen.clone(), BASE_TS + 20);
+        let ab = merge(&removed, &offline);
+        assert_eq!(ab, merge(&offline, &removed));
+        assert_eq!(ab, merge(&ab, &ab));
+        assert_eq!(ab, merge(&ab, &offline));
+        assert_eq!(ab, merge(&ab, &removed));
+        let abc = merge(&ab, &other);
+        assert_eq!(abc, merge(&removed, &merge(&offline, &other)));
+        assert_eq!(abc, merge(&offline, &merge(&other, &removed)));
+        let file = &abc.snapshot.playlists;
+        let link = file.playlists[0].linked_source.as_ref().unwrap();
+        assert_eq!(link.source_tracks[key], Active);
+        assert_eq!(link.track_decisions[key], Excluded);
+        assert_eq!(link.last_refreshed_at, Some(BASE_TS + 20));
+        assert!(file.playlists[0].items.is_empty() && !file.positions.contains_key(&item));
+        assert_eq!(file.times[&decision], BASE_TS + 10);
+        let encoded = SyncBundle::encode(abc.clone(), "test", BASE_TS, BASE_TS + 20).unwrap();
+        let (mut old, _) = SyncBundle::decode(&encoded).unwrap();
+        assert!(states_equivalent(&old, &abc));
+        old.tombstones = prune_tombstones(
+            old.tombstones,
+            BASE_TS + TOMBSTONE_TTL_MS + 30,
+            Some(BASE_TS + 20),
+        );
+        assert!(old.tombstones.is_empty());
+        assert!(merge(&old, &offline).snapshot.playlists.playlists[0]
+            .items
+            .is_empty());
+        other
+            .snapshot
+            .playlists
+            .record_decision("p", key, Manual, BASE_TS + 50);
+        other
+            .snapshot
+            .playlists
+            .times
+            .insert(item.clone(), BASE_TS + 50);
+        let added = merge(&old, &other);
+        assert_eq!(added.snapshot.playlists.playlists[0].items.len(), 1);
+        assert_eq!(added.snapshot.playlists.times[&decision], BASE_TS + 50);
+        assert_eq!(max_timestamp_in_state(&added), BASE_TS + 50);
+        assert!(!states_equivalent(&added, &old));
+        let mut late = offline.clone();
+        late.snapshot
+            .playlists
+            .times
+            .insert(item.clone(), BASE_TS + 70);
+        late.snapshot
+            .playlists
+            .positions
+            .insert(item.clone(), "zzz".into());
+        let merged = merge(&merge(&removed, &late), &other);
+        assert_eq!(merged, merge(&removed, &merge(&late, &other)));
+        assert_eq!(merged, merge(&merge(&removed, &other), &late));
+        assert_eq!(merged.snapshot.playlists.times[&item], BASE_TS + 50);
+        assert_eq!(merged.snapshot.playlists.positions[&item], "abcd");
+        let mut detached = base.clone();
+        detached.snapshot.playlists.playlists[0].linked_source = None;
+        detached.snapshot.playlists.times.remove(&seen);
+        let unlinked = merge(&offline, &detached);
+        assert_eq!(unlinked, merge(&detached, &offline));
+        assert!(unlinked.snapshot.playlists.playlists[0]
+            .linked_source
+            .is_none());
+        assert!(!unlinked.snapshot.playlists.times.contains_key(&seen));
+        assert_eq!(merge(&unlinked, &base), unlinked);
     }
 
     #[test]

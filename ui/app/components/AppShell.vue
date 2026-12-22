@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accountMid } from "../../features/account/account-state.ts";
 import type { mainWindowRefs } from "../../platform/main-window-refs.ts";
 import type { draftBindings } from "../../platform/draft-ports.ts";
 import type { QueueDrawerView } from "../../features/playback/queue-drawer-view.ts";
@@ -17,6 +18,7 @@ import SettingsPanel from "../../features/settings/components/SettingsPanel.vue"
 import type { SettingsControls } from "../../features/settings/settings-controls.ts";
 import type { SettingsCallbacks } from "../../features/settings/root-settings.ts";
 import PlaylistActions from "../../features/library/components/PlaylistActions.vue";
+import BiliFavoritesPage from "../../features/library/components/BiliFavoritesPage.vue";
 import PlaylistCreateActions from "../../features/library/components/PlaylistCreateActions.vue";
 import PlaylistSource from "../../features/library/components/PlaylistSource.vue";
 import { playlistTone } from "../../features/library/cover-art.ts";
@@ -106,7 +108,7 @@ defineProps<{
       class="header-search-scrim" type="button" tabindex="-1" aria-label="关闭即时搜索" @click="headerCallbacks.close" />
     <ResizeHotspots />
     <div class="app-shell" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
-      <Sidebar :data-image-region-scheme="foreground?.regions.sidebar" :model="sidebar" :current-view="shell.currentView" :playlists="snapshot.library.playlists" :selected-playlist-id="snapshot.library.selectedPlaylistId" :playlist-detail="snapshot.library.view.playlistDetail" :on-playlist="pageCallbacks.playlist" :sync="shell.sync" :on-sync="settingsCallbacks.syncNow" :account="snapshot.account" :on-account="accountCallbacks.open" />
+      <Sidebar :data-image-region-scheme="foreground?.regions.sidebar" :model="sidebar" :current-view="shell.currentView" :playlists="snapshot.library.playlists" :selected-playlist-id="snapshot.library.selectedPlaylistId" :playlist-detail="snapshot.library.view.playlistDetail" :on-playlist="pageCallbacks.playlist" :on-folders="pageCallbacks.browseFolders" :folders-open="snapshot.library.view.biliFavoritesOpen" :sync="shell.sync" :on-sync="settingsCallbacks.syncNow" :account="snapshot.account" :on-account="accountCallbacks.open" />
 
       <main :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'queue-drawer-sliding': !drawer.stage.hidden, 'queue-drawer-open': drawer.stage.open, 'queue-drawer-reserved': drawer.stage.opening || drawer.stage.open }" aria-labelledby="queue-heading">
         <section id="view-home" :ref="node => mainWindowRefs.homeViewport(node as HTMLElement | null)" class="view" :class="{'is-active':shell.currentView === 'home','needs-setup':shell.homeNeedsSetup}" :hidden="shell.currentView !== 'home'" :data-home-mode="shell.homeMode">
@@ -149,7 +151,7 @@ defineProps<{
             </section>
             <template v-else>
               <p id="home-ranking-status" class="sr-only" role="status" aria-live="polite">{{ shell.homeStatus }}</p>
-              <HomeDiscovery :home="snapshot.home" :items="snapshot.recent.items" :library="snapshot.library" :day="shell.homeDay" :current-bvid="snapshot.playbackQueue.currentIndex >= 0 ? snapshot.playbackQueue.queue[snapshot.playbackQueue.currentIndex]?.bvid ?? '' : ''" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :list="snapshot.home.view.section === null ? null : lists[snapshot.home.view.section === 'ranking' || snapshot.home.view.section === 'ai' ? 'home' : snapshot.home.view.section]" :callbacks="pageCallbacks" :focus-refs="mainWindowRefs">
+              <HomeDiscovery :is-logged-in="!!accountMid(snapshot.account)" :home="snapshot.home" :items="snapshot.recent.items" :library="snapshot.library" :day="shell.homeDay" :current-bvid="snapshot.playbackQueue.currentIndex >= 0 ? snapshot.playbackQueue.queue[snapshot.playbackQueue.currentIndex]?.bvid ?? '' : ''" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :list="snapshot.home.view.section === null ? null : lists[snapshot.home.view.section === 'ranking' || snapshot.home.view.section === 'ai' ? 'home' : snapshot.home.view.section]" :callbacks="pageCallbacks" :focus-refs="mainWindowRefs">
                 <template #ai-feedback><HomeSetupHint :model="homeControls" :callbacks="pageCallbacks" /></template>
                 <template #ai-input><HomeHint :main-window-refs="mainWindowRefs" :draft-bindings="draftBindings" :model="homeControls" :callbacks="pageCallbacks" /></template>
                 <template #default="{list, source}">
@@ -295,18 +297,19 @@ defineProps<{
         </section>
 
         <section id="view-playlists" class="view library-view library-search-view" :class="{'is-active':shell.currentView === 'playlists'}" :hidden="shell.currentView !== 'playlists'" :onScroll="shell.libraryFilter.scope.startsWith('playlist:') && shell.libraryFilter.terms.length ? libraryFilterCallbacks.scroll : undefined">
-          <header class="list-head library-head" :hidden="snapshot.library.view.playlistDetail">
+          <BiliFavoritesPage v-if="snapshot.library.view.biliFavoritesOpen" :library="snapshot.library" :mid="accountMid(snapshot.account)" :callbacks="pageCallbacks" />
+          <header class="list-head library-head" :hidden="snapshot.library.view.playlistDetail || snapshot.library.view.biliFavoritesOpen">
             <div>
               <h1>我的歌单</h1>
               <p id="playlists-status" class="search-status" role="status" :hidden="!shell.playlistsStatus">{{ shell.playlistsStatus }}</p>
             </div>
             <PlaylistCreateActions :callbacks="pageCallbacks" />
           </header>
-          <LibraryFilterBar :backdrop="background" v-if="shell.currentView === 'playlists' && !snapshot.library.view.playlistDetail" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :playlist-count="lists.directories.rows.length" :count="shell.libraryFilter.terms.length ? lists.playlistSearch.total ?? 0 : snapshot.library.playlists.reduce((sum, playlist) => sum + playlist.items.length, 0)" placeholder="搜索歌单和歌曲" :callbacks="libraryFilterCallbacks" :show-total="snapshot.library.playlists.length > 0" />
-          <div class="playlist-layout">
+          <LibraryFilterBar :backdrop="background" v-if="shell.currentView === 'playlists' && !snapshot.library.view.playlistDetail && !snapshot.library.view.biliFavoritesOpen" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :playlist-count="lists.directories.rows.length" :count="shell.libraryFilter.terms.length ? lists.playlistSearch.total ?? 0 : snapshot.library.playlists.reduce((sum, playlist) => sum + playlist.items.length, 0)" placeholder="搜索歌单和歌曲" :callbacks="libraryFilterCallbacks" :show-total="snapshot.library.playlists.length > 0" />
+          <div class="playlist-layout" :hidden="snapshot.library.view.biliFavoritesOpen">
             <div class="playlist-directory-surface" :class="{'playlist-directory-filtered':shell.libraryFilter.scope === 'playlists' && shell.libraryFilter.terms.length}" :hidden="snapshot.library.view.playlistDetail || shell.libraryFilter.scope === 'playlists' && Boolean(shell.libraryFilter.terms.length) && !lists.directories.rows.length">
               <h2 v-if="shell.libraryFilter.scope === 'playlists' && shell.libraryFilter.terms.length && lists.directories.rows.length" class="playlist-filter-heading">歌单</h2>
-              <ListHost :shown="shell.currentView === 'playlists' && !snapshot.library.view.playlistDetail" id="playlists-list" :on-host="mainWindowRefs.playlistsList" class="playlist-list" aria-label="歌单列表" :model="lists.directories" />
+              <ListHost :shown="shell.currentView === 'playlists' && !snapshot.library.view.playlistDetail && !snapshot.library.view.biliFavoritesOpen" id="playlists-list" :on-host="mainWindowRefs.playlistsList" class="playlist-list" aria-label="歌单列表" :model="lists.directories" />
             </div>
             <section v-if="shell.libraryFilter.scope === 'playlists' && shell.libraryFilter.terms.length" class="playlist-song-results">
               <h2 class="playlist-filter-heading">歌单中的歌曲 {{ lists.playlistSearch.total ?? 0 }} 首</h2>
@@ -344,7 +347,7 @@ defineProps<{
                 :cover-tone="playlistTone(snapshot.library.selectedPlaylistId)"
               >
                 <template v-if="shell.playlistSource" #meta>
-                  <PlaylistSource :source="shell.playlistSource" :feedback="shell.playlistSourceFeedback" :callbacks="pageCallbacks" />
+                  <PlaylistSource :source="shell.playlistSource" :paused="shell.linkPaused" :on-login="accountCallbacks.open" :refresh="snapshot.library.view.linkFeedback[snapshot.library.selectedPlaylistId]" :feedback="shell.playlistSourceFeedback" :callbacks="pageCallbacks" />
                 </template>
                 <template #extra-actions>
                   <PlaylistActions :visible="snapshot.library.playlists.length > 0" :callbacks="pageCallbacks" />
@@ -485,6 +488,11 @@ defineProps<{
       <template #header-extra>
         <p v-if="modals.library?.kind === 'choose' && modals.library.data.track" class="modal-sub">加入单视频「{{ normalizeDisplayTitle(modals.library.data.track.title) }}」</p>
       </template>
+      <div v-if="snapshot.library.session.open && modals.library?.kind === 'favoriteImport' && !modals.library.data.folder && !modals.library.data.firstPage" class="import-options">
+        <p class="ds-caption">普通导入读取公开收藏夹。关联歌单还支持 UP 主合集、系列链接，之后会自动更新。</p>
+        <button v-if="!accountMid(snapshot.account)" type="button" class="ds-btn ds-btn--quiet ds-caption" @click="libraryCallbacks.onClose(); accountCallbacks.open()">登录浏览我的收藏夹与稍后再看</button>
+        <button v-if="modals.library.data.mode !== 'linkOnly'" type="button" class="ds-btn ds-body" :disabled="modals.library.busy" @click="pageCallbacks.createLinked()">关联歌单</button>
+      </div>
       <div id="library-modal-body" :ref="element => mainWindowRefs.libraryModalBody(element as HTMLDivElement|null)" class="library-modal-body"><LibraryModalBody v-for="model in modals.library ? [modals.library] : []" v-bind="model" :key="model.key" v-bind.prop="libraryCallbacks" /></div>
       <template #footer>
         <p id="library-modal-status" class="appearance-status" role="status">{{ shell.libraryStatus }}</p>

@@ -1,5 +1,8 @@
 mod client;
 mod credentials;
+use crate::home_feed::personal::PersonalCache;
+pub(crate) use client::{api_data, ApiError};
+use std::sync::Arc;
 
 use crate::{audio_cache, AppState};
 use bilibili_music_core::{inspect_cookie_file_status, CookieFileStatus};
@@ -10,6 +13,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Session {
+    pub uid: u64,
+    generation: u64,
+    epoch: u64,
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,6 +140,23 @@ struct AccountInternalState {
     notice: Option<String>,
     checked_at: Option<u64>,
     auth_wbi_cache: Option<String>,
+    epoch: u64,
+    personal: Arc<PersonalCache>,
+}
+
+impl AccountInternalState {
+    fn clear_personal(&mut self) {
+        self.epoch += 1;
+        self.auth_wbi_cache = None;
+        self.personal = Default::default();
+    }
+
+    fn expire(&mut self) {
+        self.status = AccountAuthStatus::Expired;
+        self.clear_personal();
+        self.health = AccountSyncHealth::Ok;
+        self.notice = Some("登录已过期，请重新扫码".into());
+    }
 }
 
 pub(crate) struct AccountService {
@@ -215,6 +242,137 @@ impl AccountService {
         (self.generation(), auth)
     }
 
+    fn identity(&self, state: &AccountInternalState) -> Option<Session> {
+        if state.status != AccountAuthStatus::Authenticated {
+            return None;
+        }
+        Some(Session {
+            generation: self.generation(),
+            uid: state.credentials.as_ref()?.uid()?,
+            epoch: state.epoch,
+        })
+    }
+
+    pub(crate) async fn session(&self) -> Result<Session, ApiError> {
+        self.ensure_loaded().await;
+        self.identity(&*self.state.read().await)
+            .ok_or(ApiError::Login)
+    }
+
+    pub(crate) async fn authenticated(
+        &self,
+        session: Session,
+    ) -> Result<GenerationGuard<'_>, ApiError> {
+        let guard = self.state.read().await;
+        if self.identity(&guard) != Some(session) {
+            return Err(ApiError::Login);
+        }
+        Ok(GenerationGuard { _guard: guard })
+    }
+
+    pub(crate) async fn personal(&self, session: Session) -> Result<Arc<PersonalCache>, ApiError> {
+        Ok(self.authenticated(session).await?._guard.personal.clone())
+    }
+
+    pub(crate) async fn data(
+        &self,
+        session: Session,
+        path: &str,
+    ) -> Result<serde_json::Value, ApiError> {
+        let cookie = self
+            .authenticated(session)
+            .await?
+            ._guard
+            .credentials
+            .as_ref()
+            .unwrap()
+            .cookie_header();
+        let result = self.client.data(path, &cookie).await;
+        if matches!(result, Err(ApiError::Login)) {
+            // 业务接口拒绝登录态时立即丢弃私人数据，账号是否过期仍由 nav 确认。
+            let mut state = self.state.write().await;
+            if self.identity(&state) == Some(session) {
+                state.clear_personal();
+            }
+            return Err(ApiError::Login);
+        }
+        let _guard = self.authenticated(session).await?;
+        result
+    }
+
+    pub(crate) async fn recommendations(
+        &self,
+        session: Session,
+    ) -> Result<serde_json::Value, ApiError> {
+        for attempt in 0..2 {
+            let cached = {
+                let guard = self.authenticated(session).await?;
+                let s = &guard._guard;
+                s.auth_wbi_cache.clone().filter(|_| {
+                    attempt == 0
+                        && s.checked_at.is_some_and(|t| {
+                            now_ms().saturating_sub(t)
+                                < crate::wbi::WBI_CACHE_TTL.as_millis() as u64
+                        })
+                })
+            };
+            let key = match cached {
+                Some(key) => key,
+                None => {
+                    let creds = self
+                        .authenticated(session)
+                        .await?
+                        ._guard
+                        .credentials
+                        .clone()
+                        .unwrap();
+                    let result = self.client.fetch_nav(&creds).await;
+                    let mut s = self.state.write().await;
+                    if self.identity(&s) != Some(session) {
+                        return Err(ApiError::Login);
+                    }
+                    match result {
+                        NavOutcome::Authenticated {
+                            mixin_key: Some(key),
+                            profile,
+                        } => {
+                            s.profile = Some(profile);
+                            s.checked_at = Some(now_ms());
+                            s.auth_wbi_cache = Some(key.clone());
+                            key
+                        }
+                        NavOutcome::Expired => {
+                            s.expire();
+                            return Err(ApiError::Login);
+                        }
+                        NavOutcome::Restricted => return Err(ApiError::Restricted),
+                        _ => return Err(ApiError::Failed),
+                    }
+                }
+            };
+            let params = [
+                ("fresh_type", "4"),
+                ("fresh_idx", "1"),
+                ("fresh_idx_1h", "1"),
+                ("ps", "30"),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+            let query = crate::wbi::sign_parameters(params, &key, now_ms() / 1000);
+            let result = self
+                .data(
+                    session,
+                    &format!("/x/web-interface/wbi/index/top/feed/rcmd?{query}"),
+                )
+                .await;
+            if !matches!(result, Err(ApiError::Signature)) {
+                return result;
+            }
+        }
+        Err(ApiError::Signature)
+    }
+
     // 读取代际与落盘之间保持读锁，避免退出清理后旧请求又写回。
     pub(crate) async fn with_generation<T>(
         &self,
@@ -255,9 +413,7 @@ impl AccountService {
                 state.checked_at = Some(now_ms());
             }
             NavOutcome::Expired => {
-                state.status = AccountAuthStatus::Expired;
-                state.health = AccountSyncHealth::Ok;
-                state.notice = Some("登录已过期，请重新扫码".into());
+                state.expire();
             }
             NavOutcome::Restricted => {
                 state.health = AccountSyncHealth::Restricted;
@@ -299,6 +455,7 @@ impl AccountService {
             checked_at: Some(now_ms()),
             auth_wbi_cache: mixin_key,
             notice: None,
+            ..Default::default()
         };
         cleanup?;
         Ok(QrPollResult::new(
@@ -354,6 +511,7 @@ impl AccountService {
             notice: None,
             checked_at: Some(1),
             auth_wbi_cache: None,
+            ..Default::default()
         };
         next
     }
@@ -614,6 +772,66 @@ mod tests {
             assert!(service.active_playback_auth().await.1.is_none());
             assert!(service.store.load().unwrap().is_some());
         }
+    }
+
+    #[tokio::test]
+    async fn linked_response_is_rejected_after_expiry_even_without_generation_change() {
+        let (service, mut rx) = setup().await;
+        let generation = service.set_test_authenticated(42).await;
+        let session = service.session().await.unwrap();
+        let old = service.personal(session).await.unwrap();
+        let (result, _) = tokio::join!(service.data(session, "/private"), async {
+            let pending = rx.recv().await.unwrap().2;
+            let (view, _) = tokio::join!(service.refresh_profile(), async {
+                rx.recv()
+                    .await
+                    .unwrap()
+                    .2
+                    .send(Json(json!({"code":-101})).into_response())
+                    .unwrap()
+            });
+            assert_eq!(view.status, AccountAuthStatus::Expired);
+            assert_eq!(view.generation, generation);
+            pending
+                .send(Json(json!({"code":0,"data":{}})).into_response())
+                .unwrap();
+        });
+        assert_eq!(result, Err(ApiError::Login));
+        assert!(!Arc::ptr_eq(&old, &service.state.read().await.personal));
+        assert!(service.authenticated(session).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn linked_wbi_retries_signature_once_but_never_retries_challenges() {
+        let (service, mut rx) = setup().await;
+        service.set_test_authenticated(42).await;
+        let session = service.session().await.unwrap();
+        let (result, _) = tokio::join!(service.recommendations(session), async {
+            for _ in 0..2 {
+                let (uri, _, reply) = rx.recv().await.unwrap();
+                assert_eq!(uri.path(), "/x/web-interface/nav");
+                reply.send(nav()).unwrap();
+                let (uri, headers, reply) = rx.recv().await.unwrap();
+                assert!(headers.contains_key("cookie"));
+                let q = uri.query().unwrap();
+                assert!(
+                    q.contains("w_rid=") && q.contains("fresh_idx_1h=1") && q.contains("ps=30")
+                );
+                reply
+                    .send(Json(json!({"code":-4030,"message":"wbi 签名错误"})).into_response())
+                    .unwrap()
+            }
+        });
+        assert_eq!(result, Err(ApiError::Signature));
+        let (result, _) = tokio::join!(service.recommendations(session), async {
+            let (uri, _, reply) = rx.recv().await.unwrap();
+            assert!(uri.path().ends_with("/rcmd"));
+            reply
+                .send(Json(json!({"code":-352,"message":"wbi 签名错误"})).into_response())
+                .unwrap()
+        });
+        assert_eq!(result, Err(ApiError::Restricted));
+        assert!(rx.try_recv().is_err());
     }
 
     #[tokio::test]

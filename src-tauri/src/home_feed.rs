@@ -5,6 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 
 mod for_you;
+pub(crate) mod personal;
 use for_you::{Seed, Selection};
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -46,6 +47,8 @@ struct Cache {
     new_songs: Section,
     #[serde(default)]
     for_you: Section,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    guest_mids: Vec<Option<u64>>,
 }
 impl Default for Cache {
     fn default() -> Self {
@@ -54,6 +57,7 @@ impl Default for Cache {
             ranking: Section::default(),
             new_songs: Section::default(),
             for_you: Section::default(),
+            guest_mids: Vec::new(),
         }
     }
 }
@@ -210,7 +214,13 @@ impl HomeFeed {
         let mut attempts = lock.lock().await;
         let mut section = {
             let guard = crate::storage::lock_storage()?;
-            read(&guard, path)?.section(source).clone()
+            let mut cache = read(&guard, path)?;
+            if source == Source::ForYou {
+                for (item, mid) in cache.for_you.items.iter_mut().zip(&cache.guest_mids) {
+                    item.owner_mid = *mid;
+                }
+            }
+            cache.section(source).clone()
         };
         let now = Instant::now();
         let mut request_at = None;
@@ -325,6 +335,9 @@ impl HomeFeed {
 fn save_section(path: &Path, source: Source, section: &Section) -> Result<(), String> {
     let guard = crate::storage::lock_storage()?;
     let mut cache = read(&guard, path)?;
+    if source == Source::ForYou {
+        cache.guest_mids = section.items.iter().map(|t| t.owner_mid).collect();
+    }
     *cache.section(source) = section.clone();
     crate::storage::write_json_atomic(&guard, path, &cache)
 }
@@ -336,6 +349,7 @@ mod tests {
     fn rows(n: usize) -> Vec<RankingTrack> {
         (0..n)
             .map(|i| RankingTrack {
+                owner_mid: None,
                 music_metadata: None,
                 bvid: format!("BV{i:010}"),
                 title: format!("曲目{i}"),

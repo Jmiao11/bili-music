@@ -1992,24 +1992,24 @@ svg {
 
 /* 四个歌曲列表的视觉调节区；不作用于播放条、沉浸页或歌单目录。 */
 /* 选中背景由外层整行提供，避免内容列重复叠色。 */
-:is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) .track[aria-current="true"] {
+:is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) .track[aria-current="true"] {
   background: transparent;
 }
 
-:is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) .track-title {
+:is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) .track-title {
   font-size: 15px;
   font-weight: 600;
   /* 颜色继续沿用基础规则的 --text-1 与 aria-current 的 --accent。 */
 }
 
-:is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) .track-up {
+:is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) .track-up {
   color: var(--text-2);
   font-size: 12px;
   font-weight: 400;
   /* 标题与UP主的间距保留各页面原有的 3px / 5px。 */
 }
 
-:is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) :is(.track-play, .track-duration) {
+:is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) :is(.track-play, .track-duration) {
   color: var(--text-3);
   font-size: 12px;
   font-weight: 400;
@@ -2021,7 +2021,7 @@ svg {
   width: 64px; /* 时长：为 12:30:20 的六位数字与两个冒号留余量。 */
 }
 
-:is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) .track-play {
+:is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #recent-list) .track-play {
   width: 72px; /* 播放量：容纳 2086.7万，以及舍入后的 10000.0万。 */
 }
 
@@ -3721,7 +3721,7 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
 #app :is(.home-head h1, .list-head h1) { font-size: var(--fs-lg); font-weight: var(--fw-lg); }
 #app #playlist-title { font-size: var(--hero-title-size); font-weight: var(--page-title-weight); }
 
-:root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) {
+:root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) {
   container-type: inline-size;
   gap: 0;
   padding-inline: 0;
@@ -4053,7 +4053,7 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
 #app .secondary-button { border-radius: var(--r-pill); }
 #app .small-button { border-radius: var(--r-md); }
 #app :is(input[type="text"], input[type="search"], input[type="url"], input[type="password"], select, textarea) { font-size: var(--fs-md); border-radius: var(--r-md); }
-:root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-drop-after::after { inset: auto 0 -1px; }
+:root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-drop-after::after { inset: auto 0 -1px; }
 #app :is(.home-ranking-panel, .search-results-panel, .library-view, .playlist-detail) { container-type: inline-size; }
 :root #app {
   & .main-panel { border: 0; border-radius: 0; box-shadow: none; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -4130,7 +4130,7 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
   & :is(.track-columns, .track-row) { grid-template-columns: var(--track-columns); }
   & .track-columns { position: static; height: 32px; min-height: 32px; flex: none; border-bottom: 0; background: transparent; }
   & .track-columns .column-duration { grid-column: -2; }
-  & :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row { grid-template-columns: var(--track-columns); }
+  & :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row { grid-template-columns: var(--track-columns); }
   & .tracklist { margin: 0; padding-block: 0; }
   & #view-favorites #favorites-list { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
   & :is(.tracklist:empty, .playlist-list:empty) { color: var(--text3); font-size: var(--fs-md); text-align: center; }
@@ -4273,7 +4273,7 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
 .playlist-song-results { min-width: 0; margin-top: 10px; }
 :root #app .track-surface { position: relative; display: flex; min-height: 0; flex: 0 1 auto; flex-direction: column; container: track-list-surface / inline-size; }
 :root #app .track-surface > .tracklist { min-height: 0; flex: 0 1 auto; }
-:root #app .track-surface > :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) { container-type: normal; }
+:root #app .track-surface > :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) { container-type: normal; }
 :root #app .track-surface:not(.library-search-surface, .home-feed-tracks) > :is(.track-columns, .tracklist) { scrollbar-gutter: stable; scrollbar-width: thin; }
 :root #app :is(.track-surface, .track-surface > .library-sticky-header) > .track-columns { overflow-y: hidden; }
 :root #app #view-home { --track-columns: 28px var(--track-cover-size) minmax(0, 1fr) 80px 72px; }
@@ -4316,8 +4316,8 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
   & #view-playlists :is(.playlist-detail, .playlist-directory-surface, .library-head)[hidden] { display: none; }
 }
 
-:root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row { column-gap: var(--track-column-gap, 8px); }
-:root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) {
+:root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row { column-gap: var(--track-column-gap, 8px); }
+:root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) {
   & .track-title { position: static; width: auto; height: auto; margin: 0; overflow: hidden; clip-path: none; white-space: nowrap; }
   & .track-action { position: static; }
 }
@@ -6650,7 +6650,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   scrollbar-gutter: auto;
 }
 #app .home-feed-tracks .column-play { grid-column: 4; }
-:root #app #view-home .home-feed-tracks :is(#home-ranking-list, #home-new-songs, #home-for-you) { overflow: visible; }
+:root #app #view-home .home-feed-tracks :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following) { overflow: visible; }
 #view-home .home-feed-tracks .ranking-list:empty::before { content: none; }
 @media (prefers-reduced-motion: reduce) {
   .home-feed-card, .home-feed-play { transition: none; }
@@ -6953,7 +6953,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   :root #app .library-hero .library-hero-copy { grid-template-columns: minmax(0, 1fr); }
   :root #app #view-playlists .playlist-card-play { width: var(--ds-touch); height: var(--ds-touch); opacity: 1; pointer-events: auto; }
   :root #app .track-surface .track-columns { display: none; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row {
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row {
     --track-height: var(--track-height-mobile);
     --icon-hit-size: var(--ds-touch);
     --track-columns: var(--track-cover-size) minmax(0, 1fr) auto var(--ds-touch);
@@ -6965,14 +6965,14 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
     row-gap: 0;
     align-content: normal;
   }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting {
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting {
     --track-columns: 28px var(--track-cover-size) minmax(0, 1fr) auto var(--ds-touch);
   }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row:not(.is-selecting) .track-index-cell { display: none; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting .track-index-cell { display: grid; grid-column: 1; grid-row: 1; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-cover { grid-column: 1; grid-row: 1; width: var(--track-cover-size); height: var(--track-cover-size); }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting .track-cover { grid-column: 2; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row:not(.is-selecting) .track-cover-eq {
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row:not(.is-selecting) .track-index-cell { display: none; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting .track-index-cell { display: grid; grid-column: 1; grid-row: 1; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-cover { grid-column: 1; grid-row: 1; width: var(--track-cover-size); height: var(--track-cover-size); }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting .track-cover { grid-column: 2; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row:not(.is-selecting) .track-cover-eq {
     position: absolute;
     inset: 0;
     width: auto;
@@ -6982,21 +6982,21 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
     justify-content: center;
     background: var(--ds-scrim);
   }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row:not(.is-selecting) .track-cover-eq span { height: 14px; background: var(--ds-thumb); }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-title-cell { display: flex; flex-direction: column; justify-content: center; gap: 2px; grid-column: 2; grid-row: 1; min-width: 0; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting .track-title-cell { grid-column: 3; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-title-line { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-sub-line { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-up-line { flex: 0 1 auto; min-width: 0; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-badges { grid-column: auto; grid-row: auto; align-self: center; justify-content: flex-start; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-duration { grid-column: 3; grid-row: 1; align-self: center; visibility: visible; color: var(--text3); font-size: var(--fs-xs); }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting .track-duration { grid-column: 4; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row :is(.track-play, .track-pubdate) { display: none; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row:is(:hover, :focus-within) :is(.track-title-line, .track-up-line) { -webkit-mask-image: none; mask-image: none; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-actions { grid-column: -2; grid-row: 1; width: auto; visibility: visible; opacity: 1; pointer-events: auto; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-actions .track-action:not(.track-more-button) { display: none; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-badges > * { visibility: visible; }
-  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .skeleton-track { grid-column: 2 / -1; grid-row: 1; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row:not(.is-selecting) .track-cover-eq span { height: 14px; background: var(--ds-thumb); }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-title-cell { display: flex; flex-direction: column; justify-content: center; gap: 2px; grid-column: 2; grid-row: 1; min-width: 0; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting .track-title-cell { grid-column: 3; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-title-line { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-sub-line { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-up-line { flex: 0 1 auto; min-width: 0; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-badges { grid-column: auto; grid-row: auto; align-self: center; justify-content: flex-start; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-duration { grid-column: 3; grid-row: 1; align-self: center; visibility: visible; color: var(--text3); font-size: var(--fs-xs); }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row.is-selecting .track-duration { grid-column: 4; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row :is(.track-play, .track-pubdate) { display: none; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row:is(:hover, :focus-within) :is(.track-title-line, .track-up-line) { -webkit-mask-image: none; mask-image: none; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-actions { grid-column: -2; grid-row: 1; width: auto; visibility: visible; opacity: 1; pointer-events: auto; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-actions .track-action:not(.track-more-button) { display: none; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .track-row .track-badges > * { visibility: visible; }
+  :root #app :is(#home-ranking-list, #home-new-songs, #home-for-you, #home-following, #search-results, #favorites-list, #playlist-tracks, #playlist-search-tracks, #collection-results, #recent-list) .skeleton-track { grid-column: 2 / -1; grid-row: 1; }
   #app:has(#view-search.is-active) { --titlebar-height: env(safe-area-inset-top); }
 }
 
@@ -8957,4 +8957,90 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 
 .account-spin {
   animation: titlebar-island-spin calc(var(--ds-t-hero) * 2) var(--ds-ease) infinite;
+}
+
+/* B 站收藏夹与关联来源 */
+:root #app #sidebar-bili-favorites { align-items: center; }
+:root #app #sidebar-bili-favorites[aria-current] { color: var(--ds-ink); background: var(--ds-sel); }
+#bili-favorites {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ds-space-4);
+  padding-block: var(--ds-space-4);
+  overflow-wrap: anywhere;
+}
+#bili-favorites :is(h1, p) { margin: 0; }
+#bili-favorites h2 { margin: var(--ds-space-3) 0; }
+#view-home #discover-following .recommendation-grid { margin-inline: 0; }
+#bili-favorites p, .import-options p { color: var(--ds-text-2); }
+.folder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--ds-space-3);
+}
+.folder-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-space-4);
+  padding: var(--ds-space-4);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-lg);
+}
+.folder-info { display: flex; align-items: center; gap: var(--ds-space-3); }
+.folder-art {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--ds-touch);
+  aspect-ratio: 1;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-sel);
+  color: var(--ds-ink);
+  overflow: hidden;
+}
+.folder-art img { width: 100%; height: 100%; object-fit: cover; }
+.folder-tools, .import-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
+#bili-favorites > .folder-tools { justify-content: space-between; }
+.import-options { padding: var(--ds-space-3) var(--ds-space-5) 0; overflow-y: auto; }
+.import-options p { width: 100%; margin: 0; }
+:root #app :is(#bili-favorites, .import-options) .ds-btn { white-space: normal; max-width: 100%; height: auto; }
+:root #app .library-hero:has(#playlist-source) .library-hero-copy { grid-template-columns: minmax(0, 1fr); }
+:root #app #playlist-source { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+:root #app #playlist-source-fallback { min-width: 0; max-width: 100%; }
+.source-removed {
+  flex: none;
+  margin-inline-start: var(--ds-space-1);
+  padding-inline: var(--ds-space-1);
+  border-radius: var(--ds-radius-xs);
+  background: var(--ds-sel);
+  color: var(--ds-text-2);
+  white-space: nowrap;
+}
+.track-up-line .source-removed { display: none; }
+@media (max-width: 980px) {
+  :root #app .playlist-detail-head:has(#playlist-source) :is(.library-hero-actions, .playlist-actions) { flex-wrap: wrap; max-width: 100%; }
+  #view-home #discover-following .home-feed-label { flex-direction: column; gap: var(--ds-space-1); }
+}
+@media (max-width: 760px) {
+  :root #app #sidebar #sidebar-bili-favorites { display: none; }
+  .track-title-line .source-removed { display: none; }
+  .track-up-line .source-removed { display: inline-flex; }
+  :root #app .playlist-detail-head:has(#playlist-source), #view-home [data-feed="following"] .home-feed-head {
+    flex-wrap: wrap;
+    gap: var(--ds-space-3);
+  }
+  :root #app .playlist-detail-head:has(#playlist-source) .library-hero-copy { flex: 1 1 16rem; }
+  #view-home [data-feed="following"] .home-feed-head > .stacked-cover { --hero-cover-size: var(--ds-space-10); }
+  #view-home #discover-following :is(.home-feed-title, .home-feed-meta) { white-space: normal; overflow-wrap: anywhere; }
+  :root #app .library-modal-panel:has(input[maxlength="4096"]) .library-modal-actions { flex-wrap: wrap; padding-inline: 0; }
+}
+@media (pointer: coarse) {
+  :root #app :is(#bili-favorites, #playlist-source, .import-options, #discover-following, .home-feed-detail[data-feed="following"]) button:not(.track),
+  :root #app .library-modal-panel:has(input[maxlength="4096"]) :is(#close-library-modal-button, .library-modal-actions button),
+  :root #app :is(#sidebar-bili-favorites, #import-playlist-button) { min-height: var(--ds-touch); min-width: var(--ds-touch); }
+  :root #app .library-modal-panel:has(input[maxlength="4096"]) .settings-header { grid-template-columns: minmax(0, 1fr) var(--ds-touch); }
 }

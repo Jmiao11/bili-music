@@ -70,7 +70,7 @@ type Projection = {
 
 const noTerms: readonly string[] = [];
 const filteredLists = new Map<TrackListTarget, Projection>();
-const discoveryProjections: Partial<Record<"newSongs" | "forYou", Projection>> = {};
+const discoveryProjections: Partial<Record<"newSongs" | "forYou" | "following", Projection>> = {};
 const scopeProjections = new Map<string, Projection>();
 let homeProjection: Projection | null = null;
 let searchProjection: Projection | null = null;
@@ -207,8 +207,10 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
   const crossActive = projection.cross && queue.queueSource === "playlist" ? queue.queue[queue.currentIndex] : undefined;
   const scope = selectionScopeFor(target, projection);
   const selection = readTrackSelection(scope);
+  const linkedSource = projection.library?.playlistId
+    ? state.library.playlists.find(playlist => playlist.id === projection.library?.playlistId)?.linkedSource : undefined;
   const inputs = [
-    projection.videos, projection.source, projection.generation, projection.skeleton, projection.unavailable, activeIndex,
+    linkedSource, projection.videos, projection.source, projection.generation, projection.skeleton, projection.unavailable, activeIndex,
     state.pages.videoPageCounts, state.library.favoriteBvids, state.library.favorites, pagesUiVersion(),
     projection.library?.playlistId, projection.library?.visual, projection.recent, homeFeed, terms, lookup,
     projection.cross, crossActive, crossActive && queue.playlistId, selection, state.playbackDisplay.sessionState,
@@ -391,6 +393,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
       : index === activeIndex;
     const pageCount = collection ? 0 : state.pages.videoPageCounts.get(video.bvid) ?? 0;
     const favorited = collection ? state.library.favorites.some(entry => entry.kind === "collection" && entry.collectionId === collection.collectionId) : state.library.favoriteBvids.has(video.bvid.toLowerCase());
+    const removedFromSource = Boolean(entry && (hit?.playlist.linkedSource ?? linkedSource)?.sourceTracks?.[entry.entryId] === "removed");
     const unavailableReason = collection ? collection.sourceStatus === "invalid" ? "合集来源已失效" : "" : search ? "" : projection.unavailable.get(video.bvid.toLowerCase()) ?? "";
     session.entry = entry; session.video = video; session.index = index; session.visiblePos = visiblePos; session.scope = scope;
     session.playlistId = playlistId; session.drag = terms.length ? null : projection.library?.handlers ?? null;
@@ -414,7 +417,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     const titleParts = terms.length ? libraryTitleParts(displayTitle, terms) : undefined;
     const oldParts = previous?.titleParts;
     const sameParts = titleParts === oldParts || Boolean(titleParts && oldParts && titleParts.length === oldParts.length && titleParts.every((part, idx) => part.match === oldParts[idx].match && part.text === oldParts[idx].text));
-    if (previous && previous.cached === cached && previous.needsNetwork === needsNetwork && previous.playCountText === playCountText && previous.durationText === durationText && previous.thumbnailSrc === thumbnailSrc && previous.collection === collection && sameVideo && previous.index === originalIndex && previous.active === active && previous.playing === playing && previous.selected === selected && previous.batch === batch && previous.selectionMode === selectionMode && previous.pageCount === pageCount && previous.favorited === favorited && previous.unavailableReason === unavailableReason && previous.playlistId === projection.library?.playlistId && previous.dragClass === dragClass && previous.playPagesVersion === playPagesVersion && previous.badgePagesVersion === badgePagesVersion && previous.pageCountBvid === pageCountBvid && sameParts && previous.filterDragDisabled === Boolean(terms.length) && previous.collectionHits === collectionHits && previous.fromPlaylist === hit?.playlist.name && previous.localArtwork === !lookup) {
+    if (previous && previous.cached === cached && previous.needsNetwork === needsNetwork && previous.playCountText === playCountText && previous.durationText === durationText && previous.thumbnailSrc === thumbnailSrc && previous.collection === collection && sameVideo && previous.index === originalIndex && previous.active === active && previous.playing === playing && previous.selected === selected && previous.batch === batch && previous.selectionMode === selectionMode && previous.pageCount === pageCount && previous.favorited === favorited && previous.removedFromSource === removedFromSource && previous.unavailableReason === unavailableReason && previous.playlistId === projection.library?.playlistId && previous.dragClass === dragClass && previous.playPagesVersion === playPagesVersion && previous.badgePagesVersion === badgePagesVersion && previous.pageCountBvid === pageCountBvid && sameParts && previous.filterDragDisabled === Boolean(terms.length) && previous.collectionHits === collectionHits && previous.fromPlaylist === hit?.playlist.name && previous.localArtwork === !lookup) {
       rows.push(previous);
       continue;
     }
@@ -430,7 +433,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
       titleParts, collectionHits, fromPlaylist: hit?.playlist.name, filterDragDisabled: Boolean(terms.length), localArtwork: !lookup,
       durationText, thumbnailSrc, playCountText, pubdateText,
       pageCount, playPagesVersion, badgePagesVersion, pageCountBvid,
-      favorited, unavailableReason, ...session.callbacks,
+      favorited, unavailableReason, removedFromSource, ...session.callbacks,
     });
   }
   projection.visibleKeys = visibleKeys;
@@ -551,7 +554,7 @@ function playCollectionAll(state: Snapshot, shuffle: boolean): void {
 }
 
 function projectBatchBar(state: Snapshot): BatchBarModel | null {
-  if (state.settings.session.panelOpen) return null;
+  if (state.settings.session.panelOpen || state.library.view.biliFavoritesOpen) return null;
   const sel = readTrackSelection();
   if (!sel.scope || sel.scope === "queue") return null;
   return buildBatchActions(sel.scope);
@@ -571,7 +574,7 @@ function projectApplicationLists(state: Snapshot): void {
     }
   }
   if (home.aiHasKey !== null) {
-    for (const source of ["newSongs", "forYou"] as const) {
+    for (const source of ["newSongs", "forYou", "following"] as const) {
       const projection = discoveryProjections[source] ??= createProjection(state, source, (index, selection) => playHomeTrack(source, index, selection));
       if (projection.videos !== home[source]) projection.generation++;
       projection.videos = home[source];

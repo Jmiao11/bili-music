@@ -71,6 +71,10 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 新增 5 个 release 命令：`get_account_status`、`refresh_account_profile`、`account_qr_generate`、`account_qr_poll`、`account_logout`。`prepare_audio` 新增可选 `allowHires?: boolean | null`，`AudioQuality` 扩展 `"hires"`，`AudioResponse` 新增 `availableAudioIds: number[]`。账号 DTO 金样位于 `tests/fixtures/contract/account-status-view-{some,none}.json`、`qr-login-session.json`、`qr-poll-result-{some,none}.json`，由真实 Rust DTO 序列化生成并经 `types/contract-fixtures.ts` 编译期核验。
 
+### 收藏夹、关联来源与关注新作命令（8a-2）
+
+新增 7 个 release 命令：`list_account_favorite_folders`、`read_account_favorite_page`、`create_linked_playlist`、`refresh_linked_playlist`、`unlink_playlist`、`open_bilibili_source_url`、`get_following_music_feed`。`Playlist` 新增可选 `linkedSource?: LinkedSource`（`None` 时省略序列化，原 `playlist.json` 保持不变）。新增 DTO 包括 `LinkedSource`、`AccountFavoriteFolder`、`AccountFavoriteFoldersResponse`、`LinkedPlaylistResult`、`LinkedPlaylistRefreshResult`、`FollowingMusicFeedResponse`，对应 8 份金样位于 `tests/fixtures/contract/playlist-linked.json`、`account-favorite-folders.json`、`linked-playlist-result-{some,none}.json`、`linked-playlist-refresh-result-{some,none}.json`、`following-music-feed-{some,none}.json`。`open_bilibili_source_url` 仅放行严格校验后的 B 站收藏夹、空间合集/系列与稍后再看 HTTPS 链接。
+
 ## fixture 生成与更新
 
 普通 cargo test 只读 fixture。输出样例由真实 DTO 序列化成紧凑 JSON，无尾部换行，避免 CRLF 检出影响字节比较。只有显式设置 UPDATE_CONTRACT_FIXTURES=1 才写输出样例。

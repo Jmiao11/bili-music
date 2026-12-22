@@ -32,10 +32,28 @@ pub(crate) async fn get_music_ranking(
     mode: Mode,
     today: String,
 ) -> Result<FeedResult, String> {
-    state
+    let mut result = state
         .home_feed
         .load(&state.ranking, source, mode, today)
-        .await
+        .await?;
+    if source == Source::ForYou {
+        crate::home_feed::personal::mix_account(
+            &state.account,
+            &state.favorite_import,
+            mode,
+            &mut result,
+        )
+        .await?;
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub(crate) async fn get_following_music_feed(
+    state: tauri::State<'_, AppState>,
+    mode: Mode,
+) -> Result<crate::home_feed::personal::FollowingMusicFeedResponse, String> {
+    Ok(crate::home_feed::personal::following(&state.account, &state.favorite_import, mode).await)
 }
 
 #[tauri::command]

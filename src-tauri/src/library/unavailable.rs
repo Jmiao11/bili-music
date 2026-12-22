@@ -208,12 +208,18 @@ fn purge_unavailable_tracks_at(
         write_sync_meta_at(guard, &meta_path, &meta)?;
     }
     if removed_playlist_items > 0 {
-        write_playlists(guard, playlists_path, &playlists)?;
         let mut meta = read_sync_meta_at(guard, &meta_path)?;
         let ts = meta.tick();
         for (playlist_id, key) in playlist_victims {
+            playlists.record_decision(
+                &playlist_id,
+                &key,
+                super::linked::LinkedTrackDecision::Excluded,
+                ts,
+            );
             meta.record_tombstone(playlist_item_key(&playlist_id, &key), ts);
         }
+        write_playlists(guard, playlists_path, &playlists)?;
         write_sync_meta_at(guard, &meta_path, &meta)?;
     }
 
@@ -400,6 +406,7 @@ mod tests {
                         id: "one".into(),
                         name: "歌单一".into(),
                         created_at: "1".into(),
+                        linked_source: None,
                         source: None,
                         items: vec![
                             track_with_bvid(unavailable_bvid, "失效一"),
@@ -410,6 +417,7 @@ mod tests {
                         id: "two".into(),
                         name: "歌单二".into(),
                         created_at: "2".into(),
+                        linked_source: None,
                         source: None,
                         items: vec![track_with_bvid("BV1GF4X6MEB1", "失效二")],
                     },
@@ -519,6 +527,7 @@ mod tests {
                     id: "one".into(),
                     name: "歌单".into(),
                     created_at: "1".into(),
+                    linked_source: None,
                     source: None,
                     items: vec![track_with_bvid(bvid, "失效歌曲")],
                 }],

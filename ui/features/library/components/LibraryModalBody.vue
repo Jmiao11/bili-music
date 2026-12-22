@@ -27,7 +27,7 @@ let active = true;
 onUnmounted(() => { active = false; });
 function close() { if (active) props.onClose(); }
 const nameInput = ref<HTMLInputElement | null>(null), linkInput = ref<HTMLInputElement | null>(null), primary = ref<HTMLButtonElement | null>(null);
-onMounted(() => { if (nameInput.value) nameInput.value.value = props.data.name ?? ""; });
+onMounted(() => { if (linkInput.value && props.data.folder) linkInput.value.value = props.data.folder.url; if (nameInput.value) nameInput.value.value = props.data.name ?? ""; });
 watch(() => props.data.name, value => { if (nameInput.value && nameInput.value.value !== value) nameInput.value.value = value ?? ""; }, { flush: "sync" });
 function inputName(event: Event) { if (active) props.onName((event.target as HTMLInputElement).value); }
 function inputLink(event: Event) { if (active) props.onLink((event.target as HTMLInputElement).value); }
@@ -66,7 +66,7 @@ const rows = (() => {
 
 <template>
   <template v-if="kind === 'delete'">
-    <p class="library-confirm-copy">这个操作会移除歌单和其中的条目，之后需要重新创建。</p>
+    <p class="library-confirm-copy">{{ data.mode === 'unlink' ? '保留当前歌单、曲目和排序，之后不再自动更新。' : '这个操作会移除歌单和其中的条目，之后需要重新创建。' }}</p>
     <div class="library-modal-actions"><button type="button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" @click="close">取消</button><button type="button" class="ds-btn ds-btn--danger ds-body" data-library-primary :disabled="busy" @click="submit">{{ primaryLabel || '删除' }}</button></div>
   </template>
   <template v-else-if="kind === 'loudness'">

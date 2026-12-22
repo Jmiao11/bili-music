@@ -258,3 +258,14 @@ test("悬浮播放栏优先保证歌曲信息宽度，主滚动区末项可完�
   assert.match(css, /:root #app #view-home \.home-ranking-panel \.ranking-list::after \{[\s\S]*?height: calc\(var\(--player-height\) \+ var\(--ds-space-2\)\);/);
   assert.match(css, /:root #app :is\(#view-home\[data-home-mode="popular"\], \.library-search-view, #home-ranking-list, #search-results, #collection-results\) \{\s*scroll-padding-bottom: calc\(var\(--player-height\) \+ var\(--ds-space-4\)\);\s*\}/);
 });
+
+test("mobile folders reuse the six-slot navigation, responsive grid and following track layout", () => {
+  const css = readFileSync(new URL("../ui/styles.css", import.meta.url), "utf8");
+  const mobile = css.slice(css.indexOf("@media (max-width: 760px)"));
+  assert.match(mobile, /#sidebar\s*\{[^}]*grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\)/);
+  assert.match(mobile, /#sidebar #sidebar-bili-favorites\s*\{\s*display: none/);
+  assert.match(css, /\.folder-grid\s*\{[^}]*minmax\(min\(100%, 16rem\), 1fr\)/);
+  assert.match(mobile, /#home-following[^{}]*\.track-row\s*\{\s*--track-height: var\(--track-height-mobile\)/);
+  assert.match(mobile, /\.track-up-line \.source-removed\s*\{\s*display: inline-flex/);
+  assert.match(mobile, /@media \(pointer: coarse\)\s*\{[^{}]*#bili-favorites[^{}]*\{[^}]*min-height: var\(--ds-touch\)/);
+});

@@ -20,6 +20,14 @@ import fixturePlayHistoryItem from "../tests/fixtures/contract/play-history-item
 import fixturePlaybackStateNone from "../tests/fixtures/contract/playback-state-none.json";
 import fixturePlaybackStateSome from "../tests/fixtures/contract/playback-state-some.json";
 import rawCollectionPlayback from "../tests/fixtures/contract/playback-state-collection.json";
+import rawLinked from "../tests/fixtures/contract/playlist-linked.json";
+import rawFolders from "../tests/fixtures/contract/account-favorite-folders.json";
+import rawLinkSome from "../tests/fixtures/contract/linked-playlist-result-some.json";
+import rawLinkNone from "../tests/fixtures/contract/linked-playlist-result-none.json";
+import rawRefreshSome from "../tests/fixtures/contract/linked-playlist-refresh-result-some.json";
+import rawRefreshNone from "../tests/fixtures/contract/linked-playlist-refresh-result-none.json";
+import rawFollowingSome from "../tests/fixtures/contract/following-music-feed-some.json";
+import rawFollowingNone from "../tests/fixtures/contract/following-music-feed-none.json";
 import rawPlaylist from "../tests/fixtures/contract/playlist.json";
 import fixturePurgeResult from "../tests/fixtures/contract/purge-result.json";
 import fixtureRankingTrackNone from "../tests/fixtures/contract/ranking-track-none.json";
@@ -60,6 +68,31 @@ const fixtureLibraryCollection: CommandContract.LibraryCollection = { ...rawLibr
 const fixtureLibraryCollectionEntry: CommandContract.LibraryEntry = { ...rawLibraryCollectionEntry, kind: fixtureLiteral(rawLibraryCollectionEntry.kind, "collection"), sourceStatus: fixtureLiteral(rawLibraryCollectionEntry.sourceStatus, "active") };
 const fixtureFavoriteToggleResult = { ...rawFavoriteToggleResult, items: rawFavoriteToggleResult.items.map(item => ({ ...item, kind: fixtureLiteral(item.kind, "video") })) };
 const fixturePlaylist = { ...rawPlaylist, items: rawPlaylist.items.map(item => ({ ...item, kind: fixtureLiteral(item.kind, "video") })) };
+function linkedPlaylist(raw: typeof rawLinked): CommandContract.Playlist {
+  const source = raw.linkedSource;
+  return {
+    ...raw, items: raw.items.map(item => ({ ...item, kind: fixtureLiteral(item.kind, "video") })),
+    linkedSource: {
+      ...source, kind: fixtureLiteral(source.kind, "bili-fav"),
+      sourceTracks: Object.fromEntries(Object.entries(source.sourceTracks).map(([key, value]) => [key, fixtureLiteral(value, "active")])),
+      trackDecisions: Object.fromEntries(Object.entries(source.trackDecisions).map(([key, value]) => [key, fixtureLiteral(value, "excluded")])),
+    },
+  };
+}
+const fixtureFolders: CommandContract.AccountFavoriteFoldersResponse = {
+  created: rawFolders.created.map(row => ({ ...row, kind: fixtureLiteral(row.kind, "bili-fav") })),
+  collected: rawFolders.collected.map(row => ({ ...row, kind: fixtureLiteral(row.kind, "bili-season") })),
+};
+const fixtureLinks: CommandContract.LinkedPlaylistResult[] = [rawLinkSome, rawLinkNone].map(row => ({
+  ...row, playlist: linkedPlaylist(row.playlist), playlists: row.playlists.map(linkedPlaylist),
+}));
+const fixtureRefreshSome: CommandContract.LinkedPlaylistRefreshResult = {
+  ...rawRefreshSome, status: fixtureLiteral(rawRefreshSome.status, "incomplete"),
+  playlist: linkedPlaylist(rawRefreshSome.playlist), playlists: rawRefreshSome.playlists.map(linkedPlaylist),
+};
+const fixtureRefreshNone: CommandContract.LinkedPlaylistRefreshResult = { ...rawRefreshNone, status: fixtureLiteral(rawRefreshNone.status, "up_to_date") };
+const fixtureFollowingSome: CommandContract.FollowingMusicFeedResponse = { ...rawFollowingSome, status: fixtureLiteral(rawFollowingSome.status, "restricted") };
+const fixtureFollowingNone: CommandContract.FollowingMusicFeedResponse = { ...rawFollowingNone, status: fixtureLiteral(rawFollowingNone.status, "empty") };
 const fixtureCollectionPage: CommandContract.CollectionPage = { ...rawCollectionPage, snapshot: { ...rawCollectionPage.snapshot, sourceStatus: fixtureLiteral(rawCollectionPage.snapshot.sourceStatus, "active") } };
 const fixtureAccountStatusNone: CommandContract.AccountStatusView = {
   ...rawAccountStatusNone,
@@ -175,6 +208,13 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   open_update_download: null,
   // src-tauri/src/main_window.rs:37 returns Result<(), String>; success serializes to null.
   main_window_ready: null,
+  list_account_favorite_folders: fixtureFolders,
+  read_account_favorite_page: fixtureImportPage,
+  create_linked_playlist: fixtureLinks[0],
+  refresh_linked_playlist: fixtureRefreshSome,
+  unlink_playlist: [fixturePlaylist],
+  open_bilibili_source_url: null,
+  get_following_music_feed: fixtureFollowingSome,
   read_public_favorite_page: fixtureImportPage,
   create_imported_playlist: fixturePlaylist,
   set_taskbar_playback_state: null,
@@ -283,6 +323,19 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   account_logout: fixtureAccountStatusNone,
 } satisfies { [K in keyof CommandMap]: CommandMap[K]["result"] };
 declare const invoke: CommandInvoke;
+invoke("list_account_favorite_folders");
+invoke("read_account_favorite_page", { mediaId: "42", page: 1, existing: [] });
+invoke("create_linked_playlist", { kind: "bili-toview" });
+invoke("refresh_linked_playlist", { playlistId: linkedPlaylist(rawLinked).id, manual: true });
+invoke("unlink_playlist", { playlistId: rawLinked.id });
+invoke("open_bilibili_source_url", { url: rawLinked.linkedSource.url });
+invoke("get_following_music_feed", { mode: "auto" });
+// @ts-expect-error Account folders require mediaId.
+invoke("read_account_favorite_page", { page: 1, existing: [] });
+// @ts-expect-error Refresh requires the playlist ID.
+invoke("refresh_linked_playlist", { manual: true });
+// @ts-expect-error Only declared source kinds are accepted.
+invoke("create_linked_playlist", { kind: "video" });
 invoke("toggle_collection_favorite", { collection: fixtureLibraryCollection });
 invoke("add_collection_to_playlist", { id: "p", collection: fixtureLibraryCollection });
 invoke("add_collection_videos_to_playlist", { id: "p", collection: fixtureLibraryCollection });

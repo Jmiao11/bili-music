@@ -274,6 +274,36 @@ fn result_duration_is_inclusive_and_requires_known_owner_mid() {
     assert!(related(1, 0, json!({})).into_track().is_none());
 }
 
+#[test]
+fn linked_mix_keeps_two_local_then_one_account_and_all_caps() {
+    let track = |n, mid| related(n, mid, json!({})).into_track().unwrap().0;
+    let guest = (10..30).map(|n| track(n, n)).collect::<Vec<_>>();
+    let mut account = vec![
+        track(1, 1),
+        track(3, 3),
+        track(10, 10),
+        track(4, 4),
+        track(31, 10),
+        track(32, 10),
+    ];
+    account.extend((33..60).map(|n| track(n, n)));
+    let mixed = ids(mix(
+        &guest,
+        &account,
+        &selection().seeds,
+        &[played(4, 1, "甲")],
+        NOW,
+    ));
+    assert_eq!(
+        &mixed[..6],
+        &[bv(10), bv(11), bv(31), bv(12), bv(13), bv(33)]
+    );
+    assert_eq!(mixed.len(), 20);
+    assert_eq!(mixed.iter().filter(|id| *id >= &bv(31)).count(), 6);
+    assert_eq!(mixed.iter().collect::<HashSet<_>>().len(), 20);
+    assert_eq!(mix(&[], &account, &[], &[], NOW).len(), 20);
+}
+
 fn selection() -> Selection {
     select(
         &[&played(1, 0, "甲"), &played(2, 1, "甲")],

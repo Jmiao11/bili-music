@@ -2,6 +2,7 @@ use super::entries::{
     backup_before_v2, decode_entries, entries_json, entries_version, normalize_entry_timestamps,
     LibraryEntry,
 };
+use super::linked::{LinkedSource, LinkedTrackDecision};
 use super::sync::meta::{
     normalize_timestamp_str, playlist_item_key, playlist_item_pos_key, playlist_key,
     playlist_name_key, playlist_pos_key, playlist_prefix, playlist_source_key, read_sync_meta_at,
@@ -36,6 +37,8 @@ pub struct Playlist {
     /// 导入来源（如 B 站收藏夹）。手动新建或旧版本数据为 None。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<PlaylistSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_source: Option<LinkedSource>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -56,6 +59,8 @@ struct PlaylistWire {
     items: Vec<serde_json::Value>,
     #[serde(default)]
     source: Option<PlaylistSource>,
+    #[serde(default)]
+    linked_source: Option<LinkedSource>,
 }
 #[derive(Deserialize)]
 struct PlaylistsWire {
@@ -73,6 +78,9 @@ impl TryFrom<PlaylistsWire> for PlaylistsFile {
             .playlists
             .into_iter()
             .map(|playlist| {
+                if let Some(link) = &playlist.linked_source {
+                    link.validate()?;
+                }
                 let mut items = decode_entries(wire.version, playlist.items)?;
                 for entry in &mut items {
                     normalize_entry_timestamps(entry);
@@ -86,6 +94,7 @@ impl TryFrom<PlaylistsWire> for PlaylistsFile {
                     name: playlist.name,
                     created_at: normalize_timestamp_str(&playlist.created_at),
                     items,
+                    linked_source: playlist.linked_source,
                     source,
                 })
             })
@@ -115,6 +124,9 @@ impl Serialize for PlaylistsFile {
             if let Some(source) = &playlist.source {
                 value["source"] = serde_json::to_value(source).map_err(serde::ser::Error::custom)?;
             }
+            if let Some(link) = &playlist.linked_source {
+                value["linkedSource"] = serde_json::to_value(link).map_err(serde::ser::Error::custom)?;
+            }
             Ok(value)
         }).collect::<Result<Vec<serde_json::Value>, serde_json::Error>>().map_err(serde::ser::Error::custom)?;
         let mut object = serde_json::json!({"version": version, "playlists": playlists});
@@ -134,6 +146,14 @@ pub(super) fn write_playlists(
     path: &Path,
     file: &PlaylistsFile,
 ) -> Result<(), String> {
+    encode_playlists(guard, path, file)?;
+    super::write_json_atomic(guard, path, file)
+}
+pub(super) fn encode_playlists(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    file: &PlaylistsFile,
+) -> Result<Vec<u8>, String> {
     let bytes = serde_json::to_vec(file).map_err(|_| "无法编码歌单资料库。")?;
     validate_import_json("playlists.json", &bytes)?;
     if file
@@ -143,7 +163,7 @@ pub(super) fn write_playlists(
     {
         backup_before_v2(guard, path)?;
     }
-    super::write_json_atomic(guard, path, file)
+    Ok(bytes)
 }
 
 impl Default for PlaylistsFile {
@@ -305,30 +325,41 @@ pub(super) fn append_playlist_entry(
     entry: LibraryEntry,
     ts: u64,
 ) -> Result<(), String> {
+    append_playlist_entries(file, id, [entry], ts)
+}
+
+pub(super) fn append_playlist_entries(
+    file: &mut PlaylistsFile,
+    id: &str,
+    entries: impl IntoIterator<Item = LibraryEntry>,
+    ts: u64,
+) -> Result<(), String> {
     ensure_playlist_item_positions(file, id);
-    let max_pos = file
+    let index = file
         .playlists
         .iter()
-        .find(|p| p.id == id)
-        .and_then(|p| {
-            p.items
-                .iter()
-                .filter_map(|e| file.positions.get(&playlist_item_key(id, &e.key())))
-                .max()
-        })
+        .position(|p| p.id == id)
+        .ok_or("歌单不存在。")?;
+    let mut last = file.playlists[index]
+        .items
+        .iter()
+        .filter_map(|e| file.positions.get(&playlist_item_key(id, &e.key())))
+        .max()
         .cloned();
-    let new_pos = pos_after(max_pos.as_deref());
-    let entry_key = entry.key();
-    let map_key = playlist_item_key(id, &entry_key);
-    let playlist = find_playlist_mut(file, id)?;
-    playlist.items.push(entry);
-    file.times.insert(map_key.clone(), ts);
-    if needs_rebalance(&new_pos) {
-        file.positions.insert(map_key, new_pos);
-        rebalance_playlist_item_positions(file, id, ts);
-    } else {
-        file.positions.insert(map_key, new_pos);
-        file.times.insert(playlist_item_pos_key(id, &entry_key), ts);
+    for entry in entries {
+        let pos = pos_after(last.as_deref());
+        let key = entry.key();
+        let full_key = playlist_item_key(id, &key);
+        file.playlists[index].items.push(entry);
+        file.times.insert(full_key.clone(), ts);
+        file.times.insert(playlist_item_pos_key(id, &key), ts);
+        file.positions.insert(full_key.clone(), pos.clone());
+        if needs_rebalance(&pos) {
+            rebalance_playlist_item_positions(file, id, ts);
+            last = file.positions.get(&full_key).cloned();
+        } else {
+            last = Some(pos)
+        }
     }
     sort_playlist_items_by_pos(file, id);
     Ok(())
@@ -412,7 +443,14 @@ fn create_playlist_at(
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
     let ts = meta.tick();
-    ensure_playlist_order_positions(&mut file);
+    let id = insert_empty_playlist(&mut file, name, ts);
+    meta.remove_tombstone(&playlist_key(&id));
+    write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
+    Ok(file.playlists)
+}
+pub(super) fn insert_empty_playlist(file: &mut PlaylistsFile, name: String, ts: u64) -> String {
+    ensure_playlist_order_positions(file);
     let max_pos = file
         .playlists
         .iter()
@@ -426,6 +464,7 @@ fn create_playlist_at(
         name,
         created_at: ts.to_string(),
         items: Vec::new(),
+        linked_source: None,
         source: None,
     });
     file.times.insert(playlist_key(&id), ts);
@@ -433,16 +472,13 @@ fn create_playlist_at(
     file.times.insert(playlist_source_key(&id), ts);
     if needs_rebalance(&new_pos) {
         file.positions.insert(playlist_key(&id), new_pos);
-        rebalance_playlist_order_positions(&mut file, ts);
+        rebalance_playlist_order_positions(file, ts);
     } else {
         file.positions.insert(playlist_key(&id), new_pos);
         file.times.insert(playlist_pos_key(&id), ts);
     }
-    sort_playlists_by_pos(&mut file);
-    meta.remove_tombstone(&playlist_key(&id));
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
-    Ok(file.playlists)
+    sort_playlists_by_pos(file);
+    id
 }
 
 #[tauri::command]
@@ -531,6 +567,7 @@ fn add_to_playlist_at(
         return Err(format!("歌曲已在歌单“{}”中。", playlist.name));
     }
     let entry: LibraryEntry = snapshot.into();
+    file.record_decision(&id, &entry.key(), LinkedTrackDecision::Manual, ts);
     let item_key = playlist_item_key(&id, &entry.key());
     append_playlist_entry(&mut file, &id, entry, ts)?;
     meta.remove_tombstone(&item_key);
@@ -570,6 +607,7 @@ fn remove_from_playlist_at(
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
     let ts = meta.tick();
     for entry_key in removed {
+        file.record_decision(&id, &entry_key, LinkedTrackDecision::Excluded, ts);
         let item_key = playlist_item_key(&id, &entry_key);
         file.times.remove(&item_key);
         file.times.remove(&playlist_item_pos_key(&id, &entry_key));
@@ -702,6 +740,15 @@ fn create_imported_playlist_at(
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
     {
+        Some(url)
+            if matches!(
+                super::linked::fetch::parse_source(&url),
+                Ok(super::linked::fetch::Target::Season(..)
+                    | super::linked::fetch::Target::Series(..))
+            ) =>
+        {
+            None
+        }
         Some(url) => {
             let media_id = crate::fav_import::parse_media_id(&url)?;
             Some((media_id, url))
@@ -778,6 +825,7 @@ fn create_imported_playlist_at(
         name,
         created_at: ts_str,
         items: entries,
+        linked_source: None,
         source,
     };
     file.playlists.push(playlist.clone());
@@ -829,6 +877,7 @@ mod tests {
                     id: "test".to_owned(),
                     name: "排序测试".to_owned(),
                     created_at: "1".to_owned(),
+                    linked_source: None,
                     source: None,
                     items: [
                         "BV1rW4y1Q7o7",
@@ -848,6 +897,7 @@ mod tests {
                     id: "empty".to_owned(),
                     name: "空歌单".to_owned(),
                     created_at: "2".to_owned(),
+                    linked_source: None,
                     source: None,
                     items: Vec::new(),
                 },
@@ -1036,6 +1086,7 @@ mod tests {
                     id: id.to_owned(),
                     name: format!("歌单 {id}"),
                     created_at: "1".to_owned(),
+                    linked_source: None,
                     source: None,
                     items: if id == "empty" {
                         Vec::new()
@@ -1354,6 +1405,7 @@ mod tests {
             name: "收藏夹歌单".into(),
             created_at: "1700000000000".into(),
             items: vec![track("BV1rW4y1Q7o7").into()],
+            linked_source: None,
             source: Some(PlaylistSource {
                 kind: "bili-fav".into(),
                 media_id: "123456".into(),
@@ -1366,6 +1418,7 @@ mod tests {
             name: "手动歌单".into(),
             created_at: "1700000000002".into(),
             items: Vec::new(),
+            linked_source: None,
             source: None,
         };
         let json_with = serde_json::to_value(&with_source).unwrap();

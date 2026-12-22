@@ -30,6 +30,77 @@ enum RequestError {
     Transient,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ApiError {
+    Login,
+    Denied,
+    Private,
+    Restricted,
+    Failed,
+    Invalid,
+    Signature,
+}
+
+impl ApiError {
+    pub(crate) fn message(self) -> String {
+        match self {
+            Self::Login => "需要登录，已暂停更新",
+            Self::Private | Self::Denied => "没有权限访问该来源",
+            Self::Restricted => "请求受限，请稍后再试",
+            Self::Invalid => "来源响应不完整，已保留原有内容",
+            Self::Failed | Self::Signature => "获取来源失败，请稍后再试",
+        }
+        .into()
+    }
+}
+
+pub(crate) async fn api_data(request: reqwest::RequestBuilder) -> Result<Value, ApiError> {
+    let response = request.send().await.map_err(|_| ApiError::Failed)?;
+    let status = response.status();
+    if status.as_u16() == 412 {
+        return Err(ApiError::Restricted);
+    }
+    let raw = response.text().await.map_err(|_| ApiError::Failed)?;
+    let parsed = serde_json::from_str::<Value>(&raw);
+    let challenge = |s: &str| s.contains("验证码") || s.to_ascii_lowercase().contains("captcha");
+    if parsed.as_ref().map_or_else(
+        |_| challenge(&raw),
+        |v| {
+            restricted_response(v)
+                || [v, &v["data"]].iter().any(|p| {
+                    ["message", "msg"]
+                        .iter()
+                        .any(|k| p[*k].as_str().is_some_and(challenge))
+                })
+        },
+    ) {
+        return Err(ApiError::Restricted);
+    }
+    match status.as_u16() {
+        401 => return Err(ApiError::Login),
+        403 => return Err(ApiError::Denied),
+        _ if !status.is_success() => return Err(ApiError::Failed),
+        _ => {}
+    }
+    let mut body = parsed.map_err(|_| ApiError::Invalid)?;
+    match body["code"].as_i64() {
+        Some(0) if !body["data"].is_null() => Ok(body["data"].take()),
+        Some(-101) => Err(ApiError::Login),
+        Some(code)
+            if crate::wbi::should_refresh_wbi(
+                code,
+                body["message"].as_str().unwrap_or_default(),
+                false,
+            ) =>
+        {
+            Err(ApiError::Signature)
+        }
+        Some(-403) => Err(ApiError::Private),
+        None | Some(0) => Err(ApiError::Invalid),
+        _ => Err(ApiError::Failed),
+    }
+}
+
 const NETWORK_NOTICE: &str = "网络异常，暂未能刷新账号状态";
 
 impl AccountClient {
@@ -44,6 +115,17 @@ impl AccountClient {
             passport_base: passport_base.into(),
             api_base: api_base.into(),
         })
+    }
+
+    pub(super) async fn data(&self, path: &str, cookie: &str) -> Result<Value, ApiError> {
+        api_data(
+            self.http
+                .get(format!("{}{path}", self.api_base))
+                .header(USER_AGENT, DESKTOP_USER_AGENT)
+                .header(REFERER, BILIBILI_REFERER)
+                .header(COOKIE, cookie),
+        )
+        .await
     }
 
     async fn request(
@@ -67,7 +149,11 @@ impl AccountClient {
             .json::<Value>()
             .await
             .map_err(|_| RequestError::Transient)?;
-        if restricted_response(&body) {
+        if restricted_response(&body)
+            || body["message"]
+                .as_str()
+                .is_some_and(|s| s.contains("验证码") || s.to_ascii_lowercase().contains("captcha"))
+        {
             return Err(RequestError::Restricted);
         }
         Ok((body, headers))

@@ -3,7 +3,8 @@ use super::favorites::{
     favorites_path, prepend_favorite_entry, read_favorites, write_favorites, FavoriteToggleResult,
 };
 use super::playlists::{
-    append_playlist_entry, playlists_path, read_playlists, write_playlists, Playlist,
+    append_playlist_entries, append_playlist_entry, playlists_path, read_playlists,
+    write_playlists, Playlist,
 };
 use super::sync::meta::{
     fav_entry_key, fav_pos_key, playlist_item_key, playlist_item_pos_key, read_sync_meta_at,
@@ -126,11 +127,17 @@ pub fn add_collection_videos_to_playlist(
     }
     let added = new_entries.len();
     if added > 0 {
-        for entry in new_entries {
+        for entry in &new_entries {
+            file.record_decision(
+                &id,
+                &entry.key(),
+                super::linked::LinkedTrackDecision::Manual,
+                ts,
+            );
             let item_key = playlist_item_key(&id, &entry.key());
-            append_playlist_entry(&mut file, &id, entry, ts)?;
             meta.remove_tombstone(&item_key);
         }
+        append_playlist_entries(&mut file, &id, new_entries, ts)?;
         write_playlists(&guard, &path, &file)?;
         write_sync_meta_at(&guard, &meta_path, &meta)?;
     }

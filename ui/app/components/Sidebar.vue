@@ -5,7 +5,7 @@ import type { ApplicationSnapshot } from "../../store/application-store.ts";
 import type { ShellProjection } from "../shell-projection.ts";
 import CoverImage from "../../features/library/components/CoverImage.vue";
 import Icon from "./Icon.vue";
-const props = defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;sync:ShellProjection["sync"];onSync:()=>void;account:ApplicationSnapshot["account"];onAccount:()=>void}>();
+const props = defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;onFolders:()=>void;foldersOpen:boolean;sync:ShellProjection["sync"];onSync:()=>void;account:ApplicationSnapshot["account"];onAccount:()=>void}>();
 const avatarFailed = ref(false);
 watch(() => props.account.profile?.avatarUrl, () => { avatarFailed.value = false; });
 function accountLabel(): string {
@@ -50,9 +50,12 @@ function accountTitle(): string {
             <Icon name="clock" :size="15" />
             <span>最近播放</span>
           </button>
-          <button class="nav-item" :class="{active:currentView === 'playlists' && (!playlistDetail || model.collapsed || !playlists.length), 'is-playlist-detail': currentView === 'playlists' && playlistDetail}" :aria-current="currentView === 'playlists' && (!playlistDetail || model.collapsed || !playlists.length) ? 'page' : undefined" :aria-label="model.initialized ? '我的歌单' : undefined" :title="model.initialized ? '我的歌单' : undefined" type="button" data-view="playlists">
+          <button class="nav-item" :class="{active:currentView === 'playlists' && (!foldersOpen || model.collapsed) && (!playlistDetail || model.collapsed || !playlists.length), 'is-playlist-detail': currentView === 'playlists' && playlistDetail}" :aria-current="currentView === 'playlists' && (!foldersOpen || model.collapsed) && (!playlistDetail || model.collapsed || !playlists.length) ? 'page' : undefined" :aria-label="model.initialized ? '我的歌单' : undefined" :title="model.initialized ? '我的歌单' : undefined" type="button" data-view="playlists">
             <Icon name="listMusic" :size="15" />
             <span>我的歌单</span>
+          </button>
+          <button v-if="!model.collapsed && account.status === 'authenticated' && account.profile && !account.loggingOut" id="sidebar-bili-favorites" class="sidebar-playlist" type="button" :aria-current="foldersOpen ? 'page' : undefined" @click="onFolders()">
+            <Icon name="listMusic" :size="15" /><span>B 站收藏夹</span>
           </button>
           <div v-if="!model.collapsed && playlists.length" class="sidebar-playlists">
             <button v-for="playlist in playlists" :key="playlist.id" class="sidebar-playlist" :title="playlist.name"

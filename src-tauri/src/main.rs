@@ -136,6 +136,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             main_window::main_window_ready,
             fav_import::read_public_favorite_page,
+            library::linked::fetch::list_account_favorite_folders,
+            fav_import::read_account_favorite_page,
+            library::linked::create_linked_playlist,
+            library::linked::refresh_linked_playlist,
+            library::linked::unlink_playlist,
+            commands::runtime::open_bilibili_source_url,
+            commands::discovery::get_following_music_feed,
             library::playlists::create_imported_playlist,
             taskbar::set_taskbar_playback_state,
             mini_player::open_mini_player,

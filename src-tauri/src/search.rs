@@ -669,7 +669,7 @@ pub(crate) fn normalize_thumbnail_url(value: &str) -> String {
     }
 }
 
-fn parse_duration(value: &str) -> Option<u64> {
+pub(crate) fn parse_duration(value: &str) -> Option<u64> {
     let parts: Vec<u64> = value
         .split(':')
         .map(str::parse)
@@ -678,7 +678,9 @@ fn parse_duration(value: &str) -> Option<u64> {
     if parts.is_empty() || parts.len() > 3 || parts.iter().skip(1).any(|part| *part >= 60) {
         return None;
     }
-    Some(parts.into_iter().fold(0, |total, part| total * 60 + part))
+    parts
+        .into_iter()
+        .try_fold(0u64, |total, part| total.checked_mul(60)?.checked_add(part))
 }
 
 fn is_valid_bvid(value: &str) -> bool {

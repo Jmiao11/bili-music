@@ -21,6 +21,7 @@ import type { CoverTone, CoverTrack } from "../../library/cover-art.ts";
 
 const props = defineProps<{
   home: HomeSnapshot;
+  isLoggedIn: boolean;
   items: RecentSnapshot["items"];
   library: ApplicationSnapshot["library"];
   day: number;
@@ -57,7 +58,7 @@ const orders = [
   { id: "pubdate", title: "最近发布" },
   { id: "playCount", title: "最多播放" },
 ] as const;
-const feedTones: Record<HomeFeed, CoverTone> = { ai: "green", forYou: "purple", ranking: "coral", newSongs: "teal" };
+const feedTones: Record<HomeFeed, CoverTone> = { ai: "green", following: "teal", forYou: "purple", ranking: "coral", newSongs: "teal" };
 const extraChannels = musicChannels.slice(5);
 
 const content = computed(() => diverseDiscoveryContent(props.home));
@@ -381,6 +382,33 @@ function seedLabel(): string {
         <p v-else class="discover-empty">暂无更多推荐</p>
       </section>
 
+      <section v-if="isLoggedIn" id="discover-following" class="discover-recommendations" aria-label="关注的 UP 主新作" :aria-busy="home.feed.following.busy">
+        <header class="discover-section-head">
+          <div class="home-feed-card discover-inline-feed" data-feed="following">
+            <button :ref="node => focusRefs.homeFeedCardOpen('following', node as HTMLButtonElement | null)" class="home-feed-open" type="button" @click="callbacks.openFeed('following')">
+              <StackedCover :tracks="sourceTracks('following')" :tone="feedTones.following" :shown="true" :nominal-side="160" />
+              <span class="home-feed-label"><strong class="home-feed-title">{{ homeFeeds.following.title }}</strong><span class="home-feed-meta">{{ metaLabel('following') }}</span></span>
+              <span class="feed-arrow">查看全部 ›</span>
+            </button>
+          </div>
+          <button type="button" class="discover-quiet-action" :disabled="home.feed.following.busy" @click="callbacks.retryFeed('following')"><Icon name="refresh" :size="13" />{{ home.feed.following.notice ? '重试' : '刷新' }}</button>
+        </header>
+        <p v-if="home.feed.following.notice" role="status">{{ home.feed.following.notice }}</p>
+        <div v-if="home.following.length" class="recommendation-grid">
+          <div v-for="(track, index) in home.following.slice(0, 6)" :key="track.bvid" class="channel-row discover-pick-row">
+            <DiscoverSongRow :track="track" :active="currentBvid === track.bvid" :playing="playing" @click="callbacks.playFeed('following', index)" />
+            <div class="discover-row-actions">
+              <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="15" /></button>
+              <button type="button" class="channel-action" aria-label="加入歌单" @click="callbacks.addToPlaylist(track)"><Icon name="plus" :size="15" /></button>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="home.feed.following.busy" class="recommendation-grid" role="status" aria-label="正在加载关注新作">
+          <div v-for="n in 6" :key="n" class="discover-skeleton-row" aria-hidden="true"><i></i><span></span></div>
+        </div>
+        <p v-else-if="!home.feed.following.notice" class="discover-empty">关注的 UP 主暂无音乐新作</p>
+      </section>
+
       <!-- 探索音乐（统一分类切换台：音乐热门 / 新歌速递 / 音乐频道） -->
       <section class="discover-explore" aria-label="探索音乐">
         <div class="discover-explore-bar">
@@ -536,6 +564,7 @@ function seedLabel(): string {
       </div>
     </header>
     <slot v-if="home.view.section === 'ai'" name="ai-input" />
+    <p v-if="home.view.section === 'following' && !home.following.length && !home.feed.following.busy && !home.feed.following.notice" class="discover-empty">关注的 UP 主暂无音乐新作</p>
     <slot :list="list" :source="home.view.section" />
   </section>
 </template>

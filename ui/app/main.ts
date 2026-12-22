@@ -1,4 +1,5 @@
 import { installQueueDrawerPlayback } from "../features/playback/queue-drawer.ts";
+import { accountMid, accountIdentity } from "../features/account/account-state.ts";
 import { initializeAccountOnStartup, installAccountController } from "../features/account/account-controller.ts";
 import { clearPlaybackQueue, playListItem, queueVideoNext, playQueueIndex, removeQueueEntries, removeQueueEntry } from "../features/playback/playback-core.ts";
 import { installRecentController } from "../features/recent/recent-controller.ts";
@@ -137,6 +138,30 @@ function openDiscoverSearch(keyword: string, tids = DEFAULT_MUSIC_TIDS): void {
   void runSearch({ userKeyword: draft, recordHistory: true });
 }
 
+let folderScroll = 0;
+let folderTrigger: HTMLElement | null = null;
+function browseFolders(): void {
+  const store = getApplicationStore();
+  const state = store.getState();
+  if (!accountMid(state.account)) { importFavoritePlaylist(); return; }
+  if (state.settings.session.currentView !== "playlists" || state.settings.session.panelOpen || state.collection.active) setActiveView("playlists");
+  const viewport = document.getElementById("view-playlists");
+  if (!state.library.view.biliFavoritesOpen) {
+    folderTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    folderScroll = state.library.view.playlistDetail ? 0 : viewport?.scrollTop ?? 0;
+  }
+  void store.actions.library.browseFolders();
+  viewport?.scrollTo?.({ top: 0 });
+  document.getElementById("bili-favorites-back")?.focus({ preventScroll: true });
+}
+
+function closeFolders(): void {
+  getApplicationStore().actions.library.closeFolders();
+  document.getElementById("view-playlists")?.scrollTo?.({ top: folderScroll });
+  (folderTrigger?.isConnected ? folderTrigger : document.getElementById("import-playlist-button"))?.focus({ preventScroll: true });
+  folderTrigger = null;
+}
+
 let discoveryScroll = 0;
 let discoveryQueueVersion = 0;
 function restoreDiscoveryFocus(button: HTMLButtonElement | null, top: number) {
@@ -212,7 +237,16 @@ installPageCallbacks({
   playPlaylist: (shuffle = false) => playPlaylistAll(getApplicationStore().getState(), shuffle),
   playRecentAll: (shuffle = false) => playRecentAll(getApplicationStore().getState(), shuffle),
   update: () => { void openUpdateDownload(); },
-  createPlaylist, renamePlaylist: renameSelectedPlaylist, deletePlaylist: deleteSelectedPlaylist, importPlaylist: importFavoritePlaylist, copyPlaylistSource: copySelectedPlaylistSource, openPlaylistSource: openSelectedPlaylistSource,
+  browseFolders, closeFolders, importPlaylist: browseFolders,
+  reloadFolders: () => { void getApplicationStore().actions.library.browseFolders(); },
+  importFolder: folder => getApplicationStore().actions.library.showImport(folder),
+  createLinked: folder => { void getApplicationStore().actions.library.createLinked(folder); },
+  refreshLink: () => {
+    const store = getApplicationStore();
+    void store.actions.library.refreshLink(store.getState().library.selectedPlaylistId, true);
+  },
+  unlink: () => getApplicationStore().actions.library.showUnlink(),
+  createPlaylist, renamePlaylist: renameSelectedPlaylist, deletePlaylist: deleteSelectedPlaylist, copyPlaylistSource: copySelectedPlaylistSource, openPlaylistSource: openSelectedPlaylistSource,
   hint: () => {
   if (getHomeSnapshot().view.section !== "ai" || !getHomeSnapshot().aiHasKey) return;
   setHomeHint(readHomeHintDraft());
@@ -301,6 +335,9 @@ window.addEventListener("keydown", (event) => {
     } else if (libraryModal?.classList.contains("is-open")) {
       event.preventDefault();
       closeLibraryModal();
+    } else if (getApplicationStore().getState().library.view.biliFavoritesOpen && !getApplicationStore().getState().settings.session.panelOpen) {
+      event.preventDefault();
+      closeFolders();
     } else if (readTrackSelection().keys.size) {
       event.preventDefault();
       clearTrackSelection();
@@ -309,6 +346,7 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("bilibili-music-viewchange", (event) => {
+  getApplicationStore().actions.library.closeFolders();
   if (event.detail?.view === "home") {
     getApplicationStore().actions.openHomeSection(null);
     getApplicationStore().actions.discovery.detail(false);
@@ -329,9 +367,9 @@ getApplicationStore();
 void checkForUpdate();
 const initialHome = getApplicationStore().actions.refreshAiKeyState(true);
 installHeaderDiscovery(headerCallbacks);
-void windowReady.then(() => {
+const initialAccount = windowReady.then(() => {
   window.requestAnimationFrame(initializeDiscoveryHeader);
-  void initializeAccountOnStartup();
+  return initializeAccountOnStartup();
 });
 let channelObserver: IntersectionObserver | null = null;
 let channelObservationPending = false;
@@ -385,7 +423,25 @@ const restoreKeyword = readLastSearchKeyword();
 if (restoreKeyword && !readSearchDraft().trim()) {
   writeSearchDraft(restoreKeyword);
 }
-loadLibrary();
+const initialLibrary = loadLibrary();
+void Promise.all([initialAccount, initialLibrary]).then(async () => {
+  const store = getApplicationStore();
+  const { account } = store.getState();
+  let identity = accountIdentity(account);
+  store.subscribe(state => {
+    const next = accountIdentity(state.account);
+    if (next === identity) return;
+    identity = next;
+    if (next && state.library.view.playlistDetail) {
+      queueMicrotask(() => {
+        const current = store.getState();
+        if (current.library.view.playlistDetail && next === accountIdentity(current.account))
+          void store.actions.library.refreshLink(current.library.selectedPlaylistId, false);
+      });
+    }
+  });
+  if (account.loaded) await store.actions.library.refreshLinkedOnStartup();
+});
 installSyncCompletedCallback(() => {
   loadLibrary();
   const state = getApplicationStore().getState();

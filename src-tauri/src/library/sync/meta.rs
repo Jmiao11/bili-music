@@ -32,6 +32,13 @@ pub(crate) fn playlist_source_key(id: &str) -> String {
     format!("pl/{id}/@source")
 }
 
+pub(crate) fn playlist_link_key(id: &str) -> String {
+    format!("pl/{id}/@link")
+}
+pub(crate) fn link_time_key(id: &str, link_id: &str, field: &str, key: &str) -> String {
+    format!("pl/{id}/link/{link_id}/{field}/{key}")
+}
+
 pub(crate) fn playlist_pos_key(id: &str) -> String {
     format!("pl/{id}/@pos")
 }

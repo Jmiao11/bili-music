@@ -30,6 +30,108 @@ mod tests {
         }
     }
 
+    #[test]
+    fn linked_contract_fixtures() {
+        use crate::home_feed::personal::{FollowingFeedStatus, FollowingMusicFeedResponse};
+        use crate::library::{linked::*, playlists::Playlist};
+        use fetch::{AccountFavoriteFolder, AccountFavoriteFoldersResponse, Target};
+        let mut link = LinkedSource::new(Target::Favorite(42), true, Some(7));
+        link.link_id = "link-1".into();
+        link.source_title = Some("私密收藏夹".into());
+        link.linked_at = 1700000000000;
+        link.last_refreshed_at = Some(1700000001000);
+        link.source_tracks
+            .insert("video:bv1234567890".into(), LinkedTrackPresence::Active);
+        link.track_decisions
+            .insert("video:bv0000000001".into(), LinkedTrackDecision::Excluded);
+        let playlist = Playlist {
+            id: "playlist-1".into(),
+            name: "关联歌单".into(),
+            created_at: link.linked_at.to_string(),
+            items: vec![track().into()],
+            source: None,
+            linked_source: Some(link),
+        };
+        assert_fixture("playlist-linked", &playlist);
+        assert_fixture(
+            "account-favorite-folders",
+            &AccountFavoriteFoldersResponse {
+                created: vec![AccountFavoriteFolder {
+                    kind: LinkedSourceKind::Fav,
+                    media_id: Some("42".into()),
+                    target_mid: None,
+                    collection_id: None,
+                    title: "私密收藏夹".into(),
+                    count: 1,
+                    is_private: true,
+                    cover_url: None,
+                    url: Target::Favorite(42).url(),
+                }],
+                collected: vec![AccountFavoriteFolder {
+                    kind: LinkedSourceKind::Season,
+                    media_id: None,
+                    target_mid: Some(11),
+                    collection_id: Some("12".into()),
+                    title: "合集".into(),
+                    count: 2,
+                    is_private: false,
+                    cover_url: Some("https://example.com/cover.jpg".into()),
+                    url: Target::Season(11, 12).url(),
+                }],
+            },
+        );
+        for (some, suffix) in [(true, "some"), (false, "none")] {
+            assert_fixture(
+                &format!("linked-playlist-result-{suffix}"),
+                &LinkedPlaylistResult {
+                    playlist: playlist.clone(),
+                    playlists: vec![playlist.clone()],
+                    added: 1,
+                    skipped: 0,
+                    complete: !some,
+                    warning: some.then(|| "读取不完整".into()),
+                },
+            );
+            let mut result = LinkedPlaylistRefreshResult::empty(
+                if some {
+                    LinkedRefreshStatus::Incomplete
+                } else {
+                    LinkedRefreshStatus::UpToDate
+                },
+                some.then(|| "读取不完整".into()),
+            );
+            result.playlist = some.then(|| playlist.clone());
+            result.playlists = some.then(|| vec![playlist.clone()]);
+            assert_fixture(&format!("linked-playlist-refresh-result-{suffix}"), &result);
+            assert_fixture(
+                &format!("following-music-feed-{suffix}"),
+                &FollowingMusicFeedResponse {
+                    status: if some {
+                        FollowingFeedStatus::Restricted
+                    } else {
+                        FollowingFeedStatus::Empty
+                    },
+                    items: if some {
+                        vec![crate::ranking::RankingTrack {
+                            owner_mid: Some(7),
+                            music_metadata: None,
+                            bvid: "BV1234567890".into(),
+                            title: "曲目".into(),
+                            uploader: "作者".into(),
+                            thumbnail_url: "https://example.com/cover.jpg".into(),
+                            duration_seconds: 120,
+                            play_count: Some(42),
+                        }]
+                    } else {
+                        vec![]
+                    },
+                    fetched_at: some.then_some(1700000001000),
+                    error: some.then(|| "请求受限".into()),
+                },
+            );
+        }
+    }
+
     fn bindings(some: bool) -> crate::library::shortcut_config::ShortcutBindings {
         let value = some.then(|| "Ctrl+Alt+P".to_owned());
         crate::library::shortcut_config::ShortcutBindings {
@@ -180,6 +282,7 @@ mod tests {
                 id: "playlist-1".into(),
                 name: "歌单".into(),
                 created_at: "1700000000000".into(),
+                linked_source: None,
                 source: None,
                 items: vec![track().into()],
             },
@@ -241,6 +344,7 @@ mod tests {
             assert_fixture(
                 &format!("ranking-track-{suffix}"),
                 &crate::ranking::RankingTrack {
+                    owner_mid: None,
                     music_metadata: None,
                     bvid: "BV1234567890".into(),
                     title: "曲目".into(),

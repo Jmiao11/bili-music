@@ -1,3 +1,4 @@
+import { accountIdentity } from "../account/account-state.ts";
 import { readHomeHintDraft } from "../../platform/draft-ports.ts";
 import { readApplicationStore } from "../../store/application-store.ts";
 import type { createApplicationStore } from "../../store/app-state.ts";
@@ -10,11 +11,22 @@ function getApplicationStore(): ReturnType<typeof createApplicationStore> {
   const applicationStore = readApplicationStore();
   if (!homeMounted) {
     homeMounted = true;
+    let identity = "";
     let previous: ReturnType<typeof getHomeSnapshot> | null = null;
     const render = (state: ReturnType<ReturnType<typeof createApplicationStore>["getState"]>) => {
       const refreshQueue = renderHomeSnapshot(state.home, previous, () => {});
       previous = state.home;
       if (refreshQueue) updateQueueUi();
+      if (state.account.loggingOut) return;
+      const next = accountIdentity(state.account);
+      if (identity === next) return;
+      identity = next;
+      queueMicrotask(() => {
+        const current = applicationStore.getState();
+        if (accountIdentity(current.account) !== next || current.account.loggingOut) return;
+        if (next) void applicationStore.actions.loadFollowing("auto");
+        void applicationStore.actions.loadAccountRecommendations();
+      });
     };
     applicationStore.subscribe(render);
     render(applicationStore.getState());

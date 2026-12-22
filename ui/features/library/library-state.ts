@@ -1,9 +1,11 @@
+import type { AccountSnapshot } from "../account/account-state.ts";
+import { accountMid } from "../account/account-state.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
 import { snapshotForLibrary } from "../../shared/track-utils.ts";
 import { normalizeLibraryEntry, libraryVideos, libraryVideoBvids, sameCollection, collectionInput } from "./library-entry.ts";
 
 type VideoLibraryCommand = "list_favorites" | "list_playlists" | "list_unavailable_tracks" | "list_disabled_pages" | "toggle_favorite" | "create_playlist" | "rename_playlist" | "delete_playlist" | "add_to_playlist" | "remove_from_playlist" | "reorder_favorite" | "reorder_playlist_item" | "reorder_playlist" | "read_public_favorite_page" | "create_imported_playlist" | "purge_unavailable_tracks" | "set_page_disabled" | "clear_disabled_pages" | "open_bilibili_favorite";
-type LibraryCommand = VideoLibraryCommand | "toggle_collection_favorite" | "add_collection_to_playlist" | "add_collection_videos_to_playlist" | "update_collection_entry" | "remove_collection_entry";
+type LibraryCommand = "list_account_favorite_folders" | "read_account_favorite_page" | "create_linked_playlist" | "refresh_linked_playlist" | "unlink_playlist" | "open_bilibili_source_url" | VideoLibraryCommand | "toggle_collection_favorite" | "add_collection_to_playlist" | "add_collection_videos_to_playlist" | "update_collection_entry" | "remove_collection_entry";
 
 type LibraryAdapter = { invoke: <K extends LibraryCommand>(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>; report: (level: "warn" | "error", message: string, error: unknown) => void };
 type ModalKind = "generic" | "name" | "delete" | "choose" | "favoriteImport" | "purge" | "loudness";
@@ -12,22 +14,31 @@ type BatchLibraryItem = { kind: "video"; track: CommandContract.TrackSnapshotInp
 type BatchRemoveItem = { kind: "video"; bvid: string } | { kind: "collection"; entryId: string };
 type LibraryDragKind = "favorites" | "playlistItems" | "playlists";
 type LibraryDragState = { drag: { index: number; playlistId?: string } | null; saving: boolean; suppressClickUntil: number };
+type LinkFeedback = { busy: boolean; text: string; retry?: boolean };
 type LibraryState = {
   disabledPages: Map<string, Set<number>>; disabledPagePending: Map<string, number | null>;
   drags: Record<LibraryDragKind, LibraryDragState>;
   favorites: CommandContract.LibraryEntry[]; favoriteBvids: Set<string>; playlists: CommandContract.Playlist[]; selectedPlaylistId: string; unavailableBvids: Map<string, string>; loadError: string;
   session: { kind: ModalKind; open: boolean; title: string; subtitle: string; version: number; busy: boolean; status: string;
-    data: { collectionChoose?: CollectionChoose; batchTracks?: BatchLibraryItem[]; mode?: string; playlist?: CommandContract.Playlist | null; track?: CommandContract.TrackSnapshotInput | null; unavailable?: CommandMap["list_unavailable_tracks"]["result"]; firstPage?: CommandMap["read_public_favorite_page"]["result"] | null; name?: string; link?: string; nameVisible?: boolean; linkDisabled?: boolean; focusName?: number; primaryLabel?: string } };
-  view: { playlistDetail: boolean; rowsVersion: number | null; rowsKind: "all" | "playlists"; playbackVersion: number; playbackStatus: string | null; playlistsStatus: string | null; purgeStatus: string | null; purgeBusy: boolean | null; sourceFeedback: { playlistId: string; text: string; fallback: boolean; version: number } | null };
+    data: { folder?: CommandContract.AccountFavoriteFolder; collectionChoose?: CollectionChoose; batchTracks?: BatchLibraryItem[]; mode?: string; playlist?: CommandContract.Playlist | null; track?: CommandContract.TrackSnapshotInput | null; unavailable?: CommandMap["list_unavailable_tracks"]["result"]; firstPage?: CommandMap["read_public_favorite_page"]["result"] | null; name?: string; link?: string; nameVisible?: boolean; linkDisabled?: boolean; focusName?: number; primaryLabel?: string } };
+  view: {
+    biliFavoritesOpen: boolean; folders: CommandContract.AccountFavoriteFoldersResponse | null;
+    folderBusy: boolean; folderError: string; linking: boolean; linkError: string;
+    linkFeedback: Record<string, LinkFeedback>;
+    playlistDetail: boolean; rowsVersion: number | null; rowsKind: "all" | "playlists"; playbackVersion: number; playbackStatus: string | null; playlistsStatus: string | null; purgeStatus: string | null; purgeBusy: boolean | null; sourceFeedback: { playlistId: string; text: string; fallback: boolean; version: number } | null };
 };
 type LibrarySnapshot = DeepReadonly<LibraryState>;
 function initialLibraryState(): LibraryState {
   return { disabledPages: new Map(), disabledPagePending: new Map(), drags: { favorites: { drag: null, saving: false, suppressClickUntil: 0 }, playlistItems: { drag: null, saving: false, suppressClickUntil: 0 }, playlists: { drag: null, saving: false, suppressClickUntil: 0 } }, favorites: [], favoriteBvids: new Set(), playlists: [], selectedPlaylistId: "", unavailableBvids: new Map(), loadError: "",
     session: { kind: "generic", open: false, title: "", subtitle: "", version: 0, busy: false, status: "", data: {} },
-    view: { playlistDetail: false, rowsVersion: null, rowsKind: "all", playbackVersion: 0, playbackStatus: null, playlistsStatus: null, purgeStatus: null, purgeBusy: null, sourceFeedback: null } };
+    view: { biliFavoritesOpen: false, folders: null, folderBusy: false, folderError: "", linking: false, linkError: "", linkFeedback: {}, playlistDetail: false, rowsVersion: null, rowsKind: "all", playbackVersion: 0, playbackStatus: null, playlistsStatus: null, purgeStatus: null, purgeBusy: null, sourceFeedback: null } };
 }
 function isLibraryDragClickSuppressed(state: LibrarySnapshot, kind: LibraryDragKind, now: number): boolean { return state.drags[kind].drag !== null || now < state.drags[kind].suppressClickUntil; }
-function createLibraryActions(read: () => LibrarySnapshot, commit: (next: LibrarySnapshot, disabledResult?: { bvid: string; error: string | null }) => void, adapter: LibraryAdapter) {
+function linkPaused(source: DeepReadonly<CommandContract.LinkedSource>, mid: number | undefined): boolean {
+  return (source.isPrivate || source.kind === "bili-toview") && (!mid || source.accountMid !== mid);
+}
+
+function createLibraryActions(read: () => LibrarySnapshot, commit: (next: LibrarySnapshot, disabledResult?: { bvid: string; error: string | null }) => void, adapter: LibraryAdapter, readAccount?: () => AccountSnapshot) {
   const update = (fields: Partial<LibrarySnapshot>, view: Partial<LibrarySnapshot["view"]> = {}) => {
     if (fields.favorites) { const favorites = fields.favorites.map(normalizeLibraryEntry); fields = { ...fields, favorites, favoriteBvids: libraryVideoBvids(favorites) }; }
     if (fields.playlists) fields = { ...fields, playlists: fields.playlists.map(p => ({ ...p, items: p.items.map(normalizeLibraryEntry) })) };
@@ -83,7 +94,111 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
       return { track, favorited: result.favorited };
     } catch (error) { update({}, { playbackStatus: `收藏操作失败：${error}` }); return { track, failed: true as const }; }
   }
-  function choosePlaylist(id: string): void { update({ selectedPlaylistId: id }, { ...refreshFields("playlists"), playlistDetail: true }); }
+  let folderVersion = 0;
+  let accountVersion = 0;
+  const closedFolders = { biliFavoritesOpen: false, folders: null, folderBusy: false, folderError: "", linking: false, linkError: "" };
+  function resetAccount(): LibrarySnapshot {
+    folderVersion++;
+    accountVersion++;
+    const state = read();
+    return { ...state, view: { ...state.view, ...closedFolders, linkFeedback: {}, sourceFeedback: null },
+      ...(state.session.kind === "favoriteImport" ? { session: { ...finishedSession(), data: {} } } : {}) };
+  }
+  async function browseFolders(): Promise<void> {
+    if (!readAccount || !accountMid(readAccount())) return;
+    const version = ++folderVersion;
+    update({}, { ...closedFolders, playlistDetail: false, biliFavoritesOpen: true, folderBusy: true });
+    try {
+      const folders = await adapter.invoke("list_account_favorite_folders");
+      if (version === folderVersion) update({}, { folders, folderBusy: false });
+    } catch {
+      if (version === folderVersion) update({}, { folderBusy: false, folderError: "收藏夹加载失败，请重试。" });
+    }
+  }
+  function closeFolders(): void {
+    if (!read().view.biliFavoritesOpen) return;
+    folderVersion++;
+    update({}, closedFolders);
+  }
+  function choosePlaylist(id: string): void {
+    folderVersion++;
+    update({ selectedPlaylistId: id }, { ...closedFolders, ...refreshFields("playlists"), playlistDetail: true });
+    void refreshLink(id, false);
+  }
+
+  async function refreshLinkedOnStartup(): Promise<void> {
+    const version = accountVersion;
+    for (const playlist of read().playlists) {
+      if (version !== accountVersion) return;
+      if (playlist.linkedSource) await refreshLink(playlist.id, false);
+    }
+  }
+
+  async function refreshLink(playlistId: string, manual: boolean): Promise<void> {
+    const selected = () => read().playlists.find(p => p.id === playlistId);
+    const source = selected()?.linkedSource;
+    if (!source || read().view.linkFeedback[playlistId]?.busy) return;
+    const account = readAccount?.();
+    if (!account?.loaded || account.loggingOut || linkPaused(source, accountMid(account))) return;
+    const version = accountVersion;
+    const active = () => version === accountVersion && selected()?.linkedSource?.linkId === source.linkId;
+    const feedback = (value: LinkFeedback) => ({ ...read().view.linkFeedback, [playlistId]: value });
+    update({}, { linkFeedback: feedback({ busy: true, text: "正在更新…" }) });
+    try {
+      const result = await adapter.invoke("refresh_linked_playlist", { playlistId, manual });
+      if (!active()) return;
+      const success = result.status === "updated" || result.status === "up_to_date";
+      const changes = [
+        ...(result.added ? [`新增 ${result.added} 首`] : []),
+        ...(result.markedRemoved ? [`${result.markedRemoved} 首来源已移除`] : []),
+        ...(result.restored ? [`恢复 ${result.restored} 首`] : []),
+      ];
+      const text = result.message || {
+        updated: changes.length ? `已更新（${changes.join("，")}）` : "已更新", up_to_date: "已是最新",
+        restricted: "请求受限，请稍后重试", needs_login: "需要登录，已暂停更新",
+        permission_denied: "没有来源访问权限", incomplete: "来源未读取完整", error: "刷新失败",
+      }[result.status];
+      const playlist = result.playlist ?? result.playlists?.find(p => p.id === playlistId);
+      const playlists = playlist && read().playlists.map(p => p.id === playlistId ? playlist : p);
+      update(playlists ? { playlists } : {}, { ...(playlists ? refreshFields("playlists") : {}),
+        linkFeedback: feedback({ busy: false, text, retry: !success }) });
+    } catch {
+      if (active()) update({}, { linkFeedback: feedback({ busy: false, text: "刷新失败，请稍后重试", retry: true }) });
+    }
+  }
+  function showUnlink(): void {
+    const playlist = read().playlists.find(p => p.id === read().selectedPlaylistId);
+    if (playlist?.linkedSource) open("delete", "解除关联", `解除“${playlist.name}”的关联？`, { playlist, mode: "unlink", primaryLabel: "解除关联" });
+  }
+  async function createLinked(folder?: DeepReadonly<CommandContract.AccountFavoriteFolder>): Promise<void> {
+    const { session, view } = read();
+    const fromLink = session.open && session.kind === "favoriteImport";
+    if (fromLink ? session.busy : view.linking || !view.biliFavoritesOpen) return;
+    const request = folderVersion;
+    const version = accountVersion;
+    const active = () => version === accountVersion && (fromLink ? session.version === read().session.version : request === folderVersion);
+    const url = session.data.link?.trim();
+    if (fromLink && !url) { modal({ status: "请先粘贴来源链接。" }); return; }
+    if (fromLink) modal({ busy: true, status: "正在关联…", data: { ...session.data, linkDisabled: true } });
+    else update({}, { linking: true, linkError: "" });
+    try {
+      const result = await adapter.invoke("create_linked_playlist", fromLink ? { url } : folder ? {
+        kind: folder.kind, mediaId: folder.mediaId, targetMid: folder.targetMid, collectionId: folder.collectionId,
+        isPrivate: folder.isPrivate, url: folder.url,
+      } : { kind: "bili-toview" });
+      if (!active()) return;
+      const id = result.playlist.id;
+      folderVersion++;
+      update({ playlists: result.playlists, selectedPlaylistId: id, ...(fromLink ? { session: finishedSession() } : {}) },
+        { ...closedFolders, ...refreshFields("playlists"), playlistDetail: true,
+          linkFeedback: { ...read().view.linkFeedback, [id]: { busy: false, text: result.warning ?? `已关联 ${result.added} 首`, retry: !result.complete } } });
+    } catch {
+      if (!active()) return;
+      const message = "关联失败，请检查来源、访问权限和歌单名称后重试。";
+      if (fromLink) modal({ busy: false, status: message, data: session.data });
+      else update({}, { linking: false, linkError: message });
+    }
+  }
   function showPlaylistOverview(): void { if (read().view.playlistDetail) update({}, { playlistDetail: false }); }
   function markUnavailable(bvid: string, reason: string): void { const values = new Map(read().unavailableBvids); values.set(bvid.toLowerCase(), reason); update({ unavailableBvids: values }); }
   function clearUnavailable(bvid: string): boolean { if (!read().unavailableBvids.has(bvid.toLowerCase())) return false; const values = new Map(read().unavailableBvids); values.delete(bvid.toLowerCase()); update({ unavailableBvids: values }); return true; }
@@ -110,6 +225,17 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   function showDelete(): void { const p = read().playlists.find(p => p.id === read().selectedPlaylistId); if (p) open("delete", "删除歌单", `确认删除“${p.name}”？歌曲本身不会被删除。`, { playlist: p }); }
   async function submitDelete(): Promise<void> {
     const p = read().session.data.playlist; if (!p) return; const version = read().session.version;
+    if (read().session.data.mode === "unlink") {
+      modal({ busy: true, status: "正在解除关联…" });
+      try {
+        const playlists = await adapter.invoke("unlink_playlist", { playlistId: p.id });
+        if (read().session.version === version) finish({ playlists }, { sourceFeedback: null });
+        else update({ playlists }, refreshFields("playlists"));
+      } catch {
+        if (read().session.version === version) modal({ busy: false, status: "解除关联失败，请重试。" });
+      }
+      return;
+    }
     modal({ busy: true, status: "正在删除…" });
     try { const playlists = await adapter.invoke("delete_playlist", { id: p.id }); finish({ playlists, selectedPlaylistId: playlists[0]?.id ?? "" }, p.id === read().selectedPlaylistId ? { playlistDetail: false } : {}); }
     catch (error) { modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `删除失败：${error}` }); }
@@ -268,15 +394,31 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
       return removed;
     }
   }
-  function showImport(): void { open("favoriteImport", "导入 B站收藏夹", "仅支持公开收藏夹，最多导入 200 个有效视频；失效或无法导入的条目将跳过。", { firstPage: null, name: "", link: "", nameVisible: false, linkDisabled: false, primaryLabel: "读取收藏夹" }); }
+  function setModalLink(link: string): void {
+    const linkOnly = /\/(?:lists\/\d+|channel\/(?:collection|series)detail)(?:[/?#]|$)/i.test(link);
+    modalData({ link, mode: linkOnly ? "linkOnly" : undefined, primaryLabel: linkOnly ? "关联歌单" : "读取收藏夹" });
+  }
+  function showImport(folder?: DeepReadonly<CommandContract.AccountFavoriteFolder>): void {
+    if (folder) {
+      open("favoriteImport", "导入 B 站收藏夹", "导入一次，之后不会自动更新。", { folder, link: folder.url, linkDisabled: true, primaryLabel: "读取收藏夹" });
+      void submitImport(folder.url, "");
+      return;
+    }
+    open("favoriteImport", "导入 B站收藏夹", "仅支持公开收藏夹，最多导入 200 个有效视频；失效或无法导入的条目将跳过。", { firstPage: null, name: "", link: "", nameVisible: false, linkDisabled: false, primaryLabel: "读取收藏夹" });
+  }
   async function submitImport(link: string, name: string): Promise<void> {
     if (read().session.busy) return;
     const version = read().session.version, active = () => version === read().session.version;
+    if (read().session.data.mode === "linkOnly") return createLinked();
+    const folder = read().session.data.folder;
+    const readPage = (page: number, existing: string[]) => folder?.isPrivate && folder.mediaId
+      ? adapter.invoke("read_account_favorite_page", { mediaId: folder.mediaId, page, existing })
+      : adapter.invoke("read_public_favorite_page", { link, page, existing });
     let firstPage = read().session.data.firstPage;
     try {
       if (!firstPage) {
         modal({ busy: true, status: "正在读取收藏夹第 1 页…", data: { ...read().session.data, link, linkDisabled: true } });
-        const result = await adapter.invoke("read_public_favorite_page", { link, page: 1, existing: [] }); if (!active()) return;
+        const result = await readPage(1, []); if (!active()) return;
         firstPage = result; modal({ busy: false, status: `收藏夹共 ${result.total} 条，可修改歌单名称后导入。${Array.from(result.title).length > 40 ? "标题较长，请确认缩短后的名称。" : ""}`, data: { ...read().session.data, firstPage: result, name: Array.from(result.title).slice(0, 40).join(""), nameVisible: true, focusName: (read().session.data.focusName ?? 0) + 1, primaryLabel: "开始导入" } }); return;
       }
       const validation = validateModalName(name); if (!validation.ok) return;
@@ -285,14 +427,15 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
         tracks.push(...result.items); skipped += result.skipped; duplicates += result.duplicates; scanned += result.scanned;
         if (!result.hasMore) break;
         modal({ busy: true, status: `已读取第 ${page} 页 · 已检查 ${scanned} 条 · 有效 ${tracks.length}/200 · 跳过 ${skipped} 条` }); page += 1;
-        result = await adapter.invoke("read_public_favorite_page", { link, page, existing: tracks.map(t => t.bvid) });
+        result = await readPage(page, tracks.map(t => t.bvid));
       }
       if (!active()) return;
       if (!tracks.length) { modal({ busy: false, status: `没有可导入的视频，已跳过 ${skipped} 条，未创建歌单。` }); return; }
       modal({ busy: true, status: `正在保存 ${tracks.length} 条视频…` });
       const created = await adapter.invoke("create_imported_playlist", { name: validation.name, tracks, sourceUrl: link });
-      update({ playlists: [...read().playlists, created], selectedPlaylistId: created.id, ...(active() ? { session: finishedSession() } : read().session.version === version + 1 && !read().session.open ? { session: { ...read().session, busy: false } } : {}) }, { ...refreshFields(), playlistsStatus: `已创建“${created.name}”，导入 ${created.items.length} 条，跳过失效或无法导入 ${skipped} 条${duplicates ? `，去重 ${duplicates} 条` : ""}。${result.truncated ? "已达到 200 条上限，剩余内容未导入。" : ""}` });
-    } catch (error) { if (active()) modal({ busy: false, status: `导入失败：${error}。未创建歌单，可重试。`, data: { ...read().session.data, ...(!firstPage ? { linkDisabled: false } : {}) } }); }
+      if (folder && !active()) return;
+      update({ playlists: [...read().playlists, created], selectedPlaylistId: created.id, ...(active() ? { session: finishedSession() } : read().session.version === version + 1 && !read().session.open ? { session: { ...read().session, busy: false } } : {}) }, { ...(active() && read().view.biliFavoritesOpen ? { ...closedFolders, playlistDetail: true } : {}), ...refreshFields(), playlistsStatus: `已创建“${created.name}”，导入 ${created.items.length} 条，跳过失效或无法导入 ${skipped} 条${duplicates ? `，去重 ${duplicates} 条` : ""}。${result.truncated ? "已达到 200 条上限，剩余内容未导入。" : ""}` });
+    } catch (error) { if (active()) modal({ busy: false, status: `导入失败：${error}。未创建歌单，可重试。`, data: { ...read().session.data, ...(!firstPage && !folder ? { linkDisabled: false } : {}) } }); }
     finally { if (read().session.busy && (active() || read().session.version === version + 1 && !read().session.open)) modal({ busy: false }); }
   }
   async function showPurge(): Promise<void> {
@@ -402,13 +545,16 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   }
   async function openPlaylistSource(): Promise<void> {
     const playlist = read().playlists.find(p => p.id === read().selectedPlaylistId) ?? read().playlists[0];
-    const url = playlist?.source?.url;
+    const url = playlist?.linkedSource?.url ?? playlist?.source?.url;
     if (!playlist || !url) return;
-    try { await adapter.invoke("open_bilibili_favorite", { url }); }
+    try {
+      if (playlist.linkedSource) await adapter.invoke("open_bilibili_source_url", { url });
+      else await adapter.invoke("open_bilibili_favorite", { url });
+    }
     catch (error) { setSourceFeedback(playlist.id, `打开失败：${error}`); }
   }
-  return { batchRemoveFromPlaylist, batchUnfavorite, showBatchChoose, showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, openPlaylistSource, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink: (link: string) => modalData({ link }), setSourceFeedback, showChoose, showDelete, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
+  return { refreshLinkedOnStartup, resetAccount, browseFolders, closeFolders, createLinked, refreshLink, showUnlink, batchRemoveFromPlaylist, batchUnfavorite, showBatchChoose, showPlaylistOverview, toggleCollectionFavorite, showCollectionChoose, removeCollection, refreshCollectionEntry, changeDisabledPages: saveDisabledPages, beginDragSave, finishDrag, finishDragSave, startDrag, choosePlaylist, clearUnavailable, closeModal: close, createAndAdd, loadLibrary: load, markUnavailable, openModal: open, openPlaylistSource, refreshViews: () => refresh(), removeTrack, reorderFavorites, reorderPlaylistItems, reorderPlaylists, setModalName: (name: string) => modalData({ name }), setModalLink, setSourceFeedback, showChoose, showDelete, showImport, showName, showPurge, submitChoose, submitDelete, submitImport, submitName, submitPurge, toggleFavorite: toggle, validatePlaylistName: validateName };
 }
 
-export { createLibraryActions, initialLibraryState, isLibraryDragClickSuppressed };
+export { linkPaused, createLibraryActions, initialLibraryState, isLibraryDragClickSuppressed };
 export type { BatchLibraryItem, BatchRemoveItem, LibraryCommand, LibrarySnapshot };

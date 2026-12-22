@@ -32,7 +32,80 @@ declare namespace CommandContract {
   type LibraryEntry = { kind: "video"; entryId: string; video: TrackSnapshot } | ({ kind: "collection"; entryId: string } & LibraryCollection);
   interface FavoriteToggleResult { favorited: boolean; items: LibraryEntry[]; }
   interface PlaylistSource { kind: string; mediaId: string; url: string; importedAt: string; }
-  interface Playlist { id: string; name: string; createdAt: string; items: LibraryEntry[]; source?: PlaylistSource | null; }
+  type LinkedSourceKind = "bili-fav" | "bili-season" | "bili-series" | "bili-toview";
+  type LinkedTrackDecision = "excluded" | "manual";
+  type LinkedTrackPresence = "active" | "removed";
+
+  interface LinkedSource {
+    linkId: string;
+    kind: LinkedSourceKind;
+    mediaId?: string;
+    targetMid?: number;
+    collectionId?: string;
+    accountMid?: number;
+    isPrivate: boolean;
+    url?: string;
+    sourceTitle?: string;
+    linkedAt: number;
+    lastRefreshedAt?: number;
+    sourceTracks?: Record<string, LinkedTrackPresence>;
+    trackDecisions?: Record<string, LinkedTrackDecision>;
+  }
+
+  interface AccountFavoriteFolder {
+    kind: "bili-fav" | "bili-season";
+    mediaId: string | null;
+    targetMid: number | null;
+    collectionId: string | null;
+    title: string;
+    count: number;
+    isPrivate: boolean;
+    coverUrl: string | null;
+    url: string;
+  }
+
+  interface AccountFavoriteFoldersResponse {
+    created: AccountFavoriteFolder[];
+    collected: AccountFavoriteFolder[];
+  }
+
+  interface LinkedPlaylistResult {
+    playlist: Playlist;
+    playlists: Playlist[];
+    added: number;
+    skipped: number;
+    complete: boolean;
+    warning: string | null;
+  }
+
+  type LinkedRefreshStatus =
+    | "updated"
+    | "up_to_date"
+    | "needs_login"
+    | "restricted"
+    | "permission_denied"
+    | "incomplete"
+    | "error";
+
+  interface LinkedPlaylistRefreshResult {
+    status: LinkedRefreshStatus;
+    playlist: Playlist | null;
+    playlists: Playlist[] | null;
+    added: number;
+    markedRemoved: number;
+    restored: number;
+    message: string | null;
+  }
+
+  type FollowingFeedStatus = "ok" | "empty" | "unauthenticated" | "restricted" | "error";
+
+  interface FollowingMusicFeedResponse {
+    status: FollowingFeedStatus;
+    items: RankingTrack[];
+    fetchedAt: number | null;
+    error: string | null;
+  }
+  interface Playlist { id: string; name: string; createdAt: string; items: LibraryEntry[]; source?: PlaylistSource | null; linkedSource?: LinkedSource; }
   interface BatchAddResult { playlists: Playlist[]; added: number; duplicates: number; }
   interface ImportPage { mediaId: string; title: string; total: number; items: TrackSnapshot[]; skipped: number; duplicates: number; scanned: number; hasMore: boolean; truncated: boolean; }
   interface SearchHistoryItem { keyword: string; searchedAt: string; count: number; }
@@ -114,6 +187,13 @@ interface CommandMap {
   check_for_update: { args: undefined; result: CommandContract.AvailableUpdate | null };
   open_update_download: { args: undefined; result: null };
   main_window_ready: { args: undefined; result: null };
+  list_account_favorite_folders: { args: undefined; result: CommandContract.AccountFavoriteFoldersResponse };
+  read_account_favorite_page: { args: { mediaId: string; page: number; existing: string[] }; result: CommandContract.ImportPage };
+  create_linked_playlist: { args: { kind?: CommandContract.LinkedSourceKind | null; url?: string | null; mediaId?: string | null; targetMid?: number | null; collectionId?: string | null; isPrivate?: boolean | null; name?: string | null }; result: CommandContract.LinkedPlaylistResult };
+  refresh_linked_playlist: { args: { playlistId: string; manual?: boolean | null }; result: CommandContract.LinkedPlaylistRefreshResult };
+  unlink_playlist: { args: { playlistId: string }; result: CommandContract.Playlist[] };
+  open_bilibili_source_url: { args: { url: string }; result: null };
+  get_following_music_feed: { args: { mode: "cache" | "auto" | "retry" | "refresh" }; result: CommandContract.FollowingMusicFeedResponse };
   read_public_favorite_page: { args: { link: string; page: number; existing: string[] }; result: CommandContract.ImportPage };
   create_imported_playlist: { args: { name: string; tracks: CommandContract.TrackSnapshotInput[]; sourceUrl?: string | null }; result: CommandContract.Playlist };
   set_taskbar_playback_state: { args: { isPlaying: boolean }; result: null };

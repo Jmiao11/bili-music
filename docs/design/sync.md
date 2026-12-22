@@ -11,7 +11,7 @@
 1. `favorites.json`、`playlists.json` 与 `play-history.json` 保持 `VERSION`（收藏与歌单为 1 或 2，播放历史为 1）不变，新增可选 `times`（时间键 → 毫秒 `u64`）与 `positions`（收藏与歌单的条目/歌单键 → 分数索引字符串 `pos`），空时不序列化。
 2. 时间键格式：
    - 收藏：`fav/<entryKey>`、`fav/<entryKey>/@pos`
-   - 歌单：`pl/<id>`、`pl/<id>/@name`、`pl/<id>/@source`、`pl/<id>/@pos`、`pl/<id>/item/<entryKey>`、`pl/<id>/item/<entryKey>/@pos`
+   - 歌单：`pl/<id>`、`pl/<id>/@name`、`pl/<id>/@source`、`pl/<id>/@link`、`pl/<id>/link/<linkId>/{seen,decision}/<entryKey>`、`pl/<id>/@pos`、`pl/<id>/item/<entryKey>`、`pl/<id>/item/<entryKey>/@pos`
    - 听歌记录：`hist/@clearedAt`（清空时间）；单条删除墓碑 `hist/video:<小写BV>`
    - 条目稳定键：`video:<小写BV>`、`collection:<id>`。
 3. **时间戳校验与规范化（`parse_timestamp_ms` / `validate_ts_ms`）**：
@@ -48,6 +48,7 @@
    - **e. 每条目位置键**：每个条目/歌单的 `pos` 与其它字段一样按各自 `@pos` 时间键独立取较新者（同时间按规则 b），最终结果按 `(pos, 稳定键)` 升序排序输出；
    - **f. 听歌记录（`merge_history`）**：先用 `max(hist/<key> 墓碑时间, hist/@clearedAt)` 过滤两侧已删除/已清空的旧记录（`last_played_at <= delete_threshold`）；存活记录按小写 `bvid` 对齐，不整条替换：`count` 取最大值，`lastPlayedAt`、`title`、`lastCid`、`lastPage`、`lastPartName` 等字段跟随有效 `lastPlayedAt` 较大一方（同时间比较不含 `count` 的规范化 JSON）；输出按 `lastPlayedAt` 降序、`bvid` 升序排列；
    - 合并结果中不会出现重复稳定键或重复 `entryId`（同 `collection:<id>` 对齐二选一；不同稳定键若意外碰撞同一 `entryId` 则确定性消歧）。
+   - **g. 关联来源与持久排除（8a-2）**：按 `pl/<id>/@link` 合并关联态（时间较大胜，同刻解除 `None` 优先，再按规范 JSON 决胜）；同 `linkId` 合并时 `lastRefreshedAt` 取有效时间戳最大值，`sourceTracks`（`seen/<key>`，同刻 `active` 胜）与 `trackDecisions`（`decision/<key>`，同刻 `excluded` 胜）均按并集逐键取最大且缺值不投票。合并后凡 `trackDecisions[k] == excluded` 的条目一律从歌单 `items` 与 `positions` 中过滤移除，避免另一台离线设备并发刷新复活已排除曲目；该排除记录保存在歌单内而非 `sync-meta.json` 墓碑中，不受 180 天墓碑清理影响，且不纳入 `infer_deletions`。
 
 2. **删除推断 `infer_deletions(local, remote, last_synced_at)`（非对称前置步骤，核心外）**：
    - `last_synced_at` 为 `None`（从未同步过）或无效时不推断；

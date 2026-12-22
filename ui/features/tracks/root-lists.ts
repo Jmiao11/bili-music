@@ -14,7 +14,7 @@ type BatchBarModel = Readonly<{
   onRemoveFromPlaylist?(): void;
   onClear(): void;
 }>;
-type TrackListTarget = "home" | "newSongs" | "forYou" | "search" | "favorites" | "playlist" | "playlistSearch" | "collection" | "recent" | "favoritesFiltered" | "playlistFiltered" | "recentFiltered" | "collectionFiltered";
+type TrackListTarget = "home" | "newSongs" | "forYou" | "following" | "search" | "favorites" | "playlist" | "playlistSearch" | "collection" | "recent" | "favoritesFiltered" | "playlistFiltered" | "recentFiltered" | "collectionFiltered";
 type RootLists = Readonly<Record<TrackListTarget, TrackListModel> & { directories: PlaylistListModel }>;
 let rootLists: RootLists | null = null;
 let listProjection: ((snapshot: ApplicationSnapshot) => void) | null = null;
@@ -24,7 +24,7 @@ let refreshRoot: (() => void) | null = null;
 function readRootLists(): RootLists {
   if (!rootLists) {
     const empty: TrackListModel = { kind: "tracks", rows: [], skeleton: false };
-    rootLists = { home: empty, newSongs: empty, forYou: empty, search: empty, favorites: empty, playlist: empty, playlistSearch: empty, collection: empty, recent: empty, favoritesFiltered: empty, playlistFiltered: empty, recentFiltered: empty, collectionFiltered: empty, directories: { kind: "playlists", rows: [] } };
+    rootLists = { home: empty, newSongs: empty, forYou: empty, following: empty, search: empty, favorites: empty, playlist: empty, playlistSearch: empty, collection: empty, recent: empty, favoritesFiltered: empty, playlistFiltered: empty, recentFiltered: empty, collectionFiltered: empty, directories: { kind: "playlists", rows: [] } };
   }
   return rootLists;
 }
@@ -66,6 +66,7 @@ let timer: number | undefined;
 let cancelDrag: () => void;
 
 function filterScope(state: ApplicationSnapshot): string {
+  if (state.library.view.biliFavoritesOpen) return "";
   if (state.collection.active) return "collection:" + state.collection.requestVersion;
   const view = state.settings.session.currentView;
   if (view === "favorites" || view === "recent") return view;

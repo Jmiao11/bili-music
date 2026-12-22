@@ -639,6 +639,7 @@ async fn first_sync_on_new_device_downloads_all_library_types() {
             name: "test list".to_owned(),
             created_at: now.to_string(),
             items: original.snapshot.favorites.items.clone(),
+            linked_source: None,
             source: None,
         });
     original
@@ -723,6 +724,7 @@ async fn cloud_collection_upgrade_requires_valid_v1_backups() {
             name: "collection playlist".to_owned(),
             created_at: now.to_string(),
             items: vec![collection],
+            linked_source: None,
             source: None,
         });
     server.state.lock().await.remote =

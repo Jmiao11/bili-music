@@ -1,3 +1,4 @@
+use crate::account::{AccountService, ApiError};
 use crate::guest_playurl::GuestPlayurlClient;
 use crate::library::{snapshot_from_input, TrackSnapshot, TrackSnapshotInput};
 use crate::search::normalize_thumbnail_url;
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::{sync::Mutex, time::Instant};
 
-const LIMIT: usize = 200;
+pub(crate) const LIMIT: usize = 200;
 const PAGE_SIZE: usize = 20;
 const INTERVAL: Duration = Duration::from_millis(300);
 
@@ -19,6 +20,8 @@ pub struct FavoriteImportClient {
     client: reqwest::Client,
     guest: Arc<GuestPlayurlClient>,
     next_request: Mutex<Instant>,
+    #[cfg(test)]
+    pub(crate) test_api: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -63,15 +66,15 @@ struct Upper {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportPage {
-    media_id: String,
-    title: String,
-    total: u64,
-    items: Vec<TrackSnapshot>,
-    skipped: usize,
-    duplicates: usize,
-    scanned: usize,
-    has_more: bool,
-    truncated: bool,
+    pub(crate) media_id: String,
+    pub(crate) title: String,
+    pub(crate) total: u64,
+    pub(crate) items: Vec<TrackSnapshot>,
+    pub(crate) skipped: usize,
+    pub(crate) duplicates: usize,
+    pub(crate) scanned: usize,
+    pub(crate) has_more: bool,
+    pub(crate) truncated: bool,
 }
 
 impl FavoriteImportClient {
@@ -86,7 +89,56 @@ impl FavoriteImportClient {
             client,
             guest,
             next_request: Mutex::new(Instant::now()),
+            #[cfg(test)]
+            test_api: None,
         })
+    }
+
+    async fn throttled<T>(&self, request: impl std::future::Future<Output = T>) -> T {
+        // Serialize requests and leave 300ms after each response, including failures.
+        let mut next = self.next_request.lock().await;
+        tokio::time::sleep_until(*next).await;
+        let result = request.await;
+        *next = Instant::now() + INTERVAL;
+        result
+    }
+
+    pub(crate) async fn public_data(&self, path: &str) -> Result<serde_json::Value, ApiError> {
+        #[cfg(test)]
+        let test_api = self.test_api.as_deref();
+        #[cfg(not(test))]
+        let test_api: Option<&str> = None;
+        let base = test_api.unwrap_or("https://api.bilibili.com");
+        let referer = if path.starts_with("/x/polymer/web-space/") || path.starts_with("/x/series/")
+        {
+            "https://space.bilibili.com/"
+        } else {
+            BILIBILI_REFERER
+        };
+        self.throttled(async {
+            let mut request = self
+                .client
+                .get(format!("{base}{path}"))
+                .header(USER_AGENT, DESKTOP_USER_AGENT)
+                .header(REFERER, referer);
+            if test_api.is_none() {
+                let cookie = self.guest.guest_cookie_header().await.map_err(|e| {
+                    if e.contains("HTTP 412")
+                        || e.contains("-352")
+                        || e.contains("-412")
+                        || e.contains("验证码")
+                        || e.to_ascii_lowercase().contains("captcha")
+                    {
+                        ApiError::Restricted
+                    } else {
+                        ApiError::Failed
+                    }
+                })?;
+                request = request.header(COOKIE, cookie);
+            }
+            crate::account::api_data(request).await
+        })
+        .await
     }
 
     pub async fn page(
@@ -95,16 +147,15 @@ impl FavoriteImportClient {
         page: u32,
         existing: Vec<String>,
     ) -> Result<ImportPage, String> {
-        let media_id = parse_media_id(link)?;
+        use crate::library::linked::fetch::{import_page, parse_source, Target};
         if page == 0 || existing.len() >= LIMIT {
             return Err("收藏夹分页参数错误或已达到 200 条上限。".into());
         }
-        // Serialize requests and leave 300ms after each response, including failures.
-        let mut next = self.next_request.lock().await;
-        tokio::time::sleep_until(*next).await;
-        let result = self.fetch(&media_id, page).await;
-        *next = Instant::now() + INTERVAL;
-        let data = result?;
+        if let Ok(target @ (Target::Season(..) | Target::Series(..))) = parse_source(link) {
+            return import_page(self, target, page, &existing).await;
+        }
+        let media_id = parse_media_id(link)?;
+        let data = self.throttled(self.fetch(&media_id, page)).await?;
         collect_page(media_id, data, &existing)
     }
 
@@ -298,6 +349,46 @@ pub async fn read_public_favorite_page(
     existing: Vec<String>,
 ) -> Result<ImportPage, String> {
     state.favorite_import.page(&link, page, existing).await
+}
+
+pub(crate) fn favorite_path(id: &str, page: u32) -> String {
+    format!("/x/v3/fav/resource/list?media_id={id}&pn={page}&ps={PAGE_SIZE}&platform=web&order=mtime&type=0")
+}
+
+pub(crate) async fn account_page(
+    account: &AccountService,
+    media_id: String,
+    page: u32,
+    existing: Vec<String>,
+) -> Result<ImportPage, String> {
+    if page == 0
+        || existing.len() >= LIMIT
+        || !media_id.bytes().all(|b| b.is_ascii_digit())
+        || !media_id.parse::<u64>().is_ok_and(|id| id > 0)
+    {
+        return Err("收藏夹编号或分页参数无效。".into());
+    }
+    let session = account.session().await.map_err(ApiError::message)?;
+    let data = account
+        .data(session, &favorite_path(&media_id, page))
+        .await
+        .map_err(ApiError::message)?;
+    let _guard = account
+        .authenticated(session)
+        .await
+        .map_err(ApiError::message)?;
+    let data = serde_json::from_value(data).map_err(|_| ApiError::Invalid.message())?;
+    collect_page(media_id, data, &existing)
+}
+
+#[tauri::command]
+pub(crate) async fn read_account_favorite_page(
+    state: tauri::State<'_, crate::AppState>,
+    media_id: String,
+    page: u32,
+    existing: Vec<String>,
+) -> Result<ImportPage, String> {
+    account_page(&state.account, media_id, page, existing).await
 }
 
 #[cfg(test)]

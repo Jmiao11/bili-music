@@ -52,6 +52,12 @@ pub(crate) fn open_bilibili_favorite(url: String) -> Result<(), String> {
     open_url_in_system_browser(&validated)
 }
 
+#[tauri::command]
+pub(crate) fn open_bilibili_source_url(url: String) -> Result<(), String> {
+    let validated = crate::library::linked::fetch::parse_source(&url)?;
+    open_url_in_system_browser(&validated.url())
+}
+
 fn validate_bilibili_favorite_url(input: &str) -> Result<String, String> {
     crate::fav_import::parse_media_id(input)?;
     let parsed =

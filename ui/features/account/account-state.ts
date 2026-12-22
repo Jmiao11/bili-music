@@ -322,5 +322,14 @@ function createAccountActions(
   };
 }
 
-export { createAccountActions, initialAccountState, resolveVipBadge };
+function accountMid(account: AccountSnapshot): number | undefined {
+  if (account.status === "authenticated" && !account.loggingOut) return account.profile?.mid;
+}
+
+function accountIdentity(account: AccountSnapshot): string {
+  const mid = accountMid(account);
+  return mid === undefined ? "" : `${mid}:${account.generation}:${account.epoch}`;
+}
+
+export { accountMid, accountIdentity, createAccountActions, initialAccountState, resolveVipBadge };
 export type { AccountAdapter, AccountCommand, AccountSnapshot, AccountState, QrUiState, VipBadge, VipBadgeTier };

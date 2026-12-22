@@ -30,6 +30,13 @@ type PageCallbacks = {
   division(tids: string): void; sort(mode: string): void;
   showSearchHistory():void; closeSearchHistory(target:EventTarget|null):void;
   selectSearchHistory(keyword:string):void; deleteSearchHistory(keyword:string):void; clearSearchHistory():void; refreshSearch():void; retrySearch():void;
+  browseFolders(): void;
+  closeFolders(): void;
+  reloadFolders(): void;
+  importFolder(folder?: CommandContract.AccountFavoriteFolder): void;
+  createLinked(folder?: CommandContract.AccountFavoriteFolder): void;
+  refreshLink(): void;
+  unlink(): void;
   playlist(id: string): void; createPlaylist(): void; renamePlaylist(): void; deletePlaylist(): void; importPlaylist(): void; copyPlaylistSource(): void; openPlaylistSource(): void;
 };
 const pageHandlers: Partial<PageCallbacks> = {};
@@ -66,6 +73,13 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   clearSearchHistory: () => pageHandlers.clearSearchHistory?.(),
   refreshSearch: () => pageHandlers.refreshSearch?.(),
   retrySearch: () => pageHandlers.retrySearch?.(),
+  browseFolders: () => pageHandlers.browseFolders?.(),
+  closeFolders: () => pageHandlers.closeFolders?.(),
+  reloadFolders: () => pageHandlers.reloadFolders?.(),
+  importFolder: folder => pageHandlers.importFolder?.(folder),
+  createLinked: folder => pageHandlers.createLinked?.(folder),
+  refreshLink: () => pageHandlers.refreshLink?.(),
+  unlink: () => pageHandlers.unlink?.(),
   playlist: id => pageHandlers.playlist?.(id), createPlaylist: () => pageHandlers.createPlaylist?.(), renamePlaylist: () => pageHandlers.renamePlaylist?.(), deletePlaylist: () => pageHandlers.deletePlaylist?.(), importPlaylist: () => pageHandlers.importPlaylist?.(), copyPlaylistSource: () => pageHandlers.copyPlaylistSource?.(), openPlaylistSource: () => pageHandlers.openPlaylistSource?.(),
 });
 function installPageCallbacks(handlers: Partial<PageCallbacks>): void { Object.assign(pageHandlers, handlers); }

@@ -195,7 +195,7 @@ const headerCallbacks = Object.freeze({
     if (action === "resume" && current.getState().playbackSession.pendingResume) void getPlaybackCommands().togglePlayPause();
     if (action === "ai-settings") openSettings("ai");
     if (action === "retry") {
-      for (const source of ["ranking", "newSongs", "forYou"] as const) {
+      for (const source of ["ranking", "newSongs", "forYou", "following"] as const) {
         if (current.getState().home.feed[source].notice) void current.actions.retryHomeSection(source);
       }
     }
