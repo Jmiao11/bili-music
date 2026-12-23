@@ -860,7 +860,7 @@ mod tests {
             let info = result.match_info.unwrap();
             assert_eq!(info.evidence, [Evidence::PlatformMetadata]);
             assert_eq!(info.time_scale, 319.0 / 288.0);
-            assert_eq!(info.user_calibrated, offset != 0);
+            assert!(info.user_calibrated);
             assert_eq!(info.recording, Recording::OriginalSong);
             assert_eq!(info.version_tags, [VersionTag::SpeedChanged]);
         }

@@ -1,3 +1,4 @@
+import { createSubtitleSession } from "./subtitles.ts";
 import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
@@ -74,6 +75,106 @@ function initializeLyrics() {
   let noticeTimer = 0;
   let previewVersion = 0;
   let matchInfo: CommandContract.LyricMatchInfo | null = null;
+  let music: LyricsLine[] = [];
+  let plain: string[] = [];
+  let songId = "";
+  let versionScale = 1;
+  const mobile = window.matchMedia?.("(max-width: 760px)");
+  let surfaceOpen = false;
+  let lyricsTab = false;
+  let lyricsSurface = false;
+  function syncSurface() {
+    const visible = surfaceOpen && document.visibilityState !== "hidden" && (!mobile?.matches || lyricsTab);
+    if (visible === lyricsSurface) return;
+    lyricsSurface = visible;
+    if (visible) startSubtitles();
+    else if (subtitles) resetAutomatic();
+  }
+  let subtitles: ReturnType<typeof createSubtitleSession> | null = null;
+
+  function showMusic() {
+    updateOffsetValue(matchInfo?.userCalibrated ?? false);
+    updateMatchMeta(music, matchInfo?.userCalibrated ?? false, model().resolvedTrack, model().bestCandidate);
+    if (music.length) render(music);
+    else {
+      showPlaceholder();
+      if (plain.length) display.setPlainLines(plain);
+    }
+  }
+
+  function resetSubtitles() {
+    subtitles = null;
+    music = [];
+    plain = [];
+    songId = "";
+    versionScale = 1;
+    display.subtitles(null);
+  }
+
+  function startSubtitles(force = false) {
+    if (!invoke || !currentBvid || !lyricsSurface || !immersiveVisible() || model().status === "blocked" ||
+        model().status === "loading" || model().status === "idle" || subtitles) return;
+    const { account } = store.getState();
+    if (account.loggingOut) return;
+    if (account.health === "restricted") {
+      display.subtitles({ reason: "账号请求受限" });
+      return;
+    }
+    const scope = { bvid: currentBvid, cid: currentCid, generation: account.generation, loggedIn: account.status === "authenticated" };
+    const version = lyricsRequestVersion;
+    const revision = offsetRevision;
+    const hasMusic = Boolean(music.length || plain.length);
+    const session = createSubtitleSession({
+      scope, invoke, display, songId, music, hasMusic, versionScale, source: matchInfo?.source ?? "unknown",
+      duration: audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : lyricsOptions(false).duration,
+      enabled: force || store.getState().settings.lyrics.autoAlign,
+      valid: () => session === subtitles && lyricsSurface && immersiveVisible() && isCurrentRequest(version, scope.bvid, scope.cid),
+      canAlign: () => revision === offsetRevision && Boolean(songId) && !matchInfo?.userCalibrated && !matchInfo?.originalTiming,
+      show(choice, rows) {
+        if (!choice) return showMusic();
+        display.setCalibrationOpen(false);
+        display.setTapCalibrateMode(false);
+        display.setMatchMeta({ matchInfo: null, userCalibrated: false, timeScale: 1, wordSyncReliable: false,
+          resolvedTrack: model().resolvedTrack, bestCandidate: model().bestCandidate });
+        display.setOffsetMs(0, "0.0s", false);
+        if (displayMode === "full") toggleDisplayMode();
+        render(rows);
+      },
+      apply(result) {
+        if (!matchInfo) return;
+        currentOffsetMs = result.biasMs;
+        matchInfo = { ...matchInfo, timelineSource: "subtitle", timeScale: versionScale * result.scale };
+        if (!model().subtitles.active) {
+          updateOffsetValue(false);
+          updateMatchMeta(music, false, model().resolvedTrack, model().bestCandidate);
+          syncClock();
+        }
+      },
+    });
+    subtitles = session;
+    display.subtitles({ hasMusic, versionScale });
+    void session.start(force);
+  }
+
+  function setMusic(id: string) {
+    resetSubtitles();
+    songId = id;
+    music = lines;
+    plain = [...model().plainLines];
+    versionScale = matchInfo?.timeScale ?? 1;
+    startSubtitles();
+  }
+
+  function resetAutomatic() {
+    subtitles = null;
+    if (matchInfo?.timelineSource === "subtitle") {
+      currentOffsetMs = 0;
+      matchInfo = { ...matchInfo, timeScale: versionScale, timelineSource: versionScale === 1 ? "original" : "version" };
+    }
+    const wasSubtitle = model().subtitles.active;
+    display.subtitles(null);
+    if (wasSubtitle || music.length) showMusic();
+  }
 
   try {
     display.setPreferences({
@@ -151,9 +252,10 @@ function initializeLyrics() {
     pendingOffsetSave = null;
     if (!invoke || !pending || !pending.bvid || pending.cid <= 0) return offsetSaveChain;
     const task = offsetSaveChain.then(async () => {
-      await invoke("set_lyrics_offset", { bvid: pending.bvid, cid: pending.cid, offsetMs: pending.offsetMs });
+      await invoke("set_lyrics_offset", pending);
     });
     offsetSaveChain = task.catch((error) => {
+      if (currentBvid === pending.bvid && currentCid === pending.cid) display.setCalibrationNotice("歌词偏移保存失败");
       console.warn("歌词偏移保存失败：", error);
     });
     return offsetSaveChain;
@@ -232,7 +334,7 @@ function initializeLyrics() {
 
   function updateFrame(audioTime: number, refreshRanges = false) {
     const { timeScale, wordSyncEnabled, wordSyncReliable } = model();
-    const index = activeLineIndexAt(lines, audioTime, timeScale, currentOffsetMs);
+    const index = activeLineIndexAt(lines, audioTime, timeScale, model().offsetMs);
     const changed = index !== lastActiveIndex;
     if (changed) {
       lastActiveIndex = index;
@@ -269,18 +371,54 @@ function initializeLyrics() {
   function updateActiveLine() { sampleClock(false); }
   function syncClock() { sampleClock(true); }
 
-  function applyOffset(offset: number, userCalibrated: boolean, immediate: boolean) {
-    currentOffsetMs = clampOffset(offset);
+  async function restoreTiming(automatic: boolean, force = false) {
+    if (!invoke || !matchInfo || !currentBvid || model().subtitles.active) return;
+    const bvid = currentBvid;
+    const cid = currentCid;
+    const version = lyricsRequestVersion;
+    const revision = ++offsetRevision;
+    subtitles = null;
+    if (!force) {
+      const save = flushOffsetSave().then(async () => {
+        await invoke("restore_lyrics_timing", { bvid, cid, automatic });
+      });
+      let failed = false;
+      offsetSaveChain = save.catch(() => {
+        failed = true;
+        if (isCurrentRequest(version, bvid, cid) && revision === offsetRevision) {
+          display.setCalibrationNotice("恢复时间轴失败");
+          startSubtitles();
+        }
+      });
+      await offsetSaveChain;
+      if (failed) return;
+    }
+    if (!isCurrentRequest(version, bvid, cid) || revision !== offsetRevision || !matchInfo) return;
+    currentOffsetMs = 0;
+    matchInfo = { ...matchInfo, userCalibrated: false, originalTiming: !automatic,
+      timeScale: versionScale, timelineSource: versionScale === 1 ? "original" : "version" };
+    display.subtitles(null);
+    updateOffsetValue(false);
+    updateMatchMeta(music, false, model().resolvedTrack, model().bestCandidate);
+    syncClock();
+    startSubtitles(force);
+  }
+
+  function applyOffset(offset: number, immediate: boolean) {
+    if (model().subtitles.active) return;
+    if (matchInfo) matchInfo = { ...matchInfo, originalTiming: false, timelineSource: "manual", timeScale: versionScale };
+    display.subtitles({ busy: false, reason: "已手动校准", alignment: null, reference: null });
+    currentOffsetMs = Math.abs(currentOffsetMs) > 30000 ? offset : clampOffset(offset);
     offsetRevision++;
-    updateOffsetValue(userCalibrated);
-    updateMatchMeta(lines, userCalibrated, model().resolvedTrack, model().bestCandidate);
+    updateOffsetValue(true);
+    updateMatchMeta(lines, true, model().resolvedTrack, model().bestCandidate);
     syncClock();
     scheduleOffsetSave(immediate);
   }
 
   function adjustOffset(deltaMs: number) {
     const offset = currentOffsetMs + deltaMs;
-    applyOffset(offset, offset !== 0, false);
+    applyOffset(offset, offset === 0);
   }
 
   function seekLyricLine(index: number) {
@@ -290,14 +428,14 @@ function initializeLyrics() {
     clearScrolling();
     const { timeScale, tapCalibrateMode } = model();
     if (tapCalibrateMode) {
-      const result = calibrationOffsetMsForLine(audio.currentTime, line.time, timeScale);
+      const result = calibrationOffsetMsForLine(audio.currentTime, line.time, versionScale);
       display.setTapCalibrateMode(false);
-      applyOffset(result.offsetMs, true, true);
+      applyOffset(result.offsetMs, true);
       window.clearTimeout(noticeTimer);
       display.setCalibrationNotice(result.clamped ? "已达 ±30.0s 上限" : "已对齐当前播放位置");
       noticeTimer = window.setTimeout(() => display.setCalibrationNotice(""), 2500);
     } else if (displayMode === "synced") {
-      getPlaybackCommands().seekTo(seekTimeForLyricLine(line.time, timeScale, currentOffsetMs, audio.duration));
+      getPlaybackCommands().seekTo(seekTimeForLyricLine(line.time, timeScale, model().offsetMs, audio.duration));
       syncClock();
     }
     if (previous === lastActiveIndex) centerActiveLine();
@@ -395,6 +533,7 @@ function initializeLyrics() {
   function resetMatchUi() {
     disableMatchIdle();
     clearInteraction();
+    resetSubtitles();
     matchInfo = null;
     updateMatchMeta([], currentOffsetMs !== 0, null, null);
     if (matchElement) display.setMatchHidden(true);
@@ -559,10 +698,11 @@ function initializeLyrics() {
     const status = result?.status;
     const rawOffset = result?.offsetMs ?? result?.offset_ms;
     if (revision === offsetRevision && rawOffset !== undefined && rawOffset !== null && Number.isFinite(Number(rawOffset))) {
-      currentOffsetMs = clampOffset(Number(rawOffset));
+      currentOffsetMs = result?.matchInfo?.timelineSource ? Number(rawOffset) : clampOffset(Number(rawOffset));
     }
     matchInfo = resolveEffectiveMatchInfo(result, currentOffsetMs);
-    const userCalibrated = revision === offsetRevision ? matchInfo.userCalibrated || currentOffsetMs !== 0 : model().userCalibrated;
+    const userCalibrated = revision === offsetRevision ? matchInfo.userCalibrated : model().userCalibrated;
+    if (userCalibrated) matchInfo.timelineSource = "manual";
     updateOffsetValue(userCalibrated);
     const songName = (result?.songName ?? result?.song_name ?? "").trim();
     const singer = result?.singer ?? "";
@@ -664,6 +804,7 @@ function initializeLyrics() {
         const result = await invoke("resolve_lyrics", { bvid, cid, force, options: lyricsOptions(useAi) });
         if (!isCurrentRequest(version, bvid, cid)) return;
         applyOutcome(result, revision);
+        setMusic(result.song_id);
         return;
       } catch (error) {
         if (attempt === 0 && isCurrentRequest(version, bvid, cid) && String(error).includes("歌词绑定或校准已变化")) continue;
@@ -691,10 +832,13 @@ function initializeLyrics() {
       console.warn("歌词自动匹配失败：", error);
       display.setStatus("error");
       showNoLyrics("暂无歌词", true);
+      setMusic("");
     });
   }
 
   function enterImmersive() {
+    mobile?.addEventListener("change", syncSurface);
+    document.addEventListener("visibilitychange", syncSurface);
     for (const event of clockEvents) audio?.addEventListener(event, syncClock);
     for (const event of scrollIntentEvents) linesElement?.addEventListener(event, pauseAutoScrollForUser, { passive: true });
     linesElement?.addEventListener("scroll", notifyLyricsUserScroll);
@@ -711,6 +855,8 @@ function initializeLyrics() {
   }
 
   function leaveImmersive() {
+    mobile?.removeEventListener("change", syncSurface);
+    document.removeEventListener("visibilitychange", syncSurface);
     for (const event of clockEvents) audio?.removeEventListener(event, syncClock);
     for (const event of scrollIntentEvents) linesElement?.removeEventListener(event, pauseAutoScrollForUser);
     linesElement?.removeEventListener("scroll", notifyLyricsUserScroll);
@@ -718,6 +864,7 @@ function initializeLyrics() {
     clearInteraction();
     keepMatchVisible();
     ++lyricsRequestVersion;
+    if (subtitles) resetAutomatic();
     ++manualSearchVersion;
     if (manualSearchButton) display.setManualBusy(false);
     void flushOffsetSave();
@@ -783,6 +930,7 @@ function initializeLyrics() {
     if (!invoke || !bvid || cid <= 0 || !candidate.songId) return;
 
     const version = ++lyricsRequestVersion;
+    subtitles = null;
     closeLyricsPreview();
     display.setManualBusy(false);
     disableMatchIdle();
@@ -804,8 +952,11 @@ function initializeLyrics() {
       if (!isCurrentRequest(version, bvid, cid)) return;
       const previousCandidates = model().mergedResults.length ? model().mergedResults : model().mergedCandidates;
       clearInteraction();
-      const userCalibrated = model().userCalibrated;
+      const userCalibrated = matchInfo?.userCalibrated ?? model().userCalibrated;
+      if (!userCalibrated) currentOffsetMs = 0;
+      updateOffsetValue(userCalibrated);
       matchInfo = { identity: { state: "confirmed" }, recording: "unknown", timeScale: 1, userCalibrated,
+        timelineSource: userCalibrated ? "manual" : "original", originalTiming: matchInfo?.originalTiming,
         sync: parsed.some(line => line.words?.length) ? "word" : "line", versionTags: [],
         source: detectLyricSource(candidate.songId), evidence: ["manualBinding"] };
       display.setStatus("bound");
@@ -813,10 +964,13 @@ function initializeLyrics() {
       render(parsed);
       showResolvedActions(songName, singer, previousCandidates);
       loadedTrackKey = currentTrackKey();
+      setMusic(candidate.songId);
     } catch (error) {
       if (!isCurrentRequest(version, bvid, cid)) return;
       console.warn("加载已选歌词失败：", error);
       setMatchHint("加载歌词失败，未更改绑定");
+    } finally {
+      if (isCurrentRequest(version, bvid, cid) && !subtitles) startSubtitles();
     }
   }
 
@@ -830,6 +984,7 @@ function initializeLyrics() {
     closeLyricsPreview();
     display.setStatus("none");
     showNoLyrics("未自动匹配到歌词", true);
+    setMusic("");
     try {
       await invoke("reject_lyrics_candidates", { bvid, cid, songIds });
     } catch (error) {
@@ -923,6 +1078,7 @@ function initializeLyrics() {
       console.warn("歌词重新匹配失败：", error);
       display.setStatus("error");
       showNoLyrics("暂无歌词", true);
+      setMusic("");
     }
   }
 
@@ -943,13 +1099,21 @@ function initializeLyrics() {
       console.warn("歌词 AI 匹配失败：", error);
       display.setStatus("error");
       showNoLyrics("暂无歌词", true);
+      setMusic("");
     }
   }
 
   installPlaybackCallbacks({
     seekLyricLine,
     adjustLyricsOffset: adjustOffset,
-    resetLyricsOffset: () => applyOffset(0, false, true),
+    resetLyricsOffset: () => { void restoreTiming(false); },
+    chooseLyricsSource: value => { void subtitles?.select(value); },
+    recalibrateLyrics: restore => { void restoreTiming(true, !restore); },
+    lyricsSurface: (visible, tab) => {
+      surfaceOpen = visible;
+      lyricsTab = tab;
+      syncSurface();
+    },
     toggleLyricsCalibration: () => {
       if (model().calibrationOpen) display.setTapCalibrateMode(false);
       display.setCalibrationOpen(!model().calibrationOpen);
@@ -972,6 +1136,11 @@ function initializeLyrics() {
   let lastVisible = false;
   let lastAiConfigured = false;
   let lastSources = store.getState().settings.lyrics;
+  const accountScope = () => {
+    const { generation, epoch, status, loggingOut, health } = store.getState().account;
+    return [generation, epoch, status, loggingOut, health === "restricted"].join(":");
+  };
+  let lastAccount = accountScope();
   function syncLyricsEnvironment() {
     const state = store.getState();
     const presentation = state.playbackDisplay.presentation;
@@ -981,10 +1150,23 @@ function initializeLyrics() {
       lastAiConfigured = configured;
       display.setAiRetryHidden(!(aiRetryEligible && configured));
     }
+    const nextAccount = accountScope();
+    if (nextAccount !== lastAccount) {
+      lastAccount = nextAccount;
+      if (subtitles) resetAutomatic();
+      startSubtitles();
+    }
     if (lastSources !== state.settings.lyrics) {
+      const previous = lastSources;
       lastSources = state.settings.lyrics;
-      loadedTrackKey = "";
-      if (visible && lastVisible) resolveCurrentTrack();
+      if (previous.autoAlign !== lastSources.autoAlign) {
+        if (subtitles) resetAutomatic();
+        startSubtitles();
+      }
+      if (previous.vkeys !== lastSources.vkeys || previous.lrclib !== lastSources.lrclib || previous.autoAi !== lastSources.autoAi) {
+        loadedTrackKey = "";
+        if (visible && lastVisible) resolveCurrentTrack();
+      }
     }
     if (visible !== lastVisible) {
       lastVisible = visible;

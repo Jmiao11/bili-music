@@ -15,6 +15,11 @@ type LyricsPreviewState = {
 type LyricsLine = CommandContract.LyricLine;
 type LyricsCandidate = { songId: string; name: string; singer: string; duration: number };
 type ManualLyricsResult = LyricsCandidate & { metadata: string };
+function initialSubtitles() {
+  return { choices: [] as CommandContract.SubtitleChoice[], selected: "auto", active: null as CommandContract.SubtitleChoice | null,
+    hasMusic: false, message: "", versionScale: 1, busy: false, reason: "", alignment: null as CommandContract.LyricAlignment | null,
+    reference: null as CommandContract.SubtitleChoice | null };
+}
 function initialLyricsDisplayState() {
   return { lines: [] as LyricsLine[], generation: 0, activeIndex: -1, full: false, offset: "0.0s", placeholder: "暂无歌词",
     matchHidden: true, idle: false, hint: "", hintHidden: false, aiRetryHidden: true,
@@ -25,7 +30,7 @@ function initialLyricsDisplayState() {
     wordSyncEnabled: true, translationEnabled: true, resolvedTrack: null as ResolvedTrackIdentity | null,
     bestCandidate: null as MergedLyricsCandidate | null, mergedCandidates: [] as MergedLyricsCandidate[], mergedResults: [] as MergedLyricsCandidate[],
     matchPanelOpen: false, calibrationOpen: false, tapCalibrateMode: false, calibrationNotice: "", userScrolling: false,
-    preview: null as LyricsPreviewState | null };
+    subtitles: initialSubtitles(), preview: null as LyricsPreviewState | null };
 }
 type LyricsDisplaySnapshot = DeepReadonly<ReturnType<typeof initialLyricsDisplayState>>;
 type MatchMeta = Pick<LyricsDisplaySnapshot, "matchInfo" | "timeScale" | "userCalibrated" | "wordSyncReliable" | "resolvedTrack" | "bestCandidate">;
@@ -45,6 +50,9 @@ function createLyricsDisplayActions(read: () => LyricsDisplaySnapshot, commit: (
       if (state.lines.length || state.plainLines.length || state.activeIndex !== -1) {
         update({ lines: [], plainLines: [], activeIndex: -1, hasTranslation: false, hasWords: false, wordSyncReliable: false });
       }
+    },
+    subtitles(patch: Partial<LyricsDisplaySnapshot["subtitles"]> | null) {
+      update({ subtitles: patch ? { ...read().subtitles, ...patch } : initialSubtitles() });
     },
     setStatus(status: LyricsOutcomeStatus) { update({ status }); },
     setPlainLines(plainLines: readonly string[]) {

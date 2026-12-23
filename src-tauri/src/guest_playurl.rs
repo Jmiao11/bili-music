@@ -307,6 +307,15 @@ impl GuestPlayurlClient {
         Ok(identity)
     }
 
+    pub(crate) async fn cached_wbi_key(&self) -> Option<String> {
+        self.wbi_cache
+            .read()
+            .await
+            .as_ref()
+            .filter(|key| key.fetched_at.elapsed() < crate::wbi::WBI_CACHE_TTL)
+            .map(|key| key.mixin_key.clone())
+    }
+
     async fn wbi_key(
         &self,
         cookie_header: &str,

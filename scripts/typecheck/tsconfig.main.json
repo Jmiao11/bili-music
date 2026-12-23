@@ -88,6 +88,7 @@
     "../../ui/app/header-discovery-port.ts",
     "../../ui/features/playback/playback-diagnostics.ts",
     "../../ui/features/immersive/lyrics.ts",
+    "../../ui/features/immersive/subtitles.ts",
     "../../ui/features/immersive/lyric-clock.ts",
     "../../ui/features/immersive/lyric-frame.ts",
     "../../ui/features/immersive/lyric-timeline.ts",

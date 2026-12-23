@@ -108,7 +108,9 @@ function resolveEffectiveMatchInfo(outcome: MatchOutcome | null | undefined, fal
     sync: info?.sync ?? (lines.some(line => line.words?.length) ? "word" : lines.length ? "line"
       : outcome?.lyrics?.plainText?.trim() || outcome?.status === "plain" ? "plain" : "unknown"),
     timeScale: normalizeTimeScale(info?.timeScale),
-    userCalibrated: info?.userCalibrated ?? (Number.isFinite(offset) && offset !== 0),
+    timelineSource: info?.timelineSource,
+    originalTiming: info?.originalTiming,
+    userCalibrated: info?.timelineSource ? info.timelineSource === "manual" : Boolean(info?.userCalibrated || (Number.isFinite(offset) && offset !== 0)),
     versionTags: info?.versionTags ?? [],
     source: info?.source !== undefined ? info.source : source === "unknown" ? null : source,
     evidence: info?.evidence ?? [],

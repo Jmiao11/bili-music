@@ -110,7 +110,7 @@ const isCenteredMode = computed(() => !showing.value &&
   props.lyrics.lines.length === 0 &&
   props.lyrics.plainLines.length === 0 &&
   !props.lyrics.matchPanelOpen &&
-  !props.lyrics.bestCandidate &&
+  !props.lyrics.bestCandidate && !props.lyrics.subtitles.choices.length && !props.lyrics.subtitles.message &&
   (props.lyrics.status === "skip" || props.lyrics.status === "none" || props.lyrics.status === "idle"),
 );
 
@@ -124,6 +124,9 @@ const mobilePreviewLyric = computed(() => {
   return props.lyrics.placeholder || "暂无歌词";
 });
 
+watch([() => props.display.presentation.immersiveOpen, showing, mobileTab], ([open, commentsOpen, tab]) => {
+  props.callbacks.lyricsSurface(open && !commentsOpen, tab === "lyrics");
+});
 watch(() => props.display.currentTrack.bvid, () => {
   originOpen.value = false;
 });

@@ -2,9 +2,9 @@ type PlaybackProgressMode = "long_or_multipart" | "all" | "off";
 import type { DeepReadonly } from "../../store/state-store.ts";
 import { normalizeShuffleCollectionPrefs } from "../pages/page-selection.ts";
 import { formatLocalDateTime } from "../../shared/timestamp.ts";
-const LYRICS_PREFERENCE_DEFAULTS = { vkeys: true, lrclib: true, autoAi: false } as const;
+const LYRICS_PREFERENCE_DEFAULTS = { vkeys: true, lrclib: true, autoAi: false, autoAlign: true } as const;
 type LyricsPreference = keyof typeof LYRICS_PREFERENCE_DEFAULTS;
-const LYRICS_PREFERENCE_KEYS: Record<LyricsPreference, string> = { vkeys: "lyrics-vkeys", lrclib: "lyrics-lrclib", autoAi: "lyrics-auto-ai" };
+const LYRICS_PREFERENCE_KEYS: Record<LyricsPreference, string> = { vkeys: "lyrics-vkeys", lrclib: "lyrics-lrclib", autoAi: "lyrics-auto-ai", autoAlign: "lyrics-auto-align" };
 function normalizeLyricsPreference(value: unknown, fallback: boolean): boolean {
   return value === "true" ? true : value === "false" ? false : fallback;
 }
@@ -69,7 +69,7 @@ type SettingsState = {
   progressClear: "idle" | "confirm" | "clearing";
   audioCacheSettings: CommandContract.AudioCacheSettings | null;
   collection: ReturnType<typeof normalizeShuffleCollectionPrefs>;
-  lyrics: { vkeys: boolean; lrclib: boolean; autoAi: boolean };
+  lyrics: { vkeys: boolean; lrclib: boolean; autoAi: boolean; autoAlign: boolean };
   shortcutBindings: CommandContract.ShortcutBindings;
   recordingShortcutAction: ShortcutAction | null;
   ai: {
@@ -407,9 +407,9 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       let value: boolean = LYRICS_PREFERENCE_DEFAULTS[name];
       try { value = normalizeLyricsPreference(adapter.settings?.getItem(key(LYRICS_PREFERENCE_KEYS[name])), value); }
       catch (error) { adapter.report("warn", "lyrics preference read failed:", error); }
-      if (name === "vkeys") next.vkeys = value; else if (name === "lrclib") next.lrclib = value; else next.autoAi = value;
+      next[name] = value;
     }
-    if (next.vkeys !== current.vkeys || next.lrclib !== current.lrclib || next.autoAi !== current.autoAi) update({ lyrics: next });
+    if (next.vkeys !== current.vkeys || next.lrclib !== current.lrclib || next.autoAi !== current.autoAi || next.autoAlign !== current.autoAlign) update({ lyrics: next });
   }
   function setProgressClear(progressClear: SettingsSnapshot["progressClear"]): void {
     update({ progressClear });

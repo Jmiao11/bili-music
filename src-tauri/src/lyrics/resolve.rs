@@ -557,6 +557,8 @@ struct Snapshot {
     binding: Option<LyricsBinding>,
     automatic: Option<AutoMatch>,
     offset: i64,
+    mode: timing::Mode,
+    revision: Option<String>,
     rejected: HashSet<String>,
 }
 
@@ -569,6 +571,8 @@ fn snapshot(guard: &crate::storage::StorageGuard, key: &str) -> Result<Snapshot,
         binding: bindings.bindings.remove(key),
         automatic: bindings.automatic.remove(key),
         offset: offsets.offsets.get(key).copied().unwrap_or(0),
+        mode: offsets.mode(key),
+        revision: bindings.revisions.remove(key),
         rejected: bindings.rejected.remove(key).unwrap_or_default(),
     })
 }
@@ -600,6 +604,26 @@ fn compatible_binding(
 }
 
 pub async fn resolve_lyrics(
+    bvid: &str,
+    cid: i64,
+    force: bool,
+    options: LyricsOptions,
+) -> Result<ResolveOutcome, String> {
+    use match_info::TimelineSource;
+    let mut result = resolve(bvid, cid, force, options).await?;
+    if let Some(info) = &mut result.match_info {
+        info.timeline_source = Some(if info.user_calibrated {
+            TimelineSource::Manual
+        } else if info.time_scale != 1. {
+            TimelineSource::Version
+        } else {
+            TimelineSource::Original
+        });
+    }
+    Ok(result)
+}
+
+async fn resolve(
     bvid: &str,
     cid: i64,
     force: bool,
@@ -646,7 +670,7 @@ pub async fn resolve_lyrics(
         }
     }
     let credits = options.platform_credits(&input);
-    let protected = bound.is_some_and(|b| b.source != "auto" || *offset_ms != 0);
+    let protected = bound.is_some_and(|b| b.source != "auto" || initial.mode != timing::Mode::Auto);
     let trusted = bound.filter(|b| protected || !matching::language_conflict(&input, &b.song_name));
     let verified = trusted.filter(|_| protected || credits.is_none());
     let explicit = verified.and_then(binding_credits).or(credits);
@@ -657,7 +681,8 @@ pub async fn resolve_lyrics(
     let identity = Identity::new(&input, explicit);
     let mut info = MatchInfo {
         version_tags: identity.labels(),
-        user_calibrated: *offset_ms != 0,
+        user_calibrated: initial.mode == timing::Mode::Manual,
+        original_timing: initial.mode == timing::Mode::Original,
         ..Default::default()
     };
     if !protected

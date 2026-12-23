@@ -1,6 +1,7 @@
 mod client;
 mod credentials;
 pub(crate) mod interactions;
+pub(crate) mod subtitles;
 use crate::home_feed::personal::PersonalCache;
 pub(crate) use client::{api_data, ApiError};
 use std::sync::Arc;
@@ -143,6 +144,7 @@ struct AccountInternalState {
     auth_wbi_cache: Option<String>,
     epoch: u64,
     personal: Arc<PersonalCache>,
+    subtitles: subtitles::Cache,
 }
 
 impl AccountInternalState {
@@ -150,6 +152,7 @@ impl AccountInternalState {
         self.epoch += 1;
         self.auth_wbi_cache = None;
         self.personal = Default::default();
+        self.subtitles = Default::default();
     }
 
     fn expire(&mut self) {
@@ -568,7 +571,7 @@ mod tests {
 
     type Requests = mpsc::UnboundedReceiver<(Uri, HeaderMap, oneshot::Sender<Response>)>;
 
-    async fn setup() -> (AccountService, Requests) {
+    pub(super) async fn setup() -> (AccountService, Requests) {
         let (tx, rx) = mpsc::unbounded_channel();
         let app = Router::new().fallback(get(move |uri: Uri, headers: HeaderMap| {
             let tx = tx.clone();

@@ -417,6 +417,8 @@ mod tests {
                         recording: Recording::OriginalSong,
                         sync: Synchronization::Line,
                         time_scale: 1.05,
+                        timeline_source: None,
+                        original_timing: false,
                         user_calibrated: true,
                         version_tags: vec![VersionTag::Cover, VersionTag::SpeedChanged],
                         source: Some("vkeys".into()),

@@ -44,14 +44,25 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 | `recording` | `sameRecording` 同一录音。翻唱、现场、变速等特殊版本复用原曲歌词时为 `originalSong`。无法判断时为 `unknown`（默认）。 |
 | `sync` | `word` 逐字，`line` 逐行，`plain` 无时间轴，`unknown` 未知（默认）。 |
 | `timeScale` 与顶层 `offset_ms` | 倍率默认 1，偏移沿用旧毫秒值。显示时刻（秒）为 `原时间戳 × timeScale + offset_ms / 1000`，正偏移使歌词延后。两项可同时生效。 |
-| `userCalibrated` | 默认 false。解析已有数据时，当前 BV 和分 P 的旧偏移非零即视为已校准。校准不改变歌曲身份和录音关系。 |
+| `timelineSource` | `original` 原始，`version` 版本倍率，`subtitle` 字幕自动校准，`manual` 手动。解析歌词先返回未叠加字幕修正的时间轴，成功校准后更新显示模型。旧响应缺少本字段时兼容原有手动标志及非零偏移。 |
+| `userCalibrated`、`originalTiming` | 前者表示手动偏移（包括 0），后者表示锁定未校准的版本时间轴。两者默认 false，任一为真都禁止自动校准。 |
 | `versionTags` | 版本标签数组，如 `live`、`cover`、`aiCover`、`speedChanged`、`korean`、`english`、`mv`，默认空数组。 |
 | `source` | 歌词来源为开放字符串，支持 `vkeys`、`lrclib`、`import` 和后续新增来源。未知时为 null。备份恢复沿用原绑定来源。 |
 | `evidence` | 依据数组可包含 `platformMetadata`、`title`、`lexicon`、`ai`、`manualBinding`，默认空数组。 |
 
 `mv` 标识视频形式。单曲 MV 超出常规时长容差时，只有视频比原曲长且延长不超过原曲时长的 50%、原始标题明示的完整歌名和歌手与候选一致、版本和语种相容，才允许复用原曲。多分 P、合集、循环、串烧、片段、剪辑和加长版不适用。复用时 `recording=originalSong`、`timeScale=1`。显示曲名去除 MV 标签，匹配保留原始标题。
 
-自动绑定把录音关系、依据、版本和倍率按 BV 与分 P 的 CID 保存在 `lyrics-bindings.json` 的 `automatic` 中。手动改绑或清除绑定会移除对应的自动信息。用户偏移仍独立保存在 `lyrics-offsets.json`。
+自动绑定把录音关系、依据、版本和倍率按 BV 与分 P 的 CID 保存在 `lyrics-bindings.json` 的 `automatic` 中。手动改绑或清除绑定会移除对应的自动信息。用户偏移与自动校准的存储规则见[存储层](storage.md)。
+
+### 字幕和自动校准
+
+歌词页面可见时才调用 `list_subtitles`，传入 BV、CID、账号代际与登录状态。先以游客请求播放器字幕元数据，明确要求登录后才带当前账号重试。优先使用现有 WBI 密钥缓存，冷缓存沿用 yt-dlp 的 BV/CID 参数，不额外请求导航或身份接口。列表只返回语言、名称、AI 标志和登录要求。`get_subtitle_lines` 按该列表查找地址，禁止重定向和 Cookie，只接受 HTTPS 字幕源，下载上限 4 MiB。风控立即停止。
+
+`align_lyrics` 接收歌词比较副本、来源、绑定歌曲、版本倍率、时长及字幕标识。未传字幕行时只查本地结果。传入字幕后由 Rust 计算剩余倍率与毫秒偏移，`force` 绕过已缓存结果。原文证据不足时再尝试逐行翻译。仅 `reason=null` 可采用，显示时间为 `原始秒数 × 版本倍率 × 剩余倍率 + biasMs / 1000`。字幕自身按视频时间显示，切换显示来源不改变校准用的语言。`set_lyrics_offset` 始终代表手动选择。`restore_lyrics_timing` 用 `automatic=false` 锁定版本时间轴，`true` 解除锁定并遵循全局开关。
+
+固定偏移实现及版权见 [alignment.rs](../src-tauri/src/lyrics/alignment.rs) 和 [MIT 声明](../src-tauri/src/lyrics/BILIMUSIC-DESKTOP-LICENSE)。差分测试复用上游三组固定种子，在同一批规范化输入上比较偏移、行数和最大误差（拒绝时比较原因），按原顺序用 SHA-256 校验各组完整输出。WebView 使用原生 NFKC，Rust 复用 OpenCC 单字表。上游 opencc-js 还有词组转换，多义字和少数 Unicode 字符类别可能产生不同匹配，差分基准不包含这类转换差异。
+
+[漂移检测](../src-tauri/src/lyrics/alignment/drift.rs)先在未按固定偏移筛选的有序匹配链上估计远距离点对的斜率中位数，再剔除离群点并拟合。缩放需要至少 8 处证据，跨度至少 60 秒且达到歌词跨度的 70%，每个时间段至少两处有效匹配。三个时间段均须明显改善。倍率区间由 `SCALE_RANGE` 传入。漂移未通过检查、段落突变或另一组同等可信的候选都保留版本时间轴。
 
 三个样例分别覆盖缺少 `matchInfo` 的旧响应（`resolve-outcome-none.json`）、已确认且同时缩放与校准的自动绑定（`resolve-outcome-some.json`）、待确认（`resolve-outcome-pending.json`）。
 

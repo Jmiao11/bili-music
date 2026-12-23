@@ -1,7 +1,9 @@
+mod alignment;
 mod lines;
 pub mod match_info;
 mod matching;
 mod sources;
+pub(crate) mod timing;
 mod traditional;
 pub(crate) use sources::blocked as blocked_response;
 use traditional::simplify;
@@ -43,6 +45,8 @@ const VIDEO_PAGES_TTL_SECS: i64 = 30 * 24 * 3600;
 struct LyricsOffsetsFile {
     version: u32,
     offsets: HashMap<String, i64>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    modes: HashMap<String, timing::Mode>,
 }
 
 impl Default for LyricsOffsetsFile {
@@ -50,6 +54,7 @@ impl Default for LyricsOffsetsFile {
         Self {
             version: OFFSETS_VERSION,
             offsets: HashMap::new(),
+            modes: HashMap::new(),
         }
     }
 }
@@ -215,6 +220,8 @@ struct LyricsBindingsFile {
     rejected: HashMap<String, HashSet<String>>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     automatic: HashMap<String, AutoMatch>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    revisions: HashMap<String, String>,
 }
 
 impl Default for LyricsBindingsFile {
@@ -224,6 +231,7 @@ impl Default for LyricsBindingsFile {
             bindings: HashMap::new(),
             rejected: HashMap::new(),
             automatic: HashMap::new(),
+            revisions: HashMap::new(),
         }
     }
 }
@@ -956,21 +964,7 @@ pub async fn get_lyrics_offset(bvid: String, cid: i64) -> Result<i64, String> {
 
 #[tauri::command]
 pub async fn set_lyrics_offset(bvid: String, cid: i64, offset_ms: i64) -> Result<(), String> {
-    let storage_guard = crate::storage::lock_storage()?;
-    let guard = &storage_guard;
-    if bvid.trim().is_empty() || cid <= 0 {
-        return Ok(());
-    }
-
-    let path = offsets_path()?;
-    let mut file = crate::library::read_json_or_default::<LyricsOffsetsFile>(guard, &path)?;
-    let key = offset_key(&bvid, cid);
-    if offset_ms == 0 {
-        file.offsets.remove(&key);
-    } else {
-        file.offsets.insert(key, offset_ms);
-    }
-    crate::library::write_json_atomic(guard, &path, &file)
+    timing::save(&bvid, cid, timing::Mode::Manual, offset_ms)
 }
 
 fn bindings_path() -> Result<PathBuf, String> {
@@ -1025,6 +1019,8 @@ fn write_binding(
     } else {
         file.automatic.remove(&key);
     }
+    file.revisions
+        .insert(key.clone(), uuid::Uuid::new_v4().to_string());
     file.bindings.insert(key, binding);
     crate::library::write_json_atomic(guard, &path, &file)
 }
@@ -1103,6 +1099,7 @@ pub async fn clear_lyrics_binding(bvid: String, cid: i64) -> Result<(), String> 
         return Ok(());
     }
     file.automatic.remove(&key);
+    file.revisions.remove(&key);
     crate::library::write_json_atomic(guard, &path, &file)
 }
 

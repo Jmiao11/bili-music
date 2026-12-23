@@ -182,7 +182,20 @@ declare namespace CommandContract {
     | { state: "pending"; bestCandidate: Candidate }
     | { state: "confirmed" | "unknown"; bestCandidate?: never };
   type LyricVersion = "mv" | "live" | "cover" | "aiCover" | "speedChanged" | "instrumental" | "backing" | "remix" | "piano" | "guitar" | "acapella" | "orchestral" | "remaster" | "acoustic" | "clip" | "mandarin" | "cantonese" | "japanese" | "korean" | "english";
+  interface SubtitleScope { bvid: string; cid: number; generation: number; loggedIn: boolean; }
+  interface SubtitleChoice { language: string; label: string; ai: boolean; }
+  interface SubtitleCue { time: number; end: number; text: string; }
+  interface AlignmentTarget {
+    bvid: string; cid: number; songId: string; source: string; versionScale: number; duration: number;
+    language: string; ai: boolean; lyrics: LyricLine[];
+  }
+  interface LyricAlignment {
+    reason: string | null; biasMs: number; scale: number; matchedLines: number; coverage: number;
+    spanMs: number; spreadMs: number; beforeMs: number; afterMs: number;
+  }
   interface LyricMatchInfo {
+    timelineSource?: "original" | "version" | "subtitle" | "manual";
+    originalTiming?: boolean;
     identity: SongIdentity;
     recording: "sameRecording" | "originalSong" | "unknown";
     sync: "word" | "line" | "plain" | "unknown";
@@ -295,6 +308,10 @@ interface CommandMap {
   get_lyrics_by_id: { args: { songId: string }; result: CommandContract.Lyrics };
   search_lyrics_songs: { args: { keyword: string; options: CommandContract.LyricsOptions }; result: CommandContract.Candidate[] };
   clear_lyrics_cache: { args: undefined; result: number };
+  list_subtitles: { args: CommandContract.SubtitleScope; result: { needLogin: boolean; choices: CommandContract.SubtitleChoice[] } };
+  get_subtitle_lines: { args: CommandContract.SubtitleScope & { language: string; ai: boolean }; result: CommandContract.SubtitleCue[] };
+  align_lyrics: { args: { generation: number; loggedIn: boolean; target: CommandContract.AlignmentTarget; captions?: CommandContract.LyricLine[] | null; force: boolean }; result: CommandContract.LyricAlignment | null };
+  restore_lyrics_timing: { args: { bvid: string; cid: number; automatic: boolean }; result: null };
   get_lyrics_offset: { args: { bvid: string; cid: number }; result: number };
   set_lyrics_offset: { args: { bvid: string; cid: number; offsetMs: number }; result: null };
   resolve_lyrics: { args: { bvid: string; cid: number; force?: boolean | null; options: CommandContract.LyricsOptions }; result: CommandContract.ResolveOutcome & { matchInfo: CommandContract.LyricMatchInfo } };

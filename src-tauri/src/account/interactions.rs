@@ -46,7 +46,11 @@ fn image(v: &Value) -> Option<String> {
 }
 
 impl AccountService {
-    async fn viewer(&self, generation: u64, logged_in: bool) -> Result<Option<Session>, ApiError> {
+    pub(crate) async fn viewer(
+        &self,
+        generation: u64,
+        logged_in: bool,
+    ) -> Result<Option<Session>, ApiError> {
         self.ensure_loaded().await;
         let guard = self.state.read().await;
         let session = self.identity(&guard);
@@ -56,7 +60,7 @@ impl AccountService {
         Ok(session)
     }
 
-    async fn public_data(&self, path: &str) -> Result<Value, ApiError> {
+    pub(super) async fn public_data(&self, path: &str) -> Result<Value, ApiError> {
         api_data(
             self.client
                 .http

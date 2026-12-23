@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, shallowRef } from "vue";
+import { computed, onMounted, onUnmounted, shallowRef, watch } from "vue";
+import DsSelect from "../../../shared/DsSelect.vue";
+import { choiceId } from "../subtitles.ts";
 import Icon from "../../../app/components/Icon.vue";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { LyricsDisplaySnapshot } from "../lyrics-display-state.ts";
@@ -46,7 +48,7 @@ const showDeviationBanner = computed(() =>
   !props.model.matchPanelOpen &&
   !props.model.tapCalibrateMode &&
   props.model.matchInfo?.recording === "originalSong" &&
-  !props.model.userCalibrated,
+  !props.model.userCalibrated && props.model.matchInfo.timelineSource !== "subtitle",
 );
 const showPendingCard = computed(() =>
   props.visible &&
@@ -65,6 +67,51 @@ const showEmptyActions = computed(() =>
   props.model.status !== "idle",
 );
 const offsetActive = computed(() => props.model.offsetMs !== 0);
+
+const subtitles = computed(() => props.model.subtitles);
+const aiEntry = computed(() => !subtitles.value.hasMusic && !subtitles.value.active &&
+  subtitles.value.choices.every(choice => choice.ai) ? subtitles.value.choices[0] : undefined);
+const sources = computed(() => {
+  const { choices, hasMusic } = subtitles.value;
+  return [
+    { value: "auto", label: "自动" },
+    ...(hasMusic ? [{ value: "music", label: "音乐平台歌词" }] : []),
+    ...choices.map(c => ({ value: choiceId(c), label: `B 站${c.ai ? " AI" : ""} 字幕 · ${c.label}` })),
+  ];
+});
+const timingSource = computed(() => {
+  const { userCalibrated, matchInfo, timeScale } = props.model;
+  if (userCalibrated) return "手动";
+  if (matchInfo?.timelineSource === "subtitle") return "字幕自动校准";
+  return timeScale === 1 ? "原始" : "版本倍率";
+});
+const locked = computed(() => props.model.userCalibrated || props.model.matchInfo?.originalTiming);
+const details = computed(() => {
+  const { alignment: a, reference, versionScale, reason, busy } = subtitles.value;
+  const { matchInfo, timeScale, offsetMs } = props.model;
+  const source = matchInfo?.source;
+  const language = reference && /^[a-zA-Z0-9_-]{1,32}$/.test(reference.language) ? reference.language : "";
+  const platform = source === "lrclib" ? "LRCLIB" : source === "vkeys" ? "vkeys" : source === "import" ? "导入" : "未知";
+  const outcome = busy ? "正在校准" : locked.value ? "已锁定当前时间轴" : reason || (a ? "已采用" : "未启用自动校准");
+  return [
+    `歌词来源　${platform} · ${timingSource.value}`,
+    `字幕　${reference ? (reference.ai ? "AI" : "人工") + " " + language : "无"}`,
+    `匹配　${a?.matchedLines ?? 0} 句 · 覆盖率 ${((a?.coverage ?? 0) * 100).toFixed(1)}% · 跨度 ${((a?.spanMs ?? 0) / 1000).toFixed(1)} 秒`,
+    `原始倍率 ${versionScale.toFixed(5)} · 最终倍率 ${timeScale.toFixed(5)} · 偏移 ${offsetMs} ms`,
+    `误差中位数（校准前 / 后）　${a?.matchedLines ? Math.round(a.beforeMs) + " / " + Math.round(a.afterMs) + " ms" : "无有效样本"}`,
+    `结果　${outcome}`,
+  ].join("\n");
+});
+const copyNotice = shallowRef("");
+watch(details, () => { copyNotice.value = ""; });
+async function copyDetails() {
+  try {
+    await navigator.clipboard.writeText(details.value);
+    copyNotice.value = "已复制";
+  } catch {
+    copyNotice.value = "复制失败，请手动选择详情";
+  }
+}
 
 function distanceBand(index: number): string {
   if (props.model.full || props.model.activeIndex < 0) return "none";
@@ -103,6 +150,13 @@ function handleLineActivate(index: number): void {
       :visible="visible"
     />
 
+    <div v-if="visible && !model.matchPanelOpen && (subtitles.choices.length || subtitles.hasMusic || subtitles.message)" class="lyrics-source-row">
+      <DsSelect v-if="subtitles.choices.length || subtitles.hasMusic" id="lyrics-source" aria-label="歌词来源"
+        :value="subtitles.selected" :options="sources" @change="callbacks.chooseLyricsSource" />
+      <span v-if="subtitles.active && subtitles.selected === 'auto'">B 站{{ subtitles.active.ai ? ' AI' : '' }} 字幕 · {{ subtitles.active.label }}</span>
+      <span v-if="subtitles.message" role="status">{{ subtitles.message }}</span>
+      <button v-if="aiEntry" id="lyrics-ai-subtitle" type="button" class="imm-pill-btn" @click="callbacks.chooseLyricsSource(choiceId(aiEntry))">暂无歌词，查看 AI 字幕</button>
+    </div>
     <div v-if="showDeviationBanner" class="lyrics-status-banner" role="note">
       <Icon name="info" :size="14" />
       <span>复用原曲歌词，时间轴可能存在偏差</span>
@@ -261,6 +315,11 @@ function handleLineActivate(index: number): void {
         aria-label="歌词时间轴校准"
       >
         <span class="lyrics-controls-label sr-only">歌词校准</span>
+        <div v-if="visible && model.calibrationOpen" class="lyrics-timing-summary">
+          <strong>{{ timingSource }} · ×{{ model.timeScale.toFixed(4) }} · {{ model.offsetMs }} ms</strong>
+          <span v-if="subtitles.busy">正在校准…</span>
+          <span v-else-if="!locked && subtitles.reason">{{ subtitles.reason }}</span>
+        </div>
         <button id="lyrics-offset-minus" class="imm-pill-btn imm-pill-btn--compact" type="button" aria-label="歌词提前 0.5 秒">−0.5s</button>
         <button v-if="visible" type="button" class="imm-pill-btn imm-pill-btn--compact" aria-label="歌词提前 0.1 秒" @click="callbacks.adjustLyricsOffset(-100)">−0.1s</button>
         <span id="lyrics-offset-value" class="lyrics-offset-value">{{ model.offset }}</span>
@@ -281,20 +340,31 @@ function handleLineActivate(index: number): void {
           v-if="visible"
           type="button"
           class="imm-pill-btn imm-pill-btn--compact imm-pill-btn--ghost"
-          :disabled="!offsetActive"
+          :disabled="model.matchInfo?.originalTiming"
           aria-label="恢复默认时间轴偏移"
-          title="恢复默认偏移"
+          title="保留版本倍率，停止自动校准"
           @click="callbacks.resetLyricsOffset()"
         >
           <Icon name="rotateCcw" :size="13" />
-          <span>重置</span>
+          <span>恢复原始时间轴</span>
         </button>
+        <template v-if="visible && model.calibrationOpen">
+          <button type="button" class="imm-pill-btn imm-pill-btn--compact" @click="callbacks.adjustLyricsOffset(-model.offsetMs)">手动设为 0</button>
+          <button type="button" class="imm-pill-btn imm-pill-btn--compact" :disabled="subtitles.busy || !!locked" @click="callbacks.recalibrateLyrics(false)">重新校准</button>
+          <button type="button" class="imm-pill-btn imm-pill-btn--compact" :disabled="!locked" @click="callbacks.recalibrateLyrics(true)">恢复自动校准</button>
+          <details class="lyrics-tech" :key="model.generation">
+            <summary>技术详情</summary>
+            <div>{{ details }}</div>
+            <button type="button" class="imm-pill-btn imm-pill-btn--compact" @click="copyDetails">复制详情</button>
+            <span role="status">{{ copyNotice }}</span>
+          </details>
+        </template>
       </div>
 
       <div class="lyrics-toolbar-row">
         <div class="lyrics-toolbar-pills">
           <button
-            v-if="visible && hasSyncedLyrics"
+            v-if="visible && hasSyncedLyrics && !subtitles.active"
             type="button"
             class="imm-pill-btn imm-pill-btn--compact"
             :class="{ 'is-active': model.calibrationOpen || model.tapCalibrateMode || offsetActive }"

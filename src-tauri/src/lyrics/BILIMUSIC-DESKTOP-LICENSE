@@ -1,6 +1,11 @@
 BiliMusic-Desktop
 https://github.com/licpp/BiliMusic-Desktop/tree/ed51a63cbb0554d5caec5679d33febf186f76551
 
+Additional adaptations for subtitle alignment (source blob 753d68ad7bca869f50c88ae7efb3288054f8c38c):
+src/domain/lyricAlignment.ts, lyricText.ts, subtitleLanguage.ts,
+src-tauri/src/infrastructure/providers/bilibili_extras.rs,
+tests/lyric-alignment.test.mjs, tests/auto-lyric-alignment-races.test.mjs.
+
 Adapted song identification and test scenarios:
 src/domain/songIdentity.ts, src/domain/musicLexicon.ts,
 src/domain/automaticLyrics.ts, src/domain/lrc.ts (bestCandidate),

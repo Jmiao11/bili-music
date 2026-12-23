@@ -122,6 +122,9 @@ const shuffleLimitOptions = [
         <DsSettingRow v-sync title="LRCLIB" label-for="lyrics-lrclib-toggle" title-id="lyrics-lrclib-label" description="从 LRCLIB 开放歌词库搜索并获取歌词。" description-id="lyrics-lrclib-note">
           <DsSwitch id="lyrics-lrclib-toggle" aria-labelledby="lyrics-lrclib-label" aria-describedby="lyrics-lrclib-note" :checked="state.lyrics.lrclib" :onChange="checked => callbacks.lyricsSource('lrclib', checked)" />
         </DsSettingRow>
+        <DsSettingRow v-sync title="字幕自动校准" label-for="lyrics-auto-align-toggle" title-id="lyrics-auto-align-label" description="显示歌词时用 B 站字幕校准时间轴，保留手动设置。" description-id="lyrics-auto-align-note">
+          <DsSwitch id="lyrics-auto-align-toggle" aria-labelledby="lyrics-auto-align-label" aria-describedby="lyrics-auto-align-note" :checked="state.lyrics.autoAlign" :onChange="checked => callbacks.lyricsSource('autoAlign', checked)" />
+        </DsSettingRow>
         <DsSettingRow v-if="aiConfigured" v-sync title="自动 AI 辅助" label-for="lyrics-auto-ai-toggle" title-id="lyrics-auto-ai-label" description="匹配不确定时，将标题、分 P 名称和时长发送给已配置的 AI 服务，辅助提取曲名、歌手和版本。" description-id="lyrics-auto-ai-note">
           <DsSwitch id="lyrics-auto-ai-toggle" aria-labelledby="lyrics-auto-ai-label" aria-describedby="lyrics-auto-ai-note" :checked="state.lyrics.autoAi" :onChange="checked => callbacks.lyricsSource('autoAi', checked)" />
         </DsSettingRow>

@@ -35,6 +35,9 @@ type PlaybackCallbacks = {
   seekLyricLine(index: number): void;
   adjustLyricsOffset(deltaMs: number): void;
   resetLyricsOffset(): void;
+  chooseLyricsSource(value: string): void;
+  recalibrateLyrics(restore: boolean): void;
+  lyricsSurface(visible: boolean, lyricsTab: boolean): void;
   toggleLyricsCalibration(): void;
   toggleLyricsTapCalibrate(): void;
   toggleLyricsWordSync(): void;
@@ -72,6 +75,9 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   seekLyricLine: index => playbackHandlers.seekLyricLine?.(index),
   adjustLyricsOffset: deltaMs => playbackHandlers.adjustLyricsOffset?.(deltaMs),
   resetLyricsOffset: () => playbackHandlers.resetLyricsOffset?.(),
+  chooseLyricsSource: value => playbackHandlers.chooseLyricsSource?.(value),
+  recalibrateLyrics: restore => playbackHandlers.recalibrateLyrics?.(restore),
+  lyricsSurface: (visible, tab) => playbackHandlers.lyricsSurface?.(visible, tab),
   toggleLyricsCalibration: () => playbackHandlers.toggleLyricsCalibration?.(),
   toggleLyricsTapCalibrate: () => playbackHandlers.toggleLyricsTapCalibrate?.(),
   toggleLyricsWordSync: () => playbackHandlers.toggleLyricsWordSync?.(),

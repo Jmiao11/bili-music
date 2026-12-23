@@ -472,20 +472,20 @@ test("settings lyrics source switches persist preferences and hide AI when uncon
   const lrclib = h.node<HTMLInputElement>("lyrics-lrclib-toggle");
   assert.equal(vkeys.checked, true);
   assert.equal(lrclib.checked, true);
-  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: true, autoAi: false });
+  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: true, autoAi: false, autoAlign: true });
   assert.equal(h.doc.getElementById("lyrics-auto-ai-toggle"), null);
   vkeys.checked = false;
   await h.fire(vkeys, "change");
   lrclib.checked = false;
   await h.fire(lrclib, "change");
-  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: false, lrclib: false, autoAi: false });
+  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: false, lrclib: false, autoAi: false, autoAlign: true });
   assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-vkeys"), "false");
   assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-lrclib"), "false");
   h.window.localStorage.setItem("bilibili-music.lyrics-vkeys", "true");
   h.window.localStorage.setItem("bilibili-music.lyrics-lrclib", "false");
   h.window.localStorage.setItem("bilibili-music.lyrics-auto-ai", "true");
   h.store.actions.settings.restoreLyricsPreferences();
-  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: false, autoAi: true });
+  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: false, autoAi: true, autoAlign: true });
   assert.equal(vkeys.checked, true);
   assert.equal(lrclib.checked, false);
   h.reply(async (command, args) => command === "get_ai_config"
@@ -499,4 +499,167 @@ test("settings lyrics source switches persist preferences and hide AI when uncon
   await h.fire(autoAi, "change");
   assert.equal(h.store.getState().settings.lyrics.autoAi, false);
   assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-auto-ai"), "false");
+});
+
+const human = { language: "zh-Hans", label: "中文", ai: false };
+const ai = { language: "ai-zh", label: "中文", ai: true };
+const aligned = { reason: null, scale: 1.02, biasMs: 45000, matchedLines: 12, spanMs: 120000, coverage: 0.8,
+  spreadMs: 50, beforeMs: 46000, afterMs: 25 };
+const musicResult = {
+  status: "bound", song_id: "12", offset_ms: 0, matchInfo: { timeScale: 1.1, timelineSource: "version", source: "vkeys" },
+  lyrics: { hasLyric: true, lines: [{ time: 10, text: "Ａ保留正文", translation: "保留翻译", words: [{ time: 10, text: "Ａ" }] }] },
+};
+
+function calibrationButton(h: PlaybackFixture, text: string) {
+  const button = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-controls button")].find(b => b.textContent?.trim() === text);
+  assert.ok(button, text);
+  return button;
+}
+
+test("subtitles wait for lyrics, preserve the original text, compose only the residual scale and copy safe details", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred();
+  let copied = "";
+  Object.defineProperty(h.window.navigator, "clipboard", { value: { writeText: async (text: string) => { copied = text; } } });
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return musicResult;
+    if (command === "list_subtitles") return { choices: [ai, { ...human, label: "https://example.invalid/private" }] };
+    if (command === "get_subtitle_lines") return [{ time: 45, end: 47, text: "合成字幕正文" }];
+    if (command === "align_lyrics") return args.captions ? gate.promise : null;
+    return responses()(command);
+  });
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(h.calls.some(c => c.command === "list_subtitles"), false);
+  Object.defineProperty(h.doc, "visibilityState", { configurable: true, value: "hidden" });
+  openImmersive(h); await h.microtasks();
+  assert.equal(h.calls.some(c => c.command === "list_subtitles"), false);
+  Object.defineProperty(h.doc, "visibilityState", { configurable: true, value: "visible" });
+  await h.fire(h.doc, "visibilitychange");
+  const model = () => h.store.getState().lyricsDisplay;
+  assert.equal(model().lines[0].text, "Ａ保留正文");
+  assert.equal(model().timeScale, 1.1);
+  const target = h.calls.filter(c => c.command === "align_lyrics").at(-1)?.args.target as CommandContract.AlignmentTarget;
+  assert.equal(target.versionScale, 1.1);
+  assert.equal(target.lyrics[0].text, "A保留正文");
+  assert.equal(target.ai, false);
+  gate.resolve(aligned); await h.microtasks();
+  assert.equal(model().timeScale, 1.1 * 1.02);
+  assert.equal(model().offsetMs, 45000);
+  assert.equal(model().matchInfo?.timelineSource, "subtitle");
+  assert.equal(model().userCalibrated, false);
+  assert.deepEqual(model().lines, musicResult.lyrics.lines);
+  await h.fire(h.doc.querySelector(".lyrics-line")!, "click");
+  assert.ok(Math.abs(h.media.currentTime - 56.22) < 0.0001);
+  await h.fire(calibrationButton(h, "+45.0s"), "click");
+  await h.fire(calibrationButton(h, "复制详情"), "click");
+  assert.match(copied, /zh-Hans/);
+  assert.match(copied, /1.12200/);
+  assert.doesNotMatch(copied, /正文|翻译|https|private|cookie|sessdata/i);
+  await h.fire(calibrationButton(h, "重新校准"), "click");
+  assert.equal(model().timeScale, 1.1 * 1.02);
+  h.store.actions.settings.setLyricsPreference("autoAlign", false);
+  await h.microtasks();
+  assert.equal(model().timeScale, 1.1);
+  assert.equal(model().offsetMs, 0);
+  assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-auto-align"), "false");
+});
+
+test("manual zero wins an in-flight alignment, survives replay, and only restoring automation unlocks it", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred();
+  let manual = false;
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return manual ? { ...musicResult, matchInfo: { ...musicResult.matchInfo, userCalibrated: true, timelineSource: "manual" } } : musicResult;
+    if (command === "list_subtitles") return { choices: [human] };
+    if (command === "align_lyrics") return gate.promise;
+    if (command === "set_lyrics_offset") manual = args.offsetMs === 0;
+    if (command === "restore_lyrics_timing") manual = false;
+    return responses()(command);
+  });
+  const model = () => h.store.getState().lyricsDisplay;
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  await h.fire(calibrationButton(h, "校准"), "click");
+  await h.fire(calibrationButton(h, "手动设为 0"), "click");
+  gate.resolve(aligned); await h.microtasks();
+  assert.equal(model().offsetMs, 0);
+  assert.equal(model().matchInfo?.timelineSource, "manual");
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(manual, true);
+  assert.equal(model().userCalibrated, true);
+  assert.equal(h.calls.filter(c => c.command === "align_lyrics").length, 1);
+  await h.fire(calibrationButton(h, "校准"), "click");
+  await h.fire(calibrationButton(h, "恢复原始时间轴"), "click");
+  assert.equal(model().matchInfo?.originalTiming, true);
+  assert.equal(model().offsetMs, 0);
+  assert.equal(model().timeScale, 1.1);
+  await h.fire(calibrationButton(h, "恢复自动校准"), "click");
+  assert.equal(model().matchInfo?.timelineSource, "subtitle");
+  assert.equal(model().offsetMs, 45000);
+});
+
+test("automatic display prefers human subtitles and only shows AI after opting in, with native seek times", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return { status: "none", lyrics: null, offset_ms: 1000 };
+    if (command === "list_subtitles") return { choices: args.cid === 11 ? [ai, human] : [ai] };
+    if (command === "get_subtitle_lines") return [{ time: 4, end: 5, text: args.ai ? "生成" : "人工" }, { time: 12, end: 14, text: "第二句" }];
+    return responses()(command);
+  });
+  const model = () => h.store.getState().lyricsDisplay;
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(model().subtitles.active?.ai, false);
+  assert.equal(model().wordSyncReliable, false);
+  assert.equal(model().hasWords, false);
+  assert.equal(model().timeScale, 1);
+  assert.equal(model().offsetMs, 0);
+  await h.fire(h.doc.querySelectorAll(".lyrics-line")[1], "click");
+  assert.equal(h.media.currentTime, 12);
+  assert.equal(model().activeIndex, 1);
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  assert.equal(model().lines.length, 0);
+  assert.equal(h.calls.filter(c => c.command === "get_subtitle_lines").length, 1);
+  assert.ok(!h.doc.querySelector(".immersive-content.is-centered"));
+  await h.fire(h.node("lyrics-ai-subtitle"), "click");
+  assert.equal(model().lines[0].text, "生成");
+  changeTrack(h, track(2).bvid, 33); await h.microtasks();
+  assert.equal(model().subtitles.active?.ai, true);
+  assert.equal(h.window.localStorage.getItem("bilibili-music.subtitle-language"), "ai:ai-zh");
+});
+
+test("stale alignments cannot cross a part, a playback ABA, account replacement, rebinding or dismissal", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gates: ReturnType<typeof deferred>[] = [];
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return musicResult;
+    if (command === "list_subtitles") return { choices: [ai] };
+    if (command === "align_lyrics") {
+      const gate = deferred(); gates.push(gate); return gate.promise;
+    }
+    if (command === "search_lyrics_songs") return [{ song_id: "23", name: "合成新版本" }];
+    if (command === "get_lyrics_by_id") return { hasLyric: true, lines: [{ time: 0, text: "新版本" }] };
+    return responses()(command);
+  });
+  const model = () => h.store.getState().lyricsDisplay;
+  openImmersive(h);
+  for (const [bv, cid] of [[1, 11], [1, 22], [2, 33], [1, 11]]) {
+    changeTrack(h, track(bv).bvid, cid); await h.microtasks();
+  }
+  h.store.actions.account.applyView({ generation: 2, status: "guest", profile: null, health: "idle", notice: null,
+    activePlaybackSource: "guest", cookiesFileState: "missing", checkedAt: null });
+  await h.microtasks();
+  assert.equal(gates.length, 5);
+  await h.fire(h.node("lyrics-match-manual"), "click");
+  h.node<HTMLInputElement>("lyrics-manual-input").value = "合成";
+  await h.fire(h.node("lyrics-manual-search"), "click");
+  await h.fire(h.doc.querySelector(".lyrics-manual-result")!, "click");
+  assert.equal(model().lines[0].text, "新版本");
+  assert.equal(gates.length, 6);
+  for (const gate of gates.slice(0, 5)) gate.resolve(aligned);
+  await h.microtasks();
+  assert.equal(model().offsetMs, 0);
+  assert.equal(model().timeScale, 1);
+  closeImmersive(h);
+  gates[5].resolve(aligned); await h.microtasks();
+  assert.equal(model().offsetMs, 0);
 });
