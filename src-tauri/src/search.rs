@@ -35,7 +35,6 @@ const SEARCH_RESTRICTION_ERROR: &str = "SEARCH_TEMPORARILY_RESTRICTED";
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(300);
 const SEARCH_CACHE_PAGES: usize = 64;
 
-#[allow(dead_code)] // AI recommendation consumes this contract.
 pub(crate) fn is_search_restricted_error(error: &str) -> bool {
     error
         .strip_prefix(SEARCH_RESTRICTION_ERROR)
@@ -272,7 +271,7 @@ impl SearchClient {
         })
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub async fn search_videos(&self, keyword: &str) -> Result<Vec<SearchVideo>, String> {
         self.search_page(SearchRequest::new(keyword)).await
     }
@@ -373,7 +372,6 @@ impl SearchClient {
         update(stats.entry((source, I::NAME)).or_default());
     }
 
-    #[allow(dead_code)] // guest_playurl_verify 也编译本文件，但不导出诊断。
     pub(crate) fn stats_report(&self) -> String {
         let stats = self.stats.lock().unwrap();
         if stats.is_empty() {

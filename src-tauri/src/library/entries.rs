@@ -1,4 +1,6 @@
-use super::{normalize_bvid, now_string, TrackSnapshot};
+#[cfg(test)]
+use super::now_string;
+use super::{normalize_bvid, TrackSnapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -86,14 +88,13 @@ impl LibraryEntry {
             }
         }
     }
-    #[allow(dead_code)]
     pub fn added_at(&self) -> &str {
         match self {
             Self::Video { video, .. } => &video.added_at,
             Self::Collection { collection, .. } => &collection.added_at,
         }
     }
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn new_collection(collection: LibraryCollection) -> Result<Self, String> {
         Self::new_collection_at(collection, now_string())
     }

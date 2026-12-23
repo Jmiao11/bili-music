@@ -132,17 +132,6 @@ pub(crate) fn save_track_loudness(key: &str, lufs: f64) -> Result<(), String> {
     )
 }
 
-#[tauri::command]
-pub fn clear_loudness_data() -> Result<(), String> {
-    let storage_guard = crate::storage::lock_storage()?;
-    let guard = &storage_guard;
-    write_json_atomic(
-        guard,
-        &library_file_path(guard, LOUDNESS_FILE)?,
-        &LoudnessFile::default(),
-    )
-}
-
 pub(super) fn validate_import_json(file_name: &str, bytes: &[u8]) -> Result<(), String> {
     super::validate_json_bytes::<LoudnessFile>(file_name, bytes)
 }

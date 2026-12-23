@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢你的贡献。提交 Issue、提交代码或发起 Pull Request，即表示你同意遵守本文件和根目录的 [AGENTS.md](AGENTS.md) 中适用于贡献者的架构与验证规则；其中 Codex 操作权限和本地协作流程仅适用于维护者与 Codex 的协作。两份规则如有冲突或无法确定适用范围，请先向维护者确认，不要自行猜测或重写既有实现。
+感谢你的贡献。提交 Issue、提交代码或发起 Pull Request，即表示你同意遵守本文件和根目录的 [AGENTS.md](AGENTS.md) 中适用于贡献者的架构与验证规则；其中 Agent 操作权限和本地协作流程仅适用于维护者与 Agent 的协作。两份规则如有冲突或无法确定适用范围，请先向维护者确认，不要自行猜测或重写既有实现。
 
 ## 开始前
 
@@ -53,6 +53,7 @@ npm ci
 node --test
 npm run test:dom
 npm run typecheck
+npm run lint:css
 npm run verify:dist
 ```
 

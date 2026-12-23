@@ -2,7 +2,7 @@ import { readApplicationStore } from "../../store/application-store.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
 
-export type TrackRowContextPayload = Readonly<{
+type TrackRowContextPayload = Readonly<{
   kind: "row";
   title: string;
   bvid: string;
@@ -24,7 +24,7 @@ export type TrackRowContextPayload = Readonly<{
   onOpenVideo?(): void;
 }>;
 
-export type TrackBatchContextPayload = Readonly<{
+type TrackBatchContextPayload = Readonly<{
   kind: "batch";
   count: number;
   onAddToPlaylist(): void;

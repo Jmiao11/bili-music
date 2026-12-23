@@ -1,6 +1,5 @@
 use super::super::{
-    library_root, now_millis_u64, read_json_or_default, write_json_atomic, Versioned,
-    SYNC_META_FILE, VERSION,
+    now_millis_u64, read_json_or_default, write_json_atomic, Versioned, SYNC_META_FILE, VERSION,
 };
 use crate::storage::StorageGuard;
 use serde::{Deserialize, Serialize};
@@ -225,11 +224,6 @@ impl SyncMetaFile {
     }
 }
 
-#[allow(dead_code)]
-pub(crate) fn sync_meta_path(_: &StorageGuard) -> Result<PathBuf, String> {
-    Ok(library_root()?.join(SYNC_META_FILE))
-}
-
 pub(crate) fn sync_meta_path_beside(data_path: &Path) -> PathBuf {
     data_path
         .parent()
@@ -253,17 +247,6 @@ pub(crate) fn write_sync_meta_at(
 
 pub(crate) fn notify_library_dirty() {
     super::scheduler::SCHEDULER.library_dirty();
-}
-
-#[allow(dead_code)]
-pub(crate) fn set_last_synced_at(
-    guard: &StorageGuard,
-    path: &Path,
-    last_synced_at: Option<u64>,
-) -> Result<(), String> {
-    let mut meta = read_sync_meta_at(guard, path)?;
-    meta.last_synced_at = last_synced_at;
-    write_sync_meta_at(guard, path, &meta)
 }
 
 #[cfg(test)]

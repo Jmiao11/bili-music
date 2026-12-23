@@ -243,12 +243,10 @@ interface CommandMap {
   get_audio_cache_usage: { args: undefined; result: CommandContract.AudioCacheUsage };
   clear_audio_cache: { args: undefined; result: number };
   get_track_loudness: { args: { key: string; audioId?: number | null }; result: number | null };
-  clear_loudness_data: { args: undefined; result: null };
   get_video_pages: { args: { bvId: string }; result: CommandContract.VideoPage[] };
   get_video_meta: { args: { bvid: string }; result: CommandContract.VideoMeta };
   get_collection_page: { args: { bvid: string; collectionId: number; page: number; refresh?: boolean | null }; result: CommandContract.CollectionPage };
   get_cached_video_pages: { args: { bvids: string[] }; result: Record<string, CommandContract.CachedVideoPages> };
-  clear_video_pages_cache: { args: undefined; result: number };
   cancel_prepare_audio: { args: undefined; result: null };
   debug_register_local_stream: { args: { path: string }; result: string };
   search_videos: { args: { keyword: string; page?: number | null; tids?: number | null; order?: string | null; sortMode?: string | null; rerank: boolean; source?: "suggest" | "channel" | null; manual?: boolean | null; account?: boolean | null }; result: CommandContract.SearchVideo[] };
@@ -265,7 +263,6 @@ interface CommandMap {
   choose_background_image: { args: undefined; result: CommandContract.BackgroundImage | null };
   load_background_image: { args: { path: string }; result: CommandContract.BackgroundImage };
   list_favorites: { args: undefined; result: CommandContract.LibraryEntry[] };
-  is_favorite: { args: { bvid: string }; result: boolean };
   toggle_favorite: { args: { track: CommandContract.TrackSnapshotInput }; result: CommandContract.FavoriteToggleResult };
   reorder_favorite: { args: { fromIndex: number; toIndex: number }; result: CommandContract.LibraryEntry[] };
   toggle_collection_favorite: { args: { collection: CommandContract.LibraryCollection }; result: CommandContract.FavoriteToggleResult };
@@ -282,7 +279,6 @@ interface CommandMap {
   reorder_playlist_item: { args: { id: string; fromIndex: number; toIndex: number }; result: CommandContract.Playlist[] };
   reorder_playlist: { args: { fromIndex: number; toIndex: number }; result: CommandContract.Playlist[] };
   record_search_history: { args: { keyword: string }; result: null };
-  get_search_history: { args: undefined; result: CommandContract.SearchHistoryItem[] };
   clear_search_history: { args: undefined; result: null };
   get_shortcuts: { args: undefined; result: CommandContract.Shortcuts };
   set_shortcuts: { args: { bindings: CommandContract.ShortcutBindingsInput }; result: null };
@@ -307,7 +303,6 @@ interface CommandMap {
   get_saved_recommendations: { args: undefined; result: CommandContract.SavedRecommendations };
   get_lyrics_by_id: { args: { songId: string }; result: CommandContract.Lyrics };
   search_lyrics_songs: { args: { keyword: string; options: CommandContract.LyricsOptions }; result: CommandContract.Candidate[] };
-  clear_lyrics_cache: { args: undefined; result: number };
   list_subtitles: { args: CommandContract.SubtitleScope; result: { needLogin: boolean; choices: CommandContract.SubtitleChoice[] } };
   get_subtitle_lines: { args: CommandContract.SubtitleScope & { language: string; ai: boolean }; result: CommandContract.SubtitleCue[] };
   align_lyrics: { args: { generation: number; loggedIn: boolean; target: CommandContract.AlignmentTarget; captions?: CommandContract.LyricLine[] | null; force: boolean }; result: CommandContract.LyricAlignment | null };
@@ -315,10 +310,8 @@ interface CommandMap {
   get_lyrics_offset: { args: { bvid: string; cid: number }; result: number };
   set_lyrics_offset: { args: { bvid: string; cid: number; offsetMs: number }; result: null };
   resolve_lyrics: { args: { bvid: string; cid: number; force?: boolean | null; options: CommandContract.LyricsOptions }; result: CommandContract.ResolveOutcome & { matchInfo: CommandContract.LyricMatchInfo } };
-  get_lyrics_binding: { args: { bvid: string; cid: number }; result: CommandContract.LyricsBinding | null };
   set_lyrics_binding: { args: { bvid: string; cid: number; songId: string; songName: string; singer: string }; result: null };
   reject_lyrics_candidates: { args: { bvid: string; cid: number; songIds: string[] }; result: null };
-  clear_lyrics_binding: { args: { bvid: string; cid: number }; result: null };
   get_recommendations: { args: { userHint?: string | null }; result: CommandContract.SavedRecommendations };
   export_data: { args: undefined; result: string | null };
   export_diagnostics: { args: undefined; result: string | null };

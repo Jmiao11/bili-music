@@ -1,8 +1,8 @@
 import { displaySongTitle, normalizeDisplayTitle, normalizeMatchKey, stripMvLabel, trimEdgeMarkers } from "../../shared/track-utils.ts";
 import { lyricDisplayTime, normalizeTimeScale } from "./lyric-clock.ts";
 
-export type LyricSourceKind = "vkeys" | "lrclib" | "import" | "unknown";
-export type MergedLyricsCandidate = {
+type LyricSourceKind = "vkeys" | "lrclib" | "import" | "unknown";
+type MergedLyricsCandidate = {
   songId: string; songIds: string[]; name: string; rawName: string; singer: string; duration: number;
   versionTags: string[]; sources: LyricSourceKind[]; sourceLabels: string[]; metadata: string;
 };

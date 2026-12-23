@@ -126,7 +126,7 @@ Q-2 的音频缓存/响度测量用 `BV:CID:音轨ID` 区分实际 AAC 轨，旧
 | `audio_cache.rs` | `clear_cache_at` | 清空缓存子目录 |
 | `lyrics.rs` | `clear_lyrics_cache` | 清空歌词缓存子目录 |
 | `loudness.rs` | `local_audio_source` | 响度分析读取音频缓存 |
-| `main.rs` | `proxy_local_audio` | 播放核心读取本地音频缓存 |
+| `proxy.rs` | `proxy_local_audio`、`open_detached_local_stream` | 播放核心读取本地音频缓存，并为播放中的私有缓存保留句柄 |
 | `search.rs` | `read_netscape_cookies` | 外部 cookie 文件，不属于应用数据 |
 | `library/backup.rs` | `export_to_path` | 锁外写出并替换用户选择的 ZIP 文件 |
 | `diagnostics.rs` | `append_at`、`report_at`、`export_diagnostics` | `logs/` 子目录的运行日志与用户选择的诊断输出文件，自有锁；备份只导出根目录文件，不含日志 |

@@ -462,7 +462,6 @@ fn write_staged_manifest(
     Ok(())
 }
 
-#[allow(dead_code)]
 pub(crate) fn staged_commit(
     guard: &StorageGuard,
     root: &Path,

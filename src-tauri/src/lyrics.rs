@@ -723,20 +723,6 @@ fn write_video_pages(
     crate::library::write_json_atomic(guard, path, &file)
 }
 
-#[tauri::command]
-pub fn clear_video_pages_cache() -> Result<u32, String> {
-    let storage_guard = crate::storage::lock_storage()?;
-    let guard = &storage_guard;
-    let path = video_pages_cache_path()?;
-    let count = crate::library::read_json_or_default::<VideoPagesCacheFile>(guard, &path)
-        .unwrap_or_default()
-        .entries
-        .len()
-        .min(u32::MAX as usize) as u32;
-    crate::library::write_json_atomic(guard, &path, &VideoPagesCacheFile::default())?;
-    Ok(count)
-}
-
 fn video_pages_cache_path() -> Result<PathBuf, String> {
     Ok(crate::library::library_root()?.join(VIDEO_PAGES_CACHE_FILE))
 }
@@ -916,7 +902,7 @@ pub async fn search_lyrics_songs(
     resolve::search_results(rows)
 }
 
-#[tauri::command]
+#[allow(dead_code)] // 尚未注册为命令，待界面接入。
 pub async fn clear_lyrics_cache() -> Result<u32, String> {
     sources::clear_search_cache()?;
     let _guard = crate::storage::lock_storage()?;
@@ -1032,7 +1018,7 @@ fn write_binding(
     crate::library::write_json_atomic(guard, &path, &file)
 }
 
-#[tauri::command]
+#[cfg(test)]
 pub async fn get_lyrics_binding(bvid: String, cid: i64) -> Result<Option<LyricsBinding>, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
@@ -1092,7 +1078,7 @@ pub fn reject_lyrics_candidates(
     crate::library::write_json_atomic(&guard, &path, &file)
 }
 
-#[tauri::command]
+#[allow(dead_code)] // 尚未注册为命令，待界面接入。
 pub async fn clear_lyrics_binding(bvid: String, cid: i64) -> Result<(), String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;

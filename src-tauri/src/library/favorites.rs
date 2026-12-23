@@ -173,17 +173,6 @@ pub fn list_favorites() -> Result<Vec<LibraryEntry>, String> {
 }
 
 #[tauri::command]
-pub fn is_favorite(bvid: String) -> Result<bool, String> {
-    let storage_guard = crate::storage::lock_storage()?;
-    let guard = &storage_guard;
-    let bvid = normalize_bvid(&bvid)?;
-    Ok(read_favorites(guard)?
-        .items
-        .iter()
-        .any(|track| track.is_video(&bvid)))
-}
-
-#[tauri::command]
 pub fn toggle_favorite(track: TrackSnapshotInput) -> Result<FavoriteToggleResult, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;

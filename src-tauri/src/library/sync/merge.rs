@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use super::super::entries::LibraryEntry;
 use super::super::favorites::FavoritesFile;
 use super::super::history::{PlayHistoryFile, PlayHistoryItem, MAX_PLAY_HISTORY_ITEMS};

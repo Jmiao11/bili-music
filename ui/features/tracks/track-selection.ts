@@ -1,7 +1,7 @@
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import type { ApplicationSnapshot, ApplicationStore } from "../../store/application-store.ts";
 
-export type TrackSelectionMode = "none" | "desktop" | "mobile";
+type TrackSelectionMode = "none" | "desktop" | "mobile";
 export type TrackSelectionState = Readonly<{
   scope: string;
   keys: ReadonlySet<string>;

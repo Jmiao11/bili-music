@@ -59,4 +59,4 @@ AudioResponse 序列化契约仍由原 JSON fixture 校验，字段命名保持 
 
 proxy 的缺失 token 返回空体 404，过期返回空体 410；会话 TTL 为一小时。暂停超过 TTL 的前端恢复是否接回进度，由播放恢复测试和代码路径单独验证，不能把后端 410 当作已验证的 WebView 恢复结论。
 
-每刀执行 cargo fmt、debug/release build、debug/release test、node --test、npm ci、typecheck，及 core.autocrlf=true 克隆中的 Node/npm/typecheck 三项。测试不访问外网、不启动真实 yt-dlp；真实平台媒体与 IPC 行为仍需手测。
+验收范围见 [AGENTS](../AGENTS.md#ci-分档)。测试不访问外网、不启动真实 yt-dlp；真实平台媒体与 IPC 行为仍需手测。

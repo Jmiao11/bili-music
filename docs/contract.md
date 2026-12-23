@@ -8,9 +8,9 @@
 - `tests/fixtures/contract/`：输出金样（含 Some/None、联合条目及嵌套可空样例）及仅输入样例。
 - `src-tauri/src/contract_tests.rs` 与各 DTO 所属模块的测试区：Rust 序列化和输入反序列化检查。
 - `types/contract-fixtures.ts`：编译期 JSON 样例赋值、全部命令结果覆盖、正确调用和 `@ts-expect-error` 反例。
-- `tests/command-contract.test.cjs`：注册/映射/前端调用集合，以及播放进度快照的取整特征。
+- `tests/command-contract.test.ts`：注册/映射/前端调用集合，以及播放进度快照的取整特征。
 
-生产 JS 仍使用现有 invoke，全局声明不增加运行时包装。UI 仅给 `home.js` 的 invokeWithTimeout 和超时 Promise 添加 JSDoc；invokeAppearance 是原 invoke 的别名，自动保留其泛型签名。
+生产 JS 仍使用现有 invoke，全局声明不增加运行时包装。`home.ts` 的 invokeWithTimeout 只转发命令并附加超时；invokeAppearance 是原 invoke 的别名，自动保留其泛型签名。
 
 ## JSON 类型规则
 
@@ -76,7 +76,7 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 | 双向 | ShortcutBindings | some/none 输出金样复用为输入；输入允许省略绑定字段 |
 | 仅输出 | AudioResponse（含 availableAudioIds）、AccountProfile、AccountStatusView、QrLoginSession、QrPollResult、VideoPage、SearchVideo、RankingTrack、YtDlpAvailability、BackgroundImage、AudioCacheSettings、AudioCacheUsage、FavoriteToggleResult、Playlist、ImportPage、SearchHistoryItem、PlayHistoryItem、UnavailableTrack、PurgeResult、Shortcuts、AiConfigView、AiConnectionTestResult、Lyrics、PageMeta、CachedVideoPages、VideoMeta、LyricsBinding、ResolveOutcome、Candidate、ScoredCandidate | 各自序列化金样与 TS 输出赋值；有 Option 或嵌套 Option 的样例包括 Some/None |
 
-部分“仅输出”类型也实现 Deserialize 以读取数据文件；这不意味着它是前端命令的输入类型。AiConfig 含 key、AccountCredentials 含扫码 cookie 与 refresh_token，均是内部存储类型，不生成契约 fixture 也不进入前端。
+部分“仅输出”类型也实现 Deserialize 以读取数据文件；这不意味着它是前端命令的输入类型。SearchHistoryItem 与 LyricsBinding 当前没有命令返回，金样只用于锁定存储序列化。AiConfig 含 key、AccountCredentials 含扫码 cookie 与 refresh_token，均是内部存储类型，不生成契约 fixture 也不进入前端。
 
 ### 账号与高音质命令（8a-1）
 
@@ -179,11 +179,9 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `get_audio_cache_usage` | `AudioCacheUsage` | DTO；`audio-cache-usage.json`；不需要额外 fixture |
 | `clear_audio_cache` | `number` | 基本类型；不需要额外 fixture |
 | `get_track_loudness` | `number 或 null` | 基本类型或 null；不需要额外 fixture |
-| `clear_loudness_data` | `null` | null；不需要额外 fixture |
 | `get_video_pages` | `VideoPage[]` | 数组元素；`video-page.json`；不需要额外 fixture |
 | `get_video_meta` | `VideoMeta` | DTO；`video-meta-none.json`, `video-meta-some.json`；不需要额外 fixture |
 | `get_cached_video_pages` | `Record<string, CachedVideoPages>` | Record 值；`cached-video-pages.json`；不需要额外 fixture |
-| `clear_video_pages_cache` | `number` | 基本类型；不需要额外 fixture |
 | `cancel_prepare_audio` | `null` | null；不需要额外 fixture |
 | `debug_register_local_stream` | `string` | 基本类型；不需要额外 fixture |
 | `search_videos` | `SearchVideo[]` | 数组元素；`search-video-none.json`, `search-video-some.json`；不需要额外 fixture。可选参数 `source`、`manual`、`account` 与错误串见[搜索状态](design/search-state.md) |
@@ -195,7 +193,6 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `choose_background_image` | `BackgroundImage 或 null` | DTO；`background-image.json`；不需要额外 fixture |
 | `load_background_image` | `BackgroundImage` | DTO；`background-image.json`；不需要额外 fixture |
 | `list_favorites` | `TrackSnapshot[]` | 数组元素；`track-snapshot.json`；不需要额外 fixture |
-| `is_favorite` | `boolean` | 基本类型；不需要额外 fixture |
 | `toggle_favorite` | `FavoriteToggleResult` | DTO；`favorite-toggle-result.json`；不需要额外 fixture |
 | `reorder_favorite` | `TrackSnapshot[]` | 数组元素；`track-snapshot.json`；不需要额外 fixture |
 | `list_playlists` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
@@ -207,7 +204,6 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `reorder_playlist_item` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
 | `reorder_playlist` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
 | `record_search_history` | `null` | null；不需要额外 fixture |
-| `get_search_history` | `SearchHistoryItem[]` | 数组元素；`search-history-item.json`；不需要额外 fixture |
 | `clear_search_history` | `null` | null；不需要额外 fixture |
 | `get_shortcuts` | `Shortcuts` | DTO；`shortcuts-none.json`, `shortcuts-some.json`；不需要额外 fixture |
 | `set_shortcuts` | `null` | null；不需要额外 fixture |
@@ -230,14 +226,11 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `get_saved_recommendations` | `SavedRecommendations` | 数组元素；`search-video-none.json`, `search-video-some.json`；不需要额外 fixture |
 | `get_lyrics_by_id` | `Lyrics` | 纯文本以 plainText 返回，hasLyric 为 true 且 lines 为空。同步歌词保留 lrc、trans、hasLyric 和 lines（time 为秒，可含 translation、words）；`lyrics.json`；不需要额外 fixture |
 | `search_lyrics_songs` | `Candidate[]` | 数组元素；`candidate.json`；不需要额外 fixture |
-| `clear_lyrics_cache` | `number` | 基本类型；不需要额外 fixture |
 | `get_lyrics_offset` | `number` | 基本类型；不需要额外 fixture |
 | `set_lyrics_offset` | `null` | null；不需要额外 fixture |
 | `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options，传本地曲名、分 P、秒数、来源和 AI 偏好。可选 recommendation 携带同 BV 推荐标题和已知歌手，禁止用上传者补歌手。手动绑定和缓存的已确认身份优先。推荐与 AI 提取仅用于检索。自动选择按歌名、歌手、版本、时长及实际时间轴筛选，在与最近有效时长差相距 3 秒内择优，优先逐字与翻译。score 仅用于手选列表排序。none 无结果，plain 仅无时间轴，error 来源故障，blocked 风控停止，candidates 需手选，skip 主动跳过，auto 自动绑定，bound 已有绑定。force 绕过候选否决和未命中缓存。matchInfo 与样例见[歌词匹配结果](#歌词匹配结果) |
-| `get_lyrics_binding` | `LyricsBinding 或 null` | DTO；`lyrics-binding.json`；不需要额外 fixture |
 | `set_lyrics_binding` | `null` | null；不需要额外 fixture |
 | `reject_lyrics_candidates` | `null` | 按 bvid、cid 记录本次展示的 songIds；不需要额外 fixture |
-| `clear_lyrics_binding` | `null` | null；不需要额外 fixture |
 | `get_recommendations` | `SavedRecommendations` | 数组元素；`search-video-none.json`, `search-video-some.json`；不需要额外 fixture |
 | `export_data` | `string 或 null` | 基本类型或 null；不需要额外 fixture |
 | `export_diagnostics` | `string 或 null` | 保存诊断文本的路径，取消为 null |

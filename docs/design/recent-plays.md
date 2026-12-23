@@ -5,10 +5,10 @@
 ## 数据与离线
 
 - `play-history.json` 保持 version 1，新增 serde default 的可选 lastCid、lastPage、lastPartName；旧文件缺省为空。v1.0.0 的原始 item/file 结构没有 deny_unknown_fields，兼容测试用原结构读取新增字段后的实际文件。旧记录按普通视频播放，有 lastCid 的记录使用最近分P。元数据仍仅来自现有快照。
-- 开发数据在 `.local-data/`；当前 Windows 发布数据在 `%APPDATA%/bili-music/`。本任务不改路径，未读取真实运行时数据。
+- 开发数据在 `.local-data/`；当前 Windows 发布数据在 `%APPDATA%/bili-music/`。
 - Rust `check_audio_cache` 为只读批量命令，仅查询有 lastCid 的条目；与取流前 lookup 共用 inspect_cached_file_at 的音轨选择、7天备忘有效期、enabled、索引项、文件名与文件存在判断。读取失败不显示可离线标记。只读查询不创建目录、不更新访问时间、不清理索引；原 lookup 继续承担这些写入。
 - `loadPagesForCurrentVideo` 在线请求失败后依次读取现有 get_cached_video_pages、使用已知分P、保持原提示及单视频行为。每次异步回退后核对原 requestVersion，迟到结果不能覆盖新播放。最近播放将 lastCid 作为现有播放入口的分P提示；不修改队列调度、解析、CDN探测、失败跳过或媒体监听。
-- 原链路中分P请求依赖游客身份/WBI/视频详情网络请求，不读取磁盘分P缓存；其失败丢 CID 曾间接使音频缓存必 miss。本次按授权修复这一失败分支。封面、歌词和响度失败不阻断音频；真实断网播放仍需 Windows 手测。
+- 原链路中分P请求依赖游客身份/WBI/视频详情网络请求，不读取磁盘分P缓存；其失败丢 CID 曾间接使音频缓存必 miss。现由上述回退避免。封面、歌词和响度失败不阻断音频。
 
 ## 状态与生命周期
 

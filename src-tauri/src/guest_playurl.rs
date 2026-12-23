@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use bilibili_music_core::{StreamAudioInfo, BILIBILI_REFERER, DESKTOP_USER_AGENT};
 use reqwest::header::{ACCEPT_ENCODING, COOKIE, RANGE, REFERER, SET_COOKIE, USER_AGENT};
 use reqwest::redirect::Policy;
@@ -15,6 +13,7 @@ const VIEW_URL: &str = "https://api.bilibili.com/x/web-interface/wbi/view";
 const PLAYURL_URL: &str = "https://api.bilibili.com/x/player/wbi/playurl";
 const AUDIO_PROBE_RANGE: &str = "bytes=0-4095";
 pub const HIRES_AUDIO_ID: i64 = 30251;
+#[cfg(test)]
 pub const DOLBY_AUDIO_ID: i64 = 30250;
 pub const PLAYABLE_AUDIO_IDS: [i64; 4] = [HIRES_AUDIO_ID, 30280, 30232, 30216];
 pub const AAC_AUDIO_IDS: [i64; 3] = [30280, 30232, 30216];
@@ -62,23 +61,6 @@ impl AudioQuality {
     }
 }
 
-#[derive(Debug)]
-pub struct GuestAudioProbe {
-    pub bvid: String,
-    pub buvid3: String,
-    pub b_nut: Option<String>,
-    pub cid: u64,
-    pub title: String,
-    pub uploader: String,
-    pub thumbnail_url: String,
-    pub duration_seconds: u64,
-    pub playurl_code: i64,
-    pub selected_audio_id: i64,
-    pub selected_audio_codecs: Option<String>,
-    pub probe_status: u16,
-    pub probe_bytes: usize,
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct GuestPageHint {
     pub quality: AudioQuality,
@@ -117,16 +99,6 @@ impl GuestPlayurlClient {
             guest_identity: RwLock::new(None),
             wbi_cache: RwLock::new(None),
         })
-    }
-
-    pub async fn resolve(
-        &self,
-        bvid: &str,
-        page_hint: Option<GuestPageHint>,
-        cancellation: &AtomicBool,
-    ) -> Result<StreamAudioInfo, String> {
-        self.resolve_with_auth(bvid, page_hint, None, cancellation)
-            .await
     }
 
     pub async fn resolve_with_auth(
@@ -387,59 +359,6 @@ impl Drop for ResolveDiag {
             SystemTime::now(), self.started, total.as_millis(), playurl.as_millis(), probe.as_millis()
         );
     }
-}
-
-pub async fn verify_guest_audio_playurl(bvid: &str) -> Result<GuestAudioProbe, String> {
-    let bvid = bvid.trim();
-    if !is_valid_bvid(bvid) {
-        return Err(format!("invalid Bilibili BV ID: {bvid}"));
-    }
-
-    let client = build_client()?;
-    let guest = issue_guest_identity(&client, None).await?;
-    let cookie_header = guest.cookie_header();
-    let mixin_key = crate::wbi::fetch_mixin_key(&client, Some(&cookie_header)).await?;
-    let view = fetch_view(&client, bvid, &cookie_header, &mixin_key, None, || {
-        crate::wbi::fetch_mixin_key(&client, Some(&cookie_header))
-    })
-    .await?;
-    let playurl = fetch_playurl(
-        &client,
-        bvid,
-        view.cid,
-        &cookie_header,
-        None,
-        &mixin_key,
-        None,
-        || crate::wbi::fetch_mixin_key(&client, Some(&cookie_header)),
-    )
-    .await?;
-    let audio = select_audio(playurl.data.as_ref(), AudioQuality::default())?;
-    let audio_url = audio
-        .base_url()
-        .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| format!("selected audio id {} has no baseUrl/base_url", audio.id))?;
-    let probe = probe_audio_url(&client, audio_url).await?;
-
-    Ok(GuestAudioProbe {
-        bvid: bvid.to_owned(),
-        buvid3: guest
-            .cookies
-            .get("buvid3")
-            .cloned()
-            .ok_or_else(|| "guest identity has no buvid3 after issuing".to_owned())?,
-        b_nut: guest.cookies.get("b_nut").cloned(),
-        cid: view.cid,
-        title: view.title,
-        uploader: view.uploader,
-        thumbnail_url: normalize_url(&view.thumbnail_url),
-        duration_seconds: view.duration_seconds,
-        playurl_code: playurl.code,
-        selected_audio_id: audio.id,
-        selected_audio_codecs: audio.codecs.clone(),
-        probe_status: probe.status,
-        probe_bytes: probe.bytes,
-    })
 }
 
 async fn first_working_audio_url<'a>(
@@ -704,6 +623,7 @@ fn ensure_not_cancelled(cancellation: &AtomicBool) -> Result<(), String> {
 enum RetryFailure {
     Network,
     HttpResponse,
+    #[cfg(test)]
     BusinessCode,
 }
 
@@ -1303,6 +1223,7 @@ where
     parsed.map_err(WbiAttemptError::Fatal)
 }
 
+#[cfg(test)]
 fn select_audio(data: Option<&PlayurlData>, quality: AudioQuality) -> Result<&AudioStream, String> {
     select_audio_with_hires(data, quality, false).map(|(audio, _)| audio)
 }
@@ -1465,7 +1386,6 @@ async fn probe_audio_url(client: &reqwest::Client, audio_url: &str) -> Result<Pr
     }
     Ok(ProbeResult {
         status: status.as_u16(),
-        bytes: bytes.len(),
         head: bytes[..bytes.len().min(16)].to_vec(),
     })
 }
@@ -1518,8 +1438,8 @@ fn unix_timestamp() -> u64 {
 }
 
 struct ProbeResult {
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     status: u16,
-    bytes: usize,
     head: Vec<u8>,
 }
 
@@ -1658,18 +1578,21 @@ struct DashData {
     #[serde(default, deserialize_with = "deserialize_vec_or_default")]
     audio: Vec<AudioStream>,
     flac: Option<DashFlac>,
+    #[cfg_attr(not(test), allow(dead_code))] // 只解析，不参与选轨。
     dolby: Option<DashDolby>,
 }
 
 #[derive(Deserialize)]
 struct DashFlac {
     #[serde(default)]
+    #[cfg_attr(not(test), allow(dead_code))]
     display: Option<bool>,
     #[serde(default)]
     audio: Option<AudioStream>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(not(test), allow(dead_code))]
 struct DashDolby {
     #[serde(default, rename = "type")]
     kind: Option<i64>,
@@ -1711,6 +1634,7 @@ impl AudioStream {
             .or(self.base_url_snake.as_deref())
     }
 
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     fn mime_type(&self) -> Option<&str> {
         self.mime_type_camel
             .as_deref()
@@ -1730,16 +1654,6 @@ impl AudioStream {
                 .filter(|url| !url.trim().is_empty()),
         );
         candidates
-    }
-
-    fn looks_browser_playable(&self) -> bool {
-        let codecs = self
-            .codecs
-            .as_deref()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let mime_type = self.mime_type().unwrap_or_default().to_ascii_lowercase();
-        codecs.contains("mp4a") || mime_type.contains("audio/mp4")
     }
 }
 
@@ -2306,21 +2220,18 @@ mod tests {
     fn probe_head_detects_mp4_signature() {
         let mp4 = ProbeResult {
             status: 206,
-            bytes: 4096,
             head: vec![0, 0, 0, 24, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm'],
         };
         assert!(mp4.looks_mp4());
 
         let flv = ProbeResult {
             status: 206,
-            bytes: 4096,
             head: vec![b'F', b'L', b'V', 1, 5, 0, 0, 0, 9],
         };
         assert!(!flv.looks_mp4());
 
         let short = ProbeResult {
             status: 206,
-            bytes: 4,
             head: vec![0, 0, 0, 24],
         };
         assert!(!short.looks_mp4());

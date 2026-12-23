@@ -1,6 +1,7 @@
+#[cfg(test)]
+use super::sync::meta::{hist_entry_key, HIST_CLEARED_AT_KEY};
 use super::sync::meta::{
-    hist_entry_key, normalize_timestamp_str, read_sync_meta_at, sync_meta_path_beside,
-    write_sync_meta_at, HIST_CLEARED_AT_KEY,
+    normalize_timestamp_str, read_sync_meta_at, sync_meta_path_beside, write_sync_meta_at,
 };
 use super::{
     clean_text, library_file_path, normalize_bvid, now_string, read_json_or_default,
@@ -130,7 +131,6 @@ fn record_search_history_at(
     }
     write_json_atomic(guard, &path()?, &file)
 }
-#[tauri::command]
 pub fn get_search_history() -> Result<Vec<SearchHistoryItem>, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
@@ -271,7 +271,7 @@ fn read_play_history_at(
     Ok(file)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn delete_play_history_item_at(
     guard: &crate::storage::StorageGuard,
     path: &Path,
@@ -293,7 +293,7 @@ pub(crate) fn delete_play_history_item_at(
     write_sync_meta_at(guard, &meta_path, &meta)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn clear_play_history_at(
     guard: &crate::storage::StorageGuard,
     path: &Path,

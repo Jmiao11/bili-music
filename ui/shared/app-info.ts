@@ -1,4 +1,4 @@
-export interface ThirdPartyNotice {
+interface ThirdPartyNotice {
   readonly name: string;
   readonly license: string;
   readonly usage: string;

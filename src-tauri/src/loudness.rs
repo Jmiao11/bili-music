@@ -1,6 +1,3 @@
-#![allow(dead_code)]
-// 本模块将在后续关卡接线，届时移除该属性。
-
 use ebur128::{EbuR128, Mode};
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,8 +9,10 @@ use symphonia::core::formats::{probe::Hint, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 
 // 按实测分布采用 -14 LUFS，仍只衰减、不放大。
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
 pub const TARGET_LUFS: f64 = -14.0;
 // 最多衰减 12 dB，避免极响音源导致音量降得过低。
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
 pub const MIN_GAIN_DB: f64 = -12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,6 +23,7 @@ pub struct LoudnessMeasurement {
 /// 按顺序喂入交错 f32 样本；每批必须包含完整帧，沿用 ebur128 默认声道映射。
 /// Ok(None) 表示静音、低于门限或数据不足等无法测量的情况。
 /// 配置、样本格式或喂入失败返回 Err；本函数不解码、不执行 IO。
+#[cfg(test)]
 pub fn analyze<'a>(
     channels: u32,
     sample_rate: u32,
@@ -69,6 +69,7 @@ impl LoudnessAnalyzer {
 
 /// 无法测量（None 或非有限值）保持原音量；其余只衰减，最多 12 dB。
 /// 与 ui/playback-policy.js::lufsToGain 有两份公式实现，改一处必须同步。
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
 pub fn lufs_to_gain(lufs: Option<f64>) -> f64 {
     let Some(lufs) = lufs.filter(|value| value.is_finite()) else {
         return 1.0;

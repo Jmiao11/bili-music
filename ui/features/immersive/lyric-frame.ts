@@ -1,4 +1,4 @@
-export type LyricFrameSnapshot = Readonly<{
+type LyricFrameSnapshot = Readonly<{
   audioTime: number;
   activeIndex: number;
   wordProgress: readonly number[];
