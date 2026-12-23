@@ -1,12 +1,13 @@
 mod client;
 mod credentials;
 pub(crate) mod interactions;
+mod search;
 pub(crate) mod subtitles;
 use crate::home_feed::personal::PersonalCache;
 pub(crate) use client::{api_data, ApiError};
 use std::sync::Arc;
 
-use crate::{audio_cache, AppState};
+use crate::{audio_cache, search::SearchSession, AppState};
 use bilibili_music_core::{inspect_cookie_file_status, CookieFileStatus};
 use client::{AccountClient, NavOutcome};
 use credentials::{AccountCredentialStore, AccountCredentials, KeyringAccountCredentialStore};
@@ -145,6 +146,7 @@ struct AccountInternalState {
     epoch: u64,
     personal: Arc<PersonalCache>,
     subtitles: subtitles::Cache,
+    search: Arc<SearchSession>,
 }
 
 impl AccountInternalState {
@@ -153,6 +155,7 @@ impl AccountInternalState {
         self.auth_wbi_cache = None;
         self.personal = Default::default();
         self.subtitles = Default::default();
+        self.search = Default::default();
     }
 
     fn expire(&mut self) {
@@ -293,15 +296,56 @@ impl AccountService {
             .cookie_header();
         let result = self.client.data(path, &cookie).await;
         if matches!(result, Err(ApiError::Login)) {
-            // 业务接口拒绝登录态时立即丢弃私人数据，账号是否过期仍由 nav 确认。
-            let mut state = self.state.write().await;
-            if self.identity(&state) == Some(session) {
-                state.clear_personal();
-            }
+            self.drop_personal(session).await;
             return Err(ApiError::Login);
         }
         let _guard = self.authenticated(session).await?;
         result
+    }
+
+    // 业务接口拒绝登录态时立即丢弃私人数据，账号是否过期仍由 nav 确认。
+    async fn drop_personal(&self, session: Session) {
+        let mut state = self.state.write().await;
+        if self.identity(&state) == Some(session) {
+            state.clear_personal();
+        }
+    }
+
+    async fn wbi_key(&self, session: Session, refresh: bool) -> Result<String, ApiError> {
+        let creds = {
+            let guard = self.authenticated(session).await?;
+            let s = &guard._guard;
+            let fresh = !refresh
+                && s.checked_at.is_some_and(|t| {
+                    now_ms().saturating_sub(t) < crate::wbi::WBI_CACHE_TTL.as_millis() as u64
+                });
+            if let Some(key) = s.auth_wbi_cache.clone().filter(|_| fresh) {
+                return Ok(key);
+            }
+            s.credentials.clone().unwrap()
+        };
+        let result = self.client.fetch_nav(&creds).await;
+        let mut s = self.state.write().await;
+        if self.identity(&s) != Some(session) {
+            return Err(ApiError::Login);
+        }
+        match result {
+            NavOutcome::Authenticated {
+                mixin_key: Some(key),
+                profile,
+            } => {
+                s.profile = Some(profile);
+                s.checked_at = Some(now_ms());
+                s.auth_wbi_cache = Some(key.clone());
+                Ok(key)
+            }
+            NavOutcome::Expired => {
+                s.expire();
+                Err(ApiError::Login)
+            }
+            NavOutcome::Restricted => Err(ApiError::Restricted),
+            _ => Err(ApiError::Failed),
+        }
     }
 
     pub(crate) async fn recommendations(
@@ -309,51 +353,7 @@ impl AccountService {
         session: Session,
     ) -> Result<serde_json::Value, ApiError> {
         for attempt in 0..2 {
-            let cached = {
-                let guard = self.authenticated(session).await?;
-                let s = &guard._guard;
-                s.auth_wbi_cache.clone().filter(|_| {
-                    attempt == 0
-                        && s.checked_at.is_some_and(|t| {
-                            now_ms().saturating_sub(t)
-                                < crate::wbi::WBI_CACHE_TTL.as_millis() as u64
-                        })
-                })
-            };
-            let key = match cached {
-                Some(key) => key,
-                None => {
-                    let creds = self
-                        .authenticated(session)
-                        .await?
-                        ._guard
-                        .credentials
-                        .clone()
-                        .unwrap();
-                    let result = self.client.fetch_nav(&creds).await;
-                    let mut s = self.state.write().await;
-                    if self.identity(&s) != Some(session) {
-                        return Err(ApiError::Login);
-                    }
-                    match result {
-                        NavOutcome::Authenticated {
-                            mixin_key: Some(key),
-                            profile,
-                        } => {
-                            s.profile = Some(profile);
-                            s.checked_at = Some(now_ms());
-                            s.auth_wbi_cache = Some(key.clone());
-                            key
-                        }
-                        NavOutcome::Expired => {
-                            s.expire();
-                            return Err(ApiError::Login);
-                        }
-                        NavOutcome::Restricted => return Err(ApiError::Restricted),
-                        _ => return Err(ApiError::Failed),
-                    }
-                }
-            };
+            let key = self.wbi_key(session, attempt > 0).await?;
             let params = [
                 ("fresh_type", "4"),
                 ("fresh_idx", "1"),

@@ -23,6 +23,7 @@ type HeaderSearchState = {
   pillText: string;
 };
 type HeaderSearchSnapshot = DeepReadonly<HeaderSearchState>;
+const HEADER_SEARCH_DEBOUNCE_MS = 450;
 const HEADER_SEARCH_CACHE_LIMIT = 20;
 const HEADER_SEARCH_CACHE_TTL_MS = 300_000;
 
@@ -31,9 +32,7 @@ type HeaderAdapter = {
   setTimeout: (task: () => void, delay: number) => number;
   clearTimeout: (timer: number) => void;
   search: (keyword: string) => Promise<CommandContract.SearchVideo[]>;
-  cooldown?: SearchCooldownPort;
-  searchCooldown?: () => number;
-  onRestriction?: (seconds: number) => void;
+  cooldown: SearchCooldownPort;
 };
 
 function initialHeaderSearch(): HeaderSearchState {
@@ -54,42 +53,7 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
   const update = (fields: Partial<HeaderSearchSnapshot>) => commit({ ...read(), ...fields });
   let queryTimer: number | undefined;
   let version = 0;
-  let localRestrictedUntil = 0;
-  let localRestrictionEpoch = 0;
-  const cooldown: SearchCooldownPort = adapter.cooldown ?? {
-    hasClock: true,
-    epoch: () => localRestrictionEpoch,
-    remaining: () => Math.max(adapter.searchCooldown?.() ?? 0, Math.ceil((localRestrictedUntil - adapter.now()) / 1000), 0),
-    restrict(seconds: number) {
-      if (seconds <= 0) return cooldown.remaining();
-      const nextUntil = adapter.now() + seconds * 1000;
-      if (nextUntil > localRestrictedUntil) {
-        localRestrictionEpoch += 1;
-        localRestrictedUntil = nextUntil;
-      }
-      adapter.onRestriction?.(seconds);
-      return Math.max(seconds, cooldown.remaining());
-    },
-    clear(startedEpoch: number) {
-      if (startedEpoch !== localRestrictionEpoch) {
-        return cooldown.remaining();
-      }
-      localRestrictedUntil = 0;
-      adapter.onRestriction?.(0);
-      return 0;
-    },
-    tick(startedEpoch: number, currentRemaining: number) {
-      const timed = cooldown.remaining();
-      if (startedEpoch !== localRestrictionEpoch) return { remaining: timed, epoch: localRestrictionEpoch };
-      if (timed === 0) {
-        localRestrictedUntil = 0;
-        return { remaining: 0, epoch: localRestrictionEpoch };
-      }
-      const next = Math.max(0, currentRemaining - 1);
-      if (next === 0) localRestrictedUntil = 0;
-      return { remaining: next, epoch: localRestrictionEpoch };
-    },
-  };
+  const { cooldown } = adapter;
   const cache = new Map<string, { results: readonly CommandContract.SearchVideo[]; fetchedAt: number }>();
   let pillTimer: number | undefined;
   let pillRemaining = 0;
@@ -172,7 +136,7 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
       queryTimer = adapter.setTimeout(() => {
         queryTimer = undefined;
         void load(keyword, request);
-      }, 200);
+      }, HEADER_SEARCH_DEBOUNCE_MS);
     }
   }
 

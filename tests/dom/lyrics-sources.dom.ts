@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deferred, responses, track } from "./tracks-fixture.ts";
 import { playbackFixture } from "./playback-ui-fixture.ts";
-import { controlsSettingsFixture, settingsReply } from "./controls-settings-fixture.ts";
+import { controlsSettingsFixture, openSelect, selectKey, selectValue, settingsReply } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 
 type PlaybackFixture = Awaited<ReturnType<typeof playbackFixture>>;
@@ -31,6 +31,21 @@ function resolveCalls(h: PlaybackFixture) {
 function resolveOptions(h: PlaybackFixture): CommandContract.LyricsOptions | undefined {
   return (resolveCalls(h).at(-1)?.args as { options?: CommandContract.LyricsOptions } | undefined)?.options;
 }
+
+test("歌词来源菜单优先处理 Esc 并将焦点返回沉浸页", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  openImmersive(h);
+  h.store.actions.lyricsDisplay.setPlainLines(["合成歌词"]);
+  h.store.actions.lyricsDisplay.subtitles({ musicLabel: "QQ 音乐 · 纯文本", selected: "music" });
+  const trigger = h.node<HTMLButtonElement>("lyrics-source");
+  assert.ok(trigger.classList.contains("ds-menu-trigger"));
+  await openSelect(h, trigger);
+  await selectKey(h, h.doc.activeElement!, "Escape");
+  assert.equal(h.store.getState().playbackDisplay.presentation.immersiveOpen, true);
+  assert.equal(h.doc.activeElement, trigger);
+  await selectKey(h, trigger, "Escape");
+  assert.equal(h.store.getState().playbackDisplay.presentation.immersiveOpen, false);
+});
 
 test("lyrics resolve only while visible and send local options with source defaults", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
@@ -662,4 +677,109 @@ test("stale alignments cannot cross a part, a playback ABA, account replacement,
   closeImmersive(h);
   gates[5].resolve(aligned); await h.microtasks();
   assert.equal(model().offsetMs, 0);
+});
+
+test("歌词菜单显示实际来源，手动选择按视频和分 P 保留，恢复自动只清当前分 P", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return { ...musicResult, matchInfo: {
+      identity: { state: "confirmed" }, source: args.cid === 22 ? "lrclib" : "vkeys", sync: "line",
+    } };
+    if (command === "list_subtitles") return { choices: [human, ai] };
+    if (command === "get_subtitle_lines") return [{ time: 0, end: 1, text: args.ai ? "生成" : "人工" }];
+    if (command === "align_lyrics") return aligned;
+    return responses()(command);
+  });
+  openImmersive(h);
+  const load = async (video: number, cid: number) => {
+    changeTrack(h, track(video).bvid, cid);
+    await h.microtasks();
+  };
+  const trigger = () => h.node<HTMLButtonElement>("lyrics-source");
+  const options = async () => {
+    const list = await openSelect(h, trigger());
+    const labels = [...list.querySelectorAll("[role=option]")].map(node => node.textContent?.trim());
+    await selectKey(h, h.doc.activeElement!, "Escape");
+    return labels;
+  };
+  await load(1, 11);
+  const available = ["QQ 音乐 · 逐行", "B 站字幕 · 中文", "B 站 AI 字幕 · 中文"];
+  assert.equal(trigger().textContent?.trim(), available[0] + "自动");
+  assert.deepEqual(await options(), available);
+  await selectValue(h, trigger(), "music");
+  assert.equal(trigger().textContent?.trim(), available[0]);
+  assert.deepEqual(await options(), [...available, "恢复自动选择"]);
+  await selectValue(h, trigger(), "human:zh-Hans");
+  assert.equal(trigger().textContent?.trim(), available[1]);
+  await load(1, 22);
+  assert.equal(trigger().textContent?.trim(), "LRCLIB · 逐行自动");
+  await selectValue(h, trigger(), "ai:ai-zh");
+  await load(2, 11);
+  assert.equal(trigger().textContent?.trim(), available[0] + "自动");
+  await load(1, 11);
+  assert.equal(trigger().textContent?.trim(), available[1]);
+  assert.equal(h.node("lyrics-lines").textContent, "人工");
+  await selectValue(h, trigger(), "auto");
+  assert.deepEqual(await options(), available);
+  assert.equal(trigger().textContent?.trim(), available[0] + "自动");
+  await load(1, 22);
+  assert.equal(trigger().textContent?.trim(), available[2]);
+  assert.equal(h.node("lyrics-lines").textContent, "生成");
+});
+
+test("待确认时先显示人工字幕，一键确认改用歌词，没有人工字幕时待确认卡优先于已许可的 AI", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const candidate = { song_id: "lrclib-123", name: "候选", singer: "甲", duration: 180 };
+  h.window.localStorage.setItem("bilibili-music.subtitle-language", "ai:ai-zh");
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return { status: "candidates", candidates: [{ candidate }],
+      matchInfo: { identity: { state: "pending", bestCandidate: candidate } } };
+    if (command === "list_subtitles") return { choices: args.cid === 11 ? [ai, human] : [ai] };
+    if (command === "get_subtitle_lines") return [{ time: 0, end: 2, text: args.ai ? "生成" : "人工" }];
+    if (command === "get_lyrics_by_id") return { hasLyric: true, lines: [{ time: 0, text: "确认歌词" }] };
+    if (command === "align_lyrics") return aligned;
+    return responses()(command);
+  });
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(h.node("lyrics-source").textContent?.trim(), "B 站字幕 · 中文自动");
+  assert.equal(h.node("lyrics-lines").textContent, "人工");
+  const confirm = h.doc.querySelector<HTMLButtonElement>(".lyrics-pending-card button")!;
+  assert.match(confirm.textContent!, /一键确认/);
+  await h.fire(confirm, "click");
+  assert.equal(h.node("lyrics-lines").textContent, "确认歌词");
+  assert.match(h.node("lyrics-source").textContent!, /LRCLIB · 逐行/);
+  assert.equal(h.doc.querySelector(".lyrics-pending-card"), null);
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  assert.ok(h.doc.querySelector(".lyrics-pending-card"));
+  assert.equal(h.node("lyrics-lines").textContent, "");
+  assert.equal(h.calls.filter(call => call.command === "get_subtitle_lines").length, 1);
+});
+
+test("旧字幕偏好迁到对应分 P，迟到的字幕不能覆盖新选择", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const storage = h.window.localStorage;
+  const key = `bilibili-music.lyrics-source:${track(1).bvid}:11`;
+  storage.setItem("bilibili-music.subtitle-language", "human:zh-Hans");
+  storage.setItem("bilibili-music.subtitle-language-track", `${track(1).bvid}:11:12`);
+  const gate = deferred();
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return musicResult;
+    if (command === "list_subtitles") return { choices: [human, ai] };
+    if (command === "align_lyrics") return aligned;
+    if (command === "get_subtitle_lines") return args.ai ? gate.promise : [{ time: 0, end: 1, text: "人工" }];
+    return responses()(command);
+  });
+  openImmersive(h);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  const button = h.node<HTMLButtonElement>("lyrics-source");
+  assert.equal(button.textContent?.trim(), "B 站字幕 · 中文");
+  assert.equal(storage.getItem(key), "human:zh-Hans");
+  assert.equal(storage.getItem("bilibili-music.subtitle-language-track"), null);
+  await selectValue(h, button, "ai:ai-zh");
+  await selectValue(h, button, "music");
+  gate.resolve([{ time: 0, end: 1, text: "旧请求" }]); await h.microtasks();
+  assert.equal(button.textContent?.trim(), "QQ 音乐 · 逐字");
+  assert.equal(storage.getItem(key), "music");
+  assert.equal(h.store.getState().lyricsDisplay.lines[0].text, "Ａ保留正文");
 });

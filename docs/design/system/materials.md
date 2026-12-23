@@ -1,12 +1,8 @@
 # 材质与浏览器约束
 
-## 磨砂浮层与降级规则
+## 浮层与背景滤镜
 
-当前正式界面通过 `.ds-glass`（`ui/styles/ds-components.css`）及主题变量提供磨砂浮层与实色降级，不再规划独立折射组件或全壳体玻璃重构。
-
-- **磨砂**：使用 `backdrop-filter: blur(var(--ds-glass-blur)) saturate(var(--ds-glass-saturate)) brightness(var(--ds-glass-brightness))` 配合 `ds-glass-tint` 与边界/纵深令牌。
-- **实色降级**：开启 `prefers-reduced-transparency: reduce` 时退回 `--ds-glass-solid`；在图片与动态主题等外层已使用背景滤镜或色场的场景下，内层浮层同样使用实色表面。
-- **避免嵌套背景滤镜**：Chromium 中带 `backdrop-filter` 的元素会形成背景根，其内部再放 `backdrop-filter` 只能采样父容器自身内容，导致浮层透而不糊；因此弹出菜单、提示和浮层需避免落在父级 `backdrop-filter` 容器内部，或对内层降级为实色。
+材质遵循[浮层与下拉](../../ui-spec.md#浮层与下拉)。Chromium 中带 `backdrop-filter` 的元素会形成背景根，内部滤镜只能采样父容器自身的内容。
 
 ## 技术调研参考（UI-R2，2026-12-12）
 

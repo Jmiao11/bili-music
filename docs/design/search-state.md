@@ -8,10 +8,26 @@
 
 旧的 localStorage 关键词保留为无结果缓存时的启动草稿。既有 AI 搜索历史和备份继续使用 `search-history.json`，只在显式搜索成功后记录。设置里的清空操作清除这两套历史，搜索框菜单管理本地的最近 10 条。
 
-## 受限提示、翻页重试与冷却
+## 请求合并与缓存
 
-`search_videos` 失败字符串统一为 `SEARCH_TEMPORARILY_RESTRICTED:<N>`，`N` 是后端向上取整的剩余秒数；旧格式裸串按首轮 60 秒兜底。`search-state.ts` 解析后写入 `cooldownRemaining`，并把 `view.status` 与可见的 `view.alert` 都设为 `B 站暂时限制了搜索，请约 <N> 秒后再试`。非受限失败界面只显示 `搜索失败，请稍后重试`、`加载更多失败，请稍后重试`，原始报错仅经 `adapter.report("warn", ...)` 写日志。首页 `get_recommendations` 返回同一错误码时，`app-state.ts` 把它转换成同一中文提示，不再把英文错误放进 setupSub。
+`src-tauri/src/search.rs` 按身份各持有一份 `SearchSession`，缓存 B 站返回的原始结果。键由关键词、页码、分区和 B 站排序参数组成，保留 5 分钟、最多 64 页。相同请求并发时只发一次，失败不缓存。「全部 / 单曲 / 合集」与 `rerank` 只在本地重排，切换时复用原始结果；「原创 / 翻唱」改变分区，首次选择才请求。顶栏即时搜索、完整搜索、首页频道和 AI 推荐的游客请求共用这份缓存，参数一致即复用。
 
-翻页失败写入 `loadMoreFailed`，滚动自动加载与 action 自身都会停止；列表底部按钮 `#search-retry-button` 用 `v-if` 仅在失败后渲染，普通态文案为 `加载失败，点击重试`，`cooldownRemaining > 0` 时禁用并显示 `加载失败，请约 <N> 秒后重试`。点击按钮调用 `retryLoadMoreSearchResults`，以 `{ retry: true }` 放行一次分页；新搜索、切分区/排序、BV 重置也清除该标记。
+`search_videos` 的 `source` 标记请求来源，`manual` 标记是否由用户主动触发。每次搜索后向 stderr 输出一行 `[search-diag] totals`，按来源和身份累计实际请求、缓存命中与受限次数，不含关键词和身份信息，也不为统计额外发请求。
 
-倒计时不在 store：控制器 `features/search/search.ts` 在订阅到 `cooldownRemaining > 0` 时启动 1 秒 `setInterval` 调用 `tickCooldown`，归零后立即 `clearInterval`；冷启动不创建计时器。侧栏在当前搜索页再次点击时，冷却期内只调用 `showRestrictionNotice` 更新提示，不发 `search_videos`。任意搜索或翻页成功后清零前端冷却，与后端成功复位一致。
+## 受限与重试
+
+HTTP 412 / 429、业务码 -412 / -352 / -509、验证码或 `v_voucher` 视为受限。受限后不设自定倒计时：
+
+- 当前批次剩余的请求停止，后续自动请求（即时搜索、频道补页、滚动加载、推荐的其余关键词）在 Rust 端直接拦下。已有结果保留，命中缓存的内容仍可查看。
+- 用户重新提交搜索或点击重试时放行一次。请求成功才解除受限，命中缓存不解除。
+- 仅当平台返回 `Retry-After` 时按该时间等待，期间主动请求也不发送。
+
+失败字符串为 `SEARCH_TEMPORARILY_RESTRICTED`，平台给出等待时间时为 `SEARCH_TEMPORARILY_RESTRICTED:<N>`（`N` 为剩余秒数）。前者显示「B 站暂时限制了搜索，可稍后手动重试」，后者显示剩余秒数。只有带秒数时才启动 1 秒 `setInterval` 倒计时，归零即清除。非受限失败只显示 `搜索失败，请稍后重试`、`加载更多失败，请稍后重试`，原始报错仅写日志。
+
+翻页失败写入 `loadMoreFailed`，滚动自动加载随即停止，列表底部显示 `#search-retry-button`。点击后放行一次分页；新搜索、切分区或排序、BV 重置也清除该标记。
+
+## 账号搜索
+
+默认始终使用游客身份。登录后搜索页显示「身份：游客 / 账号」，受限提示下方另有「改用账号搜索」，两处都须用户点击才切换。账号身份只用于搜索页的主动搜索及其翻页，即时搜索、频道和推荐固定用游客。受限时不自动更换身份重发。
+
+账号请求由 `account/search.rs` 使用 Rust 端凭据发出，凭据不进前端。缓存与受限状态挂在当前账号会话上，退出或换号时清空，迟到的旧会话结果丢弃；前端同时回到游客。账号搜索成功不会解除游客的受限状态。账号结果不写入 `search_state.json`。登录失效返回 `ACCOUNT_SEARCH_LOGIN_REQUIRED`，提示重新登录或改用游客搜索。

@@ -181,9 +181,10 @@ test("搜索受限时首屏、切分区和翻页都在搜索区域显示同一�
     h.actions.chooseDivision(tids);
     h.reply(reject);
     await h.actions.runSearch({ userKeyword: "歌曲" });
-    assert.equal(h.read().view.status, "B 站暂时限制了搜索，请约 60 秒后再试");
-    assert.equal(h.read().view.alert, "B 站暂时限制了搜索，请约 60 秒后再试");
-    assert.equal(h.read().cooldownRemaining, 60);
+    assert.equal(h.read().view.status, "B 站暂时限制了搜索，可稍后手动重试");
+    assert.equal(h.read().view.alert, "B 站暂时限制了搜索，可稍后手动重试");
+    assert.equal(h.read().cooldownRemaining, 0);
+  assert.equal(h.read().restricted, true);
     assert.equal(h.read().view.buttonDisabled, false);
   }
   h.reply(async () => page);
@@ -191,8 +192,9 @@ test("搜索受限时首屏、切分区和翻页都在搜索区域显示同一�
   assert.equal(h.read().cooldownRemaining, 0);
   h.reply(reject);
   await h.actions.loadMoreSearchResults(() => "歌曲");
-  assert.equal(h.read().view.status, "B 站暂时限制了搜索，请约 60 秒后再试");
-  assert.equal(h.read().cooldownRemaining, 60);
+  assert.equal(h.read().view.status, "B 站暂时限制了搜索，可稍后手动重试");
+  assert.equal(h.read().cooldownRemaining, 0);
+  assert.equal(h.read().restricted, true);
   assert.equal(h.read().loadMoreFailed, true);
   assert.equal(h.read().isLoadingMore, false);
   assert.equal(h.read().results.length, page.length);
@@ -264,4 +266,41 @@ test("restricted pagination keeps the retry gated until the countdown reaches ze
   await h.actions.loadMoreSearchResults(() => "歌曲", undefined, undefined, { retry: true });
   assert.equal(h.read().loadMoreFailed, false);
   assert.equal(h.read().results.length, page.length + 1);
+});
+
+test("账号搜索只随主动选择携带，受限、成功与分页都不影响游客等待", async () => {
+  const h = fixture();
+  h.reply(async () => { throw "SEARCH_TEMPORARILY_RESTRICTED:30"; });
+  await h.actions.runSearch({ userKeyword: "歌曲" });
+  assert.equal(h.read().restricted, true);
+  assert.equal(h.read().account, false, "受限后不自动切换身份");
+  assert.equal("account" in (h.calls.at(-1)!.args as object), false);
+  h.actions.chooseAccount(true);
+  h.reply(async () => page);
+  const saved: unknown[] = [];
+  await h.actions.runSearch({ userKeyword: "歌曲", saveResult: value => saved.push(value) });
+  assert.equal((h.calls.at(-1)!.args as { account?: boolean }).account, true);
+  assert.deepEqual(saved, [], "账号结果不写入可恢复的游客搜索");
+  await h.actions.loadMoreSearchResults(() => "歌曲", undefined, undefined, { retry: true });
+  assert.deepEqual(h.calls.at(-1)!.args, { keyword: "歌曲", page: 2, tids: 3, order: null, rerank: true, sortMode: "all", account: true, manual: true });
+  h.reply(async () => { throw "ACCOUNT_SEARCH_LOGIN_REQUIRED"; });
+  await h.actions.runSearch({ userKeyword: "歌曲" });
+  assert.equal(h.read().view.alert, "账号登录已失效，请重新登录或改用游客搜索");
+  assert.equal(h.read().results.length, page.length, "失败保留已有结果");
+});
+
+test("账号身份变化丢弃在途账号搜索并回到游客", async () => {
+  const h = fixture();
+  h.actions.chooseAccount(true);
+  const late = deferred<CommandContract.SearchVideo[]>();
+  h.reply(() => late.promise);
+  const pending = h.actions.runSearch({ userKeyword: "歌曲" });
+  const reset = h.actions.resetAccount();
+  assert.equal(reset.account, false);
+  assert.equal(reset.searchBusy, false);
+  assert.equal(reset.view.buttonDisabled, false);
+  assert.equal(reset.requestVersion, h.read().requestVersion + 1);
+  late.resolve(page); await pending;
+  h.actions.chooseAccount(false);
+  assert.equal(h.actions.resetAccount(), h.read(), "游客搜索不受账号变化影响");
 });

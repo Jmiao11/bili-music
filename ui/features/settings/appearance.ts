@@ -905,13 +905,14 @@ installPlaybackCallbacks({
 });
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.defaultPrevented) {
+    if (event.target instanceof Element && event.target.closest('.ds-listbox, button[role="combobox"][aria-expanded="true"]')) return;
     if (immersivePlayer.classList.contains("is-open")) {
       closeImmersive();
       return;
     }
     const state = getApplicationStore().getState();
     if (state.library.session.open || state.pages.modal !== null) return;
-    if (state.settings.session.panelOpen && !(event.target instanceof Element && event.target.closest(".ds-listbox"))) {
+    if (state.settings.session.panelOpen) {
       const mobile = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches;
       if (mobile && state.settings.session.mobileDetailOpen) {
         cancelShortcutRecording();

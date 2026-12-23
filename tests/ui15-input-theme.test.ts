@@ -59,6 +59,16 @@ test("search and settings text fields draw their background and full focus borde
     Object.keys(declarations).some(name => /^(?:background|border)(?:-|$)/.test(name))));
 });
 
+test("compound comment and search fields keep keyboard focus on their frames", () => {
+  const styles = rules(css);
+  const ring = styles.find(rule => rule.selector.includes("textarea, summary") && rule.selector.endsWith(":focus-visible"))!;
+  for (const input of [".ds-input > input", ".comment-form > textarea", ".lyrics-search-field > input", ".header-search-field > input"]) {
+    assert.ok(ring.selector.split(":not(:where(")[1].includes(input), input);
+  }
+  assert.equal(styles.find(rule => rule.selector === ".comment-form:focus-within")?.declarations["border-color"], "var(--imm-accent)");
+  assert.equal(styles.find(rule => rule.selector.endsWith(".comment-form textarea"))?.declarations.outline, "0");
+});
+
 test("image and dynamic surface tokens use neutral channels with explicit accent and cover exceptions", () => {
   const themed = rules(tokens + "\n" + css).filter(({ selector }) =>
     /\[data-theme="(?:image|dynamic)"\]/.test(selector));

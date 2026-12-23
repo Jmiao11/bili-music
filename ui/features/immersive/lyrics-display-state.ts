@@ -16,8 +16,8 @@ type LyricsLine = CommandContract.LyricLine;
 type LyricsCandidate = { songId: string; name: string; singer: string; duration: number };
 type ManualLyricsResult = LyricsCandidate & { metadata: string };
 function initialSubtitles() {
-  return { choices: [] as CommandContract.SubtitleChoice[], selected: "auto", active: null as CommandContract.SubtitleChoice | null,
-    hasMusic: false, message: "", versionScale: 1, busy: false, reason: "", alignment: null as CommandContract.LyricAlignment | null,
+  return { choices: [] as CommandContract.SubtitleChoice[], selected: "", manual: false, active: null as CommandContract.SubtitleChoice | null,
+    musicLabel: "", message: "", versionScale: 1, busy: false, reason: "", alignment: null as CommandContract.LyricAlignment | null,
     reference: null as CommandContract.SubtitleChoice | null };
 }
 function initialLyricsDisplayState() {

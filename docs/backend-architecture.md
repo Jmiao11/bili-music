@@ -13,6 +13,7 @@ F2a：main_window.rs 提供 main_window_ready 与 5000ms 一次性 watchdog。�
 | resolve.rs | prepare / cancel 命令、ResolveCoordinator、AudioResponse、debug 本地流注册；依赖 state、audio_cache、guest_playurl、proxy、ytdlp_adapter。 |
 | guest_playurl.rs | 同一客户端的游客身份、WBI 缓存、视频/分P信息与音频直链解析和探测；输出核心库 StreamAudioInfo。 |
 | wbi.rs | 共用 WBI key 获取与参数签名；guest 与 search 复用算法。 |
+| search.rs、account/search.rs | 搜索请求、按身份隔离的原始结果缓存与受限状态；游客沿用共用客户端，账号搜索走账号会话。规则见[搜索状态](design/search-state.md)。 |
 | state.rs | AppState 和 auto / guest / yt-dlp 运行时模式；保存共享游客客户端与解析协调器。 |
 | src/lib.rs | Cargo workspace 核心库：yt-dlp 音频直链解析、取消、既有资源路径策略。遗留 download_bilibili_audio 不是真实播放入口。 |
 

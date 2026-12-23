@@ -2,9 +2,12 @@ use super::{
     build_taste_profile, filter_known_bvids, generate_search_intents, order_videos_by_bvids,
     read_ai_config, rerank_candidates, AiConfig, SearchIntent,
 };
-use crate::search::{is_search_restricted_error, SearchClient, SearchVideo};
+use crate::search::{
+    is_search_restricted_error, SearchClient, SearchRequest, SearchSource, SearchVideo,
+};
 use std::collections::HashSet;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::time::{timeout_at, Instant};
 
@@ -44,6 +47,7 @@ trait Dependencies: Sync {
 struct RealDependencies<'a> {
     search: &'a SearchClient,
     config: AiConfig,
+    searched: AtomicBool,
 }
 
 impl Dependencies for RealDependencies<'_> {
@@ -52,7 +56,15 @@ impl Dependencies for RealDependencies<'_> {
     }
 
     async fn search(&self, keyword: &str) -> Result<Vec<SearchVideo>, String> {
-        self.search.search_videos(keyword).await
+        // 只有首个关键词算用户主动发起，之后一旦受限便停止本批。
+        let manual = !self.searched.swap(true, Ordering::Relaxed);
+        self.search
+            .search_page(SearchRequest {
+                source: SearchSource::Recommendation,
+                manual,
+                ..SearchRequest::new(keyword)
+            })
+            .await
     }
 
     async fn rerank(
@@ -90,7 +102,11 @@ pub(super) async fn generate(
     let config = read_ai_config(&crate::storage::lock_storage()?)?;
     let result = generate_with_dependencies(
         &profile,
-        &RealDependencies { search, config },
+        &RealDependencies {
+            search,
+            config,
+            searched: AtomicBool::new(false),
+        },
         deadline,
         BUDGET,
     )
@@ -319,12 +335,15 @@ mod tests {
             .split("#[cfg(test)]")
             .next()
             .unwrap();
-        assert!(adapter.contains("self.search.search_videos(keyword).await"));
+        assert!(adapter.contains("..SearchRequest::new(keyword)"));
         let client = include_str!("../search.rs");
-        assert!(client.contains("self.search_videos_page(keyword, 1, None, None, None, true)"));
-        assert!(
-            client.contains("params.insert(\"tids\".to_owned(), tids.unwrap_or(0).to_string())")
+        assert!(client.contains("params.insert(\"tids\".to_owned(), key.tids.to_string())"));
+        let request = SearchRequest::new("词");
+        assert_eq!(
+            (request.page, request.tids, request.rerank),
+            (1, None, true)
         );
+        assert!(request.order.is_none() && request.sort_mode.is_none());
     }
 
     #[test]

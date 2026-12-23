@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FloatingBackdrop from "../../settings/components/FloatingBackdrop.vue";
 import Icon from "../../../app/components/Icon.vue";
 
 defineProps<{
@@ -13,7 +14,8 @@ defineProps<{
 }>();
 </script>
 <template>
-  <div class="track-batch-bar ds-glass" :class="{ 'track-batch-bar--compact': compact }" role="toolbar" :aria-label="`已选择 ${count} 项的批量操作`">
+  <div class="track-batch-bar ds-popover" :class="{ 'track-batch-bar--compact': compact }" role="toolbar" :aria-label="`已选择 ${count} 项的批量操作`">
+    <FloatingBackdrop :surface="compact ? 'queueBatch' : 'batch'" />
     <span class="track-batch-count ds-label">已选 {{ count }} 项</span>
     <div class="track-batch-controls">
       <button type="button" class="ds-btn ds-btn--sm ds-body" @click="onAddToPlaylist">

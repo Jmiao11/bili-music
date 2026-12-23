@@ -43,7 +43,7 @@ function submit() {
 <template>
   <DsDialog id="interaction-dialog" open :hidden="false" title-id="interaction-title" :title="title[dialog.kind]"
     subtitle-id="interaction-video" :subtitle="entry.video?.name + ' · ' + dialog.bvid"
-    panel-class="settings-panel panel interaction-panel" :surface-style="background.surfaces?.account"
+    panel-class="settings-panel panel interaction-panel" :surface-style="background.surfaces?.interaction"
     :show-backdrop="theme === 'image' || theme === 'dynamic'" :background="background" :on-geometry="onGeometry"
     :mask-ref="node => mask = node" :on-close="onInteract.closeDialog"
     @keydown.esc.stop.prevent="onInteract.closeDialog" @keydown.tab="trapFocus($event, mask!)" @click.self="onInteract.closeDialog">

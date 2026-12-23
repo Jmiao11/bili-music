@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FloatingBackdrop from "../../settings/components/FloatingBackdrop.vue";
 import SearchSuggestions from "./SearchSuggestions.vue";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import { computed } from "vue";
@@ -30,7 +31,8 @@ function focusOut(event: FocusEvent): void { props.callbacks.closeSearchHistory(
                   <span class="search-hint sr-only">BV 号自动识别</span>
                   <button id="search-button" class="ds-btn ds-btn--primary ds-label" type="submit" :disabled="disabled ?? undefined">搜索</button>
                 </div>
-                <div v-if="history.length || hot?.length" class="search-history header-search-panel" @mousedown.prevent>
+                <div v-if="history.length || hot?.length" class="search-history header-search-panel ds-popover" @mousedown.prevent>
+                  <FloatingBackdrop surface="history" />
                   <SearchSuggestions :history="history" :hot="hot" :selected="search.historyIndex"
                     @select="callbacks.selectSearchHistory" @remove="callbacks.deleteSearchHistory" @clear="callbacks.clearSearchHistory" />
                 </div>

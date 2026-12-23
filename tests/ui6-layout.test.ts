@@ -64,18 +64,24 @@ test("divider drag changes only the adjacent fixed width and stops at both limit
 });
 
 test("floating geometry port owns and releases only its surface observer and scroll", () => {
-  let observed: unknown, disconnected=0, renders=0, callback: (()=>void)|undefined;
+  let observed: unknown, disconnected=0, renders=0, callback: (()=>void)|undefined, moved: (()=>void)|undefined, popper: unknown, wrapper: object|null=null;
   const listeners=new Map<string,()=>void>();
   const context=vm.createContext({
     ResizeObserver:class {constructor(cb:()=>void){callback=cb;}observe(node:unknown){observed=node;}disconnect(){disconnected++;}},
+    MutationObserver:class {constructor(cb:()=>void){moved=cb;}observe(node:unknown){popper=node;}disconnect(){disconnected++;}},
     refreshPresentation(){renders++;}
   });
   vm.runInContext(readFileSync(fileURLToPath(new URL("../ui/features/settings/dynamic-background.ts",import.meta.url)),"utf8"),context);
-  const surface={matches:()=>true,addEventListener:(name:string,fn:()=>void)=>listeners.set(name,fn),removeEventListener:(name:string)=>listeners.delete(name)};
+  const surface={matches:()=>true,closest:()=>wrapper,addEventListener:(name:string,fn:()=>void)=>listeners.set(name,fn),removeEventListener:(name:string)=>listeners.delete(name)};
   context.node={parentElement:surface};
   const dispose=vm.runInContext("observeFloatingSurface(node)",context) as ()=>void;
   assert.equal(observed,surface); callback?.();listeners.get("scroll")?.();assert.equal(renders,2);
-  dispose();assert.equal(disconnected,1);assert.equal(listeners.size,0);
+  dispose();assert.equal(disconnected,1);assert.equal(listeners.size,0);assert.equal(popper,undefined);
+
+  wrapper={}; // Reka 菜单移动时只改外层元素，也要重新取样
+  const disposeMenu=vm.runInContext("observeFloatingSurface(node)",context) as ()=>void;
+  assert.equal(popper,wrapper); moved?.();assert.equal(renders,3);
+  disposeMenu();assert.equal(disconnected,3);assert.equal(listeners.size,0);
 });
 
 test("抽屉透明贴边，主区同步裁剪，其他浮层保留独立表面",()=>{

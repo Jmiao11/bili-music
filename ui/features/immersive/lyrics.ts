@@ -114,6 +114,11 @@ function initializeLyrics() {
   function startSubtitles(force = false) {
     if (!invoke || !currentBvid || !lyricsSurface || !immersiveVisible() || model().status === "blocked" ||
         model().status === "loading" || model().status === "idle" || subtitles) return;
+    const hasMusic = Boolean(music.length || plain.length);
+    const source = matchInfo?.source;
+    const platform = source === "vkeys" ? "QQ 音乐" : source === "lrclib" ? "LRCLIB" : source === "import" ? "导入" : "歌词";
+    const sync = plain.length ? "纯文本" : matchInfo?.sync === "word" ? "逐字" : "逐行";
+    display.subtitles({ musicLabel: hasMusic ? platform + " · " + sync : "", selected: hasMusic ? "music" : "", versionScale });
     const { account } = store.getState();
     if (account.loggingOut) return;
     if (account.health === "restricted") {
@@ -123,15 +128,18 @@ function initializeLyrics() {
     const scope = { bvid: currentBvid, cid: currentCid, generation: account.generation, loggedIn: account.status === "authenticated" };
     const version = lyricsRequestVersion;
     const revision = offsetRevision;
-    const hasMusic = Boolean(music.length || plain.length);
     const session = createSubtitleSession({
-      scope, invoke, display, songId, music, hasMusic, versionScale, source: matchInfo?.source ?? "unknown",
+      scope, invoke, display, songId, music, hasMusic, versionScale, source: source ?? "unknown",
+      pending: Boolean(model().bestCandidate),
       duration: audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : lyricsOptions(false).duration,
       enabled: force || store.getState().settings.lyrics.autoAlign,
       valid: () => session === subtitles && lyricsSurface && immersiveVisible() && isCurrentRequest(version, scope.bvid, scope.cid),
       canAlign: () => revision === offsetRevision && Boolean(songId) && !matchInfo?.userCalibrated && !matchInfo?.originalTiming,
       show(choice, rows) {
-        if (!choice) return showMusic();
+        if (!choice) {
+          if (lines !== music) showMusic();
+          return;
+        }
         display.setCalibrationOpen(false);
         display.setTapCalibrateMode(false);
         display.setMatchMeta({ matchInfo: null, userCalibrated: false, timeScale: 1, wordSyncReliable: false,
@@ -152,17 +160,17 @@ function initializeLyrics() {
       },
     });
     subtitles = session;
-    display.subtitles({ hasMusic, versionScale });
     void session.start(force);
   }
 
-  function setMusic(id: string) {
+  function setMusic(id: string, manual = false) {
     resetSubtitles();
     songId = id;
     music = lines;
     plain = [...model().plainLines];
     versionScale = matchInfo?.timeScale ?? 1;
     startSubtitles();
+    if (manual) void subtitles?.select("music");
   }
 
   function resetAutomatic() {
@@ -964,7 +972,7 @@ function initializeLyrics() {
       render(parsed);
       showResolvedActions(songName, singer, previousCandidates);
       loadedTrackKey = currentTrackKey();
-      setMusic(candidate.songId);
+      setMusic(candidate.songId, true);
     } catch (error) {
       if (!isCurrentRequest(version, bvid, cid)) return;
       console.warn("加载已选歌词失败：", error);

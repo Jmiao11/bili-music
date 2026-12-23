@@ -251,7 +251,7 @@ interface CommandMap {
   clear_video_pages_cache: { args: undefined; result: number };
   cancel_prepare_audio: { args: undefined; result: null };
   debug_register_local_stream: { args: { path: string }; result: string };
-  search_videos: { args: { keyword: string; page?: number | null; tids?: number | null; order?: string | null; sortMode?: string | null; rerank: boolean }; result: CommandContract.SearchVideo[] };
+  search_videos: { args: { keyword: string; page?: number | null; tids?: number | null; order?: string | null; sortMode?: string | null; rerank: boolean; source?: "suggest" | "channel" | null; manual?: boolean | null; account?: boolean | null }; result: CommandContract.SearchVideo[] };
   get_search_state: { args: undefined; result: CommandContract.SavedSearchState };
   write_search_state: { args: { page: CommandContract.SearchStatePage }; result: CommandContract.SearchStateHistoryItem[] };
   delete_search_state_history: { args: { keyword: string }; result: CommandContract.SearchStateHistoryItem[] };

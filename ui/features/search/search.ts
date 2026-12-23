@@ -70,6 +70,7 @@ function getSearchSnapshot() { return getApplicationStore().getState().search; }
 function renderSearchResults(): void { getSearchActions().refreshResults(); }
 function updateMusicTabs(): void { getSearchActions().refreshDivision(); }
 function setSearchDivision(tids: number): void { getSearchActions().chooseDivision(tids); }
+function setSearchAccount(account: boolean): void { getSearchActions().chooseAccount(account); }
 function setSearchSort(sortMode: string): void { getSearchActions().chooseSort(sortMode); }
 function resetSearchForBv(): number { return getSearchActions().resetForBv(); }
 function setSearchPlaybackBusy(busy: boolean): void { getSearchActions().setPlaybackBusy(busy); }
@@ -185,7 +186,7 @@ function onSearchScroll(): void {
   }
 }
 
-function onSearchFilterKey(event: KeyboardEvent, callbacks: Pick<PageCallbacks, "division" | "sort">): void {
+function onSearchFilterKey(event: KeyboardEvent, callbacks: Pick<PageCallbacks, "division" | "sort" | "searchAccount">): void {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !(event.target instanceof HTMLElement)) return;
   const group = event.target.closest("#view-search .search-tab-group");
   if (!group) return;
@@ -205,6 +206,7 @@ function onSearchFilterKey(event: KeyboardEvent, callbacks: Pick<PageCallbacks, 
   tab.focus();
   if (tab.dataset.tids !== undefined) callbacks.division(tab.dataset.tids);
   else if (tab.dataset.sortMode !== undefined) callbacks.sort(tab.dataset.sortMode);
+  else if (tab.dataset.identity !== undefined) callbacks.searchAccount(tab.dataset.identity === "account");
 }
 
 function onSearchHistoryKey(event: KeyboardEvent): boolean {
@@ -225,4 +227,4 @@ function onSearchHistoryKey(event: KeyboardEvent): boolean {
   return true;
 }
 
-export { appendSearchDisplay, clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, fillSearchMetadata, getSearchSnapshot, initializeSearchState, loadMoreSearchResults, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, recognizeSearchBv, refreshSearchFromSidebar, renderSearchResults, resetSearchForBv, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchPlaybackBusy, setSearchSort, showSearchHistory, updateMusicTabs };
+export { appendSearchDisplay, clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, fillSearchMetadata, getSearchSnapshot, initializeSearchState, loadMoreSearchResults, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, recognizeSearchBv, refreshSearchFromSidebar, renderSearchResults, resetSearchForBv, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchAccount, setSearchDivision, setSearchPlaybackBusy, setSearchSort, showSearchHistory, updateMusicTabs };

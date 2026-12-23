@@ -144,7 +144,7 @@ UI-12 起，track-columns.ts 读取所选固定列的实际宽度作为拖动起
 
 FloatingBackdrop仅为公开Vue生命周期/ref导入新增一条精确vueImports登记；未放宽其他SFC的导入或原生写权。
 
-播放栏音质菜单沿用该浮层端口；仅展开时以 playerQualityRefs 中的 button/menu typed ref 读取几何、contains 与选项焦点。root-playback.ts 在打开期间安装 document click/keydown 和 window resize，关闭配对移除；焦点操作仍属于控制器。菜单在 AppShell 独立渲染，FloatingBackdrop 复用原 ResizeObserver，质量浮层只新增一个几何查询条目，无原生显示写入或启动监听。菜单只调用既有音质设置 action，不进入播放/取流状态机。
+操作菜单统一由 `DsMenu` 承接 Reka UI：按钮触发用 DropdownMenu 并以按钮元素为锚点，右键用 ContextMenu 并以指针坐标为锚点。定位、翻转、边界避让、键盘导航和外部点击由 Reka 处理。`DsMenu` 只负责打开时聚焦、关闭时同步归还焦点，以及触发位置随列表滚走时收起。`track-context-menu.ts` 与 `playbackDisplay.audioQualityMenu` 只保存打开状态，不保存坐标。Reka 移动菜单时只改外层元素的 style，observeFloatingSurface 为此增加条件 MutationObserver，关闭时断开。音质菜单只调用既有音质设置 action，不进入播放/取流状态机。
 
 ### Q-3b 播放队列抽屉
 

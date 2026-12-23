@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { openSelect, selectKey } from "./controls-settings-fixture.ts";
 import { fixture as realFixture, deferred, responses, videoMeta } from "./tracks-fixture.ts";
 const track = { bvid: "BV1234567890", title: "曲目甲", uploader: "作者", thumbnailUrl: "", durationSeconds: 60, playCount: 0, pubdate: 0, addedAt: "" };
 
@@ -685,6 +686,31 @@ function channelTracks(base: number, count: number) {
   }));
 }
 
+test("更多频道通过页面菜单切换频道并返回焦点", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  h.reply(command => command === "get_ai_config" ? Promise.resolve({ hasKey: false }) : responses()(command));
+  await h.home.refreshAiKeyState();
+  const trigger = h.doc.querySelector<HTMLButtonElement>('.channel-more[role="combobox"]');
+  assert.ok(trigger);
+  assert.equal(h.doc.querySelector("select"), null);
+  assert.equal(trigger.textContent?.trim(), "更多频道");
+  const list = await openSelect(h, trigger);
+  assert.equal(list.closest("[data-reka-popper-content-wrapper]")?.parentElement, h.doc.body);
+  assert.equal(list.classList.contains("ds-popover"), true);
+  for (const theme of ["dynamic", "light", "image", "dark"]) {
+    h.store.actions.settings.setTheme(theme, false);
+    await h.microtasks();
+    assert.equal(!!list.querySelector(".floating-backdrop"), theme === "dynamic" || theme === "image", theme);
+    assert.equal(list.querySelector(".floating-image, .dynamic-background"), null, "无背景数据时只用主题底色");
+  }
+  await selectKey(h, h.doc.activeElement!, "End");
+  await selectKey(h, h.doc.activeElement!, "Enter");
+  assert.equal(h.store.getState().home.channel, "classical");
+  assert.equal(trigger.textContent?.trim(), "古风");
+  assert.equal(h.doc.activeElement, trigger);
+});
+
 test("音乐频道按分区加载且缓存独立，过期刷新失败保留旧数据，浏览不改搜索和队列", async t => {
   const h = await realFixture();
   t.after(h.dispose);
@@ -744,6 +770,8 @@ test("音乐频道换批、详情排序和分页不丢失原有队列，点击�
   await click(".channel-footer button:last-child");
   assert.equal(h.doc.querySelector(".channel-track strong")?.textContent, "频道作品 105");
   await click(".channel-preview header > button");
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, 1, "首次进入频道只请求一页");
+  await click(".channel-detail .channel-footer button");
   await click(".channel-detail .discover-tabs button:nth-child(2)");
   assert.equal(h.doc.querySelector(".channel-list strong")?.textContent, "频道作品 139");
   await click(".channel-list .discover-song");
@@ -839,17 +867,17 @@ test("频道风控冷却与顶栏即时搜索共享，中途受限保留已得�
     if (command === "get_ai_config") return { hasKey: false };
     if (command !== "search_videos") return base(command);
     if (restrict && args.keyword === "游戏原声") throw "SEARCH_TEMPORARILY_RESTRICTED:30";
-    return channelTracks(args.keyword === "动漫主题曲" ? 200 : 240, 20);
+    return args.keyword === "动漫主题曲" ? channelTracks(200, 8) : channelTracks(240, 20);
   });
   await h.home.refreshAiKeyState();
   await h.store.actions.discovery.select("acg");
   const searchCalls = () => h.calls.filter(call => call.command === "search_videos");
   assert.equal(searchCalls().length, 2, "第二关键词触发风控后立即停止第三关键词请求");
-  assert.equal(h.store.getState().home.channels.acg.tracks.length, 20, "首屏部分已返回曲目被保留");
+  assert.equal(h.store.getState().home.channels.acg.tracks.length, 8, "首屏部分已返回曲目被保留");
   assert.match(h.store.getState().home.channels.acg.error, /30 秒/);
 
   h.store.actions.header.query("即时搜索词");
-  await h.advance(201);
+  await h.advance(451);
   assert.equal(searchCalls().length, 2, "顶栏即时搜索共享频道触发的风控冷却");
   assert.match(h.store.getState().header.error, /限制了搜索/);
 
@@ -863,9 +891,30 @@ test("频道风控冷却与顶栏即时搜索共享，中途受限保留已得�
   assert.equal(h.store.getState().home.channels.cover.error, "");
   assert.equal(h.store.getState().home.channels.cover.tracks.length, 20);
   h.store.actions.header.query("恢复搜索");
-  await h.advance(201);
+  await h.advance(451);
   assert.equal(h.store.getState().header.error, "");
   assert.equal(h.store.getState().header.results.length, 20);
+});
+
+test("多关键词频道每次只取一个关键词，翻页轮换，首个请求标记为用户主动", async t => {
+  const h = await realFixture();
+  t.after(h.dispose);
+  const base = responses();
+  let next = 0;
+  h.reply(async (command) => {
+    if (command === "get_ai_config") return { hasKey: false };
+    if (command !== "search_videos") return base(command);
+    return channelTracks(300 + 20 * next++, 20);
+  });
+  await h.home.refreshAiKeyState();
+  await h.store.actions.discovery.select("acg");
+  for (let i = 0; i < 3; i++) await h.store.actions.discovery.load("more");
+  const requests = h.calls.filter(call => call.command === "search_videos").map(call => [call.args.keyword, call.args.page, call.args.source, call.args.manual]);
+  assert.deepEqual(requests, [
+    ["动漫主题曲", 1, "channel", undefined], ["游戏原声", 1, "channel", true],
+    ["ACG 音乐", 1, "channel", true], ["动漫主题曲", 2, "channel", true],
+  ]);
+  assert.equal(h.store.getState().home.channels.acg.tracks.length, 80);
 });
 
 test("快速切走多关键词频道时，停止后台频道继续发起后续关键词请求", async t => {
@@ -924,7 +973,7 @@ test("并发旧请求晚归成功不解除活跃冷却，分页重试与 AI 推�
   assert.match(h.store.getState().home.channels.folk.error, /40 秒/);
 
   h.store.actions.header.query("冷却中查询");
-  await h.advance(200);
+  await h.advance(450);
   assert.equal(beforeCalls(), countAfterRace);
   assert.match(h.store.getState().header.error, /40 秒/);
 

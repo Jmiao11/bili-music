@@ -74,7 +74,7 @@
 .ds-ib:active { transform: scale(.92); }
 .ds-ib svg { width: var(--ds-icon); height: var(--ds-icon); fill: currentColor; }
 .ds-ib svg.ui-icon { fill: none; }
-:is(.ds-btn, .ds-ib, .ds-select):disabled { opacity: .4; cursor: default; pointer-events: none; }
+:is(.ds-btn, .ds-ib, .ds-select, .ds-menu-trigger):disabled { opacity: .4; cursor: default; pointer-events: none; }
 #app :is(.ds-btn, .ds-ib, .ds-select, .ds-seg button, .ds-range, .settings-nav-item, .theme-card):focus-visible,
 .ds-switch input:focus-visible + span,
 .ds-swatch input:focus-visible + .ds-swatch-color {
@@ -115,8 +115,8 @@
   color: var(--ds-text);
   transition: box-shadow var(--ds-t-fast) var(--ds-ease);
 }
-#app .ds-input:not(.search-field > input):hover, .ds-select:hover { background: var(--ds-sel); }
-#app .ds-input:not(.search-field > input):focus-within, .ds-select[aria-expanded="true"] {
+#app .ds-input:not(.search-field > input):hover, .ds-select:hover, .ds-select[aria-expanded="true"] { background: var(--ds-sel); }
+#app .ds-input:not(.search-field > input):focus-within, :root:not([data-pointer-focus]) #app .ds-select:focus-visible {
   background: var(--ds-hover);
   /* stylelint-disable-next-line ds/color -- 焦点外晕取当前 ink 的 24% */
   box-shadow: inset 0 0 0 1px var(--ds-ink), 0 0 0 3px color-mix(in oklab, var(--ds-ink) 24%, transparent);
@@ -156,15 +156,17 @@
 #app .search-field > svg { width: var(--ds-space-4); height: var(--ds-space-4); }
 #app .library-filter-bar > .ds-input { flex: 1; max-width: max-content; }
 .ds-select-value { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ds-select svg, .ds-option svg, .ds-swatch svg {
+.ds-select svg, .ds-menu-trigger svg, .ds-option svg, .ds-swatch svg {
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .ds-select svg, .ds-option svg { width: var(--ds-radius-lg); height: var(--ds-radius-lg); flex: none; }
-.ds-select svg { color: var(--ds-text-3); transition: transform var(--ds-t-base) var(--ds-ease-emph); }
-.ds-select[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ds-select svg { color: var(--ds-text-3); }
+.ds-menu-trigger svg { flex: none; width: var(--ds-space-3); height: var(--ds-space-3); }
+:is(.ds-select, .ds-menu-trigger, .player-quality-button) svg { transition: transform var(--ds-t-base) var(--ds-ease-emph); }
+:is(.ds-select, .ds-menu-trigger, .player-quality-button)[aria-expanded="true"] svg { transform: rotate(180deg); }
 :root[data-theme="light"] .ds-select,
 :root[data-theme="light"] .ds-input,
 :root[data-theme="image"][data-image-scheme="light"] .ds-select,
@@ -172,29 +174,43 @@
 :root[data-theme="image"] [data-image-region-scheme="light"] .ds-select,
 :root[data-theme="image"] [data-image-region-scheme="light"] .ds-input { color-scheme: light; }
 
-.ds-glass {
-  color: var(--ds-text);
-  background: linear-gradient(var(--ds-glass-sheen), transparent), var(--ds-glass-tint);
-  -webkit-backdrop-filter: blur(var(--ds-glass-blur)) saturate(var(--ds-glass-saturate)) brightness(var(--ds-glass-brightness));
-  backdrop-filter: blur(var(--ds-glass-blur)) saturate(var(--ds-glass-saturate)) brightness(var(--ds-glass-brightness));
-  box-shadow: var(--ds-shadow-glass);
+.ds-popover {
+  isolation: isolate;
+  color: var(--text);
+  background: var(--ds-floating-base);
+  border-radius: var(--r-md);
+  box-shadow: var(--dialog-shadow);
 }
-.ds-pop {
-  padding: var(--ds-space-1);
-  border: 1px solid var(--ds-glass-rim-low);
-  border-radius: var(--ds-radius-lg);
-  transform-origin: var(--reka-select-content-transform-origin, top center);
-  animation: ds-pop-enter var(--ds-t-base) var(--ds-ease-emph);
+.ds-popover > .floating-backdrop {
+  clip-path: none;
+  overflow: hidden;
+  border-radius: inherit;
+  transform: translateY(var(--floating-scroll, 0));
 }
-@keyframes ds-pop-enter { from { opacity: 0; transform: scale(.96); } }
+.ds-menu {
+  position: relative;
+  z-index: var(--ds-z-menu);
+  max-height: var(--reka-popper-available-height);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  outline: 0;
+}
 [data-reka-popper-content-wrapper]:has(> .ds-listbox) { z-index: var(--ds-z-window); }
 .ds-listbox {
+  position: relative;
+  padding: var(--ds-space-1);
   z-index: var(--ds-z-window);
   width: var(--reka-select-trigger-width);
+  min-width: min(calc(var(--ds-space-10) * 4), var(--reka-select-content-available-width));
   max-height: min(var(--ds-listbox-max), var(--reka-select-content-available-height));
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+.ds-listbox--menu {
+  width: max-content;
+  max-width: min(24em, var(--reka-select-content-available-width));
 }
 .ds-select-viewport { overscroll-behavior: contain; scrollbar-width: thin; }
 .ds-option {
@@ -211,6 +227,7 @@
 }
 .ds-option > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-option:hover, .ds-option[data-highlighted] { background: var(--ds-sel); }
+.ds-option:focus:not(:focus-visible), :root[data-pointer-focus] .ds-option:focus { outline: none; }
 .ds-option[aria-selected="true"] { color: var(--ds-ink); font-weight: var(--ds-weight-500); }
 .ds-option[aria-disabled="true"] { opacity: .4; pointer-events: none; }
 
@@ -1004,20 +1021,12 @@
 
 /* 曲目上下文菜单（DsMenu）、批量操作栏、统一列表页头 */
 .track-context-menu {
-  position: fixed;
-  z-index: var(--ds-z-menu);
   min-width: 196px;
   max-width: min(260px, calc(100vw - var(--ds-space-4)));
   padding: var(--ds-space-1);
-  border: 1px solid var(--ds-glass-rim-low);
-  border-radius: var(--ds-radius-lg);
-  background: var(--surface);
-  box-shadow: var(--ds-shadow-glass);
   display: flex;
   flex-direction: column;
   gap: 2px;
-  overflow: hidden;
-  isolation: isolate;
 }
 .track-menu-header {
   position: relative;
@@ -1047,7 +1056,7 @@
   background: var(--ds-sel);
   outline: 0;
 }
-.track-menu-item:disabled {
+.track-menu-item[data-disabled] {
   opacity: .4;
   cursor: default;
   pointer-events: none;
@@ -1074,11 +1083,10 @@
   gap: var(--ds-space-2);
   max-width: calc(100vw - var(--ds-space-6));
   padding: var(--ds-space-2) var(--ds-space-3);
-  border: 1px solid var(--ds-field-line);
-  border-radius: var(--ds-radius-xl);
 }
 .track-batch-bar--compact {
-  position: static;
+  position: relative;
+  box-shadow: none;
   left: auto;
   bottom: auto;
   transform: none;
@@ -1138,13 +1146,12 @@
     transform: none;
     max-width: none;
     flex-wrap: wrap;
-    border-radius: var(--ds-radius-lg);
   }
 }
 
 @media (pointer: coarse) {
   #app .ds-settings-card > summary { min-height: var(--ds-touch); }
-  :is(.ds-btn, .ds-ib, .ds-select, .ds-option, .ds-seg button, .ds-swatch, .ds-range, .ds-switch) {
+  :is(.ds-btn, .ds-ib, .ds-select, .ds-menu-trigger, .player-quality-button, .ds-option, .ds-seg button, .ds-swatch, .ds-range, .ds-switch) {
     min-width: var(--ds-touch);
     min-height: var(--ds-touch);
   }
@@ -1152,11 +1159,8 @@
   .track-menu-item { min-height: var(--ds-touch); }
   .track-batch-bar .ds-btn { min-height: var(--ds-touch); }
 }
-@media (prefers-reduced-transparency: reduce) {
-  .ds-glass { background: var(--ds-glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
 @media (prefers-reduced-motion: reduce) {
-  :is(.ds-pop, .ds-input, .ds-select, .ds-select svg, .ds-swatch-color, .ds-switch span, .ds-switch span::after) {
+  :is(.ds-listbox, .ds-input, .ds-menu-trigger, .ds-menu-trigger svg, .player-quality-button svg, .ds-select, .ds-select svg, .ds-swatch-color, .ds-switch span, .ds-switch span::after) {
     transition: none;
     animation: none;
   }

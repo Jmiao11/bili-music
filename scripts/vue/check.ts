@@ -35,6 +35,7 @@ const vueImports: Record<string, string[]> = {
   "ui/features/settings/components/SettingsAboutSection.vue": ["vue"],
   "ui/features/tracks/components/ListHost.vue": ["vue"],
   "ui/app/components/Sidebar.vue": ["vue"],
+  "ui/app/components/AppShell.vue": ["vue"],
   "ui/features/interactions/CommentItem.vue": ["vue"],
   "ui/features/interactions/CommentPanel.vue": ["vue"],
   "ui/features/interactions/InteractionDialog.vue": ["vue"],

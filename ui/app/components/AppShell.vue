@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { computed, provide } from "vue";
 import { accountMid } from "../../features/account/account-state.ts";
-import type { mainWindowRefs } from "../../platform/main-window-refs.ts";
+import { playerQualityRefs, type mainWindowRefs } from "../../platform/main-window-refs.ts";
 import type { draftBindings } from "../../platform/draft-ports.ts";
 import type { QueueDrawerView } from "../../features/playback/queue-drawer-view.ts";
 import type { queueDrawerCallbacks } from "../../features/playback/queue-drawer.ts";
@@ -51,7 +52,7 @@ import LibraryPageHeader from "../../features/tracks/components/LibraryPageHeade
 import TrackBatchBar from "../../features/tracks/components/TrackBatchBar.vue";
 import TrackContextMenu from "../../features/tracks/components/TrackContextMenu.vue";
 import type { BatchBarModel, RootLists } from "../../features/tracks/root-lists.ts";
-import { bindTrackContextMenuRef, closeTrackContextMenu, type TrackContextMenuState } from "../../features/tracks/track-context-menu.ts";
+import { closeTrackContextMenu, type TrackContextMenuState } from "../../features/tracks/track-context-menu.ts";
 import CollectionToolbar from "../../features/collections/components/CollectionToolbar.vue";
 import DynamicBackground from "../../features/settings/components/DynamicBackground.vue";
 import WindowTitlebar from "./WindowTitlebar.vue";
@@ -69,7 +70,7 @@ const searchColumns = ["plays", "pubdate", "duration"] as const;
 const playsColumns = ["plays", "duration"] as const;
 const libraryColumns = ["duration"] as const;
 
-defineProps<{
+const props = defineProps<{
   drawer: QueueDrawerView;
   drawerCallbacks: typeof queueDrawerCallbacks;
   contextMenu: TrackContextMenuState | null;
@@ -96,6 +97,16 @@ defineProps<{
   accountCallbacks: AccountCallbacks;
   playback: PlaybackControls;
 }>();
+
+provide("floatingArtwork", computed(() => {
+  const { settings } = props.snapshot;
+  if (settings.theme === "image" && props.foreground && settings.background?.dataUrl) return "image";
+  if (settings.theme === "dynamic" && props.background.artworks?.[props.background.front]) return "dynamic";
+}));
+provide("popoverBackground", computed(() => {
+  const theme = props.snapshot.settings.theme;
+  return theme === "image" || theme === "dynamic" ? props.background : undefined;
+}));
 </script>
 <template>
     <link rel="stylesheet" :href="tokensHref" />
@@ -188,9 +199,10 @@ defineProps<{
             </section>
 
             <section class="search-results-panel" aria-label="搜索结果">
-              <SearchTabs :tids="snapshot.search.tids" :sort="snapshot.search.sortMode" :active="shell.currentView === 'search'" :callbacks="pageCallbacks" />
+              <SearchTabs :tids="snapshot.search.tids" :sort="snapshot.search.sortMode" :active="shell.currentView === 'search'" :logged-in="!!accountMid(snapshot.account)" :account="snapshot.search.account" :callbacks="pageCallbacks" />
 
               <p v-if="shell.searchAlert" id="search-alert" class="search-status search-alert" role="status" aria-live="polite">{{ shell.searchAlert }}</p>
+              <button v-if="snapshot.search.restricted && !snapshot.search.account && accountMid(snapshot.account)" id="search-use-account" class="ds-btn ds-btn--sm ds-label" type="button" @click="pageCallbacks.searchAccount(true)">改用账号搜索</button>
 
               <header class="list-head search-results-head">
                 <div>
@@ -428,25 +440,23 @@ defineProps<{
       </main>
     </div>
 
-    <TrackBatchBar
-      v-if="batchBar"
-      :count="batchBar.count"
-      :on-add-to-playlist="batchBar.onAddToPlaylist"
-      :on-add-to-queue="batchBar.onAddToQueue"
-      :on-unfavorite="batchBar.onUnfavorite"
-      :on-remove-from-playlist="batchBar.onRemoveFromPlaylist"
-      :on-clear="batchBar.onClear"
-    />
+    <Teleport v-if="batchBar" to="#app">
+      <TrackBatchBar
+        :count="batchBar.count"
+        :on-add-to-playlist="batchBar.onAddToPlaylist"
+        :on-add-to-queue="batchBar.onAddToQueue"
+        :on-unfavorite="batchBar.onUnfavorite"
+        :on-remove-from-playlist="batchBar.onRemoveFromPlaylist"
+        :on-clear="batchBar.onClear"
+      />
+    </Teleport>
     <TrackContextMenu
       v-if="contextMenu"
+      :key="contextMenu.id"
       :menu="contextMenu"
       :current-bvid="snapshot.playbackDisplay.currentTrack.bvid" :bar-bvid="snapshot.playbackDisplay.renderedTrack.actionTrack?.bvid ?? ''"
       :interactions="snapshot.interactions" :on-interact="accountCallbacks.interactions" :callbacks="callbacks" :mid="accountMid(snapshot.account)"
-      :theme="snapshot.settings.theme"
-      :background="background"
-      :on-geometry="observeFloatingSurface"
-      :menu-ref="bindTrackContextMenuRef"
-      :on-close="() => closeTrackContextMenu(true)"
+      :on-close="closeTrackContextMenu"
     />
 
     <InteractionDialog v-if="snapshot.interactions.dialog" :dialog="snapshot.interactions.dialog" :state="snapshot.interactions"
@@ -455,7 +465,7 @@ defineProps<{
     <PlaybackNotice :on-geometry="observeFloatingSurface" :surface-style="background.surfaces?.notice" :background="background" :theme="snapshot.settings.theme" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" />
     <QueueDrawer :model="drawer" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />
     <PlaybackBar :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" />
-    <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu" :main-window-refs="mainWindowRefs" :preference="snapshot.settings.audioQuality" :available-audio-ids="snapshot.playbackDisplay.audioQuality.availableAudioIds" :position="snapshot.playbackDisplay.audioQualityMenu" :theme="snapshot.settings.theme" :background="background" :on-geometry="observeFloatingSurface" :on-choose="callbacks.qualityChoose" />
+    <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu && playerQualityRefs.button" :anchor="playerQualityRefs.button" :preference="snapshot.settings.audioQuality" :available-audio-ids="snapshot.playbackDisplay.audioQuality.availableAudioIds" :on-choose="callbacks.qualityChoose" :on-close="callbacks.qualityClose" />
 
     <AccountDialog
       v-if="snapshot.account.dialogOpen"

@@ -11,7 +11,7 @@ let homeHintInput: HTMLInputElement;
 let homeHintApply: HTMLButtonElement;
 let playbackBarNode: HTMLElement;
 let playerPagesButton: HTMLButtonElement;
-const playerQualityRefs = { button: null as HTMLButtonElement | null, menu: null as HTMLElement | null };
+const playerQualityRefs = { button: null as HTMLButtonElement | null };
 let resumePlayPauseButton: HTMLButtonElement;
 let favoritesList: HTMLUListElement;
 let playlistsList: HTMLUListElement;
@@ -53,7 +53,6 @@ const mainWindowRefs={
  result:(node:HTMLElement|null):void=>{if(node)playbackBarNode=node;},
  playerPagesButton:(node:HTMLButtonElement|null):void=>{if(node)playerPagesButton=node;},
  playerQualityButton:(node:HTMLButtonElement|null):void=>{playerQualityRefs.button=node;},
- playerQualityMenu:(node:HTMLElement|null):void=>{playerQualityRefs.menu=node;},
  resumePlayPauseButton:(node:HTMLButtonElement|null):void=>{if(node)resumePlayPauseButton=node;},
  favoritesList:(node:HTMLUListElement|null):void=>{if(node)favoritesList=node;},
  playlistsList:(node:HTMLUListElement|null):void=>{if(node)playlistsList=node;},

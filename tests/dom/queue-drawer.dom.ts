@@ -148,10 +148,11 @@ test("queue drawer yields Escape to the quality menu and preserves its return fo
   h.reply(responses());h.core.playListItem('search',[track(1)],0);await h.microtasks();await h.open();
   await h.click(h.node('player-audio-quality'));assert.ok(h.store.getState().playbackDisplay.audioQualityMenu);
   await h.fire(h.doc.activeElement!,'keydown',{key:'Escape'});
-  assert.equal(h.store.getState().playbackDisplay.audioQualityMenu,null);
+  assert.equal(h.store.getState().playbackDisplay.audioQualityMenu,false);
   assert.equal(h.node('queue-position').getAttribute('aria-expanded'),'true');assert.equal(h.doc.activeElement,h.node('player-audio-quality'));
   await h.fire(h.doc.activeElement!,'keydown',{key:'Escape'});
   assert.equal(h.node('queue-position').getAttribute('aria-expanded'),'false');assert.equal(h.doc.activeElement,h.node('queue-position'));
+  await nextDomEventTurn();
 });
 
 for(const present of [true,false])test(`queue drawer history member ${present?'matches frozen BV without an extra row':'is appended only when absent'}`,async t=>{

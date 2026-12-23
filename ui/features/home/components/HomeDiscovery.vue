@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from "vue";
+import DsSelect from "../../../shared/DsSelect.vue";
 import Icon from "../../../app/components/Icon.vue";
 import type { PageCallbacks } from "../../../app/root-controls.ts";
 import type { HomeSnapshot } from "../../../store/app-state.ts";
@@ -60,6 +61,7 @@ const orders = [
 ] as const;
 const feedTones: Record<HomeFeed, CoverTone> = { ai: "green", following: "teal", forYou: "purple", ranking: "coral", newSongs: "teal" };
 const extraChannels = musicChannels.slice(5);
+const extraOptions = extraChannels.map(({ id, title }) => ({ value: id, label: title }));
 
 const content = computed(() => diverseDiscoveryContent(props.home));
 const currentChannel = computed(() => musicChannels.find(item => item.id === props.home.channel) ?? musicChannels[0]);
@@ -81,8 +83,7 @@ function pickChannel(id: typeof musicChannels[number]["id"]): void {
   props.callbacks.selectChannel(id);
 }
 
-function chooseExtra(event: Event): void {
-  const id = (event.currentTarget as HTMLSelectElement).value;
+function chooseExtra(id: string): void {
   const channel = extraChannels.find(item => item.id === id);
   if (channel) pickChannel(channel.id);
 }
@@ -444,14 +445,9 @@ function seedLabel(): string {
               :aria-selected="exploreTab === 'channel' && home.channel === channel.id"
               @click="pickChannel(channel.id)"
             >{{ channel.title }}</button>
-            <label class="channel-more" :class="{ 'is-selected': extraSelected }">
-              {{ extraSelected ? currentChannel.title : '更多频道' }}<Icon name="chevronDown" :size="13" />
-              <select aria-label="更多音乐频道" :value="extraSelected ? home.channel : ''" @change="chooseExtra">
-                <option disabled value="">更多频道</option>
-                <option v-for="channel in extraChannels" :key="channel.id" :value="channel.id">{{ channel.title }}</option>
-              </select>
-            </label>
           </div>
+          <DsSelect menu class="channel-more" :class="{ 'is-selected': extraSelected }" aria-label="更多音乐频道"
+            placeholder="更多频道" :value="extraSelected ? home.channel : ''" :options="extraOptions" @change="chooseExtra" />
         </div>
 
         <section

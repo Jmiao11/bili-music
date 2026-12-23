@@ -238,6 +238,48 @@ test("quality menu hides Hi-Res when track response does not provide 30251 even 
   await h.fire(qualityButton, "click");
   const menuQualities = [...h.doc.querySelectorAll<HTMLButtonElement>("#player-quality-menu [data-quality]")].map(b => b.dataset.quality);
   assert.deepEqual(menuQualities, ["highest", "192k", "132k", "64k"]);
+  await h.fire(qualityButton, "click");
+  await nextDomEventTurn();
+});
+
+test("account search stays opt-in, answers a guest restriction only on request, and falls back to guest on logout", async t => {
+  const h = await controlsSettingsFixture();
+  t.after(h.dispose);
+  let view = guestView(), restricted = false;
+  h.reply(async (command, args) => {
+    if (command === "get_account_status") return view;
+    if (command === "account_logout") return view = guestView("missing", 2);
+    if (command !== "search_videos") return settingsReply(command, args);
+    if (restricted && !args.account) throw new Error("SEARCH_TEMPORARILY_RESTRICTED");
+    return [track(args.account ? 2 : 1)];
+  });
+  const searches = () => h.calls.filter(call => call.command === "search_videos");
+  const submit = async () => {
+    h.doc.querySelector<HTMLInputElement>("#search-keyword")!.value = "测试";
+    await h.fire(h.doc.querySelector("#search-form")!, "submit"); await h.microtasks();
+  };
+  await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
+  assert.equal(h.doc.getElementById("search-identity"), null, "guest has no identity switch");
+  view = vipView(1); await h.store.actions.account.hydrateStatus();
+  await submit();
+  assert.equal(searches().at(-1)!.args.account ?? false, false, "login keeps searching as guest");
+
+  restricted = true;
+  await submit();
+  const guestCalls = searches().length;
+  assert.equal(h.store.getState().search.restricted, true);
+  assert.equal(h.store.getState().search.account, false, "a restriction never switches identity by itself");
+  assert.match(h.doc.getElementById("search-alert")?.textContent ?? "", /暂时限制/);
+  await h.fire(h.doc.getElementById("search-use-account")!, "click"); await h.microtasks();
+  assert.equal(searches().length, guestCalls + 1);
+  assert.equal(searches().at(-1)!.args.account, true);
+  assert.equal(h.doc.querySelector('#search-identity [data-identity="account"]')?.getAttribute("aria-selected"), "true");
+  assert.equal(h.store.getState().search.results[0].bvid, track(2).bvid);
+
+  await h.store.actions.account.logout(); await h.microtasks();
+  assert.equal(h.store.getState().search.account, false);
+  assert.equal(h.doc.getElementById("search-identity"), null);
+  assert.equal(searches().length, guestCalls + 1, "logout does not replay the search as guest");
 });
 
 test("in-flight authenticated prepare_audio is discarded after logout while guest resolve survives login", async t => {

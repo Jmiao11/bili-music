@@ -282,7 +282,7 @@ test("即时搜索保留输入法草稿，动态主题遮罩独立于标题栏�
   await h.fire(input, "compositionstart");
   input.value = "山hai";
   await h.fire(input, "input", { isComposing: true });
-  await h.advance(201);
+  await h.advance(451);
   assert.equal(h.store.getState().header.results.length, 1);
   assert.equal(input.value, "山hai");
   assert.equal(h.store.getState().header.query, "山");
@@ -335,7 +335,7 @@ test("顶栏切换结果并播放相同首曲时，下一首来自新列表", as
     h.reply(responses([rootTrack(1), rootTrack(next)]));
     input.value = "关键词" + next;
     await h.fire(input, "input");
-    await h.advance(201);
+    await h.advance(451);
     if (next === 3) assert.equal(h.store.getState().playbackQueue.queue[1]?.bvid, rootTrack(2).bvid);
     await h.fire(h.doc.querySelector(".header-song-main")!, "click");
     assert.deepEqual(h.store.getState().playbackQueue.queue.map(row => row.bvid), [rootTrack(1).bvid, rootTrack(next).bvid]);

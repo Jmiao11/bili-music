@@ -17,8 +17,7 @@ import { createRecentActions, initialRecentState } from "../features/recent/rece
 import { createStateStore } from "./state-store.ts";
 import type { DeepReadonly, StoreOptions } from "./state-store.ts";
 import { normalizeTrack } from "../shared/track-utils.ts";
-import { createSearchActions, DEFAULT_MUSIC_TIDS, initialSearchState, searchRestrictionMessage, searchRestrictionSeconds } from "../features/search/search-state.ts";
-import type { SearchCooldownPort } from "../features/search/search-state.ts";
+import { createSearchActions, createSearchCooldown, DEFAULT_MUSIC_TIDS, initialSearchState, searchRestrictionMessage, searchRestrictionSeconds } from "../features/search/search-state.ts";
 import { createHeaderSearchActions, initialHeaderSearch } from "../features/search/header-search-state.ts";
 import { createLibraryActions, initialLibraryState } from "../features/library/library-state.ts";
 import { createCollectionActions, initialCollectionState } from "../features/collections/collection-state.ts";
@@ -45,6 +44,7 @@ type ChannelRequest = "auto" | "refresh" | "more";
 const CHANNEL_FRESH_TTL_MS = 600_000;
 const CHANNEL_PERSIST_MAX_AGE_MS = 86_400_000;
 const CHANNEL_PERSIST_TRACK_LIMIT = 60;
+const CHANNEL_MIN_NEW_TRACKS = 10;
 const UPDATE_CHECK_TTL_MS = 21_600_000;
 type StoredChannelEntry = {
   tracks: readonly CommandContract.SearchVideo[];
@@ -207,46 +207,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     let cooldownUntil = 0;
     let feedSequence = -1;
 
-    // 单一前端共享搜索冷却镜像（后端 Rust SearchClient 为权威状态源）：有真实/模拟时钟时以 searchRestrictedUntil 为唯一时钟源，epoch 防止旧请求晚归清除新冷却。
-    let searchRestrictedUntil = 0;
-    let searchRestrictionEpoch = 0;
-    const searchCooldown: SearchCooldownPort = {
-      hasClock: Boolean(adapter.now),
-      epoch: () => searchRestrictionEpoch,
-      remaining() {
-        if (adapter.now) return Math.max(0, Math.ceil((searchRestrictedUntil - adapter.now()) / 1000));
-        return getState().search.cooldownRemaining;
-      },
-      restrict(seconds: number) {
-        if (seconds <= 0) return searchCooldown.remaining();
-        const nextUntil = adapter.now ? adapter.now() + seconds * 1000 : 0;
-        if (!adapter.now || nextUntil > searchRestrictedUntil) {
-          searchRestrictionEpoch += 1;
-          if (adapter.now) searchRestrictedUntil = nextUntil;
-        }
-        return Math.max(seconds, searchCooldown.remaining());
-      },
-      clear(startedEpoch: number) {
-        if (startedEpoch !== searchRestrictionEpoch) {
-          return searchCooldown.remaining();
-        }
-        searchRestrictedUntil = 0;
-        return 0;
-      },
-      tick(startedEpoch: number, currentRemaining: number) {
-        const timed = searchCooldown.remaining();
-        if (startedEpoch !== searchRestrictionEpoch) {
-          return { remaining: timed, epoch: searchRestrictionEpoch };
-        }
-        if (adapter.now && timed === 0) {
-          searchRestrictedUntil = 0;
-          return { remaining: 0, epoch: searchRestrictionEpoch };
-        }
-        const next = Math.max(0, currentRemaining - 1);
-        if (next === 0) searchRestrictedUntil = 0;
-        return { remaining: next, epoch: searchRestrictionEpoch };
-      },
-    };
+    const searchCooldown = createSearchCooldown(adapter.now, () => getState().search.cooldownRemaining);
 
     function persistChannels(): void {
       if (!adapter.channelCache) return;
@@ -308,36 +269,28 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       if (!channel) return;
       const append = mode === "more";
       const pages = append ? [...previous.pages] : channel.terms.map(() => 1);
-      if (!pages.some(Boolean)) return;
+      const queue = pages.flatMap((page, index) => page ? [index] : []).sort((a, b) => pages[a] - pages[b]);
+      if (!queue.length) return;
+      const base = append ? previous.tracks : [];
       patchChannel(id, { busy: true, error: "" });
       const batches: CommandContract.SearchVideo[][] = [];
       let midRestriction = 0;
       try {
-        // 多关键词逐个请求，按各自的原始页长判断是否还能翻页；切走频道或触发风控时停止后续补请求。
-        for (const [index, keyword] of channel.terms.entries()) {
-          const page = pages[index];
-          if (!page) continue;
+        // 每次通常只请求一个关键词，从翻页最少的开始轮换。新曲目不足两批预览时才继续下一个，切走频道或受限时停止。
+        for (const index of queue) {
           if (batches.length > 0) {
-            if (home().channel !== id) break;
+            if (home().channel !== id || mergeChannelBatches(base, batches).length - base.length >= CHANNEL_MIN_NEW_TRACKS) break;
             const restricted = searchCooldown.remaining();
             if (restricted > 0) { midRestriction = restricted; break; }
           }
           const startedEpoch = searchCooldown.epoch();
-          const rows = await adapter.invoke("search_videos", { keyword, page, tids: channel.tids, rerank: false });
+          const rows = await adapter.invoke("search_videos", {
+            keyword: channel.terms[index], page: pages[index], tids: channel.tids, rerank: false, source: "channel",
+            ...(mode !== "auto" && batches.length === 0 ? { manual: true } : {}),
+          });
           searchCooldown.clear(startedEpoch);
           batches.push(rows);
-          pages[index] = rows.length >= 20 ? page + 1 : 0;
-          // 单个分区通常每页 20 条，首批补一页以覆盖约 30 首候选。
-          if (!append && channel.terms.length === 1 && pages[index]) {
-            if (home().channel !== id) break;
-            const restricted = searchCooldown.remaining();
-            if (restricted > 0) { midRestriction = restricted; break; }
-            const extraEpoch = searchCooldown.epoch();
-            const extra = await adapter.invoke("search_videos", { keyword, page: 2, tids: channel.tids, rerank: false });
-            searchCooldown.clear(extraEpoch);
-            batches[index] = [...rows, ...extra];
-            pages[index] = extra.length >= 20 ? 3 : 0;
-          }
+          pages[index] = rows.length >= 20 ? pages[index] + 1 : 0;
         }
         if (midRestriction > 0) {
           const partial = !append && previous.tracks.length === 0 && batches.length > 0 ? mergeChannelBatches([], batches) : null;
@@ -347,8 +300,8 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           });
           return;
         }
-        const tracks = mergeChannelBatches(append ? previous.tracks : [], batches);
-        if (append && tracks.length === previous.tracks.length) pages.fill(0);
+        const tracks = mergeChannelBatches(base, batches);
+        if (append && batches.length === queue.length && tracks.length === base.length) pages.fill(0);
         patchChannel(id, {
           tracks, pages, busy: false, fetchedAt: append ? previous.fetchedAt : clock(),
           offset: append ? retryOffset ?? previous.offset : 0, retryOffset: undefined,
@@ -678,7 +631,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       }
       identityVersion++;
       const { view, feed } = current.home;
-      commit({ ...current, account: next, interactions: interactions.reset(), library: library.resetAccount(), home: {
+      commit({ ...current, account: next, interactions: interactions.reset(), library: library.resetAccount(), search: search.resetAccount(), home: {
         ...current.home, following: [], forYou: [], forYouSeeds: [], forYouNoSeedsDate: "", forYouAvailable: false,
         feed: { ...feed, following: emptyFeed(), forYou: emptyFeed() },
         view: view.section === "following" ? { ...view, section: null } : view,
@@ -693,7 +646,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       now: clock,
       setTimeout: adapter.setTimeout,
       clearTimeout: adapter.clearTimeout,
-      search: keyword => adapter.invoke("search_videos", { keyword, page: 1, tids: DEFAULT_MUSIC_TIDS, rerank: true, sortMode: "all" }),
+      search: keyword => adapter.invoke("search_videos", { keyword, page: 1, tids: DEFAULT_MUSIC_TIDS, rerank: true, sortMode: "all", source: "suggest" }),
       cooldown: searchCooldown,
     });
     const collection = createCollectionActions(() => getState().collection, next => commit({ ...getState(), collection: next }), adapter, (reference, snapshot) => library.refreshCollectionEntry(reference, snapshot));

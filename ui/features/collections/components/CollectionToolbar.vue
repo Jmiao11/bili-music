@@ -18,7 +18,7 @@ function dateLabel(timestamp: string): string {
   <p v-if="state.fullSnapshot" class="search-status">{{ state.usingSnapshot ? '本地快照 · ' : '' }}更新于 {{ dateLabel(state.fullSnapshot.snapshot.fetchedAt) }}</p>
   <label v-if="state.usingSnapshot && state.fullSnapshot" class="ds-field">
     <span class="ds-label">来源无法校验时，可明确选择另一成员再试</span>
-    <DsSelect
+    <DsSelect menu
       :disabled="state.loading"
       :value="state.source?.kind === 'collection' ? state.source.bvid : ''"
       :options="state.fullSnapshot.snapshot.items.map(video => ({ value: video.bvid, label: video.title + ' · ' + video.bvid }))"

@@ -3,6 +3,7 @@ import type { createLyricsDisplayActions } from "./lyrics-display-state.ts";
 type Choice = CommandContract.SubtitleChoice;
 type Line = CommandContract.LyricLine;
 const preferenceKey = "bilibili-music.subtitle-language";
+const sourcePrefix = "bilibili-music.lyrics-source:";
 
 function choiceId(choice: Choice) {
   return (choice.ai ? "ai:" : "human:") + choice.language;
@@ -30,13 +31,27 @@ const failures: Record<string, string> = {
 
 function createSubtitleSession(options: {
   invoke: CommandInvoke; display: ReturnType<typeof createLyricsDisplayActions>; scope: CommandContract.SubtitleScope;
-  songId: string; source: string; versionScale: number; duration: number; music: Line[]; hasMusic: boolean;
+  songId: string; source: string; versionScale: number; duration: number; music: Line[]; hasMusic: boolean; pending: boolean;
   enabled: boolean; valid(): boolean; canAlign(): boolean; show(choice: Choice | null, lines: Line[]): void;
   apply(result: CommandContract.LyricAlignment): void;
 }) {
   const { invoke, display, scope, music, duration, hasMusic, valid } = options;
-  const overrideKey = preferenceKey + "-track";
-  const track = [scope.bvid, scope.cid, options.songId].join(":");
+  const key = sourcePrefix + scope.bvid + ":" + scope.cid;
+  let preferred = "";
+  let saved = "";
+  try {
+    const storage = window.localStorage;
+    preferred = storage.getItem(preferenceKey) ?? "";
+    const legacy = storage.getItem(preferenceKey + "-track")?.match(/^(BV[\da-z]{10}:\d+):/i);
+    if (legacy && preferred) {
+      const oldKey = sourcePrefix + legacy[1];
+      if (storage.getItem(oldKey) === null) storage.setItem(oldKey, preferred);
+      storage.removeItem(preferenceKey + "-track");
+    }
+    saved = storage.getItem(key) ?? "";
+  } catch {
+    display.setCalibrationNotice("歌词来源偏好存储不可用");
+  }
   const requests = new Map<string, Promise<CommandContract.SubtitleCue[]>>();
   let choices: Choice[] = [];
   let selection = 0;
@@ -55,38 +70,39 @@ function createSubtitleSession(options: {
     return request;
   }
 
-  async function select(value: string, remember = true) {
+  function automaticChoice() {
+    if (hasMusic && !options.pending) return;
+    const human = choices.filter(c => !c.ai);
+    const choice = human.find(c => choiceId(c) === preferred)
+      ?? human.find(c => languageKey(c.language) === "zh") ?? human[0];
+    if (choice || options.pending || !preferred.startsWith("ai:")) return choice;
+    return choices.find(c => choiceId(c) === preferred)
+      ?? choices.find(c => c.ai && languageKey(c.language) === languageKey(preferred.slice(3)));
+  }
+
+  function remember(value: string) {
+    try {
+      if (value === "auto") window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, value);
+      if (value !== "auto" && value !== "music") {
+        preferred = value;
+        window.localStorage.setItem(preferenceKey, value);
+      }
+    } catch {
+      display.setCalibrationNotice("歌词来源偏好保存失败");
+    }
+  }
+
+  async function select(value: string, persist = true) {
     if (!valid()) return;
     const current = ++selection;
-    let preferred = "";
-    let sameTrack = false;
-    try {
-      if (remember) {
-        if (value === "auto" || value === "music") {
-          window.localStorage.removeItem(preferenceKey);
-          window.localStorage.removeItem(overrideKey);
-        } else {
-          window.localStorage.setItem(preferenceKey, value);
-          window.localStorage.setItem(overrideKey, track);
-        }
-      }
-      preferred = window.localStorage.getItem(preferenceKey) ?? "";
-      sameTrack = window.localStorage.getItem(overrideKey) === track;
-    } catch {
-      display.setCalibrationNotice("字幕偏好存储不可用");
-    }
-    const human = choices.filter(c => !c.ai);
-    const saved = choices.find(c => choiceId(c) === preferred);
-    if (!remember && sameTrack && saved) value = preferred;
-    if (!remember && hasMusic && value === "auto") return;
-    const choice = value === "auto"
-      ? hasMusic ? undefined : human.find(c => choiceId(c) === preferred)
-        ?? human.find(c => languageKey(c.language) === "zh") ?? human[0]
-        ?? saved ?? (preferred.startsWith("ai:") ? choices.find(c => c.ai && languageKey(c.language) === languageKey(preferred.slice(3))) : undefined)
-      : choices.find(c => choiceId(c) === value);
+    const manual = value !== "auto";
+    const choice = manual ? choices.find(c => choiceId(c) === value) : automaticChoice();
     if (!choice) {
-      display.subtitles({ selected: value, active: null, message: "" });
-      options.show(null, music);
+      if (manual && (value !== "music" || !hasMusic)) return;
+      if (persist) remember(value);
+      display.subtitles({ selected: hasMusic ? "music" : "", manual, active: null, message: "" });
+      if (persist) options.show(null, music);
       return;
     }
     if (stopped) return;
@@ -94,7 +110,8 @@ function createSubtitleSession(options: {
       const lines = await cues(choice);
       if (!valid() || current !== selection) return;
       const origin = duration > 0 && duration < 3600 && lines[0].time >= 3600 && lines[lines.length - 1].time <= 3600 + duration ? 3600 : 0;
-      display.subtitles({ selected: value === "auto" && choice.ai ? choiceId(choice) : value, active: choice, message: "" });
+      if (persist) remember(value);
+      display.subtitles({ selected: choiceId(choice), manual, active: choice, message: "" });
       options.show(choice, lines.map(({ time, text }) => ({ time: time - origin, text })));
     } catch {
       if (valid() && current === selection) display.subtitles({ message: stopped ? "字幕请求受限" : "字幕加载失败" });
@@ -143,13 +160,17 @@ function createSubtitleSession(options: {
   }
 
   async function start(force: boolean) {
+    if (saved === "music" && hasMusic) display.subtitles({ manual: true });
     try {
       const result = await invoke("list_subtitles", scope);
       if (!valid()) return;
       choices = result.choices;
       const reason = choices.length ? "" : result.needLogin ? "查看字幕需要登录" : "没有可用字幕";
       display.subtitles({ choices, reason, message: result.needLogin && !choices.length ? reason : "" });
-      if (choices.length) void select("auto", false);
+      if (choices.length && !selection) {
+        const available = saved === "music" ? hasMusic : choices.some(c => choiceId(c) === saved);
+        void select(available ? saved : "auto", false);
+      }
       void calibrate(force);
     } catch (error) {
       if (valid()) display.subtitles({ reason: String(error).includes("受限") ? "字幕请求受限" : "字幕列表获取失败" });

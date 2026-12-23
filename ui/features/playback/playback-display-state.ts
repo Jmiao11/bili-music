@@ -6,7 +6,7 @@ type PlaybackSessionTrack = { hasCurrent: boolean; title: string; uploader: stri
 function initialPlaybackDisplayState() {
   const audioQuality = { preference: "highest" as CommandContract.AudioQuality, audioId: null as number | null, isFallback: false, availableAudioIds: [] as number[] };
   return { currentTime: 0, duration: NaN, paused: true, ended: false, playbackRate: 1, isPlaying: false, buttonPlaying: false, isSeeking: false,
-    audioQuality, audioQualityMenu: null as { left: number; bottom: number } | null, renderedTrack: { title: "尚未播放", uploader: "—", thumbnailUrl: "", videoTitle: "", actionTrack: null as CommandContract.TrackSnapshotInput | null },
+    audioQuality, audioQualityMenu: false, renderedTrack: { title: "尚未播放", uploader: "—", thumbnailUrl: "", videoTitle: "", actionTrack: null as CommandContract.TrackSnapshotInput | null },
     currentTrack: { bvid: "", title: "尚未播放", uploader: "—", thumbnailUrl: "", durationSeconds: 0, hasCurrent: false, actionTrack: null as CommandContract.TrackSnapshotInput | null },
     progress: { position: 0, duration: 0 }, track: null as PlaybackSessionTrack | null,
     presentation: { duration: "0:00", restoredPosition: null as number | null, restoredMax: 0,
@@ -22,7 +22,7 @@ function createPlaybackDisplayActions(read: () => PlaybackDisplaySnapshot, commi
     setAudioQuality(audioQuality: Omit<PlaybackDisplaySnapshot["audioQuality"], "availableAudioIds"> & { availableAudioIds?: readonly number[] }) {
       commit({ ...read(), audioQuality: { ...audioQuality, availableAudioIds: [...(audioQuality.availableAudioIds ?? [])] } });
     },
-    setAudioQualityMenu(audioQualityMenu: PlaybackDisplaySnapshot["audioQualityMenu"]) { commit({ ...read(), audioQualityMenu }); },
+    setAudioQualityMenu(audioQualityMenu: boolean) { commit({ ...read(), audioQualityMenu }); },
     setTrackDuration(durationText: string) {
       const state = read(); commit({ ...state, presentation: { ...state.presentation, duration: durationText } });
     },

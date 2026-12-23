@@ -27,7 +27,7 @@ import { keepFocusInPagesModal } from "../features/pages/pages-view.ts";
 import { finishLibraryModalTransition, keepFocusInLibraryModal } from "../features/library/library-view.ts";
 import { cancelLibraryFilterDrag, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, renameSelectedPlaylist, toggleFavorite, toggleFavoriteCollection } from "../features/library/library-ui.ts";
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
-import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
+import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchAccount, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
 import { installPlaybackCloseFlush } from "./window-controls.ts";
 import { flushPlaybackProgressOnClose, restartRememberedPlayback, saveRememberedProgress, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
@@ -156,7 +156,10 @@ refreshRankingButton?.addEventListener("click", () => {
   const current = getHomeSnapshot();
   if (current.aiHasKey === null || current.cooling) return;
   void loadHomeRanking({ forceRefresh: true }).finally(() => {
-    void getApplicationStore().actions.discovery.load("refresh");
+    const { discovery } = getApplicationStore().actions;
+    const { channel, channels } = getHomeSnapshot();
+    // 频道尚未打开过时不随首页刷新发起搜索。
+    if (channels[channel].fetchedAt) void discovery.load("refresh");
   });
 });
 function openDiscoverSearch(keyword: string, tids = DEFAULT_MUSIC_TIDS): void {
@@ -308,6 +311,12 @@ installPageCallbacks({
     if (getSearchSnapshot().sortMode === mode) return;
     setSearchSort(mode);
     runSearch({ userKeyword: readSearchDraft().trim(), recordHistory: false });
+  },
+  searchAccount: account => {
+    if (getSearchSnapshot().account === account || account && !accountMid(getApplicationStore().getState().account)) return;
+    setSearchAccount(account);
+    const userKeyword = readSearchDraft().trim();
+    if (userKeyword) void runSearch({ userKeyword, recordHistory: false });
   },
 });
 installHomeRankingRetry(() => {

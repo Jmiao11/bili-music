@@ -785,11 +785,18 @@ let floatingPresentation: DynamicBackgroundPresentation | undefined;
 function projectFloatingSurfaceBackground(base: DynamicBackgroundPresentation): DynamicBackgroundPresentation {
   if (typeof document === "undefined" || !["image","dynamic"].includes(document.documentElement?.dataset.theme ?? "")) return base;
   const surfaces: Record<string,Record<string,string>> = {};
-  for (const [name,selector] of Object.entries({settings:"#settings-modal > .settings-panel",library:"#library-modal > .settings-panel",pages:"#pages-modal > .settings-panel",account:"#account-dialog > .settings-panel",help:"#ai-help-bubble",notice:"#playback-notice",quality:"#player-quality-menu"})) {
+  for (const [name,selector] of Object.entries({
+    settings:"#settings-modal > .settings-panel", library:"#library-modal > .settings-panel", pages:"#pages-modal > .settings-panel",
+    account:"#account-dialog > .settings-panel", interaction:"#interaction-dialog > .settings-panel",
+    help:"#ai-help-bubble", notice:"#playback-notice", preview:"#header-search-panel", history:".search-history",
+    "player-quality-menu":"#player-quality-menu", "track-context-menu":"#track-context-menu", select:".ds-listbox",
+    batch:".track-batch-bar:not(.track-batch-bar--compact)", queueBatch:".track-batch-bar--compact",
+  })) {
     const surface = document.querySelector?.<HTMLElement>(selector);
     const rect = surface?.getBoundingClientRect?.();
     if (!surface || !rect || rect.width <= 0 || rect.height <= 0) continue;
     surfaces[name] = { "--floating-visibility": "visible", "--floating-left": `${-rect.left - surface.clientLeft}px`, "--floating-top": `${-rect.top - surface.clientTop}px` };
+    if (surface.scrollTop) surfaces[name]["--floating-scroll"] = `${surface.scrollTop}px`;
   }
   const key = JSON.stringify(surfaces);
   if (!Object.keys(surfaces).length) return base;
@@ -804,8 +811,12 @@ function observeFloatingSurface(element: HTMLElement): () => void {
   if (!surface) return () => {};
   const observer = new ResizeObserver(refreshPresentation);
   observer.observe(surface);
-  const scroll = surface.matches(".settings-panel") ? surface : null;
+  // Reka 只改外层定位元素的 style；翻转、跟随时尺寸不变，ResizeObserver 不会触发。
+  const popper = surface.closest("[data-reka-popper-content-wrapper]");
+  const moved = popper ? new MutationObserver(refreshPresentation) : null;
+  if (popper) moved?.observe(popper, { attributes: true, attributeFilter: ["style"] });
+  const scroll = surface.matches(".settings-panel, .header-search-panel, .ds-menu") ? surface : null;
   scroll?.addEventListener("scroll", refreshPresentation, {passive:true,capture:true});
-  return () => { observer.disconnect(); scroll?.removeEventListener("scroll", refreshPresentation, true); };
+  return () => { observer.disconnect(); moved?.disconnect(); scroll?.removeEventListener("scroll", refreshPresentation, true); };
 }
 export { observeFloatingSurface };

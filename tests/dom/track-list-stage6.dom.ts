@@ -278,11 +278,14 @@ test("Stage 6 More DsMenu and right-click context menu clean up transient listen
   h.store.actions.pages.remember(items[0].bvid, videoMeta);
   await h.fire(h.doc.querySelector('#sidebar [data-view="favorites"]')!, "click");
 
-  let activeDocListeners = 0;
+  // 按类型和回调配对，重复移除不抵消漏掉的监听。
+  const active = new Map<string, Set<unknown>>();
   const origDocAdd = h.doc.addEventListener.bind(h.doc);
   const origDocRemove = h.doc.removeEventListener.bind(h.doc);
-  h.doc.addEventListener = ((...args: Parameters<Document["addEventListener"]>) => { activeDocListeners++; return origDocAdd(...args); }) as typeof h.doc.addEventListener;
-  h.doc.removeEventListener = ((...args: Parameters<Document["removeEventListener"]>) => { activeDocListeners--; return origDocRemove(...args); }) as typeof h.doc.removeEventListener;
+  h.doc.addEventListener = ((...args: Parameters<Document["addEventListener"]>) => { active.set(args[0], (active.get(args[0]) ?? new Set()).add(args[1])); return origDocAdd(...args); }) as typeof h.doc.addEventListener;
+  h.doc.removeEventListener = ((...args: Parameters<Document["removeEventListener"]>) => { active.get(args[0])?.delete(args[1]); return origDocRemove(...args); }) as typeof h.doc.removeEventListener;
+  // jsdom 的选择器引擎首次匹配 :hover 时会常驻 mouseover/mouseout。
+  const activeDocListeners = () => [...active].filter(([type]) => !/^mouseo(ver|ut)$/.test(type)).reduce((total, [, callbacks]) => total + callbacks.size, 0);
   const row = h.doc.querySelector("#favorites-list li")!;
 
   // Open via More button
@@ -294,11 +297,15 @@ test("Stage 6 More DsMenu and right-click context menu clean up transient listen
   assert.match(menu.textContent ?? "", /播放/);
   assert.match(menu.textContent ?? "", /下一首播放/);
   assert.match(menu.textContent ?? "", /查看分P/);
+  assert.equal(h.doc.activeElement, menu.querySelector('[role="menuitem"]'));
+  assert.ok(activeDocListeners() > 0);
 
   // Close via Escape and verify transient listeners are paired/removed
   await h.fire(h.doc, "keydown", { key: "Escape" });
   assert.equal(h.doc.querySelector(".track-context-menu"), null);
-  assert.equal(activeDocListeners, 0, "transient document listeners are removed on menu close");
+  await nextDomEventTurn();
+  assert.equal(h.doc.activeElement, row.querySelector(".track-more-button"));
+  assert.equal(activeDocListeners(), 0, "transient document listeners are removed on menu close");
 
   // Open via right-click contextmenu and click "下一首播放"
   await nextDomEventTurn();
@@ -309,6 +316,16 @@ test("Stage 6 More DsMenu and right-click context menu clean up transient listen
   await h.fire(nextBtn, "click");
   assert.equal(h.doc.querySelector(".track-context-menu"), null);
   assert.equal(h.store.getState().playbackQueue.queue[0]?.bvid, items[0].bvid);
+  await nextDomEventTurn();
+
+  // 再次点击「更多」收起；列表滚动时菜单随之收起
+  const more = row.querySelector(".track-more-button")!;
+  await h.fire(more, "click", { detail: 1 }); assert.ok(h.doc.querySelector(".track-context-menu"));
+  await h.fire(more, "click", { detail: 1 }); assert.equal(h.doc.querySelector(".track-context-menu"), null);
+  await h.fire(more, "click", { detail: 1 }); assert.ok(h.doc.querySelector(".track-context-menu"));
+  await h.fire(row.parentElement!, "scroll"); assert.equal(h.doc.querySelector(".track-context-menu"), null);
+  await nextDomEventTurn();
+  assert.equal(activeDocListeners(), 0);
 });
 
 test("Stage 6 quick fixes: search hides header box, Ctrl+K redirects, accent settings drops duplicate title, mobile CSS rules present", async t => {

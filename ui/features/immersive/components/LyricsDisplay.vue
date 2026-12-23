@@ -52,8 +52,6 @@ const showDeviationBanner = computed(() =>
 );
 const showPendingCard = computed(() =>
   props.visible &&
-  !hasSyncedLyrics.value &&
-  !hasPlainLyrics.value &&
   !props.model.matchPanelOpen &&
   Boolean(props.model.bestCandidate),
 );
@@ -69,14 +67,14 @@ const showEmptyActions = computed(() =>
 const offsetActive = computed(() => props.model.offsetMs !== 0);
 
 const subtitles = computed(() => props.model.subtitles);
-const aiEntry = computed(() => !subtitles.value.hasMusic && !subtitles.value.active &&
-  subtitles.value.choices.every(choice => choice.ai) ? subtitles.value.choices[0] : undefined);
+const aiEntry = computed(() => !showPendingCard.value && !subtitles.value.musicLabel && !subtitles.value.active &&
+  subtitles.value.choices.length === 1 && subtitles.value.choices[0].ai ? subtitles.value.choices[0] : undefined);
 const sources = computed(() => {
-  const { choices, hasMusic } = subtitles.value;
+  const { choices, musicLabel, manual } = subtitles.value;
   return [
-    { value: "auto", label: "自动" },
-    ...(hasMusic ? [{ value: "music", label: "音乐平台歌词" }] : []),
-    ...choices.map(c => ({ value: choiceId(c), label: `B 站${c.ai ? " AI" : ""} 字幕 · ${c.label}` })),
+    ...(musicLabel ? [{ value: "music", label: musicLabel }] : []),
+    ...choices.map(c => ({ value: choiceId(c), label: `${c.ai ? "B 站 AI 字幕" : "B 站字幕"} · ${c.label}` })),
+    ...(manual ? [{ value: "auto", label: "恢复自动选择" }] : []),
   ];
 });
 const timingSource = computed(() => {
@@ -88,13 +86,11 @@ const timingSource = computed(() => {
 const locked = computed(() => props.model.userCalibrated || props.model.matchInfo?.originalTiming);
 const details = computed(() => {
   const { alignment: a, reference, versionScale, reason, busy } = subtitles.value;
-  const { matchInfo, timeScale, offsetMs } = props.model;
-  const source = matchInfo?.source;
+  const { timeScale, offsetMs } = props.model;
   const language = reference && /^[a-zA-Z0-9_-]{1,32}$/.test(reference.language) ? reference.language : "";
-  const platform = source === "lrclib" ? "LRCLIB" : source === "vkeys" ? "vkeys" : source === "import" ? "导入" : "未知";
   const outcome = busy ? "正在校准" : locked.value ? "已锁定当前时间轴" : reason || (a ? "已采用" : "未启用自动校准");
   return [
-    `歌词来源　${platform} · ${timingSource.value}`,
+    `歌词来源　${subtitles.value.musicLabel || "未知"} · ${timingSource.value}`,
     `字幕　${reference ? (reference.ai ? "AI" : "人工") + " " + language : "无"}`,
     `匹配　${a?.matchedLines ?? 0} 句 · 覆盖率 ${((a?.coverage ?? 0) * 100).toFixed(1)}% · 跨度 ${((a?.spanMs ?? 0) / 1000).toFixed(1)} 秒`,
     `原始倍率 ${versionScale.toFixed(5)} · 最终倍率 ${timeScale.toFixed(5)} · 偏移 ${offsetMs} ms`,
@@ -150,12 +146,13 @@ function handleLineActivate(index: number): void {
       :visible="visible"
     />
 
-    <div v-if="visible && !model.matchPanelOpen && (subtitles.choices.length || subtitles.hasMusic || subtitles.message)" class="lyrics-source-row">
-      <DsSelect v-if="subtitles.choices.length || subtitles.hasMusic" id="lyrics-source" aria-label="歌词来源"
-        :value="subtitles.selected" :options="sources" @change="callbacks.chooseLyricsSource" />
-      <span v-if="subtitles.active && subtitles.selected === 'auto'">B 站{{ subtitles.active.ai ? ' AI' : '' }} 字幕 · {{ subtitles.active.label }}</span>
+    <div v-if="visible && !model.matchPanelOpen && (sources.length || subtitles.message)" class="lyrics-source-row">
+      <DsSelect menu v-if="sources.length && !aiEntry" id="lyrics-source" aria-label="歌词来源" placeholder="选择歌词来源"
+        :value="subtitles.selected" :options="sources" @change="callbacks.chooseLyricsSource" @reselect="callbacks.chooseLyricsSource">
+        <template #badge><small v-if="subtitles.selected && !subtitles.manual" class="lyrics-auto-badge">自动</small></template>
+      </DsSelect>
       <span v-if="subtitles.message" role="status">{{ subtitles.message }}</span>
-      <button v-if="aiEntry" id="lyrics-ai-subtitle" type="button" class="imm-pill-btn" @click="callbacks.chooseLyricsSource(choiceId(aiEntry))">暂无歌词，查看 AI 字幕</button>
+      <button v-if="aiEntry" id="lyrics-ai-subtitle" type="button" class="imm-pill-btn" @click="callbacks.chooseLyricsSource(choiceId(aiEntry))">查看 B 站 AI 字幕 · {{ aiEntry.label }}</button>
     </div>
     <div v-if="showDeviationBanner" class="lyrics-status-banner" role="note">
       <Icon name="info" :size="14" />
