@@ -43,7 +43,7 @@ test("track DOM playback marker moves to the new row", () => run(async h => {
 test("track DOM favorite state patches existing home and search buttons", () => run(async h => {
   const home = await seed(h, "ranking"), search = await seed(h, "search");
   await h.fire(home.querySelector(".favorite-button")!, "click", { detail: 1 });
-  for (const list of [home, search]) { const button = list.querySelector(".favorite-button")!; assert.equal(button.textContent, "♥"); assert.equal(button.getAttribute("aria-label"), "取消收藏"); assert.equal(button.classList.contains("is-favorited"), true); }
+  for (const list of [home, search]) { const button = list.querySelector(".favorite-button")!; assert.equal(button.textContent, "♥"); assert.equal(button.getAttribute("aria-label"), "取消喜欢"); assert.equal(button.classList.contains("is-favorited"), true); }
 }));
 test("track DOM unavailable markers retain old home commit timing and search absence", () => run(async h => {
   const home = await seed(h, "ranking"), row = home.children[0];

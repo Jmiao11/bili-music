@@ -1,3 +1,4 @@
+import { createInteractionActions, initialInteractions, type InteractionCommand } from "../features/interactions/interaction-state.ts";
 import { accountIdentity, createAccountActions, initialAccountState } from "../features/account/account-state.ts";
 import type { AccountCommand } from "../features/account/account-state.ts";
 import { createLyricsDisplayActions, initialLyricsDisplayState } from "../features/immersive/lyrics-display-state.ts";
@@ -128,7 +129,7 @@ type HomeAdapter = {
     read: () => StoredUpdateCheck | null;
     write: (entry: StoredUpdateCheck) => void;
   };
-  invoke: <K extends "check_for_update" | "open_update_download" | "get_ai_config" | "get_music_ranking" | "get_following_music_feed" | "get_saved_recommendations" | "get_recommendations" | "search_videos" | "record_search_history" | LibraryCommand | SettingsCommand | AccountCommand | "get_video_meta" | "get_cached_video_pages" | "get_collection_page" | "get_play_history" | "check_audio_cache">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
+  invoke: <K extends "check_for_update" | "open_update_download" | "get_ai_config" | "get_music_ranking" | "get_following_music_feed" | "get_saved_recommendations" | "get_recommendations" | "search_videos" | "record_search_history" | LibraryCommand | SettingsCommand | AccountCommand | InteractionCommand | "get_video_meta" | "get_cached_video_pages" | "get_collection_page" | "get_play_history" | "check_audio_cache">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
   setTimeout: (callback: () => void, delay: number) => number;
   clearTimeout: (id: number) => void;
   report: (level: "warn" | "error", message: string, error: unknown) => void;
@@ -174,7 +175,7 @@ function isHomePopular(home: HomeSnapshot): boolean {
 }
 
 function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreOptions = {}) {
-  const initial: { account: ReturnType<typeof initialAccountState>; recent: ReturnType<typeof initialRecentState>; lyricsDisplay: ReturnType<typeof initialLyricsDisplayState>; playbackMessages: ReturnType<typeof initialPlaybackMessagesState>; playbackSession: PlaybackSessionState; playbackRequest: PlaybackRequestState; playbackQueue: ReturnType<typeof initialPlaybackQueueState>; playbackDisplay: ReturnType<typeof initialPlaybackDisplayState>; playbackSettings: ReturnType<typeof initialPlaybackSettingsState>; settings: ReturnType<typeof initialSettingsState>; pages: ReturnType<typeof initialPagesState>; home: HomeState; header: ReturnType<typeof initialHeaderSearch>; search: ReturnType<typeof initialSearchState>; library: ReturnType<typeof initialLibraryState>; collection: ReturnType<typeof initialCollectionState> } = { account: initialAccountState(), recent: initialRecentState(), lyricsDisplay: initialLyricsDisplayState(), playbackMessages: initialPlaybackMessagesState(), collection: initialCollectionState(), home: {
+  const initial: { interactions: ReturnType<typeof initialInteractions>; account: ReturnType<typeof initialAccountState>; recent: ReturnType<typeof initialRecentState>; lyricsDisplay: ReturnType<typeof initialLyricsDisplayState>; playbackMessages: ReturnType<typeof initialPlaybackMessagesState>; playbackSession: PlaybackSessionState; playbackRequest: PlaybackRequestState; playbackQueue: ReturnType<typeof initialPlaybackQueueState>; playbackDisplay: ReturnType<typeof initialPlaybackDisplayState>; playbackSettings: ReturnType<typeof initialPlaybackSettingsState>; settings: ReturnType<typeof initialSettingsState>; pages: ReturnType<typeof initialPagesState>; home: HomeState; header: ReturnType<typeof initialHeaderSearch>; search: ReturnType<typeof initialSearchState>; library: ReturnType<typeof initialLibraryState>; collection: ReturnType<typeof initialCollectionState> } = { interactions: initialInteractions(), account: initialAccountState(), recent: initialRecentState(), lyricsDisplay: initialLyricsDisplayState(), playbackMessages: initialPlaybackMessagesState(), collection: initialCollectionState(), home: {
     channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "",
     channels: hydrateChannels(adapter),
     update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "" },
@@ -667,15 +668,17 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         adapter.report("warn", "update download page open failed:", error);
       }
     }
+    const interactions = createInteractionActions(() => getState().interactions,
+      next => commit({ ...getState(), interactions: next }), () => getState().account, adapter, clock);
     const account = createAccountActions(() => getState().account, next => {
       const current = getState();
       if (accountIdentity(current.account) === accountIdentity(next)) {
-        commit({ ...current, account: next });
+        commit({ ...current, account: next, interactions: current.account.generation === next.generation ? current.interactions : interactions.reset() });
         return;
       }
       identityVersion++;
       const { view, feed } = current.home;
-      commit({ ...current, account: next, library: library.resetAccount(), home: {
+      commit({ ...current, account: next, interactions: interactions.reset(), library: library.resetAccount(), home: {
         ...current.home, following: [], forYou: [], forYouSeeds: [], forYouNoSeedsDate: "", forYouAvailable: false,
         feed: { ...feed, following: emptyFeed(), forYou: emptyFeed() },
         view: view.section === "following" ? { ...view, section: null } : view,
@@ -711,7 +714,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         ...(disabledResult ? { pages: pagesWithDisabledError(current.pages, disabledResult.bvid, disabledResult.error) } : {}) });
     }, adapter, () => getState().account);
     const playbackMessages = createPlaybackMessagesActions(() => getState().playbackMessages, next => commit({ ...getState(), playbackMessages: next }));
-    return { account, recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, header, collection, checkForUpdate, openUpdateDownload, openHomeSection, discovery, loadHomeRanking: loadRanking, loadFollowing, retryHomeSection: (source:FeedSource | "following") => source === "following" ? loadFollowing(home().feed.following.notice ? "retry" : "refresh") : loadSection(source,"retry"), loadAccountRecommendations: () => loadSection("forYou", "auto"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
+    return { interactions, account, recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, header, collection, checkForUpdate, openUpdateDownload, openHomeSection, discovery, loadHomeRanking: loadRanking, loadFollowing, retryHomeSection: (source:FeedSource | "following") => source === "following" ? loadFollowing(home().feed.following.notice ? "retry" : "refresh") : loadSection(source,"retry"), loadAccountRecommendations: () => loadSection("forYou", "auto"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
   }, options);
 }
 

@@ -11,7 +11,7 @@ function dateLabel(timestamp: string): string {
 <template>
   <div class="home-actions">
     <button class="ds-btn ds-body" type="button" :disabled="state.loading" @click="callbacks.refresh">刷新合集</button>
-    <button class="ds-btn ds-body" type="button" :disabled="state.loading || !state.fullSnapshot" @click="callbacks.favorite">{{ favorited ? '取消收藏合集' : '收藏合集' }}</button>
+    <button class="ds-btn ds-body" type="button" :disabled="state.loading || !state.fullSnapshot" @click="callbacks.favorite">{{ favorited ? '取消喜欢合集' : '喜欢合集' }}</button>
     <button class="ds-btn ds-body" type="button" :disabled="state.loading || !state.fullSnapshot" @click="callbacks.add">加入歌单</button>
     <button class="ds-btn ds-body" type="button" :disabled="state.loading || !state.fullSnapshot" @click="callbacks.addAll">全部加入歌单（拆成单曲）</button>
   </div>

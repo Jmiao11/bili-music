@@ -364,3 +364,131 @@ test("linked refresh feedback reports added, source-removed and restored counts 
   assert.equal(store.getState().library.view.linkFeedback["p1"]?.text, "已更新（新增 2 首，1 首来源已移除）");
   assert.equal(store.getState().library.view.linkFeedback["p1"]?.retry, false);
 });
+
+test("interaction cache, single submission, timeout reconciliation, restrictions and stale account isolation", async () => {
+  let clock = 1, writes = 0, reads = 0, comments = 0;
+  const pending = deferred<null>();
+  let response = pending;
+  const store = createApplicationStore({
+    invoke: (async (command: string) => {
+      if (command === "get_account_status") return sampleView({ generation: 1, status: "authenticated", profile: sampleProfile() });
+      if (command === "account_logout") return sampleView({ generation: 2 });
+      if (command === "interaction_video") return { aid: "123", uid: "99", name: "作者", limit: 2 };
+      if (command === "interaction_status") { reads++; return { liked: false, coins: 0, saved: false, following: false }; }
+      if (command === "interaction_write") { writes++; return response.promise; }
+      if (command === "interaction_comments") { comments++; return { items: [], more: false, total: 0 }; }
+      throw Error(command);
+    }) as never,
+    now: () => clock, setTimeout: () => 0, clearTimeout() {}, report() {},
+  }, { freeze: true });
+  const { interactions: api, account } = store.actions;
+  const bv = "BV0000000001";
+  const state = () => store.getState().interactions;
+  await account.hydrateStatus();
+  await api.inspect(bv); await api.inspect(bv);
+  assert.equal(reads, 1);
+  clock += 31000;
+  await api.inspect(bv);
+  const coin = { kind: "coin", amount: 1, previous: 0, liked: false } as const;
+  const operation = api.write(bv, coin);
+  const duplicate = api.write(bv, coin);
+  assert.equal(writes, 1);
+  pending.reject("操作结果不明，请核对后再操作");
+  await Promise.all([operation, duplicate]);
+  assert.equal(writes, 1);
+  assert.equal(reads, 3);
+  assert.match(state().videos[bv].error!, /结果不明/);
+  api.comments(bv, true);
+  api.draft(bv, { message: "保留草稿" });
+  response = deferred<null>();
+  const send = api.write(bv, { kind: "send", message: "保留草稿", parent: null, root: null });
+  response.reject("操作结果不明，请核对后再操作");
+  await send;
+  assert.equal(writes, 2);
+  assert.equal(comments, 2);
+  assert.equal(state().drafts[bv].message, "保留草稿");
+  response = deferred<null>();
+  const restricted = api.write(bv, coin);
+  response.reject("请求受限，请前往 B 站完成验证后再试");
+  await restricted;
+  assert.equal(reads, 3);
+  assert.equal(writes, 3);
+  response = deferred<null>();
+  const late = api.write(bv, coin);
+  await account.logout();
+  response.resolve(null);
+  await late;
+  assert.deepEqual(state().videos, {});
+  assert.deepEqual(state().drafts, {});
+  assert.equal(reads, 3);
+});
+
+test("confirmed interactions survive stale reads, follow races, folder deltas and account changes", async () => {
+  const slow = deferred<CommandContract.InteractionStatus>();
+  const old = { liked: false, saved: true, coins: 0, following: false };
+  const delayedWrite = deferred<null>();
+  const delayedStatus = deferred<typeof old>();
+  let delay = false, failure = "", writes = 0;
+  const store = createApplicationStore({
+    invoke: (async (command: string, args: { bvid: string }) => {
+      if (command === "get_account_status") return sampleView({ generation: 1, status: "authenticated", profile: sampleProfile() });
+      if (command === "account_logout") return sampleView({ generation: 2 });
+      if (command === "interaction_video") return { aid: args.bvid, uid: "98", limit: 2 };
+      if (command === "interaction_status") return writes === 1 ? delayedStatus.promise : delay ? slow.promise : old;
+      if (command === "interaction_balance") return 5;
+      if (command === "interaction_folders") return ["1","2","3"].map(mediaId => ({ mediaId, selected: mediaId !== "3" }));
+      if (command === "interaction_write") {
+        writes++;
+        if (writes === 1) return delayedWrite.promise;
+        if (failure) throw failure;
+        return true;
+      }
+      throw Error(command);
+    }) as never, now: () => 5, setTimeout: () => 0, clearTimeout() {}, report() {},
+  }, { freeze: true });
+  const { interactions: api, account } = store.actions;
+  const state = () => store.getState().interactions;
+  const a = "BV0000000001", b = "BV0000000002";
+  await account.hydrateStatus();
+  await api.inspect(a);
+  await api.inspect(b);
+  const like = api.write(a, { kind: "like", active: true });
+  const stale = api.inspect(a, true);
+  delayedWrite.resolve(null);
+  await like;
+  assert.equal(state().videos[a].status?.liked, true);
+  delayedStatus.resolve(old);
+  await stale;
+  assert.equal(state().videos[a].status?.liked, true);
+  failure = "操作失败";
+  await api.write(a, { kind: "like", active: false });
+  assert.equal(state().videos[a].status?.liked, true);
+  assert.equal(state().videos[a].error, failure);
+  failure = "";
+  await api.dialog(a, "coin");
+  const coin = { kind: "coin", previous: 0, amount: 2, liked: false } as const;
+  await api.write(a, coin);
+  await api.inspect(a, true);
+  await api.write(a, coin);
+  assert.equal(writes, 3);
+  assert.equal(state().videos[a].status?.coins, 2);
+  assert.equal(state().videos[a].status?.liked, true);
+  await api.dialog(a, "save");
+  await api.write(a, { kind: "save", add: ["3"], remove: ["1"] });
+  assert.equal(state().videos[a].status?.saved, true);
+  await api.dialog(a, "save");
+  assert.deepEqual(state().dialog?.folders?.map(f => f.selected), [false, true, true]);
+  await api.write(a, { kind: "save", add: [], remove: ["2","3"] });
+  assert.equal(state().videos[a].status?.saved, false);
+  delay = true;
+  const late = api.inspect(b, true);
+  await api.write(a, { kind: "follow", uid: "98", active: true });
+  assert.equal(state().videos[b].status?.following, true);
+  slow.resolve(old);
+  await late;
+  assert.equal(state().videos[b].status?.following, true);
+  await api.write(b, { kind: "follow", uid: "98", active: false });
+  assert.equal(state().videos[a].status?.following, false);
+  await account.logout();
+  assert.deepEqual(state().videos, {});
+});

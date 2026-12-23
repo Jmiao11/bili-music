@@ -1,6 +1,12 @@
 {
-  "firstTrackchange": 222,
+  "firstTrackchange": 223,
   "sequence": [
+    {
+      "action": "listen",
+      "target": "window",
+      "type": "test",
+      "options": {}
+    },
     {
       "action": "window-set",
       "property": "onerror",

@@ -236,7 +236,7 @@ function seedLabel(): string {
         </span>
         <DiscoverSongRow :track="track" show-plays :active="currentBvid === track.bvid" :playing="playing" :hide-cover-eq="true" @click="callbacks.playDiscovery(content.sorted, index)" />
         <div class="discover-row-actions">
-          <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消收藏' : '收藏'" :title="favorite(track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="15" /></button>
+          <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消喜欢' : '喜欢'" :title="favorite(track) ? '取消喜欢' : '喜欢'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="15" /></button>
           <button type="button" class="channel-action" aria-label="加入歌单" title="加入歌单" @click="callbacks.addToPlaylist(track)"><Icon name="plus" :size="15" /></button>
           <button type="button" class="channel-action" aria-label="下一首播放" title="下一首播放" @click="callbacks.queueNext(track)"><Icon name="queueNext" :size="15" /></button>
           <button type="button" class="channel-action" aria-label="在 B 站打开" title="在 B 站打开" @click="callbacks.openVideo(track.bvid)"><Icon name="external" :size="15" /></button>
@@ -275,7 +275,7 @@ function seedLabel(): string {
               <p v-if="songArtist(spotlight.track)" class="discover-spotlight-artist">{{ songArtist(spotlight.track) }}</p>
               <div class="discover-spotlight-actions">
                 <button type="button" class="discover-primary" @click="playEntry(spotlight)"><Icon name="play" :size="14" />立即播放</button>
-                <button type="button" class="discover-round" :aria-pressed="spotlightFavorite" :aria-label="spotlightFavorite ? '取消收藏推荐曲目' : '收藏推荐曲目'" :title="spotlightFavorite ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(spotlight.track)"><Icon name="heart" :size="15" /></button>
+                <button type="button" class="discover-round" :aria-pressed="spotlightFavorite" :aria-label="spotlightFavorite ? '取消喜欢推荐曲目' : '喜欢推荐曲目'" :title="spotlightFavorite ? '取消喜欢' : '喜欢'" @click="callbacks.favoriteTrack(spotlight.track)"><Icon name="heart" :size="15" /></button>
                 <button type="button" class="discover-round" aria-label="加入歌单" title="加入歌单" @click="callbacks.addToPlaylist(spotlight.track)"><Icon name="plus" :size="15" /></button>
                 <button type="button" class="discover-round" aria-label="下一首播放" title="下一首播放" @click="callbacks.queueNext(spotlight.track)"><Icon name="queueNext" :size="15" /></button>
                 <button type="button" class="discover-round" aria-label="复制推荐曲目链接" title="复制链接" @click="callbacks.shareTrack(spotlight.track.bvid)"><Icon name="share" :size="14" /></button>
@@ -369,7 +369,7 @@ function seedLabel(): string {
           <div v-for="(track, index) in content.recommended.rows" :key="track.bvid" class="channel-row discover-pick-row">
             <DiscoverSongRow :track="track" :active="currentBvid === track.bvid" :playing="playing" @click="callbacks.playDiscovery(content.recommended.rows, index)" />
             <div class="discover-row-actions">
-              <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消收藏' : '收藏'" :title="favorite(track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="15" /></button>
+              <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消喜欢' : '喜欢'" :title="favorite(track) ? '取消喜欢' : '喜欢'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="15" /></button>
               <button type="button" class="channel-action" aria-label="加入歌单" title="加入歌单" @click="callbacks.addToPlaylist(track)"><Icon name="plus" :size="15" /></button>
               <button type="button" class="channel-action" aria-label="下一首播放" title="下一首播放" @click="callbacks.queueNext(track)"><Icon name="queueNext" :size="15" /></button>
             </div>
@@ -398,7 +398,7 @@ function seedLabel(): string {
           <div v-for="(track, index) in home.following.slice(0, 6)" :key="track.bvid" class="channel-row discover-pick-row">
             <DiscoverSongRow :track="track" :active="currentBvid === track.bvid" :playing="playing" @click="callbacks.playFeed('following', index)" />
             <div class="discover-row-actions">
-              <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="15" /></button>
+              <button type="button" class="channel-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消喜欢' : '喜欢'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="15" /></button>
               <button type="button" class="channel-action" aria-label="加入歌单" @click="callbacks.addToPlaylist(track)"><Icon name="plus" :size="15" /></button>
             </div>
           </div>
@@ -476,7 +476,7 @@ function seedLabel(): string {
             <div v-for="(entry, index) in content[source]" :key="entry.track.bvid" class="channel-row">
               <DiscoverSongRow :track="entry.track" :rank="source === 'ranking' ? index + 1 : undefined" :show-plays="source === 'ranking'" :active="currentBvid === entry.track.bvid" :playing="playing" @click="playEntry(entry)" />
               <div class="discover-row-actions">
-                <button type="button" class="channel-action" :aria-pressed="favorite(entry.track)" :aria-label="favorite(entry.track) ? '取消收藏' : '收藏'" :title="favorite(entry.track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(entry.track)"><Icon name="heart" :size="15" /></button>
+                <button type="button" class="channel-action" :aria-pressed="favorite(entry.track)" :aria-label="favorite(entry.track) ? '取消喜欢' : '喜欢'" :title="favorite(entry.track) ? '取消喜欢' : '喜欢'" @click="callbacks.favoriteTrack(entry.track)"><Icon name="heart" :size="15" /></button>
                 <button type="button" class="channel-action" aria-label="加入歌单" title="加入歌单" @click="callbacks.addToPlaylist(entry.track)"><Icon name="plus" :size="15" /></button>
               </div>
             </div>
@@ -516,7 +516,7 @@ function seedLabel(): string {
                 <small>{{ track.uploader }}</small>
               </button>
               <div class="channel-tile-actions">
-                <button type="button" class="channel-tile-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消收藏' : '收藏'" :title="favorite(track) ? '取消收藏' : '收藏'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="14" /></button>
+                <button type="button" class="channel-tile-action" :aria-pressed="favorite(track)" :aria-label="favorite(track) ? '取消喜欢' : '喜欢'" :title="favorite(track) ? '取消喜欢' : '喜欢'" @click="callbacks.favoriteTrack(track)"><Icon name="heart" :size="14" /></button>
                 <button type="button" class="channel-tile-action" aria-label="加入歌单" title="加入歌单" @click="callbacks.addToPlaylist(track)"><Icon name="plus" :size="14" /></button>
                 <button v-if="home.channel === 'live'" type="button" class="channel-external" :aria-label="'在 B 站打开' + track.title" title="在 B 站打开" @click="callbacks.openVideo(track.bvid)"><Icon name="external" :size="14" /></button>
               </div>

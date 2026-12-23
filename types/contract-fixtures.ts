@@ -1,3 +1,8 @@
+import interactionInput from "../tests/fixtures/contract/input-interaction.json";
+import fixtureStatus from "../tests/fixtures/contract/interaction-status.json";
+import fixtureAvatar from "../tests/fixtures/contract/interaction-video-avatar.json";
+import fixtureComments from "../tests/fixtures/contract/interaction-comments.json";
+import fixtureVideo from "../tests/fixtures/contract/interaction-video.json";
 import fixtureAudioCacheHits from "../tests/fixtures/contract/audio-cache-hits.json";
 // Compile-only checks; these JSON files are also checked by Rust tests.
 import fixtureAvailableUpdate from "../tests/fixtures/contract/available-update.json";
@@ -208,6 +213,13 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   open_update_download: null,
   // src-tauri/src/main_window.rs:37 returns Result<(), String>; success serializes to null.
   main_window_ready: null,
+  interaction_video: fixtureVideo,
+  interaction_status: fixtureStatus,
+  interaction_balance: 3.5,
+  interaction_folders: [{ ...fixtureFolders.created[0], mediaId: "42", selected: true }],
+  interaction_comments: fixtureComments,
+  interaction_write: null,
+  open_comment_link: null,
   list_account_favorite_folders: fixtureFolders,
   read_account_favorite_page: fixtureImportPage,
   create_linked_playlist: fixtureLinks[0],
@@ -323,6 +335,17 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   account_logout: fixtureAccountStatusNone,
 } satisfies { [K in keyof CommandMap]: CommandMap[K]["result"] };
 declare const invoke: CommandInvoke;
+const avatarVideo: CommandContract.InteractionVideo = fixtureAvatar;
+invoke("interaction_comments", { query: interactionInput.query });
+invoke("interaction_write", { generation: 1, aid: avatarVideo.aid, bvid: "BV0000000001",
+  action: { ...interactionInput.action, kind: fixtureLiteral(interactionInput.action.kind, "commentLike") } });
+invoke("interaction_video", { bvid: "BV0000000001" });
+invoke("interaction_status", { generation: 1, aid: "123" });
+invoke("interaction_balance", { generation: 1 });
+invoke("interaction_folders", { generation: 1, aid: "123" });
+invoke("interaction_comments", { query: { generation: 1, aid: "123", loggedIn: true, latest: false, page: 1, root: null } });
+invoke("interaction_write", { generation: 1, aid: "123", bvid: "BV0000000001", action: { kind: "delete", rpid: "9007199254740993" } });
+invoke("open_comment_link", { url: "https://example.org/" });
 invoke("list_account_favorite_folders");
 invoke("read_account_favorite_page", { mediaId: "42", page: 1, existing: [] });
 invoke("create_linked_playlist", { kind: "bili-toview" });

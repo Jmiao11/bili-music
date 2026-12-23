@@ -10,9 +10,9 @@ use std::fmt::Write;
 use std::time::Duration;
 
 pub(super) struct AccountClient {
-    http: reqwest::Client,
+    pub(super) http: reqwest::Client,
     passport_base: String,
-    api_base: String,
+    pub(super) api_base: String,
 }
 
 pub(super) enum NavOutcome {
@@ -34,6 +34,7 @@ enum RequestError {
 pub(crate) enum ApiError {
     Login,
     Denied,
+    Rejected(i64),
     Private,
     Restricted,
     Failed,
@@ -44,6 +45,20 @@ pub(crate) enum ApiError {
 impl ApiError {
     pub(crate) fn message(self) -> String {
         match self {
+            Self::Rejected(code) => match code {
+                -104 => "硬币余额不足",
+                -111 => "登录信息已失效，请重新登录 B 站",
+                10003 => "视频不存在或已被移除",
+                34002 => "不能给自己的视频投币",
+                34003 | 34005 => "可投数量已变化，请刷新状态",
+                34004 => "B 站提示投币间隔太短，请稍后再试",
+                65006 => "已点过赞，请刷新状态",
+                65004 => "未能取消点赞，请刷新状态",
+                12002 | 12052 => "评论区已关闭",
+                12006 => "评论已不存在，请刷新评论",
+                12051 => "B 站提示评论重复，请先核对评论区",
+                _ => "B 站拒绝了本次操作，请核对账号和互动状态",
+            },
             Self::Login => "需要登录，已暂停更新",
             Self::Private | Self::Denied => "没有权限访问该来源",
             Self::Restricted => "请求受限，请稍后再试",
@@ -55,9 +70,16 @@ impl ApiError {
 }
 
 pub(crate) async fn api_data(request: reqwest::RequestBuilder) -> Result<Value, ApiError> {
+    response_data(request, false).await
+}
+
+pub(super) async fn response_data(
+    request: reqwest::RequestBuilder,
+    write: bool,
+) -> Result<Value, ApiError> {
     let response = request.send().await.map_err(|_| ApiError::Failed)?;
     let status = response.status();
-    if status.as_u16() == 412 {
+    if matches!(status.as_u16(), 412 | 429) {
         return Err(ApiError::Restricted);
     }
     let raw = response.text().await.map_err(|_| ApiError::Failed)?;
@@ -67,6 +89,8 @@ pub(crate) async fn api_data(request: reqwest::RequestBuilder) -> Result<Value, 
         |_| challenge(&raw),
         |v| {
             restricted_response(v)
+                || v["data"]["need_captcha"] == true
+                || matches!(v["code"].as_i64(), Some(-105 | -509 | 12015))
                 || [v, &v["data"]].iter().any(|p| {
                     ["message", "msg"]
                         .iter()
@@ -84,7 +108,7 @@ pub(crate) async fn api_data(request: reqwest::RequestBuilder) -> Result<Value, 
     }
     let mut body = parsed.map_err(|_| ApiError::Invalid)?;
     match body["code"].as_i64() {
-        Some(0) if !body["data"].is_null() => Ok(body["data"].take()),
+        Some(0) if write || !body["data"].is_null() => Ok(body["data"].take()),
         Some(-101) => Err(ApiError::Login),
         Some(code)
             if crate::wbi::should_refresh_wbi(
@@ -97,6 +121,8 @@ pub(crate) async fn api_data(request: reqwest::RequestBuilder) -> Result<Value, 
         }
         Some(-403) => Err(ApiError::Private),
         None | Some(0) => Err(ApiError::Invalid),
+        Some(-500 | -503 | -504) if write => Err(ApiError::Failed),
+        Some(code) if write => Err(ApiError::Rejected(code)),
         _ => Err(ApiError::Failed),
     }
 }
@@ -107,6 +133,7 @@ impl AccountClient {
     pub(super) fn new(passport_base: &str, api_base: &str) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(15))
             .build()
             .map_err(|_| "无法创建账号客户端")?;
@@ -118,14 +145,13 @@ impl AccountClient {
     }
 
     pub(super) async fn data(&self, path: &str, cookie: &str) -> Result<Value, ApiError> {
-        api_data(
-            self.http
-                .get(format!("{}{path}", self.api_base))
-                .header(USER_AGENT, DESKTOP_USER_AGENT)
-                .header(REFERER, BILIBILI_REFERER)
-                .header(COOKIE, cookie),
-        )
-        .await
+        let request = self
+            .http
+            .get(format!("{}{path}", self.api_base))
+            .header(USER_AGENT, DESKTOP_USER_AGENT)
+            .header(REFERER, BILIBILI_REFERER)
+            .header(COOKIE, cookie);
+        api_data(request).await
     }
 
     async fn request(

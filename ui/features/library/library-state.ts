@@ -90,9 +90,9 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     if (!track?.bvid) { update({}, { playbackStatus: "请先选择一首歌曲。" }); return null; }
     try {
       const result = await adapter.invoke("toggle_favorite", { track }); const favorites = result.items.map(normalizeLibraryEntry);
-      update({ favorites, favoriteBvids: libraryVideoBvids(favorites) }, { ...refreshFields(), playbackStatus: result.favorited ? "已加入收藏。" : "已取消收藏。" });
+      update({ favorites, favoriteBvids: libraryVideoBvids(favorites) }, { ...refreshFields(), playbackStatus: result.favorited ? "已加入「我喜欢的」。" : "已取消喜欢。" });
       return { track, favorited: result.favorited };
-    } catch (error) { update({}, { playbackStatus: `收藏操作失败：${error}` }); return { track, failed: true as const }; }
+    } catch (error) { update({}, { playbackStatus: `喜欢操作失败：${error}` }); return { track, failed: true as const }; }
   }
   let folderVersion = 0;
   let accountVersion = 0;
@@ -361,12 +361,12 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
         }
       }
       if (latestFavorites) {
-        update({ favorites: latestFavorites }, { ...refreshFields(), playbackStatus: `已取消收藏 ${removed} 项。` });
+        update({ favorites: latestFavorites }, { ...refreshFields(), playbackStatus: `已取消喜欢 ${removed} 项。` });
       }
       return removed;
     } catch (error) {
       if (latestFavorites) update({ favorites: latestFavorites }, refreshFields());
-      update({}, { playbackStatus: `批量取消收藏失败：${error}` });
+      update({}, { playbackStatus: `批量取消喜欢失败：${error}` });
       return removed;
     }
   }
@@ -447,8 +447,8 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   async function toggleCollectionFavorite(collection: DeepReadonly<CommandContract.LibraryCollection>): Promise<void> {
     try {
       const result = await adapter.invoke("toggle_collection_favorite", { collection: collectionInput(collection) });
-      update({ favorites: result.items }, { ...refreshFields(), playbackStatus: result.favorited ? "已收藏整个合集。" : "已取消收藏合集。" });
-    } catch (error) { update({}, { playbackStatus: `收藏合集失败：${error}` }); }
+      update({ favorites: result.items }, { ...refreshFields(), playbackStatus: result.favorited ? "已喜欢整个合集。" : "已取消喜欢合集。" });
+    } catch (error) { update({}, { playbackStatus: `喜欢合集失败：${error}` }); }
   }
   function showCollectionChoose(collection: DeepReadonly<CommandContract.LibraryCollection>, split = false): void {
     open("choose", split ? `加入 ${collection.videoCount} 个视频（拆成单曲）` : "加入整个合集", `「${collection.title}」${split ? " · 复制当前完整快照，以后不跟随合集更新。" : " · 后续打开时跟随 B站更新。"}`,

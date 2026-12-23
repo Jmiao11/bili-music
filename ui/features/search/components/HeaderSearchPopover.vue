@@ -131,7 +131,7 @@ function onInput(event: InputEvent | CompositionEvent): void {
                     <span class="header-song-time">{{ formatHomeTrackDuration(song.durationSeconds) }}</span>
                     <div class="header-song-actions">
                       <button type="button" :aria-label="`播放${normalizeDisplayTitle(song.title)}`" @click="callbacks.play(songs(), index)"><Icon name="play" :size="13" /></button>
-                      <button type="button" :aria-label="isFavorite(song.bvid) ? '取消收藏' : '收藏'" :aria-pressed="isFavorite(song.bvid)" @click="callbacks.favorite(song)"><Icon name="heart" :size="15" /></button>
+                      <button type="button" :aria-label="isFavorite(song.bvid) ? '取消喜欢' : '喜欢'" :aria-pressed="isFavorite(song.bvid)" @click="callbacks.favorite(song)"><Icon name="heart" :size="15" /></button>
                       <button type="button" aria-label="加入下一首" @click="callbacks.next(song)"><Icon name="queueNext" :size="14" /></button>
                     </div>
                   </li>

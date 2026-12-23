@@ -29,7 +29,7 @@ const vipBadge = computed(() => resolveVipBadge(props.account.profile));
 const dialogTitle = computed(() => (isAuthenticated.value ? "B 站账号" : "扫码登录 B 站"));
 const dialogSubtitle = computed(() =>
   isAuthenticated.value
-    ? "登录态仅用于高音质取流与账号信息，搜索保持游客身份"
+    ? "登录后可使用高音质、收藏夹和视频互动，搜索保持游客身份"
     : "使用哔哩哔哩手机 App 扫码登录以获取更高音质",
 );
 const qrViewBox = computed(() => {

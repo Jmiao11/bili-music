@@ -459,12 +459,12 @@
               {
                 "tag": "button",
                 "attributes": {
-                  "aria-label": "收藏当前歌曲",
+                  "aria-label": "喜欢当前歌曲",
                   "class": "tool-button favorite-current-button",
                   "data-favorite-bvid": "",
                   "disabled": "",
                   "id": "favorite-current-button",
-                  "title": "收藏当前歌曲",
+                  "title": "喜欢当前歌曲",
                   "type": "button"
                 },
                 "children": [
@@ -590,10 +590,12 @@
               {
                 "tag": "button",
                 "attributes": {
-                  "aria-label": "在 B站打开",
+                  "aria-haspopup": "menu",
+                  "aria-label": "更多操作",
                   "class": "tool-button",
                   "disabled": "",
                   "id": "open-bilibili-bar-button",
+                  "title": "更多操作",
                   "type": "button"
                 },
                 "children": [
@@ -616,7 +618,7 @@
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+                          "d": "M12 12h.01M19 12h.01M5 12h.01"
                         },
                         "children": []
                       }
@@ -1194,12 +1196,12 @@
                           {
                             "tag": "button",
                             "attributes": {
-                              "aria-label": "收藏当前歌曲",
+                              "aria-label": "喜欢当前歌曲",
                               "class": "imm-utility-btn imm-utility-btn--favorite favorite-current-button",
                               "data-favorite-bvid": "",
                               "disabled": "",
                               "id": "immersive-favorite-button",
-                              "title": "收藏当前歌曲",
+                              "title": "喜欢当前歌曲",
                               "type": "button"
                             },
                             "children": [
@@ -1232,7 +1234,7 @@
                                 "tag": "span",
                                 "attributes": {},
                                 "children": [
-                                  "收藏"
+                                  "喜欢"
                                 ]
                               }
                             ]

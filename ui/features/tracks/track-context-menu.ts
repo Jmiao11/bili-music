@@ -1,3 +1,4 @@
+import { readApplicationStore } from "../../store/application-store.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
 
@@ -36,7 +37,7 @@ export type TrackBatchContextPayload = Readonly<{
 
 export type TrackContextMenuState = Readonly<{
   position: Readonly<{ left: number; top: number }>;
-  payload: TrackRowContextPayload | TrackBatchContextPayload;
+  payload: TrackRowContextPayload | TrackBatchContextPayload | { kind: "player"; title: string };
 }>;
 
 let menuState: TrackContextMenuState | null = null;
@@ -46,7 +47,7 @@ let teardown: (() => void) | null = null;
 
 function clampPosition(clientX: number, clientY: number): Readonly<{ left: number; top: number }> {
   const estWidth = 204;
-  const estHeight = 280;
+  const estHeight = 412;
   const margin = 8;
   const vw = typeof window !== "undefined" ? window.innerWidth || 1024 : 1024;
   const vh = typeof window !== "undefined" ? window.innerHeight || 768 : 768;
@@ -103,12 +104,13 @@ function onMenuKeydown(event: KeyboardEvent): void {
   }
 }
 
-function onViewportChange(): void {
+function onViewportChange(event: Event): void {
+  if (event.target === menuNode) return;
   closeTrackContextMenu(false);
 }
 
 function openTrackContextMenu(
-  payload: TrackRowContextPayload | TrackBatchContextPayload,
+  payload: TrackContextMenuState["payload"],
   anchor: { x: number; y: number } | HTMLElement,
   opener?: HTMLElement | null,
 ): void {
@@ -141,6 +143,11 @@ function openTrackContextMenu(
     win.removeEventListener("resize", onViewportChange);
     win.removeEventListener("scroll", onViewportChange, true);
   };
+  if (payload.kind !== "batch" && !(payload.kind === "row" && payload.collection)) {
+    const store = readApplicationStore();
+    const bv = payload.kind === "player" ? store.getState().playbackDisplay.renderedTrack.actionTrack?.bvid : payload.bvid;
+    if (bv) void store.actions.interactions.inspect(bv);
+  }
   refreshPresentation();
   menuItems()[0]?.focus();
 }

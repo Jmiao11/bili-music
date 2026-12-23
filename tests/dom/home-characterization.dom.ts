@@ -1132,8 +1132,8 @@ test("改版首页提供独立 AI 入口、精选快捷操作、两列推荐行�
   await h.fire(spotlightQueueNext, "click");
   assert.equal(h.store.getState().playbackQueue.queue.some(item => item.bvid === songs[0].bvid), true, "今日精选支持直接加入下一首播放");
 
-  // 为你推荐行与频道卡片均提供收藏与加入歌单快捷按钮并可触发收藏命令；探索栏可切换频道预览。
-  const pickFavorite = h.doc.querySelector<HTMLButtonElement>('.recommendation-grid .discover-pick-row [aria-label="收藏"]')!;
+  // 为你推荐行与频道卡片均提供喜欢与加入歌单快捷按钮并可触发喜欢命令；探索栏可切换频道预览。
+  const pickFavorite = h.doc.querySelector<HTMLButtonElement>('.recommendation-grid .discover-pick-row [aria-label="喜欢"]')!;
   assert.ok(pickFavorite);
   assert.ok(h.doc.querySelector('.recommendation-grid .discover-pick-row [aria-label="加入歌单"]'));
   await h.fire(h.doc.querySelector('[data-channel="cover"]')!, "click");
@@ -1145,7 +1145,7 @@ test("改版首页提供独立 AI 入口、精选快捷操作、两列推荐行�
   assert.equal(h.doc.querySelector<HTMLElement>("#discover-new")?.hidden, false);
   await h.fire(h.doc.querySelector('[data-channel="cover"]')!, "click");
   assert.equal(h.doc.querySelector<HTMLElement>(".channel-preview")?.hidden, false);
-  assert.ok(h.doc.querySelector('.channel-tile .channel-tile-action[aria-label="收藏"]'));
+  assert.ok(h.doc.querySelector('.channel-tile .channel-tile-action[aria-label="喜欢"]'));
   assert.ok(h.doc.querySelector('.channel-tile .channel-tile-action[aria-label="加入歌单"]'));
   const favCallsBefore = h.calls.filter(call => call.command === "toggle_favorite").length;
   await h.fire(pickFavorite, "click");

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
 import Icon from "../../../app/components/Icon.vue";
 import { displaySongTitle, normalizeDisplayTitle } from "../../../shared/track-utils.ts";
 import type {mainWindowRefs} from "../../../platform/main-window-refs.ts";
@@ -70,7 +71,7 @@ const qualityAriaLabel = () => {
 
       <div class="right-tools">
         <div class="player-tool-group player-library-tools">
-          <button id="favorite-current-button" class="tool-button favorite-current-button" type="button" aria-label="收藏当前歌曲" :disabled="!display.renderedTrack.actionTrack" :data-favorite-bvid="display.renderedTrack.actionTrack?.bvid ?? ''" :class="{ 'is-favorited': controls.barFavorited }" :title="controls.barFavorited ? '取消收藏当前歌曲' : '收藏当前歌曲'" @click="callbacks.favorite(display.renderedTrack.actionTrack)" ><span class="sr-only" aria-hidden="true">{{ controls.barFavorited ? '♥' : '♡' }}</span><Icon name="heart" /></button>
+          <button id="favorite-current-button" class="tool-button favorite-current-button" type="button" aria-label="喜欢当前歌曲" :disabled="!display.renderedTrack.actionTrack" :data-favorite-bvid="display.renderedTrack.actionTrack?.bvid ?? ''" :class="{ 'is-favorited': controls.barFavorited }" :title="controls.barFavorited ? '取消喜欢当前歌曲' : '喜欢当前歌曲'" @click="callbacks.favorite(display.renderedTrack.actionTrack)" ><span class="sr-only" aria-hidden="true">{{ controls.barFavorited ? '♥' : '♡' }}</span><Icon name="heart" /></button>
           <button id="add-playlist-current-button" class="tool-button" type="button" aria-label="加入歌单" title="加入歌单" @click="callbacks.addPlaylist(display.renderedTrack.actionTrack)" :disabled="!display.renderedTrack.actionTrack" >
             <Icon name="plus" />
           </button>
@@ -79,8 +80,8 @@ const qualityAriaLabel = () => {
           <button id="open-immersive-button" class="tool-button player-immersive-button" type="button" aria-label="打开沉浸播放页" @click="callbacks.openImmersive()" >
             <Icon name="lyrics" />
           </button>
-          <button id="open-bilibili-bar-button" class="tool-button" type="button" aria-label="在 B站打开" @click="callbacks.openVideo(display.renderedTrack.actionTrack?.bvid ?? '')" :disabled="!display.renderedTrack.actionTrack" >
-            <Icon name="external" />
+          <button id="open-bilibili-bar-button" class="tool-button" type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" @click="openTrackContextMenu({kind: 'player', title: display.renderedTrack.title}, $event.currentTarget as HTMLElement)" :disabled="!display.renderedTrack.actionTrack" >
+            <Icon name="ellipsis" />
           </button>
           <button id="queue-position" :ref="element => mainWindowRefs.queueButton(element as HTMLButtonElement|null)" class="queue-position" type="button" aria-label="播放队列" aria-controls="queue-drawer" :aria-expanded="drawer.stage.open" :disabled="drawer.count === 0" @click="drawerCallbacks.toggle"><Icon name="queue" />{{ controls.queuePosition }}</button>
         </div>

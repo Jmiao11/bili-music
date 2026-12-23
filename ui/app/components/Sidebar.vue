@@ -42,9 +42,9 @@ function accountTitle(): string {
             <span>搜索</span>
           </button>
           <span class="nav-group-label">资料库</span>
-          <button class="nav-item" :class="{active:currentView === 'favorites'}" :aria-current="currentView === 'favorites' ? 'page' : undefined" :aria-label="model.initialized ? '我的收藏' : undefined" :title="model.initialized ? '我的收藏' : undefined" type="button" data-view="favorites">
+          <button class="nav-item" :class="{active:currentView === 'favorites'}" :aria-current="currentView === 'favorites' ? 'page' : undefined" :aria-label="model.initialized ? '我喜欢的' : undefined" :title="model.initialized ? '我喜欢的' : undefined" type="button" data-view="favorites">
             <Icon name="heart" :size="15" />
-            <span>我的收藏</span>
+            <span>我喜欢的</span>
           </button>
           <button class="nav-item" :class="{active:currentView === 'recent'}" :aria-current="currentView === 'recent' ? 'page' : undefined" :aria-label="model.initialized ? '最近播放' : undefined" :title="model.initialized ? '最近播放' : undefined" type="button" data-view="recent">
             <Icon name="clock" :size="15" />
@@ -54,7 +54,7 @@ function accountTitle(): string {
             <Icon name="listMusic" :size="15" />
             <span>我的歌单</span>
           </button>
-          <button v-if="!model.collapsed && account.status === 'authenticated' && account.profile && !account.loggingOut" id="sidebar-bili-favorites" class="sidebar-playlist" type="button" :aria-current="foldersOpen ? 'page' : undefined" @click="onFolders()">
+          <button v-if="!model.collapsed && account.status === 'authenticated' && account.profile && !account.loggingOut" id="sidebar-bili-favorites" class="nav-item" :class="{active: foldersOpen}" type="button" :aria-current="foldersOpen ? 'page' : undefined" @click="onFolders()">
             <Icon name="listMusic" :size="15" /><span>B 站收藏夹</span>
           </button>
           <div v-if="!model.collapsed && playlists.length" class="sidebar-playlists">

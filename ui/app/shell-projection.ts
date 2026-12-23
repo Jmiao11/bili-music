@@ -19,7 +19,7 @@ function restoredSearchLabel(savedAt: number | null, now: number): string {
 function createShellProjection() {
   let previous:ApplicationSnapshot|null=null, revealVersion=0;
   const view={homeMode:"recommendation",homeSource:"",homeTitle:"为你推荐",homeSubtitle:"根据收藏、搜索、歌单和听歌记录生成",homeGuestUpdated:"",homeDay:0,homeCache:"",homeList:"按你的口味生成",homeRefreshTitle:undefined as string|undefined,homeRefreshDisabled:false,homeStatus:"",homeError:"",homeNeedsSetup:false,
-    searchStatus:"搜索结果会显示在这里。",searchRestored:"",searchAlert:"",resultHidden:false,queueCount:"0 首",favoritesStatus:"收藏的歌曲会显示在这里。",favoritesCount:"0 首",playlistsStatus:"创建歌单，把喜欢的歌放在一起。",playlistTitle:"选择一个歌单",playlistMeta:"歌单里的歌曲会显示在这里。",
+    searchStatus:"搜索结果会显示在这里。",searchRestored:"",searchAlert:"",resultHidden:false,queueCount:"0 首",favoritesStatus:"喜欢的歌曲会显示在这里。",favoritesCount:"0 首",playlistsStatus:"创建歌单，把喜欢的歌放在一起。",playlistTitle:"选择一个歌单",playlistMeta:"歌单里的歌曲会显示在这里。",
     playlistSource: null as DeepReadonly<CommandContract.PlaylistSource | CommandContract.LinkedSource> | null,
     linkPaused: false,
     playlistSourceFeedback: null as { readonly text: string; readonly fallback: boolean; readonly version: number } | null,
@@ -64,7 +64,7 @@ function createShellProjection() {
     if(revealVersion !== readPlaybackRevealVersion()) {revealVersion=readPlaybackRevealVersion();view.resultHidden=false;}
     view.queueCount=`${search.results.length} 首`;
     if(library.view.rowsVersion !== null && library.view.rowsVersion !== previous?.library.view.rowsVersion) {
-      if(library.view.rowsKind === "all") { const mixed=library.favorites.some(entry=>entry.kind === "collection"); view.favoritesCount=`${library.favorites.length} ${mixed ? "项" : "首"}`;view.favoritesStatus=library.loadError || (mixed ? "点击视频播放，点击合集展开；整体播放暂不包含合集。" : library.favorites.length ? "点击歌曲即可从收藏开始播放。" : "收藏的歌曲会显示在这里。"); }
+      if(library.view.rowsKind === "all") { const mixed=library.favorites.some(entry=>entry.kind === "collection"); view.favoritesCount=`${library.favorites.length} ${mixed ? "项" : "首"}`;view.favoritesStatus=library.loadError || (mixed ? "点击视频播放，点击合集展开；整体播放暂不包含合集。" : library.favorites.length ? "点击歌曲即可从我喜欢的列表开始播放。" : "喜欢的歌曲会显示在这里。"); }
       view.playlistsStatus=library.playlists.length ? "" : "还没有歌单。";
       const selected=library.playlists.find(item=>item.id === library.selectedPlaylistId) ?? library.playlists[0];
       view.playlistTitle=selected?.name ?? "选择一个歌单";view.playlistMeta=selected ? selected.items.some(entry=>entry.kind === "collection") ? `${selected.items.length} 项 · 合集需展开播放` : `${selected.items.length} 首歌曲` : "歌单里的歌曲会显示在这里。";

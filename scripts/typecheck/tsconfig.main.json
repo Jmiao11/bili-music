@@ -3,6 +3,7 @@
   "include": [
     "../../types/tauri.d.ts",
     "../../types/main-window.d.ts",
+    "../../ui/features/interactions/comment-text.ts",
     "../../types/contract-fixtures.ts"
   ],
   "files": [
@@ -14,6 +15,7 @@
     "../../ui/app/shell-stages.ts",
     "../../ui/app/presentation-refresh.ts",
     "../../ui/store/app-state.ts",
+    "../../ui/features/interactions/interaction-state.ts",
     "../../ui/features/account/account-state.ts",
     "../../ui/features/immersive/lyrics-display-state.ts",
     "../../ui/features/playback/playback-messages-state.ts",

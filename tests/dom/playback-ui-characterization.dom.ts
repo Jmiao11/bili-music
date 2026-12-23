@@ -361,6 +361,7 @@ async function actionFixture() {
   }
   async function verifyOpen(id: number) {
     await press("open-bilibili-bar-button");
+    await press("bar-open-video");
     assert.deepEqual(last("open_bilibili_video"), { bvId: track(id).bvid });
   }
   return { ...h, group, capture, last, press, verifyFavorite, verifyPlaylist, verifyOpen };

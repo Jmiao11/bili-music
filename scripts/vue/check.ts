@@ -8,6 +8,7 @@ import { compileTemplate, parse } from "vue/compiler-sfc";
 const productSfc = (file: string) => /^ui\/shared\/Ds[A-Z][^/]*\.vue$/.test(file) || /^ui\/(?:app|mini|features\/[^/]+)\/(?:components\/)?[^/]+\.vue$/.test(file);
 const fixture = "tests/fixtures/vue/ToolchainSmoke.vue";
 const vueImports: Record<string, string[]> = {
+  "ui/shared/DsImagePreview.vue": ["vue"],
   "ui/shared/DsSelect.vue": ["vue"],
   "ui/shared/DsIconButton.vue": ["vue"],
   "ui/shared/DsSwitch.vue": ["vue"],
@@ -34,6 +35,10 @@ const vueImports: Record<string, string[]> = {
   "ui/features/settings/components/SettingsAboutSection.vue": ["vue"],
   "ui/features/tracks/components/ListHost.vue": ["vue"],
   "ui/app/components/Sidebar.vue": ["vue"],
+  "ui/features/interactions/CommentItem.vue": ["vue"],
+  "ui/features/interactions/CommentPanel.vue": ["vue"],
+  "ui/features/interactions/InteractionDialog.vue": ["vue"],
+  "ui/features/tracks/components/TrackContextMenu.vue": ["vue"],
   "ui/features/account/components/AccountDialog.vue": ["vue"],
   "ui/app/root-mount.ts": ["vue"],
   "ui/features/library/components/CoverImage.vue": ["vue"],

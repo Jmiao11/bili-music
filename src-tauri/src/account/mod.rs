@@ -1,5 +1,6 @@
 mod client;
 mod credentials;
+pub(crate) mod interactions;
 use crate::home_feed::personal::PersonalCache;
 pub(crate) use client::{api_data, ApiError};
 use std::sync::Arc;

@@ -349,6 +349,7 @@ test("about page shows version manual update checks license and notices", async 
   const licenseText = licenseRow.querySelector<HTMLElement>("pre.settings-license-text");
   assert.ok(licenseText, "License text is shown");
   assert.match(licenseText.textContent ?? "", /MIT License/);
+  assert.match(licenseText.textContent ?? "", /Viewer\.js[\s\S]*Copyright 2015-present Chen Fengyuan/);
   assert.match(licenseText.textContent ?? "", /Copyright \(c\) 2026 Jmiao11/);
   assert.equal(licenseButton.textContent?.trim(), "收起协议");
   assert.equal(licenseButton.getAttribute("aria-expanded"), "true");

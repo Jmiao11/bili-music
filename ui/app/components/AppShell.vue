@@ -43,6 +43,7 @@ import type { PlaybackCallbacks, PlaybackControls } from "../../features/playbac
 import type { collectionCallbacks } from "../../features/collections/collection-port.ts";
 import type { AccountCallbacks } from "../../features/account/account-port.ts";
 import { bindAccountDialogRef } from "../../features/account/account-controller.ts";
+import InteractionDialog from "../../features/interactions/InteractionDialog.vue";
 import AccountDialog from "../../features/account/components/AccountDialog.vue";
 import ListHost from "../../features/tracks/components/ListHost.vue";
 import TrackTable from "../../features/tracks/components/TrackTable.vue";
@@ -218,7 +219,7 @@ defineProps<{
         <section id="view-favorites" class="view library-view library-search-view" :class="{'is-active':shell.currentView === 'favorites'}" :hidden="shell.currentView !== 'favorites'" :onScroll="shell.libraryFilter.scope === 'favorites' && shell.libraryFilter.terms.length ? libraryFilterCallbacks.scroll : undefined">
           <LibraryPageHeader
             source="资料库"
-            title="我的收藏"
+            title="我喜欢的"
             :count-text="shell.favoritesCount"
             count-id="favorites-count"
             :can-play="lists.favorites.rows.length > 0"
@@ -234,7 +235,7 @@ defineProps<{
           />
           <TrackTable
             list-id="favorites-list"
-            list-label="我的收藏"
+            list-label="我喜欢的"
             list-class="library-list"
             surface-class="library-search-surface"
             :columns="libraryColumns"
@@ -244,7 +245,7 @@ defineProps<{
             :filter-active="shell.currentView === 'favorites'"
             :filter-draft="shell.libraryFilter.draft"
             :filter-query="shell.libraryFilter.query"
-            filter-placeholder="在收藏中搜索"
+            filter-placeholder="在我喜欢的歌曲中搜索"
             :filter-first-row="shell.libraryFilter.firstRow"
             :filter-callbacks="libraryFilterCallbacks"
             :sticky="true"
@@ -439,14 +440,18 @@ defineProps<{
     <TrackContextMenu
       v-if="contextMenu"
       :menu="contextMenu"
+      :current-bvid="snapshot.playbackDisplay.currentTrack.bvid" :bar-bvid="snapshot.playbackDisplay.renderedTrack.actionTrack?.bvid ?? ''"
+      :interactions="snapshot.interactions" :on-interact="accountCallbacks.interactions" :callbacks="callbacks" :mid="accountMid(snapshot.account)"
       :theme="snapshot.settings.theme"
       :background="background"
       :on-geometry="observeFloatingSurface"
       :menu-ref="bindTrackContextMenuRef"
-      :on-close="() => closeTrackContextMenu(false)"
+      :on-close="() => closeTrackContextMenu(true)"
     />
 
-    <ImmersivePlayer :style="snapshot.settings.theme === 'dynamic' && background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" />
+    <InteractionDialog v-if="snapshot.interactions.dialog" :dialog="snapshot.interactions.dialog" :state="snapshot.interactions"
+      :on-interact="accountCallbacks.interactions" :background="background" :theme="snapshot.settings.theme" :on-geometry="observeFloatingSurface" />
+    <ImmersivePlayer :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :style="snapshot.settings.theme === 'dynamic' && background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" />
     <PlaybackNotice :on-geometry="observeFloatingSurface" :surface-style="background.surfaces?.notice" :background="background" :theme="snapshot.settings.theme" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" />
     <QueueDrawer :model="drawer" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />
     <PlaybackBar :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" />

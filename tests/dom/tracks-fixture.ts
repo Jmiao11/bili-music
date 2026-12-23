@@ -193,7 +193,7 @@ async function fixture(options: { coverCounters?: boolean; queueLifecycle?: bool
         return code.replace(/function queueCachedVideoPagesLookup[^]*?\)(?:: void)? \{/, match => match + " return;")
           .replace(/function (?:bindTrackActivation|createTrackActivationSession)[^]*?\) \{/, match => match + " item.activate = (_index, selection) => onPlay(selection);");
       }
-    } }], define: vueFeatureFlags, resolve: { alias: { "reka-ui": path.join(project, "node_modules/reka-ui/dist/index.js"), vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js") } }, build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } } });
+    } }], define: vueFeatureFlags, resolve: { alias: { viewerjs: path.join(project, "node_modules/viewerjs/dist/viewer.esm.js"), "reka-ui": path.join(project, "node_modules/reka-ui/dist/index.js"), vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js") } }, build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } } });
     const modules = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as Modules;
     await microtasks(); const searchStateReads = calls.filter(call => call.command === "get_search_state").length;
     calls.length = 0; platform.length = 0;

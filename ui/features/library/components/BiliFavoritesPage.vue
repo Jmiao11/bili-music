@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PageCallbacks } from "../../../app/root-controls.ts";
 import type { LibrarySnapshot } from "../library-state.ts";
-import CoverImage from "./CoverImage.vue";
+import FolderInfo from "./FolderInfo.vue";
 import Icon from "../../../app/components/Icon.vue";
 
 const props = defineProps<{ callbacks: PageCallbacks; library: LibrarySnapshot; mid?: number }>();
@@ -52,13 +52,7 @@ function sections(folders: NonNullable<LibrarySnapshot["view"]["folders"]>) {
         <p v-if="!group.rows.length" class="ds-body">还没有创建收藏夹</p>
         <div v-else class="folder-grid">
           <article v-for="{ folder, id } in group.rows" :key="folder.url" class="folder-card">
-            <div class="folder-info">
-              <span class="folder-art"><CoverImage :src="folder.coverUrl ?? ''" bucket="thumb" /></span>
-              <div>
-                <strong>{{ folder.title }}</strong>
-                <p class="ds-caption">{{ folder.count }} 首 · {{ folder.kind === 'bili-season' ? '合集' : folder.isPrivate ? '私密' : '公开' }}</p>
-              </div>
-            </div>
+            <FolderInfo :folder="folder" />
             <div v-if="id" class="folder-tools"><span class="ds-caption">已关联</span><button type="button" class="ds-btn ds-body" @click="callbacks.playlist(id)">打开歌单</button></div>
             <div v-else class="folder-tools">
               <button v-if="folder.kind === 'bili-fav'" class="ds-btn ds-body" type="button" :disabled="library.view.linking" @click="callbacks.importFolder(folder)">普通导入</button>

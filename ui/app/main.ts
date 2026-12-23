@@ -1,4 +1,5 @@
 import { installQueueDrawerPlayback } from "../features/playback/queue-drawer.ts";
+import { readTrackContextMenu } from "../features/tracks/track-context-menu.ts";
 import { accountMid, accountIdentity } from "../features/account/account-state.ts";
 import { initializeAccountOnStartup, installAccountController } from "../features/account/account-controller.ts";
 import { clearPlaybackQueue, playListItem, queueVideoNext, playQueueIndex, removeQueueEntries, removeQueueEntry } from "../features/playback/playback-core.ts";
@@ -32,6 +33,35 @@ import { flushPlaybackProgressOnClose, restartRememberedPlayback, saveRemembered
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
 initializeRootLists();
 installAccountController();
+{
+  const store = readApplicationStore();
+  const actions = store.actions.interactions;
+  let visible = "", player = "", identity = "", track = "";
+  store.subscribe(({ playbackDisplay: display, account, interactions }) => {
+    if (account.loggingOut) return;
+    if (track !== display.currentTrack.bvid) {
+      track = display.currentTrack.bvid;
+      if (interactions.dialog) actions.closeDialog();
+    }
+    const current = display.presentation.immersiveOpen ? display.currentTrack.bvid : "";
+    const menu = readTrackContextMenu()?.payload;
+    const bar = menu?.kind === "player" ? display.renderedTrack.actionTrack?.bvid ?? "" : "";
+    const next = accountIdentity(account) + "/" + account.generation;
+    const changed = next !== identity;
+    if (!changed && visible === current && player === bar) return;
+    const refresh = changed || visible !== current;
+    const refreshBar = changed || bar !== player;
+    identity = next;
+    visible = current;
+    player = bar;
+    if (refresh && current) {
+      actions.comments(current, interactions.open);
+      void actions.inspect(current);
+    } else if (!current && interactions.open) actions.comments(interactions.bvid, false);
+    if (bar && refreshBar) void actions.inspect(bar);
+    if (changed && menu?.kind === "row" && !menu.collection) void actions.inspect(menu.bvid);
+  });
+}
 installRecentController(readApplicationStore(), window);
 installLibraryFilter(readApplicationStore(), cancelLibraryFilterDrag);
 installTrackSelection(readApplicationStore());

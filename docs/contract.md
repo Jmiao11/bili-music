@@ -75,6 +75,12 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 新增 7 个 release 命令：`list_account_favorite_folders`、`read_account_favorite_page`、`create_linked_playlist`、`refresh_linked_playlist`、`unlink_playlist`、`open_bilibili_source_url`、`get_following_music_feed`。`Playlist` 新增可选 `linkedSource?: LinkedSource`（`None` 时省略序列化，原 `playlist.json` 保持不变）。新增 DTO 包括 `LinkedSource`、`AccountFavoriteFolder`、`AccountFavoriteFoldersResponse`、`LinkedPlaylistResult`、`LinkedPlaylistRefreshResult`、`FollowingMusicFeedResponse`，对应 8 份金样位于 `tests/fixtures/contract/playlist-linked.json`、`account-favorite-folders.json`、`linked-playlist-result-{some,none}.json`、`linked-playlist-refresh-result-{some,none}.json`、`following-music-feed-{some,none}.json`。`open_bilibili_source_url` 仅放行严格校验后的 B 站收藏夹、空间合集/系列与稍后再看 HTTPS 链接。
 
+### 视频互动与评论（8b）
+
+`interaction_video` 按 BV 读取公开稿件信息和真实作者。`interaction_status`、`interaction_balance`、`interaction_folders` 使用账号代际查询互动状态、余额和自建收藏夹中的选中位置。`interaction_comments` 按登录状态、视频、排序、页码与可选根评论读取。视频、作者、评论和收藏夹 ID 均为十进制字符串。
+
+`interaction_write` 接收账号代际、BV、稿件 ID 和单一操作。Rust 复核目标、使用当前凭据提交一次。投币成功时返回接口提供的附加点赞结果（布尔值），无此字段及其余操作成功时返回 null。验证挑战立即停止，结果不明时只回查。评论文本不解析 HTML，`open_comment_link` 仅允许不含凭据的 HTTP(S) 网页。命令字段见 [CommandMap](../types/command-contract.d.ts)。
+
 ## fixture 生成与更新
 
 普通 cargo test 只读 fixture。输出样例由真实 DTO 序列化成紧凑 JSON，无尾部换行，避免 CRLF 检出影响字节比较。只有显式设置 UPDATE_CONTRACT_FIXTURES=1 才写输出样例。

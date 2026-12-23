@@ -68,7 +68,7 @@ for (const source of ["favorites", "playlist"] as const) {
 }
 test("library list DOM empty and failed reads keep empty hosts and original text", () => run(async h => {
   await seed(h, [], []); for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks, h.nodes.playlistsList]) { assert.equal(host.innerHTML, ""); assert.equal(host.matches(":empty"), true); }
-  assert.equal(h.nodes.favoritesStatus.textContent, "收藏的歌曲会显示在这里。"); assert.equal(h.nodes.playlistsStatus.textContent, "还没有歌单。");
+  assert.equal(h.nodes.favoritesStatus.textContent, "喜欢的歌曲会显示在这里。"); assert.equal(h.nodes.playlistsStatus.textContent, "还没有歌单。");
   h.reply(async command => { if (command === "list_favorites") throw Error("坏文件"); return command === "list_disabled_pages" ? {} : []; }); await h.library.loadLibrary(); assert.match(h.nodes.favoritesStatus.textContent, /坏文件/); assert.equal(h.nodes.favoritesList.innerHTML, "");
 }));
 test("library list DOM switching playlists changes selected card tracks and action shell", () => run(async h => {

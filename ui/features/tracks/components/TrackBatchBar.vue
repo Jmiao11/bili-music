@@ -23,7 +23,7 @@ defineProps<{
         <Icon name="queueNext" :size="14" /><span>加入队列</span>
       </button>
       <button v-if="onUnfavorite" type="button" class="ds-btn ds-btn--sm ds-btn--danger ds-body" @click="onUnfavorite">
-        <Icon name="heart" :size="14" /><span>取消收藏</span>
+        <Icon name="heart" :size="14" /><span>取消喜欢</span>
       </button>
       <button v-if="onRemoveFromPlaylist" type="button" class="ds-btn ds-btn--sm ds-btn--danger ds-body" @click="onRemoveFromPlaylist">
         <Icon name="minus" :size="14" /><span>移出歌单</span>

@@ -52,6 +52,20 @@ declare namespace CommandContract {
     trackDecisions?: Record<string, LinkedTrackDecision>;
   }
 
+  interface InteractionVideo { aid: string; uid: string; name: string; avatar: string | null; limit: number }
+  interface InteractionStatus { liked: boolean; coins: number; saved: boolean; following: boolean }
+  interface BiliComment {
+    id: string; uid: string; name: string; avatar: string | null; message: string; emotes: Record<string, string>;
+    pictures: string[]; likes: number; replies: number; liked: boolean; mine: boolean; pinned: boolean; featured: boolean; time: number;
+  }
+  type InteractionWrite =
+    | { kind: "like"; active: boolean }
+    | { kind: "follow"; uid: string; active: boolean }
+    | { kind: "coin"; amount: number; previous: number; liked: boolean }
+    | { kind: "save"; add: string[]; remove: string[] }
+    | { kind: "send"; message: string; root: string | null; parent: string | null }
+    | { kind: "commentLike"; rpid: string; active: boolean }
+    | { kind: "delete"; rpid: string };
   interface AccountFavoriteFolder {
     kind: "bili-fav" | "bili-season";
     mediaId: string | null;
@@ -187,6 +201,13 @@ interface CommandMap {
   check_for_update: { args: undefined; result: CommandContract.AvailableUpdate | null };
   open_update_download: { args: undefined; result: null };
   main_window_ready: { args: undefined; result: null };
+  interaction_video: { args: { bvid: string }; result: CommandContract.InteractionVideo };
+  interaction_status: { args: { aid: string; generation: number }; result: CommandContract.InteractionStatus };
+  interaction_balance: { args: { generation: number }; result: number };
+  interaction_folders: { args: { aid: string; generation: number }; result: (CommandContract.AccountFavoriteFolder & { selected: boolean; mediaId: string })[] };
+  interaction_comments: { args: { query: { aid: string; generation: number; loggedIn: boolean; latest: boolean; page: number; root: string | null } }; result: { items: CommandContract.BiliComment[]; total: number; more: boolean } };
+  interaction_write: { args: { bvid: string; aid: string; generation: number; action: CommandContract.InteractionWrite }; result: boolean | null };
+  open_comment_link: { args: { url: string }; result: null };
   list_account_favorite_folders: { args: undefined; result: CommandContract.AccountFavoriteFoldersResponse };
   read_account_favorite_page: { args: { mediaId: string; page: number; existing: string[] }; result: CommandContract.ImportPage };
   create_linked_playlist: { args: { kind?: CommandContract.LinkedSourceKind | null; url?: string | null; mediaId?: string | null; targetMid?: number | null; collectionId?: string | null; isPrivate?: boolean | null; name?: string | null }; result: CommandContract.LinkedPlaylistResult };

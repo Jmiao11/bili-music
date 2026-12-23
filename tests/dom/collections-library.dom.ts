@@ -128,7 +128,7 @@ test("collection toolbar saves full snapshots and separates whole, split and sin
     });
     await h.library.loadLibrary(); h.store.actions.collection.open({ kind: "collection", bvid: data.anchorBvid, id: 31 }, data.title, data.videoCount, "home", 0); await h.microtasks();
     const view = h.doc.querySelector("#view-collection")!;
-    await fire(h, button(view, "收藏合集"), "click"); assert.equal(favorites[0].kind, "collection"); assert.equal(h.nodes.favoritesList.querySelector(".page-count-badge")?.textContent, "合集 3");
+    await fire(h, button(view, "喜欢合集"), "click"); assert.equal(favorites[0].kind, "collection"); assert.equal(h.nodes.favoritesList.querySelector(".page-count-badge")?.textContent, "合集 3");
     const saved = h.calls.find(c => c.command === "toggle_collection_favorite")!.args.collection as CommandContract.LibraryCollection;
     assert.equal(saved.snapshot.items.length, 3); assert.notEqual(saved.snapshot.items, h.store.getState().collection.fullSnapshot?.snapshot.items);
     await fire(h, button(view, "加入歌单"), "click"); assert.equal(h.nodes.libraryModalTitle.textContent, "加入整个合集");

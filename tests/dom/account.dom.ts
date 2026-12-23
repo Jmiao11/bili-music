@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { controlsSettingsFixture, settingsReply } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 import { fixture as libraryFixture, deferred, importPage, playlist } from "./library-modal-fixture.ts";
+import { playbackFixture } from "./playback-ui-fixture.ts";
 import { responses, track } from "./tracks-fixture.ts";
 
 function guestView(cookiesFileState: CommandContract.CookiesFileState = "missing", generation = 0): CommandContract.AccountStatusView {
@@ -473,4 +474,139 @@ test("guest has no following section, login loads a full feed, logout clears acc
   assert.equal(h.calls.some(c => c.command === "refresh_linked_playlist"), false);
   await h.clickSelector("#linked-login");
   assert.ok(h.doc.querySelector("#account-dialog"));
+});
+
+test("visible interaction targets, folder delta, comment replies and time links stay bound to the current video", async t => {
+  const h = await playbackFixture();
+  t.after(h.dispose);
+  const writes: CommandMap["interaction_write"]["args"][] = [];
+  const queries: CommandMap["interaction_comments"]["args"]["query"][] = [];
+  let videos = 0;
+  const root = "9007199254740993", child = "9007199254740995";
+  const pictures = ["https://example.invalid/photo-1", "https://example.invalid/photo-2"];
+  h.reply(async (command, args) => {
+    if (command === "get_account_status") return vipView();
+    if (command === "interaction_video") {
+      videos++;
+      return { aid: args.bvid === track(1).bvid ? "123" : "124", uid: "98", name: "真实作者", limit: 2 };
+    }
+    if (command === "interaction_status") return { coins: 1, liked: args.aid === "123", saved: true, following: false };
+    if (command === "interaction_balance") return 8.5;
+    if (command === "interaction_folders") return ["1", "2", "3"].map(mediaId => ({ title: "歌单" + mediaId, mediaId, selected: mediaId !== "3", count: 2 }));
+    if (command === "interaction_write") {
+      writes.push(args as CommandMap["interaction_write"]["args"]);
+      return null;
+    }
+    if (command === "interaction_comments") {
+      const query = args.query as CommandMap["interaction_comments"]["args"]["query"];
+      queries.push(query);
+      return { total: 2, more: query.page === 1, items: [{
+        id: query.page > 1 ? "77" : query.root ? child : root, uid: "98", name: "作者", message: "<img> 00:32 02:00 P2 00:18 https://example.org/",
+        time: 123456789, liked: query.loggedIn, mine: query.loggedIn, likes: 2, replies: 2, emotes: {}, pictures,
+      }] };
+    }
+    if (command === "account_logout") return guestView("missing", 2);
+    return responses()(command);
+  });
+  const { playbackDisplay: display, account, playbackRequest } = h.store.actions;
+  await account.hydrateStatus();
+  function change(id: number) {
+    display.setCurrentTrack({ ...track(id), hasCurrent: true }, track(id));
+  }
+  const node = (selector: string) => {
+    const el = h.doc.querySelector<HTMLElement>(selector);
+    assert.ok(el, selector);
+    return el;
+  };
+  async function click(selector: string) {
+    await nextDomEventTurn(); node(selector).click(); await h.microtasks();
+  }
+  change(1);
+  assert.equal(videos, 0);
+  display.showImmersive(); display.setImmersiveOpen(true); await h.microtasks();
+  assert.equal(videos, 1);
+  assert.equal(queries.length, 0);
+  await click(".immersive-origin-trigger");
+  assert.match(node(".immersive-origin-card").textContent!, /真实作者/);
+  await click(".immersive-origin-meta button");
+  assert.deepEqual(writes.at(-1)?.action, { kind: "follow", uid: "98", active: true });
+  await click(".bili-actions button:nth-child(2)");
+  assert.equal(h.doc.querySelectorAll(".coin-options button").length, 1);
+  assert.equal((node(".coin-options input") as HTMLInputElement).checked, false);
+  change(2); await h.microtasks();
+  assert.equal(h.doc.querySelector("#interaction-dialog"), null);
+  change(1); await h.microtasks();
+  await click(".bili-actions button:nth-child(3)");
+  change(2); await h.microtasks();
+  assert.equal(h.doc.querySelector("#interaction-dialog"), null);
+  change(1); await h.microtasks();
+  await click(".bili-actions button:nth-child(3)");
+  assert.deepEqual([...h.doc.querySelectorAll<HTMLInputElement>(".interaction-folders input")].map(el => el.checked), [true, true, false]);
+  await click(".interaction-folders input");
+  await click(".interaction-folders label:last-child input");
+  await click(".interaction-form button[type=submit]");
+  assert.deepEqual(writes.at(-1)?.action, { kind: "save", add: ["3"], remove: ["1"] });
+  playbackRequest.activateAudio(0, "mock", 0);
+  h.dispatch(h.audio, "timeupdate");
+  await click(".bili-actions button:last-child");
+  assert.equal(queries.at(-1)?.loggedIn, true);
+  assert.equal(h.doc.querySelector(".comment-message img"), null);
+  assert.equal(h.doc.querySelectorAll(".comment-message button").length, 2);
+  const proto = h.window.HTMLDialogElement.prototype;
+  Object.defineProperties(proto, {
+    showModal: { value(this: HTMLDialogElement) { this.open = true; }, configurable: true },
+    close: { value(this: HTMLDialogElement) { this.open = false; }, configurable: true },
+  });
+  const scroll = node(".comment-scroll");
+  scroll.scrollTop = 76;
+  await click(".comment-photo:nth-of-type(2)");
+  assert.equal(node(".viewer-canvas img").getAttribute("src"), pictures[1]);
+  assert.equal(node(".viewer-canvas img").getAttribute("referrerpolicy"), "no-referrer");
+  await click('[aria-label="上一张"]');
+  assert.equal(node(".viewer-canvas img").getAttribute("src"), pictures[0]);
+  await click('[aria-label="关闭图片预览"]');
+  assert.equal(h.doc.querySelector(".ds-image-preview"), null);
+  assert.equal(scroll.scrollTop, 76);
+  assert.equal(h.calls.filter(call => call.command === "open_comment_link").length, 0);
+  await click(".comment-message button");
+  assert.equal(h.media.currentTime, 32);
+  await click(".bili-comments .bili-tabs button:last-child");
+  assert.equal(queries.at(-1)?.latest, true);
+  await click(".comment-item footer button:last-child");
+  assert.equal(queries.at(-1)?.root, root);
+  await click(".comment-thread > button");
+  assert.equal(queries.at(-1)?.page, 2);
+  const beforeRefresh = queries.length;
+  await click('[aria-label="刷新评论"]');
+  assert.equal(queries.length, beforeRefresh + 1);
+  assert.equal(h.doc.querySelector(".comment-thread"), null);
+  await click(".comment-item footer button:last-child");
+  await click(".comment-thread footer button:nth-child(2)");
+  await click(".comment-form .tool-button");
+  await click(".comment-picker button");
+  change(2); await h.microtasks();
+  assert.equal((node(".comment-form textarea") as HTMLTextAreaElement).value, "");
+  assert.equal(node(".bili-actions button").getAttribute("aria-pressed"), "false");
+  change(1); await h.microtasks();
+  await click(".comment-form button[type=submit]");
+  assert.equal(writes.at(-1)?.aid, "123");
+  assert.deepEqual(writes.at(-1)?.action, { kind: "send", message: "[微笑]", root, parent: child });
+  await click(".comment-item footer button:first-child");
+  assert.deepEqual(writes.at(-1)?.action, { kind: "commentLike", active: false, rpid: root });
+  await click('[aria-label="刷新评论"]');
+  assert.equal(node(".comment-item footer button").getAttribute("aria-pressed"), "false");
+  await click(".comment-item footer button:nth-child(3)");
+  assert.equal(writes.length, 4);
+  change(2); await h.microtasks();
+  assert.equal(h.doc.querySelector("#interaction-dialog"), null);
+  change(1); await h.microtasks();
+  await click(".comment-item footer button:nth-child(3)");
+  await click(".interaction-form button[type=submit]");
+  assert.deepEqual(writes.at(-1)?.action, { kind: "delete", rpid: root });
+  await account.logout(); await h.microtasks();
+  await click(".bili-actions button:last-child");
+  assert.equal(queries.at(-1)?.loggedIn, false);
+  await click(".comment-item footer button:first-child");
+  assert.equal(writes.length, 5);
+  assert.match(node(".bili-comments").textContent!, /请先登录/);
 });

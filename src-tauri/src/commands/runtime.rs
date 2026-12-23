@@ -58,6 +58,18 @@ pub(crate) fn open_bilibili_source_url(url: String) -> Result<(), String> {
     open_url_in_system_browser(&validated.url())
 }
 
+#[tauri::command]
+pub(crate) fn open_comment_link(url: String) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(&url).map_err(|_| "链接无效")?;
+    if !matches!(parsed.scheme(), "https" | "http")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("仅支持普通网页链接".into());
+    }
+    open_url_in_system_browser(parsed.as_str())
+}
+
 fn validate_bilibili_favorite_url(input: &str) -> Result<String, String> {
     crate::fav_import::parse_media_id(input)?;
     let parsed =

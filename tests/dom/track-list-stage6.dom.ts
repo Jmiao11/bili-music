@@ -234,7 +234,7 @@ test("Stage 6 Ctrl/Shift multi-select, batch actions, blank click/Esc clear, and
   // Batch unfavorite on Favorites page
   await h.fire(rowBtn(2), "click", { detail: 1, ctrlKey: true });
   await h.fire(rowBtn(3), "click", { detail: 1, ctrlKey: true });
-  const unfavBtn = [...h.doc.querySelectorAll<HTMLButtonElement>(".track-batch-bar button")].find(b => b.textContent?.trim() === "取消收藏")!;
+  const unfavBtn = [...h.doc.querySelectorAll<HTMLButtonElement>(".track-batch-bar button")].find(b => b.textContent?.trim() === "取消喜欢")!;
   await h.fire(unfavBtn, "click");
   await h.microtasks();
   assert.equal(state.getFavorites().length, 2);

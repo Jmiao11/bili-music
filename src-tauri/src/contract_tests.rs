@@ -57,6 +57,7 @@ mod tests {
             "account-favorite-folders",
             &AccountFavoriteFoldersResponse {
                 created: vec![AccountFavoriteFolder {
+                    selected: None,
                     kind: LinkedSourceKind::Fav,
                     media_id: Some("42".into()),
                     target_mid: None,
@@ -68,6 +69,7 @@ mod tests {
                     url: Target::Favorite(42).url(),
                 }],
                 collected: vec![AccountFavoriteFolder {
+                    selected: None,
                     kind: LinkedSourceKind::Season,
                     media_id: None,
                     target_mid: Some(11),

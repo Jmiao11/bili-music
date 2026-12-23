@@ -153,6 +153,8 @@ impl Target {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AccountFavoriteFolder {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selected: Option<bool>,
     pub kind: Kind,
     pub media_id: Option<String>,
     pub target_mid: Option<u64>,
@@ -182,10 +184,11 @@ fn rows<'a>(data: &'a Value, key: &str, total: u64) -> Result<&'a [Value], ApiEr
     }
 }
 
-async fn folders(
+pub(crate) async fn folders(
     account: &AccountService,
     session: Session,
     created: bool,
+    resource: Option<u64>,
 ) -> Result<Vec<AccountFavoriteFolder>, ApiError> {
     let mut result = Vec::new();
     let mut seen = HashSet::new();
@@ -194,7 +197,10 @@ async fn folders(
     let uid = session.uid;
     for page in 1..=100 {
         let path = if created {
-            format!("/x/v3/fav/folder/created/list-all?up_mid={uid}")
+            let filter = resource
+                .map(|id| format!("&type=2&rid={id}"))
+                .unwrap_or_default();
+            format!("/x/v3/fav/folder/created/list-all?up_mid={uid}{filter}")
         } else {
             format!("/x/v3/fav/folder/collected/list?up_mid={uid}&pn={page}&ps=20&platform=web")
         };
@@ -230,6 +236,13 @@ async fn folders(
             }
             let (kind, media_id, target_mid, collection_id) = target.fields();
             result.push(AccountFavoriteFolder {
+                selected: resource
+                    .map(|_| match required(&row["fav_state"])? {
+                        0 => Ok(false),
+                        1 => Ok(true),
+                        _ => Err(ApiError::Invalid),
+                    })
+                    .transpose()?,
                 kind,
                 media_id,
                 target_mid,
@@ -262,8 +275,8 @@ pub(super) async fn list(
     account: &AccountService,
 ) -> Result<AccountFavoriteFoldersResponse, ApiError> {
     let session = account.session().await?;
-    let created = folders(account, session, true).await?;
-    let collected = match folders(account, session, false).await {
+    let created = folders(account, session, true, None).await?;
+    let collected = match folders(account, session, false, None).await {
         Ok(folders) => folders,
         Err(e @ (ApiError::Login | ApiError::Restricted)) => return Err(e),
         Err(_) => Vec::new(),

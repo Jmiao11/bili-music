@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from "vue";
 import Icon from "../../../app/components/Icon.vue";
+import CommentPanel from "../../interactions/CommentPanel.vue";
+import type { InteractionSnapshot } from "../../interactions/interaction-state.ts";
+import type { AccountCallbacks } from "../../account/account-port.ts";
 import LyricsDisplay from "./LyricsDisplay.vue";
 import { displaySongTitle, normalizeDisplayTitle } from "../../../shared/track-utils.ts";
 import { parseLocalTrackIdentity } from "../lyric-timeline.ts";
@@ -10,6 +13,11 @@ import type { PlaybackCallbacks, PlaybackControls } from "../../playback/root-pl
 import { projectPlaybackProgress } from "../../playback/playback-display-view.ts";
 
 const props = defineProps<{
+  interactions: InteractionSnapshot;
+  account: AccountCallbacks;
+  mid?: number;
+  pageNumber: number;
+  audioReady: boolean;
   draftBindings: typeof draftBindings;
   display: ApplicationSnapshot["playbackDisplay"];
   controls: PlaybackControls;
@@ -17,6 +25,18 @@ const props = defineProps<{
   callbacks: PlaybackCallbacks;
 }>();
 
+const bv = computed(() => props.display.currentTrack.bvid);
+const entry = computed(() => props.interactions.videos[bv.value]);
+const video = computed(() => entry.value?.video);
+const status = computed(() => entry.value?.status);
+const blocked = computed(() => !!props.mid && (!status.value || entry.value.loading || entry.value.busy));
+const showing = computed(() => props.interactions.open && props.interactions.bvid === bv.value);
+function comments(open: boolean) {
+  props.account.interactions.comments(bv.value, open);
+}
+function seek(time: number) {
+  if (props.audioReady && time >= 0 && time < props.display.duration) props.callbacks.seek(String(time));
+}
 const mobileTab = shallowRef<"player" | "lyrics">("player");
 const originOpen = shallowRef(false);
 
@@ -86,7 +106,7 @@ const hasOriginDiff = computed(() =>
   ),
 );
 
-const isCenteredMode = computed(() =>
+const isCenteredMode = computed(() => !showing.value &&
   props.lyrics.lines.length === 0 &&
   props.lyrics.plainLines.length === 0 &&
   !props.lyrics.matchPanelOpen &&
@@ -114,7 +134,7 @@ watch(() => props.display.presentation.immersiveOpen, open => {
   }
 });
 watch(() => props.lyrics.matchPanelOpen, open => {
-  if (open) mobileTab.value = "lyrics";
+  if (open) { comments(false); mobileTab.value = "lyrics"; }
 });
 
 function toggleOriginInfo(): void {
@@ -154,21 +174,26 @@ function toggleOriginInfo(): void {
           <button
             type="button"
             role="tab"
-            :aria-selected="mobileTab === 'player'"
+            :aria-selected="!showing && mobileTab === 'player'"
             class="immersive-mobile-tab"
-            :class="{ 'is-active': mobileTab === 'player' }"
-            @click="mobileTab = 'player'"
+            :class="{ 'is-active': !showing && mobileTab === 'player' }"
+            @click="comments(false); mobileTab = 'player'"
           >歌曲</button>
           <button
             type="button"
             role="tab"
-            :aria-selected="mobileTab === 'lyrics'"
+            :aria-selected="!showing && mobileTab === 'lyrics'"
             class="immersive-mobile-tab"
-            :class="{ 'is-active': mobileTab === 'lyrics' }"
-            @click="mobileTab = 'lyrics'"
+            :class="{ 'is-active': !showing && mobileTab === 'lyrics' }"
+            @click="comments(false); mobileTab = 'lyrics'"
           >歌词</button>
+          <button v-if="bv" type="button" role="tab" :aria-selected="showing" class="immersive-mobile-tab" :class="{ 'is-active': showing }" @click="comments(true)">评论</button>
         </div>
 
+        <div v-if="visible && bv" class="bili-tabs" role="group" aria-label="歌词与评论">
+          <button type="button" :aria-pressed="!showing" @click="comments(false)">歌词</button>
+          <button type="button" :aria-pressed="showing" @click="comments(true)">评论</button>
+        </div>
         <div class="immersive-header-spacer" aria-hidden="true"></div>
       </header>
 
@@ -191,7 +216,7 @@ function toggleOriginInfo(): void {
             <div class="immersive-byline">
               <p id="immersive-uploader">{{ primaryArtist }}</p>
               <button
-                v-if="visible && hasOriginDiff"
+                v-if="visible && (hasOriginDiff || video)"
                 type="button"
                 class="immersive-origin-trigger"
                 :aria-expanded="originOpen"
@@ -204,10 +229,15 @@ function toggleOriginInfo(): void {
               </button>
             </div>
 
-            <div v-if="visible && originOpen && hasOriginDiff" class="immersive-origin-card" role="region" aria-label="原始视频信息">
+            <div v-if="visible && originOpen && (hasOriginDiff || video)" class="immersive-origin-card" role="region" aria-label="原始视频信息">
               <p class="immersive-origin-title">{{ rawVideoTitle }}</p>
               <p class="immersive-origin-meta">
-                <span>UP 主：{{ rawUploader || '—' }}</span>
+                <img v-if="video?.avatar" class="bili-avatar" :src="video.avatar" referrerpolicy="no-referrer" alt="" />
+                <span>UP 主：{{ video?.name || rawUploader || '—' }}</span>
+                <button v-if="video && video.uid !== String(mid)" type="button" class="ds-btn ds-btn--sm ds-label" :aria-pressed="status?.following"
+                  :disabled="blocked" @click="account.interactions.write(bv, { kind: 'follow', uid: video.uid, active: !status?.following })">
+                  {{ status?.following ? '已关注' : '+ 关注' }}
+                </button>
                 <span v-if="partTitle"> · 分 P：{{ partTitle }}</span>
               </p>
             </div>
@@ -218,7 +248,7 @@ function toggleOriginInfo(): void {
             type="button"
             class="immersive-mobile-lyric-preview"
             aria-label="展开全屏歌词"
-            @click="mobileTab = 'lyrics'"
+            @click="comments(false); mobileTab = 'lyrics'"
           >
             <span>{{ mobilePreviewLyric }}</span>
           </button>
@@ -291,6 +321,25 @@ function toggleOriginInfo(): void {
               </div>
             </div>
 
+            <div v-if="visible && bv" class="bili-actions" role="group" aria-label="B 站互动">
+              <button type="button" :aria-pressed="status?.liked" :disabled="blocked"
+                @click="account.interactions.write(bv, { kind: 'like', active: !status?.liked })">
+                <Icon name="thumbsUp" :size="16" />{{ status?.liked ? '已点赞' : '点赞' }}
+              </button>
+              <button type="button" :disabled="blocked || video?.uid === String(mid) || (status && video && status.coins >= video.limit)" :aria-pressed="!!status?.coins"
+                @click="account.interactions.dialog(bv, 'coin')">
+                <Icon name="coins" :size="16" />{{ status?.coins ? '已投 ' + status.coins : '投币' }}
+              </button>
+              <button type="button" aria-label="收藏到 B 站" :aria-pressed="status?.saved" :disabled="blocked"
+                @click="account.interactions.dialog(bv, 'save')">
+                <Icon name="star" :size="16" />{{ status?.saved ? '已收藏' : '收藏到 B 站' }}
+              </button>
+              <button type="button" :aria-pressed="showing" @click="comments(!showing)"><Icon name="message" :size="16" />评论</button>
+            </div>
+            <div v-if="visible && entry?.error && !showing" class="ds-caption" role="status">
+              {{ entry.error }}
+              <button v-if="mid || !video" class="ds-btn ds-btn--quiet ds-caption" type="button" @click="account.interactions.inspect(bv, true)">刷新状态</button>
+            </div>
             <div class="immersive-utility-bar" aria-label="歌曲操作">
               <button
                 id="open-bilibili-button"
@@ -307,15 +356,15 @@ function toggleOriginInfo(): void {
                 id="immersive-favorite-button"
                 class="imm-utility-btn imm-utility-btn--favorite favorite-current-button"
                 type="button"
-                aria-label="收藏当前歌曲"
+                aria-label="喜欢当前歌曲"
                 :disabled="!display.currentTrack.actionTrack"
                 :data-favorite-bvid="display.currentTrack.actionTrack?.bvid ?? ''"
                 :class="{ 'is-favorited': controls.immersiveFavorited }"
-                :title="controls.immersiveFavorited ? '取消收藏当前歌曲' : '收藏当前歌曲'"
+                :title="controls.immersiveFavorited ? '取消喜欢当前歌曲' : '喜欢当前歌曲'"
                 @click="callbacks.favorite(display.currentTrack.actionTrack)"
               >
                 <Icon name="heart" :size="16" />
-                <span>{{ controls.immersiveFavorited ? '已收藏' : '收藏' }}</span>
+                <span>{{ controls.immersiveFavorited ? '已喜欢' : '喜欢' }}</span>
               </button>
               <button
                 id="immersive-add-playlist-button"
@@ -355,7 +404,10 @@ function toggleOriginInfo(): void {
           </div>
         </div>
 
-        <LyricsDisplay
+        <CommentPanel v-if="visible && bv && interactions.bvid === bv && (showing || interactions.pages[''])"
+          :key="bv" :hidden="!showing" :state="interactions" :on-interact="account.interactions" :mid="mid"
+          :duration="audioReady ? display.duration : 0" :page-number="pageNumber" :seek="seek" />
+        <LyricsDisplay v-show="!showing"
           :draft-bindings="draftBindings"
           :model="lyrics"
           :callbacks="callbacks"
