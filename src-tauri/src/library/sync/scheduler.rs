@@ -383,7 +383,7 @@ impl Scheduler {
                 }
                 Ok((None, deadline)) => deadline,
                 Err(_) => {
-                    eprintln!("[sync] 无法读取自动同步配置。");
+                    log_failure!("[sync] 无法读取自动同步配置。");
                     None
                 }
             };
@@ -544,7 +544,7 @@ impl Scheduler {
             Ok(view) => {
                 Self::publish(schedule, &view, updated, emit);
             }
-            Err(_) => eprintln!("[sync] 无法读取同步状态。"),
+            Err(_) => log_failure!("[sync] 无法读取同步状态。"),
         }
     }
 
@@ -663,8 +663,8 @@ impl ExitCoordinator {
         tokio::select! {
             result = &mut task => match result {
                 Ok(Ok(())) => {},
-                Ok(Err(_)) => eprintln!("[sync] 退出前同步失败。"),
-                Err(_) => eprintln!("[sync] 退出前同步任务异常结束。"),
+                Ok(Err(_)) => log_failure!("[sync] 退出前同步失败。"),
+                Err(_) => log_failure!("[sync] 退出前同步任务异常结束。"),
             },
             _ = clock.sleep_until(deadline) => task.abort(),
             _ = self.cancel.notified() => task.abort(),

@@ -38,6 +38,8 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 - 动态背景由 features/settings/components/DynamicBackground.vue 显示双层位图，切歌时进行500ms交叉淡化。设置浮层、资料库吸顶栏及迷你窗复用已生成的位图。dynamic-background.ts 将封面的3×2区域平均色扩展成96×54低频色场，在离屏完成高斯模糊、OKLab颜色调整和基于P90亮度的中性遮罩。主色彩度达到0.08时，遮罩后恢复适量彩度并保持线性亮度。
 - 资料库吸顶栏使用 DynamicBackground.vue 的 sticky 包装提供视口对齐的背景。支持 CSS scroll-state 时只在吸顶状态显示背板及分隔线；不支持时始终覆盖同位背景，分隔线隐藏。布局及显示均由 Vue 和 CSS 负责。
 - appearance-status只有SettingsPanel写入；shell投影按原settings文本实际变化与后续purgeStatus写入的先后保留可见值。重复相同外观文案不覆盖后来出现的清理结果，这与旧实现一致。
+- 长列表所在视图隐藏时高度为 0，`virtual-window.ts` 保留原有范围，不得退回整表渲染。分P缓存按批一次写入 store 并统一刷新一次，不逐行触发根渲染。
+- `<html data-window-hidden>` 只由 `window-controls.ts` 写入，来源是主窗最小化和迷你窗开关；WebView2 在这两种情况下 `document.hidden` 仍为 false，持续动画和逐帧任务须看这个标志。
 - 分P请求忙态与观察器data标记由pages-ui-state.ts保存节点关联的本地显示值，再进入稳定行props；每次仅受影响行变化。bindTrackActivation仍保留原生事件接线兼容接口，旧badge原生增删路径与注册表已删除；相关测试挂载真实TrackRow。
 
 ### 原生端口与精确例外
@@ -110,7 +112,7 @@ C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collec
 | G0、HTML精确比较、平台产物一致、开发入口 | verify:dist及其内置错误脚本/标签反例，real-module-startup来源与覆盖探针 |
 | 安全隐私与固化边界 | settings-privacy、备份/Rust日志隐私、media-volume-ownership、播放控制/请求/会话/mini宿主守卫 |
 
-G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 496 条、首个 `trackchange` 的零基索引 223，Git/LF SHA256 为 `e50866e32a5c37d0f4ce5734d998707ee9cc801617293ef20b844b89cd055ee1`（Viewer.js 在启动时新增 1 条 `window` 的 `test` 监听能力探测，其余 495 条逐项不变）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
+G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 499 条、首个 `trackchange` 的零基索引 226，Git/LF SHA256 为 `c5f80a2468e3742fcfae743964f8e64ded19169b75c9673ebf943c7bb9ad7225`（新增错误日志的 `window` `error`、`unhandledrejection` 监听与「导出诊断信息」按钮的 `click` 监听，其余 496 条逐项不变）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
 
 列宽展示和设置初始化见[列宽规格](design/track-columns.md)。表头 ARIA 由 Vue 管理，拖动只投影文档根变量并刷新表头。
 

@@ -90,7 +90,7 @@ pub async fn check_for_update(app: tauri::AppHandle) -> Result<Option<AvailableU
     let package = app.package_info();
     let result = fetch_update(package, asset_suffix).await;
     if let Err(error) = &result {
-        eprintln!("[updates] check failed: {error}");
+        log_failure!("[updates] check failed: {error}");
     }
     result
 }
@@ -156,7 +156,7 @@ async fn fetch_release(client: &reqwest::Client, url: &str) -> Result<Option<Rel
 pub fn open_update_download() -> Result<(), String> {
     // No frontend-supplied URL or release content is passed to the system opener.
     super::runtime::open_url_in_system_browser(RELEASES_PAGE).map_err(|error| {
-        eprintln!("[updates] failed to open release page: {error}");
+        log_failure!("[updates] failed to open release page: {error}");
         error
     })
 }

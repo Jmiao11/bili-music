@@ -1,5 +1,6 @@
 import {observePagesRow, observedPagesBvid} from "./pages-ui-state.ts";
 import { installModalBindings } from "../../app/root-modals.ts";
+import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import { invoke } from "../../platform/runtime-api.ts";
 import { playerPagesButton } from "../../platform/main-window-refs.ts";
 import { PAGE_COUNT_LOOKUP_CONCURRENCY, PAGE_COUNT_LOOKUP_INTERVAL_MS, observedPageCountTargets, pageCountLookupQueue, pageModalOpeners, pendingPageCacheTargets, visiblePageCountTargets } from "../../shared/controller-runtime.ts";
@@ -51,9 +52,9 @@ async function loadCachedVideoPagesBatch(): Promise<void> {
       cached = {};
     }
   }
+  getPagesActions().rememberAll([...batch.keys()].flatMap(bvid => cached?.[bvid] ? [[bvid, cached[bvid]] as const] : []));
   for (const [bvid, targets] of batch) {
     if (cached?.[bvid]) {
-      getPagesActions().remember(bvid, cached[bvid]);
       stopObservingPageCountBvid(bvid);
       continue;
     }
@@ -63,6 +64,7 @@ async function loadCachedVideoPagesBatch(): Promise<void> {
       }
     }
   }
+  refreshPresentation();
 }
 
 function stopObservingPageCountBvid(bvid: string): void {

@@ -16,7 +16,7 @@ pub(crate) async fn get_video_meta(bvid: String) -> Result<lyrics::VideoMeta, St
         let entry = lyrics::CachedVideoPages::from(&meta);
         tauri::async_runtime::spawn_blocking(move || {
             if let Err(error) = lyrics::cache_video_pages(bvid, entry) {
-                eprintln!("[video-pages-cache] write failed: {error}");
+                log_failure!("[video-pages-cache] write failed: {error}");
             }
         });
     }

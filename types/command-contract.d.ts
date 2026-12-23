@@ -321,6 +321,8 @@ interface CommandMap {
   clear_lyrics_binding: { args: { bvid: string; cid: number }; result: null };
   get_recommendations: { args: { userHint?: string | null }; result: CommandContract.SavedRecommendations };
   export_data: { args: undefined; result: string | null };
+  export_diagnostics: { args: undefined; result: string | null };
+  record_frontend_error: { args: { message: string }; result: null };
   import_data: { args: undefined; result: string | null };
   get_sync_config: { args: undefined; result: CommandContract.SyncConfigView };
   get_sync_status: { args: undefined; result: CommandContract.SyncConfigView };

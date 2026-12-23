@@ -81,7 +81,13 @@ test("search actions discard edited drafts and deduplicate pages before queue co
   await h.actions.runSearch({ userKeyword: "歌曲" });
   const first = h.read();
   h.reply(async () => [track(20)]);
+  const calls = h.calls.length;
   await h.actions.loadMoreSearchResults(() => "已修改");
+  assert.equal(h.calls.length, calls);
+  let draft = "歌曲";
+  const editing = h.actions.loadMoreSearchResults(() => draft);
+  draft = "已修改"; await editing;
+  assert.equal(h.read().view.status, first.view.status);
   assert.equal(h.read().results, first.results);
   assert.equal(h.read().page, 1);
   assert.equal(h.read().isLoadingMore, false);

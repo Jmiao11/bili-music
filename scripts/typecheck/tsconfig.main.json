@@ -53,6 +53,7 @@
     "../../ui/features/tracks/track-selection.ts",
     "../../ui/features/settings/settings-adapter.ts",
     "../../ui/platform/runtime-api.ts",
+    "../../ui/platform/error-log.ts",
     "../../ui/features/collections/collection-port.ts",
     "../../ui/features/account/account-port.ts",
     "../../ui/features/playback/queue-drawer-view.ts",

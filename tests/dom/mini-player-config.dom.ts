@@ -31,7 +31,6 @@ test("mini capability is scoped to the mini window and only grants required wind
   assert.deepEqual(capability.permissions, [
     "core:event:default",
     "core:window:allow-start-dragging",
-    "core:window:allow-close",
     "core:window:allow-outer-position",
     "core:window:allow-outer-size",
     "core:window:allow-set-position",

@@ -141,6 +141,32 @@ test("controls real DOM import cancel is confirmed while clearing search history
   assert.equal(h.node<HTMLButtonElement>("export-data-button").disabled, false);
 });
 
+test("controls real DOM import keeps the restored playback state from being overwritten on reload", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose);
+  let prompt = "", restored: string | null = null, duringImport = () => {};
+  h.window.confirm = message => { prompt = String(message); return true; };
+  h.reply(async command => {
+    if (command !== "import_data") return settingsReply(command);
+    duringImport();
+    return restored;
+  });
+  const writes = () => h.calls.filter(call => /^(save|clear)_playback_state$/.test(call.command)).length;
+  await h.fire(h.node("import-data-button"), "click");
+  assert.match(prompt, /播放队列/);
+  // 取消选择文件后恢复保存；空队列同样不能清掉导入的状态。
+  h.core.savePlaybackState(); await h.microtasks();
+  assert.equal(writes(), 1);
+  restored = "导入了 1 个文件，跳过了 0 个不认识的条目。";
+  duringImport = () => h.core.savePlaybackState();
+  await h.fire(h.node("import-data-button"), "click");
+  h.core.savePlaybackStateOnUnload(); await h.microtasks();
+  h.core.playListItem("ranking", [{ bvid: "BV1xx411c7mD", title: "旧队列", uploader: "作者", thumbnailUrl: "", durationSeconds: 60 }], 0);
+  await h.microtasks();
+  assert.equal(h.store.getState().playbackQueue.queue.length, 1);
+  h.core.savePlaybackStateOnUnload(); await h.microtasks();
+  assert.equal(writes(), 1);
+});
+
 test("controls real DOM background and cache keep data URL and settings commands", async t => {
   const h = await controlsSettingsFixture(); t.after(h.dispose); await h.open();
   await h.fire(h.node("choose-background-button"), "click");

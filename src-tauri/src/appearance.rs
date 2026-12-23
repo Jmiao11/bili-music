@@ -120,8 +120,6 @@ fn store_background_copy(
     let dir = background_store_dir()?;
     fs::create_dir_all(&dir)
         .map_err(|error| format!("无法创建背景图片目录 {}：{error}", dir.display()))?;
-    remove_existing_background_copies(guard, &dir)?;
-
     let ext = source
         .extension()
         .and_then(|ext| ext.to_str())
@@ -129,13 +127,25 @@ fn store_background_copy(
         .filter(|ext| !ext.is_empty())
         .unwrap_or_else(|| "img".to_owned());
     let internal = dir.join(BACKGROUND_FILE_STEM).with_extension(ext);
-    crate::storage::copy(guard, source, &internal).map_err(|error| {
-        format!(
-            "无法保存背景图片副本 {} 到 {}：{error}",
-            source.display(),
-            internal.display()
-        )
-    })?;
+    // 来源可能就是现有副本；先复制完成，再删除旧副本。
+    let tmp = crate::library::atomic_temp_path(&internal);
+    let stored = crate::storage::copy(guard, source, &tmp)
+        .map_err(|error| {
+            format!(
+                "无法保存背景图片副本 {} 到 {}：{error}",
+                source.display(),
+                internal.display()
+            )
+        })
+        .and_then(|_| remove_existing_background_copies(guard, &dir))
+        .and_then(|()| {
+            crate::storage::rename(guard, &tmp, &internal)
+                .map_err(|error| format!("无法保存背景图片副本 {}：{error}", internal.display()))
+        });
+    if let Err(error) = stored {
+        let _ = crate::storage::remove_file(guard, &tmp);
+        return Err(error);
+    }
     Ok(internal)
 }
 
@@ -176,6 +186,32 @@ mod tests {
         let existed = expected.exists();
         assert_eq!(super::background_store_dir().unwrap(), expected);
         assert_eq!(expected.exists(), existed);
+    }
+
+    #[test]
+    fn choosing_the_stored_background_again_keeps_it() {
+        let root = crate::library::test_support::test_path();
+        std::fs::create_dir_all(&root).unwrap();
+        crate::storage::set_test_root(root.clone());
+        let guard = crate::storage::lock_storage().unwrap();
+        let stored = root.join("background.png");
+        std::fs::write(&stored, b"image").unwrap();
+        assert_eq!(
+            super::store_background_copy(&guard, &stored).unwrap(),
+            stored
+        );
+        assert_eq!(std::fs::read(&stored).unwrap(), b"image");
+        // A source that cannot be copied must not cost the user the current background.
+        assert!(super::store_background_copy(&guard, &root.join("gone.jpg")).is_err());
+        assert_eq!(std::fs::read(&stored).unwrap(), b"image");
+
+        let other = root.join("other.jpg");
+        std::fs::write(&other, b"new").unwrap();
+        let replaced = super::store_background_copy(&guard, &other).unwrap();
+        assert_eq!(std::fs::read(&replaced).unwrap(), b"new");
+        assert!(!stored.exists());
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

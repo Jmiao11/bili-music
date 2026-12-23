@@ -110,3 +110,16 @@ test("readiness does not wait for startup asynchronous work", () => {
   h.run(); h.fire("DOMContentLoaded");
   assert.deepEqual(h.calls, ["main_window_ready"]);
 });
+
+test("release CSP blocks injected scripts and undeclared hosts for both windows", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const { csp, dangerousDisableAssetCspModification } = JSON.parse(fs.readFileSync(path.join(root, "src-tauri/tauri.conf.json"), "utf8")).app.security;
+  assert.equal(csp["default-src"], "'none'");
+  assert.equal(csp["script-src"], "'self'");
+  assert.equal(csp["media-src"], "http://127.0.0.1:*");
+  assert.equal(csp["connect-src"], "ipc: http://ipc.localhost");
+  assert.doesNotMatch(csp["img-src"], /(?:^|\s)(?:\*|https?:)(?:\s|$)/);
+  // Tauri 给 style-src 追加 nonce 会让 'unsafe-inline' 失效，Vue 内联样式随之被拦。
+  assert.deepEqual(dangerousDisableAssetCspModification, ["style-src"]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, "src-tauri/tauri.macos.conf.json"), "utf8")).app?.security, undefined);
+});

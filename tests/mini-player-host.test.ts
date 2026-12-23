@@ -99,6 +99,7 @@ function setup() {
       return { ...selectMiniPlayerSnapshot(store.getState()), ...selectMiniPlayerMessages(store.getState()) };
     },
     subscribeTheme: () => () => {},
+    setHidden() {},
     setStatus: (text: string) => { store.actions.playbackMessages.setStatus(text); controls["#status"].textContent = store.getState().playbackMessages.status; },
     commands: () => { throw new Error("Unexpected playback command in publication-only fixture"); },
     favorite: () => { throw new Error("Unexpected favorite command in publication-only fixture"); },
@@ -237,4 +238,13 @@ test("beforeunload unsubscribes Tauri listeners without throwing", async () => {
   app.window.dispatchEvent(new Event("beforeunload"));
   await settle();
   assert.equal(app.listeners.size, 0);
+});
+
+test("main window is marked hidden from mini ready until the mini window is destroyed", async () => {
+  const app = await createMiniHostFixture();
+  assert.deepEqual(app.hiddenStates, []);
+  await app.fire("mini-player-ready");
+  assert.equal(app.hiddenStates.at(-1), true);
+  await app.fire("tauri://destroyed");
+  assert.equal(app.hiddenStates.at(-1), false);
 });

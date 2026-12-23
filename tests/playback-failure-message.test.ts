@@ -4,6 +4,7 @@ import { readFileSync } from "./helpers/module-syntax.ts";
 import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
+import { environmentFailure } from "../ui/features/playback/playback-policy.ts";
 
 const source = readFileSync(path.join(import.meta.dirname, "../ui/features/playback/playback-core.ts"), "utf8");
 const trackUtilsSource = readFileSync(path.join(import.meta.dirname, "../ui/shared/track-utils.ts"), "utf8");
@@ -118,4 +119,13 @@ test("only permanent playback failures produce an unavailable-track reason", () 
   );
   assert.equal(unavailableReason("Bilibili view returned HTTP 412"), "");
   assert.equal(unavailableReason("audio CDN host is not allowed: example.com"), "");
+});
+
+test("environment failures are separated from failures of the song itself", () => {
+  for (const error of ["Bilibili view returned HTTP 412", "audio URL probe returned HTTP 412 Precondition Failed", "Bilibili view failed with code -412: 请求被拦截",
+    "Bilibili asked the guest for v_voucher verification", "Bilibili rejected the cookie (HTTP 412). Export a fresh cookies.txt while logged in.",
+    "yt-dlp request failed: timed out", "failed to fetch WBI keys: connection closed", "failed to read audio probe bytes: connection reset"]) assert.ok(environmentFailure(error), error);
+  for (const error of ["Bilibili view failed with code -404: 啥都木有", "Bilibili playurl failed with code -403: 访问权限不足", "Bilibili playurl response has no data.dash.audio",
+    "all audio URLs for id 30232 failed probe: audio URL probe returned HTTP 403 Forbidden", "yt-dlp was not found. Set YT_DLP_PATH or place yt-dlp beside the executable.",
+    "Bilibili rejected the cookie (login required). Export a fresh cookies.txt while logged in.", "all pages disabled by user"]) assert.equal(environmentFailure(error), "", error);
 });

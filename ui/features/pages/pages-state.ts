@@ -26,6 +26,12 @@ function createPagesActions(read: () => PagesSnapshot, commit: (next: PagesSnaps
     return { videos, pages, videoPageCounts, videoPagesByBvid };
   }
   function remember(bvid: string, value: Pick<CommandContract.VideoMeta, "videos" | "pages">) { const data = metadata(bvid, value); update({ videoPageCounts: data.videoPageCounts, videoPagesByBvid: data.videoPagesByBvid }, { badges: { bvid } }); return { videos: data.videos, pages: data.pages }; }
+  function rememberAll(entries: readonly (readonly [string, Pick<CommandContract.VideoMeta, "videos" | "pages">])[]): void {
+    if (!entries.length) return;
+    const counts = new Map(read().videoPageCounts), cache = new Map(read().videoPagesByBvid);
+    for (const [bvid, value] of entries) { const data = metadata(bvid, value); counts.set(bvid, data.videos); if (data.videos >= 1 && data.pages.length) cache.set(bvid, { videos: data.videos, pages: data.pages }); }
+    update({ videoPageCounts: counts, videoPagesByBvid: cache });
+  }
   function query(bvid: string, phase: "queued" | "active" | "failed" | null, now: number): void {
     const queries = new Map(read().queries); if (phase) queries.set(bvid, { phase, changedAt: now }); else if (queries.get(bvid)?.phase !== "failed") queries.delete(bvid); update({ queries });
   }
@@ -36,7 +42,10 @@ function createPagesActions(read: () => PagesSnapshot, commit: (next: PagesSnaps
     update({ queries, ...(data ? { videoPageCounts: data.videoPageCounts, videoPagesByBvid: data.videoPagesByBvid } : {}) }, data ? { badges: { bvid } } : {});
   }
   function open(video: CommandContract.TrackSnapshotInput, videos: number, pages: readonly CommandContract.VideoPage[]): void {
-    update({ modal: { video: { ...video }, videos, pages: pages.map(page => ({ ...page })), error: "", version: (read().modal?.version ?? 0) + 1 } });
+    // 直接打开时作废仍在途的查询，避免迟到结果换掉当前弹窗。
+    const previous = read().statusBeforeLoad;
+    update({ requestVersion: read().requestVersion + 1, statusBeforeLoad: null, modal: { video: { ...video }, videos, pages: pages.map(page => ({ ...page })), error: "", version: (read().modal?.version ?? 0) + 1 } },
+      previous === null ? {} : { status: { text: previous } });
   }
   function beginModalQuery(capturedStatus: string | null): number {
     const requestVersion = read().requestVersion + 1;
@@ -52,7 +61,7 @@ function createPagesActions(read: () => PagesSnapshot, commit: (next: PagesSnaps
   }
   function showSinglePage(): void { update({}, { status: { text: "该视频只有一个分P" } }); }
   function close(): void { update({ modal: null }); }
-  return { remember, query, dropQueued, finishLookup, open, beginModalQuery, finishModalQuery, showSinglePage, close };
+  return { rememberAll, remember, query, dropQueued, finishLookup, open, beginModalQuery, finishModalQuery, showSinglePage, close };
 }
 export { createPagesActions, initialPagesState, pagesWithDisabledError };
 export type { PagesSnapshot };

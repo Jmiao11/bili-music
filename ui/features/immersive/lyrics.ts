@@ -2,13 +2,13 @@ import { createSubtitleSession } from "./subtitles.ts";
 import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
-import { displaySongTitle, normalizeDisplayTitle } from "../../shared/track-utils.ts";
+import { normalizeDisplayTitle, parseLocalTrackIdentity, stripMvLabel } from "../../shared/track-utils.ts";
 import { getPlaybackCommands } from "../settings/appearance.ts";
 import { calibrationOffsetMsForLine, createLyricClock, seekTimeForLyricLine } from "./lyric-clock.ts";
 import { publishLyricFrame, resetLyricFrame } from "./lyric-frame.ts";
 import {
   activeLineIndexAt, buildLineWordRanges, computeWordProgress, detectLyricSource, formatCandidateDuration,
-  formatLyricsSearchKeyword, isWordSyncReliable, mergeLyricsCandidates, parseLocalTrackIdentity,
+  formatLyricsSearchKeyword, isWordSyncReliable, mergeLyricsCandidates,
   resolveEffectiveMatchInfo, splitPlainLyrics, type TimedWordRange,
 } from "./lyric-timeline.ts";
 import type { LyricsPreviewState, MergedLyricsCandidate, ResolvedTrackIdentity } from "./lyrics-display-state.ts";
@@ -212,12 +212,10 @@ function initializeLyrics() {
     lines = [];
     lineElements = [];
     lastActiveIndex = -1;
-    setAiRetryEligible(false);
     display.clearLines();
   }
 
   function render(nextLines: LyricsLine[]) {
-    setAiRetryEligible(false);
     if (!container || !linesElement || !nextLines.length) {
       showPlaceholder();
       return;
@@ -359,7 +357,8 @@ function initializeLyrics() {
     }
     const hasMoreLines = index < lines.length - 1;
     const hasActiveWords = ranges.length > 0 && audioTime < ranges[ranges.length - 1].end;
-    if (playing && !reducedMotion?.matches && lines.length > 0 && (hasActiveWords || hasMoreLines)) {
+    // 主窗不可见时停止逐帧更新；恢复后由下一次 timeupdate 接上。
+    if (playing && document.documentElement.dataset.windowHidden !== "true" && !reducedMotion?.matches && lines.length > 0 && (hasActiveWords || hasMoreLines)) {
       if (!frameId) frameId = window.requestAnimationFrame(tick);
     } else cancelFrame();
   }
@@ -594,7 +593,7 @@ function initializeLyrics() {
       isMultiPage: isMultiPart,
     });
     const song = local.source === "metadata" ? local.title
-      : resolved?.confirmed && resolved.songName ? displaySongTitle(resolved.songName)
+      : resolved?.confirmed && resolved.songName ? stripMvLabel(resolved.songName)
       : local.title;
     const artist = local.source === "metadata" ? local.artist
       : local.artist || (resolved?.confirmed ? resolved.singer : "");
@@ -687,7 +686,7 @@ function initializeLyrics() {
   function showResolvedActions(songName = "", singer = "", preservedCandidates?: readonly MergedLyricsCandidate[]) {
     showMatchActions(
       songName
-        ? `已匹配：${displaySongTitle(songName)}${singer ? ` - ${singer}` : ""}`
+        ? `已匹配：${stripMvLabel(songName)}${singer ? ` - ${singer}` : ""}`
         : "歌词已匹配",
     );
     if (preservedCandidates?.length) {
@@ -855,8 +854,14 @@ function initializeLyrics() {
     resolveCurrentTrack();
   }
 
+  // 切歌时当前曲目先变，歌词身份要等取流成功才变；期间解析会把新歌标题用在旧视频上。
+  function trackSwitching() {
+    const { bvid } = store.getState().playbackDisplay.currentTrack;
+    return Boolean(bvid) && bvid !== currentBvid;
+  }
+
   function resolveCurrentTrack() {
-    if (!currentBvid || currentCid <= 0) return;
+    if (!currentBvid || currentCid <= 0 || trackSwitching()) return;
     if (loadedTrackKey === currentTrackKey()) return;
     const version = ++lyricsRequestVersion;
     startTrackResolve(version, currentBvid, currentCid);
@@ -1072,7 +1077,7 @@ function initializeLyrics() {
   async function rematchCurrentTrack() {
     const bvid = currentBvid;
     const cid = currentCid;
-    if (!invoke || !bvid || cid <= 0) return;
+    if (!invoke || !bvid || cid <= 0 || trackSwitching()) return;
 
     const version = ++lyricsRequestVersion;
     display.setStatus("loading");
@@ -1093,7 +1098,7 @@ function initializeLyrics() {
   async function retryWithAi() {
     const bvid = currentBvid;
     const cid = currentCid;
-    if (!invoke || !bvid || cid <= 0) return;
+    if (!invoke || !bvid || cid <= 0 || trackSwitching()) return;
 
     const version = ++lyricsRequestVersion;
     display.setStatus("loading");

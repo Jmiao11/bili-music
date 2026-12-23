@@ -4,6 +4,32 @@ pub const MINI_WINDOW_LABEL: &str = "mini";
 const MAIN_WINDOW_LABEL: &str = "main";
 const MINI_WINDOW_WIDTH: f64 = 320.0;
 const MINI_WINDOW_HEIGHT: f64 = 92.0;
+// 应用命令默认对所有窗口开放；迷你窗只放行自己调用的这几个。
+const MINI_COMMANDS: [&str; 4] = [
+    "exit_mini_player",
+    "load_background_image",
+    "mini_player_ready",
+    "record_frontend_error",
+];
+
+fn command_allowed(window: &str, command: &str) -> bool {
+    window != MINI_WINDOW_LABEL || MINI_COMMANDS.contains(&command)
+}
+
+pub fn restrict_mini_commands<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        let message = &invoke.message;
+        if command_allowed(message.webview_ref().label(), message.command()) {
+            return handler(invoke);
+        }
+        invoke
+            .resolver
+            .reject("command is not available in this window");
+        true
+    }
+}
 
 fn main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     app.get_webview_window(MAIN_WINDOW_LABEL)
@@ -88,4 +114,20 @@ pub fn exit_mini_player(app: AppHandle) -> Result<(), String> {
         mini.close().map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mini_window_only_reaches_its_own_commands() {
+        for command in MINI_COMMANDS {
+            assert!(command_allowed(MINI_WINDOW_LABEL, command));
+        }
+        for command in ["set_ai_config", "account_logout", "export_data", "sync_now"] {
+            assert!(!command_allowed(MINI_WINDOW_LABEL, command));
+            assert!(command_allowed(MAIN_WINDOW_LABEL, command));
+        }
+    }
 }

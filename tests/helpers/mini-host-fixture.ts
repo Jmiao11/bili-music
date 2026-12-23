@@ -56,6 +56,7 @@ async function createMiniHostFixture() {
   const invoke = async (command: string) => { invoked.push(command); return null; };
   const hostSource = stripModuleSyntax(fs.readFileSync(path.join(ui, "mini/mini-player-host.ts"), "utf8"), "ui/mini/mini-player-host.ts");
   const tauri = h.context.window.__TAURI__; h.context.window.__TAURI__ = undefined;
+  h.context.setMainWindowHidden = () => {};
   const createHost = vm.runInContext(hostSource + "\ncreateMiniPlayerHost", h.context);
   h.context.window.__TAURI__ = tauri;
   Object.defineProperty(root.dataset, "theme", { configurable: true, get: () => h.store.getState().settings.theme || "dark",
@@ -91,7 +92,8 @@ async function createMiniHostFixture() {
     await h.flush();
   };
   const flush = async () => { await h.flush(); await flushFrame(); };
-  const host = createHost({ subscribeTheme, readStore: () => h.store,
+  const hiddenStates: boolean[] = [];
+  const host = createHost({ setHidden: (hidden: boolean) => { hiddenStates.push(hidden); }, subscribeTheme, readStore: () => h.store,
     setStatus: (text: string) => h.store.actions.playbackMessages.setStatus(text),
     requestFrame: (callback: FrameRequestCallback) => { frames.set(++frameId, callback); return frameId; }, cancelFrame: (id: number) => { frames.delete(id); },
     getSnapshot: () => {
@@ -126,6 +128,6 @@ async function createMiniHostFixture() {
   favoriteButton.disabled = true;
   const fire = async (name: string, action?: string, bvid?: string) => { listeners.get(name)?.({ payload: name === "mini-player-ready" || name === "tauri://destroyed" ? null : { action, bvid } }); await h.flush(); };
   const publishEvent = async (name: string) => { for (const handler of windowHandlers.get(name) ?? []) handler(); await h.flush(); };
-  return { ...h, flush, flushFrame, themeSubscriberCount: () => themeSubscribers, frameCount: () => frames.size, listenTargets, host, library, emissions, invoked, changes, installed, timers, root, channels, setTrack, fire, publishEvent };
+  return { ...h, hiddenStates, flush, flushFrame, themeSubscriberCount: () => themeSubscribers, frameCount: () => frames.size, listenTargets, host, library, emissions, invoked, changes, installed, timers, root, channels, setTrack, fire, publishEvent };
 }
 export { createMiniHostFixture };

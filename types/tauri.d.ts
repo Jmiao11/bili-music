@@ -11,6 +11,7 @@ interface TauriSize { width: number; height: number; }
 interface TauriWindowHandle {
   // window-controls.js:30-158; mini.js:208-293.
   isMaximized(): Promise<boolean>;
+  isMinimized(): Promise<boolean>;
   minimize(): Promise<void>;
   toggleMaximize(): Promise<void>;
   close(): Promise<void>;

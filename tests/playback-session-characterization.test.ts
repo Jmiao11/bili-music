@@ -134,8 +134,8 @@ async function fixture({ count = 3, pageCount = 1, normalization = false, cacheR
   const details: { type: string; detail: Record<string, unknown> }[] = [], calls: { command: string; args: Record<string, unknown> }[] = [], gains: number[] = [];
   const pageRequests: { resolve(value: unknown): void }[] = [], loudness: { resolve(value: number | null): void }[] = [];
   const pending: { resolve(value: unknown): void; reject(reason: unknown): void }[] = [], commands: string[] = [], events: string[] = [], notices: string[] = [], writes: boolean[] = [];
-  const audio = Object.assign(new RequestNode(), { paused: true, ended: false, currentTime: 0, duration: 80, currentSrc: "", readyState: 1, error: { code: 2 },
-    pause() { this.paused = true; }, load() {}, removeAttribute() { this.currentSrc = ""; }, async play() { this.paused = false; } });
+  const audio = Object.assign(new RequestNode(), { paused: true, ended: false, currentTime: 0, duration: 80, currentSrc: "", readyState: 1, error: null as { code: number } | null,
+    pause() { this.paused = true; }, load() { this.error = null; }, removeAttribute() { this.currentSrc = ""; }, async play() { this.paused = false; } });
   Object.defineProperty(audio, "src", { get: () => audio.currentSrc, set: (value: string) => { audio.currentSrc = value; writes.push(true); } });
   // PlaybackState: src-tauri/src/library/playback_state.rs:16-26,73-88; damaged/missing files return null.
   // Cache results: src-tauri/src/audio_cache.rs:475-477; loudness: library/loudness_store.rs:68, Option<f64>.
@@ -148,7 +148,7 @@ async function fixture({ count = 3, pageCount = 1, normalization = false, cacheR
   };
   const store = createApplicationStore({ invoke: invoke as Parameters<typeof createApplicationStore>[0]["invoke"], setTimeout: () => 0, clearTimeout() {}, report() {} }, { freeze: true });
   const windowNode = Object.assign(new RequestNode(), { recordPlaybackDiag() {}, dispatchEvent: (event: { type: string; detail: Record<string, unknown> }) => { events.push(event.type); details.push(event); for (const handler of windowNode.listeners.get(event.type) ?? []) Reflect.apply(handler, windowNode, [event]); } });
-  const context = vm.createContext({ ...nodes, audio, invoke, getApplicationStore: () => store, Date: { now: () => 1700000000123 }, performance: { now: () => 100 }, HTMLMediaElement: { HAVE_METADATA: 1 },
+  const context = vm.createContext({ ...nodes, audio, invoke, getApplicationStore: () => store, Date: { now: () => 1700000000123 }, performance: { now: () => 100 }, DOMException, HTMLMediaElement: { HAVE_METADATA: 1 },
     Event, window: windowNode, CustomEvent: class { type: string; detail: Record<string, unknown>; constructor(type: string, options: { detail: Record<string, unknown> }) { this.type = type; this.detail = options.detail; } },
     console: { error() {}, warn() {}, debug() {} }, document: { querySelectorAll: () => [] }, localStorage: { getItem: () => null },
     getSearchSnapshot: () => ({ requestVersion: 0, results: [] }), getLibrarySnapshot: () => store.getState().library, clearLibraryUnavailable: () => false,
@@ -169,7 +169,7 @@ async function fixture({ count = 3, pageCount = 1, normalization = false, cacheR
   const flush = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(); };
   const request = () => vm.runInContext('typeof getRequestSnapshot === "function" ? getRequestSnapshot() : playerState', context) as { requestVersion: number; activeAudioVersion: number; audioActivatedAt: number; consecutiveResolveFailures: number };
   const start = async (index = 0) => { store.actions.playbackQueue.selectIndex(index, false, null); const running = context.loadCurrentTrack(); await flush(); return { running }; };
-  const finish = async (index: number, success: boolean) => { if (success) pending[index].resolve(info(index + 1)); else pending[index].reject("request failed"); await flush(); };
+  const finish = async (index: number, success: boolean) => { if (success) pending[index].resolve(info(index + 1)); else pending[index].reject("audio URL probe returned HTTP 403"); await flush(); };
   const session = () => vm.runInContext('typeof getSessionSnapshot === "function" ? getSessionSnapshot() : ({ currentPages: playerState.currentPages, lastEmittedTrackIdentity: playerState.lastEmittedTrackIdentity, pendingPastedBvPages, pendingResume, resumeInProgress, playRecordedForCurrentTrack, cacheRequestedForCurrentTrack, loudnessAnalyzedForCurrentTrack })', context) as Record<string, unknown>;
   return { context, store, nodes, audio, pending, commands, events, notices, writes, flush, request, start, finish, session, details, calls, gains, loudness, pageRequests };
 }

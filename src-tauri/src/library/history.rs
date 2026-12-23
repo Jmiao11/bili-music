@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 const MAX_SEARCH_HISTORY_ITEMS: usize = 100;
 
-const MAX_PLAY_HISTORY_ITEMS: usize = 200;
+pub(crate) const MAX_PLAY_HISTORY_ITEMS: usize = 200;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

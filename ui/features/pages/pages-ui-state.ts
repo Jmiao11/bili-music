@@ -13,6 +13,6 @@ function setPagesTrigger(node:HTMLElement|null,request:number,busy:boolean):void
   pagesPresentationVersion++;refreshPresentation();
 }
 function observePagesRow(node:HTMLElement,bvid:string):void {
-  observedRows.set(node,bvid);pagesPresentationVersion++;refreshPresentation();
+  observedRows.set(node,bvid);pagesPresentationVersion++;
 }
 export {pagesUiVersion,pagesTriggerVersion,observedPagesBvid,setPagesTrigger,observePagesRow};

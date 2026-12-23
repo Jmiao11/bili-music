@@ -23,6 +23,8 @@ type Store = ReturnType<typeof import("../../ui/store/app-state.ts").createAppli
 type Snapshot = ReturnType<Store["getState"]>;
 type Selection = { startPage?: CommandContract.VideoPage; pages?: CommandContract.VideoPage[] };
 type Modules = {
+  initializeDiscoveryHeader(): void;
+  installPlaybackCallbacks(callbacks: { toggle(): void }): void;
   library: { loadLibrary(): Promise<void>; toggleFavorite(video?: CommandContract.TrackSnapshotInput): Promise<void>; getLibrarySnapshot(): Snapshot["library"] };
   home: { getApplicationStore(): Store; getHomeSnapshot(): Snapshot["home"]; refreshAiKeyState(): Promise<void>; loadHomeRanking(options?: { forceRefresh?: boolean }): Promise<void>; loadRecommendationHome(): Promise<void>; loadRecommendations(options?: { forceRefresh?: boolean }): Promise<void> };
   search: { getSearchSnapshot(): Snapshot["search"]; readLastSearchKeyword(): string; runSearch(options?: { userKeyword?: string; recordHistory?: boolean }): Promise<void>; loadMoreSearchResults(): Promise<void>; fillSearchMetadata(index: number, version: number, metadata: Pick<CommandContract.AudioResponse, "title" | "uploader" | "thumbnailUrl" | "durationSeconds">): void; renderSearchResults(): void };
@@ -126,7 +128,7 @@ async function fixture(options: { playback?: boolean } = {}) {
   try {
     fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
     fs.copyFileSync(path.join(project,"tests/dom/application-nodes.ts"),path.join(root,"application-nodes.fixture.ts"));
-    fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'import "./app/root-mount.ts"; import "./app/main.ts";' + 'export * as library from "./features/library/library-ui.ts"; export * as home from "./features/home/home.ts"; export * as search from "./features/search/search.ts"; export * as core from "./features/playback/playback-core.ts"; export * as pages from "./features/pages/video-pages.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();');
+    fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'import "./app/root-mount.ts"; import "./app/main.ts";' + 'export * as library from "./features/library/library-ui.ts"; export * as home from "./features/home/home.ts"; export * as search from "./features/search/search.ts"; export * as core from "./features/playback/playback-core.ts"; export * as pages from "./features/pages/video-pages.ts"; export { initializeDiscoveryHeader } from "./app/header-discovery.ts"; export { installPlaybackCallbacks } from "./features/playback/root-playback.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();');
     await build({ configFile: false, root, logLevel: "silent", plugins: [vue(), { name: "region-call-recorder", transform(code, id) {
       const file = id.replaceAll("\\", "/");
       if (file.includes("/features/tracks/components/ListHost.vue") && /h\((?:TrackList|PlaylistList),/.test(code)) {

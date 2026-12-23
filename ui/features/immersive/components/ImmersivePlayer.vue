@@ -5,8 +5,7 @@ import CommentPanel from "../../interactions/CommentPanel.vue";
 import type { InteractionSnapshot } from "../../interactions/interaction-state.ts";
 import type { AccountCallbacks } from "../../account/account-port.ts";
 import LyricsDisplay from "./LyricsDisplay.vue";
-import { displaySongTitle, normalizeDisplayTitle } from "../../../shared/track-utils.ts";
-import { parseLocalTrackIdentity } from "../lyric-timeline.ts";
+import { normalizeDisplayTitle, parseLocalTrackIdentity } from "../../../shared/track-utils.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../../playback/root-playback.ts";
@@ -45,33 +44,19 @@ const timeline = computed(() => projectPlaybackProgress(props.display));
 const playingAttr = computed(() => props.display.view.buttonVersion ? String(props.display.buttonPlaying) : undefined);
 
 // 从首帧开始即优先展示可靠的 musicMetadata 或本地标题识别结果，避免等待歌词匹配后再跳变；同时保留查看原视频信息的能力。
-const isMultiPagePart = computed(() => {
-  const actionTrack = props.display.currentTrack.actionTrack;
-  return props.controls.pagesHidden === false && Boolean(actionTrack?.title) && props.display.currentTrack.title !== actionTrack?.title;
-});
-
 const localIdentity = computed(() => {
   const current = props.display.currentTrack;
   if (!current.hasCurrent && !current.title) return { title: "", artist: "", source: "raw" as const };
-  const metadata = isMultiPagePart.value ? null : current.actionTrack?.musicMetadata ?? null;
   return parseLocalTrackIdentity({
     title: current.title,
     uploader: current.uploader,
-    musicMetadata: metadata,
-    isMultiPage: isMultiPagePart.value,
+    musicMetadata: current.actionTrack?.musicMetadata,
+    isMultiPage: props.controls.pagesHidden === false,
   });
 });
 
-const primaryTitle = computed(() => {
-  if (!props.display.currentTrack.hasCurrent && !props.display.currentTrack.title) return "尚未播放";
-  if (localIdentity.value.source !== "raw" && localIdentity.value.title) {
-    return localIdentity.value.title;
-  }
-  if (props.lyrics.status === "bound" && props.lyrics.resolvedTrack?.confirmed && props.lyrics.resolvedTrack.songName) {
-    return displaySongTitle(props.lyrics.resolvedTrack.songName) || localIdentity.value.title || "尚未播放";
-  }
-  return localIdentity.value.title || displaySongTitle(props.display.currentTrack.title) || "尚未播放";
-});
+// 与播放栏、迷你窗和系统媒体卡一致，不随歌词匹配结果改名。
+const primaryTitle = computed(() => localIdentity.value.title || "尚未播放");
 
 const primaryArtist = computed(() => {
   if (localIdentity.value.artist) {

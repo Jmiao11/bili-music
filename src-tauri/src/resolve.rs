@@ -7,6 +7,7 @@ use crate::proxy::{build_proxy_client, ProxyState};
 use crate::proxy::{validate_cdn_url, StreamEntry, StreamLocation, STREAM_SESSION_TTL};
 use crate::state::{AppState, StreamSource};
 use crate::ytdlp_adapter::resolve_with_ytdlp;
+use bilibili_music_core::AudioError;
 use serde::Serialize;
 #[cfg(test)]
 use std::collections::HashMap;
@@ -193,7 +194,7 @@ impl PrepareDependencies for RealPrepareDependencies {
             available_audio_ids,
             auth_uid,
         ) {
-            eprintln!("[audio-cache] memo write failed: {error}");
+            log_failure!("[audio-cache] memo write failed: {error}");
         }
     }
 
@@ -233,6 +234,22 @@ impl PrepareDependencies for RealPrepareDependencies {
     }
 }
 
+// 断网或访问受限，与视频本身无关；前端对应的判断在 playback-policy.ts 的 environmentFailure。
+fn environment_failure(error: &str) -> bool {
+    [
+        "v_voucher",
+        "HTTP 412",
+        "failed with code -412",
+        "failed with code -352",
+        "request failed",
+        "failed to request",
+        "failed to fetch WBI keys",
+        "failed to read",
+    ]
+    .iter()
+    .any(|keyword| error.contains(keyword))
+}
+
 async fn prepare_audio_with_dependencies(
     state: &AppState,
     bv_id: String,
@@ -264,7 +281,7 @@ async fn prepare_audio_with_dependencies(
             Ok(cached) => cached,
             Err(error) => {
                 #[cfg(debug_assertions)]
-                eprintln!("[audio-cache] lookup failed: {error}");
+                log_failure!("[audio-cache] lookup failed: {error}");
                 #[cfg(not(debug_assertions))]
                 let _ = error;
                 None
@@ -362,7 +379,7 @@ async fn prepare_audio_with_dependencies(
                         if guest_error == crate::guest_playurl::PLAYURL_RESTRICTED || guest_error == "Bilibili playurl returned HTTP 412" {
                             return Err(guest_error);
                         }
-                        eprintln!(
+                        log_failure!(
                             "[prepare_audio][auto] guest failed for {bv_id}: {guest_error}; falling back to yt-dlp"
                         );
                         match dependencies
@@ -380,6 +397,14 @@ async fn prepare_audio_with_dependencies(
                                 if is_authenticated && state.account.generation() != auth_generation
                                 {
                                     return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
+                                }
+                                // yt-dlp 不可用时游客侧的失败才是真正原因。
+                                if error == AudioError::YtDlpNotFound.to_string()
+                                    || (error != AUDIO_RESOLUTION_CANCELLED
+                                        && !error.starts_with("yt-dlp failed with exit code")
+                                        && environment_failure(&guest_error))
+                                {
+                                    return Err(guest_error);
                                 }
                                 return Err(error);
                             }
@@ -418,7 +443,7 @@ async fn prepare_audio_with_dependencies(
                             return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
                         }
                         if error != AUDIO_RESOLUTION_CANCELLED {
-                            eprintln!("[prepare_audio][guest] {bv_id}: {error}");
+                            log_failure!("[prepare_audio][guest] {bv_id}: {error}");
                         }
                         return Err(error);
                     }
@@ -1026,6 +1051,65 @@ mod prepare_tests {
             let response = prepare(&state, &dependencies).await.unwrap();
             assert_eq!(dependencies.calls(), ["cache", "guest", "yt-dlp"]);
             assert_remote_response(&state, response).await;
+        });
+    }
+
+    #[test]
+    fn unusable_ytdlp_keeps_the_guest_environment_failure() {
+        tauri::async_runtime::block_on(async {
+            let network = "Bilibili view request failed: connection closed";
+            let gone = "Bilibili view failed with code -404: 啥都木有";
+            let broken = "failed to start yt-dlp: access denied";
+            let answered = "yt-dlp failed with exit code Some(1): video unavailable";
+            for (guest, ytdlp, expected) in [
+                (network, broken, network),
+                (network, answered, answered),
+                (gone, broken, broken),
+                (
+                    network,
+                    AUDIO_RESOLUTION_CANCELLED,
+                    AUDIO_RESOLUTION_CANCELLED,
+                ),
+            ] {
+                let state = app_state(StreamSource::Auto);
+                let dependencies = FakeDependencies::new();
+                *dependencies.guest_result.lock().unwrap() = Some(Err(guest.into()));
+                *dependencies.ytdlp_result.lock().unwrap() = Some(Err(ytdlp.into()));
+                assert_eq!(
+                    prepare(&state, &dependencies).await.err().as_deref(),
+                    Some(expected)
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn guest_voucher_falls_back_only_in_auto_and_stays_the_reported_reason() {
+        use crate::guest_playurl::GUEST_VOUCHER;
+        tauri::async_runtime::block_on(async {
+            let run = |source, ytdlp: Option<String>| async move {
+                let state = app_state(source);
+                let dependencies = FakeDependencies::new();
+                *dependencies.guest_result.lock().unwrap() = Some(Err(GUEST_VOUCHER.into()));
+                if let Some(error) = ytdlp {
+                    *dependencies.ytdlp_result.lock().unwrap() = Some(Err(error));
+                }
+                let result = prepare(&state, &dependencies).await.map(|_| ());
+                (result, dependencies.calls())
+            };
+            assert_eq!(
+                run(StreamSource::Auto, None).await,
+                (Ok(()), vec!["cache", "guest", "yt-dlp"])
+            );
+            let missing = AudioError::YtDlpNotFound.to_string();
+            assert_eq!(
+                run(StreamSource::Auto, Some(missing)).await,
+                (Err(GUEST_VOUCHER.into()), vec!["cache", "guest", "yt-dlp"])
+            );
+            assert_eq!(
+                run(StreamSource::Guest, None).await,
+                (Err(GUEST_VOUCHER.into()), vec!["cache", "guest"])
+            );
         });
     }
 

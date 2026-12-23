@@ -38,6 +38,8 @@ use uuid::Uuid;
 
 #[path = "scheduler_tests.rs"]
 mod scheduler_tests;
+#[path = "upgrade_tests.rs"]
+mod upgrade_tests;
 
 const USER: &str = "test@example.test";
 const PASSWORD: &str = "synthetic-webdav-secret";
@@ -605,6 +607,123 @@ async fn missing_remote_file_is_recreated_without_inferring_deletions() {
         server.state.lock().await.puts[1].if_none_match.as_deref(),
         Some("*")
     );
+}
+
+#[tokio::test]
+async fn long_offline_device_keeps_items_the_remote_lacks_without_a_tombstone() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let day = 24 * 60 * 60 * 1000;
+    let now = now_millis_u64();
+    let added = now - 200 * day;
+    device.write_snapshot(&one_favorite(A, "A".to_owned(), added), added);
+    let mut meta = device.meta();
+    meta.last_synced_at = Some(now - 181 * day);
+    device.write_bytes(SYNC_META_FILE, &serde_json::to_vec(&meta).unwrap());
+    server.state.lock().await.remote = Some(
+        SyncBundle::encode(
+            one_favorite(B, "B".to_owned(), now),
+            "other-device",
+            now,
+            now,
+        )
+        .unwrap(),
+    );
+    assert!(device.sync().await.unwrap().downloaded);
+    let mut favorites = device.favorites();
+    favorites.sort();
+    assert_eq!(favorites, expected_keys(&[A, B]));
+    let remote = server.remote_state().await;
+    assert_eq!(remote_bvids(&remote), expected_keys(&[A, B]));
+    assert!(remote.tombstones.is_empty());
+}
+
+async fn wait_past_clock(device: &Device) {
+    let clock = device.meta().clock;
+    timeout(WAIT, async {
+        while now_millis_u64() <= clock {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn older_offline_additions_survive_a_newer_sync_from_another_device() {
+    use crate::library::playlists::{
+        add_to_playlist, create_playlist, delete_playlist, list_playlists, remove_from_playlist,
+    };
+    let track = |bvid: &str| TrackSnapshotInput {
+        bvid: bvid.to_owned(),
+        title: bvid.to_owned(),
+        uploader: "test".to_owned(),
+        music_metadata: None,
+        thumbnail_url: String::new(),
+        duration_seconds: 0,
+    };
+    let server = DavServer::start().await;
+    let (a, b) = (Device::new(&server), Device::new(&server));
+    let names = |device: &Device| {
+        crate::storage::set_test_root(device.root.clone());
+        let mut names: Vec<_> = list_playlists()
+            .unwrap()
+            .into_iter()
+            .map(|playlist| (playlist.name, playlist.items.len()))
+            .collect();
+        names.sort();
+        names
+    };
+    a.write_snapshot(&SyncState::default(), now_millis_u64());
+    crate::storage::set_test_root(a.root.clone());
+    let shared = create_playlist("共享".into()).unwrap()[0].id.clone();
+    a.sync().await.unwrap();
+    b.sync().await.unwrap();
+
+    b.toggle_favorite(B);
+    add_to_playlist(shared.clone(), track(B)).unwrap();
+    let offline = create_playlist("离线新建".into()).unwrap()[1].id.clone();
+    wait_past_clock(&b).await;
+    a.toggle_favorite(A);
+    a.sync().await.unwrap();
+    for device in [&b, &a, &b] {
+        device.sync().await.unwrap();
+    }
+    for device in [&a, &b] {
+        let mut favorites = device.favorites();
+        favorites.sort();
+        assert_eq!(favorites, expected_keys(&[A, B]));
+        assert_eq!(
+            names(device),
+            [("共享".to_owned(), 1), ("离线新建".to_owned(), 0)]
+        );
+    }
+
+    // 真正的删除仍靠墓碑传播。
+    a.toggle_favorite(B);
+    remove_from_playlist(shared, B.into()).unwrap();
+    delete_playlist(offline).unwrap();
+    a.sync().await.unwrap();
+    b.sync().await.unwrap();
+    assert_eq!(b.favorites(), expected_keys(&[A]));
+    assert_eq!(names(&b), [("共享".to_owned(), 0)]);
+}
+
+#[tokio::test]
+async fn cloud_file_rebuilt_by_a_new_device_does_not_delete_existing_items() {
+    let server = DavServer::start().await;
+    let a = Device::new(&server);
+    let now = now_millis_u64();
+    a.write_snapshot(&one_favorite(A, "A".to_owned(), now), now);
+    a.sync().await.unwrap();
+    server.state.lock().await.remote = None;
+    let c = Device::new(&server);
+    c.write_snapshot(&one_favorite(B, "B".to_owned(), now), now);
+    c.sync().await.unwrap();
+    a.sync().await.unwrap();
+    let mut favorites = a.favorites();
+    favorites.sort();
+    assert_eq!(favorites, expected_keys(&[A, B]));
 }
 
 #[tokio::test]

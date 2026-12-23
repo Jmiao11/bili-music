@@ -37,6 +37,19 @@ test("pages cached metadata precedes visibility lookup and opens without another
     assert.equal(h.calls.filter(c => c.command === "get_video_meta").length, 0); assert.equal(h.nodes.pagesModalList.children.length, 2); assert.equal(h.nodes.pagesModal.hidden, false);
   } finally { h.dispose(); }
 });
+test("pages late metadata cannot replace a cached modal opened afterwards", async () => {
+  const h = await fixture(); try {
+    const late = deferred();
+    h.reply(async command => command === "get_cached_video_pages" ? { [track(2).bvid]: meta } : late.promise);
+    const a = h.row(1), b = h.row(2); await h.advance(0);
+    const status = h.nodes.status.textContent;
+    await a.item.fire("dblclick"); await b.badges!.children[0].fire("click"); await h.flush();
+    assert.equal(h.pages.getPagesSnapshot().modal?.video.bvid, track(2).bvid);
+    assert.equal(h.nodes.status.textContent, status);
+    late.resolve(meta); await h.flush();
+    assert.equal(h.pages.getPagesSnapshot().modal?.video.bvid, track(2).bvid);
+  } finally { h.dispose(); }
+});
 test("pages visibility lost before scheduled lookup prevents querying hidden row", async () => {
   const h = await fixture(); try {
     const a = h.row(1), b = h.row(2); const gate = deferred(); h.reply(async command => command === "get_cached_video_pages" ? {} : gate.promise); await h.advance(0);

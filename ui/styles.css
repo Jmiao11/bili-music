@@ -764,12 +764,6 @@ svg {
   font-size: 11px;
 }
 
-
-
-
-
-
-
 .list-head {
   display: flex;
   align-items: baseline;
@@ -978,11 +972,6 @@ svg {
   gap: 8px;
   align-items: center;
 }
-
-
-
-
-
 
 #view-home .home-ranking-panel {
   display: flex;
@@ -1278,48 +1267,8 @@ svg {
   gap: 13px;
 }
 
-#view-search .search-vinyl-mark {
-  position: relative;
-  display: block;
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: #111113;
-  box-shadow:
-    inset 0 0 0 6px #18181a,
-    inset 0 0 0 7px var(--line),
-    inset 0 0 0 15px #0f0f10,
-    inset 0 0 0 16px var(--line),
-    inset 0 0 0 22px #171719;
-}
-
-#view-search .search-vinyl-mark::after {
-  content: "";
-  position: absolute;
-  inset: 17px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 5px var(--accent-dim);
-}
-
 #view-search .search-command-copy {
   min-width: 0;
-}
-
-#view-search .search-source-label {
-  display: inline-flex;
-  align-items: center;
-  min-height: 22px;
-  padding: 0 8px;
-  border: 0.5px solid var(--line);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.024);
-  color: var(--text-2);
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.45;
 }
 
 #view-search .search-command-head h1 {
@@ -1380,9 +1329,6 @@ svg {
   white-space: nowrap;
 }
 
-
-
-
 #view-search .search-results-panel {
   display: flex;
   min-height: 0;
@@ -1416,9 +1362,6 @@ svg {
   gap: 7px;
   margin: 0;
 }
-
-
-
 
 #view-search .search-results-head {
   display: none;
@@ -1569,16 +1512,6 @@ svg {
 :root[data-theme="light"] #view-search .search-command-panel,
 :root[data-theme="light"] #view-search .search-results-panel {
   background: rgba(0, 0, 0, 0.025);
-}
-
-:root[data-theme="light"] #view-search .search-vinyl-mark {
-  background: #f7f7f8;
-  box-shadow:
-    inset 0 0 0 6px #eeeeef,
-    inset 0 0 0 7px var(--line),
-    inset 0 0 0 15px #ffffff,
-    inset 0 0 0 16px var(--line),
-    inset 0 0 0 22px #f4f4f5;
 }
 
 :root[data-theme="image"] #view-search .search-command-panel,
@@ -2080,11 +2013,6 @@ svg {
   background: var(--accent-dim);
 }
 
-.track-meta {
-  min-width: 0;
-  flex: 1;
-}
-
 .track-title {
   display: block;
   overflow: hidden;
@@ -2573,10 +2501,6 @@ svg {
   background: var(--line);
 }
 
-
-
-
-
 .library-modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -2726,6 +2650,8 @@ svg {
   animation: eq-bounce calc(var(--ds-t-base) * 4.6) var(--ds-ease) calc(var(--ds-t-base) * -1.4) infinite;
 }
 
+:root[data-window-hidden="true"] :is(.eq, .track-cover-eq) span { animation-play-state: paused; }
+
 .eq.is-paused span,
 .track-cover-eq.is-paused span {
   animation: none;
@@ -2810,22 +2736,6 @@ svg {
   min-width: 0;
   align-items: center;
   gap: 14px;
-}
-
-.cover-button {
-  display: block;
-  width: 54px;
-  height: 54px;
-  flex: 0 0 54px;
-  padding: 0;
-  overflow: hidden;
-  border-radius: 10px;
-  background: var(--panel-raised);
-  transition: opacity 150ms ease;
-}
-
-.cover-button:hover {
-  opacity: 0.86;
 }
 
 #thumbnail {
@@ -3272,31 +3182,7 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
   font-size: 12.5px;
 }
 
-.setting-group {
-  margin: 0 0 26px;
-}
-
-.setting-group h3 {
-  margin: 0 0 11px;
-  color: var(--text-2);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-
-
-
-
-
-
-
-
-
-
 /* 主题预览固定配色：独立于当前主题；仅在此调节色块背景与边框颜色。 */
-
-
-
 
 .image-only.is-disabled {
   display: none;
@@ -3308,162 +3194,9 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
   gap: 8px;
 }
 
-/* 音频获取方式 live 数值：下拉宽度、两列间距、分隔线上下留白。 */
-.audio-source-section {
-  --audio-source-select-width: 200px;
-  --audio-source-column-gap: 12px;
-  --audio-source-divider-above: 18px;
-  --audio-source-divider-below: 18px;
-}
-
-.select-row.audio-source-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--audio-source-column-gap);
-}
-
-.audio-source-row span {
-  color: var(--text-2);
-  font-size: 12.5px;
-}
-
-.audio-source-row #stream-source-select {
-  width: var(--audio-source-select-width);
-  justify-self: end;
-}
-
-/* 当前选项已由下拉框展示，保留状态节点供现有 JS 写入。 */
-.audio-source-section #stream-source-status {
-  display: none;
-}
-
-.audio-source-section::after {
-  content: "";
-  display: block;
-  margin-top: var(--audio-source-divider-above);
-  margin-bottom: var(--audio-source-divider-below);
-  border-top: 1px solid var(--line);
-}
-
-/* 缓存区 live 数值：下拉宽度、两列间距、分隔线上下留白。 */
-.audio-cache-section {
-  --audio-cache-select-width: 120px;
-  --audio-cache-column-gap: 12px;
-  --audio-cache-divider-gap: 18px;
-}
-
-.setting-subgroup.audio-cache-section {
-  margin-top: var(--audio-cache-divider-gap);
-}
-
-.audio-cache-section::before {
-  content: "";
-  display: block;
-  margin-bottom: var(--audio-cache-divider-gap);
-  border-top: 1px solid var(--line);
-}
-
-.audio-cache-details {
-  display: grid;
-  gap: 12px;
-  margin-top: 14px;
-}
-
-.audio-cache-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--audio-cache-column-gap);
-  color: var(--text-2);
-  font-size: 12.5px;
-}
-
-.audio-cache-row.audio-cache-usage-row {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-}
-
-.audio-cache-row .audio-cache-usage {
-  margin: 0;
-  color: var(--text-1);
-  opacity: 1;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.audio-cache-clear {
-  padding: 0;
-  color: var(--text-3);
-  background: transparent;
-  font-size: 12px;
-}
-
-.audio-cache-clear:hover {
-  color: var(--text-1);
-  text-decoration: underline;
-}
-
-.audio-cache-clear:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.audio-cache-row #audio-cache-capacity {
-  width: var(--audio-cache-select-width);
-  justify-self: end;
-}
-
-.audio-cache-section .audio-cache-status {
-  margin-top: 10px;
-}
-
 .audio-cache-status:empty {
   display: none;
 }
-
-.shuffle-collection-section {
-  --shuffle-collection-select-width: var(--audio-cache-select-width, 120px);
-}
-
-.shuffle-collection-section::before {
-  content: "";
-  display: block;
-  margin-bottom: 18px;
-  border-top: 1px solid var(--line);
-}
-
-.shuffle-collection-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  color: var(--text-2);
-  font-size: 12.5px;
-}
-
-.shuffle-collection-row + .shuffle-collection-row {
-  margin-top: 12px;
-}
-
-
-/* 设置子分组视觉数值集中区：便于 live 调整间距、字号与复选框尺寸。 */
-.setting-subgroup {
-  margin-top: 18px;
-}
-
-.setting-subgroup:first-of-type {
-  margin-top: 0;
-}
-
-.setting-subgroup h4 {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-3);
-  letter-spacing: 0.03em;
-}
-
-
 
 .setting-note {
   display: block;
@@ -3471,41 +3204,6 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
   color: var(--text-3);
   font-size: 12px;
   opacity: 0.85;
-}
-
-.collapsible-group > summary {
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.collapsible-group > summary::-webkit-details-marker {
-  display: none;
-}
-
-.collapsible-group > summary h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-1);
-}
-
-.collapsible-group[open] > summary {
-  margin-bottom: 12px;
-}
-
-.collapsible-group > summary::after {
-  content: "▸";
-  margin-left: auto;
-  color: var(--text-3);
-  font-size: 12px;
-  transition: transform 150ms ease;
-}
-
-.collapsible-group[open] > summary::after {
-  transform: rotate(90deg);
 }
 
 .secondary-button,
@@ -3521,35 +3219,11 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
   background: transparent;
 }
 
-/* 快捷键 live 数值：录制按钮宽度、按钮间距、行间距、左标签宽度。 */
-.shortcut-row {
-  --shortcut-record-width: 160px;
-  --shortcut-button-gap: 8px;
-  --shortcut-row-gap: 8px;
-  --shortcut-label-width: 100px;
-  display: grid;
-  grid-template-columns: var(--shortcut-label-width) minmax(0, 1fr);
-  align-items: center;
-}
-
-.setting-subgroup.shortcut-row + .setting-subgroup.shortcut-row {
-  margin-top: var(--shortcut-row-gap);
-}
-
-.setting-subgroup.shortcut-row h4 {
-  margin: 0;
-  color: var(--text-2);
-  font-size: 12.5px;
-  letter-spacing: 0;
-}
-
 .shortcut-binding-actions {
   display: flex;
   gap: var(--shortcut-button-gap);
   justify-self: end;
 }
-
-
 
 #background-name,
 #stream-source-status,
@@ -3577,15 +3251,6 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
 .sync-service-examples summary { cursor: pointer; }
 .sync-service-examples ul { margin: 6px 0 0; padding-inline-start: 20px; }
 .sync-service-examples code { overflow-wrap: anywhere; user-select: text; }
-
-
-
-
-.select-row {
-  display: block;
-}
-
-
 
 /* AI 配置 Base URL 悬浮帮助：触发圆点 + 说明气泡 */
 .ai-help-trigger {
@@ -3664,10 +3329,6 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
 .ai-help-bubble li {
   margin: 2px 0;
 }
-
-
-
-
 
 /* 保留沉浸页原有的 1080px 行为；新的紧凑档只作用于底部播放条。 */
 @media (max-width: 1080px) {
@@ -4378,7 +4039,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root #app .library-modal-panel > .appearance-status:empty { min-height: 0; }
 :root #app :is(.library-confirm-copy, .library-empty-copy) { color: var(--text2); font-size: 13px; line-height: 1.6; }
 :root #app select option { background: var(--option-bg); }
-:root #app .settings-input::placeholder { color: var(--text2); opacity: 1; }
 :root #app .playlist-picker { gap: 0; padding: 0; }
 :root #app .playlist-choice { height: 40px; min-height: 40px; padding: 0 8px; border: 0; border-radius: var(--r-md); color: var(--text); background: transparent; font-size: 13px; }
 :root #app .playlist-choice:hover { background: var(--hover); }
@@ -4404,24 +4064,9 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root #app #settings-modal .settings-header > div { display: flex; min-width: 0; align-items: baseline; gap: 12px; }
 :root #app #settings-modal .settings-header h2 { min-height: 0; font-size: 18px; }
 :root #app #settings-modal .settings-header p { margin: 0; font-size: 12px; }
-:root #app #settings-modal .collapsible-group > summary { min-height: 24px; margin: 0; }
-:root #app #settings-modal .collapsible-group > summary h3 { margin: 0; }
-:root #app #settings-modal .collapsible-group[open] > summary { margin-bottom: 8px; }
-:root #app #settings-modal .setting-subgroup { min-height: 48px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
-:root #app #settings-modal .setting-subgroup h4 { margin: 0; color: var(--text); font-size: 13px; font-weight: 400; letter-spacing: 0; }
-:root #app #settings-modal .setting-subgroup:has(> h4) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 8px 0; }
-:root #app #settings-modal .setting-subgroup:has(> h4) .setting-actions { min-height: 28px; }
 :root #app #settings-modal .setting-note { color: var(--text3); font-size: 12px; line-height: 1.6; opacity: 1; }
-:root #app #settings-modal :is(.select-row, .shuffle-collection-row) { display: grid; min-height: 48px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; margin: 0; }
-:root #app #settings-modal :is(.select-row, .shuffle-collection-row) > span { color: var(--text); font-size: 13px; }
-:root #app #settings-modal .audio-source-section::after,
-:root #app #settings-modal .audio-cache-section::before,
-:root #app #settings-modal .shuffle-collection-section::before { content: none; }
-:root #app #settings-modal .audio-cache-details { gap: 0; margin-top: 8px; }
-:root #app #settings-modal .audio-cache-row { min-height: 48px; color: var(--text); font-size: 13px; border-bottom: 1px solid var(--line); }
 :root #app #settings-modal .audio-cache-usage { color: var(--text2); font-size: 12px; }
 :root #app #settings-modal .setting-actions { min-height: 48px; align-items: center; justify-content: flex-end; gap: 8px; }
-:root #app #settings-modal .shortcut-row { grid-template-columns: minmax(0, 1fr) auto; }
 :root #app #settings-modal > .settings-panel > .appearance-status { margin: 16px 20px; color: var(--text3); font-size: 12px; }
 
 /* UI-4: page tint and floating surfaces consume separate appearance parameters. */
@@ -4578,14 +4223,14 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root[data-theme="image"] #app, :root[data-theme="image"] #app * { text-shadow: none !important; }
 :root[data-theme="image"] #app :is(svg,.ui-icon) { filter: none !important; color: var(--icon-color) !important; }
 :root[data-theme="image"] #app :is(h1,h2,h3,strong,.track-title,.nav-item.active,input:not([type="range"]),textarea,select) { color: var(--text) !important; }
-:root[data-theme="image"] #app :is(.track-up,.track-creator,.track-play,.track-duration,.player-subtitle,#uploader,.sidebar-playlist,.secondary-button,.small-button,.tool-button,.icon-button,.mode-button,.shuffle-control span,.queue-position,.player-pages-button,.player-skip-video-button,.player-collection-position,.volume-control) { color: var(--text2) !important; }
+:root[data-theme="image"] #app :is(.track-up, .track-play, .track-duration, .player-subtitle, #uploader, .sidebar-playlist, .secondary-button, .small-button, .tool-button, .icon-button, .mode-button, .shuffle-control span, .queue-position, .player-pages-button, .player-skip-video-button, .player-collection-position, .volume-control) { color: var(--text2) !important; }
 :root[data-theme="image"] #app :is(.track-columns,.track-columns > span,.track-columns > span > span:first-child,.track-pubdate,.track-number,.nav-group-label,.sidebar-playlist small,#current-time,#duration,.titlebar-status,.home-subtitle,.search-status,.modal-sub,.appearance-status) { color: var(--text3) !important; }
 :root[data-theme="image"] #app :is(input,textarea)::placeholder { color: var(--text3) !important; opacity: 1; }
 :root[data-theme="image"] #app .play-button { --icon-color: var(--play-fg); }
 :root[data-theme="image"] #app :is(.nav-item.active,.mode-button.is-active,.shuffle-control:has(input:checked)) { --icon-color: var(--accent-text); }
 :root[data-theme="image"] #app .track[aria-current="true"] .track-title { color: var(--track-row-active-text) !important; }
 :root[data-theme="image"] #app :is(.mode-button.is-active,.shuffle-control:has(input:checked) span) { color: var(--accent-text) !important; }
-:root[data-theme="image"] #app :is(.danger-button,.danger-text,.is-error) { color: var(--danger) !important; }
+:root[data-theme="image"] #app :is(.is-error) { color: var(--danger) !important; }
 :root[data-theme="image"] #app .track-unavailable { background: var(--track-badge-bg); }
 :root[data-theme="image"] #app .page-count-badge[data-collection] { border-color: var(--accent-text) !important; }
 :root[data-theme="image"] #app .track-unavailable { color: var(--text3) !important; }
@@ -4595,7 +4240,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root[data-theme="image"] #app ::-webkit-scrollbar-thumb { background-color: var(--line2); }
 :root[data-theme="image"] #app ::-webkit-scrollbar-track { background: transparent; }
 :root[data-theme="image"] #app :is(.small-button.quiet.danger) { color: var(--danger) !important; background: var(--input); border-color: var(--line2); }
-:root[data-theme="image"] #app :is(.primary-button,button.primary) { color: var(--on-accent) !important; border-color: var(--primary-bg) !important; background: var(--primary-bg) !important; }
+:root[data-theme="image"] #app :is(button.primary) { color: var(--on-accent) !important; border-color: var(--primary-bg) !important; background: var(--primary-bg) !important; }
 
 :root #app .player-bar .player-pages-group { background: var(--input); border: 1px solid var(--line2); color: var(--text2); }
 :root #app .player-bar .player-pages-group :is(.player-pages-button,.player-skip-video-button,.player-collection-position) { background: transparent; border-color: var(--line2); color: var(--text2); }
@@ -4624,7 +4269,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root.theme-switching #app :is(.app-shell, .panel:not(.queue-drawer-sliding), .settings-panel, .window-titlebar, .player-bar, .dynamic-background-layer, .ds-select, .ds-input, .ds-seg button, .nav-item, .track-row) {
   transition: none !important;
 }
-
 
 /* Before image classification, the startup fallback retains the stored piecewise mapping. */
 :root[data-theme="image"][data-image-scheme] .window-background-overlay { background: rgba(var(--image-mask-color),var(--image-mask)); }
@@ -4669,12 +4313,9 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 .quality-menu-copy small { color: var(--text2); font-size: var(--fs-xs); }
 .player-quality-menu > p { margin: 6px 8px 2px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--text3); font-size: 11px; line-height: 16px; }
 
-
 /* The same backdrop spans the header and content; only the body is scrollable. */
 :root #app #settings-modal > .settings-panel { display: flex; flex-direction: column; overflow: hidden; }
 :root #app #settings-modal .settings-header { position: static; flex: 0 0 auto; }
-:root #app #settings-modal .settings-content { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; }
-:root #app #settings-modal .settings-content > .appearance-status { margin: 16px 20px; color: var(--text3); font-size: 12px; }
 
 :root #app .track-columns { user-select: none; -webkit-user-select: none; }
 :root #app .column-resize { touch-action: none; }
@@ -4867,14 +4508,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root #app #view-home[data-home-mode="popular"] .home-subtitle { display: block; margin: 3px 0 0; color: var(--text3); font-size: 13px; }
 
 .home-discovery { display: flex; flex: 1; flex-direction: column; }
-.home-feed-grid {
-  --home-card-cap: min(240px, calc((100% - 60px) / 4));
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, var(--home-card-cap)));
-  gap: var(--home-section-gap);
-  width: min(100%, 1100px);
-  justify-content: start;
-}
 .home-feed-card {
   position: relative;
   min-width: 0;
@@ -6755,25 +6388,25 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 }
 
 /* UI-14 & Finalized Scrollbars: refined thin translucent scrollbars across all themes. */
-:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content) {
+:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content) {
   scrollbar-color: var(--line2) transparent;
   scrollbar-width: thin;
 }
-:root #app :is(#view-home, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar {
+:root #app :is(#view-home, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar {
   width: 5px;
   height: 5px;
 }
 :root #app :is(.home-recent-items, .channel-grid, .discover-explore-tabs)::-webkit-scrollbar {
   height: 4px;
 }
-:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-thumb {
+:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-thumb {
   border-radius: var(--r-pill);
   background: var(--scrollbar-thumb);
 }
-:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-thumb:hover {
+:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
 }
-:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-content, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-track {
+:root #app :is(#view-home, .home-recent-items, .channel-grid, .discover-explore-tabs, .header-search-panel, .tracklist, .library-search-view, .settings-panel, .settings-nav, .settings-body, .settings-license-text, .library-modal-body, .search-history ul, #queue-drawer-list, .sidebar-playlists, .playlist-list, .pages-list, .playlist-picker, .unavailable-purge-list, .lyrics-match, .immersive-content)::-webkit-scrollbar-track {
   background: transparent;
 }
 
@@ -8392,20 +8025,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ds-space-1);
-}
-
-:root #app #immersive-player .lyrics-offset-group {
-  display: none;
-  align-items: center;
-  gap: var(--ds-space-1);
-  padding: 2px var(--ds-space-2);
-  border-radius: var(--ds-radius-pill);
-  background: var(--imm-surface);
-  border: 1px solid var(--imm-border);
-}
-
-:root #app #immersive-player .lyrics-offset-group.is-expanded {
-  display: inline-flex;
 }
 
 :root #app #immersive-player .lyrics-controls-label {

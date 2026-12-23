@@ -124,6 +124,13 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
+// 缓存清理失败不影响已经生效的登录或退出。
+fn clear_cached_audio() {
+    if let Err(error) = audio_cache::clear_account_cache() {
+        log_failure!("[account] clear cached audio failed: {error}");
+    }
+}
+
 pub(crate) struct PlaybackAuth {
     pub uid: u64,
     pub cookie_header: String,
@@ -394,6 +401,13 @@ impl AccountService {
     }
 
     async fn refresh_profile(&self) -> AccountStatusView {
+        {
+            // 未登录时的提示只来自凭据读取失败，主动刷新时重读一次。
+            let mut state = self.state.write().await;
+            if state.credentials.is_none() && state.notice.take().is_some() {
+                state.loaded = false;
+            }
+        }
         self.ensure_loaded().await;
         let (expected, creds) = {
             let state = self.state.read().await;
@@ -449,7 +463,7 @@ impl AccountService {
         creds.dede_user_id = profile.mid.to_string();
         self.store.save(&creds)?;
         self.generation.fetch_add(1, Ordering::AcqRel);
-        let cleanup = audio_cache::clear_account_cache();
+        clear_cached_audio();
         *state = AccountInternalState {
             loaded: true,
             credentials: Some(creds),
@@ -461,7 +475,6 @@ impl AccountService {
             notice: None,
             ..Default::default()
         };
-        cleanup?;
         Ok(QrPollResult::new(
             QrPollStatus::Authenticated,
             Some(self.view(&state)),
@@ -470,15 +483,14 @@ impl AccountService {
 
     pub(crate) async fn logout(&self) -> Result<AccountStatusView, String> {
         let mut state = self.state.write().await;
+        // 凭据没删掉就保持登录，否则重启后会重新登录。
+        self.store.clear()?;
         self.generation.fetch_add(1, Ordering::AcqRel);
-        let cleared = self.store.clear();
         *state = AccountInternalState {
             loaded: true,
             ..Default::default()
         };
-        let cleanup = audio_cache::clear_account_cache();
-        cleared?;
-        cleanup?;
+        clear_cached_audio();
         Ok(self.view(&state))
     }
 
@@ -886,5 +898,91 @@ mod tests {
         assert_eq!(result.err().as_deref(), Some("save failed"));
         assert_eq!(service.generation(), 0);
         assert_eq!(service.active_playback_auth().await.1.unwrap().uid, 77);
+    }
+
+    // 首次读取或清除失败，之后恢复，模拟钥匙串暂时被锁。
+    #[derive(Default)]
+    struct FlakyStore {
+        loads: AtomicU64,
+        clears: AtomicU64,
+    }
+
+    impl AccountCredentialStore for FlakyStore {
+        fn load(&self) -> Result<Option<AccountCredentials>, String> {
+            match self.loads.fetch_add(1, Ordering::Relaxed) {
+                0 => Err("load failed".into()),
+                _ => Ok(Some(creds())),
+            }
+        }
+        fn save(&self, _: &AccountCredentials) -> Result<(), String> {
+            Ok(())
+        }
+        fn clear(&self) -> Result<(), String> {
+            match self.clears.fetch_add(1, Ordering::Relaxed) {
+                0 => Err("clear failed".into()),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_logout_keeps_the_session_and_can_be_retried() {
+        let (mut service, _rx) = setup().await;
+        service.store = Box::new(FlakyStore {
+            loads: AtomicU64::new(1),
+            ..Default::default()
+        });
+        assert_eq!(service.active_playback_auth().await.1.unwrap().uid, 77);
+        assert_eq!(
+            service.logout().await.err().as_deref(),
+            Some("clear failed")
+        );
+        assert_eq!(service.generation(), 0);
+        assert_eq!(service.active_playback_auth().await.1.unwrap().uid, 77);
+        assert_eq!(
+            service.logout().await.unwrap().status,
+            AccountAuthStatus::Guest
+        );
+        assert!(service.active_playback_auth().await.1.is_none());
+    }
+
+    #[tokio::test]
+    async fn refresh_rereads_credentials_after_a_failed_load() {
+        let (mut service, mut rx) = setup().await;
+        service.store = Box::<FlakyStore>::default();
+        let view = service.status().await;
+        assert_eq!(view.status, AccountAuthStatus::Guest);
+        assert_eq!(view.notice.as_deref(), Some("load failed"));
+        // 其他读取不会反复触发系统授权。
+        assert!(service.active_playback_auth().await.1.is_none());
+        let (view, _) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(service.refresh_profile(), async {
+                let body = json!({"code":0,"data":{"isLogin":true,"mid":77,"uname":"user"}});
+                let reply = rx.recv().await.unwrap().2;
+                reply.send(Json(body).into_response()).unwrap();
+            })
+        })
+        .await
+        .unwrap();
+        assert_eq!(view.status, AccountAuthStatus::Authenticated);
+        assert!(view.profile.is_some() && view.notice.is_none());
+    }
+
+    #[tokio::test]
+    async fn damaged_audio_cache_does_not_fail_login_or_logout() {
+        let (service, mut rx) = setup().await;
+        let cache = crate::library::library_root().unwrap().join("cache/audio");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("index.json"), "broken").unwrap();
+        assert!(audio_cache::clear_account_cache().is_err());
+        let (result, _) = tokio::join!(service.qr_poll("test&key"), async {
+            answer_poll(&mut rx).await.send(nav()).unwrap();
+        });
+        assert_eq!(result.unwrap().status, QrPollStatus::Authenticated);
+        assert_eq!(
+            service.logout().await.unwrap().status,
+            AccountAuthStatus::Guest
+        );
+        std::fs::remove_dir_all(crate::library::library_root().unwrap()).unwrap();
     }
 }

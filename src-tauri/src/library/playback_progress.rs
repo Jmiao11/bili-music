@@ -150,7 +150,7 @@ fn read_at(guard: &StorageGuard, path: &Path) -> Result<ProgressFile, &'static s
         return Err("播放进度损坏备份校验失败");
     }
     storage::remove_file(guard, path).map_err(|_| "无法隔离损坏的播放进度")?;
-    eprintln!("[playback-progress] invalid file isolated");
+    log_failure!("[playback-progress] invalid file isolated");
     Ok(ProgressFile::default())
 }
 

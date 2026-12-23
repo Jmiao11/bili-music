@@ -175,7 +175,7 @@ fn emit_status(app: &AppHandle, event: SyncStatusEvent) {
         .emit_to(MAIN_WINDOW_LABEL, "sync-status-changed", &event)
         .is_err()
     {
-        eprintln!("[sync] 无法发送同步状态。");
+        log_failure!("[sync] 无法发送同步状态。");
     }
 }
 
@@ -189,7 +189,7 @@ pub(crate) fn start_scheduler(app: AppHandle) {
                     })
                     .await
             }
-            Err(_) => eprintln!("[sync] 无法读取本地资料库目录。"),
+            Err(_) => log_failure!("[sync] 无法读取本地资料库目录。"),
         }
     });
 }
@@ -208,7 +208,7 @@ fn emit_exit_notice(window: &Window, active: bool) {
         )
         .is_err()
     {
-        eprintln!("[sync] 无法发送退出前同步状态。");
+        log_failure!("[sync] 无法发送退出前同步状态。");
     }
 }
 
@@ -234,7 +234,7 @@ pub(crate) fn on_main_close(window: &Window, api: &tauri::CloseRequestApi) {
                     |active| emit_exit_notice(&window, active),
                     || {
                         if window.close().is_err() {
-                            eprintln!("[sync] 无法关闭主窗口。");
+                            log_failure!("[sync] 无法关闭主窗口。");
                         }
                     },
                 )

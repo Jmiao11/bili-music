@@ -25,11 +25,11 @@
 
 识别 `dash.flac.audio`（`30251`，`codecs` 忽略大小写等于 `flac`）与三条 AAC 轨；`dash.dolby`（`30250`）仅在模型与契约测试中解析，不参与选轨与 UI 展示，其余未知 ID 忽略。先所选档，再向低档；没有低档则选高于目标的最低档。沿用原先无 DASH 时的 durl 兜底，durl 不虚构音轨 ID。
 
-`prepare_audio` 显式接收请求档位与可选 `allowHires`，`GuestPageHint` 传至 `select_audio_with_hires`；`StreamAudioInfo`/`AudioResponse` 传回 `audioId`（可空）、`availableAudioIds` 和 `isFallback`。登录凭据仅附于直连 `playurl`（加 `fourk=1`、`fnval=4048`）与账号 `nav`，不进入搜索、详情或 `yt-dlp`；风控（412/-352/`v_voucher`）不回退 `yt-dlp`。
+`prepare_audio` 显式接收请求档位与可选 `allowHires`，`GuestPageHint` 传至 `select_audio_with_hires`；`StreamAudioInfo`/`AudioResponse` 传回 `audioId`（可空）、`availableAudioIds` 和 `isFallback`。登录凭据仅附于直连 `playurl`（加 `fourk=1`、`fnval=4048`）与账号 `nav`，不进入搜索、详情或 `yt-dlp`；风控（412/-352/验证码，以及登录态的 `v_voucher`）不回退 `yt-dlp`。游客遇到 `v_voucher` 时不刷新 WBI、不重试：自动模式直接走 `yt-dlp`，游客模式或没有 `yt-dlp` 时提示取流受限。
 
-前端通过 `canPlayType('audio/mp4; codecs="flac"')` 检测真实 WebView 解码能力；若运行时播放 `30251` 仍触发 `MEDIA_ERR_DECODE`/`MEDIA_ERR_SRC_NOT_SUPPORTED` 或 `NotSupportedError`，自动携带 `allowHires: false` 回退至 AAC 并在本会话抑制 Hi-Res，不计入连续解析失败，也不跳过曲目。响度分析启用 Symphonia `flac` 解码，同时支持原生 FLAC 与 ISO-BMFF 封装 `fLaC`。
+前端通过 `canPlayType('audio/mp4; codecs="flac"')` 检测真实 WebView 解码能力；首次加载报 `MEDIA_ERR_SRC_NOT_SUPPORTED` 或 `NotSupportedError` 时先按原档位重新取流一次：取流报网络或受限错误则停在当前歌曲，不降音质。重新取流后仍无法加载，或触发 `MEDIA_ERR_DECODE` 时，自动携带 `allowHires: false` 回退至 AAC 并在本会话抑制 Hi-Res，不计入连续解析失败，也不跳过曲目。响度分析启用 Symphonia `flac` 解码，同时支持原生 FLAC 与 ISO-BMFF 封装 `fLaC`。
 
-自动断流恢复使用已捕获的 preference，并显式携带当前 audioId；该 ID 在原缓存检查处精确查询，不受另一档备忘影响，远端选轨以该实际档位优先。缺轨仍按同一有限回退规则处理。拖动不更换媒体，若触发既有重连则沿用此参数。URL 不用于推断音轨。
+自动断流恢复使用已捕获的 preference，并显式携带当前 audioId（未登录时不携带 30251）；每次最多连续恢复两次，恢复后稳定播放 30 秒归还次数。恢复失败或播放中解码失败时停在当前歌曲并记住位置，再次播放会重新取流；该 ID 在原缓存检查处精确查询，不受另一档备忘影响，远端选轨以该实际档位优先。缺轨仍按同一有限回退规则处理。拖动不更换媒体，若触发既有重连则沿用此参数。URL 不用于推断音轨。
 
 ## 实际音轨备忘与存储
 

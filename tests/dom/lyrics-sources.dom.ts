@@ -474,6 +474,58 @@ test("AI retry appears only when configured for misses and errors and sends useA
   assert.equal(h.node("lyrics-lines").textContent, "AI 歌词");
 });
 
+test("opening immersive while the next track is loading never resolves the previous track with the new title", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async command => command === "resolve_lyrics" ? { status: "none", lyrics: null, offset_ms: 0 } : responses()(command));
+  setCurrentTrack(h, "旧歌");
+  changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  // 点了下一首但取流未完成：当前曲目已是新歌，歌词仍停在旧视频。
+  h.store.actions.playbackDisplay.setCurrentTrack({ bvid: track(2).bvid, title: "新歌", uploader: "作者", thumbnailUrl: "", durationSeconds: 200, hasCurrent: true });
+  openImmersive(h); await h.microtasks();
+  h.store.actions.settings.setLyricsPreference("vkeys", false); await h.microtasks();
+  const rematch = [...h.doc.querySelectorAll("button")].find(b => b.textContent?.trim() === "重新匹配");
+  assert.ok(rematch);
+  h.dispatch(rematch, "click"); await h.microtasks();
+  assert.equal(resolveCalls(h).length, 0);
+  changeTrack(h, track(2).bvid, 22); await h.microtasks();
+  assert.equal(resolveCalls(h).length, 1);
+  assert.equal(resolveCalls(h)[0].args.bvid, track(2).bvid);
+  assert.equal(resolveOptions(h)?.title, "新歌");
+});
+
+test("AI retry survives reopening, window hiding and automatic subtitles", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  let choices: { language: string; label: string; ai: boolean }[] = [];
+  h.reply(async command => {
+    if (command === "get_ai_config") return { apiFormat: "openai-chat-completions", baseUrl: "", model: "", hasKey: true, keyHint: null };
+    if (command === "resolve_lyrics") return musicResult;
+    if (command === "list_subtitles") return { choices };
+    if (command === "get_subtitle_lines") return [{ time: 4, end: 5, text: "字幕" }];
+    if (command === "align_lyrics") return null;
+    return responses()(command);
+  });
+  const hidden = () => h.store.getState().lyricsDisplay.aiRetryHidden;
+  await h.home.refreshAiKeyState();
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(hidden(), false);
+  closeImmersive(h); await h.microtasks(); openImmersive(h); await h.microtasks();
+  assert.equal(hidden(), false);
+  for (const value of ["hidden", "visible"]) {
+    Object.defineProperty(h.doc, "visibilityState", { configurable: true, value });
+    await h.fire(h.doc, "visibilitychange");
+  }
+  assert.equal(hidden(), false);
+  h.reply(async command => {
+    if (command === "resolve_lyrics") return { status: "none", lyrics: null, offset_ms: 0 };
+    if (command === "list_subtitles") return { choices: [human] };
+    if (command === "get_subtitle_lines") return [{ time: 4, end: 5, text: "字幕" }];
+    return responses()(command);
+  });
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  assert.equal(h.store.getState().lyricsDisplay.lines[0].text, "字幕");
+  assert.equal(hidden(), false);
+});
+
 test("settings lyrics source switches persist preferences and hide AI when unconfigured", async t => {
   const h = await controlsSettingsFixture(); t.after(h.dispose);
   h.reply(async (command, args) => command === "get_ai_config"

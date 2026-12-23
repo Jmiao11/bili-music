@@ -320,6 +320,8 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   clear_lyrics_binding: null,
   get_recommendations: {version:1,items:[fixtureSearchVideoSome],generated_at:1,description:"合成"},
   export_data: "sample",
+  export_diagnostics: "sample",
+  record_frontend_error: null,
   import_data: "sample",
   get_sync_config: fixtureSyncConfig,
   get_sync_status: fixtureSyncConfig,

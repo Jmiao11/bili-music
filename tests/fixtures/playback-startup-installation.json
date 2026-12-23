@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 223,
+  "firstTrackchange": 226,
   "sequence": [
     {
       "action": "listen",
@@ -19,6 +19,18 @@
       "options": {
         "once": true
       }
+    },
+    {
+      "action": "listen",
+      "target": "window",
+      "type": "error",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "window",
+      "type": "unhandledrejection",
+      "options": null
     },
     {
       "action": "listen",
@@ -767,6 +779,12 @@
     {
       "action": "listen",
       "target": "#about-check-update-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#export-diagnostics-button",
       "type": "click",
       "options": null
     },

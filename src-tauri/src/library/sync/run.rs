@@ -1,9 +1,7 @@
 use super::bundle::{states_equivalent, SyncBundle};
 use super::config::{read_config, SyncConfigFile, SyncResult, REENTER_PASSWORD, SYNC_CONFIG_FILE};
 use super::credentials::CredentialStore;
-use super::merge::{
-    infer_deletions, max_timestamp_in_state, merge, prune_tombstones, SyncSnapshot, SyncState,
-};
+use super::merge::{max_timestamp_in_state, merge, prune_tombstones, SyncSnapshot, SyncState};
 use super::meta::{read_sync_meta_at, validate_ts_ms};
 use super::scheduler::RequestBudget;
 use super::webdav::{PutCondition, PutResult, RemoteMetadata, SyncError, WebDav};
@@ -89,17 +87,8 @@ async fn sync_rounds(
             None => (SyncState::default(), 0),
         };
         let now = now_millis_u64();
-        let has_etag = fetched
-            .as_ref()
-            .is_some_and(|file| file.metadata.etag.is_some());
-        let (merged, clock, content_changed) = commit_merge(
-            root,
-            &config.account_id,
-            &remote_state,
-            remote_clock,
-            now,
-            has_etag,
-        )?;
+        let (merged, clock, content_changed) =
+            commit_merge(root, &config.account_id, &remote_state, remote_clock, now)?;
         *library_updated |= fetched.is_some() && content_changed;
         let mut report = SyncReport {
             downloaded: fetched.is_some(),
@@ -163,7 +152,6 @@ fn commit_merge(
     remote: &SyncState,
     remote_clock: u64,
     now: u64,
-    has_etag: bool,
 ) -> Result<(SyncState, u64, bool), String> {
     let guard = storage::lock_storage()?;
     if current_config(&guard, root, account)?.is_none() {
@@ -188,13 +176,8 @@ fn commit_merge(
         tombstones: std::mem::take(&mut meta.tombstones),
     };
     let old_last_synced_at = meta.last_synced_at;
-    // A missing resource or an unconditional overwrite cannot prove that a missing item was deleted.
-    let mut merged = if has_etag {
-        let (local, remote) = infer_deletions(&local, remote, old_last_synced_at);
-        merge(&local, &remote)
-    } else {
-        merge(&local, remote)
-    };
+    // 只认墓碑：远端缺少条目不能证明它被删除过。
+    let mut merged = merge(&local, remote);
     merged.tombstones = prune_tombstones(merged.tombstones, now, old_last_synced_at);
     meta.advance_clock(max_timestamp_in_state(&merged));
     meta.advance_clock(remote_clock);

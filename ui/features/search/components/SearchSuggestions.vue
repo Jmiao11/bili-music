@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
-import { normalizeDisplayTitle } from "../../../shared/track-utils.ts";
+import { displaySongTitle, normalizeDisplayTitle } from "../../../shared/track-utils.ts";
 
 defineProps<{
   history: ApplicationSnapshot["search"]["history"];
@@ -36,7 +36,7 @@ function hotKeyword(title: string): string {
     <h2>B 站音乐区热门</h2>
     <ol v-if="hot.length" class="header-preview-hot">
       <li v-for="(track, index) in hot.slice(0, 8)" :key="track.bvid">
-        <button type="button" :title="normalizeDisplayTitle(track.title)" @click="$emit('select', hotKeyword(track.title))"><span>{{ index + 1 }}</span><strong>{{ normalizeDisplayTitle(track.title) }}</strong></button>
+        <button type="button" :title="displaySongTitle(track.title)" @click="$emit('select', hotKeyword(track.title))"><span>{{ index + 1 }}</span><strong>{{ displaySongTitle(track.title) }}</strong></button>
       </li>
     </ol>
     <p v-else class="header-preview-empty">暂无热门曲目</p>

@@ -12,6 +12,8 @@ pub(crate) mod playlists;
 pub(crate) mod shortcut_config;
 pub(crate) mod sync;
 pub(crate) mod unavailable;
+#[cfg(test)]
+mod upgrade_tests;
 
 pub(crate) use favorites::list_favorites;
 pub(crate) use playlists::list_playlists;
@@ -145,10 +147,6 @@ pub(crate) trait Versioned {
 
 pub(super) fn atomic_temp_path(target: &Path) -> PathBuf {
     target.with_extension(format!("json.tmp-{}-{}", std::process::id(), now_millis()))
-}
-
-pub(super) fn atomic_backup_path(target: &Path) -> PathBuf {
-    target.with_extension(format!("json.bak-{}-{}", std::process::id(), now_millis()))
 }
 
 pub(crate) fn write_json_atomic<T: Serialize>(
@@ -474,7 +472,7 @@ pub(super) mod test_support {
     use std::path::PathBuf;
     use uuid::Uuid;
 
-    pub(super) fn test_path() -> PathBuf {
+    pub(crate) fn test_path() -> PathBuf {
         std::env::temp_dir().join(format!("bili-music-playback-{}.json", Uuid::new_v4()))
     }
 

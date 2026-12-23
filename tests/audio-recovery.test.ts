@@ -65,6 +65,7 @@ test("recovery prepares the same page, seeks, and resumes without resetting trac
     currentTime: 120,
     load() { calls.push("load"); },
     play() { calls.push("play"); return Promise.resolve(); },
+    addEventListener() {}, removeEventListener() {},
   };
   const context = createQueueContext({
     playerState: state,
@@ -115,7 +116,7 @@ test("cancelled prepare refunds its attempt; other prepare failures interrupt wi
       currentIndex: 0,
       queue: [{ bvid: "BV1xx411c7mD" }],
     },
-    audio: {},
+    audio: { pause() {} },
     window: { recordPlaybackDiag: () => {} },
     currentVideoPage: () => null,
     currentAudioCacheCid: () => 42,

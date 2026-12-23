@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApplicationStore } from "../ui/store/app-state.ts";
+import { initializeApplicationStore } from "../ui/store/application-store.ts";
+import { initializeAccountOnStartup } from "../ui/features/account/account-controller.ts";
 import { resolveVipBadge } from "../ui/features/account/account-state.ts";
 import { projectAudioQualityLabel, projectQualityMenuOptions } from "../ui/features/playback/playback-display-view.ts";
 
@@ -339,6 +341,37 @@ test("startup waits for account hydration and serially refreshes public links, s
   account.applyView(sampleView({ status: "authenticated", profile: sampleProfile({ mid: 123 }), generation: 2 }));
   await library.refreshLink("2", true);
   assert.equal(calls.at(-1), "2:true");
+});
+
+test("offline startup fetches the missing profile once the network returns", async t => {
+  const target = new EventTarget();
+  Object.defineProperty(globalThis, "window", { value: target, configurable: true });
+  t.after(() => { Reflect.deleteProperty(globalThis, "window"); });
+  let online = false;
+  let refreshes = 0;
+  const signedIn = sampleView({ status: "authenticated", generation: 1 });
+  const store = initializeApplicationStore({
+    invoke: (async (command: string) => {
+      if (command === "get_account_status") return signedIn;
+      if (command !== "refresh_account_profile") throw Error(command);
+      refreshes += 1;
+      return online ? { ...signedIn, profile: sampleProfile(), health: "ok" } : { ...signedIn, health: "network_error", notice: "网络异常" };
+    }) as never,
+    setTimeout: () => 0, clearTimeout() {}, report() {},
+  }, () => {});
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  await initializeAccountOnStartup();
+  assert.equal(store.getState().account.profile, null);
+  target.dispatchEvent(new Event("online"));
+  await turn();
+  assert.equal(refreshes, 2);
+  online = true;
+  target.dispatchEvent(new Event("online"));
+  await turn();
+  assert.equal(store.getState().account.profile?.uname, "测试音乐人");
+  target.dispatchEvent(new Event("online"));
+  await turn();
+  assert.equal(refreshes, 3);
 });
 
 test("linked refresh feedback reports added, source-removed and restored counts together", async () => {

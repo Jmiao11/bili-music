@@ -128,7 +128,7 @@ function initializeDiscoveryHeader(): void {
     let pill: PillEvent | null | undefined;
     if (newResume) {
       lastPlaybackLoading = false;
-      pill = { kind: "resume", text: "已恢复上次播放", duration: 6000, action: "resume" };
+      pill = { kind: "resume", text: state.playbackSession.lastEmittedTrackIdentity ? "点击继续播放" : "已恢复上次播放", duration: 6000, action: "resume" };
     } else if (recommendationFailed) {
       pill = { kind: "warning", text: "推荐生成失败，详情见 AI 推荐", duration: 6000, action: "ai-settings" };
     } else if (resume && state.header.pill?.kind === "resume") {

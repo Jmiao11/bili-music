@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { displaySongTitle, normalizeDisplayTitle } from "../ui/shared/track-utils.ts";
+import { displaySongTitle, normalizeDisplayTitle, parseLocalTrackIdentity } from "../ui/shared/track-utils.ts";
 import { libraryFilterTerms, libraryTitleParts, matchesLibraryTerms } from "../ui/features/library/library-entry.ts";
 import { parseDisplayTitle } from "../ui/features/home/discover-content.ts";
 import { computeVirtualRange } from "../ui/features/tracks/virtual-window.ts";
@@ -75,4 +75,58 @@ test("MV labels stay out of displayed song names and remain available to matchin
   assert.equal(displaySongTitle("AMV / MVision"), "AMV / MVision");
   assert.equal(displaySongTitle("MV"), "MV");
   assert.deepEqual(parseDisplayTitle(raw).tags, ["MV"]);
+});
+
+test("playing titles split only with evidence and otherwise equal the full list title", () => {
+  // [视频标题, UP 主, 列表标题, 播放中歌名, 歌手]
+  const split: [string, string, string, string, string][] = [
+    ["希林娜依·高《没有人会来》官方MV", "", "希林娜依·高《没有人会来》", "没有人会来", "希林娜依·高"],
+    ["周杰伦《晴天》", "", "周杰伦《晴天》", "晴天", "周杰伦"],
+    ["晴天 - 周杰伦", "周杰伦", "晴天 - 周杰伦", "晴天", "周杰伦"],
+    ["周杰伦 - 晴天", "周杰伦", "周杰伦 - 晴天", "晴天", "周杰伦"],
+    ["YOASOBI - アイドル", "Ayase / YOASOBI", "YOASOBI - アイドル", "アイドル", "YOASOBI"],
+    ["【Hi-Res】周杰伦《稻香》", "", "周杰伦《稻香》", "稻香", "周杰伦"],
+    ["[MV] ABM - 鬼帰・羌羌水越来 (feat. 音街鳗)", "", "ABM - 鬼帰・羌羌水越来 (feat. 音街鳗)", "鬼帰・羌羌水越来 (feat. 音街鳗)", "ABM"],
+    ["016. 你和我 - 小歪-黄奕晨、樊音悦动", "", "016. 你和我 - 小歪-黄奕晨、樊音悦动", "你和我", "小歪-黄奕晨、樊音悦动"],
+    ["《哪吒2》片尾曲《就这样被你征服》", "", "《哪吒2》片尾曲《就这样被你征服》", "就这样被你征服", ""],
+    ["大鱼海棠 印象曲《大鱼》周深 完整版 高音质", "", "大鱼海棠 印象曲《大鱼》周深 完整版 高音质", "大鱼", ""],
+    ["《孤勇者》- 陈奕迅 《英雄联盟：双城之战》中文主题曲", "", "《孤勇者》- 陈奕迅 《英雄联盟：双城之战》中文主题曲", "孤勇者", "陈奕迅"],
+    ["陈奕迅《孤勇者》《英雄联盟：双城之战》主题曲", "", "陈奕迅《孤勇者》《英雄联盟：双城之战》主题曲", "孤勇者", "陈奕迅"],
+  ];
+  for (const [title, uploader, list, song, artist] of split) {
+    assert.equal(displaySongTitle(title), list, title);
+    assert.deepEqual(parseLocalTrackIdentity({ title, uploader }), { title: song, artist, source: "parsed" }, title);
+  }
+  // 歌手与歌名无法区分、只有作品名、或带版本说明时不拆。
+  const whole: [string, string, string][] = [
+    ["周杰伦 - 晴天", "某音乐搬运", "周杰伦 - 晴天"],
+    ["晴天 - 周杰伦", "某音乐搬运", "晴天 - 周杰伦"],
+    ["【动态歌词】周杰伦 - 晴天", "歌词站", "周杰伦 - 晴天"],
+    ["01. 周杰伦 - 晴天.mp3", "", "01. 周杰伦 - 晴天.mp3"],
+    ["初音ミク - 千本桜", "某搬运", "初音ミク - 千本桜"],
+    ["T-ara - Roly-Poly", "", "T-ara - Roly-Poly"],
+    ["Jay-Z - 99 Problems", "", "Jay-Z - 99 Problems"],
+    ["小缘 feat. Hanser - 破晓", "", "小缘 feat. Hanser - 破晓"],
+    ["一人之下 | 周深", "", "一人之下 | 周深"],
+    ["【无损】《流浪地球》主题曲 带着地球去流浪 - 刘欢", "", "《流浪地球》主题曲 带着地球去流浪 - 刘欢"],
+    ["【完整版】孙燕姿 - 遇见《向左走向右走》电影主题曲", "", "孙燕姿 - 遇见《向左走向右走》电影主题曲"],
+    ["我和我的祖国（《我和我的祖国》电影推广曲）- 王菲", "", "我和我的祖国（《我和我的祖国》电影推广曲）- 王菲"],
+    ["《红豆》《遇见》双曲连播", "", "《红豆》《遇见》双曲连播"],
+    ["【周深】《大鱼》现场版 | 歌手2020", "", "【周深】《大鱼》现场版 | 歌手2020"],
+    ["《起风了》翻唱 cover 买辣椒也用券", "", "《起风了》翻唱 cover 买辣椒也用券"],
+    ["【4K60FPS】| 晴天 - 周杰伦", "", "晴天 - 周杰伦"],
+    ["【4K官方MV】晴天 - 周杰伦", "", "晴天 - 周杰伦"],
+    ["【4K】| 稻香", "", "稻香"],
+    ["晴天（cover：周杰伦）", "", "晴天（cover：周杰伦）"],
+    ["【1小时循环】晴天 - 周杰伦", "", "【1小时循环】晴天 - 周杰伦"],
+    ["1989", "", "1989"],
+    ["22 - Taylor Swift", "", "22 - Taylor Swift"],
+    ["YOASOBI「アイドル」Official Music Video", "", "YOASOBI「アイドル」"],
+  ];
+  for (const [title, uploader, list] of whole) {
+    assert.equal(displaySongTitle(title), list, title);
+    const identity = parseLocalTrackIdentity({ title, uploader });
+    assert.equal(identity.title, list, title);
+    assert.equal(identity.artist, "", title);
+  }
 });

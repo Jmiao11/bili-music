@@ -240,4 +240,6 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `clear_lyrics_binding` | `null` | null；不需要额外 fixture |
 | `get_recommendations` | `SavedRecommendations` | 数组元素；`search-video-none.json`, `search-video-some.json`；不需要额外 fixture |
 | `export_data` | `string 或 null` | 基本类型或 null；不需要额外 fixture |
+| `export_diagnostics` | `string 或 null` | 保存诊断文本的路径，取消为 null |
+| `record_frontend_error` | `null` | 写入本地日志，不向前端报错 |
 | `import_data` | `string 或 null` | 基本类型或 null；不需要额外 fixture |

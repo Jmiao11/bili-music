@@ -28,12 +28,12 @@ async function fixture({ count = 3, pageCount = 1, mode = "sequence", shuffle = 
   const names = /export\s*\{([^}]+)\};/.exec(fs.readFileSync(path.join(ui, "platform/main-window-refs.ts"), "utf8"))![1].split(",").map(n => n.trim()).filter(Boolean).concat(legacyPlaybackNodeNames);
   const nodes = Object.fromEntries(names.map(n => [n, new RequestNode()]));
   const pending: { resolve(value: unknown): void; reject(reason: unknown): void }[] = [], commands: string[] = [], events: string[] = [], notices: string[] = [], writes: boolean[] = [];
-  const audio = Object.assign(new RequestNode(), { paused: true, ended: false, currentTime: 0, duration: 80, currentSrc: "", readyState: 1, error: { code: 2 },
-    pause() { this.paused = true; }, load() {}, removeAttribute() { this.currentSrc = ""; }, async play() { this.paused = false; } });
+  const audio = Object.assign(new RequestNode(), { paused: true, ended: false, currentTime: 0, duration: 80, currentSrc: "", readyState: 1, error: null as { code: number } | null,
+    pause() { this.paused = true; }, load() { this.error = null; }, removeAttribute() { this.currentSrc = ""; }, async play() { this.paused = false; } });
   Object.defineProperty(audio, "src", { get: () => audio.currentSrc, set: (value: string) => { audio.currentSrc = value; writes.push(true); } });
   const invoke = (command: string) => { commands.push(command); return command === "prepare_audio" ? new Promise<unknown>((resolve, reject) => pending.push({ resolve, reject })) : Promise.resolve(command === "get_video_pages" ? pages(pageCount) : null); };
   const store = createApplicationStore({ invoke: invoke as Parameters<typeof createApplicationStore>[0]["invoke"], setTimeout: () => 0, clearTimeout() {}, report() {} }, { freeze: true });
-  const context = createSessionContext({ ...nodes, audio, invoke, getApplicationStore: () => store, performance: { now: () => 100 }, HTMLMediaElement: { HAVE_METADATA: 1 },
+  const context = createSessionContext({ ...nodes, audio, invoke, getApplicationStore: () => store, performance: { now: () => 100 }, DOMException, HTMLMediaElement: { HAVE_METADATA: 1 },
     window: { recordPlaybackDiag() {}, dispatchEvent: (event: { type: string }) => events.push(event.type) }, CustomEvent: class { type: string; constructor(type: string, _options: unknown) { this.type = type; } },
     console: { error() {}, warn() {}, debug() {} }, document: { querySelectorAll: () => [] }, localStorage: { getItem: () => null },
     getSearchSnapshot: () => ({ requestVersion: 0, results: [] }), getLibrarySnapshot: () => store.getState().library, clearLibraryUnavailable: () => false,
@@ -53,7 +53,7 @@ async function fixture({ count = 3, pageCount = 1, mode = "sequence", shuffle = 
   const flush = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(); };
   const request = () => vm.runInContext('typeof getRequestSnapshot === "function" ? getRequestSnapshot() : playerState', context) as { requestVersion: number; activeAudioVersion: number; audioActivatedAt: number; consecutiveResolveFailures: number };
   const start = async (index = 0) => { store.actions.playbackQueue.selectIndex(index, false, null); const running = context.loadCurrentTrack(); await flush(); return { running }; };
-  const finish = async (index: number, success: boolean) => { if (success) pending[index].resolve(info(index + 1)); else pending[index].reject("request failed"); await flush(); };
+  const finish = async (index: number, success: boolean) => { if (success) pending[index].resolve(info(index + 1)); else pending[index].reject("audio URL probe returned HTTP 403"); await flush(); };
   return { context, store, nodes, audio, pending, commands, events, notices, writes, flush, request, start, finish };
 }
 
@@ -96,7 +96,7 @@ test("cleared media ignores old ended and error without advancing or resetting r
   let navigation = 0;
   h.context.advancePageWithinCurrentBv = () => { navigation++; return false; };
   h.audio.currentSrc = oldSource; h.audio.ended = true;
-  h.audio.fire("ended", 100); h.audio.fire("error", 100); await h.flush();
+  h.audio.fire("ended", 100); h.audio.error = { code: 2 }; h.audio.fire("error", 100); await h.flush();
   assert.equal(navigation, 0);
   assert.equal(h.pending.length, 1);
   assert.equal(h.store.getState().playbackSession.recoveryAttempts, before.recoveryAttempts);
@@ -123,12 +123,12 @@ test("request activation timestamp filters ended and error while playing preserv
   const h = await fixture(); const first = await h.start(); await h.finish(0, true); await first.running;
   assert.equal(h.request().audioActivatedAt, 100); h.audio.ended = true;
   const version = h.request().requestVersion; h.audio.fire("ended", 99); assert.equal(h.request().requestVersion, version);
-  h.audio.fire("playing", 100); const before = h.pending.length; h.audio.fire("error", 99); await h.flush(); assert.equal(h.pending.length, before);
-  h.audio.fire("error", 100); await h.flush(); assert.equal(h.pending.length, before + 1);
+  h.audio.fire("playing", 100); const before = h.pending.length; h.audio.error = { code: 2 }; h.audio.fire("error", 99); await h.flush(); assert.equal(h.pending.length, before);
+  h.audio.error = { code: 2 }; h.audio.fire("error", 100); await h.flush(); assert.equal(h.pending.length, before + 1);
   await h.finish(1, true); assert.equal(h.request().audioActivatedAt, 100);
   const currentSource = h.audio.currentSrc; h.audio.currentSrc = "previous-source";
   h.store.actions.playbackSession.setPlayingVersion(-1); h.audio.fire("playing", 101); assert.equal(vm.runInContext("playingAudioVersion", h.context), -1);
-  h.audio.fire("error", 101); h.audio.fire("ended", 101); await h.flush(); assert.equal(h.pending.length, before + 1); assert.equal(h.request().requestVersion, version);
+  h.audio.error = { code: 2 }; h.audio.fire("error", 101); h.audio.fire("ended", 101); await h.flush(); assert.equal(h.pending.length, before + 1); assert.equal(h.request().requestVersion, version);
   h.audio.currentSrc = currentSource; h.audio.fire("playing", 100); assert.equal(vm.runInContext("playingAudioVersion", h.context), version);
   h.audio.fire("ended", 100); await h.flush(); assert.equal(h.request().requestVersion, version + 1);
 });

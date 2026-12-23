@@ -174,6 +174,24 @@ function onMaskClick(event: MouseEvent): void {
           清除失效登录
         </DsButton>
       </div>
+      <div
+        v-else-if="account.notice"
+        id="account-load-notice"
+        class="account-dialog-notice is-warning ds-caption"
+        role="status"
+        aria-live="polite"
+      >
+        <span>{{ account.notice }}</span>
+        <DsButton
+          id="account-load-retry-button"
+          variant="quiet"
+          size="sm"
+          :disabled="account.refreshing || account.loggingOut"
+          @click="callbacks.refreshProfile()"
+        >
+          {{ account.refreshing ? "正在重试…" : "重试" }}
+        </DsButton>
+      </div>
 
       <div id="account-qr-stage" class="account-qr-stage" :data-qr-state="account.qr.state">
         <div class="account-qr-frame" :class="{ 'is-dimmed': account.qr.state === 'expired' || account.qr.state === 'scanned' }">
@@ -215,7 +233,7 @@ function onMaskClick(event: MouseEvent): void {
           role="status"
           aria-live="polite"
         >
-          {{ account.qr.message || "请使用哔哩哔哩 App 扫码登录" }}
+          {{ account.qr.message || (account.status === "authenticated" ? "已登录，正在等待账号资料" : "请使用哔哩哔哩 App 扫码登录") }}
         </p>
 
         <div

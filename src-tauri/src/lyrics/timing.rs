@@ -109,6 +109,20 @@ impl Target {
     }
 }
 
+fn read_alignment(
+    guard: &StorageGuard,
+    path: &std::path::Path,
+) -> Result<Option<Alignment>, String> {
+    if !path.try_exists().map_err(|_| "无法检查校准缓存")? {
+        return Ok(None);
+    }
+    let bytes = storage::read(guard, path).map_err(|_| "无法读取校准缓存")?;
+    // 校准结果可以重新计算，坏文件或超出现行范围的旧结果按未命中处理。
+    Ok(serde_json::from_slice::<Alignment>(&bytes)
+        .ok()
+        .filter(|cached| cached.reason.is_none() && alignment::SCALE_RANGE.contains(&cached.scale)))
+}
+
 #[tauri::command]
 pub(crate) async fn align_lyrics(
     state: tauri::State<'_, AppState>,
@@ -127,15 +141,8 @@ pub(crate) async fn align_lyrics(
     let path = {
         let guard = storage::lock_storage()?;
         let path = target.cache_path(&guard, uid)?;
-        if path.try_exists().map_err(|_| "无法检查校准缓存")? {
-            let cached: Alignment = serde_json::from_slice(
-                &storage::read(&guard, &path).map_err(|_| "无法读取校准缓存")?,
-            )
-            .map_err(|_| "校准缓存损坏")?;
-            if cached.reason.is_some() || !alignment::SCALE_RANGE.contains(&cached.scale) {
-                return Err("校准缓存无效".into());
-            }
-            if !force {
+        if !force {
+            if let Some(cached) = read_alignment(&guard, &path)? {
                 return Ok(Some(cached));
             }
         }
@@ -266,6 +273,21 @@ mod tests {
         target.source = "vkeys".into();
         target.lyrics = Lyrics::parse("[00:02]新内容".into(), String::new(), "").lines;
         assert_ne!(cache(&target).unwrap(), rebound);
+        // 校准结果只是缓存：损坏或超出范围时重新计算，不能一直报错。
+        let read_cached = || read_alignment(&storage::lock_storage().unwrap(), &rebound);
+        let valid = serde_json::json!({
+            "reason":null,"biasMs":120,"scale":1.0,"matchedLines":9,"coverage":0.9,
+            "spanMs":60000.0,"spreadMs":30.0,"beforeMs":200.0,"afterMs":20.0
+        });
+        let mut stretched = valid.clone();
+        stretched["scale"] = 2.0.into();
+        assert!(read_cached().unwrap().is_none());
+        for broken in ["broken".to_string(), stretched.to_string()] {
+            fs::write(&rebound, broken).unwrap();
+            assert!(read_cached().unwrap().is_none());
+        }
+        fs::write(&rebound, valid.to_string()).unwrap();
+        assert_eq!(read_cached().unwrap().unwrap().bias_ms, 120);
         fs::write(&path, "broken").unwrap();
         assert!(restore_lyrics_timing(bv.into(), 1, true).await.is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "broken");

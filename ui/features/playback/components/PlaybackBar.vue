@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
 import Icon from "../../../app/components/Icon.vue";
-import { displaySongTitle, normalizeDisplayTitle } from "../../../shared/track-utils.ts";
+import { normalizeDisplayTitle, playingSongTitle } from "../../../shared/track-utils.ts";
 import type {mainWindowRefs} from "../../../platform/main-window-refs.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../root-playback.ts";
@@ -13,6 +13,7 @@ const timeline = () => projectPlaybackProgress(props.display);
 const entry = () => props.queue.queue[props.queue.currentIndex];
 const group = () => entry()?.collection;
 const playing = () => props.display.view.buttonVersion ? String(props.display.buttonPlaying) : undefined;
+const songTitle = () => playingSongTitle(props.display.renderedTrack, !props.controls.pagesHidden);
 const qualityLabel = () => projectAudioQualityLabel(props.display.audioQuality);
 const qualityAriaLabel = () => {
   const label = qualityLabel();
@@ -24,7 +25,7 @@ const qualityAriaLabel = () => {
       <div class="now-playing">
         <button id="open-immersive-cover-button" class="player-cover-button" type="button" aria-label="打开沉浸页与歌词" @click="callbacks.openImmersive()"><img id="thumbnail" alt="视频封面" width="40" height="40" referrerpolicy="no-referrer"  :src="display.presentation.thumbnailSet ? display.renderedTrack.thumbnailUrl : undefined" /><Icon name="lyrics" class="player-cover-hint" /></button>
         <div class="track-copy">
-          <strong id="title">{{ displaySongTitle(display.renderedTrack.title) }}</strong>
+          <strong id="title">{{ songTitle() }}</strong>
           <span class="player-subtitle">
             <span class="player-byline"><span id="uploader">{{ display.renderedTrack.uploader }}</span><span v-if="display.renderedTrack.videoTitle && display.renderedTrack.videoTitle !== display.renderedTrack.title" class="player-video-title"> · {{ normalizeDisplayTitle(display.renderedTrack.videoTitle) }}</span></span>
             <span v-if="!controls.pagesHidden || group()" class="player-position-separator" aria-hidden="true">·</span>
@@ -80,7 +81,7 @@ const qualityAriaLabel = () => {
           <button id="open-immersive-button" class="tool-button player-immersive-button" type="button" aria-label="打开沉浸播放页" @click="callbacks.openImmersive()" >
             <Icon name="lyrics" />
           </button>
-          <button id="open-bilibili-bar-button" class="tool-button" type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" @click="openTrackContextMenu({kind: 'player', title: display.renderedTrack.title}, $event.currentTarget as HTMLElement)" :disabled="!display.renderedTrack.actionTrack" >
+          <button id="open-bilibili-bar-button" class="tool-button" type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" @click="openTrackContextMenu({kind: 'player', title: songTitle()}, $event.currentTarget as HTMLElement)" :disabled="!display.renderedTrack.actionTrack" >
             <Icon name="ellipsis" />
           </button>
           <button id="queue-position" :ref="element => mainWindowRefs.queueButton(element as HTMLButtonElement|null)" class="queue-position" type="button" aria-label="播放队列" aria-controls="queue-drawer" :aria-expanded="drawer.stage.open" :disabled="drawer.count === 0" @click="drawerCallbacks.toggle"><Icon name="queue" />{{ controls.queuePosition }}</button>

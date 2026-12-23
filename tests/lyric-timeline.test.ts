@@ -3,8 +3,9 @@ import { test } from "node:test";
 import {
   activeLineIndexAt, buildLineWordRanges, computeWordProgress, detectLyricSource, extractCandidateDisplay,
   formatCandidateDuration, formatLyricsSearchKeyword, isWordSyncReliable, lyricSourceLabel, mergeLyricsCandidates,
-  parseLocalTrackIdentity, resolveEffectiveMatchInfo, splitPlainLyrics,
+  resolveEffectiveMatchInfo, splitPlainLyrics,
 } from "../ui/features/immersive/lyric-timeline.ts";
+import { parseLocalTrackIdentity } from "../ui/shared/track-utils.ts";
 import { publishLyricFrame, readLyricFrame, resetLyricFrame, subscribeLyricFrame } from "../ui/features/immersive/lyric-frame.ts";
 
 test("candidate titles keep meaningful text and separate independent version markers", () => {
@@ -107,7 +108,7 @@ test("local track identity recognizes metadata, book quotes, separators and stri
   );
   assert.deepEqual(
     parseLocalTrackIdentity({ title: "【4K60FPS】| 晴天 - 周杰伦", uploader: "搬运君" }),
-    { title: "晴天", artist: "周杰伦", source: "parsed" },
+    { title: "晴天 - 周杰伦", artist: "", source: "parsed" },
   );
   assert.deepEqual(
     parseLocalTrackIdentity({ title: "希林娜依·高《没有人会来》官方MV", uploader: "作者" }),
@@ -119,7 +120,7 @@ test("local track identity recognizes metadata, book quotes, separators and stri
   );
   assert.deepEqual(
     parseLocalTrackIdentity({ title: "[Hi-Res + 5.1声道] 予以明日的花束 - 鸣潮先约电台 / YuShu… | DTS/Dolby Atmos杜比环绕全景声试音音频可视化" }),
-    { title: "予以明日的花束", artist: "鸣潮先约电台 / YuShu…", source: "parsed" },
+    { title: "[Hi-Res + 5.1声道] 予以明日的花束 - 鸣潮先约电台 / YuShu… | DTS/Dolby Atmos杜比环绕全景声试音音频可视化", artist: "", source: "raw" },
   );
   assert.deepEqual(
     parseLocalTrackIdentity({ title: "016. 你和我 - 小歪-黄奕晨、樊音悦动", isMultiPage: true }),
@@ -143,7 +144,8 @@ test("local track identity recognizes metadata, book quotes, separators and stri
   );
   assert.equal(formatLyricsSearchKeyword("| 晴天", "周杰伦"), "晴天 周杰伦");
   assert.equal(formatLyricsSearchKeyword("晴天 周杰伦", "周杰伦"), "晴天 周杰伦");
-  assert.equal(formatLyricsSearchKeyword("【4K】| 稻香", ""), "【4K】| 稻香");
+  assert.equal(formatLyricsSearchKeyword("【4K】| 稻香", ""), "稻香");
+  assert.equal(formatLyricsSearchKeyword("晴天 - 周杰伦", ""), "晴天 周杰伦");
   const parsedPipe = parseLocalTrackIdentity({ title: "【4K】| 稻香" });
   assert.equal(formatLyricsSearchKeyword(parsedPipe.title, parsedPipe.artist), "稻香");
 });

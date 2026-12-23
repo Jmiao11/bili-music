@@ -559,7 +559,7 @@ mod tests {
             &unavailable_path,
         )
         .unwrap_err();
-        assert!(error.contains("无法备份旧资料库"));
+        assert!(error.contains("无法保存资料库"));
         let favorites: FavoritesFile =
             read_json_or_default(&crate::storage::lock_storage().unwrap(), &favorites_path)
                 .unwrap();

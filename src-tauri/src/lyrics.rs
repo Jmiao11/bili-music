@@ -430,11 +430,13 @@ fn read_lyrics_cache(song_id: &str) -> Result<Option<Lyrics>, String> {
         return Ok(None);
     }
     let bytes = crate::storage::read(&guard, &path).map_err(|_| "无法读取歌词缓存")?;
-    let mut cached: CachedLyrics =
-        serde_json::from_slice(&bytes).map_err(|_| "歌词缓存格式错误")?;
-    if cached.version != CACHE_VERSION || cached.song_id != song_id {
-        return Err("不支持的歌词缓存".into());
-    }
+    // 缓存可以重新下载：坏文件按未命中处理，由下次写入覆盖。
+    let Some(mut cached) = serde_json::from_slice::<CachedLyrics>(&bytes)
+        .ok()
+        .filter(|cached| cached.version == CACHE_VERSION && cached.song_id == song_id)
+    else {
+        return Ok(None);
+    };
     if cached.lines.is_none() {
         cached.lines = Some(lines::parse(&cached.lrc, &cached.trans, ""));
         crate::library::write_json_atomic(&guard, &path, &cached)?;
@@ -711,7 +713,12 @@ fn write_video_pages(
     bvid: String,
     entry: CachedVideoPages,
 ) -> Result<(), String> {
-    let mut file = crate::library::read_json_or_default::<VideoPagesCacheFile>(guard, path)?;
+    // 分 P 信息可以重新获取，坏文件直接重建，否则之后每次写入都会失败。
+    let mut file = crate::library::read_json_or_default::<VideoPagesCacheFile>(guard, path)
+        .unwrap_or_default();
+    let now = unix_now();
+    file.entries
+        .retain(|_, saved| now.saturating_sub(saved.cached_at) < VIDEO_PAGES_TTL_SECS);
     file.entries.insert(bvid.trim().to_owned(), entry);
     crate::library::write_json_atomic(guard, path, &file)
 }
@@ -1192,6 +1199,42 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(json["entries"][bvid]["owner"]["mid"], 700);
+        // 分 P 缓存可以重新获取，损坏后下一次写入必须能恢复。
+        std::fs::write(&path, "broken").unwrap();
+        write_video_pages(&guard, &path, bvid.into(), (&detail).into()).unwrap();
+        let healed: VideoPagesCacheFile =
+            crate::library::read_json_or_default(&guard, &path).unwrap();
+        assert_eq!(healed.entries[bvid].owner.as_ref().unwrap().mid, 700);
+        drop(guard);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn video_pages_cache_write_drops_expired_rows() {
+        let dir = std::env::temp_dir().join(format!("bili-r3-pages-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("video_pages.json");
+        let row = |cached_at: i64| -> CachedVideoPages {
+            serde_json::from_value(serde_json::json!({"videos":1,"pages":[],"cached_at":cached_at}))
+                .unwrap()
+        };
+        let guard = crate::storage::lock_storage().unwrap();
+        let now = unix_now();
+        write_video_pages(&guard, &path, "fresh".into(), row(now)).unwrap();
+        write_video_pages(
+            &guard,
+            &path,
+            "expired".into(),
+            row(now - VIDEO_PAGES_TTL_SECS),
+        )
+        .unwrap();
+        write_video_pages(&guard, &path, "added".into(), row(now)).unwrap();
+        let saved: VideoPagesCacheFile =
+            crate::library::read_json_or_default(&guard, &path).unwrap();
+        let mut keys: Vec<_> = saved.entries.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["added", "fresh"]);
         drop(guard);
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(dir).unwrap();
@@ -1223,6 +1266,13 @@ mod tests {
         cache.cached_at = unix_now() - NEGATIVE_TTL_SECS;
         fs::write(&path, serde_json::to_vec(&cache).unwrap()).unwrap();
         assert!(read_lyrics_cache("123").unwrap().is_none());
+        // 歌词缓存可以重新下载，坏文件或不认识的版本按未命中处理，由下次写入覆盖。
+        for broken in ["broken", r#"{"version":99,"song_id":"123"}"#] {
+            fs::write(&path, broken).unwrap();
+            assert!(read_lyrics_cache("123").unwrap().is_none());
+        }
+        write_lyrics_cache("123", &no_lyrics()).unwrap();
+        assert!(read_lyrics_cache("123").unwrap().is_some());
         fs::remove_dir_all(root).unwrap();
     }
 

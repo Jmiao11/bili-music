@@ -14,13 +14,14 @@ import { readShuffleCollectionPrefs } from "../playback/playback-policy.ts";
 import { clearPlaybackNotice } from "../playback/playback-notice.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { choosePlaylistAndAdd } from "../library/library-ui.ts";
-import { advancePageWithinCurrentBv, clearPendingResume, clearRememberedProgress, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
+import { advancePageWithinCurrentBv, clearPendingResume, clearRememberedProgress, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, holdPlaybackState, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import { cancelDynamicThemePreparation, prepareDynamicTheme, prepareImageTheme } from "./dynamic-background.ts";
 import { finishSettingsPanelTransition, prepareSettingsPanel, renderSettingsSnapshot } from "./settings-view.ts";
 import { renderPlaybackSettingsSnapshot } from "../playback/playback-settings-view.ts";
 import { renderPlaybackMediaSession } from "../playback/playback-display-view.ts";
 import { setPlaybackStatus } from "../playback/playback-messages.ts";
+import { playingSongTitle } from "../../shared/track-utils.ts";
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
 type Unlisten = Awaited<ReturnType<TauriEventApi["listen"]>>;
 
@@ -276,7 +277,9 @@ function withMediaSession(callback: (mediaSession: MediaSession) => void) {
 }
 
 function syncMediaSessionTrack(track: CurrentTrackDetail) {
-  getPlaybackDisplayActions().setTrack(track);
+  const { playbackDisplay, playbackSession } = getApplicationStore().getState();
+  const title = playingSongTitle({ ...track, actionTrack: playbackDisplay.currentTrack.actionTrack }, playbackSession.currentPages.length > 1);
+  getPlaybackDisplayActions().setTrack({ ...track, title });
 }
 
 function syncMediaSessionPlaybackState(state: MediaSessionPlaybackState) {
@@ -627,6 +630,11 @@ function setNormalizationGain(gain: unknown) {
   getPlaybackSettingsActions().setGain(gain);
   const targetVolume = effectivePlaybackVolume(getPlaybackSettingsSnapshot());
   if (startVolume === targetVolume) return;
+  // 页面隐藏时动画帧可能暂停，直接到位，避免新歌沿用上一首的音量。
+  if (document.visibilityState === "hidden") {
+    getPlaybackSettingsActions().applyEffectiveVolume(targetVolume);
+    return;
+  }
 
   let startedAt: number | null = null;
   const step = (now: number) => {
@@ -872,13 +880,28 @@ installSettingsCallbacks({exportData: async () => {
   }
 }});
 
+let exportingDiagnostics = false;
+installSettingsCallbacks({exportDiagnostics: async () => {
+  if (exportingDiagnostics) return;
+  exportingDiagnostics = true;
+  try {
+    const saved = await invokeAppearance("export_diagnostics");
+    getSettingsActions().setNotice(saved ? `已导出到：${saved}` : "");
+  } catch (error) {
+    getSettingsActions().setNotice(`导出失败：${error}`);
+  } finally {
+    exportingDiagnostics = false;
+  }
+}});
+
 installSettingsCallbacks({importData: async () => {
   const syncConfigured = getSettingsSnapshot().sync.configured;
   const ok = window.confirm(syncConfigured
-    ? "导入会把资料库恢复成备份的样子，下次同步时也会同步到其他设备。导入会覆盖当前的收藏、歌单、听歌记录、AI 配置与背景，且不可撤销。确定继续？"
-    : "导入会用所选备份覆盖当前的收藏、歌单、听歌记录、AI 配置与背景，且不可撤销。确定继续？");
+    ? "导入会把资料库恢复成备份的样子，下次同步时也会同步到其他设备。导入会覆盖当前的收藏、歌单、听歌记录、播放队列、AI 配置与背景，且不可撤销。确定继续？"
+    : "导入会用所选备份覆盖当前的收藏、歌单、听歌记录、播放队列、AI 配置与背景，且不可撤销。确定继续？");
   if (!ok) return;
   getSettingsActions().setDataBusy("backupImport", true);
+  holdPlaybackState(true);
   try {
     const result = await invokeAppearance("import_data");
     if (result) {
@@ -891,6 +914,7 @@ installSettingsCallbacks({importData: async () => {
   } catch (error) {
     getSettingsActions().setNotice(String(error));
   }
+  holdPlaybackState(false);
   getSettingsActions().setDataBusy("backupImport", false);
 }});
 

@@ -1,12 +1,9 @@
-use super::sync::bundle::REMOTE_SYNC_FILE;
-use super::sync::config::SYNC_CONFIG_FILE;
 use super::sync::meta::{
     fav_entry_key, fav_pos_key, notify_library_dirty, parse_timestamp_ms, playlist_item_key,
     playlist_item_pos_key, playlist_key, playlist_name_key, playlist_pos_key, playlist_source_key,
     read_sync_meta_at, validate_ts_ms, HIST_CLEARED_AT_KEY,
 };
 use super::sync::pos::generate_initial_positions;
-use super::PLAYBACK_PROGRESS_FILE;
 use super::{
     library_root, DISABLED_PAGES_FILE, FAVORITES_FILE, PLAYBACK_STATE_FILE, PLAYLISTS_FILE,
     PLAY_HISTORY_FILE, SEARCH_HISTORY_FILE, SHORTCUTS_FILE, SYNC_META_FILE,
@@ -47,6 +44,11 @@ const BACKUP_BACKGROUND_FILES: &[&str] = &[
 // 背景图现有限制为 50 MiB；总量给 13 个 JSON 留余量，同时限制 ZIP 解压后的内存占用。
 const MAX_IMPORT_ENTRY_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_IMPORT_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
+
+fn is_backup_file(name: &str) -> bool {
+    BACKUP_JSON_FILES.contains(&name) || BACKUP_BACKGROUND_FILES.contains(&name)
+}
+
 #[tauri::command]
 pub async fn export_data() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(export_data_blocking)
@@ -70,11 +72,29 @@ fn export_data_blocking() -> Result<Option<String>, String> {
         return Ok(None);
     };
 
-    let root = library_root()?;
-    let file = File::create(&path)
-        .map_err(|error| format!("无法创建备份文件 {}：{error}", path.display()))?;
-    export_data_at(&root, file)?;
+    export_to_path(&library_root()?, &path)?;
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+fn export_to_path(root: &Path, path: &Path) -> Result<(), String> {
+    // 先在同目录写完整再替换，失败或中断时原有备份不受影响。
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".tmp-{}", Uuid::new_v4()));
+    let exported = File::create(&tmp)
+        .map_err(|error| format!("无法创建备份文件 {}：{error}", path.display()))
+        .and_then(|file| export_data_at(root, file))
+        .and_then(|file| {
+            file.sync_all()
+                .and_then(|()| {
+                    drop(file);
+                    fs::rename(&tmp, path)
+                })
+                .map_err(|error| format!("无法保存备份文件 {}：{error}", path.display()))
+        });
+    if exported.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    exported
 }
 
 pub(super) fn export_data_at<W: Write + Seek>(root: &Path, output: W) -> Result<W, String> {
@@ -115,22 +135,7 @@ fn export_snapshot(
             else {
                 continue;
             };
-            if file_name.contains(".tmp")
-                || file_name.ends_with(".backup")
-                || file_name.starts_with("ai-config.json.bak-")
-                || file_name.starts_with(SYNC_CONFIG_FILE)
-                || file_name.starts_with(crate::storage::STAGED_MANIFEST_FILE)
-                || file_name.contains(".stage-tmp-")
-                || file_name.ends_with(".stage-bak")
-                || matches!(
-                    file_name.as_str(),
-                    "favorites.v1.bak.json"
-                        | "playlists.v1.bak.json"
-                        | PLAYBACK_PROGRESS_FILE
-                        | SYNC_META_FILE
-                        | REMOTE_SYNC_FILE
-                )
-            {
+            if !is_backup_file(&file_name) {
                 continue;
             }
             let mut bytes = crate::storage::read(guard, &path)
@@ -193,10 +198,7 @@ fn read_import_files<R: Read + Seek>(input: R) -> Result<(Vec<(String, Vec<u8>)>
             .by_index(index)
             .map_err(|error| format!("无法读取备份条目 #{index}：{error}"))?;
         let name = entry.name().to_owned();
-        if entry.is_dir()
-            || !BACKUP_JSON_FILES.contains(&name.as_str())
-                && !BACKUP_BACKGROUND_FILES.contains(&name.as_str())
-        {
+        if entry.is_dir() || !is_backup_file(&name) {
             skipped += 1;
             continue;
         }
@@ -257,7 +259,7 @@ fn read_import_files<R: Read + Seek>(input: R) -> Result<(Vec<(String, Vec<u8>)>
     Ok((files, skipped))
 }
 
-fn import_data_at<R: Read + Seek>(
+pub(super) fn import_data_at<R: Read + Seek>(
     root: &Path,
     input: R,
     write_file: impl FnMut(&crate::storage::StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
@@ -612,6 +614,9 @@ fn import_files_at(
 
 #[cfg(test)]
 mod backup_tests {
+    use super::super::sync::bundle::REMOTE_SYNC_FILE;
+    use super::super::sync::config::SYNC_CONFIG_FILE;
+    use super::super::PLAYBACK_PROGRESS_FILE;
     use super::*;
     use std::collections::BTreeMap;
     use std::io::{Cursor, Error};
@@ -887,7 +892,7 @@ mod backup_tests {
         let config = serde_json::json!({"version": 1, "api_key": secret, "model": "test"});
         fs::write(&target, serde_json::to_vec(&config).unwrap()).unwrap();
         let tmp = crate::library::atomic_temp_path(&target);
-        let bak = crate::library::atomic_backup_path(&target);
+        let bak = root.join("ai-config.json.bak-1-2");
         let legacy_backup = root.join("ai-config.json.backup");
         for path in [&tmp, &bak, &legacy_backup] {
             fs::write(path, secret).unwrap();
@@ -913,6 +918,44 @@ mod backup_tests {
                 .windows(secret.len())
                 .any(|bytes| bytes == secret.as_bytes()));
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_export_keeps_the_previous_backup_file() {
+        let root = temp_root();
+        let output = temp_root();
+        let zip = output.join("bili-music-backup.zip");
+        fs::write(root.join(FAVORITES_FILE), b"{}").unwrap();
+        export_to_path(&root, &zip).unwrap();
+        let previous = fs::read(&zip).unwrap();
+        fs::write(root.join(AI_CONFIG_FILE), b"{ broken").unwrap();
+        assert!(export_to_path(&root, &zip).is_err());
+        assert_eq!(fs::read(&zip).unwrap(), previous);
+        fs::remove_file(root.join(AI_CONFIG_FILE)).unwrap();
+        export_to_path(&root, &zip).unwrap();
+        assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(output).unwrap();
+    }
+
+    #[test]
+    fn export_contains_only_files_that_import_accepts() {
+        let root = temp_root();
+        for name in [
+            FAVORITES_FILE,
+            "background.png",
+            "favorites.json.bak-1-2",
+            "playback-state.v1.bak.json",
+            "home_feed.json",
+            "search_state.json",
+        ] {
+            fs::write(root.join(name), b"{}").unwrap();
+        }
+        let output = export_data_at(&root, Cursor::new(Vec::new())).unwrap();
+        let archive = zip::ZipArchive::new(output).unwrap();
+        let names: HashSet<_> = archive.file_names().collect();
+        assert_eq!(names, HashSet::from([FAVORITES_FILE, "background.png"]));
         fs::remove_dir_all(root).unwrap();
     }
 

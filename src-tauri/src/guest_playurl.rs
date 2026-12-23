@@ -923,19 +923,15 @@ where
 fn wbi_refresh_reason(envelope: &serde_json::Value) -> Option<String> {
     let code = envelope.get("code")?.as_i64()?;
     let message = envelope.get("message")?.as_str()?;
-    let has_v_voucher = envelope
-        .get("data")
-        .and_then(|data| data.get("v_voucher"))
-        .and_then(serde_json::Value::as_str)
-        .is_some();
-    if !crate::wbi::should_refresh_wbi(code, message, has_v_voucher) {
-        return None;
-    }
-    Some(if code != 0 {
-        format!("code {code}: {message}")
-    } else {
-        "the response contained v_voucher".to_owned()
-    })
+    crate::wbi::should_refresh_wbi(code, message, false).then(|| format!("code {code}: {message}"))
+}
+
+// 普通业务错误附带的 voucher 仍按业务错误处理，只拦截成功响应和会触发 WBI 重试的响应。
+fn guest_voucher(envelope: &serde_json::Value) -> bool {
+    envelope["data"]["v_voucher"]
+        .as_str()
+        .is_some_and(|voucher| !voucher.trim().is_empty())
+        && (envelope["code"] == 0 || wbi_refresh_reason(envelope).is_some())
 }
 
 async fn fetch_view<R, RF>(
@@ -1027,12 +1023,13 @@ where
     let body = response.bytes().await.map_err(|error| {
         WbiAttemptError::Fatal(format!("invalid Bilibili view response: {error}"))
     })?;
-    if let Some(reason) = serde_json::from_slice(&body)
-        .ok()
-        .as_ref()
-        .and_then(wbi_refresh_reason)
-    {
-        return Err(WbiAttemptError::RefreshWbi(reason));
+    if let Ok(value) = serde_json::from_slice(&body) {
+        if guest_voucher(&value) {
+            return Err(WbiAttemptError::Fatal(GUEST_VOUCHER.into()));
+        }
+        if let Some(reason) = wbi_refresh_reason(&value) {
+            return Err(WbiAttemptError::RefreshWbi(reason));
+        }
     }
     // Replay the same bytes and URL through the original typed JSON decoder so
     // non-WBI decode errors retain reqwest's original error text.
@@ -1113,6 +1110,8 @@ fn normalize_view_pages(
 
 pub(crate) const PLAYURL_RESTRICTED: &str =
     "Bilibili playurl returned HTTP 412 or restricted response";
+/// 与 PLAYURL_RESTRICTED 分开：自动模式遇到它直接改走 yt-dlp。
+pub(crate) const GUEST_VOUCHER: &str = "Bilibili asked the guest for v_voucher verification";
 
 pub(crate) fn restricted_response(body: &serde_json::Value) -> bool {
     use serde_json::Value;
@@ -1262,12 +1261,16 @@ where
     })?;
     if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&body) {
         let refresh = wbi_refresh_reason(&value);
-        // 仅游客 data.v_voucher 沿用原有的单次 WBI 刷新，其他风控信号优先停止。
+        let voucher = auth_cookie.is_none() && guest_voucher(&value);
+        // 游客 data.v_voucher 单独处理，其他风控信号优先停止。
         if auth_cookie.is_none() && value["data"]["v_voucher"].is_string() {
             value["data"]["v_voucher"].take();
         }
         if restricted_response(&value) {
             return Err(WbiAttemptError::Fatal(PLAYURL_RESTRICTED.into()));
+        }
+        if voucher {
+            return Err(WbiAttemptError::Fatal(GUEST_VOUCHER.into()));
         }
         if let Some(reason) = refresh {
             return Err(WbiAttemptError::RefreshWbi(if auth_cookie.is_some() {
@@ -2051,11 +2054,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn guest_v_voucher_refreshes_once() {
-        assert_wbi_refresh_success(
-            serde_json::json!({"code":0,"message":"0","data":{"v_voucher":"voucher_test"}}),
-        )
-        .await;
+    async fn guest_v_voucher_stops_without_refresh_or_retry() {
+        for endpoint in ["view", "playurl"] {
+            for (code, message) in [(0, "0"), (-403, "wbi expired")] {
+                let body = serde_json::json!({"code":code,"message":message,"data":{"v_voucher":"voucher_test"}});
+                let (result, urls, refreshes) =
+                    wbi_http_case(endpoint, &[body], None, false, false).await;
+                assert_eq!(result, Err(super::GUEST_VOUCHER.to_owned()));
+                assert_eq!((urls.len(), refreshes), (1, 0));
+            }
+        }
     }
 
     #[tokio::test]

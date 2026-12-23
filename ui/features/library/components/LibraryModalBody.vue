@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import type { LibrarySnapshot } from "../library-state.ts";
-import { displayThumbnailUrl, normalizeDisplayTitle } from "../../../shared/track-utils.ts";
+import { displaySongTitle, displayThumbnailUrl, songTitle } from "../../../shared/track-utils.ts";
 import { libraryVideos } from "../library-entry.ts";
 
 const props = defineProps<{
@@ -59,7 +59,7 @@ const rows = (() => {
   }
   return props.unavailable.map(item => {
     const key = item.bvid.toLowerCase(), snapshot = snapshots.get(key);
-    return { bvid: item.bvid, title: normalizeDisplayTitle(snapshot?.title || item.bvid), thumbnail: snapshot?.thumbnailUrl, reason: item.reason, location: props.locations.get(key) ?? "" };
+    return { bvid: item.bvid, title: displaySongTitle(snapshot ? songTitle(snapshot) : item.bvid), thumbnail: snapshot?.thumbnailUrl, reason: item.reason, location: props.locations.get(key) ?? "" };
   });
 })();
 </script>

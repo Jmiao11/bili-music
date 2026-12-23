@@ -32,6 +32,19 @@ test("native focus presentation exception rejects unrelated document attributes"
   }
 });
 
+test("native window visibility exception rejects other root flags", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bili-window-hidden-guard-"));
+  try {
+    const config = path.join(root, "scripts/typecheck"), app = path.join(root, "ui/app");
+    fs.mkdirSync(config, { recursive: true }); fs.mkdirSync(app, { recursive: true });
+    fs.writeFileSync(path.join(config, "tsconfig.main.json"), JSON.stringify({ compilerOptions: { lib: ["ES2023", "DOM"] }, include: ["../../ui"] }));
+    fs.writeFileSync(path.join(app, "window-controls.ts"), 'document.documentElement.dataset.windowOther = "true";');
+    assert.throws(() => checkNativeWrites(root), /Native UI write:.*dataset\.windowOther = "true"/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("accent token writes on the document root do not allow writes on Vue hosts", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bili-accent-guard-"));
   try {

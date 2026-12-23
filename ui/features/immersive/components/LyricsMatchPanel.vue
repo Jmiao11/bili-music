@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, type ComponentPublicInstance } from "vue";
 import Icon from "../../../app/components/Icon.vue";
-import { displaySongTitle } from "../../../shared/track-utils.ts";
+import { stripMvLabel } from "../../../shared/track-utils.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { LyricsDisplaySnapshot, MergedLyricsCandidate } from "../lyrics-display-state.ts";
 import { formatCandidateDuration } from "../lyric-timeline.ts";
@@ -45,7 +45,7 @@ const displayCandidates = computed<readonly MergedLyricsCandidate[]>(() => {
   return props.model.candidates.map(item => ({
     songId: item.songId,
     songIds: [item.songId],
-    name: displaySongTitle(item.name),
+    name: stripMvLabel(item.name),
     rawName: item.name,
     singer: item.singer,
     duration: item.duration,
@@ -61,7 +61,7 @@ const displayResults = computed<readonly MergedLyricsCandidate[]>(() => {
   return props.model.results.map(item => ({
     songId: item.songId,
     songIds: [item.songId],
-    name: displaySongTitle(item.name),
+    name: stripMvLabel(item.name),
     rawName: item.name,
     singer: item.singer,
     duration: item.duration,
@@ -103,7 +103,7 @@ function previewSyncLabel(sync: "word" | "line" | "plain" | "unknown"): string {
       <div class="lyrics-match-header-copy">
         <h3 class="lyrics-match-title">{{ preview ? '歌词预览' : '匹配歌词' }}</h3>
         <span v-if="!preview && model.resolvedTrack?.confirmed" class="lyrics-match-current">
-          当前：{{ displaySongTitle(model.resolvedTrack.songName) }}<template v-if="model.resolvedTrack.singer"> · {{ model.resolvedTrack.singer }}</template>
+          当前：{{ stripMvLabel(model.resolvedTrack.songName) }}<template v-if="model.resolvedTrack.singer"> · {{ model.resolvedTrack.singer }}</template>
         </span>
       </div>
       <button

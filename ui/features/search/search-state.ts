@@ -220,7 +220,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     const start = read();
     const limit = cooldown();
     if (start.loadMoreFailed && options.retry !== true) return;
-    if (!start.requestKeyword || !start.hasMore || start.isLoadingMore) return;
+    if (!start.requestKeyword || !start.hasMore || start.isLoadingMore || readDraft().trim() !== start.userKeyword) return;
     const activeRestriction = limit ? limit.remaining() : start.cooldownRemaining;
     if (activeRestriction > 0) {
       countdownEpoch = limit?.epoch() ?? countdownEpoch;
@@ -243,7 +243,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       const activeCooldown = limit ? limit.clear(startedEpoch) : 0;
       if (activeCooldown > 0) countdownEpoch = limit?.epoch() ?? countdownEpoch;
       if (readDraft().trim() !== read().userKeyword) {
-        updateSearch({ isLoadingMore: false, cooldownRemaining: activeCooldown }, !read().hasMore && read().results.length > 0 ? { status: "没有更多了", alert: null } : { alert: null }); return;
+        updateSearch({ isLoadingMore: false, cooldownRemaining: activeCooldown }, !read().hasMore && read().results.length > 0 ? { status: "没有更多了", alert: null } : { status: start.view.status, alert: null }); return;
       }
       const page = { page: nextPage, responseLength: videos.length, cooldownRemaining: activeCooldown };
       const count = read().results.length;

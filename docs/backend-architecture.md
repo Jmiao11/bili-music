@@ -2,6 +2,14 @@
 
 F2a：main_window.rs 提供 main_window_ready 与 5000ms 一次性 watchdog。窗口无关 ReadyGate 共用成功门闩；show/焦点成功才完成，ready/超时重复到达不再改变窗口。主窗启动 visible:false，迷你窗及其 restore_main_window 保持原逻辑；无前端 show 权限。启动错误写stderr、现有前端诊断（可用时）及startup-errors.log。只写固定启动原因；未知窗口/路径错误详情用ai::safe_error整段脱敏，不读取API Key配置。head不传ErrorEvent或error对象，只记失败标志。日志每次写入覆盖旧记录，消息最多1024字符（UTF-8加时间不超过4128字节）；dev在.local-data/，release在exe同目录，startup-errors.*已忽略。日志写入失败也不阻止watchdog显示窗口，失败详情同样脱敏。
 
+## 运行日志与窗口安全
+
+`diagnostics.rs` 把关键失败（`log_failure!`）、Rust panic 与前端未捕获错误写入数据目录的 `logs/app.log`。单文件上限 512 KiB，写满后轮转为 `app.log.1`，只保留这两个。写入前统一去掉地址、凭据、长令牌和用户主目录，单条最多 600 字符，连续重复只计数。「设置 → 关于 → 导出诊断信息」合并版本、取流方式、搜索请求统计、启动错误和日志，由用户选择保存位置，不上传。
+
+CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite 直接提供。脚本只允许随包文件；图片允许 data URL 与 `hdslb.com`、`biliimg.com`；音频允许 127.0.0.1 任意端口的本地代理。Vue 与 reka-ui 使用内联样式，因此保留 `style-src` 的 `unsafe-inline`，并关闭 Tauri 对该项追加 nonce，否则 nonce 会使 `unsafe-inline` 失效。新增外部图片域名时须同步修改。
+
+应用命令默认对所有窗口开放，`mini_player::restrict_mini_commands` 在统一入口只放行迷你窗自己调用的命令；窗口 API 权限见 `capabilities/mini.json`。
+
 ## 组合与依赖
 
 `src-tauri/src/main.rs` 是组合根：声明模块、创建共享客户端与 AppState、绑定本机回环代理、setup 和注册 Tauri commands。播放命令按 `resolve::prepare_audio` / `resolve::cancel_prepare_audio` 等子模块路径注册；debug 本地流命令仍仅在 `debug_assertions` 下注册。main 保留去注释扫描器、错误契约测试及契约测试模块声明。
@@ -23,7 +31,11 @@ F2a：main_window.rs 提供 main_window_ready 与 5000ms 一次性 watchdog。�
 
 `prepare_audio` 只准备参数并调用内部 `prepare_audio_with_dependencies`，生产传 `RealPrepareDependencies`。私有 `PrepareDependencies` 只替代缓存查找、游客 resolve 与 yt-dlp 适配调用；真实实现直接转发既有函数。内部入口及依赖定义留在 resolve，不为测试扩大外部可见性。
 
-缓存命中登记本地 token；缓存条目损坏回退取流。guest 模式游客失败直接返回错误；auto 仅在游客真实失败且 job 仍当前、未取消时回退 yt-dlp。每次 prepare 开始替换并取消旧 job；在 streams 写锁前、后分别核验身份，旧请求不得登记 token；finish 只清除对应 id，不清除新 job。
+缓存命中登记本地 token；缓存条目损坏回退取流。guest 模式游客失败直接返回错误；auto 仅在游客真实失败且 job 仍当前、未取消时回退 yt-dlp；没有 yt-dlp 时返回游客侧的失败原因；游客侧是断网或受限、yt-dlp 又无法运行时同样返回游客侧原因。
+
+前端 `playback-policy.ts` 的 `environmentFailure` 区分两类失败：断网、连接失败、412/-412/-352、v_voucher 与验证码停在当前歌曲并保留进度，不计入连续失败；下架、无权限等歌曲自身的问题照旧跳过。音源无法加载时先重新取流一次再判断。取流方式存于 `localStorage` 的 `bilibili-music.stream-source`，启动时恢复；缺少 yt-dlp 时临时改用游客，保存值不变。
+
+yt-dlp 单次最多运行 90 秒，取消或超时会结束进程树，不等待残留子进程关闭输出管道。缓存文件长度与索引不符时按未命中处理。每次 prepare 开始替换并取消旧 job；在 streams 写锁前、后分别核验身份，旧请求不得登记 token；finish 只清除对应 id，不清除新 job。
 
 两处 `#[cfg(test)]` 钩子在缓存/远程登记路径的首轮 job 核验之后、streams 写锁之前调用 `before_streams_lock`；非测试构建不存在。测试用假依赖及通道闸门控制替换/取消交错，不用 sleep。
 

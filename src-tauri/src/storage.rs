@@ -1,4 +1,4 @@
-use crate::library::{atomic_backup_path, atomic_temp_path, Versioned};
+use crate::library::{atomic_temp_path, Versioned};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::fs::{self, File};
@@ -136,6 +136,7 @@ pub(crate) fn copy(
 pub(crate) fn remove_file(_: &StorageGuard, path: impl AsRef<Path>) -> std::io::Result<()> {
     fs::remove_file(path)
 }
+#[cfg(test)]
 pub(crate) fn create_file(_: &StorageGuard, path: impl AsRef<Path>) -> std::io::Result<File> {
     File::create(path)
 }
@@ -167,59 +168,33 @@ pub(crate) fn backup_once(_: &StorageGuard, path: &Path, bytes: &[u8]) -> std::i
 enum AtomicWriteError {
     Write(std::io::Error),
     Sync(std::io::Error),
-    Backup(std::io::Error),
     Save(std::io::Error),
 }
 
 impl AtomicWriteError {
     fn into_io(self) -> std::io::Error {
         match self {
-            Self::Write(error) | Self::Sync(error) | Self::Backup(error) | Self::Save(error) => {
-                error
-            }
+            Self::Write(error) | Self::Sync(error) | Self::Save(error) => error,
         }
     }
 }
 
-// JSON and raw imports share file writing and replacement. JSON retains the old
-// partial-temp behavior; imports clean a failed temporary write before rollback.
-fn replace_file_bytes(
-    target: &Path,
-    tmp: &Path,
-    backup: &Path,
-    chunks: &[&[u8]],
-    cleanup_failed_temp: bool,
-) -> Result<(), AtomicWriteError> {
-    let written = (|| {
+// JSON and raw imports share file writing and replacement. The rename replaces the old
+// file in one step, so a crash leaves either the old or the new file, never none.
+fn replace_file_bytes(target: &Path, tmp: &Path, chunks: &[&[u8]]) -> Result<(), AtomicWriteError> {
+    let replaced = (|| {
         let mut file = File::create(tmp).map_err(AtomicWriteError::Write)?;
         for chunk in chunks {
             file.write_all(chunk).map_err(AtomicWriteError::Write)?;
         }
-        file.sync_all().map_err(AtomicWriteError::Sync)
+        file.sync_all().map_err(AtomicWriteError::Sync)?;
+        drop(file);
+        fs::rename(tmp, target).map_err(AtomicWriteError::Save)
     })();
-    if let Err(error) = written {
-        if cleanup_failed_temp {
-            let _ = fs::remove_file(tmp);
-        }
-        return Err(error);
-    }
-    if target.exists() {
-        if let Err(error) = fs::rename(target, backup) {
-            let _ = fs::remove_file(tmp);
-            return Err(AtomicWriteError::Backup(error));
-        }
-    }
-    if let Err(error) = fs::rename(tmp, target) {
-        if backup.exists() {
-            let _ = fs::rename(backup, target);
-        }
+    if replaced.is_err() {
         let _ = fs::remove_file(tmp);
-        return Err(AtomicWriteError::Save(error));
     }
-    if backup.exists() {
-        let _ = fs::remove_file(backup);
-    }
-    Ok(())
+    replaced
 }
 
 pub(crate) fn write_bytes_atomic(
@@ -227,25 +202,19 @@ pub(crate) fn write_bytes_atomic(
     target: &Path,
     bytes: &[u8],
 ) -> std::io::Result<()> {
-    replace_file_bytes(
-        target,
-        &atomic_temp_path(target),
-        &atomic_backup_path(target),
-        &[bytes],
-        true,
-    )
-    .map_err(AtomicWriteError::into_io)
+    replace_file_bytes(target, &atomic_temp_path(target), &[bytes])
+        .map_err(AtomicWriteError::into_io)
 }
 
 fn read_json_impl<T>(path: &Path) -> Result<T, String>
 where
     T: for<'de> Deserialize<'de> + Default + Versioned,
 {
-    if !path.exists() {
-        return Ok(T::default());
-    }
-    let contents = fs::read_to_string(path)
-        .map_err(|error| format!("无法读取 {}：{error}", path.display()))?;
+    let contents = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
+        Err(error) => return Err(format!("无法读取 {}：{error}", path.display())),
+    };
     let parsed: T = serde_json::from_str(&contents)
         .map_err(|error| format!("{} 格式损坏：{error}", path.display()))?;
     parsed.ensure_supported_version(path)?;
@@ -260,23 +229,13 @@ fn write_json_impl<T: Serialize>(target: &Path, value: &T) -> Result<(), String>
         .map_err(|error| format!("无法创建资料库目录 {}：{error}", parent.display()))?;
 
     let tmp = atomic_temp_path(target);
-    let backup = atomic_backup_path(target);
     let json = serde_json::to_string_pretty(value)
         .map_err(|error| format!("资料库序列化失败：{error}"))?;
 
-    replace_file_bytes(target, &tmp, &backup, &[json.as_bytes(), b"\n"], false).map_err(|error| {
-        match error {
-            AtomicWriteError::Write(error) => format!("无法写入 {}：{error}", tmp.display()),
-            AtomicWriteError::Sync(error) => format!("无法同步 {}：{error}", tmp.display()),
-            AtomicWriteError::Backup(error) => format!(
-                "无法备份旧资料库 {} 到 {}：{error}",
-                target.display(),
-                backup.display()
-            ),
-            AtomicWriteError::Save(error) => {
-                format!("无法保存资料库 {}：{error}", target.display())
-            }
-        }
+    replace_file_bytes(target, &tmp, &[json.as_bytes(), b"\n"]).map_err(|error| match error {
+        AtomicWriteError::Write(error) => format!("无法写入 {}：{error}", tmp.display()),
+        AtomicWriteError::Sync(error) => format!("无法同步 {}：{error}", tmp.display()),
+        AtomicWriteError::Save(error) => format!("无法保存资料库 {}：{error}", target.display()),
     })
 }
 
@@ -391,14 +350,6 @@ fn is_safe_file_name(name: &str) -> bool {
         && !name.contains("..")
 }
 
-fn staged_backup_path(target: &Path) -> std::path::PathBuf {
-    let name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".to_owned());
-    target.with_file_name(format!("{name}.stage-bak"))
-}
-
 fn sync_parent_dir(root: &Path) {
     #[cfg(unix)]
     if let Ok(dir) = File::open(root) {
@@ -511,26 +462,6 @@ fn write_staged_manifest(
     Ok(())
 }
 
-fn replace_file_from_temp(temp: &Path, target: &Path) -> std::io::Result<()> {
-    let backup = staged_backup_path(target);
-    if backup.exists() {
-        fs::remove_file(&backup)?;
-    }
-    if target.exists() {
-        fs::rename(target, &backup)?;
-    }
-    if let Err(error) = fs::rename(temp, target) {
-        if backup.exists() {
-            let _ = fs::rename(&backup, target);
-        }
-        return Err(error);
-    }
-    if backup.exists() {
-        fs::remove_file(&backup)?;
-    }
-    Ok(())
-}
-
 #[allow(dead_code)]
 pub(crate) fn staged_commit(
     guard: &StorageGuard,
@@ -546,9 +477,10 @@ pub(crate) fn staged_commit(
         return Err(error);
     }
     for entry in &manifest.entries {
-        if let Err(error) =
-            replace_file_from_temp(&root.join(&entry.temp), &root.join(&entry.target))
-        {
+        if let Err(error) = fs::rename(root.join(&entry.temp), root.join(&entry.target)) {
+            // 残留清单会在下次启动时用这批旧内容覆盖之后的写入。
+            let _ = fs::remove_file(root.join(STAGED_MANIFEST_FILE));
+            let _ = cleanup_staged_temps(root, &manifest.entries);
             return Err(format!("分阶段替换 {} 失败：{error}", entry.target));
         }
     }
@@ -695,7 +627,7 @@ pub(crate) fn recover_staged_commit(
 
     for (entry, state) in manifest.entries.iter().zip(states.iter()) {
         if matches!(state, EntryState::Ready) {
-            replace_file_from_temp(&root.join(&entry.temp), &root.join(&entry.target))
+            fs::rename(root.join(&entry.temp), root.join(&entry.target))
                 .map_err(|error| format!("分阶段恢复替换 {} 失败：{error}", entry.target))?;
         }
     }
@@ -740,8 +672,11 @@ mod tests {
             ("loudness.rs", "local_audio_source"),    // Reading an audio-cache file for analysis.
             ("proxy.rs", "proxy_local_audio"), // Playback core: serving a local audio-cache file.
             ("proxy.rs", "open_detached_local_stream"), // Playback core: retaining a handle for active private cache playback.
+            ("diagnostics.rs", "append_at"),            // logs/ subdirectory with its own lock.
+            ("diagnostics.rs", "report_at"), // Reading logs/ for a user-requested export.
+            ("diagnostics.rs", "export_diagnostics"), // User-selected text output.
             ("search.rs", "read_netscape_cookies"), // External cookie file, not stored application data.
-            ("library/backup.rs", "export_data_blocking"), // User-selected ZIP output, outside snapshot lock.
+            ("library/backup.rs", "export_to_path"), // User-selected ZIP output, outside snapshot lock.
             ("library/backup.rs", "import_data_blocking"), // User-selected ZIP input, decompressed outside lock.
         ];
         let allowed: BTreeSet<_> = exceptions.into_iter().collect();
@@ -894,6 +829,60 @@ mod tests {
     }
 
     #[test]
+    fn atomic_replace_never_exposes_a_missing_target() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let root = std::env::temp_dir().join(format!("bili-atomic-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("a.json");
+        let guard = lock_storage().unwrap();
+        write_bytes_atomic(&guard, &path, b"0").unwrap();
+        let (done, missing) = (AtomicBool::new(false), AtomicBool::new(false));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    if !path.exists() {
+                        missing.store(true, Ordering::Relaxed);
+                    }
+                }
+            });
+            let result = (0..500).try_for_each(|index: u32| {
+                write_bytes_atomic(&guard, &path, index.to_string().as_bytes())
+            });
+            done.store(true, Ordering::Relaxed);
+            result.unwrap();
+        });
+        assert!(!missing.load(Ordering::Relaxed));
+        assert_eq!(fs::read(&path).unwrap(), b"499");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_json_write_keeps_target_and_leaves_no_temp() {
+        let root = std::env::temp_dir().join(format!("bili-atomic-{}", uuid::Uuid::new_v4()));
+        let target = root.join("a.json");
+        fs::create_dir_all(&target).unwrap(); // A directory can never be replaced by a file.
+        let guard = lock_storage().unwrap();
+        assert!(write_json_atomic(&guard, &target, &Fixture::default()).is_err());
+        assert!(target.is_dir());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_a_missing_file_reads_as_default() {
+        let guard = lock_storage().unwrap();
+        let missing = std::env::temp_dir().join(format!("{}.json", uuid::Uuid::new_v4()));
+        assert_eq!(
+            read_json_or_default::<Fixture>(&guard, &missing).unwrap(),
+            Fixture::default()
+        );
+        // `exists()` also answers false when the file cannot be inspected at all.
+        let unreadable = Path::new("invalid\0.json");
+        assert!(!unreadable.exists());
+        assert!(read_json_or_default::<Fixture>(&guard, unreadable).is_err());
+    }
+
+    #[test]
     fn sha256_matches_standard_vectors() {
         assert_eq!(
             sha256_hex(b""),
@@ -919,6 +908,25 @@ mod tests {
         assert_eq!(fs::read(root.join("b.json")).unwrap(), b"{\"b\":2}");
         assert!(!root.join(STAGED_MANIFEST_FILE).exists());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_staged_commit_is_not_replayed_over_later_writes() {
+        let root = std::env::temp_dir().join(format!("bili-stage-fail-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("a.json")).unwrap();
+        fs::write(root.join("b.json"), b"old").unwrap();
+        let guard = lock_storage().unwrap();
+        let files = [
+            ("a.json".to_owned(), b"stale".to_vec()),
+            ("b.json".to_owned(), b"stale".to_vec()),
+        ];
+        assert!(staged_commit(&guard, &root, &files).is_err());
+        fs::remove_dir(root.join("a.json")).unwrap();
+        write_bytes_atomic(&guard, &root.join("b.json"), b"newer").unwrap();
+        let outcome = recover_staged_commit(&guard, &root).unwrap();
+        assert_eq!(fs::read(root.join("b.json")).unwrap(), b"newer");
+        assert_eq!(outcome, RecoveryOutcome::NoManifest);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -980,9 +988,9 @@ mod tests {
         }
         let manifest3 = stage_temp_files(&guard, &root3, &files).unwrap();
         write_staged_manifest(&guard, &root3, &manifest3).unwrap();
-        replace_file_from_temp(
-            &root3.join(&manifest3.entries[0].temp),
-            &root3.join(&manifest3.entries[0].target),
+        fs::rename(
+            root3.join(&manifest3.entries[0].temp),
+            root3.join(&manifest3.entries[0].target),
         )
         .unwrap();
         assert_eq!(fs::read(root3.join("a.json")).unwrap(), files[0].1);
@@ -1004,7 +1012,7 @@ mod tests {
         let manifest4 = stage_temp_files(&guard, &root4, &files).unwrap();
         write_staged_manifest(&guard, &root4, &manifest4).unwrap();
         for entry in &manifest4.entries {
-            replace_file_from_temp(&root4.join(&entry.temp), &root4.join(&entry.target)).unwrap();
+            fs::rename(root4.join(&entry.temp), root4.join(&entry.target)).unwrap();
         }
         assert_eq!(
             recover_staged_commit(&guard, &root4).unwrap(),

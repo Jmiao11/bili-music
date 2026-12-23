@@ -58,6 +58,7 @@ const allowedWrites:Readonly<Record<string,string>>={
   "ui/app/sidebar.ts:root.dataset.sidebarDragging = \"true\"": "documentElement 平台、主题与启动属性",
   "ui/app/startup-platform.ts:document.documentElement.dataset.platform = /Macintosh|Mac OS X/i.test(navigator.userAgent) ? \"macos\" : \"windows\"": "documentElement 平台、主题与启动属性",
   "ui/app/startup-platform.ts:document.documentElement.dataset.startupFailed = \"true\"": "documentElement 平台、主题与启动属性",
+  "ui/app/window-controls.ts:document.documentElement.dataset.windowHidden = String(hidden)": "documentElement 平台、主题与启动属性",
   "ui/app/window-controls.ts:document.documentElement.dataset.windowMaximized = String(isMaximized)": "documentElement 平台、主题与启动属性",
   'ui/features/settings/appearance.ts:root.classList.add("theme-switching")': "documentElement 交互式主题提交开始，临时抑制过渡",
   'ui/features/settings/appearance.ts:root.classList.remove("theme-switching")': "documentElement 交互式主题提交后的短暂过渡抑制结束",

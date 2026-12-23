@@ -62,9 +62,10 @@ async function beginQrSession(): Promise<void> {
     polling = true;
     try {
       const outcome = await store.actions.account.pollQrOnce(key, epoch, qrSeq);
-      if (outcome === "waiting" || outcome === "scanned") {
+      if (outcome === "waiting" || outcome === "scanned" || outcome === "error") {
         schedule();
-      } else {
+      } else if (outcome !== "stopped") {
+        // 过期会话的迟到结果不能停掉新二维码的轮询。
         stopQrPolling();
       }
     } finally {
@@ -87,9 +88,9 @@ function openAccountDialog(): void {
     closeButton?.focus({ preventScroll: true });
   });
   const current = store.getState().account;
-  if (current.status === "authenticated") {
+  if (current.status === "authenticated" || (current.status === "guest" && current.notice)) {
     stopQrPolling();
-    void store.actions.account.refreshProfile();
+    void refreshAccountProfile();
   } else {
     void beginQrSession();
   }
@@ -106,7 +107,10 @@ function closeAccountDialog(restoreFocus = true): void {
 }
 
 async function refreshAccountProfile(): Promise<void> {
-  await readApplicationStore().actions.account.refreshProfile();
+  const store = readApplicationStore();
+  await store.actions.account.refreshProfile();
+  const current = store.getState().account;
+  if (current.dialogOpen && current.status !== "authenticated" && current.qr.state === "idle") await beginQrSession();
 }
 
 async function logoutAccount(): Promise<void> {
@@ -127,8 +131,22 @@ async function initializeAccountOnStartup(): Promise<void> {
   if (!loaded) return;
   const state = store.getState().account;
   if (state.status !== "guest") {
-    await store.actions.account.refreshProfile();
+    await refreshAccountProfile();
+    retryProfileWhenOnline();
   }
+}
+
+// 离线启动拿不到账号资料，联网后补取，否则收藏夹和关联歌单会一直停用。
+function retryProfileWhenOnline(): void {
+  const store = readApplicationStore();
+  const missing = () => {
+    const { status, profile } = store.getState().account;
+    return status === "authenticated" && !profile;
+  };
+  if (!missing()) return;
+  window.addEventListener("online", () => {
+    if (missing()) void refreshAccountProfile().then(retryProfileWhenOnline);
+  }, { once: true });
 }
 
 function installAccountController(): void {

@@ -7,13 +7,205 @@ function normalizeDisplayTitle(value: string): string {
 }
 
 // 保留视频原标题供歌词识别，仅在曲名展示处移除独立的 MV 标签。
-const mvLabel = /(?<![a-z0-9_])(?:(?:官方\s*|official\s*)?mv版?|official\s+music\s+video)(?![a-z0-9_])/iu;
-function displaySongTitle(value: string): string {
+const mvLabel = /(?:官方\s*mv版?|(?<![a-z0-9_])(?:(?:official\s*)?mv版?|official\s+music\s+video))(?![a-z0-9_])/iu;
+function stripMvLabel(value: string): string {
   const title = normalizeDisplayTitle(value);
   if (!mvLabel.test(title)) return title;
   const stripped = title.replace(mvLabel, "").replace(/【\s*】|\[\s*\]|\(\s*\)|（\s*）/gu, "").trim()
     .replace(/^[-|｜·—]\s*|\s*[-|｜·—]$/gu, "");
   return stripped || title;
+}
+
+const tagGroups = {
+  "Hi-Res": ["hi-res", "hires", "hi-res无损"],
+  "4K": ["4k", "4k60fps", "4k 60fps", "4k超清", "4k修复", "4k修复版", "4k超清人声立体声", "8k", "hdr"],
+  "无损": ["无损", "无损音质", "高音质", "臻品母带", "flac", "杜比全景声", "立体声"],
+  "歌词": ["动态歌词", "滚动歌词", "歌词版", "中日字幕", "中文字幕", "双语字幕"],
+  "MV": ["官方mv", "4k官方mv", "official mv", "official video", "official music video", "mv", "完整版mv"],
+  "纯享": ["纯享", "纯享版", "完整版"],
+};
+const tagWords = Object.entries(tagGroups).flatMap(([tag, words]) => words.map(word => ({ word, tag })))
+  .sort((a, b) => b.word.length - a.word.length);
+
+function blockTags(block: string) {
+  let rest = block.slice(1, -1).normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+  const tags: string[] = [];
+  while (rest) {
+    const match = tagWords.find(({ word }) => rest.startsWith(word) && /^(?:$|[ /·|])/.test(rest.slice(word.length)));
+    if (!match) return [];
+    tags.push(match.tag);
+    rest = rest.slice(match.word.length);
+    if (rest && !/^ *(?:[/·|] *)?[^ /·|]/.test(rest)) return [];
+    rest = rest.replace(/^ *(?:[/·|] *)?/, "");
+  }
+  return tags;
+}
+
+const edgeBlock = /【[^【】\[\]（）()]*】|\[[^【】\[\]（）()]*\]|（[^【】\[\]（）()]*）|\([^【】\[\]（）()]*\)/gu;
+
+function splitTitleTags(rawTitle: string): Readonly<{ title: string; tags: readonly string[] }> {
+  const displayRaw = normalizeDisplayTitle(rawTitle);
+  let title = displayRaw.trim();
+  const leading: string[] = [], trailing: string[] = [];
+  const blocks = [...title.matchAll(edgeBlock)];
+  for (const match of blocks) {
+    if (!title.startsWith(match[0])) break;
+    const tags = blockTags(match[0]);
+    if (!tags.length) break;
+    leading.push(...tags);
+    title = title.slice(match[0].length).trimStart();
+  }
+  if (leading.length) title = title.replace(/^[|｜丨·\s]+/u, "");
+  let bare = false;
+  while (title) {
+    const tail = title.match(/\s+(hi-res|4k(?:60fps)?)$/i);
+    if (tail) {
+      bare = true;
+      trailing.unshift(tail[1].toLowerCase() === "hi-res" ? "Hi-Res" : "4K");
+      title = title.slice(0, tail.index).trimEnd();
+      continue;
+    }
+    const block = blocks.pop()?.[0];
+    if (!block || !title.endsWith(block)) break;
+    const tags = blockTags(block);
+    if (!tags.length) break;
+    trailing.unshift(...tags);
+    title = title.slice(0, -block.length).trimEnd();
+  }
+  const song = stripMvLabel(title);
+  if (song !== title) {
+    title = song;
+    trailing.push("MV");
+  }
+  let tags = [...new Set([...leading, ...trailing])].slice(0, 2);
+  if ((bare && [...title].length < 2) || !/[\p{L}\p{N}]/u.test(title.replace(edgeBlock, ""))) {
+    title = displayRaw;
+    tags = [];
+  }
+  return { title, tags };
+}
+
+// 列表、队列、搜索、首页和弹窗统一显示的完整标题：只去首尾音画标签与 MV 标签，不拆歌手。
+function displaySongTitle(value: string): string {
+  return splitTitleTags(value).title;
+}
+
+// 播放中的歌名只有把握时才拆成歌名与歌手，拆不准就用完整标题，避免把歌手当成歌名。
+type LocalTrackIdentityInput = {
+  title: string;
+  uploader?: string;
+  musicMetadata?: { readonly title?: string; readonly artist?: string } | null;
+  isMultiPage?: boolean;
+};
+type LocalTrackIdentity = { title: string; artist: string; source: "metadata" | "parsed" | "raw" };
+
+const EDGE_MARKERS_RE = /^[\s\-—–|｜丨/／:：·•~～]+|[\s\-—–|｜丨/／:：·•~～]+$/gu;
+const LEADING_SEQ_RE = /^\d{1,3}\s*[.、．]\s*/u;
+const BRACKET_BLOCK_RE = /【[^【】]*】|\[[^\[\]]*\]|『[^『』]*』|「[^「」]*」|（[^（）]*）|\([^()]*\)/gu;
+const NOISE_ATOM_RE = /^(?:4k|8k|1080p|60fps|120fps|hdr|hi-?res|flac|mp3|320k|dts|dolby|atmos|5\.1(?:声道)?|声道|环绕|全景声|杜比|无损(?:音质)?|高音质|音质|画质|臻品(?:母带)?|母带|立体声|人声|超清|高清|蓝光|修复版?|官方|official|mv版?|video|audio|music|lyrics?|动态歌词|滚动歌词|歌词版?|歌词|中字|中文字幕|中英(?:字幕)?|中日(?:字幕)?|双语(?:字幕)?|字幕|纯享版?|完整版?|试听|试音|音频|音频可视化|可视化|纯音乐|bgm|单曲|精选|动态鼓谱|空耳教学|20\d{2}|19\d{2})$/iu;
+const STRONG_NOISE_RE = /(?:dts|dolby|atmos|hi-?res|无损|高音质|动态歌词|滚动歌词|官方\s*mv|official\s*(?:mv|video|audio|music\s*video|lyrics?)|中文字幕|中英字幕|中日字幕|双语字幕|4k\s*60fps|5\.1声道|杜比环绕|全景声|音频可视化|纯享版|空耳教学|动态鼓谱)/iu;
+const TRAILING_NOISE_RE = /(?:\s*(?:官方\s*mv版?|official\s*(?:music\s*video|mv|video|audio)|4k(?:60fps|超清|纯享|修复版?)?|hi-?res(?:无损)?|无损音质|高音质版?|320k高音质版?|完整版|纯享版|动态歌词|滚动歌词|歌词版|中英字幕|中文字幕|双语字幕|动态鼓谱|空耳教学))+\s*$/iu;
+const BAD_ARTIST_TAIL_RE = /(?:的|了|吧|吗|啊|演唱会|音乐会|巡演|现场|合集|歌单|混剪|纯享|教学|剪辑|盘点|主题曲|印象曲|推广曲|宣传曲|插曲|片头曲|片尾曲|原声|ep\d*(?:\.\d+)?)$/iu;
+const GENERIC_ARTIST_RE = /^(?:音乐|歌曲|歌单|合集|现场|歌词|推荐|每日推荐|宝藏歌曲|循环|单曲|纯音乐|伴奏|原唱|翻唱|未知\s*up\s*主|作者|mv|bgm)$/iu;
+const EDITION_RE = /[(（]\s*(?:feat\.|ft\.|live|cover|acoustic|remix)|伴奏/iu;
+const VERSION_RE = /(?<![a-z])(?:live|cover|remix|acoustic|slowed|sped\s*up|nightcore|instrumental|dj)(?![a-z])|现场|演唱会|翻唱|伴奏|混音|不插电|钢琴|吉他|[变加慢降倍]速|[粤国日韩英]语/iu;
+const WORK_SUFFIX_RE = /^\s*(?:中文|国语|官方|电影|动画|动漫|游戏|电视剧|剧场版|tv|同名)*\s*(?:主题曲|片头曲|片尾曲|印象曲|推广曲|宣传曲|插曲|原声|ost|op|ed)/iu;
+const WORK_PREFIX_RE = /(?:电影|动画|动漫|游戏|电视剧|剧场版)\s*$/u;
+
+function trimEdgeMarkers(value: string): string {
+  return value.replace(EDGE_MARKERS_RE, "").trim();
+}
+
+function isNoiseSegment(value: string): boolean {
+  const normalized = normalizeDisplayTitle(value).normalize("NFKC").trim();
+  if (!normalized) return true;
+  if (STRONG_NOISE_RE.test(normalized)) return true;
+  const atoms = normalized.split(/[\s/|｜丨·•+&、,，+]+/u).filter(Boolean);
+  return atoms.length > 0 && atoms.every(atom => NOISE_ATOM_RE.test(atom));
+}
+
+function stripNoiseBrackets(value: string): string {
+  return value.replace(BRACKET_BLOCK_RE, block => {
+    const inner = block.slice(1, -1).trim();
+    return isNoiseSegment(inner) ? " " : block;
+  }).replace(/\s+/gu, " ").trim();
+}
+
+function stripTrailingNoise(value: string): string {
+  return value.replace(TRAILING_NOISE_RE, "").trim();
+}
+
+function isPlausibleArtist(value: string): boolean {
+  const clean = trimEdgeMarkers(value);
+  if (!clean || clean.length > 26) return false;
+  if (isNoiseSegment(clean) || GENERIC_ARTIST_RE.test(clean)) return false;
+  if (/[！!？?。；;《》【】\[\]]/u.test(clean)) return false;
+  if (BAD_ARTIST_TAIL_RE.test(clean)) return false;
+  return true;
+}
+
+function cleanArtistCredit(value: string): string {
+  const stripped = stripTrailingNoise(stripNoiseBrackets(value));
+  const lastPipe = stripped.split(/[|｜丨:：]/u).map(part => trimEdgeMarkers(part)).filter(part => part && !isNoiseSegment(part)).at(-1) ?? "";
+  return isPlausibleArtist(lastPipe) ? lastPipe : "";
+}
+
+function normalizeMatchKey(value: string): string {
+  return normalizeDisplayTitle(value).normalize("NFKC").toLowerCase().replace(/[\s·•\-—–_/／]+/gu, "");
+}
+
+function parseBookQuotedIdentity(normalized: string): { title: string; artist: string } | null {
+  const songs = [...normalized.matchAll(/《([^《》]+)》/gu)].filter(match =>
+    !WORK_SUFFIX_RE.test(normalized.slice(match.index + match[0].length)) && !WORK_PREFIX_RE.test(normalized.slice(0, match.index)));
+  if (songs.length !== 1) return null;
+  const [quoted, inside] = songs[0];
+  const before = normalized.slice(0, songs[0].index).trim();
+  const after = normalized.slice(songs[0].index + quoted.length).split("《")[0].trim();
+  const title = trimEdgeMarkers(displaySongTitle(inside));
+  // 书名号外写明现场、翻唱等版本时，只取歌名会丢掉版本。
+  if (!title || VERSION_RE.test(before + " " + after)) return null;
+  let artist = before.includes("》") ? "" : cleanArtistCredit(before);
+  const credit = after && !artist
+    ? stripTrailingNoise(stripNoiseBrackets(after)).match(/^(?:[-—–/／]|by\s+)\s*([^|｜丨]+?)(?:\s+[-—–]\s+.*)?$/iu)
+    : null;
+  if (credit && isPlausibleArtist(credit[1])) artist = trimEdgeMarkers(credit[1]);
+  return { title, artist };
+}
+
+function parseLocalTrackIdentity(input: LocalTrackIdentityInput): LocalTrackIdentity {
+  if (!input.isMultiPage && input.musicMetadata?.title?.trim()) {
+    const title = trimEdgeMarkers(displaySongTitle(input.musicMetadata.title)) || displaySongTitle(input.musicMetadata.title).trim();
+    const artist = trimEdgeMarkers(normalizeDisplayTitle(input.musicMetadata.artist ?? ""));
+    return { title, artist, source: "metadata" };
+  }
+  const normalized = normalizeDisplayTitle(input.title ?? "").trim();
+  const book = parseBookQuotedIdentity(normalized);
+  if (book) return { ...book, source: "parsed" };
+
+  const full = displaySongTitle(normalized);
+  const unsplit: LocalTrackIdentity = { title: full, artist: "", source: full === normalized ? "raw" : "parsed" };
+  const withoutSequence = normalized.replace(LEADING_SEQ_RE, "");
+  const parts = stripTrailingNoise(stripNoiseBrackets(withoutSequence)).split(/\s+[-—–]\s+|\s*[|｜丨]\s*/u)
+    .map(trimEdgeMarkers).filter(part => part && !isNoiseSegment(part));
+  if (parts.length !== 2) return unsplit;
+
+  // “A - B”两种写法都常见，需要 UP 主同名、版本标注或带序号的多人署名来判断哪边是歌手。
+  const [left, right] = parts;
+  const uploader = normalizeMatchKey(input.uploader ?? "");
+  const matchesUploader = (part: string) => { const key = normalizeMatchKey(part); return key === uploader || key.length > 1 && uploader.includes(key); };
+  const leftArtist = matchesUploader(left), rightArtist = matchesUploader(right);
+  let artistFirst: boolean;
+  if (leftArtist !== rightArtist) artistFirst = leftArtist;
+  else if (EDITION_RE.test(left) !== EDITION_RE.test(right)) artistFirst = EDITION_RE.test(right);
+  else if (withoutSequence !== normalized && right.includes("、") && !left.includes("、")) artistFirst = false;
+  else return unsplit;
+  const [title, artist] = artistFirst ? [right, left] : [left, right];
+  return isPlausibleArtist(artist) ? { title: displaySongTitle(title), artist, source: "parsed" } : unsplit;
+}
+
+// 沉浸页、播放栏、迷你窗和系统媒体卡共用，保证同一首歌显示同一个歌名。
+function playingSongTitle(track: { title: string; uploader: string; actionTrack?: Pick<CommandContract.TrackSnapshotInput, "musicMetadata"> | null }, isMultiPage: boolean): string {
+  return parseLocalTrackIdentity({ title: track.title, uploader: track.uploader, musicMetadata: track.actionTrack?.musicMetadata, isMultiPage }).title;
 }
 
 function playbackFailureMessage(error: unknown, isPage: boolean = false): string {
@@ -53,12 +245,16 @@ function playbackFailureMessage(error: unknown, isPage: boolean = false): string
   ) {
     return "yt-dlp 的登录凭证已失效";
   }
+  if (message.includes("yt-dlp was not found")) return "未找到 yt-dlp";
+  if (message.includes("guest for v_voucher")) return "B 站暂时限制了游客取流，请稍后重试，或放置 yt-dlp 启用兜底";
   if (
     message.includes("failed probe") ||
     message.includes("probe request failed") ||
     message.includes("probe returned") ||
     message.includes("HTTP 412") ||
-    message.includes("request failed")
+    message.includes("request failed") ||
+    message.includes("failed to request Bilibili homepage") ||
+    message.includes("failed to fetch WBI keys")
   ) {
     return "音频源暂时连不上";
   }
@@ -241,4 +437,4 @@ function formatPubdate(value: unknown): string {
   ).padStart(2, "0")}`;
 }
 
-export { buildDisplayTrack, displaySongTitle, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };
+export { buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingSongTitle, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };

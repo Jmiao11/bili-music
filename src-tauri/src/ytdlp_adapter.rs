@@ -20,13 +20,13 @@ pub(crate) async fn resolve_with_ytdlp(
         Ok(Ok(info)) => Ok(info),
         Ok(Err(error)) => {
             if !matches!(error, AudioError::Cancelled) {
-                eprintln!("[prepare_audio][{label}] {bv_id_for_log}: {error}");
+                log_failure!("[prepare_audio][{label}] {bv_id_for_log}: {error}");
             }
             Err(error.to_string())
         }
         Err(error) => {
             let message = format!("audio task failed: {error}");
-            eprintln!("[prepare_audio][{label}] {bv_id_for_log}: {message}");
+            log_failure!("[prepare_audio][{label}] {bv_id_for_log}: {message}");
             Err(message)
         }
     }

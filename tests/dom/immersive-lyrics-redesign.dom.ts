@@ -315,9 +315,9 @@ test("immediate local track recognition, clean search prefill and match panel pr
   changeTrack(h, noisyTrack.bvid, 11);
   await h.microtasks();
 
-  // 歌词尚未匹配完成时，沉浸页已立即展示本地识别的歌名与歌手，不等待 resolve_lyrics
-  assert.equal(h.node("immersive-title").textContent?.trim(), "晴天");
-  assert.equal(h.node("immersive-uploader").textContent?.trim(), "周杰伦");
+  // 歌词尚未匹配完成时，沉浸页已立即展示清理后的标题；“A - B”分不清歌手时不拆
+  assert.equal(h.node("immersive-title").textContent?.trim(), "晴天 - 周杰伦");
+  assert.equal(h.node("immersive-uploader").textContent?.trim(), "华语音乐搬运君");
 
   // 匹配完成返回已绑定歌词与上次候选
   gate.resolve({
@@ -359,4 +359,31 @@ test("immediate local track recognition, clean search prefill and match panel pr
   const emptyGuide = h.doc.querySelector(".lyrics-match-empty");
   assert.ok(emptyGuide);
   assert.match(emptyGuide.textContent ?? "", /搜索/);
+});
+
+test("word lyrics stop requesting frames while the main window is hidden", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async command => command === "resolve_lyrics" ? {
+    status: "auto", song_id: "1", song_name: "歌", singer: "人", offset_ms: 0,
+    matchInfo: { identity: { state: "confirmed" }, recording: "sameRecording", sync: "word", timeScale: 1, userCalibrated: false, versionTags: [], source: "vkeys", evidence: [] },
+    lyrics: { hasLyric: true, lrc: "", trans: "", lines: [
+      { time: 10, text: "逐字", words: [{ time: 10, text: "逐" }, { time: 11, text: "字" }] },
+      { time: 20, text: "下一句" },
+    ] },
+  } : responses()(command));
+  Object.assign(h.media, { currentTime: 10.5, paused: false });
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  const requested = () => h.platform.filter(call => call.operation === "requestAnimationFrame").length;
+  h.dispatch(h.audio, "timeupdate");
+  h.raf(); const running = requested(); h.raf();
+  assert.ok(requested() > running, "visible lyrics keep requesting frames");
+
+  h.doc.documentElement.dataset.windowHidden = "true";
+  h.raf(); const stopped = requested();
+  h.media.currentTime = 10.9; h.dispatch(h.audio, "timeupdate"); h.raf(); h.raf();
+  assert.equal(requested(), stopped);
+
+  h.doc.documentElement.dataset.windowHidden = "false";
+  h.dispatch(h.audio, "timeupdate");
+  assert.ok(requested() > stopped, "the next sample resumes lyric frames");
 });

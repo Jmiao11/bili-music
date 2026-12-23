@@ -47,6 +47,9 @@ function updateDescription(): string {
             <DsButton v-sync id="about-check-update-button" variant="secondary" size="sm" :disabled="update.checking" @click="callbacks.checkUpdate()">{{ update.checking ? '检查中…' : '检查更新' }}</DsButton>
           </div>
         </DsSettingRow>
+        <DsSettingRow title="诊断信息" description="导出版本、运行日志和搜索请求统计，用于排查问题。只保存到你选择的位置，不会上传。">
+          <DsButton id="export-diagnostics-button" variant="secondary" size="sm" @click="callbacks.exportDiagnostics()">导出诊断信息</DsButton>
+        </DsSettingRow>
       </div>
     </section>
 

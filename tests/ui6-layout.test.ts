@@ -191,7 +191,7 @@ test("bare playlist fallback input, scrollbars, and immersive slider use theme t
   assert.match(source, /id="playlist-source-fallback" class="ds-input ds-body is-readonly"[^>]*readonly/);
   assert.match(controls, /\.ds-input\.is-readonly \{ background: transparent; color: var\(--ds-text-2\); box-shadow: inset 0 0 0 1px var\(--ds-line\); \}/);
   assert.match(controls, /\.ds-input[^,]+:focus-within,[\s\S]*?box-shadow: inset 0 0 0 1px var\(--ds-ink\)/);
-  for (const selector of [".tracklist", ".library-search-view", ".settings-content", ".search-history ul", "#queue-drawer-list", ".sidebar-playlists", ".lyrics-match"]) assert.ok(css.includes(selector), selector);
+  for (const selector of [".tracklist", ".library-search-view", ".settings-panel", ".search-history ul", "#queue-drawer-list", ".sidebar-playlists", ".lyrics-match"]) assert.ok(css.includes(selector), selector);
   assert.match(css, /scrollbar-color: var\(--line2\) transparent/);
   assert.match(css, /#immersive-progress-slider::-webkit-slider-thumb \{[\s\S]*?background: var\(--ds-thumb\);[\s\S]*?box-shadow: var\(--ds-shadow-thumb\);/);
 });

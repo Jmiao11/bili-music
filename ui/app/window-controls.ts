@@ -3,6 +3,11 @@ let playbackCloseFlush: (() => Promise<void> | undefined) | undefined;
 function installPlaybackCloseFlush(flush: () => Promise<void> | undefined): void { playbackCloseFlush = flush; }
 let maximizeCurrentWindow: (() => Promise<void>) | undefined;
 
+// Windows 最小化或隐藏窗口后 document.hidden 仍为 false，动画与歌词逐帧改看这个标志。
+function setMainWindowHidden(hidden: boolean): void {
+  document.documentElement.dataset.windowHidden = String(hidden);
+}
+
 function toggleMainWindowMaximize(): void {
   void maximizeCurrentWindow?.();
 }
@@ -42,6 +47,17 @@ async function updateMaximizedState() {
     setMaximizedPresentation(isMaximized);
   } catch (error) {
     console.warn("window maximize state unavailable:", error);
+  }
+}
+
+async function updateMinimizedState() {
+  if (!appWindow?.isMinimized) {
+    return;
+  }
+  try {
+    setMainWindowHidden(await appWindow.isMinimized());
+  } catch (error) {
+    console.warn("window minimize state unavailable:", error);
   }
 }
 
@@ -167,9 +183,10 @@ for (const handle of resizeHandles) {
 
 appWindow?.onResized?.(() => {
   updateMaximizedState();
+  updateMinimizedState();
 });
 
 updateMaximizedState();
 }
 
-export { initializeWindowControls, installPlaybackCloseFlush, toggleMainWindowMaximize };
+export { initializeWindowControls, installPlaybackCloseFlush, setMainWindowHidden, toggleMainWindowMaximize };

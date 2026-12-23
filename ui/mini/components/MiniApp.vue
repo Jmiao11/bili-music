@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import DynamicBackground from "../../features/settings/components/DynamicBackground.vue";
-import { displaySongTitle } from "../../shared/track-utils.ts";
 import type {MiniView,MiniCallbacks} from "../view-model.ts";
 defineProps<{view:MiniView;callbacks:MiniCallbacks}>();
 </script>
@@ -11,7 +10,7 @@ defineProps<{view:MiniView;callbacks:MiniCallbacks}>();
         <img id="mini-cover" class="mini-cover" alt="" width="40" height="40" :src="view.snapshot.thumbnailUrl || undefined" :hidden="!view.snapshot.thumbnailUrl" referrerpolicy="no-referrer" />
         <div class="mini-copy">
           <div id="mini-title-viewport" class="mini-title-viewport" :class="{'has-scrolling-title': view.scrolling}">
-            <strong id="mini-title" class="mini-title" :class="{'is-scrolling': view.scrolling}" :title="view.hasSnapshot ? displaySongTitle(view.snapshot.title ?? '') || '尚未播放' : undefined" :style="{'--mini-title-distance':view.distance || undefined,'--mini-title-duration':view.duration || undefined}">{{ displaySongTitle(view.snapshot.title ?? "") || "尚未播放" }}</strong>
+            <strong id="mini-title" class="mini-title" :class="{'is-scrolling': view.scrolling}" :title="view.hasSnapshot ? view.snapshot.title || '尚未播放' : undefined" :style="{'--mini-title-distance':view.distance || undefined,'--mini-title-duration':view.duration || undefined}">{{ view.snapshot.title || "尚未播放" }}</strong>
           </div>
         </div>
         <button id="mini-restore" @click="callbacks.restore" class="mini-icon-button mini-restore" type="button" aria-label="还原主窗口" title="还原主窗口">

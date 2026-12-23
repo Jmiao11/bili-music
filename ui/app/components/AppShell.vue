@@ -61,7 +61,7 @@ import DsDialog from "../../shared/DsDialog.vue";
 import ResizeHotspots from "./ResizeHotspots.vue";
 import Icon from "./Icon.vue";
 import Sidebar from "./Sidebar.vue";
-import { normalizeDisplayTitle } from "../../shared/track-utils.ts";
+import { displaySongTitle, normalizeDisplayTitle } from "../../shared/track-utils.ts";
 
 const tokensHref = new URL("../../styles/tokens.css", import.meta.url).href;
 installTrackColumnInitialization(initializeTrackColumns);
@@ -501,7 +501,7 @@ provide("popoverBackground", computed(() => {
       :status="shell.libraryStatus"
     >
       <template #header-extra>
-        <p v-if="modals.library?.kind === 'choose' && modals.library.data.track" class="modal-sub">加入单视频「{{ normalizeDisplayTitle(modals.library.data.track.title) }}」</p>
+        <p v-if="modals.library?.kind === 'choose' && modals.library.data.track" class="modal-sub">加入单视频「{{ displaySongTitle(modals.library.data.track.title) }}」</p>
       </template>
       <div v-if="snapshot.library.session.open && modals.library?.kind === 'favoriteImport' && !modals.library.data.folder && !modals.library.data.firstPage" class="import-options">
         <p class="ds-caption">普通导入读取公开收藏夹。关联歌单还支持 UP 主合集、系列链接，之后会自动更新。</p>

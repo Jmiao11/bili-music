@@ -43,6 +43,20 @@ test("settings actions keep stream fallback command order and repeat explicit va
   assert.deepEqual(h.calls.map(c => c.command), ["get_yt_dlp_availability", "get_stream_source", "set_stream_source"]); const previous = h.read(); await h.actions.changeSource("auto"); assert.equal(h.calls.length, 3); assert.equal(h.read().view.stream.value, "guest"); assert.equal(h.read().view.stream.valueVersion, previous.view.stream.valueVersion + 1);
 });
 
+test("the chosen stream source survives a restart, a missing yt-dlp and older data", async () => {
+  let runtime = "guest", available = true;
+  const h = fixture(), saved = key("stream-source");
+  h.reply(async (command, args) => command === "get_yt_dlp_availability" ? { available } : command === "set_stream_source" ? runtime = (args as { source: string }).source : runtime);
+  await h.actions.restoreSource(); assert.equal(runtime, "guest"); assert.equal(h.storage.has(saved), false);
+  await h.actions.changeSource("auto"); assert.equal(h.storage.get(saved), "auto");
+  runtime = "guest"; await h.actions.restoreSource(); assert.equal(runtime, "auto"); assert.equal(h.read().view.stream.value, "auto");
+  available = false; await h.actions.restoreSource(); assert.equal(runtime, "guest"); assert.equal(h.read().view.stream.value, "guest"); assert.equal(h.storage.get(saved), "auto");
+  available = true; await h.actions.restoreSource(); assert.equal(runtime, "auto");
+  await h.actions.changeSource("guest"); assert.equal(h.storage.get(saved), "guest");
+  h.reply(async command => { if (command === "set_stream_source") throw Error("失败"); return command === "get_yt_dlp_availability" ? { available } : runtime; });
+  await h.actions.changeSource("auto"); assert.equal(h.storage.get(saved), "guest"); assert.equal(h.read().view.stream.value, "guest");
+});
+
 test("settings actions normalize collection preferences and preserve raw persistence values", () => {
   const h = fixture(); h.actions.restoreCollection("bad", "03"); assert.deepEqual(h.read().collection, { order: "random", limit: 0 }); h.actions.saveCollection("order", "sequential"); h.actions.saveCollection("limit", "3");
   assert.deepEqual(h.read().collection, { order: "sequential", limit: 3 }); assert.deepEqual(h.writes, [[key("shuffle-collection-order"), "sequential"], [key("shuffle-collection-limit"), "3"]]);

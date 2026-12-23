@@ -486,6 +486,13 @@ fn current(file: &PlaylistsFile, id: &str) -> Result<LinkedSource, String> {
         .ok_or_else(|| "歌单不存在或已解除关联。".into())
 }
 
+// 未完整读取的来源不会更新 last_refreshed_at，只在本次运行内按关联记住，避免每次打开都重新请求。
+fn incomplete_attempts() -> std::sync::MutexGuard<'static, HashMap<String, u64>> {
+    static ATTEMPTS: LazyLock<std::sync::Mutex<HashMap<String, u64>>> =
+        LazyLock::new(Default::default);
+    ATTEMPTS.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 async fn refresh(
     account: &AccountService,
     guest: &FavoriteImportClient,
@@ -525,12 +532,27 @@ async fn refresh(
                 None,
             ));
         }
+        let attempted = incomplete_attempts().get(&link.link_id).copied();
+        if !manual
+            && attempted
+                .is_some_and(|at| now.saturating_sub(at) < LINKED_SOURCE_AUTO_REFRESH_INTERVAL_MS)
+        {
+            return Ok(LinkedPlaylistRefreshResult::empty(
+                LinkedRefreshStatus::Incomplete,
+                Some(PARTIAL.into()),
+            ));
+        }
         link
     };
     let snapshot = match fetch::load(account, guest, target, &original, session).await {
         Ok(v) => v,
         Err(e) => return Ok(LinkedPlaylistRefreshResult::failure(e)),
     };
+    if snapshot.complete {
+        incomplete_attempts().remove(&original.link_id);
+    } else {
+        incomplete_attempts().insert(original.link_id.clone(), now_millis_u64());
+    }
     let _guard = if snapshot.private {
         match account.authenticated(session.unwrap()).await {
             Ok(guard) => Some(guard),

@@ -37,6 +37,13 @@ test("clock interpolates small drift but immediately follows seeks, pause and ra
   assert.equal(clock.now(3000), 0);
 });
 
+test("clock stops extrapolating when playback stalls without new media samples", () => {
+  const clock = createLyricClock();
+  clock.sync({ audioTime: 10, nowMs: 0, playing: true, playbackRate: 1.5 });
+  assert.equal(clock.now(800), 11.2);
+  assert.equal(clock.now(30_000), 11.5);
+});
+
 test("invalid media samples cannot poison subsequent frames", () => {
   const clock = createLyricClock();
   for (const playbackRate of [NaN, Infinity, 0, -2]) {

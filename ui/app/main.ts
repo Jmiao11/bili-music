@@ -40,8 +40,9 @@ installAccountController();
   store.subscribe(({ playbackDisplay: display, account, interactions }) => {
     if (account.loggingOut) return;
     if (track !== display.currentTrack.bvid) {
+      // 弹窗可能是从列表里为别的歌打开的，自动切歌时不能关掉它。
+      if (interactions.dialog?.bvid === track) actions.closeDialog();
       track = display.currentTrack.bvid;
-      if (interactions.dialog) actions.closeDialog();
     }
     const current = display.presentation.immersiveOpen ? display.currentTrack.bvid : "";
     const menu = readTrackContextMenu()?.payload;
@@ -134,7 +135,7 @@ window.addEventListener("beforeunload", savePlaybackStateOnUnload);
 installQueueDrawerPlayback(index => {
   const state = readApplicationStore().getState();
   if (index === state.playbackQueue.currentIndex) {
-    if (state.playbackDisplay.sessionState === "paused") playbackCallbacks.toggle();
+    if (state.playbackDisplay.sessionState === "paused" || state.playbackSession.pendingResume) playbackCallbacks.toggle();
     return;
   }
   playQueueIndex(index);

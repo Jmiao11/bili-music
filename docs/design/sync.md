@@ -3,7 +3,7 @@
 ## 1. 范围与分批规划
 
 - **SY-1a（本批，纯数据层）**：修改时间字段（`times`）、每条目分数索引位置键（`positions`）、时间戳校验与 14 位旧格式规范化、`sync-meta.json`（混合时钟 `clock`、删除墓碑 `tombstones`、`lastSyncedAt`）、全部修改入口记录（含听歌记录单条删除与清空时间键）、纯函数合并与位置键算法（`src-tauri/src/library/sync/merge.rs`、`pos.rs`）、多文件分阶段提交与崩溃恢复（`src-tauri/src/storage.rs`）、备份导入刷新与差量墓碑语义。不联网、不新增依赖、不写界面与 IPC 命令；`merge.rs` 与 `pos.rs` 不依赖 Tauri、文件系统或桌面专有库，供后续 Android 复用。
-- **SY-1b（传输与调度，已实现手动同步）**：WebDAV 客户端、同步配置与凭据存储、连接测试、手动拉取/合并/推断/清理/上传调度，向前端暴露只读状态与触发命令，并替换前端对时间戳的直接解析。
+- **SY-1b（传输与调度，已实现手动同步）**：WebDAV 客户端、同步配置与凭据存储、连接测试、手动拉取/合并/清理/上传调度，向前端暴露只读状态与触发命令，并替换前端对时间戳的直接解析。
 - **SY-2（自动同步）**：在已有手动同步和设置页基础上，增加自动调度、请求预算、错误退避和退出前补同步。界面接入使用第 14 节的 IPC 契约。
 
 ## 2. 数据模型、时间戳规范与每条目位置键
@@ -46,13 +46,11 @@
    - **c. 墓碑判定**：若 `tombstone.at >= exist_time` 则删除条目并保留该墓碑；否则保留条目并丢弃该墓碑；
    - **d. 时间不变性**：合并过程中绝不修改任何时间戳；
    - **e. 每条目位置键**：每个条目/歌单的 `pos` 与其它字段一样按各自 `@pos` 时间键独立取较新者（同时间按规则 b），最终结果按 `(pos, 稳定键)` 升序排序输出；
-   - **f. 听歌记录（`merge_history`）**：先用 `max(hist/<key> 墓碑时间, hist/@clearedAt)` 过滤两侧已删除/已清空的旧记录（`last_played_at <= delete_threshold`）；存活记录按小写 `bvid` 对齐，不整条替换：`count` 取最大值，`lastPlayedAt`、`title`、`lastCid`、`lastPage`、`lastPartName` 等字段跟随有效 `lastPlayedAt` 较大一方（同时间比较不含 `count` 的规范化 JSON）；输出按 `lastPlayedAt` 降序、`bvid` 升序排列；
+   - **f. 听歌记录（`merge_history`）**：先用 `max(hist/<key> 墓碑时间, hist/@clearedAt)` 过滤两侧已删除/已清空的旧记录（`last_played_at <= delete_threshold`）；存活记录按小写 `bvid` 对齐，不整条替换：`count` 取最大值，`lastPlayedAt`、`title`、`lastCid`、`lastPage`、`lastPartName` 等字段跟随有效 `lastPlayedAt` 较大一方（同时间比较不含 `count` 的规范化 JSON）；输出按 `lastPlayedAt` 降序、`bvid` 升序排列，只保留与本地相同的前 200 条；
    - 合并结果中不会出现重复稳定键或重复 `entryId`（同 `collection:<id>` 对齐二选一；不同稳定键若意外碰撞同一 `entryId` 则确定性消歧）。
-   - **g. 关联来源与持久排除（8a-2）**：按 `pl/<id>/@link` 合并关联态（时间较大胜，同刻解除 `None` 优先，再按规范 JSON 决胜）；同 `linkId` 合并时 `lastRefreshedAt` 取有效时间戳最大值，`sourceTracks`（`seen/<key>`，同刻 `active` 胜）与 `trackDecisions`（`decision/<key>`，同刻 `excluded` 胜）均按并集逐键取最大且缺值不投票。合并后凡 `trackDecisions[k] == excluded` 的条目一律从歌单 `items` 与 `positions` 中过滤移除，避免另一台离线设备并发刷新复活已排除曲目；该排除记录保存在歌单内而非 `sync-meta.json` 墓碑中，不受 180 天墓碑清理影响，且不纳入 `infer_deletions`。
+   - **g. 关联来源与持久排除（8a-2）**：按 `pl/<id>/@link` 合并关联态（时间较大胜，同刻解除 `None` 优先，再按规范 JSON 决胜）；同 `linkId` 合并时 `lastRefreshedAt` 取有效时间戳最大值，`sourceTracks`（`seen/<key>`，同刻 `active` 胜）与 `trackDecisions`（`decision/<key>`，同刻 `excluded` 胜）均按并集逐键取最大且缺值不投票。合并后凡 `trackDecisions[k] == excluded` 的条目一律从歌单 `items` 与 `positions` 中过滤移除，避免另一台离线设备并发刷新复活已排除曲目；该排除记录保存在歌单内而非 `sync-meta.json` 墓碑中，不受 180 天墓碑清理影响。
 
-2. **删除推断 `infer_deletions(local, remote, last_synced_at)`（非对称前置步骤，核心外）**：
-   - `last_synced_at` 为 `None`（从未同步过）或无效时不推断；
-   - 对收藏、歌单及双端均存活歌单内的条目：某方条目存在时间 `<= lastSyncedAt`，且另一方没有该条目也没有对应墓碑时，视为另一方已删除，为其补充 `at = lastSyncedAt` 的墓碑。
+2. **不推断删除**：本地删除必写墓碑。远端缺少条目而没有墓碑时一律保留，不论上次同步是多久以前；远端有而本地没有的条目视为其他设备新增。
 
 3. **墓碑清理 `prune_tombstones(tombstones, now_ms, last_synced_at)`（独立后置步骤，核心外）**：
    - `last_synced_at` 为 `None` 或时间无效时不清理；
@@ -69,10 +67,10 @@
 
 **已知精确理论边界与成立前提**：
 1. 两端使用完全一致的规范化序列化与比较规则，严禁本地优先；
-2. 清理步骤（`prune_tombstones`）与非对称删除推断（`infer_deletions`）绝不放入对称核心 `merge` 内；
+2. 清理步骤（`prune_tombstones`）绝不放入对称核心 `merge` 内；
 3. 同 ID 歌单来自同一创建事件（共享 `createdAt`）；
 4. 听歌记录的 `count` 在正常因果历史中随 `lastPlayedAt` 单调递增（若离线三端在清空线两侧人为构造出“旧记录比新记录播放次数更高”的非因果状态，跨 `hist/@clearedAt` 三方合并顺序可能影响最终 `count`）；
-5. **`lastSyncedAt` 只能在远端上传成功后才更新（SY-1b 必须遵守）**：若先更新 `lastSyncedAt` 但上传失败，后续 `infer_deletions` 会误判未上传成功的新条目为远端已删除。
+5. **`lastSyncedAt` 只能在远端上传成功后才更新（SY-1b 必须遵守）**：若先更新 `lastSyncedAt` 但上传失败，墓碑可能在其他设备看到之前就被清理。
 
 ## 6. 备份导入与分阶段提交
 
@@ -80,7 +78,7 @@
   - 将备份中的条目与歌单字段刷新为新混合时钟时间，按备份顺序分配递增 `pos` 与 `@pos` 时间，并仅移除这些键的墓碑；
   - 对导入前存在但备份中没有的条目与歌单写入删除墓碑；
   - 与本次导入无关的其他墓碑保持原样。
-- 多文件写入统一经 `storage::staged_commit_with_replacer` / `staged_commit`：先写并 `sync_all` 全部临时文件，再落盘带 SHA-256 校验和的 `.staged-commit.manifest`，随后逐个替换目标文件，最后删清单；启动阶段自动调用 `recover_staged_commit` 补完半截提交或清理无效残留，同时导入失败沿用 `.import-rollback-*` 完整回滚。
+- 多文件写入统一经 `storage::staged_commit_with_replacer` / `staged_commit`：先写并 `sync_all` 全部临时文件，再落盘带 SHA-256 校验和的 `.staged-commit.manifest`，随后逐个替换目标文件，最后删清单；替换报错时立即删除清单与临时文件，不留给下次启动重放；启动阶段自动调用 `recover_staged_commit` 补完半截提交或清理无效残留，同时导入失败沿用 `.import-rollback-*` 完整回滚。
 
 ## 7. SY-1b 必须遵守的约定
 
@@ -88,7 +86,7 @@
 
 1. 上传远端成功后才能写入新的 `lastSyncedAt`；失败保持旧值不变；
 2. 合并结果写回本地 `favorites.json`、`playlists.json`、`play-history.json` 与 `sync-meta.json` 时，必须先更新 `clock >= max_timestamp_in_state(merged)`，并通过 `storage::staged_commit` 原子落盘；
-3. 删除推断必须在 `merge` 之前以本机旧 `lastSyncedAt` 执行，墓碑清理只能在同步完成且已安全持新 `lastSyncedAt` 时执行；
+3. 墓碑清理只能在同步完成且已安全持新 `lastSyncedAt` 时执行；
 4. 前端不得再直接用 `Number()` 或 `new Date()` 解析原始时间戳字符串；SY-1b 已统一改用 `ui/shared/timestamp.ts` 的规范化毫秒值，并在无效时间时显示 `—`（见第 13 节）。
 
 ## 8. 凭据存储接口
@@ -165,12 +163,12 @@ pub(crate) trait CredentialStore: Send + Sync {
 每轮同步最多执行 3 轮（`MAX_SYNC_ROUNDS`），流程为：
 
 - **a. 拉取与解码**：GET 远端文件；404 视为空状态（clock 0），存在则解码 bundle，并记录远端是否有 ETag。
-- **b. 合并并写回本地**：在存储锁内再次校验 `accountId` 未变化（否则返回“WebDAV 配置已更改，请重新同步。”）；读取三份本地资料库与 `sync-meta.json` 的墓碑，取旧 `lastSyncedAt`。有 ETag 时先按旧 `lastSyncedAt` 执行 `infer_deletions` 再 `merge`；无 ETag 时直接 `merge`。随后 `prune_tombstones`，把 `meta.clock` 推进到合并状态最大时间戳与远端 clock 的较大者，必要时保留 v1→v2 备份，并通过 `storage::staged_commit` 原子写入收藏、歌单、历史与同步元数据。**合并结果在此时已落盘；后续上传失败也保留该本地结果，旧 `lastSyncedAt` 不变。**
+- **b. 合并并写回本地**：在存储锁内再次校验 `accountId` 未变化（否则返回“WebDAV 配置已更改，请重新同步。”）；读取三份本地资料库与 `sync-meta.json` 的墓碑，取旧 `lastSyncedAt`。执行 `merge`，随后 `prune_tombstones`，把 `meta.clock` 推进到合并状态最大时间戳与远端 clock 的较大者，必要时保留 v1→v2 备份，并通过 `storage::staged_commit` 原子写入收藏、歌单、历史与同步元数据。**合并结果在此时已落盘；后续上传失败也保留该本地结果，旧 `lastSyncedAt` 不变。**
 - **c. 内容等价则跳过 PUT**：远端文件存在且 `states_equivalent(merged, remote_state)` 为真时，不上传，直接复用本次 GET 得到的远端元数据。
 - **d. 条件上传**：否则编码 bundle 并 PUT——远端有 ETag 用 `If-Match`，远端存在但无 ETag 用无条件 PUT，远端不存在则先 `MKCOL` 再用 `If-None-Match: *`。收到 412 则进入下一轮（重新 GET、重新合并），连续 3 轮冲突后返回“云端文件连续发生冲突，请重新同步。”。
 - **e. 完成与游标更新**：再次校验账号未变化后，写入 `lastSyncedAt = Some(clock)`——这里的 `clock` 是本次合并快照的混合时钟（已推进到快照最大时间戳与远端 clock 的较大者），**不是墙上时间**；同时保存脱敏后的远端 ETag、Last-Modified、大小，置 `lastResult = ok` 并清空 `lastError`，与同步元数据一起原子提交。任一步失败时只把 `lastResult = error` 与 `lastError` 写回配置（账号未变化时），本地合并结果与旧 `lastSyncedAt` 均保留。
 
-**404 或无 ETag 的删除推断特例**：远端文件不存在，或服务未返回 ETag（例如坚果云）时，跳过 `infer_deletions`，只应用显式墓碑，并保留旧 `lastSyncedAt` 供 `prune_tombstones` 使用。这两种情况都无法用旧版本的 ETag 条件更新，按旧基线推断可能误删对端刚新增的条目。已删除条目的墓碑在符合清理条件时会于 180 天后清除。离线超过 180 天的设备再次同步时，仍存于该设备上的已删除条目可能复活。远端有 ETag 时继续按旧 `lastSyncedAt` 执行删除推断。
+**墓碑过期后的复活**：墓碑在符合清理条件时于 180 天后清除。离线超过 180 天的设备再次同步时，仍存于该设备上的已删除条目会重新出现，需要再删一次；为避免误删，不按缺失推断删除。远端文件不存在，或服务未返回 ETag（例如坚果云）时规则相同。
 
 ## 13. 前端时间戳规范化
 

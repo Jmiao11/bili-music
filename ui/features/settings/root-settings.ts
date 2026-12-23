@@ -8,6 +8,7 @@ type SettingsCallbacks = {
   openAccount(): void;
   checkUpdate(): void;
   openUpdateDownload(): void;
+  exportDiagnostics(): void;
   quality(value: string): void;
   playbackProgressMode(value: string): void;
   playbackProgressClear(action: "ask" | "cancel" | "confirm"): void;
@@ -29,6 +30,7 @@ const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   openAccount: () => settingsHandlers.openAccount?.(),
   checkUpdate: () => settingsHandlers.checkUpdate?.(),
   openUpdateDownload: () => settingsHandlers.openUpdateDownload?.(),
+  exportDiagnostics: () => settingsHandlers.exportDiagnostics?.(),
   quality: value => settingsHandlers.quality?.(value),
   playbackProgressMode: value => settingsHandlers.playbackProgressMode?.(value),
   playbackProgressClear: action => settingsHandlers.playbackProgressClear?.(action),

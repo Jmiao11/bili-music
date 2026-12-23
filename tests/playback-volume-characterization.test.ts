@@ -77,3 +77,9 @@ test("volume slider cancels transition on its first input and strict stored true
   const h = fixture([[enabledKey, "true"]]); h.context.setNormalizationGain(0.5); h.frame(0); h.frame(125);
   const pending = [...h.frames.keys()][0]; h.context.applyVolume("0.4"); assert.equal(h.cancelled.includes(pending), true); assert.equal(h.frames.size, 0); assert.equal(h.audio.volume, 0.2); assert.equal(h.context.volumeSlider.value, "0.4");
 });
+test("volume applies normalization at once while the document is hidden and frames are suspended", () => {
+  const h = fixture([[enabledKey, "true"], [volumeKey, "0.8"]]);
+  h.context.document = { visibilityState: "hidden" };
+  h.context.setNormalizationGain(0.5);
+  assert.equal(h.audio.volume, 0.4); assert.equal(h.frames.size, 0);
+});

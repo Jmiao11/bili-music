@@ -3,7 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { initializeWindowControls } from "../../ui/app/window-controls.ts";
 import { JSDOM } from "jsdom";
 import { build } from "vite";
 import vue from "@vitejs/plugin-vue";
@@ -467,4 +469,19 @@ test("两处搜索共用历史，顶栏删除后搜索页同步且不触发搜�
   h.nodes.searchKeyword.focus();
   assert.deepEqual([...h.doc.querySelectorAll("#search-form .search-history-keyword")].map(node => node.textContent), ["雨天"]);
   assert.equal(h.calls.filter(call => call.command === "search_videos").length, 0);
+});
+
+test("resize events mark the main window hidden only while it is minimized", async t => {
+  const h = await rootFixture(); t.after(h.dispose);
+  let resized = () => {}, minimized = true;
+  Object.assign(h.window.__TAURI__, { window: { getCurrentWindow: () => ({
+    onResized(handler: () => void) { resized = handler; }, isMinimized: async () => minimized,
+  }) } });
+  initializeWindowControls();
+  resized(); await h.microtasks();
+  assert.equal(h.doc.documentElement.dataset.windowHidden, "true");
+  // 该规则让列表均衡条在主窗不可见时暂停。
+  assert.match(readFileSync(new URL("../../ui/styles.css", import.meta.url), "utf8"), /:root\[data-window-hidden="true"\] :is\(\.eq, \.track-cover-eq\) span \{ animation-play-state: paused; \}/);
+  minimized = false; resized(); await h.microtasks();
+  assert.equal(h.doc.documentElement.dataset.windowHidden, "false");
 });

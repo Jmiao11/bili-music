@@ -13,11 +13,11 @@ const root = path.resolve(import.meta.dirname, "..");
 function registrations(source: string) {
   const start = source.indexOf("tauri::generate_handler![");
   assert.notEqual(start, -1, "Missing command registry");
-  const end = source.indexOf("])", start);
+  const end = source.slice(start).search(/\],?\s*\)/);
   assert.notEqual(end, -1, "Unterminated command registry");
   const debug = new Set<string>();
   const release = new Set<string>();
-  for (const entry of source.slice(start + "tauri::generate_handler![".length, end).split(",")) {
+  for (const entry of source.slice(start).slice("tauri::generate_handler![".length, end).split(",")) {
     const text = entry.trim();
     if (!text) continue;
     const match = /^(#\[cfg\(debug_assertions\)\]\s*)?((?:\w+::)*\w+)$/.exec(text);

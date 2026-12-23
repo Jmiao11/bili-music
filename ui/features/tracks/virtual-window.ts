@@ -6,18 +6,21 @@ const DESKTOP_ROW_HEIGHT = 48;
 const MOBILE_ROW_HEIGHT = 52;
 
 function findScrollContainer(host: HTMLElement): HTMLElement | null {
+  const hidden = Boolean(host.closest("[hidden]"));
+  // 隐藏视图没有高度，仍要认出真正的滚动容器，重新显示时才能继续更新。
+  const usable = (element: HTMLElement) => hidden || element.clientHeight > 0;
   const style = typeof getComputedStyle === "function" ? getComputedStyle(host) : null;
-  if (style && /(auto|scroll)/.test(style.overflowY) && host.clientHeight > 0) return host;
+  if (style && /(auto|scroll)/.test(style.overflowY) && usable(host)) return host;
   let parent = host.parentElement;
   while (parent) {
     if (parent.classList.contains("library-search-view") || parent.classList.contains("queue-drawer-list")) {
       return parent;
     }
     const parentStyle = typeof getComputedStyle === "function" ? getComputedStyle(parent) : null;
-    if (parentStyle && /(auto|scroll)/.test(parentStyle.overflowY) && parent.clientHeight > 0) return parent;
+    if (parentStyle && /(auto|scroll)/.test(parentStyle.overflowY) && usable(parent)) return parent;
     parent = parent.parentElement;
   }
-  return host.clientHeight > 0 ? host : null;
+  return usable(host) ? host : null;
 }
 
 function estimatedRowHeightPx(host?: HTMLElement | null): number {
@@ -61,7 +64,10 @@ function bindVirtualWindow(
       return;
     }
     container = findScrollContainer(host);
-    const next = container ? computeVirtualRange(host, container, total) : null;
+    // 隐藏时高度为 0，保留原范围，避免把整表全部渲染出来。
+    const next = host.closest("[hidden]")
+      ? last ?? { start: 0, end: 48, rowHeight: DESKTOP_ROW_HEIGHT }
+      : container ? computeVirtualRange(host, container, total) : null;
     if (last?.start === next?.start && last?.end === next?.end && last?.rowHeight === next?.rowHeight) return;
     last = next;
     onChange(next);

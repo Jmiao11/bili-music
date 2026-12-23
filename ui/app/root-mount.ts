@@ -20,6 +20,7 @@ import { readTrackContextMenu } from "../features/tracks/track-context-menu.ts";
 import { readTrackSelection } from "../features/tracks/track-selection.ts";
 import { createSettingsPlatform } from "../features/settings/settings-adapter.ts";
 import { invoke } from "../platform/runtime-api.ts";
+import { installErrorLog } from "../platform/error-log.ts";
 import { collectionCallbacks } from "../features/collections/collection-port.ts";
 import { accountCallbacks } from "../features/account/account-port.ts";
 import { createQueueDrawerProjection } from "../features/playback/queue-drawer-view.ts";
@@ -84,6 +85,7 @@ function createLocalStorageJsonPort<T>(key: string): { read: () => T | null; wri
 
 function mountApplication(): void {
   initializeStartupPlatform();
+  installErrorLog(window, invoke);
   initializeApplicationStore({
     settings: createSettingsPlatform(),
     channelCache: createLocalStorageJsonPort<StoredChannelCache>(DISCOVERY_CHANNEL_CACHE_KEY),

@@ -4,7 +4,7 @@ import type { QueueDrawerView, QueueDrawerRow as Row } from "../queue-drawer-vie
 import type { queueDrawerCallbacks } from "../queue-drawer.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import { rowDragHandlers } from "../../../shared/controller-runtime.ts";
-import { normalizeDisplayTitle } from "../../../shared/track-utils.ts";
+import { displaySongTitle } from "../../../shared/track-utils.ts";
 import Icon from "../../../app/components/Icon.vue";
 import TrackBatchBar from "../../tracks/components/TrackBatchBar.vue";
 import QueueDrawerRow from "./QueueDrawerRow.vue";
@@ -61,8 +61,8 @@ onBeforeUnmount(() => props.callbacks.dispose());
             <button type="button" class="tool-button queue-more" aria-label="更多操作" title="更多操作" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)"><Icon name="ellipsis" :size="15" /></button>
           </div>
           <ul v-if="row.entry.collection && isExpanded(row)" class="queue-members" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined">
-            <li v-for="(member,i) in row.entry.collection.data.snapshot.items" :key="member.bvid" :class="{ 'is-current': row.active && i === row.memberIndex }"><span class="queue-title">{{ normalizeDisplayTitle(member.title) }}</span></li>
-            <li v-if="row.active && row.entry.collection.historyTrack && row.memberIndex === -1" class="is-current"><span class="queue-title">{{ normalizeDisplayTitle(row.entry.collection.historyTrack.title) }}</span></li>
+            <li v-for="(member,i) in row.entry.collection.data.snapshot.items" :key="member.bvid" :class="{ 'is-current': row.active && i === row.memberIndex }"><span class="queue-title">{{ displaySongTitle(member.title) }}</span></li>
+            <li v-if="row.active && row.entry.collection.historyTrack && row.memberIndex === -1" class="is-current"><span class="queue-title">{{ displaySongTitle(row.entry.collection.historyTrack.title) }}</span></li>
           </ul>
         </li>
       </template>

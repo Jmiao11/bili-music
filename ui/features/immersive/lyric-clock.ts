@@ -29,7 +29,8 @@ function createLyricClock() {
   let lastReportedTime = 0;
 
   function now(nowMs: number): number {
-    const elapsed = playing ? ((Number.isFinite(nowMs) ? nowMs : 0) - anchorNowMs) / 1000 : 0;
+    // 播放中约每 0.25 秒有一次 timeupdate；超过 1 秒没有新采样说明在缓冲，不再往前推。
+    const elapsed = playing ? Math.min(((Number.isFinite(nowMs) ? nowMs : 0) - anchorNowMs) / 1000, 1) : 0;
     return Math.max(0, anchorAudioTime + elapsed * playbackRate);
   }
 

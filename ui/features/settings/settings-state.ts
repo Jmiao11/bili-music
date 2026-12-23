@@ -423,8 +423,14 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     try {
       await refreshAvailability();
       let source = await adapter.invoke("get_stream_source");
-      if (source === "yt-dlp" || source === "auto" && !read().ytDlpAvailable) source = await adapter.invoke("set_stream_source", {
-        source: "guest"
+      let saved: string | null | undefined;
+      try { saved = adapter.settings?.getItem(key("stream-source")); }
+      catch (error) { adapter.report("warn", "stream source setting read failed:", error); }
+      // 缺少 yt-dlp 时只临时改用游客，保存的「自动」保留。
+      const wanted = saved === "auto" || saved === "guest" ? saved : source;
+      const usable = wanted === "auto" && read().ytDlpAvailable ? "auto" : "guest";
+      if (usable !== source) source = await adapter.invoke("set_stream_source", {
+        source: usable
       });
       const value = source === "auto" && read().ytDlpAvailable ? "auto" : "guest";
       streamView({
@@ -459,6 +465,8 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       }, {
         streamSource: value
       });
+      try { adapter.settings?.setItem(key("stream-source"), value); }
+      catch (error) { notice(`取流方式保存失败：${error}`); }
     } catch (error) {
       streamView({
         text: `取流方案切换失败：${error}`

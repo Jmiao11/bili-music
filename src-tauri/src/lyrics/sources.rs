@@ -897,6 +897,35 @@ mod tests {
             [Evidence::ManualBinding]
         );
 
+        // 自动 AI 失败时保留首轮候选；用户主动点 AI 才报告失败。损坏的提示缓存不能挡住重新识别。
+        fs::write(
+            root.join("ai-config.json"),
+            r#"{"version":1,"base_url":"http://127.0.0.1:9/v1","model":"m","api_key":"k"}"#,
+        )
+        .unwrap();
+        let with_ai = |use_ai: bool| {
+            serde_json::from_value(serde_json::json!({
+                "title":"【韩】SOLITAIRE - Alan Walker, Khalid & ERA", "duration":209,"lrclib":false,
+                "autoAi":true,"useAi":use_ai
+            }))
+            .unwrap()
+        };
+        let kept = resolve_lyrics(bv, 14, false, with_ai(false)).await.unwrap();
+        assert_eq!(kept.status, "candidates");
+        assert!(!kept.candidates.is_empty());
+        fs::write(
+            lyrics_cache_dir()
+                .unwrap()
+                .join(format!("hint-{bv}-14.json")),
+            "broken",
+        )
+        .unwrap();
+        let error = resolve_lyrics(bv, 14, false, with_ai(true))
+            .await
+            .err()
+            .unwrap();
+        assert!(!error.contains("歌词提示"), "{error}");
+
         // 已有详情和歌词缓存足够，无需新请求。BGM 没有歌手，仍由词库独立补充。
         let detail = video_meta_from_response(
             serde_json::from_value(serde_json::json!({

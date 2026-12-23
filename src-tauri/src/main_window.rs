@@ -90,9 +90,15 @@ fn startup_log_root() -> Result<std::path::PathBuf, String> {
     }
 }
 
+pub(crate) fn read_startup_log() -> Result<String, String> {
+    let guard = crate::storage::lock_storage()?;
+    crate::storage::read_to_string(&guard, startup_log_root()?.join("startup-errors.log"))
+        .map_err(|error| error.to_string())
+}
+
 fn report_startup_error(app: &AppHandle, context: &str, detail: Option<&str>) -> String {
     let message = startup_error_message(context, detail);
-    eprintln!("{message}");
+    crate::diagnostics::record(&message);
     let saved = startup_log_root().and_then(|root| write_startup_error(&root, context, detail));
     if let Err(error) = saved {
         eprintln!(

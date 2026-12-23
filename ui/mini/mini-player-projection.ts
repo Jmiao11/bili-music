@@ -1,6 +1,7 @@
 import { accentChannels } from "../features/settings/settings-state.ts";
 import type { createApplicationStore } from "../store/app-state.ts";
 import { activeQueueTrack } from "../features/playback/playback-queue-state.ts";
+import { playingSongTitle } from "../shared/track-utils.ts";
 
 function selectMiniPlayerSnapshot(state: ReturnType<ReturnType<typeof createApplicationStore>["getState"]>, dynamicColors?: readonly string[], imageScheme: "light"|"dark" = "dark", dynamicArtwork: DynamicArtwork | null = null) {
   const current = activeQueueTrack(state.playbackQueue);
@@ -8,7 +9,7 @@ function selectMiniPlayerSnapshot(state: ReturnType<ReturnType<typeof createAppl
   const track = state.playbackDisplay.renderedTrack;
   const favoriteBvid = track.actionTrack?.bvid;
   return {
-    title: track.title || "尚未播放", uploader: track.uploader || "—", thumbnailUrl: track.thumbnailUrl || "",
+    title: playingSongTitle(track, state.playbackSession.currentPages.length > 1) || "尚未播放", uploader: track.uploader || "—", thumbnailUrl: track.thumbnailUrl || "",
     hasCurrent: Boolean(current?.bvid), canPrevious: true, canNext: true,
     isPlaying: state.playbackDisplay.buttonPlaying,
     isFavorited: Boolean(favoriteBvid && state.library.favoriteBvids.has(favoriteBvid.toLowerCase())),

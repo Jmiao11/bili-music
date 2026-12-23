@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { deferred, responses } from "./tracks-fixture.ts";
 import { collection, collectionEntry, collectionPage } from "../helpers/collections.ts";
 import { libraryQueueEntries } from "../../ui/features/playback/playback-queue-state.ts";
+import { selectMiniPlayerSnapshot } from "../../ui/mini/mini-player-projection.ts";
 import { playbackFixture, playbackStructure, track } from "./playback-ui-fixture.ts";
 
 const baseline = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures/playback-ui-baseline.json"), "utf8"));
@@ -63,6 +64,21 @@ test("playback real DOM volume and normalization keep user range independent of 
   normalization.checked = true; h.dispatch(normalization, "change"); h.appearance.setNormalizationGain(0.5);
   h.raf(0); h.raf(125); assert.ok(Math.abs(h.audio.volume - 0.45) < 0.000001);
   h.raf(250); assert.ok(Math.abs(h.audio.volume - 0.3) < 0.000001); assert.equal(volume.value, "0.6"); assert.equal(normalization.checked, true);
+});
+
+test("player bar, mini window, media session and immersive page show the same song title", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const show = (song: ReturnType<typeof track> & { musicMetadata?: { title: string; artist: string } }) => {
+    h.store.actions.playbackQueue.replaceQueue([song], "search", null); h.store.actions.playbackQueue.selectIndex(0, false, null);
+    h.window.dispatchEvent(new h.window.CustomEvent("bilibili-music-trackchange", { detail: { ...track(1), title: song.title, uploader: song.uploader, hasCurrent: true } }));
+    h.store.actions.playbackDisplay.setRenderedTrack({ title: song.title, uploader: song.uploader, thumbnailUrl: "", videoTitle: song.title, actionTrack: song });
+    const state = h.store.getState();
+    return [h.node("title").textContent, selectMiniPlayerSnapshot(state).title, state.playbackDisplay.track?.title, h.node("immersive-title").textContent];
+  };
+  const raw = "【4K官方MV】周杰伦最新单曲首播";
+  assert.deepEqual(show({ ...track(1), title: raw, musicMetadata: { title: "晴天", artist: "周杰伦" } }), Array(4).fill("晴天"));
+  assert.deepEqual(show({ ...track(1), title: "周杰伦《晴天》官方MV" }), Array(4).fill("晴天"));
+  assert.deepEqual(show({ ...track(1), title: "【4K】周杰伦 - 晴天" }), Array(4).fill("周杰伦 - 晴天"));
 });
 
 test("playback real DOM immersive phases preserve hidden projection transition and return focus", async t => {

@@ -12,8 +12,8 @@ use protocol::{
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+#[cfg(not(debug_assertions))]
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -753,11 +753,13 @@ fn read_ai_config_from_path(
     guard: &crate::storage::StorageGuard,
     path: &Path,
 ) -> Result<AiConfig, String> {
-    if !path.exists() {
-        return Ok(AiConfig::default());
-    }
-    let contents = crate::storage::read_to_string(guard, path)
-        .map_err(|error| format!("无法读取 AI 配置 {}：{error}", path.display()))?;
+    let contents = match crate::storage::read_to_string(guard, path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(AiConfig::default());
+        }
+        Err(error) => return Err(format!("无法读取 AI 配置 {}：{error}", path.display())),
+    };
     let parsed: AiConfig = serde_json::from_str(&contents)
         .map_err(|error| format!("{} 格式损坏：{error}", path.display()))?;
     parsed.ensure_supported_version(path)?;
@@ -769,7 +771,7 @@ fn write_ai_config(
     path: &Path,
     config: &AiConfig,
 ) -> Result<(), String> {
-    write_json_atomic(guard, path, config)
+    write_library_json_atomic(guard, path, config)
 }
 
 fn read_saved_recommendations_from_path(
@@ -789,58 +791,6 @@ fn save_current_recommendations(
         return Err("AI 配置已更改。".into());
     }
     write_library_json_atomic(guard, path, result)
-}
-
-fn write_json_atomic<T: Serialize>(
-    guard: &crate::storage::StorageGuard,
-    target: &Path,
-    value: &T,
-) -> Result<(), String> {
-    let parent = target
-        .parent()
-        .ok_or_else(|| format!("无法确定 {} 的父目录。", target.display()))?;
-    fs::create_dir_all(parent)
-        .map_err(|error| format!("无法创建 AI 配置目录 {}：{error}", parent.display()))?;
-
-    let tmp = crate::library::atomic_temp_path(target);
-    let backup = crate::library::atomic_backup_path(target);
-    let json = serde_json::to_string_pretty(value)
-        .map_err(|error| format!("AI 配置序列化失败：{error}"))?;
-
-    {
-        let mut file = crate::storage::create_file(guard, &tmp)
-            .map_err(|error| format!("无法写入 {}：{error}", tmp.display()))?;
-        file.write_all(json.as_bytes())
-            .map_err(|error| format!("无法写入 {}：{error}", tmp.display()))?;
-        file.write_all(b"\n")
-            .map_err(|error| format!("无法写入 {}：{error}", tmp.display()))?;
-        file.sync_all()
-            .map_err(|error| format!("无法同步 {}：{error}", tmp.display()))?;
-    }
-
-    if target.exists() {
-        crate::storage::rename(guard, target, &backup).map_err(|error| {
-            let _ = crate::storage::remove_file(guard, &tmp);
-            format!(
-                "无法备份旧 AI 配置 {} 到 {}：{error}",
-                target.display(),
-                backup.display()
-            )
-        })?;
-    }
-
-    if let Err(error) = crate::storage::rename(guard, &tmp, target) {
-        if backup.exists() {
-            let _ = crate::storage::rename(guard, &backup, target);
-        }
-        let _ = crate::storage::remove_file(guard, &tmp);
-        return Err(format!("无法保存 AI 配置 {}：{error}", target.display()));
-    }
-
-    if backup.exists() {
-        let _ = crate::storage::remove_file(guard, backup);
-    }
-    Ok(())
 }
 
 fn ai_config_path(guard: &crate::storage::StorageGuard) -> Result<PathBuf, String> {

@@ -9,7 +9,7 @@ import type { SearchPageCommit } from "../search/search-state.ts";
 import { invoke } from "../../platform/runtime-api.ts";
 import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLAYBACK_STATE_SAVE_INTERVAL_MS } from "../../shared/controller-runtime.ts";
-import { HIRES_AUDIO_ID, createProgressRecorder, isHiresDecodeError, lufsToGain, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio } from "./playback-policy.ts";
+import { HIRES_AUDIO_ID, audioFailure, createProgressRecorder, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio, sourceUnloadable } from "./playback-policy.ts";
 import { clearPlaybackNotice, showPlaybackNotice } from "./playback-notice.ts";
 import type { PageSelection } from "../tracks/track-list-model.ts";
 import type { QueueInput } from "./playback-queue-state.ts";
@@ -24,6 +24,7 @@ type PlaybackStartPage = Partial<Omit<CommandContract.VideoPage, "page" | "cid">
 
 let cacheRequestPromise: Promise<void> | null = null;
 let recoveryPromise: Promise<void> | null = null;
+let recoveredAt = 0;
 
 type AudioSource = Pick<CommandContract.AudioResponse, "audioUrl" | "audioId" | "isFallback"> & {
   availableAudioIds?: readonly number[];
@@ -210,6 +211,15 @@ function clearPendingResume() {
   getSessionActions().setResumeInProgress(false);
 }
 
+// 停在当前歌曲并记住位置；播放键、快捷键和点击当前歌曲都会从这里重新取流。
+function holdForRetry(positionSeconds: number) {
+  audio.pause();
+  if (getSessionSnapshot().pendingResume) return;
+  const page = currentVideoPage();
+  const { page: number = null, cid = null } = page ?? getSessionSnapshot().currentPages[0] ?? {};
+  getSessionActions().setPendingResume({ positionSeconds, page: number, cid, ...(page || positionSeconds > 0 ? {} : { startNewTrack: true }) });
+}
+
 function savePlaybackState() {
   persistPlaybackState(false);
 }
@@ -289,7 +299,14 @@ function restartRememberedPlayback(): void {
   clearPlaybackNotice();
 }
 
+// 导入备份期间保留磁盘上的播放状态；成功后页面随即刷新，当前队列不能再写回。
+let playbackStateHeld = false;
+function holdPlaybackState(held: boolean) {
+  playbackStateHeld = held;
+}
+
 function persistPlaybackState(onUnload: boolean) {
+  if (playbackStateHeld) return;
   getSessionActions().setLastSavedAt(Date.now());
   if (getQueueSnapshot().queue.length === 0) {
     pendingPlaybackClears++;
@@ -520,7 +537,7 @@ async function replaceAudioAndSeek(
   const endPadding = ownsSource ? 0 : 1;
   const maxPosition = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - endPadding) : position;
   audio.currentTime = Math.min(Math.max(0, position), maxPosition);
-  if (playing) await audio.play();
+  if (playing) await playUntilError(audio);
   return isCurrent() ? null : "after play";
 }
 
@@ -543,7 +560,7 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
   try {
     const info = await invoke("prepare_audio", {
       ...(quality.preference !== "highest" ? { quality: quality.preference } : {}),
-      ...(quality.audioId !== null ? { audioId: quality.audioId } : {}),
+      ...(quality.audioId !== null && (startedAuthenticated || quality.audioId !== HIRES_AUDIO_ID) ? { audioId: quality.audioId } : {}),
       ...(supportsHiresPlayback() ? {} : { allowHires: false }),
       bvId: video.bvid,
       cid: page?.cid ?? null,
@@ -555,6 +572,10 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
     if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl || accountStale()) {
       refundRecoveryAttempt(version);
       window.recordPlaybackDiag("audio-recovery", "abandoned after prepare_audio");
+      if (getRequestActions().isCurrent(version) && accountStale()) {
+        holdForRetry(position);
+        setPlaybackStatus("账号状态已变更，请重新播放。");
+      }
       return;
     }
     const abandoned = await replaceAudioAndSeek(version, info, quality.preference, () => ({ position, playing: wasPlaying }));
@@ -563,6 +584,7 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
       window.recordPlaybackDiag("audio-recovery", `abandoned ${abandoned}`);
       return;
     }
+    recoveredAt = performance.now();
     window.recordPlaybackDiag("audio-recovery", `success attempt=${getSessionSnapshot().recoveryAttempts}`);
   } catch (error) {
     if (!getRequestActions().isCurrent(version) || String(error).includes("audio resolution was cancelled")) {
@@ -570,7 +592,10 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
       window.recordPlaybackDiag("audio-recovery", `abandoned: ${error}`);
       return;
     }
+    // 用户在缓冲时暂停，音源仍可用。
+    if (audio.paused && error instanceof DOMException && error.name === "AbortError") return;
     window.recordPlaybackDiag("audio-recovery", `failed: ${error}`);
+    holdForRetry(position);
     showPlaybackNotice(`${playbackFailureMessage(error)}，播放已中断。`, { persistent: true });
   }
 }
@@ -582,7 +607,6 @@ async function fallbackFromHiresDecodeError(version: number, sourceUrl: string, 
   }
   const video = getQueueActions().activeTrack();
   if (!video) return;
-  hiresRuntimeUnsupported = true;
   const page = currentVideoPage();
   const currentQuality = getApplicationStore().getState().playbackDisplay.audioQuality;
   const startedAccount = getApplicationStore().getState().account;
@@ -606,8 +630,13 @@ async function fallbackFromHiresDecodeError(version: number, sourceUrl: string, 
     });
     if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl || accountStale()) {
       window.recordPlaybackDiag("audio-hires-fallback", "abandoned after prepare_audio");
+      if (getRequestActions().isCurrent(version) && accountStale()) {
+        holdForRetry(position);
+        setPlaybackStatus("账号状态已变更，请重新播放。");
+      }
       return;
     }
+    hiresRuntimeUnsupported = true;
     const abandoned = await replaceAudioAndSeek(version, info, currentQuality.preference, () => ({ position, playing: wasPlaying }));
     if (abandoned) {
       window.recordPlaybackDiag("audio-hires-fallback", `abandoned ${abandoned}`);
@@ -620,7 +649,9 @@ async function fallbackFromHiresDecodeError(version: number, sourceUrl: string, 
       window.recordPlaybackDiag("audio-hires-fallback", `abandoned: ${error}`);
       return;
     }
+    if (audio.paused && error instanceof DOMException && error.name === "AbortError") return;
     window.recordPlaybackDiag("audio-hires-fallback", `failed: ${error}`);
+    holdForRetry(position);
     showPlaybackNotice(`${playbackFailureMessage(error)}，播放已中断。`, { persistent: true });
   }
 }
@@ -740,6 +771,9 @@ async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) 
           showPlaybackNotice(hiresFailed ? "当前系统无法解码 Hi-Res 无损，已恢复原音质" : "切换音质失败，已恢复原音质", hiresFailed ? { kind: "info" } : undefined);
         }
       } catch {
+        // 原音源也连不上，不能认定是解码失败。
+        if (hiresFailed) hiresRuntimeUnsupported = false;
+        if (ownsSource() && audio.error) holdForRetry(swap.intent.position);
         if (ownsSource() && choice === qualityChoice) showPlaybackNotice("切换音质失败，播放已中断。", { persistent: true });
       }
     } finally {
@@ -760,7 +794,8 @@ function handleAudioRecoveryError(event: Event) {
   if (!isCurrent) return;
   const activeQuality = getApplicationStore().getState().playbackDisplay.audioQuality;
   if (isHiresDecodeError(activeQuality.audioId, audio.error?.code) && !hiresRuntimeUnsupported) {
-    if (recoveryPromise) return;
+    // 首次加载时音源不可用，由 loadCurrentTrack 先重新取流再判断。
+    if (recoveryPromise || (audio.error?.code === 4 && getSearchSnapshot().playbackBusy)) return;
     const sourceUrl = audio.currentSrc;
     const position = audio.currentTime;
     const wasPlaying = getSessionSnapshot().playbackIntended || getSessionSnapshot().playingAudioVersion !== version;
@@ -779,10 +814,12 @@ function handleAudioRecoveryError(event: Event) {
     return;
   }
   if (!shouldRecoverAudio(audio.error?.code, isCurrent, getSessionSnapshot().playingAudioVersion === version, attempts)) {
-    if (audio.error?.code === 2 && isCurrent && getSessionSnapshot().playingAudioVersion === version && attempts >= MAX_AUDIO_RECOVERIES) {
-      window.recordPlaybackDiag("audio-recovery", "limit reached");
-      showPlaybackNotice(`${playbackFailureMessage("request failed")}，播放已中断。`, { persistent: true });
-    }
+    // 加载期间的错误由 loadCurrentTrack 处理。
+    if (!audio.error || getSearchSnapshot().playbackBusy) return;
+    if (audio.error.code === 2 && attempts >= MAX_AUDIO_RECOVERIES) window.recordPlaybackDiag("audio-recovery", "limit reached");
+    const message = `${playbackFailureMessage(audioFailure(audio.error.code))}，播放已中断。`;
+    holdForRetry(audio.currentTime);
+    showPlaybackNotice(message, { persistent: true });
     return;
   }
   const sourceUrl = audio.currentSrc;
@@ -859,8 +896,9 @@ async function loadCurrentTrack({
   startPage = null,
   resumePosition = null,
   randomStartPage = false,
+  sourceRetried = false,
   onRequestStarted,
-}: { onRequestStarted?: (version: number) => void; keepPage?: boolean; startPage?: PlaybackStartPage | null; resumePosition?: number | null; randomStartPage?: boolean } = {}) {
+}: { sourceRetried?: boolean; onRequestStarted?: (version: number) => void; keepPage?: boolean; startPage?: PlaybackStartPage | null; resumePosition?: number | null; randomStartPage?: boolean } = {}) {
   let owner = getQueueSnapshot().queue[getQueueSnapshot().currentIndex];
   let video = getQueueActions().activeTrack();
   if (!video) {
@@ -972,6 +1010,7 @@ async function loadCurrentTrack({
       return;
     }
     if (isAccountStale()) {
+      holdForRetry(resumePosition ?? 0);
       setPlaybackStatus("账号状态已变更，请重新播放。");
       return;
     }
@@ -980,6 +1019,7 @@ async function loadCurrentTrack({
       remembered = await readRememberedProgress(video.bvid);
       if (!getRequestActions().isCurrent(requestVersion)) return;
       if (isAccountStale()) {
+        holdForRetry(resumePosition ?? 0);
         setPlaybackStatus("账号状态已变更，请重新播放。");
         return;
       }
@@ -992,7 +1032,6 @@ async function loadCurrentTrack({
       ? remembered?.pages.find(point => progressPageMatches(progressPage, point))?.positionSeconds
       : undefined;
 
-    getRequestActions().resetFailures();
     if (previousAudioId !== (info.audioId ?? null)) {
       getSessionActions().setCacheRequested(false);
       getSessionActions().setLoudnessAnalyzed(false);
@@ -1089,8 +1128,9 @@ async function loadCurrentTrack({
     }
 
     try {
-      await audio.play();
+      await playUntilError(audio);
       if (getRequestActions().isCurrent(requestVersion)) {
+        getRequestActions().resetFailures();
         setPlaybackStatus("在线播放中。");
         if (resumedAt !== null && progressMode() !== "off") {
           const [seconds, minutes, hours] = [Math.floor(resumedAt) % 60, Math.floor(resumedAt / 60) % 60, Math.floor(resumedAt / 3600)];
@@ -1101,8 +1141,7 @@ async function loadCurrentTrack({
     } catch (error) {
       if (getRequestActions().isCurrent(requestVersion)) {
         if (info.audioId === HIRES_AUDIO_ID && !hiresRuntimeUnsupported && (
-          isHiresDecodeError(info.audioId, audio.error?.code) ||
-          (error instanceof DOMException && error.name === "NotSupportedError")
+          audio.error?.code === 3 || (sourceRetried && sourceUnloadable(audio, error))
         )) {
           if (!recoveryPromise) {
             const sourceUrl = info.audioUrl;
@@ -1115,22 +1154,47 @@ async function loadCurrentTrack({
           }
           return;
         }
+        if (recoveryPromise) return;
+        if (audio.error || (error instanceof DOMException && error.name === "NotSupportedError")) throw error;
+        getRequestActions().resetFailures();
         setPlaybackStatus("音频已就绪，点击播放。");
       }
       if (resumePosition !== null) {
         console.warn("restored audio could not start playing:", error);
       }
     }
-  } catch (error) {
+  } catch (cause) {
     if (!getRequestActions().isCurrent(requestVersion)) {
       return;
     }
+    // 本次加载开始时已清除旧的媒体错误，此处的错误必属于当前音源。
+    const error = audio.error ? audioFailure(audio.error.code) : cause;
 
     if (isAccountStale()) {
+      holdForRetry(resumePosition ?? 0);
       setPlaybackStatus("账号状态已变更，请重新播放。");
       return;
     }
     if (String(error).includes("audio resolution was cancelled")) return;
+    // 重新取流一次：断网或受限会在取流时报出，仍无法加载才是音源本身的问题。
+    if (!sourceRetried && sourceUnloadable(audio, cause)) {
+      await loadCurrentTrack({ keepPage: currentVideoPage() !== null, resumePosition, sourceRetried: true, onRequestStarted });
+      return;
+    }
+    const environment = audio.error
+      ? (audio.error.code === 2 ? playbackFailureMessage(error) : "")
+      : environmentFailure(error);
+    const failure = playbackFailureMessage(error);
+    const reason = environment || (resumePosition !== null && failure.includes("暂时") ? failure : "");
+    if (reason) {
+      const reached = getRequestSnapshot().activeAudioVersion === requestVersion ? audio.currentTime : 0;
+      const position = reached || (resumePosition ?? 0);
+      holdForRetry(position);
+      const message = `${reason}，${position > 0 ? "已保留播放进度" : "已停在当前歌曲"}，点击播放重试。`;
+      setPlaybackStatus(message);
+      showPlaybackNotice(message, { persistent: true });
+      return;
+    }
     if (resumePosition !== null) {
       clearPendingResume();
       console.warn(`restore playback failed for ${video.bvid}:`, error);
@@ -1155,6 +1219,7 @@ async function loadCurrentTrack({
       MAX_CONSECUTIVE_RESOLVE_FAILURES
     ) {
       const message = "队列中多首无法播放，已停止。";
+      holdForRetry(0);
       setPlaybackStatus(message);
       showPlaybackNotice(message, { persistent: true });
       return;
@@ -1170,6 +1235,7 @@ async function loadCurrentTrack({
       showPlaybackNotice(`${playbackFailureMessage(error)}，已自动跳过。`);
     } else {
       const message = `${playbackFailureMessage(error)}，队列中没有可继续播放的内容。`;
+      holdForRetry(0);
       setPlaybackStatus(message);
       showPlaybackNotice(message, { persistent: true });
     }
@@ -1181,9 +1247,11 @@ async function loadCurrentTrack({
 }
 
 async function resumePendingPlayback() {
-  if (!getSessionSnapshot().pendingResume || getSessionSnapshot().resumeInProgress || audio.currentSrc) {
+  if (!getSessionSnapshot().pendingResume || getSessionSnapshot().resumeInProgress || (audio.src && !audio.error)) {
     return;
   }
+  getRequestActions().resetFailures();
+  clearPlaybackNotice();
   const resume = { ...getSessionSnapshot().pendingResume };
   if (resume.startNewTrack) {
     clearPendingResume();
@@ -1261,7 +1329,9 @@ function playListItem(
     (source !== "search" && source !== "collection" || getQueueSnapshot().queueSearchVersion === searchVersion) &&
     (source !== "playlist" || getQueueSnapshot().playlistId === playlistId);
   if (isCurrentQueueItem) {
-    if (audio.paused) {
+    if (getSessionSnapshot().pendingResume) {
+      void resumePendingPlayback();
+    } else if (audio.paused) {
       void audio.play().catch(() => {});
     }
     return;
@@ -1578,6 +1648,8 @@ resumePlayPauseButton?.addEventListener("click", (event) => {
 function initPlaybackPersistenceAndCache() {
 audio.addEventListener("timeupdate", event => {
   saveRememberedProgress("tick", event);
+  // 恢复后稳定播放 30 秒即归还次数，长视频可多次应对链接过期。
+  if (getSessionSnapshot().recoveryAttempts > 0 && !recoveryPromise && !audio.paused && performance.now() - recoveredAt >= 30_000) getSessionActions().setRecoveryAttempts(0);
   const now = Date.now();
   if (now - getSessionSnapshot().lastPlaybackStateSavedAt >= PLAYBACK_STATE_SAVE_INTERVAL_MS) {
     savePlaybackState();
@@ -1654,4 +1726,4 @@ installPlaybackCallbacks({
 }
 
 
-export { appendVideosToQueue, clearRememberedProgress, flushPlaybackProgressOnClose, removeQueueEntries, restartRememberedPlayback, saveRememberedProgress, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };
+export { appendVideosToQueue, clearRememberedProgress, flushPlaybackProgressOnClose, removeQueueEntries, restartRememberedPlayback, saveRememberedProgress, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };

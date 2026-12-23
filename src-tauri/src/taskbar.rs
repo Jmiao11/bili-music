@@ -118,7 +118,7 @@ mod platform {
         unsafe {
             OutputDebugStringW(PCWSTR(wide.as_ptr()));
         }
-        eprintln!("{message}");
+        log_failure!("{message}");
     }
 
     fn log_failure<T>(step: &str, result: Result<T>) -> Result<T> {

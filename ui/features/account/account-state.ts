@@ -12,6 +12,8 @@ type AccountAdapter = {
   report: (level: "warn" | "error", message: string, error: unknown) => void;
 };
 
+const QR_RETRYING = "暂时无法查询扫码状态，正在重试…";
+
 type QrUiState = "idle" | "loading" | "waiting" | "scanned" | "authenticated" | "expired" | "restricted" | "error";
 
 type QrSessionState = {
@@ -271,7 +273,8 @@ function createAccountActions(
         patch({ qr: { ...current.qr, state: "waiting", message: result.message || "请使用哔哩哔哩 App 扫码登录" } });
         return "waiting";
       }
-      patch({ qr: { ...current.qr, state: "error", message: result.message || "登录状态查询失败，请重试" } });
+      // 二维码仍有效，保留当前状态继续轮询。
+      patch({ qr: { ...current.qr, message: QR_RETRYING } });
       return "error";
     } catch (error) {
       const current = read();
@@ -282,8 +285,8 @@ function createAccountActions(
       patch({
         qr: {
           ...current.qr,
-          state: restricted ? "restricted" : "error",
-          message: restricted ? "当前请求暂时受限，请稍后再试" : accountErrorText(error, "登录状态查询失败，请重试"),
+          ...(restricted ? { state: "restricted" as const } : {}),
+          message: restricted ? "当前请求暂时受限，请稍后再试" : QR_RETRYING,
         },
       });
       adapter.report("warn", "account_qr_poll failed:", error);

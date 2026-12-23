@@ -412,6 +412,27 @@ async fn same_source_auto_is_serialized_and_detach_blocks_late_commit() {
 }
 
 #[tokio::test]
+async fn incomplete_source_is_not_requested_on_every_automatic_refresh() {
+    use LinkedRefreshStatus::*;
+    let partial = fav(vec![video(1)], 2, false);
+    let m = Mock::new(vec![
+        partial.clone(),
+        partial,
+        fav(vec![video(1)], 1, false),
+    ])
+    .await;
+    let id = m.create(Target::Favorite(8), false).await.playlist.id;
+    for _ in 0..3 {
+        let result = m.refresh(&id, false).await;
+        assert_eq!(result.status, Incomplete);
+        assert!(result.message.is_some());
+    }
+    assert_eq!(m.requests.lock().unwrap().len(), 2);
+    assert_eq!(m.refresh(&id, true).await.status, UpToDate);
+    assert_eq!(m.requests.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
 async fn guest_lists_and_private_watch_later_use_separate_requests_and_detect_drift() {
     let season = |page, total| {
         ok(

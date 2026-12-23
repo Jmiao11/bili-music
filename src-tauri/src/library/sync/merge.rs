@@ -2,7 +2,7 @@
 
 use super::super::entries::LibraryEntry;
 use super::super::favorites::FavoritesFile;
-use super::super::history::{PlayHistoryFile, PlayHistoryItem};
+use super::super::history::{PlayHistoryFile, PlayHistoryItem, MAX_PLAY_HISTORY_ITEMS};
 use super::super::playlists::{Playlist, PlaylistSource, PlaylistsFile};
 use super::super::VERSION;
 use super::meta::{
@@ -792,6 +792,7 @@ fn merge_history(
                     .cmp(&y.bvid.to_ascii_lowercase())
             })
     });
+    items.truncate(MAX_PLAY_HISTORY_ITEMS);
 
     let mut times = BTreeMap::new();
     if let Some(c) = cleared_at {
@@ -834,6 +835,7 @@ pub fn merge(a: &SyncState, b: &SyncState) -> SyncState {
     }
 }
 
+#[cfg(test)]
 fn insert_tombstone(list: &mut Vec<Tombstone>, key: String, at: u64) {
     if let Some(existing) = list.iter_mut().find(|t| t.key == key) {
         existing.at = existing.at.max(at);
@@ -841,146 +843,6 @@ fn insert_tombstone(list: &mut Vec<Tombstone>, key: String, at: u64) {
         list.push(Tombstone { key, at });
     }
     list.sort_by(|a, b| a.key.cmp(&b.key));
-}
-
-pub fn infer_deletions(
-    local: &SyncState,
-    remote: &SyncState,
-    last_synced_at: Option<u64>,
-) -> (SyncState, SyncState) {
-    let Some(since) = last_synced_at.and_then(validate_ts_ms) else {
-        return (local.clone(), remote.clone());
-    };
-    let mut local_out = local.clone();
-    let mut remote_out = remote.clone();
-
-    let local_tomb_keys: HashSet<String> = local.tombstones.iter().map(|t| t.key.clone()).collect();
-    let remote_tomb_keys: HashSet<String> =
-        remote.tombstones.iter().map(|t| t.key.clone()).collect();
-
-    // Favorites
-    let local_favs: HashMap<String, u64> = local
-        .snapshot
-        .favorites
-        .items
-        .iter()
-        .map(|e| {
-            let k = e.key();
-            let t = valid_time_from_map(&local.snapshot.favorites.times, &fav_entry_key(&k))
-                .unwrap_or_else(|| ts_or_zero(e.added_at()));
-            (k, t)
-        })
-        .collect();
-    let remote_favs: HashMap<String, u64> = remote
-        .snapshot
-        .favorites
-        .items
-        .iter()
-        .map(|e| {
-            let k = e.key();
-            let t = valid_time_from_map(&remote.snapshot.favorites.times, &fav_entry_key(&k))
-                .unwrap_or_else(|| ts_or_zero(e.added_at()));
-            (k, t)
-        })
-        .collect();
-
-    for (k, t) in &local_favs {
-        let tomb_key = fav_entry_key(k);
-        if *t <= since && !remote_favs.contains_key(k) && !remote_tomb_keys.contains(&tomb_key) {
-            insert_tombstone(&mut remote_out.tombstones, tomb_key, since);
-        }
-    }
-    for (k, t) in &remote_favs {
-        let tomb_key = fav_entry_key(k);
-        if *t <= since && !local_favs.contains_key(k) && !local_tomb_keys.contains(&tomb_key) {
-            insert_tombstone(&mut local_out.tombstones, tomb_key, since);
-        }
-    }
-
-    // Playlists
-    let local_pls: HashMap<&str, (&Playlist, u64)> = local
-        .snapshot
-        .playlists
-        .playlists
-        .iter()
-        .map(|pl| {
-            let t = valid_time_from_map(&local.snapshot.playlists.times, &playlist_key(&pl.id))
-                .unwrap_or_else(|| ts_or_zero(&pl.created_at));
-            (pl.id.as_str(), (pl, t))
-        })
-        .collect();
-    let remote_pls: HashMap<&str, (&Playlist, u64)> = remote
-        .snapshot
-        .playlists
-        .playlists
-        .iter()
-        .map(|pl| {
-            let t = valid_time_from_map(&remote.snapshot.playlists.times, &playlist_key(&pl.id))
-                .unwrap_or_else(|| ts_or_zero(&pl.created_at));
-            (pl.id.as_str(), (pl, t))
-        })
-        .collect();
-
-    for (&pid, &(_, t)) in &local_pls {
-        let tomb_key = playlist_key(pid);
-        if t <= since && !remote_pls.contains_key(pid) && !remote_tomb_keys.contains(&tomb_key) {
-            insert_tombstone(&mut remote_out.tombstones, tomb_key, since);
-        }
-    }
-    for (&pid, &(_, t)) in &remote_pls {
-        let tomb_key = playlist_key(pid);
-        if t <= since && !local_pls.contains_key(pid) && !local_tomb_keys.contains(&tomb_key) {
-            insert_tombstone(&mut local_out.tombstones, tomb_key, since);
-        }
-    }
-
-    // Playlist items when both playlists exist
-    for (&pid, &(lpl, _)) in &local_pls {
-        let Some(&(rpl, _)) = remote_pls.get(pid) else {
-            continue;
-        };
-        let l_items: HashMap<String, u64> = lpl
-            .items
-            .iter()
-            .map(|e| {
-                let k = e.key();
-                let t = valid_time_from_map(
-                    &local.snapshot.playlists.times,
-                    &playlist_item_key(pid, &k),
-                )
-                .unwrap_or_else(|| ts_or_zero(e.added_at()));
-                (k, t)
-            })
-            .collect();
-        let r_items: HashMap<String, u64> = rpl
-            .items
-            .iter()
-            .map(|e| {
-                let k = e.key();
-                let t = valid_time_from_map(
-                    &remote.snapshot.playlists.times,
-                    &playlist_item_key(pid, &k),
-                )
-                .unwrap_or_else(|| ts_or_zero(e.added_at()));
-                (k, t)
-            })
-            .collect();
-
-        for (k, t) in &l_items {
-            let tomb_key = playlist_item_key(pid, k);
-            if *t <= since && !r_items.contains_key(k) && !remote_tomb_keys.contains(&tomb_key) {
-                insert_tombstone(&mut remote_out.tombstones, tomb_key, since);
-            }
-        }
-        for (k, t) in &r_items {
-            let tomb_key = playlist_item_key(pid, k);
-            if *t <= since && !l_items.contains_key(k) && !local_tomb_keys.contains(&tomb_key) {
-                insert_tombstone(&mut local_out.tombstones, tomb_key, since);
-            }
-        }
-    }
-
-    (local_out, remote_out)
 }
 
 pub fn prune_tombstones(
@@ -1510,6 +1372,35 @@ mod tests {
     }
 
     #[test]
+    fn merged_history_keeps_only_the_newest_items_up_to_the_local_limit() {
+        let history = |offset: u64| {
+            let mut state = SyncState::default();
+            state.snapshot.history.items = (0..200)
+                .map(|n| PlayHistoryItem {
+                    bvid: format!("BV{:010}", n * 2 + offset),
+                    title: "播放".into(),
+                    uploader: "u".into(),
+                    music_metadata: None,
+                    thumbnail_url: String::new(),
+                    duration_seconds: 10,
+                    last_played_at: (BASE_TS + n * 2 + offset).to_string(),
+                    count: 1,
+                    last_cid: None,
+                    last_page: None,
+                    last_part_name: None,
+                })
+                .collect();
+            state
+        };
+        let (a, b) = (history(0), history(1));
+        let items = merge(&a, &b).snapshot.history.items;
+        assert_eq!(items.len(), 200);
+        assert_eq!(items[0].bvid, "BV0000000399");
+        assert_eq!(items[199].bvid, "BV0000000200");
+        assert!(items == merge(&b, &a).snapshot.history.items);
+    }
+
+    #[test]
     fn history_remote_future_clock_skew_and_invalid_do_not_override_local_play() {
         let one_hour_ahead = BASE_TS + 3_600_000;
         let mut remote = SyncState::default();
@@ -1670,33 +1561,7 @@ mod tests {
     }
 
     #[test]
-    fn rule_15_and_16_infer_and_prune_with_valid_timestamps() {
-        let mut local = SyncState::default();
-        local.snapshot.favorites.items = vec![
-            video_track("BV1rW4y1Q7o7", "同步前已有", BASE_TS),
-            video_track("BV1gB7m6eEHm", "同步后新增", BASE_TS + 250),
-        ];
-        local
-            .snapshot
-            .favorites
-            .times
-            .insert(fav_entry_key("video:bv1rw4y1q7o7"), BASE_TS);
-        local
-            .snapshot
-            .favorites
-            .times
-            .insert(fav_entry_key("video:bv1gb7m6eehm"), BASE_TS + 250);
-
-        let remote = SyncState::default();
-        let (_, ir) = infer_deletions(&local, &remote, Some(BASE_TS + 100));
-        assert_eq!(
-            ir.tombstones,
-            vec![Tombstone {
-                key: fav_entry_key("video:bv1rw4y1q7o7"),
-                at: BASE_TS + 100
-            }]
-        );
-
+    fn rule_16_prunes_with_valid_timestamps() {
         let now = BASE_TS + TOMBSTONE_TTL_MS + 10_000;
         let tombs = vec![
             Tombstone {

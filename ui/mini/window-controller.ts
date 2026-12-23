@@ -1,5 +1,6 @@
 import { ACCENT_COLORS } from "../features/settings/settings-state.ts";
 import { createMiniRenderer } from "./root-mount.ts";
+import { installErrorLog } from "../platform/error-log.ts";
 import type { DynamicBackgroundPresentation } from "../features/settings/dynamic-background.ts";
 import type { MiniView, MiniCallbacks } from "./view-model.ts";
 const MINI_POSITION_KEY = "bilibili-music.mini-player-position";
@@ -333,6 +334,7 @@ function startMiniPlayerWindow() {
   if (!tauri?.event || !tauri?.core?.invoke || !tauri?.window) {
     return;
   }
+  installErrorLog(window, tauri.core.invoke);
   const controller = createMiniPlayerController({
     eventApi: tauri.event,
     invoke: tauri.core.invoke,

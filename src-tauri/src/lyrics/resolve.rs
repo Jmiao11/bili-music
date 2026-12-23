@@ -537,7 +537,10 @@ async fn hint_for(
         let guard = crate::storage::lock_storage()?;
         if path.try_exists().map_err(|_| "无法检查歌词提示缓存")? {
             let bytes = crate::storage::read(&guard, &path).map_err(|_| "无法读取歌词提示缓存")?;
-            return serde_json::from_slice(&bytes).map_err(|_| "歌词提示格式异常".into());
+            // 坏的提示缓存不能挡住重新识别，继续请求并覆盖。
+            if let Ok(hint) = serde_json::from_slice(&bytes) {
+                return Ok(hint);
+            }
         }
     }
     check_current(Some(generation))?;
@@ -766,25 +769,39 @@ async fn resolve(
         && !state.blocked
         && state.plain.is_none()
         && options.sources().any(|s| !state.failed.contains(&s))
-        && crate::ai::lyrics_ai_configured()?
     {
-        let hint = hint_for(bvid, cid, &input, generation).await?;
-        let assisted = matching::with_hint(&input, &hint.title, &hint.artist, &hint.version);
-        let retry = find(
-            &input,
-            &identity,
-            Some(&assisted),
-            &options,
-            Some(generation),
-            &mut state,
-        )
-        .await?;
-        if retry.0.confidence == "skip"
-            || retry.1.is_some()
-            || result.as_ref().is_none_or(|(m, _)| m.candidates.is_empty())
-        {
-            assisted_query = true;
-            result = Some(retry);
+        let hint = match crate::ai::lyrics_ai_configured() {
+            Ok(true) => hint_for(bvid, cid, &input, generation).await.map(Some),
+            Ok(false) => Ok(None),
+            Err(error) => Err(error),
+        };
+        let hint = match hint {
+            // 自动 AI 只是补充，失败时沿用首轮候选；主动重试才报告失败。
+            Err(error) if !options.use_ai => {
+                check_current(Some(generation))?;
+                log_failure!("自动 AI 歌词识别失败：{error}");
+                None
+            }
+            hint => hint?,
+        };
+        if let Some(hint) = hint {
+            let assisted = matching::with_hint(&input, &hint.title, &hint.artist, &hint.version);
+            let retry = find(
+                &input,
+                &identity,
+                Some(&assisted),
+                &options,
+                Some(generation),
+                &mut state,
+            )
+            .await?;
+            if retry.0.confidence == "skip"
+                || retry.1.is_some()
+                || result.as_ref().is_none_or(|(m, _)| m.candidates.is_empty())
+            {
+                assisted_query = true;
+                result = Some(retry);
+            }
         }
     }
     let (matched, lyrics) = result.ok_or("AI 配置不完整")?;

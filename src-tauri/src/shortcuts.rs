@@ -24,7 +24,7 @@ mod platform {
 
     #[cfg(debug_assertions)]
     fn log(message: impl std::fmt::Display) {
-        eprintln!("[shortcut] {message}");
+        log_failure!("[shortcut] {message}");
     }
 
     #[cfg(not(debug_assertions))]

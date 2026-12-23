@@ -1,5 +1,5 @@
 import type { HomeSnapshot } from "../../store/app-state.ts";
-import { displaySongTitle, normalizeDisplayTitle, songArtist, songTitle } from "../../shared/track-utils.ts";
+import { songArtist, songTitle, splitTitleTags } from "../../shared/track-utils.ts";
 import type { HomeFeed } from "./home-view.ts";
 
 type DiscoveryTrack = HomeSnapshot["ranking"][number];
@@ -74,71 +74,8 @@ function discoveryContent(home: HomeSnapshot) {
 
 type DisplayTitle = Readonly<{ title: string; tags: readonly string[]; normalizedKey: string }>;
 
-const tagGroups = {
-  "Hi-Res": ["hi-res", "hires", "hi-res无损"],
-  "4K": ["4k", "4k60fps", "4k 60fps", "4k超清", "4k修复", "4k修复版", "4k超清人声立体声", "8k", "hdr"],
-  "无损": ["无损", "无损音质", "高音质", "臻品母带", "flac", "杜比全景声", "立体声"],
-  "歌词": ["动态歌词", "滚动歌词", "歌词版", "中日字幕", "中文字幕", "双语字幕"],
-  "MV": ["官方mv", "official mv", "official video", "official music video", "mv", "完整版mv"],
-  "纯享": ["纯享", "纯享版", "完整版"],
-};
-const tagWords = Object.entries(tagGroups).flatMap(([tag, words]) => words.map(word => ({ word, tag })))
-  .sort((a, b) => b.word.length - a.word.length);
-
-function blockTags(block: string) {
-  let rest = block.slice(1, -1).normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
-  const tags: string[] = [];
-  while (rest) {
-    const match = tagWords.find(({ word }) => rest.startsWith(word) && /^(?:$|[ /·|])/.test(rest.slice(word.length)));
-    if (!match) return [];
-    tags.push(match.tag);
-    rest = rest.slice(match.word.length);
-    if (rest && !/^ *(?:[/·|] *)?[^ /·|]/.test(rest)) return [];
-    rest = rest.replace(/^ *(?:[/·|] *)?/, "");
-  }
-  return tags;
-}
-
-const edgeBlock = /【[^【】\[\]（）()]*】|\[[^【】\[\]（）()]*\]|（[^【】\[\]（）()]*）|\([^【】\[\]（）()]*\)/gu;
-
 function parseDisplayTitle(rawTitle: string): DisplayTitle {
-  const displayRaw = normalizeDisplayTitle(rawTitle);
-  let title = displayRaw.trim();
-  const leading: string[] = [], trailing: string[] = [];
-  const blocks = [...title.matchAll(edgeBlock)];
-  for (const match of blocks) {
-    if (!title.startsWith(match[0])) break;
-    const tags = blockTags(match[0]);
-    if (!tags.length) break;
-    leading.push(...tags);
-    title = title.slice(match[0].length).trimStart();
-  }
-  let bare = false;
-  while (title) {
-    const tail = title.match(/\s+(hi-res|4k(?:60fps)?)$/i);
-    if (tail) {
-      bare = true;
-      trailing.unshift(tail[1].toLowerCase() === "hi-res" ? "Hi-Res" : "4K");
-      title = title.slice(0, tail.index).trimEnd();
-      continue;
-    }
-    const block = blocks.pop()?.[0];
-    if (!block || !title.endsWith(block)) break;
-    const tags = blockTags(block);
-    if (!tags.length) break;
-    trailing.unshift(...tags);
-    title = title.slice(0, -block.length).trimEnd();
-  }
-  const song = displaySongTitle(title);
-  if (song !== title) {
-    title = song;
-    trailing.push("MV");
-  }
-  let tags = [...new Set([...leading, ...trailing])].slice(0, 2);
-  if ((bare && [...title].length < 2) || !/[\p{L}\p{N}]/u.test(title.replace(edgeBlock, ""))) {
-    title = displayRaw;
-    tags = [];
-  }
+  const { title, tags } = splitTitleTags(rawTitle);
   const normalizedKey = title.normalize("NFKC").toLowerCase().replace(/[\s\p{P}|~]+/gu, " ").trim();
   return { title, tags, normalizedKey };
 }

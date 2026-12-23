@@ -5,14 +5,16 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const BILIBILI_REFERER: &str = "https://www.bilibili.com";
 pub const DESKTOP_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+/// 网络黑洞时 yt-dlp 可能一直不退出。
+const YT_DLP_TIMEOUT: Duration = Duration::from_secs(90);
 const RESULT_PREFIX: &str = "__BILIBILI_AUDIO_RESULT__=";
 const STREAM_RESULT_PREFIX: &str = "__BILIBILI_AUDIO_STREAM__=";
 
@@ -125,7 +127,8 @@ pub enum AudioError {
     YtDlpSpawnFailed(io::Error),
     YtDlpOutputReadFailed(io::Error),
     Cancelled,
-    CookieRejected,
+    TimedOut,
+    CookieRejected { restricted: bool },
     YtDlpFailed { code: Option<i32>, details: String },
     InvalidMetadata(String),
     AudioFileMissing(PathBuf),
@@ -163,9 +166,11 @@ impl fmt::Display for AudioError {
                 write!(f, "failed to read yt-dlp output: {error}")
             }
             Self::Cancelled => write!(f, "audio resolution was cancelled"),
-            Self::CookieRejected => write!(
+            Self::TimedOut => write!(f, "yt-dlp request failed: timed out"),
+            Self::CookieRejected { restricted } => write!(
                 f,
-                "Bilibili rejected the cookie (HTTP 412 or login required). Export a fresh cookies.txt while logged in."
+                "Bilibili rejected the cookie ({}). Export a fresh cookies.txt while logged in.",
+                if *restricted { "HTTP 412" } else { "login required" }
             ),
             Self::YtDlpFailed { code, details } => {
                 write!(f, "yt-dlp failed with exit code {code:?}: {details}")
@@ -286,6 +291,10 @@ pub fn resolve_bilibili_audio_cancellable_with_page(
         return Err(AudioError::InvalidBvId(bv_id.to_owned()));
     }
 
+    // 先查 yt-dlp：没有它时提示 cookie 失效会误导用户。
+    if !yt_dlp_path().is_file() {
+        return Err(AudioError::YtDlpNotFound);
+    }
     let cookie_path = bilibili_cookie_path();
     validate_cookie(&cookie_path)?;
 
@@ -305,7 +314,7 @@ pub fn resolve_bilibili_audio_cancellable_with_page(
         .arg(result_template)
         .arg(video_url);
 
-    let stdout = run_yt_dlp_cancellable(&mut command, cancellation)?;
+    let stdout = run_yt_dlp_cancellable(&mut command, cancellation, YT_DLP_TIMEOUT)?;
     let json = stdout
         .lines()
         .rev()
@@ -343,6 +352,7 @@ fn bilibili_video_url(bv_id: &str, page: Option<u32>) -> String {
 
 fn configured_yt_dlp(cookie_path: &Path) -> Command {
     let mut command = Command::new(yt_dlp_path());
+    hide_console(&mut command);
     command
         .arg("--add-header")
         .arg(format!("Referer:{BILIBILI_REFERER}"))
@@ -351,6 +361,34 @@ fn configured_yt_dlp(cookie_path: &Path) -> Command {
         .arg("--cookies")
         .arg(cookie_path);
     command
+}
+
+/// 正式版是无控制台的 GUI 程序，不隐藏时每次兜底都会弹出黑色窗口。
+fn hide_console(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
+/// 单文件版 yt-dlp.exe 会再启动一个子进程，只结束引导进程会留下残留。
+fn stop_process(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        let mut taskkill = Command::new("taskkill");
+        hide_console(&mut taskkill);
+        let _ = taskkill
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn run_yt_dlp(command: &mut Command) -> Result<String, AudioError> {
@@ -368,6 +406,7 @@ fn run_yt_dlp(command: &mut Command) -> Result<String, AudioError> {
 fn run_yt_dlp_cancellable(
     command: &mut Command,
     cancellation: &AtomicBool,
+    timeout: Duration,
 ) -> Result<String, AudioError> {
     if cancellation.load(Ordering::Acquire) {
         return Err(AudioError::Cancelled);
@@ -392,13 +431,19 @@ fn run_yt_dlp_cancellable(
     let stdout_reader = thread::spawn(move || read_all(stdout));
     let stderr_reader = thread::spawn(move || read_all(stderr));
 
+    let started_at = Instant::now();
     let status = loop {
-        if cancellation.load(Ordering::Acquire) {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = stdout_reader.join();
-            let _ = stderr_reader.join();
-            return Err(AudioError::Cancelled);
+        let stopped = if cancellation.load(Ordering::Acquire) {
+            Some(AudioError::Cancelled)
+        } else if started_at.elapsed() >= timeout {
+            Some(AudioError::TimedOut)
+        } else {
+            None
+        };
+        // 不等读线程：残留子进程可能仍占着管道，读线程会在管道关闭后自行结束。
+        if let Some(error) = stopped {
+            stop_process(&mut child);
+            return Err(error);
         }
 
         match child.try_wait().map_err(AudioError::YtDlpSpawnFailed)? {
@@ -446,13 +491,17 @@ fn evaluate_yt_dlp_output(
             details
         );
         let lowercase_details = details.to_ascii_lowercase();
-        if details.contains("HTTP Error 412")
+        // 412/-352 是访问受限，与单个视频需要登录分开。
+        let restricted = details.contains("HTTP Error 412")
             || details.contains("Precondition Failed")
+            || details.contains("by server (412)")
+            || details.contains("by server (352)");
+        if restricted
             || lowercase_details.contains("sign in")
             || lowercase_details.contains("login required")
             || lowercase_details.contains("cookie")
         {
-            return Err(AudioError::CookieRejected);
+            return Err(AudioError::CookieRejected { restricted });
         }
 
         return Err(AudioError::YtDlpFailed {
@@ -546,7 +595,8 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
     use std::process::Command;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn cookie_status_only_reports_file_health() {
@@ -649,7 +699,51 @@ mod tests {
     fn skips_starting_yt_dlp_when_already_cancelled() {
         let cancelled = AtomicBool::new(true);
         let mut command = Command::new("an-executable-that-does-not-exist");
-        let result = run_yt_dlp_cancellable(&mut command, &cancelled);
+        let result = run_yt_dlp_cancellable(&mut command, &cancelled, Duration::MAX);
         assert!(matches!(result, Err(AudioError::Cancelled)));
+    }
+
+    // 父进程等待的子进程继承输出管道并继续运行，与单文件版 yt-dlp.exe 相同。
+    fn command_with_lingering_child() -> Command {
+        let mut command;
+        if cfg!(windows) {
+            command = Command::new("cmd");
+            command.args(["/C", "ping -n 11 127.0.0.1"]);
+        } else {
+            command = Command::new("sh");
+            command.args(["-c", "sleep 10 & wait"]);
+        }
+        command
+    }
+
+    #[test]
+    fn cancelling_yt_dlp_does_not_wait_for_its_lingering_child() {
+        let cancelled = AtomicBool::new(false);
+        let started_at = Instant::now();
+        let result = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(1500));
+                cancelled.store(true, Ordering::Release);
+            });
+            run_yt_dlp_cancellable(
+                &mut command_with_lingering_child(),
+                &cancelled,
+                Duration::MAX,
+            )
+        });
+        assert!(matches!(result, Err(AudioError::Cancelled)));
+        assert!(started_at.elapsed() < Duration::from_secs(6));
+    }
+
+    #[test]
+    fn yt_dlp_that_never_exits_is_stopped_at_the_deadline() {
+        let started_at = Instant::now();
+        let result = run_yt_dlp_cancellable(
+            &mut command_with_lingering_child(),
+            &AtomicBool::new(false),
+            Duration::from_millis(1500),
+        );
+        assert!(matches!(result, Err(AudioError::TimedOut)));
+        assert!(started_at.elapsed() < Duration::from_secs(6));
     }
 }

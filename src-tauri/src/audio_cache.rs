@@ -372,7 +372,12 @@ fn cached_file_path_for_analysis_at(
     }
     validate_cache_file_name(&item.file_name)?;
     let path = dir.join(&item.file_name);
-    Ok(path.is_file().then_some(path))
+    Ok(is_complete_file(&path, item.bytes).then_some(path))
+}
+
+/// 被截断的文件不能算命中，否则这首歌会一直播放失败。
+fn is_complete_file(path: &Path, bytes: u64) -> bool {
+    fs::metadata(path).is_ok_and(|file| file.is_file() && file.len() == bytes)
 }
 
 enum CacheLookup {
@@ -413,7 +418,7 @@ fn inspect_cached_file_at(
     }
     validate_cache_file_name(&item.file_name)?;
     let file_path = dir.join(&item.file_name);
-    if file_path.is_file() {
+    if is_complete_file(&file_path, item.bytes) {
         let available_audio_ids = memo
             .map(|memo| {
                 PLAYABLE_AUDIO_IDS
@@ -462,7 +467,10 @@ fn lookup_cached_file_at(
     )? {
         CacheLookup::Hit(cached) => {
             lookup_file_name(&mut index, &cached.key, now_millis());
-            write_index_at(&path, &index)?;
+            // 访问时间只影响清理顺序；磁盘已满或只读时仍应播放缓存。
+            if let Err(error) = write_index_at(&path, &index) {
+                log_failure!("[audio-cache] access time write failed: {error}");
+            }
             Ok(Some(cached))
         }
         CacheLookup::Missing(key) => {
@@ -638,7 +646,7 @@ fn cache_status_at(dir: &Path, key: &str) -> Result<CachePreflight, String> {
     if index
         .items
         .iter()
-        .any(|item| item.key == key && dir.join(&item.file_name).is_file())
+        .any(|item| item.key == key && is_complete_file(&dir.join(&item.file_name), item.bytes))
     {
         return Ok(CachePreflight::AlreadyCached);
     }
@@ -1700,6 +1708,60 @@ mod tests {
             .unwrap()
             .items
             .is_empty());
+    }
+
+    #[test]
+    fn truncated_cache_file_is_not_a_hit_and_can_be_downloaded_again() {
+        let temp = TempDir::new();
+        let key = "BV1xx411c7mD:42:30280";
+        fs::write(temp.path().join(cache_file_name(key)), b"audio").unwrap();
+        let index_path = temp.path().join(INDEX_FILE);
+        let index = AudioCacheIndex {
+            enabled: true,
+            items: vec![item(key, 100, 1)],
+            ..AudioCacheIndex::default()
+        };
+        write_index_at(&index_path, &index).unwrap();
+
+        assert_eq!(
+            cached_file_path_for_analysis_at(temp.path(), key, None),
+            Ok(None)
+        );
+        assert!(matches!(
+            cache_status_at(temp.path(), key),
+            Ok(CachePreflight::Download { .. })
+        ));
+        assert!(lookup_cached_file_at(
+            temp.path(),
+            "BV1xx411c7mD",
+            Some(42),
+            AudioQuality::Highest,
+            None,
+            CacheScope::default()
+        )
+        .unwrap()
+        .is_none());
+        assert!(read_index_at(&index_path).unwrap().items.is_empty());
+    }
+
+    #[test]
+    fn cache_hit_survives_a_failed_access_time_write() {
+        let temp = TempDir::new();
+        quality_cache(temp.path(), &[30280]);
+        // 占住原子写入的临时路径，使索引写入必然失败。
+        fs::create_dir(crate::library::atomic_temp_path(
+            &temp.path().join(INDEX_FILE),
+        ))
+        .unwrap();
+        let hit = lookup_cached_file_at(
+            temp.path(),
+            "BV1xx411c7mD",
+            Some(42),
+            AudioQuality::Highest,
+            None,
+            CacheScope::default(),
+        );
+        assert!(hit.unwrap().is_some());
     }
 
     #[test]

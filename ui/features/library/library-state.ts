@@ -186,7 +186,10 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
         kind: folder.kind, mediaId: folder.mediaId, targetMid: folder.targetMid, collectionId: folder.collectionId,
         isPrivate: folder.isPrivate, url: folder.url,
       } : { kind: "bili-toview" });
-      if (!active()) return;
+      if (!active()) {
+        update({ playlists: result.playlists }, refreshFields("playlists"));
+        return;
+      }
       const id = result.playlist.id;
       folderVersion++;
       update({ playlists: result.playlists, selectedPlaylistId: id, ...(fromLink ? { session: finishedSession() } : {}) },

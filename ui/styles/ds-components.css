@@ -658,11 +658,6 @@
 .settings-card-status:empty {
   display: none;
 }
-.settings-card-note {
-  display: block;
-  padding-block: var(--ds-space-2) var(--ds-space-3);
-  color: var(--ds-text-3);
-}
 .settings-body > .appearance-status {
   margin: var(--ds-space-4) var(--ds-space-1) 0;
   color: var(--ds-text-2);

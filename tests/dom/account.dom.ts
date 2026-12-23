@@ -150,6 +150,98 @@ test("closing QR dialog or receiving expiry/risk stops polling immediately and s
   assert.equal(pollCount, 2);
 });
 
+test("temporary network errors keep the QR code and polling until a risk signal", async t => {
+  const h = await controlsSettingsFixture();
+  t.after(h.dispose);
+  const poll = (status: CommandContract.QrPollStatus) => () => ({ status, message: status, account: null });
+  const replies = [poll("scanned"), poll("error"), () => { throw new Error("network error"); }, poll("waiting"), poll("error"), poll("restricted")];
+  let polls = 0;
+  h.reply(async (command, args) => {
+    if (command === "account_qr_generate") return { key: "qr", qrSize: 29, qrPath: "M0 0h1v1H0z" };
+    if (command === "account_qr_poll") return replies[polls++]();
+    return settingsReply(command, args);
+  });
+  await h.fire(h.node("sidebar-account-button"), "click");
+  const seen: (string | undefined)[] = [];
+  for (let i = 0; i < 6; i++) {
+    await h.advance(2_000);
+    seen.push(h.node("account-qr-stage").dataset.qrState);
+    if (i === 1 || i === 2) assert.match(h.node("account-qr-status").textContent!, /正在重试/);
+  }
+  assert.deepEqual(seen, ["scanned", "scanned", "scanned", "waiting", "waiting", "restricted"]);
+  await h.advance(10_000);
+  assert.equal(polls, 6);
+});
+
+test("a late poll of the previous QR code does not stop the refreshed one", async t => {
+  const h = await controlsSettingsFixture();
+  t.after(h.dispose);
+  const late = deferred();
+  let generated = 0;
+  const polled: unknown[] = [];
+  h.reply(async (command, args = {}) => {
+    if (command === "account_qr_generate") return { key: `qr-${++generated}`, qrSize: 29, qrPath: "M0 0h1v1H0z" };
+    if (command === "account_qr_poll") {
+      polled.push(args.key);
+      return args.key === "qr-1" ? late.promise : { status: "authenticated", message: "登录成功", account: vipView() };
+    }
+    return settingsReply(command, args);
+  });
+  await h.fire(h.node("sidebar-account-button"), "click");
+  await h.advance(2_000);
+  await h.fire(h.node("account-qr-manual-refresh"), "click");
+  late.resolve({ status: "waiting", message: "等待扫码", account: null });
+  await h.microtasks();
+  await h.advance(2_000);
+  assert.deepEqual(polled, ["qr-1", "qr-2"]);
+  assert.equal(h.node("account-dialog-nickname").textContent, "无损听众");
+});
+
+test("dialog offers QR login on expiry and a retry when the saved login cannot be read", async t => {
+  const h = await controlsSettingsFixture();
+  t.after(h.dispose);
+  let view: CommandContract.AccountStatusView = { ...vipView(), status: "expired", notice: "登录已过期，请重新扫码" };
+  h.reply(async (command, args) => {
+    if (command === "refresh_account_profile") return view;
+    if (command === "account_qr_generate") return { key: "qr", qrSize: 29, qrPath: "M0 0h1v1H0z" };
+    return settingsReply(command, args);
+  });
+  const { account } = h.store.actions;
+  const generated = () => h.calls.filter(call => call.command === "account_qr_generate").length;
+  const open = () => h.fire(h.node("sidebar-account-button"), "click");
+  const close = () => h.fire(h.node("close-account-dialog-button"), "click");
+
+  account.applyView(vipView());
+  await open();
+  assert.ok(h.doc.getElementById("account-expired-banner"));
+  assert.equal(h.node("account-qr-stage").dataset.qrState, "waiting");
+  assert.equal(generated(), 1);
+  await close();
+
+  // 离线启动：凭据有效但没有资料，不显示二维码，可以重试。
+  view = { ...vipView(2), profile: null, health: "network_error", notice: "网络异常，暂未能刷新账号状态" };
+  account.applyView(view);
+  await open();
+  assert.match(h.node("account-load-notice").textContent!, /网络异常/);
+  assert.equal(generated(), 1);
+  view = vipView(2);
+  await h.fire(h.node("account-load-retry-button"), "click");
+  assert.equal(h.node("account-dialog-nickname").textContent, "无损听众");
+  await close();
+
+  // 钥匙串曾读取失败：打开窗口先重读，仍失败才显示原因并给出二维码。
+  account.applyView({ ...guestView("missing", 3), notice: "无法读取系统钥匙串" });
+  view = { ...guestView("missing", 3), notice: "无法读取系统钥匙串" };
+  await open();
+  assert.match(h.node("account-load-notice").textContent!, /钥匙串/);
+  assert.equal(generated(), 2);
+  await close();
+  view = vipView(3);
+  await open();
+  assert.equal(h.node("account-dialog-nickname").textContent, "无损听众");
+  assert.equal(generated(), 2);
+});
+
 test("logout clears account UI without interrupting active audio playback and updates settings auth display", async t => {
   const h = await controlsSettingsFixture();
   t.after(h.dispose);
@@ -456,6 +548,22 @@ test("folder, watch later, season and series link actions dispatch their specifi
   assert.deepEqual(h.calls.filter(c => c.command === "create_linked_playlist").at(-1)?.args, { kind: "bili-toview" });
 });
 
+test("a playlist linked after leaving the folder page still appears without navigating", async t => {
+  const h = await linkedFixture();
+  t.after(h.dispose);
+  h.settings.navigate("playlists");
+  await h.login();
+  const created = deferred();
+  h.reply(async command => command === "create_linked_playlist" ? created.promise : h.respond(command));
+  await h.clickSelector("#sidebar-bili-favorites");
+  await h.clickSelector("#bili-favorites section .ds-btn--primary");
+  await h.clickSelector("#bili-favorites-back");
+  created.resolve({ playlist: linked, playlists: [linked], complete: true, added: 1, skipped: 0, warning: null });
+  await h.microtasks();
+  assert.deepEqual(h.state().playlists.map(item => item.id), ["linked"]);
+  assert.equal(h.state().view.playlistDetail, false);
+});
+
 test("linked playlist refresh, playable removed row, local removal and confirmed unlink", async t => {
   const h = await linkedFixture();
   t.after(h.dispose);
@@ -651,4 +759,27 @@ test("visible interaction targets, folder delta, comment replies and time links 
   await click(".comment-item footer button:first-child");
   assert.equal(writes.length, 5);
   assert.match(node(".bili-comments").textContent!, /请先登录/);
+});
+
+test("a song change closes only the dialog that belongs to the song that just ended", async t => {
+  const h = await playbackFixture();
+  t.after(h.dispose);
+  h.reply(async command => {
+    if (command === "get_account_status") return vipView();
+    if (command === "interaction_video") return { aid: "123", uid: "98", name: "作者", limit: 2 };
+    if (command === "interaction_status") return { coins: 0, liked: false, saved: false, following: false };
+    if (command === "interaction_folders") return [];
+    return responses()(command);
+  });
+  const { playbackDisplay: display, account, interactions } = h.store.actions;
+  await account.hydrateStatus();
+  const change = async (id: number) => { display.setCurrentTrack({ ...track(id), hasCurrent: true }, track(id)); await h.microtasks(); };
+  const open = async (id: number) => { await interactions.inspect(track(id).bvid); await interactions.dialog(track(id).bvid, "save"); };
+  await change(1);
+  await open(3);
+  await change(2);
+  assert.equal(h.store.getState().interactions.dialog?.bvid, track(3).bvid);
+  await open(2);
+  await change(1);
+  assert.equal(h.store.getState().interactions.dialog, null);
 });

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
+import { bindVirtualWindow, type VirtualWindowRange } from "../../ui/features/tracks/virtual-window.ts";
 import { fixture, seed, track, playlist, transfer, videoMeta } from "./library-lists-fixture.ts";
-import { fixture as realApp, track as sampleTrack, responses } from "./tracks-fixture.ts";
+import { deferred, fixture as realApp, track as sampleTrack, responses } from "./tracks-fixture.ts";
 
 type Harness = Awaited<ReturnType<typeof fixture>>;
 type App = Awaited<ReturnType<typeof realApp>>;
@@ -255,4 +256,48 @@ test("library search retains loaded artwork and resumes loading immediately on c
   assert.equal(images().length, entries.length);
   await h.advance(100);
   assert.equal(images().length, entries.length);
+});
+
+for (const cached of [true, false]) {
+  test(`hidden thousand-track favorites stay virtual and resolve ${cached ? "cached" : "uncached"} page counts in one render`, async t => {
+    const probe = { depth: 0, maxDepth: 0, calls: 0 };
+    const h = await realApp({ playback: true, rootRenderProbe: probe }); t.after(h.dispose);
+    const favorites = Array.from({ length: 1000 }, (_, index) => libraryEntry(sampleTrack(index + 1)));
+    const lookups: ReturnType<typeof deferred>[] = [], requested: string[][] = [];
+    const normal = responses();
+    h.reply(async (command, args) => {
+      if (command === "list_favorites") return favorites;
+      if (["list_playlists", "list_unavailable_tracks", "check_audio_cache"].includes(command)) return [];
+      if (command !== "get_cached_video_pages") return normal(command);
+      const lookup = deferred();
+      lookups.push(lookup); requested.push(args.bvids as string[]);
+      return lookup.promise;
+    });
+    await h.store.actions.library.loadLibrary();
+    const list = h.doc.querySelector("#favorites-list")!;
+    assert.ok(h.doc.querySelector<HTMLElement>("#view-favorites")!.hidden);
+    assert.equal(list.querySelectorAll(".track-row").length, 48);
+    await h.advance(0);
+    const batch = requested.findIndex(bvids => bvids.length > 1);
+    assert.ok(batch >= 0);
+    probe.calls = 0;
+    lookups[batch].resolve(cached ? Object.fromEntries(requested[batch].map(bvid => [bvid, { videos: 2, pages: [], cached_at: 1 }])) : {});
+    await h.microtasks();
+    assert.ok(probe.calls <= 2, `${probe.calls} root renders for ${requested[batch].length} rows`);
+    const row = list.querySelector<HTMLElement>(".track-row")!;
+    if (cached) assert.equal(h.store.getState().pages.videoPageCounts.size, requested[batch].length);
+    else assert.ok(row.dataset.pageCountBvid);
+  });
+}
+
+test("a long list first bound while hidden follows its own scroll container once shown", async t => {
+  const h = await realApp(); t.after(h.dispose);
+  const view = h.doc.createElement("section"), list = h.doc.createElement("ul");
+  view.hidden = true; list.style.overflowY = "auto"; view.append(list); h.doc.body.append(view);
+  const ranges: (VirtualWindowRange | null)[] = [];
+  t.after(bindVirtualWindow(list, () => 1000, range => ranges.push(range)));
+  assert.deepEqual(ranges, [{ start: 0, end: 48, rowHeight: 48 }]);
+  view.hidden = false; Object.defineProperty(list, "clientHeight", { value: 480 });
+  list.scrollTop = 4800; list.dispatchEvent(new h.window.Event("scroll"));
+  assert.deepEqual(ranges.at(-1), { start: 88, end: 124, rowHeight: 48 });
 });

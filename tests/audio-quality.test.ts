@@ -55,7 +55,7 @@ test("recovery uses the active actual audio ID despite a changed global preferen
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   const context = createControllerContext({
     playerState: { requestVersion: 1, activeAudioUrl: "http://local/audio/old", currentIndex: 0, queue: [{ bvid: "BV1xx411c7mD" }] },
-    audio: { duration: 120, currentTime: 30, load() {}, play: async () => {} },
+    audio: { duration: 120, currentTime: 30, load() {}, play: async () => {}, addEventListener() {}, removeEventListener() {} },
     currentVideoPage: () => ({ cid: 42, page: 1, part: "P1", durationSeconds: 120 }), currentAudioCacheCid: () => 42,
     window: { recordPlaybackDiag() {} }, performance: { now: () => 10 }, waitForRecoveryMetadata: async () => true,
     refundRecoveryAttempt() {}, showPlaybackNotice() {},
@@ -118,6 +118,7 @@ function qualityFixture({ audioId = 30280 as number | null, fallback = false } =
       this.dispatchEvent(new Event("emptied"));
     },
     async play() { ++plays; this.paused = false; },
+    pause() { this.paused = true; },
   });
   Object.defineProperty(audio, "currentSrc", { get: () => audio.src });
   const context = createControllerContext({

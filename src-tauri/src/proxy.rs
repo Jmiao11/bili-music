@@ -177,7 +177,9 @@ pub(crate) async fn proxy_audio(
     let upstream = match upstream_request.send().await {
         Ok(response) => response,
         Err(error) => {
-            eprintln!("[audio-proxy] upstream request failed: {error}");
+            // reqwest 错误自带完整播放地址，stderr 也不得输出。
+            let error = error.without_url();
+            log_failure!("[audio-proxy] upstream request failed: {error}");
             return empty_response(StatusCode::BAD_GATEWAY);
         }
     };
@@ -193,7 +195,7 @@ pub(crate) async fn proxy_audio(
         );
     }
     if !(status.is_success() || status.as_u16() == 206) {
-        eprintln!(
+        log_failure!(
             "[audio-proxy] upstream returned HTTP {} for {}",
             status.as_u16(),
             upstream_host
@@ -342,7 +344,7 @@ impl<R: AsyncRead + Unpin> AsyncRead for LoggingReader<R> {
         let this = self.get_mut();
         match Pin::new(&mut this.inner).poll_read(context, buffer) {
             Poll::Ready(Err(error)) => {
-                eprintln!(
+                log_failure!(
                     "[audio-proxy] local stream read failed for {}: {error}",
                     this.path.display()
                 );
@@ -396,7 +398,7 @@ async fn proxy_local_audio(
         let mut file = match tokio::fs::File::open(path).await {
             Ok(file) => file,
             Err(error) => {
-                eprintln!(
+                log_failure!(
                     "[audio-proxy] failed to open local stream {}: {error}",
                     path.display()
                 );
@@ -404,7 +406,7 @@ async fn proxy_local_audio(
             }
         };
         if let Err(error) = file.seek(SeekFrom::Start(start)).await {
-            eprintln!(
+            log_failure!(
                 "[audio-proxy] failed to seek local stream {}: {error}",
                 path.display()
             );
@@ -497,7 +499,7 @@ impl AsyncRead for PositionedFileReader {
                                 continue;
                             }
                             Ok(Err(error)) => {
-                                eprintln!(
+                                log_failure!(
                                     "[audio-proxy] detached local stream read failed for {}: {error}",
                                     this.path.display()
                                 );

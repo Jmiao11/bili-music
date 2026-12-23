@@ -373,6 +373,23 @@ impl SearchClient {
         update(stats.entry((source, I::NAME)).or_default());
     }
 
+    #[allow(dead_code)] // guest_playurl_verify 也编译本文件，但不导出诊断。
+    pub(crate) fn stats_report(&self) -> String {
+        let stats = self.stats.lock().unwrap();
+        if stats.is_empty() {
+            return "无\n".to_owned();
+        }
+        stats
+            .iter()
+            .map(|((source, identity), counts)| {
+                format!(
+                    "{source:?}/{identity}：请求 {}，命中缓存 {}，受限 {}\n",
+                    counts.requests, counts.cache_hits, counts.restricted
+                )
+            })
+            .collect()
+    }
+
     fn search_now(&self) -> Instant {
         #[cfg(test)]
         if let Some(server) = &self.test_server {

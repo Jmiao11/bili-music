@@ -1,4 +1,5 @@
 import { readDynamicArtwork, readDynamicPalette, readImageScheme, subscribeDynamicBackground } from "../features/settings/dynamic-background.ts";
+import { setMainWindowHidden } from "../app/window-controls.ts";
 import { getApplicationStore } from "../features/home/home.ts";
 import { toggleFavorite } from "../features/library/library-ui.ts";
 import { getPlaybackCommands } from "../features/settings/appearance.ts";
@@ -46,8 +47,9 @@ function createMiniPlayerHost({
   commands = () => getPlaybackCommands(),
   setStatus = setPlaybackStatus,
   favorite = toggleFavorite,
+  setHidden = setMainWindowHidden,
   readStore = getApplicationStore,
-}: { eventApi: TauriEventApi; invoke: CommandInvoke; document: Document; window: Window; console: Console; setTimeoutFn?: Window["setTimeout"]; clearTimeoutFn?: Window["clearTimeout"]; subscribeTheme?: (listener: () => void) => () => void; requestFrame?: (callback: FrameRequestCallback) => number; cancelFrame?: (id: number) => void; getSnapshot?: () => ReturnType<typeof getMiniPlayerHostSnapshot>; commands?: () => Pick<ReturnType<typeof getPlaybackCommands>, "previous" | "togglePlayPause" | "next">; setStatus?: (message: string) => void; favorite?: typeof toggleFavorite; readStore?: typeof getApplicationStore }) {
+}: { eventApi: TauriEventApi; invoke: CommandInvoke; document: Document; window: Window; console: Console; setTimeoutFn?: Window["setTimeout"]; clearTimeoutFn?: Window["clearTimeout"]; subscribeTheme?: (listener: () => void) => () => void; requestFrame?: (callback: FrameRequestCallback) => number; cancelFrame?: (id: number) => void; getSnapshot?: () => ReturnType<typeof getMiniPlayerHostSnapshot>; commands?: () => Pick<ReturnType<typeof getPlaybackCommands>, "previous" | "togglePlayPause" | "next">; setStatus?: (message: string) => void; favorite?: typeof toggleFavorite; setHidden?: typeof setMainWindowHidden; readStore?: typeof getApplicationStore }) {
   const openButton = document.querySelector("#mini-player-button");
   const audio = document.querySelector("#audio") as HTMLAudioElement | null;
   const unlisteners: (() => void)[] = [];
@@ -69,6 +71,7 @@ function createMiniPlayerHost({
   }
   function stopMiniSync() {
     miniReady = false;
+    setHidden(false);
     stopThemeSync();
     stopProgress();
   }
@@ -84,7 +87,7 @@ function createMiniPlayerHost({
       watchingClose = true;
       void eventApi.listen("tauri://destroyed", stopMiniSync, { target: { kind: "Window", label: MINI_PLAYER_LABEL } })
         .then(unlisten => { if (disposed) unlisten(); else unlisteners.push(unlisten); })
-        .catch(error => { watchingClose = false; console.warn("mini player close listener failed:", error); });
+        .catch(error => { watchingClose = false; setHidden(false); console.warn("mini player close listener failed:", error); });
     }
   }
 
@@ -204,6 +207,7 @@ function createMiniPlayerHost({
     }
     openVersion += 1;
     miniReady = true;
+    setHidden(true);
     clearReadyTimer();
     sourceReady = hasMetadata();
     advancing = sourceReady && canAdvance();
