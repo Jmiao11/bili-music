@@ -152,10 +152,12 @@ test("settings collection preferences read each policy call and persist raw sele
 });
 test("settings five shortcuts record save escape outside cancel clear and conflict failures", async () => {
   const h = await fixture(); try {
-    for (const [index, button] of h.records.entries()) { h.reply(async () => []); await button.fire("click"); assert.equal(button.classList.contains("is-recording"), true); await h.fireWindow("keydown", { code: "KeyA", ctrlKey: true }); await h.flush(); assert.equal(h.calls.at(-1)?.command, "set_shortcuts"); assert.equal((h.calls.at(-1)?.args.bindings as Record<string, string>)[actions[index]], "Ctrl+A"); assert.equal(button.classList.contains("is-recording"), false); }
+    for (const [index, button] of h.records.entries()) { h.reply(async () => []); await button.fire("click"); assert.equal(button.classList.contains("is-recording"), true); await h.fireWindow("keydown", { code: `Key${"ACDEF"[index]}`, ctrlKey: true }); await h.flush(); assert.equal(h.calls.at(-1)?.command, "set_shortcuts"); assert.equal((h.calls.at(-1)?.args.bindings as Record<string, string>)[actions[index]], `Ctrl+${"ACDEF"[index]}`); assert.equal(button.classList.contains("is-recording"), false); }
     await h.records[0].fire("click"); await h.fireWindow("keydown", { code: "Escape" }); assert.equal(h.records[0].classList.contains("is-recording"), false);
     await h.records[1].fire("click"); await h.fireWindow("pointerdown"); assert.equal(h.records[1].classList.contains("is-recording"), false);
-    h.reply(async () => { throw Error("快捷键冲突"); }); await h.records[2].fire("click"); await h.fireWindow("keydown", { code: "KeyB", ctrlKey: true }); await h.flush(); assert.equal(h.node("#appearance-status").textContent, "Error: 快捷键冲突"); assert.equal(h.records[2].textContent, "Ctrl+A");
+    h.reply(async () => { throw Error("快捷键冲突"); }); await h.records[2].fire("click"); await h.fireWindow("keydown", { code: "KeyB", ctrlKey: true }); await h.flush(); assert.equal(h.node("#appearance-status").textContent, "Error: 快捷键冲突"); assert.equal(h.records[2].textContent, "Ctrl+D");
+    const saved = h.calls.length; await h.records[2].fire("click"); await h.fireWindow("keydown", { code: "KeyA", ctrlKey: true }); await h.flush();
+    assert.equal(h.calls.length, saved, "重复的组合键不提交"); assert.equal(h.records[2].textContent, "Ctrl+D"); assert.match(h.node("#appearance-status").textContent, /Ctrl\+A 已经用在「.+」上/);
     h.reply(async () => []); await h.clears[0].fire("click"); await h.flush(); assert.equal(h.records[0].textContent, "未设置");
   } finally { h.dispose(); }
 });

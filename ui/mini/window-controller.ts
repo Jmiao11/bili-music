@@ -1,7 +1,6 @@
 import { ACCENT_COLORS } from "../features/settings/settings-state.ts";
 import { createMiniRenderer } from "./root-mount.ts";
 import { installErrorLog } from "../platform/error-log.ts";
-import type { DynamicBackgroundPresentation } from "../features/settings/dynamic-background.ts";
 import type { MiniView, MiniCallbacks } from "./view-model.ts";
 const MINI_POSITION_KEY = "bilibili-music.mini-player-position";
 function readMiniPosition(storage: Pick<Storage, "getItem">): TauriPosition | null {
@@ -71,9 +70,6 @@ function createMiniPlayerController({
   console,
 }: { eventApi: TauriEventApi; invoke: CommandInvoke; windowApi: TauriWindowHandle; availableMonitors: () => Promise<TauriMonitor[]>; dpi: { PhysicalPosition: new (x: number, y: number) => TauriPosition }; document: Document; storage: Pick<Storage, "getItem" | "setItem">; window: Window; console: Console }) {
   let snapshot: MiniView["snapshot"] = {}, hasSnapshot = false, expanded = false;
-  let dynamicBackground: DynamicBackgroundPresentation = { paused: document.hidden, front: 0, palettes: [null, null] };
-  let backgroundPath: string | null = null, backgroundUrl: string | null = null, backgroundVersion = 0;
-  let backgroundRevision: number | undefined;
   let distance: string | null = null, duration: string | null = null, scrolling = false;
   let controlsBound = false;
   let progress: MiniPlayerProgress = { seq: -1 };
@@ -87,7 +83,7 @@ function createMiniPlayerController({
     noticeKey: event => { if(!controlsBound || event.key !== "Escape") return; expanded=false; renderRoot(); noticeMoreButton.focus?.(); },
     drag: event => { if(controlsBound) dragWindow(event); },
   };
-  function renderRoot() { renderView({snapshot,progress:progressView,hasSnapshot,expanded,distance,duration,scrolling,backgroundUrl,background:dynamicBackground},callbacks); }
+  function renderRoot() { renderView({snapshot,progress:progressView,hasSnapshot,expanded,distance,duration,scrolling},callbacks); }
   renderRoot();
   const {title,titleViewport,restoreButton,noticeMoreButton,noticeFull,root}=readMiniPorts(document);
   const unlisteners: (() => void)[] = [];
@@ -163,27 +159,6 @@ function createMiniPlayerController({
     }
     if(!state.notice && (document.activeElement === noticeMoreButton || document.activeElement === noticeFull)) restoreButton.focus?.();
     if(!state.notice) expanded=false;
-    const path = state.theme === "image" ? state.backgroundPath || null : null;
-    if (path !== backgroundPath || state.backgroundVersion !== backgroundRevision) {
-      backgroundPath = path; backgroundUrl = null;
-      backgroundRevision = state.backgroundVersion;
-      const version = ++backgroundVersion;
-      if (path) void invoke("load_background_image", { path }).then(image => {
-        if (disposed || version !== backgroundVersion) return;
-        backgroundUrl = image.dataUrl; renderRoot();
-      }).catch(() => warn("mini background load failed", "无法读取背景图"));
-    }
-    if (state.theme === "dynamic" && state.dynamicColors && (
-      state.dynamicArtwork?.dataUrl !== dynamicBackground.artworks?.[dynamicBackground.front]?.dataUrl ||
-      state.dynamicColors.some((color, index) => color !== dynamicBackground.palettes[dynamicBackground.front]?.[index])
-    )) {
-      const front = snapshot.theme === "dynamic" ? 1 - dynamicBackground.front : dynamicBackground.front;
-      const palettes = [...dynamicBackground.palettes];
-      const artworks = [...(dynamicBackground.artworks ?? [null, null])];
-      palettes[front] = state.dynamicColors;
-      artworks[front] = state.dynamicArtwork ?? null;
-      dynamicBackground = { ...dynamicBackground, front, palettes, artworks };
-    }
     snapshot = state;
     hasSnapshot = true;
     const nextTitle = state.title || "尚未播放", titleChanged = nextTitle !== lastTitle;
@@ -281,7 +256,6 @@ function createMiniPlayerController({
 
   async function start() {
     const visibility = () => {
-      dynamicBackground = { ...dynamicBackground, paused: document.hidden };
       updateProgressView();
       renderRoot();
     };

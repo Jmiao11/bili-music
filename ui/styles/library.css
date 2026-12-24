@@ -1,0 +1,63 @@
+/* 歌单总览、B 站收藏夹。歌单详情、我喜欢的、最近播放和合集用 tracks.css。 */
+
+/* ---- 歌单总览 ---- */
+.playlist-layout { display: flex; flex: none; flex-direction: column; }
+:is(.playlist-layout, .playlist-directory-surface, .playlist-detail)[hidden] { display: none; }
+#playlists-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: var(--ds-space-6) var(--ds-space-5); margin: 0; padding: var(--ds-space-2) 0; list-style: none; }
+#playlists-list > li { position: relative; min-width: 0; container-type: inline-size; }
+.playlist-card { display: grid; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--ds-radius-md); background: none; color: var(--ds-text); font: inherit; text-align: start; cursor: pointer; }
+.playlist-card > .stacked-cover { width: 100%; aspect-ratio: 16 / 10; margin-bottom: var(--ds-space-2); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+.playlist-card .stacked-tile { border-radius: var(--ds-radius-md); aspect-ratio: 16 / 10; }
+#playlists-list > li:hover .stacked-cover { transform: translateY(-2px); }
+.playlist-card:active > .stacked-cover { transform: scale(.98); }
+.playlist-card > .playlist-name { overflow: hidden; font-size: var(--ds-font-body-strong); font-weight: var(--ds-weight-600); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.playlist-card > small { display: flex; align-items: center; gap: var(--ds-space-1); overflow: hidden; color: var(--ds-text-2); font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; line-height: 17px; white-space: nowrap; }
+.playlist-card > small svg { flex: none; }
+/* 封面高度是宽度的 10/16，按钮贴在封面右下角。 */
+.playlist-card-play { position: absolute; z-index: var(--ds-z-content); top: calc(62.5cqi - 48px); right: 10px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: var(--ds-radius-pill); background: var(--ds-scrim-strong); color: var(--ds-thumb); opacity: 0; transform: scale(.8); cursor: pointer; transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
+#playlists-list > li:is(:hover, :focus-within) > .playlist-card-play { opacity: 1; transform: none; }
+.playlist-card-play:active { transform: scale(.9); }
+#playlists-list > li[draggable="true"] { cursor: grab; }
+#playlists-list > li.is-dragging { opacity: .55; }
+#playlists-list > :is(.is-drop-before, .is-drop-after)::after { content: ""; position: absolute; inset-block: 0; width: 2px; border-radius: var(--ds-radius-pill); background: var(--ds-ink); }
+#playlists-list > .is-drop-before::after { left: -10px; }
+#playlists-list > .is-drop-after::after { right: -10px; }
+.playlist-filter-heading { margin: var(--ds-space-4) 0 var(--ds-space-2); color: var(--ds-text); font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-700); }
+
+/* ---- B 站收藏夹 ---- */
+#bili-favorites { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-6); }
+#bili-favorites > .home-feed-back { justify-self: start; margin-bottom: calc(-1 * var(--ds-space-5)); }
+#bili-favorites > .ds-page-head { margin-bottom: calc(-1 * var(--ds-space-3)); }
+.folder-section > h2 { display: flex; align-items: baseline; gap: var(--ds-space-2); margin: 0 0 var(--ds-space-3); color: var(--ds-text); }
+.folder-section > h2 > small { color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
+.folder-notice { display: flex; align-items: center; gap: var(--ds-space-3); margin: 0; padding: var(--ds-space-3) var(--ds-space-4); border-radius: var(--ds-radius-md); background: var(--ds-hover); color: var(--ds-text); }
+.folder-empty { margin: 0; color: var(--ds-text-2); }
+:is(.folder-cards, .folder-rows) { display: grid; margin: 0; padding: 0; list-style: none; }
+.folder-cards { grid-template-columns: repeat(auto-fill, minmax(264px, 1fr)); gap: var(--ds-space-3); }
+.folder-card { position: relative; display: flex; align-items: center; gap: var(--ds-space-3); min-width: 0; padding: 10px; border-radius: var(--ds-radius-lg); background: var(--ds-hover); transition: background var(--ds-t-fast) var(--ds-ease); }
+.folder-card:hover { background: var(--ds-sel); }
+.folder-card-cover { display: grid; flex: none; place-items: center; width: 102px; height: 64px; overflow: hidden; border-radius: var(--ds-radius-sm); background: var(--ds-hover); color: var(--ds-text-3); }
+.folder-card-cover img { width: 100%; height: 100%; object-fit: cover; }
+.folder-card-play.ds-ib { position: absolute; z-index: var(--ds-z-content); left: 45px; width: 32px; height: 32px; background: var(--ds-scrim-strong); color: var(--ds-thumb); opacity: 0; }
+.folder-card:is(:hover, :focus-within) > .folder-card-play { opacity: 1; }
+.folder-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ds-space-8); margin-inline: calc(-1 * var(--ds-space-2)); }
+.folder-row { display: flex; align-items: center; gap: var(--ds-space-3); min-width: 0; height: 48px; padding-inline: var(--ds-space-2) 0; border-radius: var(--ds-radius-md); transition: background var(--ds-t-fast) var(--ds-ease); }
+.folder-row:hover { background: var(--ds-hover); }
+.folder-row > .ds-btn { flex: none; margin-inline-start: calc(-1 * var(--ds-space-2)); }
+.folder-art { display: grid; flex: none; place-items: center; width: 32px; height: 32px; overflow: hidden; border-radius: var(--ds-radius-sm); background: var(--ds-hover); color: var(--ds-text-2); }
+.folder-art img { width: 100%; height: 100%; object-fit: cover; }
+.is-loading > .folder-row::before { content: ""; width: 32px; height: 32px; border-radius: var(--ds-radius-sm); background: var(--ds-hover); }
+.is-loading > .folder-row::after { content: ""; width: 45%; height: 12px; border-radius: var(--ds-space-1); background: var(--ds-hover); }
+
+@container page (width <= 640px) { .folder-rows { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  #playlists-list { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: var(--ds-space-4) var(--ds-space-3); }
+}
+@media (pointer: coarse) {
+  .folder-row { height: auto; min-height: 56px; }
+  .folder-row > .ds-btn, .folder-card-play.ds-ib { min-height: var(--ds-touch); opacity: 1; }
+  .playlist-card-play { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.playlist-card > .stacked-cover, .playlist-card-play) { transition: none; }
+}

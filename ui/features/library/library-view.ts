@@ -4,14 +4,14 @@ import { libraryModal, libraryModalBody } from "../../platform/main-window-refs.
 import { trapFocus } from "../../shared/focus-trap.ts";
 type PageSelection = { startPage?: CommandContract.VideoPage; pages?: CommandContract.VideoPage[] };
 type LibraryBindings = {
-  choosePlaylist(id: string): void; closeModal(): void; submitName(name: string): Promise<void>; submitDelete(): Promise<void>; submitChoose(id: string): Promise<void>; createAndAdd(name: string): Promise<void>; submitImport(link: string, name: string): Promise<void>; submitPurge(): Promise<void>;
+  choosePlaylist(id: string): void; closeModal(): void; submitName(name: string): Promise<void>; submitDelete(): Promise<void>; submitChoose(id: string): Promise<void>; createAndAdd(name: string): Promise<void>; submitImport(link: string, name: string, picked?: readonly string[]): Promise<void>; submitPurge(): Promise<void>;
   setModalName(name: string): void; setModalLink(link: string): void;
 };
 let libraryModalReturnFocus: HTMLElement | null = null;
 let libraryModalFrame: number | null = null;
 const libraryModalPrimarySelector = ".library-modal-actions > [data-library-primary]";
-const libraryModalNameSelector = ".library-name-field:last-of-type input";
-const libraryModalLinkSelector = ".library-name-field:first-of-type input";
+const libraryModalNameSelector = '.library-name-field input[maxlength="40"]';
+const libraryModalLinkSelector = '.library-name-field input[maxlength="4096"]';
 
 
 function renderLibrarySnapshot(state: LibrarySnapshot, previous: LibrarySnapshot | null, bindings: LibraryBindings): boolean {

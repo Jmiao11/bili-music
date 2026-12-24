@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApplicationStore } from "../ui/store/app-state.ts";
 import type { HomeAdapter } from "../ui/store/app-state.ts";
-import { formatPlayedAt, recentItems, recentPage } from "../ui/features/recent/recent-state.ts";
+import { formatPlayedAt, playedGroup, recentItems, recentPage } from "../ui/features/recent/recent-state.ts";
 import { installRecentController } from "../ui/features/recent/recent-controller.ts";
 import { feedReply } from "./helpers/home-feed.ts";
 
@@ -26,7 +26,8 @@ test("recent time labels use local calendar days across year and DST boundaries"
   const now = new Date(2026, 0, 1, 15, 0);
   const label = (date: Date) => formatPlayedAt(String(+date), now);
   assert.equal(label(new Date(2026, 0, 1, 14, 20)), "今天 14:20");
-  assert.equal(label(new Date(2025, 11, 31, 0, 1)), "昨天");
+  assert.equal(label(new Date(2025, 11, 31, 0, 1)), "昨天 00:01");
+  assert.deepEqual([new Date(2026, 0, 1, 1), new Date(2025, 11, 31), new Date(2025, 11, 27), new Date(2025, 9, 26)].map(date => playedGroup(String(+date), +now)), ["今天", "昨天", "最近 7 天", "更早"]);
   assert.equal(label(new Date(2025, 9, 26)), "10-26");
   assert.equal(formatPlayedAt("bad", now), "—");
 });

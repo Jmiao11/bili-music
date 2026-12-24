@@ -27,23 +27,18 @@ function updateDescription(): string {
 <template>
   <div class="settings-section-stack">
     <section class="settings-group">
-      <h3 class="settings-group-title ds-label">应用信息</h3>
-      <div class="ds-settings-card settings-card settings-about-hero">
+      <div class="settings-card settings-about-hero">
         <div class="settings-about-brand">
           <span class="settings-about-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M3 9h2v6H3zm4-4h2v14H7zm4-3h2v20h-2zm4 4h2v12h-2zm4 3h2v6h-2z" /></svg>
           </span>
-          <div class="settings-about-copy">
-            <div class="settings-about-title-row">
-              <h4 class="settings-about-title ds-body-strong">{{ APP_NAME }}</h4>
-              <span id="about-app-version" class="settings-version-badge ds-micro">v{{ APP_VERSION }}</span>
-            </div>
-            <p class="settings-about-tagline ds-caption">{{ APP_TAGLINE }}</p>
-          </div>
+          <strong class="settings-about-title ds-section">{{ APP_NAME }}</strong>
+          <span class="settings-about-tagline ds-body">{{ APP_TAGLINE }}</span>
+          <span id="about-app-version" class="settings-version-badge ds-caption">v{{ APP_VERSION }}</span>
         </div>
         <DsSettingRow v-sync title="检查更新" :description="updateDescription()">
           <div class="settings-control-inline">
-            <DsButton v-sync v-if="update.version" id="about-download-update-button" variant="primary" size="sm" :disabled="update.opening" @click="callbacks.openUpdateDownload()">{{ update.opening ? '正在打开…' : update.error ? '打开失败，点击重试' : '前往下载' }}</DsButton>
+            <DsButton v-sync v-if="update.version" id="about-download-update-button" variant="solid" size="sm" :disabled="update.opening" @click="callbacks.openUpdateDownload()">{{ update.opening ? '正在打开…' : update.error ? '打开失败，点击重试' : '前往下载' }}</DsButton>
             <DsButton v-sync id="about-check-update-button" variant="secondary" size="sm" :disabled="update.checking" @click="callbacks.checkUpdate()">{{ update.checking ? '检查中…' : '检查更新' }}</DsButton>
           </div>
         </DsSettingRow>
@@ -55,7 +50,7 @@ function updateDescription(): string {
 
     <section class="settings-group">
       <h3 class="settings-group-title ds-label">开源许可与第三方声明</h3>
-      <div class="ds-settings-card settings-card">
+      <div class="settings-card">
         <DsSettingRow v-sync title="开源许可" :description="licenseDescription">
           <DsButton v-sync variant="quiet" size="sm" :aria-expanded="licenseOpen" @click="licenseOpen = !licenseOpen">{{ licenseOpen ? '收起协议' : '查看协议' }}</DsButton>
           <template #below>

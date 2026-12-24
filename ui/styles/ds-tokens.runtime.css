@@ -37,6 +37,7 @@
   --ds-glass-specular: rgba(255,255,255,0.14);
   --ds-glass-solid: #1f1f24;
   --ds-scrim: rgba(0,0,0,0.45);
+  --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
   --ds-immersive-base: #1c1c20;
   --ds-immersive-text-2: rgba(255,255,255,0.82);
@@ -45,6 +46,12 @@
   --ds-immersive-sel: rgba(255,255,255,0.14);
   --ds-immersive-line: rgba(255,255,255,0.14);
   --ds-immersive-dim: rgba(6,6,9,0.36);
+  --ds-on-cover-light: #ffffff;
+  --ds-on-cover-light-2: rgba(255,255,255,0.86);
+  --ds-on-cover-light-hover: rgba(255,255,255,0.14);
+  --ds-on-cover-dark: #181716;
+  --ds-on-cover-dark-2: rgba(24,23,22,0.84);
+  --ds-on-cover-dark-hover: rgba(24,23,22,0.12);
   --ds-field-fallback: #181818;
   --ds-success: #4cc38a;
   --ds-danger: #ff8080;
@@ -185,6 +192,7 @@
   --ds-glass-specular: rgba(255,255,255,0.50);
   --ds-glass-solid: #f6f6f8;
   --ds-scrim: rgba(28,27,26,0.28);
+  --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
   --ds-immersive-base: #ebeae9;
   --ds-immersive-text-2: rgba(24,23,22,0.78);
@@ -193,6 +201,12 @@
   --ds-immersive-sel: rgba(255,255,255,0.62);
   --ds-immersive-line: rgba(32,30,27,0.10);
   --ds-immersive-dim: rgba(84,82,79,0.14);
+  --ds-on-cover-light: #ffffff;
+  --ds-on-cover-light-2: rgba(255,255,255,0.86);
+  --ds-on-cover-light-hover: rgba(255,255,255,0.14);
+  --ds-on-cover-dark: #181716;
+  --ds-on-cover-dark-2: rgba(24,23,22,0.84);
+  --ds-on-cover-dark-hover: rgba(24,23,22,0.12);
   --ds-field-fallback: #181818;
   --ds-success: #4cc38a;
   --ds-danger: #b42332;
@@ -247,6 +261,7 @@
   --ds-glass-specular: rgba(255,255,255,0.14);
   --ds-glass-solid: #1f1f24;
   --ds-scrim: rgba(0,0,0,0.45);
+  --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
   --ds-immersive-base: #1c1c20;
   --ds-immersive-text-2: rgba(255,255,255,0.82);
@@ -255,6 +270,12 @@
   --ds-immersive-sel: rgba(255,255,255,0.14);
   --ds-immersive-line: rgba(255,255,255,0.14);
   --ds-immersive-dim: rgba(6,6,9,0.36);
+  --ds-on-cover-light: #ffffff;
+  --ds-on-cover-light-2: rgba(255,255,255,0.86);
+  --ds-on-cover-light-hover: rgba(255,255,255,0.14);
+  --ds-on-cover-dark: #181716;
+  --ds-on-cover-dark-2: rgba(24,23,22,0.84);
+  --ds-on-cover-dark-hover: rgba(24,23,22,0.12);
   --ds-field-fallback: #181818;
   --ds-success: #4cc38a;
   --ds-danger: #ffcaca;
@@ -312,6 +333,7 @@
   --ds-glass-specular: rgba(255,255,255,0.14);
   --ds-glass-solid: #1f1f24;
   --ds-scrim: rgba(0,0,0,0.45);
+  --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
   --ds-immersive-base: #1c1c20;
   --ds-immersive-text-2: rgba(255,255,255,0.82);
@@ -320,6 +342,12 @@
   --ds-immersive-sel: rgba(255,255,255,0.14);
   --ds-immersive-line: rgba(255,255,255,0.14);
   --ds-immersive-dim: rgba(6,6,9,0.36);
+  --ds-on-cover-light: #ffffff;
+  --ds-on-cover-light-2: rgba(255,255,255,0.86);
+  --ds-on-cover-light-hover: rgba(255,255,255,0.14);
+  --ds-on-cover-dark: #181716;
+  --ds-on-cover-dark-2: rgba(24,23,22,0.84);
+  --ds-on-cover-dark-hover: rgba(24,23,22,0.12);
   --ds-field-fallback: #181818;
   --ds-success: #4cc38a;
   --ds-danger: #ffcaca;
@@ -376,6 +404,7 @@
   --ds-glass-specular: rgba(255,255,255,0.50);
   --ds-glass-solid: #f6f6f8;
   --ds-scrim: rgba(28,27,26,0.28);
+  --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
   --ds-immersive-base: #ebeae9;
   --ds-immersive-text-2: rgba(24,23,22,0.78);
@@ -384,6 +413,12 @@
   --ds-immersive-sel: rgba(255,255,255,0.62);
   --ds-immersive-line: rgba(32,30,27,0.10);
   --ds-immersive-dim: rgba(84,82,79,0.14);
+  --ds-on-cover-light: #ffffff;
+  --ds-on-cover-light-2: rgba(255,255,255,0.86);
+  --ds-on-cover-light-hover: rgba(255,255,255,0.14);
+  --ds-on-cover-dark: #181716;
+  --ds-on-cover-dark-2: rgba(24,23,22,0.84);
+  --ds-on-cover-dark-hover: rgba(24,23,22,0.12);
   --ds-field-fallback: #181818;
   --ds-success: #4cc38a;
   --ds-danger: #b42332;

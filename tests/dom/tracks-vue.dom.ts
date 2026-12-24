@@ -119,7 +119,7 @@ test("multi-BV prompt waits for click, then paginates and plays through the exis
   assert.equal(h.doc.querySelectorAll("#collection-results li").length, 20);
   await h.fire(h.doc.querySelector("#collection-results")!, "scroll");
   assert.equal(h.doc.querySelectorAll("#collection-results li").length, 22);
-  assert.match(h.doc.querySelector("#view-collection .library-hero-status")!.textContent ?? "", /没有更多了/);
+  assert.equal(h.doc.querySelector<HTMLElement>("#view-collection .library-hero-status")!.hidden, true);
   await h.fire(h.doc.querySelector("#collection-results li button.track")!, "click", { detail: 0 });
   assert.equal(h.store.getState().playbackQueue.queueSource, "collection");
   assert.equal(h.store.getState().playbackQueue.queue.length, 22);
@@ -155,8 +155,8 @@ test("collection list failure shows a manual retry without advancing the page", 
   h.store.actions.collection.open({ kind: "collection", bvid: "BV0000000001", id: 42 }, "测试合集", 1, "home", 0);
   await h.microtasks();
   assert.equal(h.store.getState().collection.page, 0);
-  assert.match(h.doc.querySelector("#view-collection .library-hero-status")!.textContent ?? "", /离线/);
-  const retryButton = [...h.doc.querySelectorAll<HTMLButtonElement>("#view-collection > button")].find(node => node.textContent?.trim() === "重试")!;
+  assert.match(h.doc.querySelector("#view-collection .collection-source")!.textContent ?? "", /离线/);
+  const retryButton = [...h.doc.querySelectorAll<HTMLButtonElement>("#view-collection .collection-source button")].find(node => node.textContent?.trim() === "重试")!;
   await h.fire(retryButton, "click");
   assert.equal(attempts, 2);
   assert.equal(h.store.getState().collection.page, 1);

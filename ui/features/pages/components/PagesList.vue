@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { computed, ref } from "vue";
+import Icon from "../../../app/components/Icon.vue";
+import DsButton from "../../../shared/DsButton.vue";
+import DsHit from "../../../shared/DsHit.vue";
 import { isPageDisabled } from "../page-selection.ts";
 import { formatDuration } from "../../../shared/track-utils.ts";
 import type { PagesSnapshot } from "../pages-state.ts";
@@ -24,13 +28,24 @@ function busy(page: Readonly<CommandContract.VideoPage>): boolean {
   const cid = props.pending.get(props.modal.video.bvid.toLowerCase());
   return saving() && (cid === null || cid === page.cid);
 }
-function icon(page: Readonly<CommandContract.VideoPage>): string {
-  return disabled(page)
-    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>'
-    : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 18.4 18.4 5.6"/></svg>';
-}
+/* 分 P 很多时才需要找。 */
+const FIND_FROM = 20;
+const query = ref("");
+const rows = computed(() => {
+  const text = query.value.trim().toLowerCase();
+  return text ? props.modal.pages.filter(page => String(page.page) === text || page.part.toLowerCase().includes(text)) : props.modal.pages;
+});
 </script>
 
 <template>
-  <li v-for="page in props.modal.pages" :key="page.cid" v-bind="disabled(page) ? { class: 'is-disabled' } : {}"><button type="button" :class="current(page) ? 'pages-list-button is-current' : 'pages-list-button'" :aria-current="current(page) ? 'true' : undefined" @click="props.onPlay(page)">{{ `${page.page} · ${page.part || `第 ${page.page} P`} · ${formatDuration(page.durationSeconds)}${current(page) ? ' · 当前' : ''}` }}</button><button type="button" class="pages-disable-button" :title="disabled(page) ? '恢复' : '不想听'" :aria-label="disabled(page) ? '恢复' : '不想听'" :disabled="saving()" :aria-busy="busy(page) ? 'true' : 'false'" @click.stop="props.onToggle(props.modal.video.bvid, page.cid, !disabled(page))" v-html="icon(page)"></button></li>
+  <li v-if="modal.pages.length > FIND_FROM" class="pages-find"><label class="ds-input ds-input--pill ds-body"><Icon name="search" :size="16" /><input v-model="query" type="text" aria-label="按名字或编号找" placeholder="按名字或编号找" /></label></li>
+  <li v-for="page in rows" :key="page.cid" class="pages-row" :class="{ 'is-disabled': disabled(page), 'is-current': current(page) }">
+    <DsHit :label="`播放第 ${page.page} P ${page.part}`" :current="current(page)" @click="onPlay(page)" />
+    <span class="pages-index">{{ page.page }}</span>
+    <strong :title="page.part">{{ page.part || `第 ${page.page} P` }}</strong>
+    <small v-if="disabled(page)" class="ds-caption">不播放</small>
+    <time class="ds-caption">{{ formatDuration(page.durationSeconds) }}</time>
+    <DsButton size="sm" variant="quiet" class="pages-toggle" :title="disabled(page) ? '恢复播放这一 P' : '以后跳过这一 P'" :disabled="saving()" :aria-busy="busy(page) ? 'true' : 'false'" @click.stop="onToggle(modal.video.bvid, page.cid, !disabled(page))">{{ disabled(page) ? '恢复' : '不想听' }}</DsButton>
+  </li>
+  <li v-if="!rows.length" class="library-empty-copy">没有找到这一 P</li>
 </template>

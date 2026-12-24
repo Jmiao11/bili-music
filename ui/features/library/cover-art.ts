@@ -2,7 +2,7 @@ import { displayThumbnailUrl } from "../../shared/track-utils.ts";
 
 const tones = ["coral", "teal", "purple", "green"] as const;
 type CoverTone = "pink" | "blue" | typeof tones[number];
-type CoverBucket = "thumb" | "square" | "wide" | "original";
+type CoverBucket = "thumb" | "square" | "wide" | "large" | "original";
 
 const COVER_CACHE_MAX = 500;
 const COVER_FAILURE_TTL_MS = 300_000;
@@ -33,7 +33,8 @@ function coverTier(side: number, ratio: number): number {
 const bucketSuffix: Record<Exclude<CoverBucket, "original">, string> = {
   thumb: "@64w_64h_1c.webp",
   square: "@320w_320h_1c.webp",
-  wide: "@384w_216h_1c.webp",
+  wide: "@384w_240h_1c.webp",
+  large: "@640w_400h_1c.webp",
 };
 
 function coverBucketUrl(url: string, bucket: CoverBucket): string {

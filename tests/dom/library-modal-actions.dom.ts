@@ -96,11 +96,11 @@ for (const success of [true, false]) test("library import reads then saves " + (
     await h.click(h.primary()); assert.equal(h.calls.length, 1);
     assert.deepEqual(h.calls[0], { command: "read_public_favorite_page", args: { link: link.value, page: 1, existing: [] } });
     read.resolve(importPage); await h.microtasks();
-    assert.deepEqual([...h.nodes.libraryModalBody.querySelectorAll("input")], inputs);
+    assert.ok(inputs.every(input => input.isConnected)); assert.equal(h.nodes.libraryModalBody.querySelectorAll(".pick-list input").length, 1);
     assert.equal(name.closest("label")?.hidden, false); assert.equal(name.value, "公开收藏夹"); assert.equal(h.doc.activeElement, name);
     assert.deepEqual([name.selectionStart, name.selectionEnd], [0, 5]); assert.equal(h.state().session.data.focusName, 1);
-    assert.equal(link.disabled, true); assert.equal(name.disabled, false); assert.equal(h.primary().textContent, "开始导入");
-    assert.equal(h.nodes.libraryModalStatus.textContent, "收藏夹共 1 条，可修改歌单名称后导入。");
+    assert.equal(link.disabled, true); assert.equal(name.disabled, false); assert.equal(h.primary().textContent, "导入 1 首");
+    assert.equal(h.nodes.libraryModalStatus.textContent, "");
     const save = deferred(); h.reply(() => save.promise); await h.fire(name, "keydown", { key: "Enter" });
     assert.equal(name.disabled, true); assert.equal(h.primary().disabled, true); await h.click(h.primary());
     assert.equal(h.calls.length, 2); assert.deepEqual(h.calls[1], { command: "create_imported_playlist", args: { name: "公开收藏夹", tracks: importPage.items, sourceUrl: link.value } });
@@ -118,14 +118,14 @@ test("library import first-page failure unlocks link and late response cannot re
     assert.equal(h.nodes.libraryModalStatus.textContent, "导入失败：Error: 读取错误。未创建歌单，可重试。");
     const gate = deferred(); h.reply(() => gate.promise); await h.click(h.primary()); h.library.closeLibraryModal(); h.library.createPlaylist();
     gate.resolve(importPage); await h.microtasks(); assert.equal(h.state().session.kind, "name"); assert.equal(h.input().value, "");
-    assert.equal(h.state().session.data.firstPage, undefined); assert.equal(h.state().session.busy, false);
+    assert.equal(h.state().session.data.found, undefined); assert.equal(h.state().session.busy, false);
   } finally { h.dispose(); }
 });
 
 test("library import empty result keeps dialog open and never creates a playlist", async () => {
   const h = await fixture(); try {
     await h.seed(); await open(h, "favoriteImport"); h.reply(async () => ({ ...importPage, items: [], skipped: 1 }));
-    await h.click(h.primary()); await h.click(h.primary()); assert.equal(h.calls.length, 1);
+    await h.click(h.primary()); assert.equal(h.calls.length, 1);
     assert.equal(h.state().session.open, true); assert.equal(h.state().session.busy, false);
     assert.equal(h.nodes.libraryModalStatus.textContent, "没有可导入的视频，已跳过 1 条，未创建歌单。");
   } finally { h.dispose(); }
@@ -167,14 +167,17 @@ test("library loudness acknowledgment is local and closes without an IPC command
 for (const success of [true, false]) test("library import pagination " + (success ? "accumulates counts and upper-limit summary" : "keeps first page for retry"), async () => {
   const h = await fixture(); try {
     await h.seed(); await open(h, "favoriteImport"); h.input().value = "公开链接"; await h.fire(h.input(), "input");
-    h.reply(async () => ({ ...importPage, title: "长".repeat(41), total: 5, hasMore: true, skipped: 1, duplicates: 1 })); await h.click(h.primary());
+    h.reply(async (_command, args) => { if (args.page === 2) { if (!success) throw Error("第二页错误"); return { ...importPage, items: [track(3)], skipped: 1, duplicates: 0, scanned: 3, truncated: true }; } return { ...importPage, title: "长".repeat(41), total: 5, hasMore: true, skipped: 1, duplicates: 1 }; });
+    await h.click(h.primary()); assert.deepEqual(h.calls.map(call => call.args), [{ link: "公开链接", page: 1, existing: [] }, { link: "公开链接", page: 2, existing: [track(2).bvid] }]);
+    assert.equal(h.state().session.open, true);
+    if (!success) { assert.equal(h.input().disabled, true); assert.equal(h.nodes.libraryModalStatus.textContent, "导入失败：Error: 第二页错误。未创建歌单，可重试。"); assert.equal(h.state().session.data.reading?.page, 1); return; }
     const name = h.nodes.libraryModalBody.querySelectorAll<HTMLInputElement>("input")[1];
-    assert.equal(name.value, "长".repeat(40)); assert.equal(h.nodes.libraryModalStatus.textContent, "收藏夹共 5 条，可修改歌单名称后导入。标题较长，请确认缩短后的名称。");
-    h.reply(async command => { if (command === "read_public_favorite_page") { if (!success) throw Error("第二页错误"); return { ...importPage, items: [track(3)], skipped: 1, duplicates: 0, scanned: 3, truncated: true }; } return playlist("new", name.value, [track(2), track(3)]); });
-    await h.click(h.primary()); assert.deepEqual(h.calls[1], { command: "read_public_favorite_page", args: { link: "公开链接", page: 2, existing: [track(2).bvid] } });
-    assert.equal(h.state().session.open, !success);
-    if (success) { assert.equal(h.calls.length, 3); assert.equal(h.nodes.playlistsStatus.textContent, "已创建“" + "长".repeat(40) + "”，导入 2 条，跳过失效或无法导入 2 条，去重 1 条。已达到 200 条上限，剩余内容未导入。"); }
-    else { assert.equal(h.calls.length, 2); assert.equal(h.input().disabled, true); assert.equal(name.disabled, false); assert.equal(h.nodes.libraryModalStatus.textContent, "导入失败：Error: 第二页错误。未创建歌单，可重试。"); assert.equal(h.state().session.data.firstPage?.hasMore, true); }
+    assert.equal(name.value, "长".repeat(40)); assert.equal(h.nodes.libraryModalStatus.textContent, "标题较长，请确认缩短后的名称。");
+    const picks = [...h.nodes.libraryModalBody.querySelectorAll<HTMLInputElement>('.pick-list input')]; assert.deepEqual(picks.map(pick => pick.checked), [true, true], "默认全选");
+    h.reply(async (_command, args) => playlist("new", name.value, args.tracks as ReturnType<typeof track>[]));
+    picks[1].checked = false; await h.fire(picks[1], "change"); await h.click(h.primary()); assert.equal(h.calls.length, 3);
+    assert.deepEqual((h.calls[2].args.tracks as { bvid: string }[]).map(item => item.bvid), [track(2).bvid], "只保存留下的歌");
+    assert.equal(h.nodes.playlistsStatus.textContent, "已创建“" + "长".repeat(40) + "”，导入 1 条，跳过失效或无法导入 2 条，去重 1 条。已达到 200 条上限，剩余内容未导入。");
   } finally { h.dispose(); }
 });
 

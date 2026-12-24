@@ -32,7 +32,7 @@ function bindKeyInput(input: HTMLInputElement | null): void {
   <div class="settings-section-stack">
     <section class="settings-group ai-settings">
       <h3 class="settings-group-title ds-label">接口配置</h3>
-      <div class="ds-settings-card settings-card ai-settings">
+      <div class="settings-card ai-settings">
         <div class="ds-settings-fields">
           <label class="ds-field" for="ai-api-format-select">
             <span class="ds-label">接口规范</span>
@@ -71,7 +71,7 @@ function bindKeyInput(input: HTMLInputElement | null): void {
           <DsButton v-if="state.ai.hasKey" id="delete-ai-key-button" variant="quiet-danger" size="sm" :disabled="state.ai.request !== 'idle'" @click="callbacks.deleteAiKey()">删除 API Key</DsButton>
           <div class="settings-card-footer-end">
             <DsButton id="test-ai-connection-button" variant="quiet" size="sm" :disabled="field('testAiConnectionButton').disabled ?? false" @click="callbacks.testAi()">测试连接</DsButton>
-            <DsButton id="save-ai-config-button" variant="primary" :disabled="field('saveAiConfigButton').disabled ?? false" @click="callbacks.saveAi()">保存 AI 配置</DsButton>
+            <DsButton id="save-ai-config-button" variant="solid" :disabled="field('saveAiConfigButton').disabled ?? false" @click="callbacks.saveAi()">保存 AI 配置</DsButton>
           </div>
         </div>
         <small id="ai-config-status" class="settings-card-status ds-caption">{{ field('aiConfigStatus').text ?? "尚未读取 AI 配置" }}</small>

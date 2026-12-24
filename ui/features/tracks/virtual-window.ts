@@ -4,6 +4,8 @@ const VIRTUAL_THRESHOLD = 120;
 const OVERSCAN = 12;
 const DESKTOP_ROW_HEIGHT = 44;
 const MOBILE_ROW_HEIGHT = 52;
+/** 和 tracks.css 里分段标题占的高度一致。 */
+const GROUP_HEAD_HEIGHT = 44;
 
 function findScrollContainer(host: HTMLElement): HTMLElement | null {
   const hidden = Boolean(host.closest("[hidden]"));
@@ -94,4 +96,4 @@ function bindVirtualWindow(
   };
 }
 
-export { DESKTOP_ROW_HEIGHT, MOBILE_ROW_HEIGHT, VIRTUAL_THRESHOLD, bindVirtualWindow, computeVirtualRange, estimatedRowHeightPx };
+export { DESKTOP_ROW_HEIGHT, GROUP_HEAD_HEIGHT, MOBILE_ROW_HEIGHT, VIRTUAL_THRESHOLD, bindVirtualWindow, computeVirtualRange, estimatedRowHeightPx };

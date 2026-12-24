@@ -92,7 +92,7 @@ test("playlist overview filters cards and distinct playlist occurrences, caps ro
   libraryReplies(h, playlists);
   await navLibrary(h, "playlists"); await h.advance(800);
   const count = () => h.doc.querySelector("#view-playlists .ds-input-count")?.textContent;
-  assert.equal(h.doc.querySelector("#playlists-status")?.textContent, "2 个歌单 · 211 首");
+  assert.equal(h.doc.querySelector("#playlists-status")?.textContent, "2 个自建 · 共 211 首");
   const calls = h.calls.length;
   for (let i = 0; i < 10; i++) { await queryLibrary(h, "夜曲"); await queryLibrary(h, ""); }
   await queryLibrary(h, "夜曲");

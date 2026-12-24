@@ -378,10 +378,7 @@ test("dynamic texture stays fixed; image retains both sliders and ignores legacy
       const input = html.match(new RegExp('<input[^>]* id="' + id + '-slider"[^>]*>'))?.[0];
       assert.ok(input?.includes('type="range" min="' + min + '" max="' + max + '" value="' + value + '"'));
     };
-    const contentRules = [...css.matchAll(/([^{}]+)\{[^{}]*background: rgba\(\d+, \d+, \d+, var\(--content-panel-alpha, 0\)\);[^{}]*\}/g)];
-    assert.equal(contentRules.length, 4);
-    assert.equal(contentRules.reduce((count, match) => count + match[1].split(",").length, 0), 10);
-    for (const match of contentRules) assert.match(match[1], /:root\[data-theme="(?:image|dynamic)"\]/);
+    assert.doesNotMatch(css, /var\(--content-panel-alpha, 0\)/, "内容面不再单独铺底色");
   });
 
   await t.test("image controls retain original bounds, invalid-value defaults and storage keys", () => {

@@ -10,8 +10,8 @@ test("long lists skip offscreen row painting without containing focus rings or i
   const strip=(file:string)=>readFileSync(fileURLToPath(new URL(file,import.meta.url)),"utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rulesIn=(css:string)=>[...css.matchAll(/([^{}]+)\{([^{}]*\bcontent-visibility\s*:[^{}]*)\}/g)];
   const tracks=strip("../ui/styles/tracks.css"), [row]=rulesIn(tracks);
-  assert.deepEqual(rulesIn(tracks).map(([,selector])=>selector.trim()), ["#app .tracklist > .track-row:not(:focus-within, :hover, .is-dragging, .is-drop-before, .is-drop-after)"]);
-  assert.deepEqual(rulesIn(strip("../ui/styles.css")).map(([,selector])=>selector.trim()), [".queue-drawer-list > li:not(.queue-group)"]);
+  assert.deepEqual(rulesIn(tracks).map(([,selector])=>selector.trim()), ["#app .tracklist > .track-row:not(:focus-within, :hover, .is-dragging, .is-drop-before, .is-drop-after, [data-group])"]);
+  assert.deepEqual(rulesIn(strip("../ui/styles/queue.css")).map(([,selector])=>selector.trim()), [".queue-drawer-list > li:not(.queue-group)"]);
   assert.match(tracks, /@supports \(overflow-clip-margin: 4px\)\s*\{\s*#app \.tracklist > \.track-row/);
   assert.match(row[2], /\bcontent-visibility:\s*auto;/);
   assert.match(row[2], /\bcontain-intrinsic-size:\s*auto var\(--ds-row-mobile\);/);
@@ -63,25 +63,26 @@ test("divider drag changes only the adjacent fixed width and stops at both limit
 });
 
 test("抽屉停靠在右侧，主区同步裁剪，浮层用不透明底色和同一套阴影",()=>{
-  const css=readFileSync(fileURLToPath(new URL("../ui/styles.css",import.meta.url)),"utf8");
-  const drawer=css.match(/#queue-drawer \{([^}]*)\}/g)?.find(rule=>rule.includes("position: fixed")) ?? "";
-  assert.match(drawer,/top: var\(--titlebar-height\); bottom: calc\(var\(--player-height\) \+ var\(--ds-space-1\)\); right: var\(--queue-drawer-gap\)/);
-  assert.match(drawer,/background: var\(--ds-quiet\); border: 0; border-radius: var\(--ds-radius-xl\); box-shadow: none/);
+  const css=readFileSync(fileURLToPath(new URL("../ui/styles/queue.css",import.meta.url)),"utf8");
+  const drawer=css.match(/#queue-drawer \{([^}]*)\}/g)?.[0] ?? "";
+  assert.match(drawer,/top: var\(--titlebar-height\); right: var\(--queue-drawer-gap\); bottom: calc\(var\(--player-height\) \+ var\(--ds-space-1\)\);/);
+  assert.match(drawer,/border-radius: var\(--ds-radius-xl\); background: var\(--ds-quiet\);/);
+  assert.doesNotMatch(drawer,/box-shadow|border:/);
   assert.match(drawer,/width: var\(--queue-drawer-width\)/);
   assert.match(drawer,/transition: transform var\(--queue-drawer-motion\)/);
   assert.match(css,/\.main-panel\.queue-drawer-sliding \{ clip-path: inset\(0\); transition: clip-path var\(--queue-drawer-motion\)/);
   assert.match(css,/\.main-panel\.queue-drawer-open \{ clip-path: inset\(0 calc\(var\(--queue-drawer-width\) \+ var\(--queue-drawer-gap\)\) 0 0\)/);
-  assert.match(css,/@media \(prefers-reduced-motion: reduce\) \{ :is\(#queue-drawer, \.main-panel\.queue-drawer-sliding\) \{ transition: none/);
+  assert.match(css,/@media \(prefers-reduced-motion: reduce\) \{\s*#queue-drawer, \.main-panel\.queue-drawer-sliding, \.queue-expand \{ transition: none/);
   for (const selector of ["#sync-exit-notice", "\\.queue-clear-confirm"]) {
-    assert.match(css,new RegExp(selector+" \\{[^}]*background: var\\(--ds-floating-base\\);[^}]*box-shadow: var\\(--ds-shadow-(?:float|pop)\\)"),selector);
+    assert.match(css+readFileSync(fileURLToPath(new URL("../ui/styles.css",import.meta.url)),"utf8"),new RegExp(selector+" \\{[^}]*background: var\\(--ds-floating-base\\);[^}]*box-shadow: var\\(--ds-shadow-(?:float|pop)\\)"),selector);
   }
 });
 
 test("抽屉让位只由窗口宽度和让位阶段控制",()=>{
-  const css=readFileSync(fileURLToPath(new URL("../ui/styles.css",import.meta.url)),"utf8");
+  const css=readFileSync(fileURLToPath(new URL("../ui/styles/queue.css",import.meta.url)),"utf8");
   assert.match(css,/\.main-panel \{ container: queue-main \/ inline-size; \}/);
   assert.match(css,/@media \(min-width: 981px\) \{\s*\.main-panel\.queue-drawer-reserved > \.view \{ width: calc\(100% - var\(--queue-drawer-width\) - var\(--queue-drawer-gap\)\); \}\s*\}/);
-  assert.match(css,/@media \(prefers-reduced-motion: reduce\) \{\s*\.main-panel > \.view \{ transition-property: none; \}\s*\}/);
+  assert.match(css,/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.main-panel > \.view \{ transition-property: none; \}\s*\}/);
 });
 
 test("抽屉低档用同一份像素判定区域前景，互不改变原四区，高档不输出",async()=>{
@@ -155,13 +156,13 @@ test("悬浮播放栏优先保证歌曲信息宽度，主滚动区末项可完�
   const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
   const shell = read("../ui/styles/shell.css"), css = read("../ui/styles.css");
   assert.match(shell, /\n\.player-bar \{[^}]*grid-template-columns: minmax\(170px, 1fr\) minmax\(200px, 1fr\) minmax\(max-content, 1fr\);/);
-  assert.match(css, /#view-home\[data-home-mode="popular"\]\) \{\s*scroll-padding-bottom: calc\(var\(--player-height\) \+ var\(--ds-space-4\)\);\s*\}/);
+  assert.match(read("../ui/styles/home.css"), /#view-home:not\(\.library-search-view\) \{[^}]*scroll-padding-bottom: calc\(var\(--player-height\) \+ var\(--ds-space-4\)\);/);
   const tracks = read("../ui/styles/tracks.css");
   assert.match(tracks, /--list-end: calc\(var\(--player-height\) \+ var\(--ds-space-4\)\);/);
   assert.match(tracks, /\n\.library-search-view \{[^}]*padding: 0 var\(--page-inset\) var\(--list-end\);\s*scroll-padding-bottom: var\(--list-end\);/);
   assert.match(tracks, /\.track-surface:not\(\.library-search-surface, \.home-feed-tracks\) > \.tracklist \{ overflow-y: auto; padding-bottom: var\(--list-end\); scroll-padding-bottom: var\(--list-end\); \}/);
-  const page = read("../ui/styles/ds-components.css");
-  assert.match(page, /padding: 0 var\(--ds-space-2\) calc\(var\(--player-height\) \+ var\(--ds-space-8\)\)/);
+  const page = read("../ui/styles/settings.css");
+  assert.match(page, /padding: 0 var\(--page-inset\) calc\(var\(--player-height\) \+ var\(--ds-space-8\)\)/);
 });
 
 test("mobile folders reuse the six-slot navigation, responsive grid and following track layout", () => {
@@ -169,8 +170,8 @@ test("mobile folders reuse the six-slot navigation, responsive grid and followin
   const mobile = css.slice(css.indexOf("@media (max-width: 760px)"));
   assert.match(mobile, /#sidebar\s*\{[^}]*grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\)/);
   assert.match(mobile, /#sidebar #sidebar-bili-favorites\s*\{\s*display: none/);
-  assert.match(css, /\.folder-grid\s*\{[^}]*minmax\(min\(100%, 16rem\), 1fr\)/);
+  assert.match(readFileSync(new URL("../ui/styles/library.css", import.meta.url), "utf8"), /\.folder-cards \{ grid-template-columns: repeat\(auto-fill, minmax\(264px, 1fr\)\);/);
   const tracks = readFileSync(new URL("../ui/styles/tracks.css", import.meta.url), "utf8");
   assert.match(tracks, /\n\.track-row \{[^}]*height: var\(--ds-row-mobile\);/);
-  assert.match(mobile, /@media \(pointer: coarse\)\s*\{[^{}]*#bili-favorites[^{}]*\{[^}]*min-height: var\(--ds-touch\)/);
+  assert.match(readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8"), /@media \(pointer: coarse\) \{\s*:is\(\.ds-btn, \.ds-ib,[^{]*\{\s*min-width: var\(--ds-touch\);\s*min-height: var\(--ds-touch\);/);
 });

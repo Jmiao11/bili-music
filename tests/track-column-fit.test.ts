@@ -49,11 +49,10 @@ test("narrow lists drop dates first, then the uploader, so the title keeps a rea
   assert.ok(fit(TRACK_COLUMN_DEFAULTS, 641, ["uploader", "pages"]).title >= 160);
   assert.ok(fit(TRACK_COLUMN_DEFAULTS, 480, ["pages"]).title >= 160);
 });
-test("main and mini image masks share continuous zero-to-ninety-five mapping", () => {
+test("the image mask keeps a continuous zero-to-ninety-five mapping", () => {
   const main = css.match(/\.window-background-overlay \{ display: block; background: rgba\(12, 12, 12, (.*)\); \}/)![1];
-  const mini = readFileSync(new URL("../ui/mini.css", import.meta.url), "utf8").match(/background: rgba\(12,12,12,(min.*)\); pointer-events: none/)![1];
   for (const [value, expected] of [[0, 0], [20, .275], [40, .55], [70, .55 + 30 * .4 / 55], [95, .95]]) {
-    for (const expression of [main, mini]) assert.ok(Math.abs(arithmetic(expression.replaceAll("var(--background-dim)", String(value / 100))) - expected) < 1e-9);
+    assert.ok(Math.abs(arithmetic(main.replaceAll("var(--background-dim)", String(value / 100))) - expected) < 1e-9);
   }
   assert.ok(Math.abs(arithmetic(main.replaceAll("var(--background-dim)", "0.399999")) - arithmetic(main.replaceAll("var(--background-dim)", "0.400001"))) < .00001);
 });

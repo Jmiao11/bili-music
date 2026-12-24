@@ -8,11 +8,8 @@
   "ui/app/components/WindowTitlebar.vue": {
     "ds/bare-button": 6
   },
-  "ui/features/home/components/DiscoverSongRow.vue": {
-    "ds/bare-button": 1
-  },
   "ui/features/home/components/HomeDiscovery.vue": {
-    "ds/bare-button": 37
+    "ds/bare-button": 2
   },
   "ui/features/home/components/HomeUpdateNotice.vue": {
     "ds/bare-button": 1
@@ -38,9 +35,6 @@
   "ui/features/library/components/PlaylistCard.vue": {
     "ds/bare-button": 2
   },
-  "ui/features/pages/components/PagesList.vue": {
-    "ds/bare-button": 2
-  },
   "ui/features/playback/components/PlaybackBar.vue": {
     "ds/bare-button": 5
   },
@@ -48,10 +42,10 @@
     "ds/bare-button": 1
   },
   "ui/features/search/components/HeaderSearchPopover.vue": {
-    "ds/bare-button": 14
+    "ds/bare-button": 5
   },
   "ui/features/search/components/SearchSuggestions.vue": {
-    "ds/bare-button": 4
+    "ds/bare-button": 2
   },
   "ui/features/search/components/SearchTabs.vue": {
     "ds/bare-button": 8
@@ -66,23 +60,18 @@
     "ds/bare-button": 8
   },
   "ui/mini.css": {
-    "ds/color": 85,
-    "ds/font-size": 6,
-    "ds/motion-easing": 4,
-    "ds/motion-time": 2,
-    "ds/radius": 8,
-    "ds/z-index": 4
+    "ds/motion-easing": 2
   },
   "ui/mini/components/MiniApp.vue": {
     "ds/bare-button": 6
   },
   "ui/styles.css": {
-    "ds/color": 99,
-    "ds/font-size": 68,
-    "ds/font-weight": 21,
-    "ds/motion-easing": 11,
-    "ds/motion-time": 12,
-    "ds/radius": 27,
-    "ds/z-index": 17
+    "ds/color": 73,
+    "ds/font-size": 6,
+    "ds/font-weight": 2,
+    "ds/motion-easing": 5,
+    "ds/motion-time": 6,
+    "ds/radius": 7,
+    "ds/z-index": 8
   }
 }

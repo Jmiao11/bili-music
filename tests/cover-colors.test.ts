@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { FIELD_HEIGHT, FIELD_WIDTH, GRID_HEIGHT, GRID_WIDTH, renderCoverField } from "../ui/features/playback/cover-colors.ts";
+import { FIELD_HEIGHT, FIELD_WIDTH, GRID_HEIGHT, GRID_WIDTH, STRIP, STRIP_GRID, renderCoverField, renderCoverStrip } from "../ui/features/playback/cover-colors.ts";
 import {
   averageOklab, effectiveImageMask, linearToSrgb, oklabToLinearRgb, relativeLuminance, renderDynamicArtwork, rgbToOklab, toneColor,
 } from "../ui/features/settings/dynamic-background.ts";
@@ -89,4 +89,23 @@ test("the immersive field keeps its lightness range and text contrast whatever t
       }
     }
   }
+});
+
+test("封面延伸底图右侧的文字对比度和封面无关，深浅由主题或封面决定", () => {
+  const { width, height } = STRIP_GRID;
+  const halves = (first: Rgb, second: Rgb) => new Uint8ClampedArray(Array.from({ length: width * height },
+    (_, index) => [...(index % 9 < 5 ? first : second), 255]).flat());
+  const grids = [...covers.filter((_, index) => index % 5 === 0).map(cover => solid(cover, width * height)), halves([0, 0, 0], [255, 255, 255]), halves([255, 240, 0], [0, 60, 255])];
+  const pixels = new Uint8ClampedArray(STRIP.width * STRIP.height * 4);
+  for (const grid of grids) for (const strip of ["dark", "light", "cover"] as const) {
+    const ink = renderCoverStrip(grid, strip, pixels);
+    if (strip !== "cover") assert.equal(ink, strip === "dark" ? "light" : "dark");
+    const text: Rgb = ink === "light" ? [255, 255, 255] : over(raw("text", "light"), [0, 0, 0]);
+    for (let y = 0; y < STRIP.height; y += 23) for (let x = Math.ceil(STRIP.width * .45); x < STRIP.width; x += 41) {
+      const at = (y * STRIP.width + x) * 4, ratio = contrast(text, [...pixels.slice(at, at + 3)]);
+      assert.ok(ratio >= 4.5, `${strip} ${ink} ${x}: ${ratio.toFixed(2)}`);
+    }
+  }
+  assert.equal(renderCoverStrip(solid([250, 250, 250], width * height), "cover", pixels), "dark");
+  assert.equal(renderCoverStrip(solid([20, 30, 60], width * height), "cover", pixels), "light");
 });

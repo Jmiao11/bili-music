@@ -68,9 +68,9 @@ test("pages modal keeps Escape Tab Shift Tab animation and return focus behavior
   const h = await fixture(); try {
     h.pages.openCurrentPagesModal(); await h.flush(); 
     const focusable = Array.from(h.nodes.pagesModal.querySelectorAll("button:not([disabled])")), last = focusable.at(-1)!;
-    focusable[1].focus(); const backward = await h.nodes.pagesModal.fire("keydown", { key: "Tab", shiftKey: true }); assert.equal(backward.defaultPrevented, true); assert.equal(h.doc.activeElement, last);
-    const forward = await h.nodes.pagesModal.fire("keydown", { key: "Tab" }); assert.equal(forward.defaultPrevented, true); assert.equal(h.doc.activeElement, h.nodes.pagesModalList.querySelector(".pages-list-button"));
-    assert.equal(h.nodes.pagesModalList.children.length, 2); assert.equal(h.nodes.pagesModalList.querySelector('button[aria-current="true"]')?.textContent.includes("当前"), true);
+    focusable[1].focus(); assert.equal(focusable[1], h.nodes.pagesModalClose); const backward = await h.nodes.pagesModal.fire("keydown", { key: "Tab", shiftKey: true }); assert.equal(backward.defaultPrevented, true); assert.equal(h.doc.activeElement, last);
+    const forward = await h.nodes.pagesModal.fire("keydown", { key: "Tab" }); assert.equal(forward.defaultPrevented, true); assert.equal(h.doc.activeElement, h.nodes.pagesModalClose);
+    assert.equal(h.nodes.pagesModalList.children.length, 2); assert.equal(h.nodes.pagesModalList.querySelectorAll('.pages-row.is-current button[aria-current="true"]').length, 1);
     await h.escape(); assert.equal(h.nodes.pagesModal.classList.contains("is-open"), false); assert.equal(h.doc.activeElement, h.nodes.playerPagesButton); assert.equal(h.nodes.pagesModal.hidden, false);
     await h.nodes.pagesModal.fire("transitionend"); assert.equal(h.nodes.pagesModal.hidden, true);
   } finally { h.dispose(); }
@@ -78,9 +78,9 @@ test("pages modal keeps Escape Tab Shift Tab animation and return focus behavior
 test("pages disabled preferences optimistically update rollback reject duplicates and restore all", async () => {
   const h = await fixture(); try {
     h.pages.openCurrentPagesModal(); await h.flush(); const gate = deferred(); h.reply(() => gate.promise);
-    const pending = h.pages.changeDisabledPages(track(1).bvid, 11, true); await h.flush(); assert.equal(h.nodes.pagesModalList.children[0].classList.contains("is-disabled"), true); assert.equal(h.nodes.pagesModalList.children[0].children[1].disabled, true);
+    const pending = h.pages.changeDisabledPages(track(1).bvid, 11, true); await h.flush(); assert.equal(h.nodes.pagesModalList.children[0].classList.contains("is-disabled"), true); assert.equal(h.nodes.pagesModalList.children[0].querySelector<HTMLButtonElement>(".pages-toggle")!.disabled, true);
     await h.pages.changeDisabledPages(track(1).bvid, 22, true); assert.equal(h.calls.length, 1); gate.reject(Error("写入失败")); await pending;
-    assert.equal(h.nodes.pagesModalList.children[0].classList.contains("is-disabled"), false); assert.match(h.nodes.pagesModalStatus.textContent, /保存分P设置失败：.*写入失败/); assert.equal(h.nodes.pagesModalList.children[0].children[1].disabled, false);
+    assert.equal(h.nodes.pagesModalList.children[0].classList.contains("is-disabled"), false); assert.match(h.nodes.pagesModalStatus.textContent, /保存分P设置失败：.*写入失败/); assert.equal(h.nodes.pagesModalList.children[0].querySelector<HTMLButtonElement>(".pages-toggle")!.disabled, false);
     h.reply(async () => []); await h.pages.changeDisabledPages(track(1).bvid, 11, true); assert.equal(h.nodes.pagesModalRestoreAll.hidden, false);
     await h.nodes.pagesModalRestoreAll.fire("click"); await h.flush(); assert.equal(h.calls.at(-1)?.command, "clear_disabled_pages"); assert.equal(h.nodes.pagesModalRestoreAll.hidden, true);
     assert.deepEqual(h.calls[0].args, { bvid: track(1).bvid, cid: 11, disabled: true });
@@ -99,7 +99,7 @@ test("pages query restores captured status even after another writer and track c
     const row = h.row(1), gate = deferred(); h.reply(() => gate.promise); h.nodes.status.textContent = "查询前提示";
     await row.item.fire("dblclick"); await h.flush(); assert.equal(h.nodes.status.textContent, "正在获取分P信息…"); assert.equal(row.button.getAttribute("aria-busy"), "true");
     h.nodes.status.textContent = "其他模块的新提示"; h.bridge.current = track(2); gate.resolve(meta); await h.flush();
-    assert.equal(h.nodes.status.textContent, "查询前提示"); assert.match(h.nodes.pagesModalSub.textContent, /曲目1/); assert.equal(row.button.getAttribute("aria-busy"), null);
+    assert.equal(h.nodes.status.textContent, "查询前提示"); assert.match(h.nodes.pagesModal.querySelector(".pages-summary")!.textContent ?? "", /曲目1/); assert.equal(row.button.getAttribute("aria-busy"), null);
   } finally { h.dispose(); }
 });
 test("pages newest modal query discards late old metadata and shares first captured status", async () => {
@@ -107,7 +107,7 @@ test("pages newest modal query discards late old metadata and shares first captu
     const a = h.row(1), b = h.row(2), first = deferred(), second = deferred(); h.reply((_c, args) => args.bvid === track(1).bvid ? first.promise : second.promise);
     h.nodes.status.textContent = "最初提示"; await a.item.fire("dblclick"); await h.flush(); h.nodes.status.textContent = "中途提示"; await b.item.fire("dblclick"); await h.flush();
     first.resolve(meta); await h.flush(); assert.equal(h.nodes.pagesModal.hidden, true); assert.equal(h.nodes.pagesModalList.children.length, 0); assert.equal(a.button.getAttribute("aria-busy"), null);
-    second.resolve(meta); await h.flush(); assert.equal(h.nodes.status.textContent, "最初提示"); assert.match(h.nodes.pagesModalSub.textContent, /曲目2/); assert.equal(h.nodes.pagesModalList.children.length, 2);
+    second.resolve(meta); await h.flush(); assert.equal(h.nodes.status.textContent, "最初提示"); assert.match(h.nodes.pagesModal.querySelector(".pages-summary")!.textContent ?? "", /曲目2/); assert.equal(h.nodes.pagesModalList.children.length, 2);
   } finally { h.dispose(); }
 });
 test("pages query failure and one page result retain existing status messages", async () => {

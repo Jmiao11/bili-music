@@ -4,7 +4,7 @@ import type { PropType } from "vue";
 import TrackList from "./TrackList.vue";
 import PlaylistList from "../../library/components/PlaylistList.vue";
 import type { PlaylistListModel, TrackListModel } from "../root-lists.ts";
-import { VIRTUAL_THRESHOLD, bindVirtualWindow, estimatedRowHeightPx } from "../virtual-window.ts";
+import { GROUP_HEAD_HEIGHT, VIRTUAL_THRESHOLD, bindVirtualWindow, estimatedRowHeightPx } from "../virtual-window.ts";
 import type { VirtualWindowRange } from "../virtual-window.ts";
 
 export default defineComponent({
@@ -42,8 +42,9 @@ export default defineComponent({
       disposeVirtual = null;
     });
 
-    const spacer = (rows: number, rowHeight: number) =>
-      h("li", { class: "library-filter-spacer", role: "presentation", "aria-hidden": "true", style: { height: rows * rowHeight + "px" } });
+    /** 没渲染的行用等高的空白顶上，分段标题的高度也算在内。 */
+    const spacer = (rows: TrackListModel["rows"], rowHeight: number) =>
+      h("li", { class: "library-filter-spacer", role: "presentation", "aria-hidden": "true", style: { height: rows.length * rowHeight + rows.filter(row => row.group).length * GROUP_HEAD_HEIGHT + "px" } });
 
     return () => {
       const { model, firstRow } = props;
@@ -52,15 +53,15 @@ export default defineComponent({
         if (firstRow !== undefined && model.rows.length > 48) {
           const rowHeight = estimatedRowHeightPx(hostNode);
           const start = Math.min(firstRow, model.rows.length - 48), end = start + 48;
-          content = [spacer(start, rowHeight), h(TrackList, { rows: model.rows.slice(start, end), skeleton: false }), spacer(model.rows.length - end, rowHeight)];
+          content = [spacer(model.rows.slice(0, start), rowHeight), h(TrackList, { rows: model.rows.slice(start, end), skeleton: false }), spacer(model.rows.slice(end), rowHeight)];
         } else if (virtualRange.value && model.rows.length > VIRTUAL_THRESHOLD) {
           const start = Math.min(virtualRange.value.start, model.rows.length);
           const end = Math.min(virtualRange.value.end, model.rows.length);
           const rowHeight = virtualRange.value.rowHeight;
           content = [
-            ...(start > 0 ? [spacer(start, rowHeight)] : []),
+            ...(start > 0 ? [spacer(model.rows.slice(0, start), rowHeight)] : []),
             h(TrackList, { rows: model.rows.slice(start, end), skeleton: false }),
-            ...(end < model.rows.length ? [spacer(model.rows.length - end, rowHeight)] : []),
+            ...(end < model.rows.length ? [spacer(model.rows.slice(end), rowHeight)] : []),
           ];
         } else {
           content = [h(TrackList, { rows: model.rows, skeleton: model.skeleton })];

@@ -23,55 +23,6 @@ function firstOccurrence(excluded?: ReadonlySet<string>) {
   };
 }
 
-// 轮换只影响首页预览，完整列表保留全部作品和原始顺序。
-function preview(tracks: readonly DiscoveryTrack[], offset: number, size: number) {
-  const start = offset < tracks.length ? offset : 0;
-  const artists = new Map<string, number>();
-  const rows: DiscoveryTrack[] = [];
-  let next = start;
-  for (let i = 0; i < tracks.length && rows.length < size; i++) {
-    const track = tracks[(start + i) % tracks.length];
-    const name = songArtist(track).trim().toLowerCase();
-    const count = artists.get(name) ?? 0;
-    if (count >= 2) continue;
-    artists.set(name, count + 1);
-    rows.push(track);
-    next = start + i + 1;
-  }
-  return { rows, next: next >= tracks.length ? 0 : next, canRotate: tracks.length > rows.length };
-}
-
-function discoveryContent(home: HomeSnapshot) {
-  const ranking = entries(home, "ranking");
-  const newSongs = entries(home, "newSongs");
-  const unique = firstOccurrence();
-  const candidates = [...entries(home, "forYou"), ...newSongs, ...ranking].filter(entry => unique(entry.track));
-  const selected = Math.max(0, candidates.findIndex(entry => entry.track.bvid === home.spotlightBvid));
-  const spotlight = candidates[selected];
-  const nextSpotlight = candidates.length > 1 ? candidates[(selected + 1) % candidates.length] : undefined;
-  const used = new Set<string>();
-  if (spotlight) used.add(spotlight.track.bvid.toLowerCase());
-  const releases = preview(home.newSongs.filter(firstOccurrence(used)), 0, 5).rows;
-  for (const track of releases) used.add(track.bvid.toLowerCase());
-
-  const suggestions = [...home.forYou, ...home.ranking.slice(5), ...home.newSongs, ...home.ranking.slice(0, 5)].filter(firstOccurrence(used));
-  const recommended = preview(suggestions, home.recommendationOffset, 10);
-  for (const track of recommended.rows) used.add(track.bvid.toLowerCase());
-
-  const channel = home.channels[home.channel];
-  const choices = channel.tracks.filter(firstOccurrence(used));
-  const batch = preview(choices, channel.offset, 5);
-  const order = channel.order;
-  const sorted = order === "default" ? channel.tracks : [...channel.tracks].sort((a, b) => (b[order] ?? 0) - (a[order] ?? 0));
-  return {
-    spotlight, nextSpotlight, recommended,
-    newSongs: newSongs.filter(entry => releases.includes(entry.track)),
-    ranking: ranking.slice(0, 5),
-    channel, sorted, batch, available: choices.length,
-    hasMore: channel.pages.some(Boolean),
-  };
-}
-
 type DisplayTitle = Readonly<{ title: string; tags: readonly string[]; normalizedKey: string }>;
 
 function parseDisplayTitle(rawTitle: string): DisplayTitle {
@@ -80,6 +31,7 @@ function parseDisplayTitle(rawTitle: string): DisplayTitle {
   return { title, tags, normalizedKey };
 }
 
+// 轮换只影响首页预览，完整列表保留全部作品和原始顺序。
 function diversePreview(tracks: readonly DiscoveryTrack[], offset: number, size: number, reserved?: ReadonlySet<string>) {
   const start = offset < tracks.length ? offset : 0;
   const artists = new Map<string, number>();
@@ -129,33 +81,52 @@ function diversePreview(tracks: readonly DiscoveryTrack[], offset: number, size:
   return { rows, next: wrappedNext, canRotate };
 }
 
-function diverseDiscoveryContent(home: HomeSnapshot) {
-  const { spotlight, nextSpotlight, channel, sorted, hasMore } = discoveryContent(home);
-  const ranking = entries(home, "ranking").slice(0, 6);
-  const used = new Set<string>();
-  if (spotlight) used.add(spotlight.track.bvid.toLowerCase());
-  const releases = diversePreview(home.newSongs.filter(firstOccurrence(used)), 0, 6).rows;
-  const newSongs = entries(home, "newSongs").filter(entry => releases.includes(entry.track));
-  for (const track of releases) used.add(track.bvid.toLowerCase());
+const PREVIEW = { ranking: 6, following: 6, newSongs: 6, recommended: 12, channel: 6 } as const;
 
-  const reserved = new Set(ranking.map(entry => entry.track.bvid.toLowerCase()));
-  for (const track of channel.tracks.filter(firstOccurrence(used)).slice(0, 5)) reserved.add(track.bvid.toLowerCase());
-  const sources = [home.forYou, home.ranking.slice(6), home.newSongs, home.ranking.slice(0, 6)]
-    .map(source => source.filter(firstOccurrence(used)));
+/** 同一首歌在首页只出现一次：最近播放（recent，BV 小写）和热门榜按原样显示，其他栏目让开它们，也互相让开。 */
+function homeContent(home: HomeSnapshot, recent: ReadonlySet<string> = new Set()) {
+  const ranking = entries(home, "ranking").slice(0, PREVIEW.ranking);
+  const used = new Set([...recent, ...ranking.map(entry => entry.track.bvid.toLowerCase())]);
+  const use = (rows: readonly DiscoveryTrack[]) => { for (const { bvid } of rows) used.add(bvid.toLowerCase()); };
+
   const unique = firstOccurrence();
+  const all = [...entries(home, "forYou"), ...entries(home, "newSongs"), ...entries(home, "ranking")].filter(entry => unique(entry.track));
+  const fresh = all.filter(entry => !used.has(entry.track.bvid.toLowerCase()));
+  // 歌太少、全都在别处出现过时，精选仍要有内容。
+  const candidates = fresh.length ? fresh : all;
+  const selected = Math.max(0, candidates.findIndex(entry => entry.track.bvid === home.spotlightBvid));
+  const spotlight = candidates[selected];
+  const nextSpotlight = candidates.length > 1 ? candidates[(selected + 1) % candidates.length] : undefined;
+  if (spotlight) use([spotlight.track]);
+
+  const isFollowing = firstOccurrence(used);
+  const following = entries(home, "following").filter(entry => isFollowing(entry.track)).slice(0, PREVIEW.following);
+  use(following.map(entry => entry.track));
+  const releases = diversePreview(home.newSongs.filter(firstOccurrence(used)), 0, PREVIEW.newSongs).rows;
+  use(releases);
+  const newSongs = entries(home, "newSongs").filter(entry => releases.includes(entry.track));
+
+  const channel = home.channels[home.channel];
+  const reserved = new Set(channel.tracks.filter(firstOccurrence(used)).slice(0, PREVIEW.channel).map(track => track.bvid.toLowerCase()));
+  const sources = [home.forYou, home.ranking.slice(PREVIEW.ranking), home.newSongs].map(source => source.filter(firstOccurrence(used)));
+  const isNew = firstOccurrence();
   const pool: DiscoveryTrack[] = [];
   for (let i = 0; i < Math.max(...sources.map(source => source.length)); i++) {
     for (const source of sources) {
-      if (source[i] && unique(source[i])) pool.push(source[i]);
+      if (source[i] && isNew(source[i])) pool.push(source[i]);
     }
   }
-  const recommended = diversePreview(pool, home.recommendationOffset, 12, reserved);
-  for (const track of recommended.rows) used.add(track.bvid.toLowerCase());
-  for (const entry of ranking) used.add(entry.track.bvid.toLowerCase());
+  const recommended = diversePreview(pool, home.recommendationOffset, PREVIEW.recommended, reserved);
+  use(recommended.rows);
+
   const choices = channel.tracks.filter(firstOccurrence(used));
-  const batch = diversePreview(choices, channel.offset, 5);
-  return { spotlight, nextSpotlight, recommended, newSongs, ranking, channel, sorted: [...sorted], batch, available: choices.length, hasMore };
+  const batch = diversePreview(choices, channel.offset, PREVIEW.channel);
+  return { spotlight, nextSpotlight, following, recommended, newSongs, ranking, channel, sorted: sortedChannel(channel), batch, available: choices.length, hasMore: channel.pages.some(Boolean) };
 }
 
-export { discoveryContent, feedTracks, parseDisplayTitle, diverseDiscoveryContent };
+function sortedChannel({ order, tracks }: HomeSnapshot["channels"][HomeSnapshot["channel"]]): readonly DiscoveryTrack[] {
+  return order === "default" ? tracks : [...tracks].sort((a, b) => (b[order] ?? 0) - (a[order] ?? 0));
+}
+
+export { feedTracks, homeContent, parseDisplayTitle, sortedChannel };
 export type { DiscoveryEntry, DiscoveryTrack, DisplayTitle };

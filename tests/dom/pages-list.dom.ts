@@ -13,7 +13,7 @@ type Scenario = {
 };
 const scenarios: Scenario[] = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures/vue/pages-list-baseline.json"), "utf8"));
 
-test("Vue pages list matches the old renderer HTML matrix and adds only two empty fragment anchors", async t => {
+test("Vue pages list matches the old renderer HTML matrix and adds only empty fragment anchors and the search placeholder", async t => {
   for (const scenario of scenarios) await t.test(scenario.name, async () => {
     const dom = new JSDOM("<ul></ul>"), host = dom.window.document.querySelector("ul")!;
     const globals = { window: dom.window, document: dom.window.document, Node: dom.window.Node, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, SVGElement: dom.window.SVGElement };
@@ -28,10 +28,10 @@ test("Vue pages list matches the old renderer HTML matrix and adds only two empt
         currentBvid: scenario.currentBvid, currentCid: scenario.currentCid, onPlay() {}, onToggle: async (...args: unknown[]) => { toggles.push(args); } }),host);
       assert.equal(host.innerHTML, scenario.innerHTML);
       const nonElements = [...host.childNodes].filter(node => node.nodeType !== 1);
-      assert.deepEqual(nonElements.map(node => ({ type: node.nodeType, text: node.textContent })), [{ type: 3, text: "" }, { type: 3, text: "" }]);
-      assert.equal(host.firstChild, nonElements[0]); assert.equal(host.lastChild, nonElements[1]);
-      assert.equal(host.querySelectorAll("li").length, scenario.modal.pages.length);
-      host.querySelector<HTMLButtonElement>(".pages-disable-button")?.click();
+      assert.deepEqual(nonElements.map(node => ({ type: node.nodeType, text: node.textContent })), [{ type: 3, text: "" }, { type: 8, text: "v-if" }, { type: 3, text: "" }, { type: 3, text: "" }, ...(scenario.modal.pages.length ? [{ type: 8, text: "v-if" }] : []), { type: 3, text: "" }]);
+      assert.equal(host.firstChild, nonElements[0]); assert.equal(host.lastChild, nonElements.at(-1));
+      assert.equal(host.querySelectorAll(".pages-row").length, scenario.modal.pages.length);
+      host.querySelector<HTMLButtonElement>(".pages-toggle")?.click();
       const first = scenario.modal.pages[0];
       assert.deepEqual(toggles, first && !scenario.pending.length ? [[scenario.modal.video.bvid, first.cid, !scenario.disabled.includes(first.cid)]] : []);
     } finally {
@@ -44,11 +44,11 @@ test("Vue pages list matches the old renderer HTML matrix and adds only two empt
 test("pages open disable restore and playback close produce no Vue warnings", async () => {
   const h = await fixture(); try {
     h.pages.openCurrentPagesModal(); h.raf(); h.reply(async () => []);
-    h.nodes.pagesModalList.querySelector<HTMLButtonElement>(".pages-disable-button")!.click(); await h.microtasks();
+    h.nodes.pagesModalList.querySelector<HTMLButtonElement>(".pages-toggle")!.click(); await h.microtasks();
     assert.equal(h.nodes.pagesModalList.children[0].classList.contains("is-disabled"), true);
     h.nodes.pagesModalRestoreAll.click(); await h.microtasks();
     assert.equal(h.nodes.pagesModalList.children[0].classList.contains("is-disabled"), false);
-    h.nodes.pagesModalList.querySelector<HTMLButtonElement>(".pages-list-button")!.click();
+    h.nodes.pagesModalList.querySelector<HTMLButtonElement>(".ds-hit")!.click();
     assert.equal(h.bridge.played.length, 1);
     assert.equal(h.pages.getPagesSnapshot().modal, null);
     assert.deepEqual(h.warnings.filter(args => args.some(value => String(value).includes("[Vue warn]"))), []);
@@ -63,7 +63,7 @@ test("pages projection in the application tree renders inside the action before 
     const stop = h.store.subscribe(state => { if (state.pages.modal) observations.push({ returned, text: h.nodes.pagesModalList.textContent, buttons: h.nodes.pagesModalList.querySelectorAll("button").length }); });
     try {
       h.store.actions.pages.open(track(1), 2, h.bridge.pages); returned = true;
-      assert.deepEqual(observations, [{ returned: false, text: "1 · 一 · 1:00 · 当前2 · 二 · 1:30", buttons: 4 }]);
+      assert.deepEqual(observations, [{ returned: false, text: "1一1:00不想听2二1:30不想听", buttons: 4 }]);
       h.pages.closePagesModal(); h.store.actions.pages.open(track(2), 2, h.bridge.pages);
       assert.equal(h.nodes.pagesModalList.querySelectorAll("li").length, 2);
     } finally { stop(); }

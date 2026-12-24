@@ -104,6 +104,7 @@ export default defineComponent({
 
       return h("li", {
         "data-page-count-bvid": row.pageCountBvid,
+        "data-group": row.group,
         "aria-selected": row.selected ? "true" : undefined,
         title: row.filterDragDisabled ? "搜索时不可调整顺序" : row.needsNetwork ? "需要联网" : undefined,
         class: "track-row"

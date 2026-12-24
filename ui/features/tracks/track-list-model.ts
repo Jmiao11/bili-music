@@ -4,6 +4,8 @@ export type TrackColumnId = "uploader" | "added" | "plays" | "pubdate" | "durati
 export type PageSelection = { startPage?: CommandContract.VideoPage; pages?: CommandContract.VideoPage[] };
 export type TrackRowModel = Readonly<{
   creatorTitle?: string;
+  /** 这一行前面的分段标题，只有最近播放用。 */
+  group?: string;
   titleParts?: readonly import("../library/library-entry.ts").TitlePart[];
   collectionHits?: number;
   fromPlaylist?: string;
@@ -33,4 +35,5 @@ export type TrackRowModel = Readonly<{
 
 export type LibraryDragVisual = Readonly<{ sourceKey: string | null; targetKey: string | null; direction: "before" | "after" | null; touched: ReadonlySet<string> }>;
 export type LibraryDragHandlers = Readonly<{ capture(event: MouseEvent): void; start(event: DragEvent, index: number, key: string): void; over(event: DragEvent, index: number, key: string): void; leave(event: DragEvent, key: string): void; drop(event: DragEvent, index: number): void; end(): void }>;
-export type PlaylistRowModel = Readonly<{ linkLabel: string; key: string; name: string; count: number; selected: boolean; dragClass?: string; handlers: LibraryDragHandlers | null; localArtwork?: boolean; index: number; items: ApplicationSnapshot["library"]["favorites"]; start: number; onPlay(): void; onChoose(): void }>;
+/** meta 是卡片第二行：「12 首 · 7 小时 50 分」，关联歌单写更新时间。 */
+export type PlaylistRowModel = Readonly<{ linked: boolean; meta: string; key: string; name: string; count: number; selected: boolean; dragClass?: string; handlers: LibraryDragHandlers | null; localArtwork?: boolean; index: number; items: ApplicationSnapshot["library"]["favorites"]; start: number; onPlay(): void; onChoose(): void }>;

@@ -104,13 +104,25 @@ test("library modal import versions discard closed and reopened responses and du
   const old = h.actions.submitImport("fixture", ""); await h.actions.submitImport("fixture", ""); assert.equal(h.calls.length, 1);
   h.actions.closeModal(); h.actions.showImport(); const reopened = h.read();
   pending.resolve({ title: "旧", total: 1, items: [track(1)], hasMore: false, skipped: 0, duplicates: 0, scanned: 1 }); await old;
-  assert.equal(h.read(), reopened); assert.equal(h.read().session.data.firstPage, null);
+  assert.equal(h.read(), reopened); assert.equal(h.read().session.data.found, null);
 });
 
 test("library import page failure never saves partial tracks and permits retry", async () => {
-  const h = fixture(); h.actions.showImport(); h.reply(async command => { if (command !== "read_public_favorite_page") throw Error("unexpected save"); return { title: "导入", total: 2, items: [track(1)], hasMore: true, skipped: 0, duplicates: 0, scanned: 1 }; });
-  await h.actions.submitImport("fixture", ""); h.reply(async () => { throw Error("第二页失败"); }); await h.actions.submitImport("fixture", "名字");
-  assert.equal(h.calls.some(c => c.command === "create_imported_playlist"), false); assert.equal(h.read().session.busy, false); assert.match(h.read().session.status, /未创建歌单/);
+  const h = fixture(); h.actions.showImport();
+  type Args = { page?: number; tracks?: { bvid: string }[] };
+  const page = (items: unknown[], hasMore: boolean) => ({ title: "导入", total: 2, items, hasMore, skipped: 0, duplicates: 0, scanned: 1 });
+  h.reply(async (_command, args) => { if ((args as Args).page === 2) throw Error("第二页失败"); return page([track(1)], true); });
+  await h.actions.submitImport("fixture", "");
+  assert.equal(h.calls.some(c => c.command === "create_imported_playlist"), false); assert.equal(h.read().session.busy, false); assert.match(h.read().session.status, /未创建歌单/); assert.equal(h.read().session.data.found, null); assert.equal(h.read().session.data.linkDisabled, true);
+  h.reply(async (command, args) => command === "create_imported_playlist" ? { id: "p9", name: "名字", items: (args as Args).tracks } : (args as Args).page === 2 ? page([track(2)], false) : page([track(1)], true));
+  h.calls.length = 0; await h.actions.submitImport("fixture", "");
+  assert.deepEqual(h.calls.map(call => (call.args as Args).page), [2], "重试从没读到的那页继续");
+  assert.deepEqual(h.read().session.data.found?.tracks.map(item => item.bvid), [track(1).bvid, track(2).bvid]);
+  const reads = h.calls.length;
+  await h.actions.submitImport("fixture", "名字", []); assert.match(h.read().session.status, /至少选一首/); assert.equal(h.calls.length, reads);
+  await h.actions.submitImport("fixture", "名字", [track(2).bvid]);
+  assert.equal(h.calls.length, reads + 1, "确认时只保存，不再读取");
+  assert.deepEqual((h.calls.at(-1)!.args as Args).tracks!.map(item => item.bvid), [track(2).bvid]);
 });
 
 test("library reorder actions preserve old order on failure and publish success after persistence", async () => {

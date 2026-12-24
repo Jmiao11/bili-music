@@ -25,7 +25,14 @@ function formatPlayedAt(timestamp: string, now: Date): string {
   const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   if (sameDay(date, now)) return `今天 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   const yesterday = new Date(now); yesterday.setDate(yesterday.getDate() - 1);
-  return sameDay(date, yesterday) ? "昨天" : `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return sameDay(date, yesterday) ? `昨天 ${pad(date.getHours())}:${pad(date.getMinutes())}` : `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+/** 最近播放按天分段的标题。 */
+function playedGroup(timestamp: string, now: number): string {
+  const ms = parseTimestampMs(timestamp);
+  if (ms === null) return "更早";
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86_400_000);
+  return days <= 0 ? "今天" : days === 1 ? "昨天" : days < 7 ? "最近 7 天" : "更早";
 }
 function recentPage(item: Readonly<CommandContract.PlayHistoryItem> | undefined): CommandContract.VideoPage | null {
   return item?.lastCid && Number.isSafeInteger(item.lastCid) && item.lastCid > 0
@@ -60,5 +67,5 @@ function createRecentActions(read: () => RecentSnapshot, commit: (next: RecentSn
   function connectivity(online: boolean): void { if (read().online !== online) update({ online }); }
   return { load, refreshCache, connectivity };
 }
-export { initialRecentState, createRecentActions, recentItems, formatPlayedAt, recentPage };
+export { initialRecentState, createRecentActions, recentItems, formatPlayedAt, playedGroup, recentPage };
 export type { RecentSnapshot };

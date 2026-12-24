@@ -18,7 +18,7 @@ test("library Vue host switches Vue kinds and generic with exclusive ownership",
       assert.equal(body.querySelectorAll(".library-modal-actions").length, kind === "generic" ? 0 : 1);
       assert.equal(body.querySelectorAll("input").length, kind === "name" || kind === "choose" ? 1 : 0);
       assert.equal(body.querySelectorAll(".unavailable-purge-list").length, kind === "purge" ? 1 : 0);
-      assert.equal(body.querySelectorAll(".ds-btn--danger").length, kind === "delete" ? 1 : 0);
+      assert.equal(body.querySelectorAll(".ds-btn--danger").length, kind === "delete" || kind === "purge" ? 1 : 0);
       if (kind === "generic") assert.equal(body.innerHTML, "");
       detached = kind !== "generic" ? h.primary() : null;
       if (kind === "name") {

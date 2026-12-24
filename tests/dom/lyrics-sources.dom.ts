@@ -170,10 +170,11 @@ test("song credits override video labels in discovery, favorites and the queue w
   });
   await h.home.refreshAiKeyState();
   const text = (selector: string) => h.doc.querySelector(selector)?.textContent;
-  assert.equal(text(".discover-spotlight h3"), "SOLITAIRE");
-  assert.equal(text(".discover-spotlight-artist"), "Alan Walker");
-  assert.equal(text("#discover-new .discover-song strong"), "晴天");
-  assert.equal(text("#discover-new .discover-song-up"), "周杰伦");
+  assert.equal(text("#home-spotlight-title"), "SOLITAIRE");
+  assert.equal(text(".home-spotlight-artist"), "Alan Walker");
+  h.dispatch(h.node("home-tab-newSongs"), "click"); await h.microtasks();
+  assert.equal(text("#home-explore-panel .home-song strong"), "晴天");
+  assert.match(text("#home-explore-panel .home-song small") ?? "", /^周杰伦/);
   h.store.actions.openHomeSection("newSongs");
   assert.equal(text("#home-new-songs .track-title"), "SOLITAIRE");
   assert.equal(text("#home-new-songs .track-up"), "Alan Walker");

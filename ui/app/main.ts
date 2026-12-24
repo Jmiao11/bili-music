@@ -443,7 +443,8 @@ function scheduleVisibleChannel(): void {
   const active = home.channels[home.channel];
   if (active.busy || (active.fetchedAt > 0 && window.Date.now() - active.fetchedAt < 600_000 && !active.error)) return;
   const target = homeFeedRefs.channelPreview;
-  if (target && typeof window.IntersectionObserver === "function") {
+  if (!target) return; // 探索区没停在频道上时不请求。
+  if (typeof window.IntersectionObserver === "function") {
     channelObservationPending = true;
     channelObserver = new window.IntersectionObserver(entries => {
       if (!target.hidden && entries.some(entry => entry.isIntersecting)) loadVisibleChannel();

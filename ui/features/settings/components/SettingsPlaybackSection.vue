@@ -85,7 +85,7 @@ const shuffleLimitOptions = [
   <div class="settings-section-stack">
     <section class="settings-group">
       <h3 class="settings-group-title ds-label">音质与来源</h3>
-      <div class="ds-settings-card settings-card">
+      <div class="settings-card">
         <DsSettingRow v-sync title="默认音质" label-for="audio-quality-select">
           <template #description>
             <span id="audio-quality-description">{{ audioQualityOptions[state.audioQuality].description }}</span> · <span id="audio-quality-note">切换后立即生效。{{ compatibilityQualityHint }}</span>
@@ -115,7 +115,7 @@ const shuffleLimitOptions = [
 
     <section v-if="surfaceVisible" class="settings-group">
       <h3 class="settings-group-title ds-label">歌词来源</h3>
-      <div class="ds-settings-card settings-card">
+      <div class="settings-card">
         <DsSettingRow v-sync title="vkeys（非官方来源）" label-for="lyrics-vkeys-toggle" title-id="lyrics-vkeys-label" description="搜索曲目并获取同步歌词。" description-id="lyrics-vkeys-note">
           <DsSwitch id="lyrics-vkeys-toggle" aria-labelledby="lyrics-vkeys-label" aria-describedby="lyrics-vkeys-note" :checked="state.lyrics.vkeys" :onChange="checked => callbacks.lyricsSource('vkeys', checked)" />
         </DsSettingRow>
@@ -133,7 +133,7 @@ const shuffleLimitOptions = [
 
     <section class="settings-group">
       <h3 class="settings-group-title ds-label">播放行为</h3>
-      <div class="ds-settings-card settings-card">
+      <div class="settings-card">
         <DsSettingRow v-sync title="响度归一化" label-for="loudness-normalization-toggle" title-id="loudness-normalization-label" description="降低已测量歌曲之间的音量差异，不放大较轻的歌曲。未测量的歌曲保持原音量。" description-id="loudness-normalization-note">
           <DsSwitch id="loudness-normalization-toggle" aria-labelledby="loudness-normalization-label" aria-describedby="loudness-normalization-note" :field="{ checked: normalization, checkedVersion: normalizationVersion }" :onChange="checked => callbacks.normalization(checked)" />
         </DsSettingRow>
@@ -163,7 +163,7 @@ const shuffleLimitOptions = [
 
     <section class="settings-group">
       <h3 class="settings-group-title ds-label">本地音频缓存</h3>
-      <div class="ds-settings-card settings-card">
+      <div class="settings-card">
         <DsSettingRow v-sync title="启用本地音频缓存" label-for="audio-cache-enabled" title-id="audio-cache-label" description="缓存播放过的音频，可提升再次播放的速度和稳定性。" description-id="audio-cache-note">
           <DsSwitch id="audio-cache-enabled" aria-labelledby="audio-cache-label" aria-describedby="audio-cache-note" :field="field('audioCacheEnabled')" :disabled="field('audioCacheEnabled').disabled ?? true" :onChange="checked => callbacks.cache(checked, Number(field('audioCacheCapacity').value ?? '2147483648'))" />
         </DsSettingRow>

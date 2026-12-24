@@ -15,7 +15,7 @@
     "pending": [],
     "currentBvid": null,
     "currentCid": null,
-    "innerHTML": "",
+    "innerHTML": "<!--v-if--><li class=\"library-empty-copy\">没有找到这一 P</li>",
     "childNodeKinds": []
   },
   {
@@ -41,7 +41,7 @@
     "pending": [],
     "currentBvid": null,
     "currentCid": null,
-    "innerHTML": "<li><button type=\"button\" class=\"pages-list-button\">1 · 一 · 1:00</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li>",
+    "innerHTML": "<!--v-if--><li class=\"pages-row\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 1 P 一\"></button><span class=\"pages-index\">1</span><strong title=\"一\">一</strong><!--v-if--><time class=\"ds-caption\">1:00</time><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><!--v-if-->",
     "childNodeKinds": [
       {
         "type": 1,
@@ -79,7 +79,7 @@
     "pending": [],
     "currentBvid": null,
     "currentCid": null,
-    "innerHTML": "<li><button type=\"button\" class=\"pages-list-button\">1 · 一 · 1:00</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li><li><button type=\"button\" class=\"pages-list-button\">2 · 第 2 P · 1:30</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li>",
+    "innerHTML": "<!--v-if--><li class=\"pages-row\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 1 P 一\"></button><span class=\"pages-index\">1</span><strong title=\"一\">一</strong><!--v-if--><time class=\"ds-caption\">1:00</time><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><li class=\"pages-row\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 2 P \"></button><span class=\"pages-index\">2</span><strong title=\"\">第 2 P</strong><!--v-if--><time class=\"ds-caption\">1:30</time><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><!--v-if-->",
     "childNodeKinds": [
       {
         "type": 1,
@@ -122,7 +122,7 @@
     "pending": [],
     "currentBvid": "BV0000000001",
     "currentCid": 22,
-    "innerHTML": "<li><button type=\"button\" class=\"pages-list-button\">1 · 一 · 1:00</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li><li><button type=\"button\" class=\"pages-list-button is-current\" aria-current=\"true\">2 · 第 2 P · 1:30 · 当前</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li>",
+    "innerHTML": "<!--v-if--><li class=\"pages-row\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 1 P 一\"></button><span class=\"pages-index\">1</span><strong title=\"一\">一</strong><!--v-if--><time class=\"ds-caption\">1:00</time><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><li class=\"pages-row is-current\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 2 P \" aria-current=\"true\"></button><span class=\"pages-index\">2</span><strong title=\"\">第 2 P</strong><!--v-if--><time class=\"ds-caption\">1:30</time><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><!--v-if-->",
     "childNodeKinds": [
       {
         "type": 1,
@@ -167,7 +167,7 @@
     "pending": [],
     "currentBvid": null,
     "currentCid": null,
-    "innerHTML": "<li class=\"is-disabled\"><button type=\"button\" class=\"pages-list-button\">1 · 一 · 1:00</button><button type=\"button\" class=\"pages-disable-button\" title=\"恢复\" aria-label=\"恢复\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"></path><path d=\"M3 3v5h5\"></path></svg></button></li><li><button type=\"button\" class=\"pages-list-button\">2 · 第 2 P · 1:30</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li>",
+    "innerHTML": "<!--v-if--><li class=\"pages-row is-disabled\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 1 P 一\"></button><span class=\"pages-index\">1</span><strong title=\"一\">一</strong><small class=\"ds-caption\">不播放</small><time class=\"ds-caption\">1:00</time><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"恢复播放这一 P\" aria-busy=\"false\">恢复</button></li><li class=\"pages-row\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 2 P \"></button><span class=\"pages-index\">2</span><strong title=\"\">第 2 P</strong><!--v-if--><time class=\"ds-caption\">1:30</time><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><!--v-if-->",
     "childNodeKinds": [
       {
         "type": 1,
@@ -214,7 +214,7 @@
     ],
     "currentBvid": null,
     "currentCid": null,
-    "innerHTML": "<li class=\"is-disabled\"><button type=\"button\" class=\"pages-list-button\">1 · 一 · 1:00</button><button type=\"button\" class=\"pages-disable-button\" title=\"恢复\" aria-label=\"恢复\" disabled=\"\" aria-busy=\"true\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"></path><path d=\"M3 3v5h5\"></path></svg></button></li><li><button type=\"button\" class=\"pages-list-button\">2 · 第 2 P · 1:30</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" disabled=\"\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li>",
+    "innerHTML": "<!--v-if--><li class=\"pages-row is-disabled\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 1 P 一\"></button><span class=\"pages-index\">1</span><strong title=\"一\">一</strong><small class=\"ds-caption\">不播放</small><time class=\"ds-caption\">1:00</time><button type=\"button\" disabled=\"\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"恢复播放这一 P\" aria-busy=\"true\">恢复</button></li><li class=\"pages-row\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 2 P \"></button><span class=\"pages-index\">2</span><strong title=\"\">第 2 P</strong><!--v-if--><time class=\"ds-caption\">1:30</time><button type=\"button\" disabled=\"\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><!--v-if-->",
     "childNodeKinds": [
       {
         "type": 1,
@@ -259,7 +259,7 @@
     ],
     "currentBvid": null,
     "currentCid": null,
-    "innerHTML": "<li><button type=\"button\" class=\"pages-list-button\">1 · 一 · 1:00</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" disabled=\"\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li><li><button type=\"button\" class=\"pages-list-button\">2 · 第 2 P · 1:30</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" disabled=\"\" aria-busy=\"true\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li>",
+    "innerHTML": "<!--v-if--><li class=\"pages-row\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 1 P 一\"></button><span class=\"pages-index\">1</span><strong title=\"一\">一</strong><!--v-if--><time class=\"ds-caption\">1:00</time><button type=\"button\" disabled=\"\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><li class=\"pages-row\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 2 P \"></button><span class=\"pages-index\">2</span><strong title=\"\">第 2 P</strong><!--v-if--><time class=\"ds-caption\">1:30</time><button type=\"button\" disabled=\"\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"true\">不想听</button></li><!--v-if-->",
     "childNodeKinds": [
       {
         "type": 1,
@@ -307,7 +307,7 @@
     ],
     "currentBvid": null,
     "currentCid": null,
-    "innerHTML": "<li class=\"is-disabled\"><button type=\"button\" class=\"pages-list-button\">1 · 一 · 1:00</button><button type=\"button\" class=\"pages-disable-button\" title=\"恢复\" aria-label=\"恢复\" disabled=\"\" aria-busy=\"true\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"></path><path d=\"M3 3v5h5\"></path></svg></button></li><li class=\"is-disabled\"><button type=\"button\" class=\"pages-list-button\">2 · 第 2 P · 1:30</button><button type=\"button\" class=\"pages-disable-button\" title=\"恢复\" aria-label=\"恢复\" disabled=\"\" aria-busy=\"true\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"></path><path d=\"M3 3v5h5\"></path></svg></button></li>",
+    "innerHTML": "<!--v-if--><li class=\"pages-row is-disabled\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 1 P 一\"></button><span class=\"pages-index\">1</span><strong title=\"一\">一</strong><small class=\"ds-caption\">不播放</small><time class=\"ds-caption\">1:00</time><button type=\"button\" disabled=\"\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"恢复播放这一 P\" aria-busy=\"true\">恢复</button></li><li class=\"pages-row is-disabled\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 2 P \"></button><span class=\"pages-index\">2</span><strong title=\"\">第 2 P</strong><small class=\"ds-caption\">不播放</small><time class=\"ds-caption\">1:30</time><button type=\"button\" disabled=\"\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"恢复播放这一 P\" aria-busy=\"true\">恢复</button></li><!--v-if-->",
     "childNodeKinds": [
       {
         "type": 1,
@@ -350,7 +350,7 @@
     "pending": [],
     "currentBvid": "BV0000000001",
     "currentCid": 11,
-    "innerHTML": "<li><button type=\"button\" class=\"pages-list-button is-current\" aria-current=\"true\">1 · 一 · 1:00 · 当前</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li><li><button type=\"button\" class=\"pages-list-button\">2 · 第 2 P · 1:30</button><button type=\"button\" class=\"pages-disable-button\" title=\"不想听\" aria-label=\"不想听\" aria-busy=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M5.6 18.4 18.4 5.6\"></path></svg></button></li>",
+    "innerHTML": "<!--v-if--><li class=\"pages-row is-current\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 1 P 一\" aria-current=\"true\"></button><span class=\"pages-index\">1</span><strong title=\"一\">一</strong><!--v-if--><time class=\"ds-caption\">1:00</time><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><li class=\"pages-row\"><button type=\"button\" class=\"ds-hit\" aria-label=\"播放第 2 P \"></button><span class=\"pages-index\">2</span><strong title=\"\">第 2 P</strong><!--v-if--><time class=\"ds-caption\">1:30</time><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption pages-toggle\" title=\"以后跳过这一 P\" aria-busy=\"false\">不想听</button></li><!--v-if-->",
     "childNodeKinds": [
       {
         "type": 1,

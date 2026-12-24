@@ -73,6 +73,7 @@
     "../../ui/features/library/library-ui.ts",
     "../../ui/features/tracks/track-list-ui.ts",
     "../../ui/features/pages/pages-ui-state.ts",
+    "../../ui/features/home/discover-content.ts",
     "../../ui/features/pages/video-pages.ts",
     "../../ui/features/pages/pages-view.ts",
     "../../ui/features/collections/collection-controller.ts",

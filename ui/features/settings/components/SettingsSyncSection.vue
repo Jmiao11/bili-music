@@ -50,7 +50,7 @@ function onSyncActionClick(event: Event): void {
   <div class="settings-section-stack">
     <section class="settings-group">
       <h3 class="settings-group-title ds-label">WebDAV 服务器</h3>
-      <div class="ds-settings-card settings-card sync-settings">
+      <div class="settings-card sync-settings">
         <div class="ds-settings-fields">
           <DsTextField id="sync-url-input" label="WebDAV 地址" type="url" autocomplete="off" :spellcheck="false" placeholder="https://你的 WebDAV 地址" :wide="true" :field="field('syncUrlInput')" />
           <DsTextField id="sync-remote-dir-input" label="远端目录" type="text" autocomplete="off" :spellcheck="false" placeholder="bili-music-sync" :field="field('syncRemoteDirInput')" />
@@ -71,7 +71,7 @@ function onSyncActionClick(event: Event): void {
           <div class="settings-card-footer-end">
             <DsButton id="test-sync-connection-button" data-sync-action="test" variant="quiet" size="sm" :disabled="state.sync.request !== 'idle'">测试连接</DsButton>
             <DsButton id="sync-now-button" data-sync-action="sync" variant="secondary" :disabled="state.sync.request !== 'idle' || state.sync.status === 'syncing' || !state.sync.configured">立即同步</DsButton>
-            <DsButton id="save-sync-config-button" data-sync-action="save" variant="primary" :disabled="state.sync.request !== 'idle'">保存</DsButton>
+            <DsButton id="save-sync-config-button" data-sync-action="save" variant="solid" :disabled="state.sync.request !== 'idle'">保存</DsButton>
           </div>
         </div>
         <small id="sync-config-status" class="settings-card-status ds-caption" role="status" aria-live="polite">{{ field('syncConfigStatus').text ?? "尚未配置云同步" }}</small>
@@ -80,7 +80,7 @@ function onSyncActionClick(event: Event): void {
 
     <section class="settings-group">
       <h3 class="settings-group-title ds-label">自动同步</h3>
-      <div class="ds-settings-card settings-card">
+      <div class="settings-card">
         <DsSettingRow v-sync title="自动同步" label-for="sync-auto-enabled" title-id="sync-auto-label" description="后台定时检查远端变更并自动合并本地修改。">
           <DsSwitch id="sync-auto-enabled" aria-labelledby="sync-auto-label" :checked="state.sync.autoSync" :disabled="state.sync.request !== 'idle'" :onChange="(surfaceVisible ?? state.session.panelOpen) ? changeSyncAuto : undefined" />
         </DsSettingRow>

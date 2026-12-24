@@ -36,6 +36,7 @@ function bindMask(value: Element | ComponentPublicInstance | null): void {
           <p v-if="subtitleId !== undefined" :id="subtitleId" :hidden="!subtitle">{{ subtitle }}</p>
           <slot name="header-extra" />
         </div>
+        <slot name="tools" />
         <DsIconButton v-if="closeButtonId || onClose" :id="closeButtonId" :button-ref="closeButtonRef" icon="x" :icon-size="16" :label="closeLabel ?? '关闭'" :onClick="onClose" />
       </header>
       <slot name="header" />

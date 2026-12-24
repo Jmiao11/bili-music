@@ -94,7 +94,7 @@ test("cover buckets and fallback chains align square spotlight with StackedCover
   const url = "http://i1.hdslb.com/bfs/archive/demo.jpg?token=x";
   assert.equal(coverBucketUrl(url, "thumb"), "https://i1.hdslb.com/bfs/archive/demo.jpg@64w_64h_1c.webp?token=x");
   assert.equal(coverBucketUrl(url, "square"), "https://i1.hdslb.com/bfs/archive/demo.jpg@320w_320h_1c.webp?token=x");
-  assert.equal(coverBucketUrl(url, "wide"), "https://i1.hdslb.com/bfs/archive/demo.jpg@384w_216h_1c.webp?token=x");
+  assert.equal(coverBucketUrl(url, "wide"), "https://i1.hdslb.com/bfs/archive/demo.jpg@384w_240h_1c.webp?token=x");
   assert.deepEqual(coverFallbackChain(url, "square"), [
     "https://i1.hdslb.com/bfs/archive/demo.jpg@320w_320h_1c.webp?token=x",
     "https://i1.hdslb.com/bfs/archive/demo.jpg?token=x",

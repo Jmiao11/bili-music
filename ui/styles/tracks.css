@@ -15,11 +15,13 @@
 .library-view { container: page / inline-size; }
 .library-search-view .playlist-detail { flex: none; }
 
-/* 合集页头下面的操作和状态：不被列表压扁，彼此留出间距。 */
-#view-collection > :not(.track-surface) { flex: none; }
-#view-collection > :is(.home-actions, .search-status, .ds-field, .library-hero ~ .ds-btn) { margin-top: var(--ds-space-3); }
-#view-collection > .home-actions { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
-#view-collection > .ds-btn { align-self: flex-start; }
+#view-collection > .home-feed-back { flex: none; align-self: flex-start; }
+.collection-source { flex: none; flex-wrap: wrap; margin-top: var(--ds-space-4); }
+.collection-anchor { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); min-width: 0; max-width: 100%; margin-inline-start: auto; color: var(--ds-text-2); }
+.collection-anchor > .ds-menu-trigger { max-width: min(260px, 100%); }
+.collection-anchor > .ds-caption { flex: none; }
+.library-hero-actions .is-active { color: var(--ds-ink); }
+.library-hero-actions .is-active svg { fill: currentColor; }
 
 /* ---- 带封面的页头 ---- */
 .library-hero {
@@ -92,7 +94,7 @@
   align-items: center;
   gap: var(--ds-space-2);
 }
-.library-hero-actions { margin-top: var(--ds-space-3); }
+.library-hero-actions { flex-wrap: wrap; margin-top: var(--ds-space-3); }
 .library-hero-actions .playlist-actions { gap: 2px; }
 .library-hero-actions .playlist-actions[hidden] { display: none; }
 
@@ -294,6 +296,10 @@
 .track-row:hover { background: var(--ds-hover); }
 .track-row:is(.is-selected, :has(.track[aria-current="true"])):hover { background: var(--ds-sel); }
 
+/* 最近播放按天分段：标题写在每段第一行上方，占 44px。 */
+.track-row[data-group] { margin-top: 44px; }
+.track-row[data-group]::after { content: attr(data-group); position: absolute; left: var(--ds-space-2); bottom: calc(100% + 6px); color: var(--ds-text); font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-700); line-height: 20px; pointer-events: none; }
+
 .track-index-cell { position: relative; display: grid; place-items: center; height: 100%; }
 .track-row:not(.is-selecting) > .track-index-cell { display: none; }
 .track-index-cell > * { grid-area: 1 / 1; }
@@ -436,7 +442,7 @@
 
 /* 屏幕外的行跳过绘制；会画到行外的状态（焦点环、把手、插入线）除外。 */
 @supports (overflow-clip-margin: 4px) {
-  #app .tracklist > .track-row:not(:focus-within, :hover, .is-dragging, .is-drop-before, .is-drop-after) {
+  #app .tracklist > .track-row:not(:focus-within, :hover, .is-dragging, .is-drop-before, .is-drop-after, [data-group]) {
     content-visibility: auto;
     contain-intrinsic-size: auto var(--ds-row-mobile);
     overflow-clip-margin: 4px;
@@ -491,6 +497,7 @@
       opacity: .7;
       pointer-events: none;
     }
+    .track-row[data-group]::before { opacity: 0; }
     .track-row:is(:hover, .is-selected, :has(.track[aria-current="true"]))::before,
     .track-row:is(:hover, .is-selected, :has(.track[aria-current="true"])) + .track-row::before { opacity: 0; }
 

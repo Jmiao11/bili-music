@@ -5,7 +5,7 @@ import { deferred, fixture, track } from "./pages-fixture.ts";
 test("pages disable buttons send one exact command per native click and block clicks while saving", async () => {
   const h = await fixture(); try {
     h.pages.openCurrentPagesModal(); h.raf();
-    const button = () => h.nodes.pagesModalList.querySelector<HTMLButtonElement>(".pages-disable-button")!;
+    const button = () => h.nodes.pagesModalList.querySelector<HTMLButtonElement>(".pages-toggle")!;
     const requests = () => h.calls.filter(call => call.command === "set_page_disabled").map(call => call.args);
     const gate = deferred(); h.reply(() => gate.promise);
     button().click();
@@ -32,7 +32,7 @@ test("pages disable click stops propagation at the button", async () => {
     const observed: string[] = [];
     h.nodes.pagesModal.addEventListener("click", () => observed.push("modal"));
     h.doc.defaultView!.addEventListener("click", () => observed.push("window"));
-    h.nodes.pagesModalList.querySelector<HTMLButtonElement>(".pages-disable-button")!.click(); await h.microtasks();
+    h.nodes.pagesModalList.querySelector<HTMLButtonElement>(".pages-toggle")!.click(); await h.microtasks();
     assert.deepEqual(observed, []);
     h.nodes.pagesModalList.click();
     assert.deepEqual(observed, ["modal", "window"]);

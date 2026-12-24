@@ -215,7 +215,7 @@
           }
         ]
       },
-      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><span class=\"cover-placeholder\"></span></span><span class=\"unavailable-purge-copy\"><strong>曲目1</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">收藏、歌单《歌单a》</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-body\" data-library-primary=\"\">全部清理</button></div>",
+      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><span class=\"cover-placeholder\"></span></span><span class=\"unavailable-purge-copy\"><strong>曲目1</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">收藏、歌单《歌单a》</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--danger ds-body\" data-library-primary=\"\">全部清理</button></div>",
       "images": []
     },
     {
@@ -258,7 +258,7 @@
           }
         ]
       },
-      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><span class=\"cover-placeholder\"></span></span><span class=\"unavailable-purge-copy\"><strong>曲目1</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">收藏、歌单《歌单a》</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-body\" data-library-primary=\"\" disabled=\"\">全部清理</button></div>",
+      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><span class=\"cover-placeholder\"></span></span><span class=\"unavailable-purge-copy\"><strong>曲目1</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">收藏、歌单《歌单a》</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--danger ds-body\" data-library-primary=\"\" disabled=\"\">全部清理</button></div>",
       "images": []
     },
     {
@@ -301,7 +301,7 @@
           }
         ]
       },
-      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><img src=\"https://example.invalid/cover.jpg\" alt=\"\"></span><span class=\"unavailable-purge-copy\"><strong>曲目1</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">收藏、歌单《歌单a》</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-body\" data-library-primary=\"\">全部清理</button></div>",
+      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><img src=\"https://example.invalid/cover.jpg\" alt=\"\"></span><span class=\"unavailable-purge-copy\"><strong>曲目1</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">收藏、歌单《歌单a》</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--danger ds-body\" data-library-primary=\"\">全部清理</button></div>",
       "images": [
         {
           "src": "https://example.invalid/cover.jpg",
@@ -351,7 +351,7 @@
           }
         ]
       },
-      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><img src=\"https://example.invalid/cover.jpg\" alt=\"\"></span><span class=\"unavailable-purge-copy\"><strong>曲目1</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">收藏、歌单《歌单a》</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-body\" data-library-primary=\"\" disabled=\"\">全部清理</button></div>",
+      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><img src=\"https://example.invalid/cover.jpg\" alt=\"\"></span><span class=\"unavailable-purge-copy\"><strong>曲目1</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">收藏、歌单《歌单a》</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--danger ds-body\" data-library-primary=\"\" disabled=\"\">全部清理</button></div>",
       "images": [
         {
           "src": "https://example.invalid/cover.jpg",
@@ -376,7 +376,7 @@
           }
         ]
       },
-      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><span class=\"cover-placeholder\"></span></span><span class=\"unavailable-purge-copy\"><strong>BV0000000001</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">不在收藏或歌单中</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-body\" data-library-primary=\"\">全部清理</button></div>",
+      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><span class=\"cover-placeholder\"></span></span><span class=\"unavailable-purge-copy\"><strong>BV0000000001</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">不在收藏或歌单中</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--danger ds-body\" data-library-primary=\"\">全部清理</button></div>",
       "images": []
     },
     {
@@ -394,7 +394,7 @@
           }
         ]
       },
-      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><span class=\"cover-placeholder\"></span></span><span class=\"unavailable-purge-copy\"><strong>BV0000000001</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">不在收藏或歌单中</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-body\" data-library-primary=\"\" disabled=\"\">全部清理</button></div>",
+      "innerHTML": "<div class=\"unavailable-purge-list\"><div class=\"unavailable-purge-item\"><span class=\"unavailable-purge-cover\"><span class=\"cover-placeholder\"></span></span><span class=\"unavailable-purge-copy\"><strong>BV0000000001</strong><span class=\"unavailable-purge-reason\">该视频已被删除或设为私密</span><span class=\"unavailable-purge-location\">不在收藏或歌单中</span></span></div></div><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--danger ds-body\" data-library-primary=\"\" disabled=\"\">全部清理</button></div>",
       "images": []
     },
     {
@@ -437,7 +437,7 @@
         }
       ],
       "busy": false,
-      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">创建</button></div>",
+      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--solid ds-label\" data-library-primary=\"\">创建</button></div>",
       "images": []
     },
     {
@@ -496,7 +496,7 @@
         }
       ],
       "busy": false,
-      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">保存</button></div>",
+      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--solid ds-label\" data-library-primary=\"\">保存</button></div>",
       "images": []
     },
     {
@@ -547,7 +547,7 @@
         }
       ],
       "busy": false,
-      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">新建并加入</button></div>",
+      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--solid ds-label\" data-library-primary=\"\">新建并加入</button></div>",
       "images": []
     },
     {
@@ -576,7 +576,7 @@
         }
       ],
       "busy": false,
-      "innerHTML": "<div class=\"playlist-picker\"><p class=\"library-empty-copy\">还没有歌单。先在下方新建一个，再把这首歌放进去。</p></div><div class=\"library-divider\">新建歌单</div><label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">新建并加入</button></div>",
+      "innerHTML": "<div class=\"playlist-picker\"><p class=\"library-empty-copy\">还没有歌单。先在下方新建一个，再把这首歌放进去。</p></div><div class=\"library-divider\">新建歌单</div><label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--solid ds-label\" data-library-primary=\"\">新建并加入</button></div>",
       "images": []
     },
     {
@@ -627,7 +627,7 @@
         }
       ],
       "busy": false,
-      "innerHTML": "<div class=\"playlist-picker\"><button type=\"button\" class=\"playlist-choice is-added\" aria-disabled=\"true\"><span>&lt;歌单&gt; &amp; \"引用\"</span><small>已添加 · 1 首</small></button><button type=\"button\" class=\"playlist-choice\"><span>新 &amp; 歌单</span><small>0 首</small></button></div><div class=\"library-divider\">新建歌单</div><label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">新建并加入</button></div>",
+      "innerHTML": "<div class=\"playlist-picker\"><button type=\"button\" class=\"playlist-choice is-added\" aria-disabled=\"true\"><span class=\"pick-cover\"><svg class=\"ui-icon\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z\"></path></svg></span><span class=\"pick-copy\"><strong>&lt;歌单&gt; &amp; \"引用\"</strong><small>1 首</small></span><small>已添加</small></button><button type=\"button\" class=\"playlist-choice\"><span class=\"pick-cover\"><svg class=\"ui-icon\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z\"></path></svg></span><span class=\"pick-copy\"><strong>新 &amp; 歌单</strong><small>0 首</small></span><!--v-if--></button></div><div class=\"library-divider\">新建歌单</div><label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--solid ds-label\" data-library-primary=\"\">新建并加入</button></div>",
       "images": []
     },
     {
@@ -674,7 +674,7 @@
         }
       ],
       "busy": false,
-      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">收藏夹链接</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"4096\" placeholder=\"https://space.bilibili.com/…/favlist?fid=…\"></span></label><label class=\"library-name-field ds-field\" hidden=\"\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">读取收藏夹</button></div>",
+      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">收藏夹链接</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"4096\" placeholder=\"https://space.bilibili.com/…/favlist?fid=…\"></span></label><label class=\"library-name-field ds-field\" hidden=\"\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><!--v-if--><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--solid ds-label\" data-library-primary=\"\">读取收藏夹</button></div>",
       "images": []
     },
     {
@@ -740,7 +740,7 @@
         }
       ],
       "busy": false,
-      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">收藏夹链接</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"4096\" placeholder=\"https://space.bilibili.com/…/favlist?fid=…\" disabled=\"\"></span></label><label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">开始导入</button></div>",
+      "innerHTML": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">收藏夹链接</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"4096\" placeholder=\"https://space.bilibili.com/…/favlist?fid=…\" disabled=\"\"></span></label><label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><!--v-if--><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--solid ds-label\" data-library-primary=\"\">开始导入</button></div>",
       "images": []
     }
   ]

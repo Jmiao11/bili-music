@@ -191,7 +191,7 @@ test("page focus restoration stays guarded until its synchronous focus handlers 
   assert.equal(probe.maxDepth, 1);
 });
 
-test("playing the second song moves its existing cover node to the front without repainting unrelated cards", async t => {
+test("playing the second song switches its playlist cover without repainting unrelated cards", async t => {
   const h = await rootFixture({ playback: true, coverCounters: true }); t.after(h.dispose);
   const items = [1, 2, 3].map(n => ({ ...rootTrack(n), thumbnailUrl: `https://i0.hdslb.com/test/${n}.jpg` }));
   const lists = Array.from({ length: 100 }, (_, i) => ({ id: String(i), name: "歌单" + i, items, createdAt: "0" }));
@@ -211,27 +211,23 @@ test("playing the second song moves its existing cover node to the front without
   const tiles = (e: Element) => [...e.querySelectorAll<HTMLImageElement>(".stacked-tile")];
   await nextDomEventTurn();
   for (const cover of [hero, card, other]) for (const image of tiles(cover)) await h.fire(image, "load");
-  const original = tiles(card);
   const sources = (cover: Element) => tiles(cover).map(img => img.src);
-  const expected = items.map(item => item.thumbnailUrl + "@320w_320h_1c.webp");
-  const heroCover = (index: number) => [items[index].thumbnailUrl + "@320w_200h_1c.webp"];
-  assert.deepEqual(sources(card), expected);
+    const heroCover = (index: number) => [items[index].thumbnailUrl + "@320w_200h_1c.webp"];
+  assert.deepEqual(sources(card), heroCover(0));
   assert.equal(h.doc.querySelector<HTMLImageElement>("#playlist-tracks .track-cover img")?.src, items[0].thumbnailUrl);
   const reset = () => { h.cardRenders.length = 0; h.renderCounts.PlaylistCard = 0; h.renderCounts.StackedCover = 0; };
   reset();
   await h.fire(h.doc.querySelectorAll("#playlist-tracks .track")[1], "click", { detail: 0 });
-  const order = [expected[1], expected[2], expected[0]];
-  assert.deepEqual(sources(card), order, "播放第 2 首时第 2 首在最前");
+  assert.deepEqual(sources(card), heroCover(1), "播放第 2 首时换成第 2 首的封面");
   assert.deepEqual(sources(hero), heroCover(1));
-  assert.deepEqual(sources(other), expected);
-  assert.equal(card.querySelector('[data-layer="0"]'), original[1]);
+  assert.deepEqual(sources(other), heroCover(0));
   assert.deepEqual(h.cardRenders, ["0"]);
   assert.equal(h.renderCounts.PlaylistCard, 1);
   assert.equal(h.renderCounts.StackedCover, 2);
   reset();
   await h.fire(h.doc.querySelector("#next-button")!, "click");
   assert.deepEqual(sources(hero), heroCover(2));
-  assert.equal(card.querySelector('[data-layer="0"]'), original[2]);
+  assert.deepEqual(sources(card), heroCover(2));
   assert.deepEqual(h.cardRenders, ["0"]);
   assert.equal(h.renderCounts.PlaylistCard, 1);
   assert.equal(h.renderCounts.StackedCover, 2);
@@ -241,12 +237,12 @@ test("playing the second song moves its existing cover node to the front without
   assert.equal(h.renderCounts.StackedCover, 0);
   h.store.actions.playbackQueue.replaceQueue(items, "playlist", null, "1");
   h.store.actions.playbackQueue.selectIndex(1, false, null);
-  assert.deepEqual(sources(card), expected);
-  assert.deepEqual(sources(other), order);
+  assert.deepEqual(sources(card), heroCover(0));
+  assert.deepEqual(sources(other), heroCover(1));
   assert.deepEqual([...new Set(h.cardRenders)].sort(), ["0", "1"]);
   lists[1] = { ...lists[1], name: "重命名", items: [items[2]] };
   await h.store.actions.library.loadLibrary(); await h.microtasks();
-  assert.deepEqual(sources(other), [expected[2]]);
+  assert.deepEqual(sources(other), heroCover(2));
   assert.equal(other.closest("button")?.getAttribute("aria-label"), "打开歌单 重命名");
 });
 
@@ -467,9 +463,7 @@ test("两处搜索共用历史，顶栏删除后搜索页同步且不触发搜�
   await h.fire(h.doc.querySelector('#header-search-panel [aria-label="删除历史 夜曲"]')!, "click");
   await h.fire(h.doc.querySelector("#app > .header-search-scrim")!, "click");
   await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
-  await nextDomEventTurn();
-  h.nodes.searchKeyword.focus();
-  assert.deepEqual([...h.doc.querySelectorAll("#search-form .search-history-keyword")].map(node => node.textContent), ["雨天"]);
+  assert.deepEqual([...h.doc.querySelectorAll(".search-idle .search-chip .ds-btn")].map(node => node.textContent), ["雨天"]);
   assert.equal(h.calls.filter(call => call.command === "search_videos").length, 0);
 });
 

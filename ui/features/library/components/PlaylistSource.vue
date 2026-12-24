@@ -3,8 +3,7 @@ import DsButton from "../../../shared/DsButton.vue";
 import type { PageCallbacks } from "../../../app/root-controls.ts";
 
 import { formatLocalDateTime, formatLocalTime, formatRelativeDate } from "../../../shared/timestamp.ts";
-import type { LibrarySnapshot } from "../library-state.ts";
-const labels = { "bili-fav": "B 站收藏夹", "bili-season": "UP 主合集", "bili-series": "UP 主系列", "bili-toview": "稍后再看" };
+import { sourceLabel, type LibrarySnapshot } from "../library-state.ts";
 const props = defineProps<{
   source: CommandContract.PlaylistSource | CommandContract.LinkedSource;
   paused: boolean;
@@ -34,7 +33,7 @@ const vSync = {};
 <template>
   <div id="playlist-source" class="playlist-source ds-caption">
     <template v-if="'linkId' in source">
-      <span class="playlist-source-label">来源：{{ source.isPrivate && source.kind === 'bili-fav' ? 'B 站私密收藏夹' : labels[source.kind] }}</span>
+      <span class="playlist-source-label">来源：{{ sourceLabel(source) }}</span>
       <span :title="formatLocalDateTime(source.lastRefreshedAt)">{{ source.lastRefreshedAt ? `${formatRelativeDate(source.lastRefreshedAt)} ${formatLocalTime(source.lastRefreshedAt)} 更新` : '尚未更新' }}</span>
       <DsButton v-sync id="refresh-linked-playlist" class="ds-btn--strong" variant="quiet" size="sm" :disabled="paused || refresh?.busy" @click="callbacks.refreshLink()">{{ refresh?.retry ? '重试' : '立即更新' }}</DsButton>
       <DsButton id="unlink-playlist" variant="quiet" size="sm" @click="callbacks.unlink()">解除关联</DsButton>

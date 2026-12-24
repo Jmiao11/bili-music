@@ -15,7 +15,8 @@ type BatchBarModel = Readonly<{
   onRemoveFromPlaylist?(): void;
   onClear(): void;
 }>;
-type TrackListTarget = "home" | "newSongs" | "forYou" | "following" | "search" | "favorites" | "playlist" | "playlistSearch" | "collection" | "recent" | "favoritesFiltered" | "playlistFiltered" | "recentFiltered" | "collectionFiltered";
+type FeedTarget = "home" | "newSongs" | "forYou" | "following" | "channel";
+type TrackListTarget = FeedTarget | "homeFiltered" | "search" | "favorites" | "playlist" | "playlistSearch" | "collection" | "recent" | "favoritesFiltered" | "playlistFiltered" | "recentFiltered" | "collectionFiltered";
 type RootLists = Readonly<Record<TrackListTarget, TrackListModel> & { directories: PlaylistListModel }>;
 let rootLists: RootLists | null = null;
 let listProjection: ((snapshot: ApplicationSnapshot) => void) | null = null;
@@ -25,7 +26,7 @@ let refreshRoot: (() => void) | null = null;
 function readRootLists(): RootLists {
   if (!rootLists) {
     const empty: TrackListModel = { kind: "tracks", rows: [], skeleton: false };
-    rootLists = { home: empty, newSongs: empty, forYou: empty, following: empty, search: empty, favorites: empty, playlist: empty, playlistSearch: empty, collection: empty, recent: empty, favoritesFiltered: empty, playlistFiltered: empty, recentFiltered: empty, collectionFiltered: empty, directories: { kind: "playlists", rows: [] } };
+    rootLists = { home: empty, newSongs: empty, forYou: empty, following: empty, channel: empty, homeFiltered: empty, search: empty, favorites: empty, playlist: empty, playlistSearch: empty, collection: empty, recent: empty, favoritesFiltered: empty, playlistFiltered: empty, recentFiltered: empty, collectionFiltered: empty, directories: { kind: "playlists", rows: [] } };
   }
   return rootLists;
 }
@@ -59,18 +60,27 @@ function setRootPlaylistList(rows: readonly PlaylistRowModel[]): void {
 }
 
 export { installBatchBarProjection, installRootListProjection, installRootRefresh, projectBatchBar, projectRootLists, refreshRootLists, setRootPlaylistList, setRootTrackList };
-export type { BatchBarModel, PlaylistListModel, RootLists, TrackListModel, TrackListTarget };
+export type { BatchBarModel, FeedTarget, PlaylistListModel, RootLists, TrackListModel, TrackListTarget };
 
 const emptyFilter = { scope: "", draft: "", query: "", terms: [] as readonly string[], pauseLookups: false, firstRow: 0 };
 let filter = emptyFilter;
 let timer: number | undefined;
 let cancelDrag: () => void;
 
+/** 首页里打开的栏目或频道用哪一份列表；停在首页时为空。 */
+function openFeed({ home, settings }: ApplicationSnapshot): FeedTarget | null {
+  if (settings.session.currentView !== "home" || home.aiHasKey === null) return null;
+  if (home.channelDetail) return "channel";
+  const { section } = home.view;
+  return section === "ai" || section === "ranking" ? "home" : section;
+}
+
 function filterScope(state: ApplicationSnapshot): string {
   if (state.library.view.biliFavoritesOpen) return "";
   if (state.collection.active) return "collection:" + state.collection.requestVersion;
   const view = state.settings.session.currentView;
   if (view === "favorites" || view === "recent") return view;
+  if (view === "home") return openFeed(state) ? `home:${state.home.channelDetail ? state.home.channel : state.home.view.section}` : "";
   return view === "playlists" ? state.library.view.playlistDetail ? "playlist:" + state.library.selectedPlaylistId : "playlists" : "";
 }
 
@@ -100,7 +110,7 @@ function setDraft(draft: string): void {
     timer = window.setTimeout(() => {
       const terms = libraryFilterTerms(draft);
       if (terms.length) cancelDrag();
-      const viewport = document.querySelector<HTMLElement>(".library-search-view:not([hidden])");
+      const viewport = document.querySelector<HTMLElement>(".view:not([hidden]):has(.library-filter-input)");
       const firstRow = viewport ? visibleFilterStart(viewport) : 0;
       filter = { ...filter, query: draft.trim(), terms, firstRow };
       refreshRootLists();
@@ -141,4 +151,4 @@ function focusLibraryFilter(event: KeyboardEvent): boolean {
   return true;
 }
 
-export { focusLibraryFilter, installLibraryFilter, libraryFilterCallbacks, readLibraryFilter };
+export { focusLibraryFilter, installLibraryFilter, libraryFilterCallbacks, openFeed, readLibraryFilter };
