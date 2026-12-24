@@ -1,6 +1,6 @@
 # 最近播放（R-1）
 
-资料库导航在收藏与歌单之间增加最近播放，复用 settings.navigate/setActiveView、TrackRow 和 TrackColumns；播放时间占用 plays 列及其宽度/隐藏规则。列表来自听歌记录，按最近播放时间倒序，忽略 BV 大小写去重，上限200；不改变按 BV 累计次数并移到首位的持久化规则。
+资料库导航在收藏与歌单之间增加最近播放，复用 settings.navigate/setActiveView、TrackRow 和 TrackColumns；播放时间占用 plays 列及其宽度/隐藏规则。播放时间显示为「今天 HH:mm」「昨天 HH:mm」或日期。列表来自听歌记录，按最近播放时间倒序，分今天、昨天、最近 7 天、更早四段显示，忽略 BV 大小写去重，上限200；不改变按 BV 累计次数并移到首位的持久化规则。
 
 ## 数据与离线
 

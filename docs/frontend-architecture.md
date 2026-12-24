@@ -126,9 +126,9 @@ G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-instal
 
 ### UI-4：迷你窗主题参数同步
 
-`mini-player-projection.ts` 仅在背景图主题追加背景路径/暗化值，在动态主题追加既有的颜色及封面场景投影；无Key或业务播放地址。`subscribeMiniPlayerTheme` 复用原store订阅和原RAF发布合并，并在窗口就绪后订阅动态背景的本地展示通知；关闭/卸载同时取消。动态取色完成只通知展示消费者，不改store提交与FIX-1根渲染。迷你窗复用 DynamicBackground，窗口可见性变化用于控制展示过渡。
+`mini-player-projection.ts` 仅在背景图主题追加背景路径/暗化值，在动态主题追加既有的颜色及封面场景投影；无Key或业务播放地址。`subscribeMiniPlayerTheme` 复用原store订阅和原RAF发布合并，并在窗口就绪后订阅动态背景的本地展示通知；关闭/卸载同时取消。动态取色完成只通知展示消费者，不改store提交与FIX-1根渲染。
 
-mini窗口控制器使用已有 `load_background_image` command读图，不需要asset协议权限；路径或背景版本变化清空旧图并用请求版本号丢弃迟到结果。SFC独占背景CSS变量与装饰层，documentElement主题仍是原生登记端口，完整表达式白名单仅把原深/浅映射扩展为四主题，不增加写入面。新增测试覆盖图片乱序完成、暗化/配色变量与原通道合并。
+迷你窗的外观只跟封面走，不使用上述主题字段，也不读取背景图。`MiniApp.vue` 用主窗共用的 `CoverStrip.vue` 和 `cover-colors.ts` 自己取色，所以载荷没有增加字段。`CoverStrip` 上的 `v-sync` 让插槽内容随每次 render 同步更新，不能去掉。
 
 ### UI-6b 图片整窗方案端口
 
