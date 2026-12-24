@@ -1,4 +1,70 @@
 {
+  "ui/app/components/AppShell.vue": {
+    "ds/bare-button": 2
+  },
+  "ui/app/components/Sidebar.vue": {
+    "ds/bare-button": 11
+  },
+  "ui/app/components/WindowTitlebar.vue": {
+    "ds/bare-button": 6
+  },
+  "ui/features/home/components/DiscoverSongRow.vue": {
+    "ds/bare-button": 1
+  },
+  "ui/features/home/components/HomeDiscovery.vue": {
+    "ds/bare-button": 37
+  },
+  "ui/features/home/components/HomeUpdateNotice.vue": {
+    "ds/bare-button": 1
+  },
+  "ui/features/immersive/components/ImmersivePlayer.vue": {
+    "ds/bare-button": 12
+  },
+  "ui/features/immersive/components/LyricsMatchPanel.vue": {
+    "ds/bare-button": 3
+  },
+  "ui/features/interactions/CommentItem.vue": {
+    "ds/bare-button": 7
+  },
+  "ui/features/interactions/CommentPanel.vue": {
+    "ds/bare-button": 2
+  },
+  "ui/features/library/components/LibraryFilterBar.vue": {
+    "ds/bare-button": 1
+  },
+  "ui/features/library/components/LibraryModalBody.vue": {
+    "ds/bare-button": 1
+  },
+  "ui/features/library/components/PlaylistCard.vue": {
+    "ds/bare-button": 2
+  },
+  "ui/features/pages/components/PagesList.vue": {
+    "ds/bare-button": 2
+  },
+  "ui/features/playback/components/PlaybackBar.vue": {
+    "ds/bare-button": 5
+  },
+  "ui/features/playback/components/QueueDrawerRow.vue": {
+    "ds/bare-button": 1
+  },
+  "ui/features/search/components/HeaderSearchPopover.vue": {
+    "ds/bare-button": 14
+  },
+  "ui/features/search/components/SearchSuggestions.vue": {
+    "ds/bare-button": 4
+  },
+  "ui/features/search/components/SearchTabs.vue": {
+    "ds/bare-button": 8
+  },
+  "ui/features/settings/components/SettingsAppearanceSection.vue": {
+    "ds/bare-button": 1
+  },
+  "ui/features/settings/components/SettingsPanel.vue": {
+    "ds/bare-button": 1
+  },
+  "ui/features/tracks/components/TrackRow.vue": {
+    "ds/bare-button": 8
+  },
   "ui/mini.css": {
     "ds/color": 85,
     "ds/font-size": 6,
@@ -7,13 +73,16 @@
     "ds/radius": 8,
     "ds/z-index": 4
   },
+  "ui/mini/components/MiniApp.vue": {
+    "ds/bare-button": 6
+  },
   "ui/styles.css": {
-    "ds/color": 153,
-    "ds/font-size": 102,
-    "ds/font-weight": 36,
-    "ds/motion-easing": 24,
-    "ds/motion-time": 23,
-    "ds/radius": 56,
-    "ds/z-index": 31
+    "ds/color": 99,
+    "ds/font-size": 68,
+    "ds/font-weight": 21,
+    "ds/motion-easing": 11,
+    "ds/motion-time": 12,
+    "ds/radius": 27,
+    "ds/z-index": 17
   }
 }

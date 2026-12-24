@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import FloatingBackdrop from "../../settings/components/FloatingBackdrop.vue";
 import SearchSuggestions from "./SearchSuggestions.vue";
 import Icon from "../../../app/components/Icon.vue";
 import CoverImage from "../../library/components/CoverImage.vue";
@@ -89,7 +88,6 @@ function onInput(event: InputEvent | CompositionEvent): void {
     </form>
     <template v-if="model.open">
       <section id="header-search-panel" class="header-search-panel ds-popover" aria-label="即时搜索">
-        <FloatingBackdrop surface="preview" />
         <SearchSuggestions v-if="!hasQuery()" :history="history" :hot="hot"
           @select="callbacks.useKeyword" @remove="callbacks.deleteHistory" @clear="callbacks.clearHistory" />
         <template v-else>

@@ -454,8 +454,9 @@ test("both image sliders update stored values and their document CSS variables",
     }
   }
   const css = fs.readFileSync(new URL("../../ui/styles.css", import.meta.url), "utf8");
-  assert.match(css, /:root\[data-theme="image"\] body::before,\s*:root\[data-theme="image"\] \.library-sticky-image \{ filter: blur\(var\(--glass-blur\)\)/);
-  assert.match(css, /:is\(#sidebar, #result\) \{ background: transparent/);
+  assert.match(css, /:root\[data-theme="image"\] body::before[^{]*\{ filter: blur\(var\(--glass-blur\)\)/);
+  assert.match(fs.readFileSync(new URL("../../ui/styles/tracks.css", import.meta.url), "utf8"), /:root\[data-theme="image"\] \.library-sticky-image \{[^}]*filter: blur\(var\(--glass-blur\)\);/);
+  assert.match(fs.readFileSync(new URL("../../ui/styles/shell.css", import.meta.url), "utf8"), /#sidebar[^{]*\{[^}]*background: none;/);
 });
 
 test("mini receives image and palette variables synchronously and ignores late image loads", async t => {

@@ -103,9 +103,9 @@ test("lyrics real DOM preserves placeholder highlight geometry and the hidden-to
   h.store.actions.playbackDisplay.setImmersiveOpen(true);
   await h.microtasks();
   const lines = h.node("lyrics-lines"); assert.equal(lines.children.length, 3); assert.equal(lines.children[1].classList.contains("is-active"), true);
-  assert.deepEqual(h.scrolls.at(-1), { top: 0, behavior: "smooth" });
+  assert.deepEqual(h.scrolls.at(-1), { top: 16, behavior: "smooth" });
   const count = h.scrolls.length; h.node("immersive-player").hidden = false; h.dispatch(h.audio, "timeupdate"); assert.equal(h.scrolls.length, count);
-  h.media.currentTime = 22; h.dispatch(h.audio, "timeupdate"); assert.equal(lines.children[2].classList.contains("is-active"), true); assert.deepEqual(h.scrolls.at(-1), { top: 80, behavior: "smooth" });
+  h.media.currentTime = 22; h.dispatch(h.audio, "timeupdate"); assert.equal(lines.children[2].classList.contains("is-active"), true); assert.deepEqual(h.scrolls.at(-1), { top: 96, behavior: "smooth" });
   h.dispatch(h.node("lyrics-mode-toggle"), "click"); assert.equal(lines.classList.contains("mode-full"), true); assert.equal(lines.querySelectorAll(".is-active").length, 0);
 });
 
@@ -115,7 +115,7 @@ test("playback real DOM queue modes page group metadata and favorites keep their
   assert.equal(h.node("player-pages-button").hidden, true);
   h.reply(async (command, args) => command === "resolve_lyrics" ? { status: "none", lyrics: null } : responses([track(1), track(2)])(command));
   h.core.playListItem("ranking", [track(1), track(2)], 0); await h.microtasks();
-  assert.equal(h.node("queue-position").textContent, "♪1/2"); assert.equal(h.node("player-pages-button").textContent, "P1/2");
+  assert.equal(h.node("queue-position").textContent, "1/2"); assert.equal(h.node("player-pages-button").textContent, "P1/2");
   assert.equal(h.node("player-pages-button").hidden, false); assert.equal(h.node("player-pages-button").parentElement?.hidden, false);
   assert.equal(h.node<HTMLButtonElement>("favorite-current-button").disabled, false); assert.equal(h.node("favorite-current-button").dataset.favoriteBvid, track(1).bvid);
   assert.equal(h.node("title").textContent, "一"); assert.equal(h.node("uploader").textContent, "作者");
@@ -145,7 +145,7 @@ test("playback real DOM restored selection keeps pending resume status and the l
   const h = await playbackFixture(); t.after(h.dispose);
   h.reply(async command => command === "get_playback_state" ? { version: 1, queue: [track(1), track(2)], currentIndex: 1, positionSeconds: 12.5, page: 1, cid: 11, savedAt: 1700000000 } : null);
   await h.core.restorePlaybackState();
-  assert.equal(h.node("title").textContent, "曲目2"); assert.equal(h.node("queue-position").textContent, "♪2/2");
+  assert.equal(h.node("title").textContent, "曲目2"); assert.equal(h.node("queue-position").textContent, "2/2");
   assert.equal(h.core.getSessionSnapshot().pendingResume?.positionSeconds, 12.5);
   assert.equal(h.node("status").textContent, "已恢复上次播放，点击播放继续。");
   assert.equal(h.node<HTMLInputElement>("progress-slider").value, "0"); assert.equal(h.node("duration").textContent, "1:40");
@@ -155,40 +155,29 @@ test("playback bar renders exactly one icon for each observed playback state", a
   const h = await playbackFixture(); t.after(h.dispose);
   const button = h.node("play-pause-button");
   assert.equal(button.querySelectorAll("svg").length, 1);
-  assert.equal(button.querySelector("svg")?.classList.contains("icon-play"), true);
+  const shape = () => button.querySelector("svg")!.innerHTML, play = shape();
   assert.equal(button.getAttribute("aria-label"), "播放");
   h.media.paused = false; h.dispatch(h.audio, "play");
   assert.equal(h.node("play-pause-button"), button);
   assert.equal(button.querySelectorAll("svg").length, 1);
-  assert.equal(button.querySelector("svg")?.classList.contains("icon-pause"), true);
+  assert.notEqual(shape(), play);
   assert.equal(button.getAttribute("aria-label"), "暂停");
   h.media.paused = true; h.dispatch(h.audio, "pause");
   assert.equal(button.querySelectorAll("svg").length, 1);
-  assert.equal(button.querySelector("svg")?.classList.contains("icon-play"), true);
+  assert.equal(shape(), play);
   assert.equal(button.getAttribute("aria-label"), "播放");
 });
 
-test("opened immersive root stays opaque independently of page surfaces in all themes", async t => {
+test("opened immersive root keeps an opaque base independently of page surfaces and cover colors", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
-  const css = fs.readFileSync(path.join(import.meta.dirname, "../../ui/styles.css"), "utf8").split("/* Independent floating surfaces. */")[1]!;
-  const style = h.doc.createElement("style"); h.doc.head.append(style);
   h.store.actions.playbackDisplay.showImmersive();
   h.store.actions.playbackDisplay.setImmersiveOpen(true);
-  for (const theme of ["dark", "light", "image", "dynamic"]) {
-    h.doc.documentElement.dataset.theme = theme;
-    style.textContent = css;
-    const surface = h.window.getComputedStyle(h.doc.documentElement).getPropertyValue("--floating-surface").trim();
-    assert.notEqual(surface, "", theme);
-    // jsdom does not resolve custom properties in background declarations.
-    const base = h.window.getComputedStyle(h.doc.documentElement).getPropertyValue("--immersive-base").trim() || surface;
-    style.textContent = css.replace("var(--immersive-base, var(--floating-surface))", base);
-    h.doc.documentElement.style.setProperty("--panel", "transparent");
-    const player = h.node("immersive-player");
-    assert.equal(player.hidden, false, theme);
-    assert.equal(player.classList.contains("is-open"), true, theme);
-    const background = h.window.getComputedStyle(player).backgroundColor;
-    assert.match(background, /^rgb\(\d+, \d+, \d+\)$/, theme + ": " + background);
-  }
+  const player = h.node("immersive-player");
+  assert.equal(player.hidden, false); assert.equal(player.classList.contains("is-open"), true);
+  const css = fs.readFileSync(path.join(import.meta.dirname, "../../ui/styles/immersive.css"), "utf8");
+  assert.ok(player.querySelector(".immersive-backdrop")); assert.match(css, /& \.immersive-backdrop \{[^}]*inset: 0;[^}]*background: var\(--ds-immersive-base\);/);
+  const tokens = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../../docs/design/system/tokens.json"), "utf8")) as { color: { tokens: { name: string; value: Record<string, string> }[] } };
+  for (const value of Object.values(tokens.color.tokens.find(token => token.name === "immersive-base")!.value)) assert.match(value, /^#[0-9a-f]{6}$/);
 });
 
 import { nextDomEventTurn } from "./event-turn.ts";
@@ -463,9 +452,9 @@ test("自动跳过解析失败项时播放栏操作仍针对上一首，解析�
 test("播放栏分组保持唯一入口，并随当前条目投影位置", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const groups = {
-    ".player-library-tools": ["favorite-current-button", "add-playlist-current-button"],
-    ".player-navigation-tools": ["open-immersive-button", "open-bilibili-bar-button", "queue-position"],
-    ".player-sound-tools": ["player-audio-quality", "volume-slider"],
+    ".player-library-tools": ["player-audio-quality", "favorite-current-button", "add-playlist-current-button", "open-bilibili-bar-button"],
+    ".player-navigation-tools": ["open-immersive-button", "queue-position"],
+    ".player-sound-tools": ["volume-slider"],
     ".player-subtitle": ["uploader", "player-pages-button", "skip-video-button"],
   };
   for (const [selector, ids] of Object.entries(groups)) {

@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 
 type Theme = "dark" | "light" | "dynamic";
 type TokenValue = string | Record<Theme, string>;
-type Token = { name: string; value: TokenValue; usage: string };
+type Token = { name: string; value: TokenValue; usage: string; fallback?: string };
 type TypeStyle = {
   name: string; fontSize: string; lineHeight: string; fontWeight: number; usage: string;
 };
@@ -35,8 +35,6 @@ function renderAccentPresets({ color }: Design, newline: string) {
     assert.ok(lightInk, "缺少浅色主题强调色：" + key);
     if (key === "pink") {
       assert.equal(accent, tokens.get("accent"), "默认强调色与 pink 预设不同");
-      assert.equal(ink.dark, accent);
-      assert.equal(ink.dynamic, accent);
     }
     return `  ${key}: { label: ${JSON.stringify(preset.label)}, accent: ${JSON.stringify(accent)}, ink: ${JSON.stringify(lightInk)} },`;
   });
@@ -49,6 +47,7 @@ export function renderDesignTokens(design: Design) {
   const font = { name: "font-sans", value: design.type.families.sans, usage: "系统无衬线字体栈（见 README）。" };
   const weights = [...new Set(design.type.groups.flatMap(group => group.styles.map(style => style.fontWeight)))]
     .map(weight => ({ name: "weight-" + weight, value: String(weight), usage: "字体字重。" }));
+  const fontSizes = design.type.groups.flatMap(group => group.styles.map(({ name, fontSize, usage }) => ({ name: "font-" + name, value: fontSize, usage })));
   const scope = (selector: string, theme: Theme, tokens: Token[], overrides: Record<string, string> = {}) =>
     selector + " {\n" + tokens.map(({ name, value, usage }) =>
       "  /* " + usage + " */\n  --ds-" + name + ": " +
@@ -57,7 +56,7 @@ export function renderDesignTokens(design: Design) {
 
   return [
     "/* 由 docs/design/system/tokens.json 生成，勿手改 */",
-    scope(":root", "dark", [...themed, ...sharedFamilies.flatMap(family => design[family].tokens), font, ...weights]),
+    scope(":root", "dark", [...themed, ...sharedFamilies.flatMap(family => design[family].tokens), font, ...fontSizes, ...weights]),
     scope(':root[data-theme="light"]', "light", themed),
     scope(':root[data-theme="dynamic"]', "dynamic", themed),
     scope([
@@ -71,6 +70,8 @@ export function renderDesignTokens(design: Design) {
       ':root[data-theme="image"] [data-image-region-scheme="light"]',
       ':root[data-theme="image"] .mini-shell[data-image-scheme="light"]',
     ].join(",\n"), "light", themed, design.color.imageLightOverrides),
+    "/* 不支持 linear() 弹簧的 WebView 用普通缓出 */\n@supports not (transition-timing-function: linear(0, 1)) {\n  :root {\n" +
+      design.easing.tokens.flatMap(({ name, fallback }) => fallback ? ["    --ds-" + name + ": " + fallback + ";\n"] : []).join("") + "  }\n}",
     ...design.type.groups.flatMap(({ family, styles }) => styles.map(style => [
       "/* " + style.usage + " */",
       ".ds-" + style.name + " {",

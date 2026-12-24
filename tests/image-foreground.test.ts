@@ -30,6 +30,7 @@ function fixture() {
       decode() { return new Promise<void>(resolve => pending.push(resolve)); }
     } },
     document: {
+      documentElement: { dataset: {}, style: { setProperty() {} } },
       querySelector() { return { getBoundingClientRect: () => ({left:0,top:0,right:1280,bottom:800}) }; },
       createElement() { const canvas = { width:0, height:0, getContext() { return {
         fillStyle:"", fillRect() {}, drawImage() {}, getImageData() {

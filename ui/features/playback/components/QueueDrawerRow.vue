@@ -2,6 +2,7 @@
 import type { QueueDrawerRow } from "../queue-drawer-view.ts";
 import { formatDuration, displaySongTitle, normalizeDisplayTitle, songArtist, songTitle } from "../../../shared/track-utils.ts";
 import Icon from "../../../app/components/Icon.vue";
+import DsIconButton from "../../../shared/DsIconButton.vue";
 import CoverImage from "../../library/components/CoverImage.vue";
 defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; playing?: boolean; batchSelection?: boolean; toggle: (row: QueueDrawerRow) => void; choose: (index: number, event?: MouseEvent) => void }>();
 </script>
@@ -19,5 +20,5 @@ defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; playing?: b
       <span class="queue-meta queue-duration">{{ formatDuration(row.entry.durationSeconds) }}</span>
     </template>
   </button>
-  <button v-if="row.entry.collection" type="button" class="tool-button queue-expand" aria-label="展开或收起合集" :aria-expanded="expanded" @click="toggle(row)"><Icon name="chevronDown" :size="16" /></button>
+  <DsIconButton v-if="row.entry.collection" size="sm" class="queue-expand" icon="chevronDown" label="展开或收起合集" :aria-expanded="expanded" @click="toggle(row)" />
 </template>

@@ -13,7 +13,7 @@ const structures = [
   },
   {
     "kind": "name",
-    "html": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-body\" data-library-primary=\"\">创建</button></div>",
+    "html": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">创建</button></div>",
     "title": "新建歌单",
     "subtitle": "创建后可以继续加入当前歌曲。",
     "focus": "<input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\">"
@@ -27,14 +27,14 @@ const structures = [
   },
   {
     "kind": "choose",
-    "html": "<div class=\"playlist-picker\"><button type=\"button\" class=\"playlist-choice is-added\" aria-disabled=\"true\"><span>歌单a</span><small>已添加 · 1 首</small></button><button type=\"button\" class=\"playlist-choice\"><span>歌单b</span><small>0 首</small></button></div><div class=\"library-divider\">新建歌单</div><label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-body\" data-library-primary=\"\">新建并加入</button></div>",
+    "html": "<div class=\"playlist-picker\"><button type=\"button\" class=\"playlist-choice is-added\" aria-disabled=\"true\"><span>歌单a</span><small>已添加 · 1 首</small></button><button type=\"button\" class=\"playlist-choice\"><span>歌单b</span><small>0 首</small></button></div><div class=\"library-divider\">新建歌单</div><label class=\"library-name-field ds-field\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">新建并加入</button></div>",
     "title": "加入歌单",
     "subtitle": "选择一个歌单，或新建后加入。",
     "focus": "trigger"
   },
   {
     "kind": "favoriteImport",
-    "html": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">收藏夹链接</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"4096\" placeholder=\"https://space.bilibili.com/…/favlist?fid=…\"></span></label><label class=\"library-name-field ds-field\" hidden=\"\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-body\" data-library-primary=\"\">读取收藏夹</button></div>",
+    "html": "<label class=\"library-name-field ds-field\"><span class=\"ds-label\">收藏夹链接</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"4096\" placeholder=\"https://space.bilibili.com/…/favlist?fid=…\"></span></label><label class=\"library-name-field ds-field\" hidden=\"\"><span class=\"ds-label\">歌单名称</span><span class=\"ds-input ds-body\"><input type=\"text\" maxlength=\"40\" placeholder=\"输入歌单名称\"></span></label><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-btn--sm ds-btn--quiet ds-caption\">取消</button><button type=\"button\" class=\"ds-btn ds-btn--primary ds-label\" data-library-primary=\"\">读取收藏夹</button></div>",
     "title": "导入 B站收藏夹",
     "subtitle": "仅支持公开收藏夹，最多导入 200 个有效视频；失效或无法导入的条目将跳过。",
     "focus": "<input type=\"text\" maxlength=\"4096\" placeholder=\"https://space.bilibili.com/…/favlist?fid=…\">"

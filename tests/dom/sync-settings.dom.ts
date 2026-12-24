@@ -184,7 +184,7 @@ test("configured startup renders sidebar states, guards manual retries, and show
   const status = h.node<HTMLButtonElement>("sidebar-sync-status");
   const time = new Date(connectedSync.lastSyncedAt!).toTimeString().slice(0, 5);
   assert.equal(status.parentElement?.className, "sidebar-foot");
-  assert.equal(status.nextElementSibling?.id, "sidebar-toggle");
+  assert.equal(status.nextElementSibling?.id, "sidebar-account-button");
   assert.equal(status.textContent?.trim(), `已同步 · ${time}`);
   assert.equal(h.doc.querySelector("#view-home #sidebar-sync-status"), null);
 

@@ -5,16 +5,12 @@ import DsButton from "../../shared/DsButton.vue";
 import DsSwitch from "../../shared/DsSwitch.vue";
 import FolderInfo from "../library/components/FolderInfo.vue";
 import { trapFocus } from "../../shared/focus-trap.ts";
-import type { DynamicBackgroundPresentation } from "../settings/dynamic-background.ts";
 import type { InteractionCallbacks, InteractionSnapshot } from "./interaction-state.ts";
 
 const props = defineProps<{
   dialog: NonNullable<InteractionSnapshot["dialog"]>;
   state: InteractionSnapshot;
   onInteract: InteractionCallbacks;
-  theme: string | null;
-  background: DynamicBackgroundPresentation;
-  onGeometry: (element: HTMLElement) => () => void;
 }>();
 const title = { coin: "为视频投币", save: "收藏到 B 站", delete: "删除评论" };
 const opener = document.activeElement;
@@ -43,8 +39,7 @@ function submit() {
 <template>
   <DsDialog id="interaction-dialog" open :hidden="false" title-id="interaction-title" :title="title[dialog.kind]"
     subtitle-id="interaction-video" :subtitle="entry.video?.name + ' · ' + dialog.bvid"
-    panel-class="settings-panel panel interaction-panel" :surface-style="background.surfaces?.interaction"
-    :show-backdrop="theme === 'image' || theme === 'dynamic'" :background="background" :on-geometry="onGeometry"
+    panel-class="settings-panel panel interaction-panel"
     :mask-ref="node => mask = node" :on-close="onInteract.closeDialog"
     @keydown.esc.stop.prevent="onInteract.closeDialog" @keydown.tab="trapFocus($event, mask!)" @click.self="onInteract.closeDialog">
     <form class="interaction-form ds-body" @submit.prevent="submit">

@@ -3,7 +3,6 @@ import { computed, ref, watch } from "vue";
 import DsDialog from "../../../shared/DsDialog.vue";
 import DsButton from "../../../shared/DsButton.vue";
 import Icon from "../../../app/components/Icon.vue";
-import type { DynamicBackgroundPresentation } from "../../settings/dynamic-background.ts";
 import type { AccountSnapshot } from "../account-state.ts";
 import { resolveVipBadge } from "../account-state.ts";
 import type { AccountCallbacks } from "../account-port.ts";
@@ -12,11 +11,6 @@ const props = defineProps<{
   account: AccountSnapshot;
   callbacks: AccountCallbacks;
   maskRef?: (element: HTMLDivElement | null) => void;
-  coverColor?: string;
-  surfaceStyle?: Readonly<Record<string, string>>;
-  showBackdrop?: boolean;
-  background?: DynamicBackgroundPresentation;
-  onGeometry?: (element: HTMLElement) => () => void;
 }>();
 
 const avatarFailed = ref(false);
@@ -67,11 +61,6 @@ function onMaskClick(event: MouseEvent): void {
     close-button-id="close-account-dialog-button"
     close-label="关闭账号窗口"
     :on-close="callbacks.close"
-    :cover-color="coverColor"
-    :surface-style="surfaceStyle"
-    :show-backdrop="showBackdrop"
-    :background="background"
-    :on-geometry="onGeometry"
     :mask-ref="maskRef"
     :revision="`${account.status}|${account.generation}|${account.qr.state}|${account.refreshing}`"
     @click="onMaskClick"

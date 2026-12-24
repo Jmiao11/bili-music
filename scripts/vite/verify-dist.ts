@@ -183,7 +183,10 @@ async function checkDevelopment() {
         const rewrites = [
           ["href", "./styles/ds-tokens.runtime.css", "/styles/ds-tokens.runtime.css"],
           ["href", "./styles/ds-components.css", "/styles/ds-components.css"],
+          ["href", "./styles/shell.css", "/styles/shell.css"],
           ["href", "./styles.css", "/styles.css"],
+          ["href", "./styles/tracks.css", "/styles/tracks.css"],
+          ["href", "./styles/immersive.css", "/styles/immersive.css"],
           ["src", "app.ts", "/app.ts"],
         ];
         for (const [name, before, after] of rewrites) {

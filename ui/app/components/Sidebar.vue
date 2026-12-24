@@ -34,28 +34,28 @@ function accountTitle(): string {
         <nav class="side-nav" aria-label="主要区域">
           <span class="nav-group-label">音乐</span>
           <button class="nav-item" :class="{active:currentView === 'home'}" :aria-current="currentView === 'home' ? 'page' : undefined" :aria-label="model.initialized ? '首页' : undefined" :title="model.initialized ? '首页' : undefined" type="button" data-view="home">
-            <Icon name="home" :size="15" />
+            <Icon name="home" :size="16" />
             <span>首页</span>
           </button>
           <button class="nav-item" :class="{active:currentView === 'search'}" :aria-current="currentView === 'search' ? 'page' : undefined" :aria-label="model.initialized ? '搜索' : undefined" :title="model.initialized ? '搜索' : undefined" type="button" data-view="search">
-            <Icon name="searchOutline" :size="15" />
+            <Icon name="searchOutline" :size="16" />
             <span>搜索</span>
           </button>
           <span class="nav-group-label">资料库</span>
           <button class="nav-item" :class="{active:currentView === 'favorites'}" :aria-current="currentView === 'favorites' ? 'page' : undefined" :aria-label="model.initialized ? '我喜欢的' : undefined" :title="model.initialized ? '我喜欢的' : undefined" type="button" data-view="favorites">
-            <Icon name="heart" :size="15" />
+            <Icon name="heart" :size="16" />
             <span>我喜欢的</span>
           </button>
           <button class="nav-item" :class="{active:currentView === 'recent'}" :aria-current="currentView === 'recent' ? 'page' : undefined" :aria-label="model.initialized ? '最近播放' : undefined" :title="model.initialized ? '最近播放' : undefined" type="button" data-view="recent">
-            <Icon name="clock" :size="15" />
+            <Icon name="clock" :size="16" />
             <span>最近播放</span>
           </button>
           <button class="nav-item" :class="{active:currentView === 'playlists' && (!foldersOpen || model.collapsed) && (!playlistDetail || model.collapsed || !playlists.length), 'is-playlist-detail': currentView === 'playlists' && playlistDetail}" :aria-current="currentView === 'playlists' && (!foldersOpen || model.collapsed) && (!playlistDetail || model.collapsed || !playlists.length) ? 'page' : undefined" :aria-label="model.initialized ? '我的歌单' : undefined" :title="model.initialized ? '我的歌单' : undefined" type="button" data-view="playlists">
-            <Icon name="listMusic" :size="15" />
+            <Icon name="listMusic" :size="16" />
             <span>我的歌单</span>
           </button>
           <button v-if="!model.collapsed && account.status === 'authenticated' && account.profile && !account.loggingOut" id="sidebar-bili-favorites" class="nav-item" :class="{active: foldersOpen}" type="button" :aria-current="foldersOpen ? 'page' : undefined" @click="onFolders()">
-            <Icon name="listMusic" :size="15" /><span>B 站收藏夹</span>
+            <Icon name="star" :size="16" /><span>B 站收藏夹</span>
           </button>
           <div v-if="!model.collapsed && playlists.length" class="sidebar-playlists">
             <button v-for="playlist in playlists" :key="playlist.id" class="sidebar-playlist" :title="playlist.name"
@@ -72,16 +72,7 @@ function accountTitle(): string {
 
         <div class="sidebar-foot">
           <button v-if="sync.configured" id="sidebar-sync-status" type="button" :disabled="sync.busy" :title="sync.text" :aria-label="sync.text" @click="onSync">
-            <Icon v-if="model.collapsed" name="repeat" :size="14" />
-            <span v-else>{{sync.text}}</span>
-          </button>
-          <button id="sidebar-toggle" class="nav-item" type="button" aria-controls="sidebar" :aria-expanded="!model.collapsed" :aria-label="model.collapsed ? '展开侧栏' : '收起侧栏'" :title="model.collapsed ? '展开侧栏' : '收起侧栏'">
-            <Icon name="panelLeft" :size="15" />
-            <span>{{model.collapsed ? "展开侧栏" : "收起侧栏"}}</span>
-          </button>
-          <button id="open-settings-button" :aria-label="model.initialized ? '设置' : undefined" :title="model.initialized ? '设置' : undefined" class="nav-item" :class="{ active: currentView === 'settings' }" :aria-current="currentView === 'settings' ? 'page' : undefined" type="button">
-            <Icon name="settings" :size="15" />
-            <span>设置</span>
+            <Icon name="cloud" :size="13" /><span v-if="!model.collapsed">{{sync.text}}</span>
           </button>
           <button
             id="sidebar-account-button"
@@ -97,15 +88,23 @@ function accountTitle(): string {
               class="sidebar-account-avatar"
               :src="account.profile.avatarUrl"
               alt=""
-              width="20"
-              height="20"
+              width="24"
+              height="24"
               referrerpolicy="no-referrer"
               @error="avatarFailed = true"
             />
-            <Icon v-else-if="account.status === 'expired'" name="alertCircle" :size="15" />
-            <Icon v-else name="user" :size="15" />
+            <Icon v-else-if="account.status === 'expired'" name="alertCircle" :size="16" />
+            <Icon v-else name="user" :size="16" />
             <span class="sidebar-account-name">{{ accountLabel() }}</span>
             <span v-if="!model.collapsed && account.status === 'authenticated' && account.profile?.vipActive" class="sidebar-account-vip-dot" aria-hidden="true"></span>
+          </button>
+          <button id="open-settings-button" :aria-label="model.initialized ? '设置' : undefined" :title="model.initialized ? '设置' : undefined" class="nav-item" :class="{ active: currentView === 'settings' }" :aria-current="currentView === 'settings' ? 'page' : undefined" type="button">
+            <Icon name="settings" :size="16" />
+            <span>设置</span>
+          </button>
+          <button id="sidebar-toggle" class="nav-item" type="button" aria-controls="sidebar" :aria-expanded="!model.collapsed" :aria-label="model.collapsed ? '展开侧栏' : '收起侧栏'" :title="model.collapsed ? '展开侧栏' : '收起侧栏'">
+            <Icon name="panelLeft" :size="16" />
+            <span>{{model.collapsed ? "展开侧栏" : "收起侧栏"}}</span>
           </button>
         </div>
         <div id="sidebar-resize" role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical" aria-controls="sidebar" aria-valuemin="72" aria-valuemax="320" :aria-valuenow="String(model.width)" :aria-valuetext="model.initialized ? model.collapsed ? '已折叠，按右方向键展开' : model.width+' 像素' : undefined" tabindex="0"></div>

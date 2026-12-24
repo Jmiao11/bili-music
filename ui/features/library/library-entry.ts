@@ -21,7 +21,19 @@ function completeCollection(collection: DeepReadonly<CommandContract.LibraryColl
     && new Set(collection.snapshot.items.map(item => item.bvid.toLowerCase())).size === collection.videoCount;
 }
 
-export { normalizeLibraryEntry, libraryVideos, libraryVideoBvids, sameCollection, collectionInput, completeCollection };
+/** 「77 首、1 个合集 · 5 小时 12 分」。时长含合集里的视频，缺时长的按 0 计。 */
+function librarySummary(entries: readonly Entry[]): string {
+  let videos = 0, collections = 0, seconds = 0;
+  for (const entry of entries) {
+    if (entry.kind === "video") { videos++; seconds += entry.video.durationSeconds || 0; }
+    else { collections++; for (const item of entry.snapshot.items) seconds += item.durationSeconds || 0; }
+  }
+  const count = [videos || !collections ? `${videos} 首` : "", collections ? `${collections} 个合集` : ""].filter(Boolean).join("、");
+  const minutes = Math.round(seconds / 60), hours = Math.floor(minutes / 60);
+  return minutes ? `${count} · ${hours ? `${hours} 小时${minutes % 60 ? ` ${minutes % 60} 分` : ""}` : `${minutes} 分钟`}` : count;
+}
+
+export { librarySummary, normalizeLibraryEntry, libraryVideos, libraryVideoBvids, sameCollection, collectionInput, completeCollection };
 export type { CollectionEntry };
 
 type TitlePart = Readonly<{ text: string; match: boolean }>;

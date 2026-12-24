@@ -572,7 +572,7 @@ test("linked playlist refresh, playable removed row, local removal and confirmed
   await h.login();
   h.settings.navigate("playlists");
   await h.clickSelector('[data-playlist-id="linked"]');
-  assert.match(h.button("#playlist-source").textContent!, /B 站私密收藏夹.*上次更新/s);
+  assert.match(h.button("#playlist-source").textContent!, /B 站私密收藏夹.*更新立即更新/s);
   h.reply(async command => command === "refresh_linked_playlist" ? { status: "incomplete", message: "来源读取不完整", playlist: null, playlists: null } : h.respond(command));
   await h.clickSelector("#refresh-linked-playlist");
   assert.match(h.button("#playlist-source").textContent!, /来源读取不完整/);
@@ -720,7 +720,7 @@ test("visible interaction targets, folder delta, comment replies and time links 
   assert.equal(h.calls.filter(call => call.command === "open_comment_link").length, 0);
   await click(".comment-message button");
   assert.equal(h.media.currentTime, 32);
-  await click(".bili-comments .bili-tabs button:last-child");
+  await click(".bili-comments .ds-seg button:last-child");
   assert.equal(queries.at(-1)?.latest, true);
   await click(".comment-item footer button:last-child");
   assert.equal(queries.at(-1)?.root, root);
@@ -732,7 +732,7 @@ test("visible interaction targets, folder delta, comment replies and time links 
   assert.equal(h.doc.querySelector(".comment-thread"), null);
   await click(".comment-item footer button:last-child");
   await click(".comment-thread footer button:nth-child(2)");
-  await click(".comment-form .tool-button");
+  await click(".comment-form footer .ds-ib");
   await click(".comment-picker button");
   change(2); await h.microtasks();
   assert.equal((node(".comment-form textarea") as HTMLTextAreaElement).value, "");

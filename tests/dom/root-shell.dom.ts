@@ -58,7 +58,7 @@ import { nextDomEventTurn } from "./event-turn.ts";
 import { deferred, fixture as rootFixture, track as rootTrack, responses } from "./tracks-fixture.ts";
 import type { RootRenderProbe } from "./tracks-fixture.ts";
 
-test("library headers stack up to three loaded covers and replace failed thumbnails", async t => {
+test("only favorites stack three covers; every header replaces failed thumbnails", async t => {
   const h = await rootFixture(); t.after(h.dispose);
   for (const size of [0, 1, 2, 5]) {
     const items = Array.from({ length: size }, (_, index) => ({ ...rootTrack(index + 1), thumbnailUrl: `http://127.0.0.1/cover-${index}.png` }));
@@ -79,12 +79,13 @@ test("library headers stack up to three loaded covers and replace failed thumbna
       const tiles = () => [...cover.querySelectorAll<HTMLImageElement>(".stacked-tile")];
       await nextDomEventTurn();
       for (const image of tiles()) await h.fire(image, "load");
-      assert.equal(cover.getAttribute("data-count"), String(Math.min(size, 3)));
-      assert.deepEqual(tiles().map(img => img.src), items.slice(0, 3).map(item => item.thumbnailUrl));
+      const layers = selector === "#view-favorites" ? 3 : 1;
+      assert.equal(cover.getAttribute("data-count"), String(Math.min(size, layers)));
+      assert.deepEqual(tiles().map(img => img.src), items.slice(0, layers).map(item => item.thumbnailUrl));
       if (size === 5) {
         await h.fire(tiles()[0], "error");
-        await h.fire(tiles()[2], "load");
-        assert.deepEqual(tiles().map(img => img.src), items.slice(1, 4).map(item => item.thumbnailUrl));
+        await h.fire(tiles().at(-1)!, "load");
+        assert.deepEqual(tiles().map(img => img.src), items.slice(1, 1 + layers).map(item => item.thumbnailUrl));
         assert.equal(cover.querySelector("img.stacked-background"), null);
         while (tiles().length) await h.fire(tiles()[0], "error");
         assert.equal(cover.getAttribute("data-count"), "0");
@@ -213,6 +214,7 @@ test("playing the second song moves its existing cover node to the front without
   const original = tiles(card);
   const sources = (cover: Element) => tiles(cover).map(img => img.src);
   const expected = items.map(item => item.thumbnailUrl + "@320w_320h_1c.webp");
+  const heroCover = (index: number) => [items[index].thumbnailUrl + "@320w_200h_1c.webp"];
   assert.deepEqual(sources(card), expected);
   assert.equal(h.doc.querySelector<HTMLImageElement>("#playlist-tracks .track-cover img")?.src, items[0].thumbnailUrl);
   const reset = () => { h.cardRenders.length = 0; h.renderCounts.PlaylistCard = 0; h.renderCounts.StackedCover = 0; };
@@ -220,7 +222,7 @@ test("playing the second song moves its existing cover node to the front without
   await h.fire(h.doc.querySelectorAll("#playlist-tracks .track")[1], "click", { detail: 0 });
   const order = [expected[1], expected[2], expected[0]];
   assert.deepEqual(sources(card), order, "播放第 2 首时第 2 首在最前");
-  assert.deepEqual(sources(hero), order);
+  assert.deepEqual(sources(hero), heroCover(1));
   assert.deepEqual(sources(other), expected);
   assert.equal(card.querySelector('[data-layer="0"]'), original[1]);
   assert.deepEqual(h.cardRenders, ["0"]);
@@ -228,7 +230,7 @@ test("playing the second song moves its existing cover node to the front without
   assert.equal(h.renderCounts.StackedCover, 2);
   reset();
   await h.fire(h.doc.querySelector("#next-button")!, "click");
-  assert.deepEqual(sources(hero), [expected[2], expected[0], expected[1]]);
+  assert.deepEqual(sources(hero), heroCover(2));
   assert.equal(card.querySelector('[data-layer="0"]'), original[2]);
   assert.deepEqual(h.cardRenders, ["0"]);
   assert.equal(h.renderCounts.PlaylistCard, 1);
@@ -265,7 +267,7 @@ test("favorites and recent headers follow their own highlighted identity after r
     const section = h.doc.querySelector("#view-" + view)!;
     assert.equal(section.querySelector('.track[aria-current="true"]')?.getAttribute("data-bvid"), items[0].bvid);
     assert.deepEqual([...section.querySelectorAll<HTMLImageElement>(".stacked-tile")].map(img => img.src),
-      [items[0], items[2], items[1]].map(item => item.thumbnailUrl));
+      (view === "favorites" ? [items[0], items[2], items[1]] : [items[0]]).map(item => item.thumbnailUrl));
   }
 });
 
@@ -481,7 +483,7 @@ test("resize events mark the main window hidden only while it is minimized", asy
   resized(); await h.microtasks();
   assert.equal(h.doc.documentElement.dataset.windowHidden, "true");
   // 该规则让列表均衡条在主窗不可见时暂停。
-  assert.match(readFileSync(new URL("../../ui/styles.css", import.meta.url), "utf8"), /:root\[data-window-hidden="true"\] :is\(\.eq, \.track-cover-eq\) span \{ animation-play-state: paused; \}/);
+  assert.match(readFileSync(new URL("../../ui/styles.css", import.meta.url), "utf8"), /:root\[data-window-hidden="true"\] \.eq span \{ animation-play-state: paused; \}/);
   minimized = false; resized(); await h.microtasks();
   assert.equal(h.doc.documentElement.dataset.windowHidden, "false");
 });

@@ -1,4 +1,5 @@
 import { readApplicationStore } from "../../store/application-store.ts";
+import { DESKTOP_ROW_HEIGHT, MOBILE_ROW_HEIGHT } from "./virtual-window.ts";
 import { libraryFilterTerms } from "../library/library-entry.ts";
 import type { ApplicationSnapshot, ApplicationStore } from "../../store/application-store.ts";
 import type { PlaylistRowModel, TrackRowModel } from "./track-list-model.ts";
@@ -111,7 +112,7 @@ function setDraft(draft: string): void {
 function visibleFilterStart(viewport: HTMLElement): number {
   if (!viewport.scrollTop) return 0;
   const list = viewport.querySelector<HTMLElement>(".tracklist:not([hidden])");
-  const rowHeight = typeof window !== "undefined" && window.innerWidth > 0 && window.innerWidth <= 760 ? 52 : 48;
+  const rowHeight = typeof window !== "undefined" && window.innerWidth > 0 && window.innerWidth <= 760 ? MOBILE_ROW_HEIGHT : DESKTOP_ROW_HEIGHT;
   return list ? Math.max(0, Math.floor((viewport.getBoundingClientRect().top - list.getBoundingClientRect().top) / rowHeight) - 12) : 0;
 }
 

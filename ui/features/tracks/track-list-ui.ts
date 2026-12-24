@@ -417,7 +417,8 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     const titleParts = terms.length ? libraryTitleParts(displayTitle, terms) : undefined;
     const oldParts = previous?.titleParts;
     const sameParts = titleParts === oldParts || Boolean(titleParts && oldParts && titleParts.length === oldParts.length && titleParts.every((part, idx) => part.match === oldParts[idx].match && part.text === oldParts[idx].text));
-    if (previous && previous.cached === cached && previous.needsNetwork === needsNetwork && previous.playCountText === playCountText && previous.durationText === durationText && previous.thumbnailSrc === thumbnailSrc && previous.collection === collection && sameVideo && previous.index === originalIndex && previous.active === active && previous.playing === playing && previous.selected === selected && previous.batch === batch && previous.selectionMode === selectionMode && previous.pageCount === pageCount && previous.favorited === favorited && previous.removedFromSource === removedFromSource && previous.unavailableReason === unavailableReason && previous.playlistId === projection.library?.playlistId && previous.dragClass === dragClass && previous.playPagesVersion === playPagesVersion && previous.badgePagesVersion === badgePagesVersion && previous.pageCountBvid === pageCountBvid && sameParts && previous.filterDragDisabled === Boolean(terms.length) && previous.collectionHits === collectionHits && previous.fromPlaylist === hit?.playlist.name && previous.localArtwork === !lookup) {
+    const addedAt = projection.library || hit ? entry?.kind === "video" ? entry.video.addedAt : entry?.addedAt : undefined;
+    if (previous && previous.addedAt === addedAt && previous.cached === cached && previous.needsNetwork === needsNetwork && previous.playCountText === playCountText && previous.durationText === durationText && previous.thumbnailSrc === thumbnailSrc && previous.collection === collection && sameVideo && previous.index === originalIndex && previous.active === active && previous.playing === playing && previous.selected === selected && previous.batch === batch && previous.selectionMode === selectionMode && previous.pageCount === pageCount && previous.favorited === favorited && previous.removedFromSource === removedFromSource && previous.unavailableReason === unavailableReason && previous.playlistId === projection.library?.playlistId && previous.dragClass === dragClass && previous.playPagesVersion === playPagesVersion && previous.badgePagesVersion === badgePagesVersion && previous.pageCountBvid === pageCountBvid && sameParts && previous.filterDragDisabled === Boolean(terms.length) && previous.collectionHits === collectionHits && previous.fromPlaylist === hit?.playlist.name && previous.localArtwork === !lookup) {
       rows.push(previous);
       continue;
     }
@@ -432,6 +433,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
       dragClass, active, playing, batch, selected, selectionMode,
       titleParts, collectionHits, fromPlaylist: hit?.playlist.name, filterDragDisabled: Boolean(terms.length), localArtwork: !lookup,
       durationText, thumbnailSrc, playCountText, pubdateText,
+      showUploader: Boolean(projection.library || hit || projection.recent), addedAt,
       pageCount, playPagesVersion, badgePagesVersion, pageCountBvid,
       favorited, unavailableReason, removedFromSource, ...session.callbacks,
     });

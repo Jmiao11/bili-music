@@ -68,6 +68,8 @@ function initializeLyrics() {
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const wordKey = "bilibili-music.lyrics-word-sync";
   const translationKey = "bilibili-music.lyrics-translation";
+  /** 当前句停在歌词区偏上一点的位置。 */
+  const lineAnchor = .42;
   let frameId = 0;
   let ranges: TimedWordRange[] = [];
   let scrollTimer = 0;
@@ -279,14 +281,14 @@ function initializeLyrics() {
     }, 400);
   }
 
-  function centerActiveLine() {
+  function centerActiveLine(step = 0) {
     const scrollContainer = linesElement;
     const lineElement = lineElements[lastActiveIndex];
     if (!scrollContainer || !lineElement || model().userScrolling) return;
 
     const target =
       lineElement.offsetTop -
-      scrollContainer.clientHeight / 2 +
+      scrollContainer.clientHeight * lineAnchor +
       lineElement.offsetHeight / 2;
     const top = Math.max(
       0,
@@ -296,9 +298,33 @@ function initializeLyrics() {
       ),
     );
     ignoreScrollUntil = performance.now() + 700;
-    scrollContainer.scrollTo?.({
-      top,
-      behavior: reducedMotion?.matches ? "auto" : "smooth",
+    if (reducedMotion?.matches || typeof lineElement.animate !== "function") {
+      scrollContainer.scrollTo?.({ top, behavior: reducedMotion?.matches ? "auto" : "smooth" });
+      return;
+    }
+    glideLines(scrollContainer, top, step);
+  }
+
+  // 滚动位置一步到位，每行再从原来的位置各自滑过来：越靠后出发越晚；中途换句从当前位置接着走。
+  function glideLines(host: HTMLElement, top: number, step: number) {
+    const height = host.clientHeight;
+    const before = host.scrollTop;
+    const near = lineElements.map((element, index) => ({ element, index }))
+      .filter(({ element }) => element.offsetTop < Math.max(top, before) + height * 1.2 && element.offsetTop + element.offsetHeight > Math.min(top, before) - height * .2);
+    const offsets = near.map(({ element }) => Number.parseFloat(getComputedStyle(element).translate.split(" ")[1] ?? "") || 0);
+    host.scrollTo({ top, behavior: "auto" });
+    const moved = host.scrollTop - before;
+    if (Math.abs(moved) > height * 1.2) return;
+    const spring = Math.abs(step) > 3 ? "smooth" : "lyric";
+    const tokens = getComputedStyle(document.documentElement);
+    const duration = Number.parseFloat(tokens.getPropertyValue(`--ds-spring-${spring}-t`)) || 600;
+    const easing = tokens.getPropertyValue(`--ds-spring-${spring}`).trim() || "ease-out";
+    near.forEach(({ element, index }, order) => {
+      const from = moved + offsets[order];
+      for (const running of element.getAnimations()) if (running.id === "lyric-glide") running.cancel();
+      if (Math.abs(from) < .5) return;
+      const delay = spring === "smooth" ? 0 : Math.max(0, Math.min(8, index - lastActiveIndex + 2)) * 30;
+      element.animate([{ translate: `0 ${from}px` }, { translate: "0 0" }], { id: "lyric-glide", duration, easing, delay, fill: "backwards" });
     });
   }
 
@@ -343,9 +369,10 @@ function initializeLyrics() {
     const index = activeLineIndexAt(lines, audioTime, timeScale, model().offsetMs);
     const changed = index !== lastActiveIndex;
     if (changed) {
+      const step = index - lastActiveIndex;
       lastActiveIndex = index;
       display.setActive(index);
-      centerActiveLine();
+      centerActiveLine(step);
     }
     if (changed || refreshRanges) {
       ranges = wordSyncEnabled && wordSyncReliable ? buildLineWordRanges(lines, index, timeScale, currentOffsetMs) : [];

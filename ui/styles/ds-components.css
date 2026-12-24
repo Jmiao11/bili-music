@@ -1,6 +1,5 @@
 /* 控件基础样式，设计规范见 docs/design/system/components。 */
 :root[data-theme="image"] #app [data-image-region-scheme] { --ds-accent: inherit; }
-:root[data-theme="image"] #app [data-image-region-scheme="dark"] { --ds-ink: var(--ds-accent); }
 :root[data-theme="image"] #app [data-image-region-scheme="light"] { --ds-ink: var(--ds-ink-light, var(--ds-ink)); }
 :where(.ds-btn, .ds-ib, .ds-select, .ds-option, .ds-seg button) {
   font-family: var(--ds-font-sans);
@@ -18,12 +17,17 @@
   white-space: nowrap;
   border-radius: var(--ds-radius-pill);
   background: var(--ds-hover);
+  transition: background var(--ds-t-fast) var(--ds-ease), color var(--ds-t-fast) var(--ds-ease), opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy);
 }
 .ds-btn:hover { background: var(--ds-sel); }
-.ds-btn:active { transform: scale(.96); }
+/* 按下 90ms 缩小，松开走弹簧；中途再按从当前大小接着走。 */
+.ds-btn:active { transform: scale(.95); }
+:is(.ds-btn, .ds-ib):active { transition-duration: var(--ds-t-press); transition-timing-function: var(--ds-ease); }
 .ds-btn--sm { min-height: var(--ds-control-sm); padding-inline: var(--ds-space-3); gap: var(--ds-space-1); }
 .ds-btn--primary { font-weight: var(--ds-weight-600); background: var(--ds-accent); color: var(--ds-on-accent); box-shadow: var(--ds-shadow-button); }
 .ds-btn--primary:hover { background: var(--ds-accent); filter: brightness(1.06); }
+.ds-btn--solid, .ds-btn--solid:hover { background: var(--ds-solid); color: var(--ds-on-solid); font-weight: var(--ds-weight-600); }
+.ds-btn--solid:hover { opacity: .9; }
 .ds-btn--quiet { color: var(--ds-text-2); background: transparent; }
 .ds-btn--quiet:hover { color: var(--ds-text); background: var(--ds-hover); }
 .ds-btn--danger {
@@ -65,15 +69,17 @@
   border-radius: var(--ds-radius-pill);
   color: var(--ds-text-2);
   background: transparent;
+  transition: background var(--ds-t-fast) var(--ds-ease), color var(--ds-t-fast) var(--ds-ease), opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy);
 }
 .ds-ib--sm {
   width: var(--ds-control-sm);
   height: var(--ds-control-sm);
 }
-.ds-ib:hover { color: var(--ds-text); background: var(--ds-hover); }
-.ds-ib:active { transform: scale(.92); }
+.ds-ib:is(:hover, [aria-expanded="true"]) { color: var(--ds-text); background: var(--ds-hover); }
+.ds-ib:active { transform: scale(.88); }
 .ds-ib svg { width: var(--ds-icon); height: var(--ds-icon); fill: currentColor; }
-.ds-ib svg.ui-icon { fill: none; }
+.ds-ib svg.ui-icon:where(:not(.is-solid)) { fill: none; }
+.ui-icon.is-solid { fill: currentColor; stroke: none; }
 :is(.ds-btn, .ds-ib, .ds-select, .ds-menu-trigger):disabled { opacity: .4; cursor: default; pointer-events: none; }
 #app :is(.ds-btn, .ds-ib, .ds-select, .ds-seg button, .ds-range, .settings-nav-item, .theme-card):focus-visible,
 .ds-switch input:focus-visible + span,
@@ -81,26 +87,114 @@
   outline: 2px solid var(--ds-ink);
   outline-offset: 2px;
 }
+/* 小胶囊：分 P、合集位置。能点的用 button，只读的用 span。 */
+.ds-chip {
+  flex: none;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-hover);
+  color: var(--ds-text-2);
+  font-size: var(--ds-font-micro);
+  font-weight: var(--ds-weight-500);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: background var(--ds-t-fast) var(--ds-ease), color var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy);
+}
+.ds-chip[hidden] { display: none; }
+button.ds-chip:hover { background: var(--ds-sel); color: var(--ds-text); }
+button.ds-chip:active { transform: scale(.92); }
+/* 换歌时文字从切歌方向滑入；--dir 由外层给，1 为下一首，-1 为上一首。 */
+.ds-slide-in { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; animation: ds-slide-in var(--ds-spring-smooth-t) var(--ds-spring-smooth), ds-fade-in var(--ds-t-base) var(--ds-ease); }
+/* 图标换形：新图标从小弹回。 */
+.ds-icon-swap { animation: ds-icon-swap var(--ds-spring-snappy-t) var(--ds-spring-snappy), ds-fade-in var(--ds-t-press) var(--ds-ease); }
+@keyframes ds-slide-in { from { transform: translateX(calc(var(--dir, 1) * 14px)); } }
+@keyframes ds-icon-swap { from { transform: scale(.4); } }
+@keyframes ds-fade-in { from { opacity: 0; } }
 .ds-seg {
+  position: relative;
   display: inline-flex;
   align-items: stretch;
   flex-wrap: wrap;
-  padding: var(--ds-space-1);
+  padding: 3px;
   border-radius: var(--ds-radius-pill);
   background: var(--ds-hover);
 }
 .ds-seg button {
-  min-height: var(--ds-control-sm);
+  position: relative;
+  min-height: calc(var(--ds-control-sm) - 2px);
   padding-inline: var(--ds-space-3);
+  border: 0;
   border-radius: var(--ds-radius-pill);
   color: var(--ds-text-2);
   background: transparent;
+  font-size: var(--ds-font-caption);
+  transition: color var(--ds-t-fast) var(--ds-ease);
 }
+.ds-seg button:hover { color: var(--ds-text); }
 .ds-seg button:is([aria-selected="true"], [aria-pressed="true"]) {
   color: var(--ds-text);
-  background: var(--ds-paper);
-  box-shadow: var(--ds-shadow-control);
+  background: var(--ds-sel);
 }
+:root:is([data-theme="light"], [data-theme="image"][data-image-scheme="light"]) .ds-seg { --ds-sel: var(--ds-floating-base); }
+/* 支持锚点定位时，选中底色是一块会滑动的滑块；不支持就直接换底色。 */
+@supports (anchor-scope: --ds-seg) {
+  .ds-seg { anchor-scope: --ds-seg; }
+  .ds-seg button:is([aria-selected="true"], [aria-pressed="true"]) { anchor-name: --ds-seg; background: transparent; }
+  .ds-seg:has([aria-selected="true"], [aria-pressed="true"])::before {
+    content: "";
+    position: absolute;
+    inset: anchor(--ds-seg top) anchor(--ds-seg right) anchor(--ds-seg bottom) anchor(--ds-seg left);
+    border-radius: var(--ds-radius-pill);
+    background: var(--ds-sel);
+    box-shadow: var(--ds-shadow-control);
+    transition: inset var(--ds-spring-snappy-t) var(--ds-spring-snappy);
+  }
+}
+
+.ds-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--ds-space-1);
+  padding: calc(var(--ds-space-10) + var(--ds-space-8)) var(--ds-space-6);
+  color: var(--ds-text);
+  text-align: center;
+}
+.ds-empty > svg { margin-bottom: var(--ds-space-2); color: var(--ds-text-3); }
+.ds-empty > p { margin: 0; }
+.ds-empty > .ds-body { max-width: 380px; color: var(--ds-text-2); text-wrap: balance; }
+.ds-empty-actions { display: flex; gap: var(--ds-space-2); margin-top: var(--ds-space-3); }
+
+/* 滚动条：全局一套，平时淡，指上去才加深。Chromium 里设了标准属性会盖掉 ::-webkit-scrollbar，所以二选一。 */
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: var(--ds-radius-pill); background: var(--ds-scroll) padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--ds-scroll-hover); }
+}
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--ds-scroll) transparent; }
+}
+/* 普通页头：标题、说明在左，工具靠右；放不下时工具换到下一行。 */
+.ds-page-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-space-3) var(--ds-space-4);
+  padding-top: var(--ds-space-3);
+  margin-bottom: var(--ds-space-5);
+}
+.ds-page-head[hidden] { display: none; }
+.ds-page-head :is(h1, p) { margin: 0; }
+.ds-page-head h1 { color: var(--ds-text); }
+.ds-page-head p { color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
+.ds-page-head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
 .ds-field { display: flex; flex-direction: column; gap: var(--ds-space-2); min-width: 0; }
 #app .ds-field[hidden] { display: none; }
 #app .ds-input, .ds-select {
@@ -176,16 +270,10 @@
 
 .ds-popover {
   isolation: isolate;
-  color: var(--text);
+  color: var(--ds-text);
   background: var(--ds-floating-base);
-  border-radius: var(--r-md);
-  box-shadow: var(--dialog-shadow);
-}
-.ds-popover > .floating-backdrop {
-  clip-path: none;
-  overflow: hidden;
-  border-radius: inherit;
-  transform: translateY(var(--floating-scroll, 0));
+  border-radius: var(--ds-radius-md);
+  box-shadow: var(--ds-shadow-float), inset 0 0 0 1px var(--ds-line);
 }
 .ds-menu {
   position: relative;
@@ -193,7 +281,6 @@
   max-height: var(--reka-popper-available-height);
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   outline: 0;
 }
 [data-reka-popper-content-wrapper]:has(> .ds-listbox) { z-index: var(--ds-z-window); }
@@ -212,7 +299,7 @@
   width: max-content;
   max-width: min(24em, var(--reka-select-content-available-width));
 }
-.ds-select-viewport { overscroll-behavior: contain; scrollbar-width: thin; }
+.ds-select-viewport { overscroll-behavior: contain; }
 .ds-option {
   min-height: calc(var(--ds-control-md) - 2px);
   width: 100%;
@@ -258,7 +345,7 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--ds-space-4);
-  min-height: var(--ds-row);
+  min-height: var(--ds-setting-row);
   padding-block: var(--ds-space-2);
   cursor: pointer;
 }
@@ -279,12 +366,12 @@
   content: "";
   position: absolute;
   inset: 2px auto auto 2px;
-  width: var(--ds-icon);
-  height: var(--ds-icon);
+  width: calc(var(--ds-switch-h) - 4px);
+  height: calc(var(--ds-switch-h) - 4px);
   border-radius: var(--ds-radius-pill);
   background: var(--ds-thumb);
   box-shadow: var(--ds-shadow-thumb);
-  transition: transform var(--ds-t-slow) var(--ds-spring);
+  transition: transform var(--ds-spring-snappy-t) var(--ds-spring-snappy);
 }
 .ds-switch input:checked + span { background: var(--ds-ink); }
 .ds-switch input:checked + span::after { transform: translateX(var(--ds-space-4)); }
@@ -326,6 +413,28 @@
   background: transparent;
   cursor: pointer;
 }
+/* 播放进度和音量：平时一条细线，指针移入或正在拖时变粗、露出圆点。 */
+@property --track { syntax: "<length>"; inherits: true; initial-value: 3px; }
+.ds-range--line { --track: 3px; --fill: var(--ds-ink); transition: --track var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
+.ds-range--line:is(:hover, :active, :focus-visible) { --track: 5px; }
+.ds-range--line::-webkit-slider-runnable-track {
+  height: var(--track);
+  border-radius: var(--ds-radius-pill);
+  background: linear-gradient(to right, var(--fill) var(--progress, 0%), var(--ds-track) var(--progress, 0%));
+}
+.ds-range--line::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: calc((var(--track) - 10px) / 2);
+  border: 0;
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-thumb);
+  box-shadow: var(--ds-shadow-thumb);
+  opacity: 0;
+  transition: opacity var(--ds-t-fast) var(--ds-ease);
+}
+.ds-range--line:is(:hover, :active, :focus-visible)::-webkit-slider-thumb { opacity: 1; }
 .ds-range--setting::-webkit-slider-runnable-track {
   height: var(--ds-space-1);
   border-radius: var(--ds-radius-pill);
@@ -349,7 +458,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(var(--ds-space-10), auto);
   align-items: center;
-  min-height: var(--ds-row);
+  min-height: var(--ds-setting-row);
   padding-block: var(--ds-space-2);
   gap: var(--ds-space-3);
 }
@@ -950,7 +1059,7 @@
     padding: 0 0 calc(var(--player-height) + var(--ds-space-6));
   }
   .settings-nav-item {
-    min-height: var(--ds-row);
+    min-height: var(--ds-setting-row);
     padding: var(--ds-space-3) var(--ds-space-4);
     border: 1px solid var(--ds-line);
     border-radius: var(--ds-radius-lg);
@@ -1018,30 +1127,29 @@
 .track-context-menu {
   min-width: 196px;
   max-width: min(260px, calc(100vw - var(--ds-space-4)));
-  padding: var(--ds-space-1);
+  padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 .track-menu-header {
   position: relative;
   z-index: var(--ds-z-content);
-  padding: var(--ds-space-1) var(--ds-space-3);
-  color: var(--ds-text-3);
+  padding: var(--ds-space-1) 10px;
+  color: var(--ds-text-2);
 }
 .track-menu-item {
   position: relative;
   z-index: var(--ds-z-content);
   width: 100%;
-  min-height: var(--ds-control-sm);
-  padding: var(--ds-space-1) var(--ds-space-3);
+  min-height: var(--ds-hit);
+  padding: var(--ds-space-1) 10px;
   border: 0;
   border-radius: var(--ds-radius-sm);
   background: transparent;
   color: var(--ds-text);
   display: flex;
   align-items: center;
-  gap: var(--ds-space-2);
+  gap: 10px;
   text-align: start;
   cursor: pointer;
   transition: background var(--ds-t-fast) var(--ds-ease);
@@ -1056,7 +1164,8 @@
   cursor: default;
   pointer-events: none;
 }
-.track-menu-item--danger {
+.track-menu-item > svg { flex: none; color: var(--ds-text-2); }
+.track-menu-item--danger, .track-menu-item--danger > svg {
   color: var(--ds-danger);
 }
 .track-menu-sep {
@@ -1075,10 +1184,14 @@
   z-index: var(--ds-z-menu);
   display: flex;
   align-items: center;
-  gap: var(--ds-space-2);
+  gap: var(--ds-space-1);
   max-width: calc(100vw - var(--ds-space-6));
-  padding: var(--ds-space-2) var(--ds-space-3);
+  min-height: calc(var(--ds-control-lg) + var(--ds-space-1));
+  padding: 0 var(--ds-space-2) 0 var(--ds-space-5);
+  border-radius: var(--ds-radius-pill);
 }
+.track-batch-bar .ds-btn:not(.ds-btn--danger) { background: transparent; }
+.track-batch-bar .ds-btn:not(.ds-btn--danger):hover { background: var(--ds-hover); }
 .track-batch-bar--compact {
   position: relative;
   box-shadow: none;
@@ -1094,6 +1207,7 @@
 }
 .track-batch-count {
   color: var(--ds-text);
+  font-weight: var(--ds-weight-600);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   padding-inline: var(--ds-space-1);
@@ -1106,17 +1220,6 @@
 }
 .track-batch-cancel {
   margin-inline-start: auto;
-}
-
-.library-hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ds-space-2);
-  margin-top: var(--ds-space-3);
-}
-.library-hero-actions .playlist-actions {
-  margin: 0;
 }
 
 .track-select-indicator {
@@ -1155,6 +1258,9 @@
   .track-batch-bar .ds-btn { min-height: var(--ds-touch); }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* 四档弹簧只管位移和缩放，这里一次关掉；颜色和透明度照常淡入淡出。 */
+  :root { --ds-spring-snappy-t: 0s; --ds-spring-smooth-t: 0s; --ds-spring-bouncy-t: 0s; --ds-spring-lyric-t: 0s; }
+  :is(.ds-slide-in, .ds-icon-swap) { animation: none; }
   :is(.ds-listbox, .ds-input, .ds-menu-trigger, .ds-menu-trigger svg, .player-quality-button svg, .ds-select, .ds-select svg, .ds-swatch-color, .ds-switch span, .ds-switch span::after) {
     transition: none;
     animation: none;

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DsButton from "../../../shared/DsButton.vue";
+import DsIconButton from "../../../shared/DsIconButton.vue";
 import { computed, type ComponentPublicInstance } from "vue";
 import Icon from "../../../app/components/Icon.vue";
 import { stripMvLabel } from "../../../shared/track-utils.ts";
@@ -86,6 +88,8 @@ function previewSyncLabel(sync: "word" | "line" | "plain" | "unknown"): string {
   if (sync === "plain") return "无时间轴";
   return "";
 }
+// 插槽里的文字要跟父组件同步更新。
+const vSync = {};
 </script>
 <template>
   <div
@@ -106,15 +110,14 @@ function previewSyncLabel(sync: "word" | "line" | "plain" | "unknown"): string {
           当前：{{ stripMvLabel(model.resolvedTrack.songName) }}<template v-if="model.resolvedTrack.singer"> · {{ model.resolvedTrack.singer }}</template>
         </span>
       </div>
-      <button
-        type="button"
-        class="imm-pill-btn lyrics-match-close"
+      <DsButton v-sync size="sm"
+        class="lyrics-match-close"
         aria-label="返回歌词"
         @click="preview ? callbacks.closeLyricsPreview() : callbacks.closeLyricsMatchPanel()"
       >
         <Icon :name="preview ? 'arrowLeft' : 'x'" :size="14" />
         <span>{{ preview ? '返回候选' : '返回歌词' }}</span>
-      </button>
+      </DsButton>
     </div>
 
     <p id="lyrics-match-hint" class="lyrics-match-hint" :hidden="model.hintHidden || Boolean(preview) || (panelOpen && Boolean(model.resolvedTrack?.confirmed) && model.hint.startsWith('已匹配'))">{{ model.hint }}</p>
@@ -151,16 +154,14 @@ function previewSyncLabel(sync: "word" | "line" | "plain" | "unknown"): string {
       </div>
 
       <div class="lyrics-preview-footer">
-        <button type="button" class="imm-pill-btn" @click="callbacks.closeLyricsPreview()">返回列表</button>
-        <button
-          type="button"
-          class="imm-pill-btn imm-pill-btn--primary"
+        <DsButton size="sm" @click="callbacks.closeLyricsPreview()">返回列表</DsButton>
+        <DsButton size="sm" variant="solid"
           :disabled="preview.status !== 'ready'"
           @click="callbacks.confirmLyricsPreview()"
         >
           <Icon name="check" :size="14" />
           <span>确认使用此歌词</span>
-        </button>
+        </DsButton>
       </div>
     </div>
 
@@ -170,21 +171,21 @@ function previewSyncLabel(sync: "word" | "line" | "plain" | "unknown"): string {
           <Icon name="search" :size="15" />
           <input id="lyrics-manual-input" :ref="draftRef" type="text" placeholder="搜索歌名或歌手，如：晴天 周杰伦" aria-label="搜索歌词关键词" />
         </div>
-        <button id="lyrics-manual-search" class="imm-pill-btn imm-pill-btn--primary lyrics-search-submit" type="button" :disabled="model.manualBusy">
+        <DsButton v-sync size="sm" variant="solid" id="lyrics-manual-search" class="lyrics-search-submit" :disabled="model.manualBusy">
           {{ model.manualBusy ? '搜索中…' : '搜索' }}
-        </button>
+        </DsButton>
       </div>
 
       <div class="lyrics-match-actions">
-        <button id="lyrics-match-manual" class="imm-pill-btn" type="button">手动匹配</button>
-        <button id="lyrics-match-rematch" class="imm-pill-btn" type="button">
-          <Icon name="refresh" :size="13" />
+        <DsButton size="sm" id="lyrics-match-manual">手动匹配</DsButton>
+        <DsButton size="sm" id="lyrics-match-rematch">
+          <Icon name="refresh" :size="14" />
           <span>重新匹配</span>
-        </button>
-        <button v-if="!model.aiRetryHidden" id="lyrics-match-ai-retry" class="imm-pill-btn" type="button" @click="callbacks.retryLyricsAi()">
-          <Icon name="sparkles" :size="13" />
+        </DsButton>
+        <DsButton size="sm" v-if="!model.aiRetryHidden" id="lyrics-match-ai-retry" @click="callbacks.retryLyricsAi()">
+          <Icon name="sparkles" :size="14" />
           <span>用 AI 再试</span>
-        </button>
+        </DsButton>
       </div>
 
       <div id="lyrics-manual-results" class="lyrics-manual-results" :hidden="model.resultsHidden">
@@ -205,16 +206,11 @@ function previewSyncLabel(sync: "word" | "line" | "plain" | "unknown"): string {
               <span v-for="source in candidate.sourceLabels" :key="source" class="lyrics-source-chip">{{ source }}</span>
             </span>
           </button>
-          <button
+          <DsIconButton size="sm" icon="eye" label="预览歌词"
             v-if="visible"
-            type="button"
-            class="imm-icon-btn lyrics-preview-trigger"
-            title="预览歌词"
-            aria-label="预览歌词"
+            class="lyrics-preview-trigger"
             @click="callbacks.previewLyricsCandidate(candidate)"
-          >
-            <Icon name="eye" :size="15" />
-          </button>
+           />
         </div>
       </div>
 
@@ -238,16 +234,11 @@ function previewSyncLabel(sync: "word" | "line" | "plain" | "unknown"): string {
               <span v-for="source in candidate.sourceLabels" :key="source" class="lyrics-source-chip">{{ source }}</span>
             </span>
           </button>
-          <button
+          <DsIconButton size="sm" icon="eye" label="预览歌词"
             v-if="visible"
-            type="button"
-            class="imm-icon-btn lyrics-preview-trigger"
-            title="预览歌词"
-            aria-label="预览歌词"
+            class="lyrics-preview-trigger"
             @click="callbacks.previewLyricsCandidate(candidate)"
-          >
-            <Icon name="eye" :size="15" />
-          </button>
+           />
         </div>
         <button
           v-if="model.rejectCandidate"

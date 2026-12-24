@@ -5,69 +5,49 @@ import { test } from "node:test";
 import { TRACK_COLUMN_DEFAULTS } from "../ui/features/tracks/track-column-state.ts";
 import type { TrackColumnWidths } from "../ui/features/tracks/track-column-state.ts";
 const css = readFileSync(new URL("../ui/styles.css", import.meta.url), "utf8");
-const fitBlock = css.slice(css.indexOf("/* UI-12 fit:"), css.indexOf("/* Thresholds include", css.indexOf("/* UI-12 fit:")));
+const tracks = readFileSync(new URL("../ui/styles/tracks.css", import.meta.url), "utf8");
 // Evaluate the actual CSS arithmetic, not a second implementation of the fitting policy.
 function arithmetic(expression: string, width = 0): number {
-  return vm.runInNewContext(expression.replaceAll("calc(", "(").replaceAll("px", "").replaceAll("100cqi", String(width)).replaceAll("100%", String(width)), {
+  return vm.runInNewContext(expression.replaceAll("calc(", "(").replaceAll("px", "").replace(/([\d.]+)cqi/g, (_, share: string) => String(Number(share) * width / 100)), {
     min: Math.min, max: Math.max, clamp: (lo: number, n: number, hi: number) => Math.max(lo, Math.min(n, hi)),
   }) as number;
 }
-type FitMode = "library" | "libraryPages" | "plays" | "playsPages" | "search" | "searchPages";
-function fit(preferences: Readonly<TrackColumnWidths>, width: number, mode: FitMode = "plays") {
-  const pagesStart = fitBlock.indexOf("\n:root #app .track-surface.has-pages-column >");
-  const playsStart = fitBlock.indexOf("\n:root #app .track-surface.has-plays-column >");
-  const playsPagesStart = fitBlock.indexOf("\n:root #app .track-surface.has-pages-column.has-plays-column >");
-  const pubdateStart = fitBlock.indexOf("\n:root #app .track-surface.has-plays-column.has-pubdate-column >");
-  const searchPagesStart = fitBlock.indexOf("\n:root #app .track-surface.has-pages-column.has-plays-column.has-pubdate-column >");
-  const recentStart = fitBlock.indexOf("\n:root #app .track-surface:has");
-  const blocks = new Map([
-    ["pages", fitBlock.slice(pagesStart, playsStart)],
-    ["plays", fitBlock.slice(playsStart, playsPagesStart)],
-    ["pagesPlays", fitBlock.slice(playsPagesStart, pubdateStart)],
-    ["pubdate", fitBlock.slice(pubdateStart, searchPagesStart)],
-    ["searchPages", fitBlock.slice(searchPagesStart, recentStart)],
-  ]);
-  const vars: Record<string, string> = { "--track-cover-size": "32px" };
-  for (const m of fitBlock.slice(0, pagesStart).matchAll(/(--[\w-]+): ([^;]+);/g)) vars[m[1]] = m[2];
-  const applied = mode === "libraryPages" ? ["pages"] : mode === "plays" ? ["plays"] : mode === "playsPages" ? ["pages", "plays", "pagesPlays"] : mode === "search" ? ["plays", "pubdate"] : mode === "searchPages" ? ["pages", "plays", "pagesPlays", "pubdate", "searchPages"] : [];
-  for (const name of applied) {
-    for (const m of blocks.get(name)!.matchAll(/(--[\w-]+): ([^;]+);/g)) vars[m[1]] = m[2];
-  }
-  for (const key of ["uploader", "pages", "plays", "duration"] as const) vars[`--track-${key}-width`] = preferences[key] + "px";
-  const resolve = (text: string): string => text.replace(/var\((--[\w-]+)(?:, ([^()]+))?\)/g, (_, key: string, fallback: string) => resolve(vars[key] ?? fallback));
-  const fixedKeys = mode.startsWith("search") ? ["plays", "pubdate", "duration"] : mode.startsWith("plays") ? ["plays", "duration"] : ["duration"];
-  if (mode.endsWith("Pages")) fixedKeys.unshift("pages");
-  const fixed = Object.fromEntries(fixedKeys.map(key => [key, arithmetic(resolve(vars["--fit-" + key]), width)]));
-  const title = width - arithmetic(resolve(vars["--fit-chrome"])) - Object.values(fixed).reduce((sum, value) => sum + value, 0);
-  return { title, ...fixed };
+const columns = ["uploader", "pages", "added", "plays", "pubdate", "duration"] as const;
+type Column = typeof columns[number];
+/** 固定部分：序号 28、封面 51+12、喜欢 36、更多 36、左右内边距 4+6。 */
+const CHROME = 28 + 63 + 36 + 36 + 10;
+function fit(preferences: Readonly<TrackColumnWidths>, width: number, shown: readonly Column[]) {
+  const vars: Record<string, string> = { "--ds-space-3": "12px" };
+  for (const key of ["uploader", "pages", "added", "plays", "duration"] as const) vars[`--track-${key}-width`] = preferences[key] + "px";
+  const resolve = (text: string) => text.replace(/var\((--[\w-]+)(?:, [^()]+)?\)/g, (_, key: string) => vars[key]);
+  const fixed = Object.fromEntries(columns.filter(key => key === "duration" || shown.includes(key)).map(key => {
+    const owner = key === "duration" ? "\n\\.track-surface" : `\n\\.has-${key}-column`;
+    const formula = tracks.match(new RegExp(owner + ` \\{[^}]*--c-${key}: ([^;]+);`))![1];
+    return [key, arithmetic(resolve(formula), width)];
+  }));
+  return { ...fixed, title: width - CHROME - Object.values(fixed).reduce((sum, value) => sum + value, 0) } as Partial<Record<Column, number>> & { title: number };
 }
-test("shared CSS keeps a 200px elastic title and caps each fixed column independently", () => {
-  const saved = Object.freeze({ title: 600, uploader: 320, pages: 120, plays: 120, duration: 100 });
-  const titleOnly = fit(saved, 1200, "search");
-  assert.equal(titleOnly.plays, 120);
-  assert.equal(titleOnly.pubdate, 92);
-  assert.equal(titleOnly.duration, 100);
-  assert.equal(titleOnly.title, 1200 - 120 - 120 - 92 - 100);
-  const narrow = fit(saved, 580, "search");
-  assert.ok(Math.abs(narrow.title - 200) < 1e-6);
-  const ratios = [[narrow.plays, 64, 56], [narrow.duration, 56, 44]].map(([value, min, capacity]) => (value - min) / capacity);
-  assert.ok(ratios.every(r => r >= 0 && r <= 1 && Math.abs(r - ratios[0]) < 1e-6));
-  const library = fit(TRACK_COLUMN_DEFAULTS, 900, "library");
-  assert.equal(library.duration, 72);
-  assert.equal("plays" in library, false);
-  assert.equal("pubdate" in library, false);
-  assert.equal("pages" in library, false);
-  assert.equal(library.title, 900 - 96 - 72);
-  const libraryPages = fit(TRACK_COLUMN_DEFAULTS, 900, "libraryPages");
-  assert.equal(libraryPages.pages, 72);
-  assert.equal(libraryPages.duration, 72);
-  assert.equal(libraryPages.title, 900 - 108 - 72 - 72);
-  const searchPages = fit(saved, 1400, "searchPages");
-  assert.equal(searchPages.pages, 120);
-  assert.equal(searchPages.plays, 120);
-  assert.equal(searchPages.pubdate, 92);
-  assert.equal(searchPages.duration, 100);
-  assert.equal(searchPages.title, 1400 - 132 - 120 - 120 - 92 - 100);
+const collapsed = (width: number) => [...tracks.matchAll(/@container track-list-surface \(width <= (\d+)px\) \{([\s\S]*?)\n  \}/g)]
+  .filter(match => width <= Number(match[1])).map(match => match[2]).join("\n");
+
+test("shared CSS gives the spare width to the title and caps each fixed column independently", () => {
+  assert.deepEqual(fit(TRACK_COLUMN_DEFAULTS, 1100, ["uploader", "added"]), { uploader: 144, added: 100, duration: 68, title: 1100 - CHROME - 312 });
+  assert.deepEqual(fit(TRACK_COLUMN_DEFAULTS, 1100, ["uploader", "pages", "plays", "pubdate"]), { uploader: 144, pages: 76, plays: 84, pubdate: 92, duration: 68, title: 1100 - CHROME - 464 });
+  const saved = Object.freeze({ title: 600, uploader: 320, pages: 120, added: 160, plays: 120, duration: 100 });
+  const wide = fit(saved, 2200, columns);
+  assert.deepEqual([wide.uploader, wide.pages, wide.added, wide.plays, wide.duration], [332, 132, 172, 132, 112]);
+  const narrow = fit(saved, 700, ["uploader", "pages", "plays"]);
+  assert.deepEqual([narrow.uploader, narrow.pages, narrow.plays, narrow.duration], [700 * .16 + 12, 700 * .09 + 12, 700 * .12 + 12, 700 * .08 + 12]);
+});
+
+test("narrow lists drop dates first, then the uploader, so the title keeps a readable width", () => {
+  assert.equal(collapsed(781), "");
+  assert.match(collapsed(780), /\.track-added[^{]*\.track-pubdate[^{]*\{ display: none; \}/);
+  assert.doesNotMatch(collapsed(700), /\.track-uploader/);
+  assert.match(collapsed(640), /\.track-uploader/);
+  assert.ok(fit(TRACK_COLUMN_DEFAULTS, 781, ["uploader", "pages", "added"]).title >= 200);
+  assert.ok(fit(TRACK_COLUMN_DEFAULTS, 641, ["uploader", "pages"]).title >= 160);
+  assert.ok(fit(TRACK_COLUMN_DEFAULTS, 480, ["pages"]).title >= 160);
 });
 test("main and mini image masks share continuous zero-to-ninety-five mapping", () => {
   const main = css.match(/\.window-background-overlay \{ display: block; background: rgba\(12, 12, 12, (.*)\); \}/)![1];

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch, onMounted } from "vue";
+import { computed, ref, useTemplateRef, watch, onMounted, shallowRef } from "vue";
 import DsButton from "../../shared/DsButton.vue";
+import DsIconButton from "../../shared/DsIconButton.vue";
 import Icon from "../../app/components/Icon.vue";
 import CommentItem from "./CommentItem.vue";
 import type { Comment, InteractionCallbacks, InteractionSnapshot } from "./interaction-state.ts";
@@ -50,7 +51,7 @@ function scroll(event: Event) {
 function close() {
   props.onInteract.comments(bv.value, false);
 }
-const closeButton = useTemplateRef<HTMLButtonElement>("closeButton");
+const closeButton = shallowRef<HTMLButtonElement | null>(null);
 function focusDrawer() {
   if (props.state.open && closeButton.value && getComputedStyle(closeButton.value.closest(".bili-comments")!).position === "absolute") closeButton.value.focus();
 }
@@ -61,12 +62,12 @@ watch(() => props.state.open, focusDrawer, { flush: "post" });
   <section class="bili-comments" aria-label="视频评论" @keydown.esc.stop.prevent="picker ? picker = false : close()">
     <header>
       <strong class="ds-label">评论 <span v-if="page">{{ page.total }}</span></strong>
-      <div class="bili-tabs" role="group" aria-label="评论排序">
+      <div class="ds-seg" role="group" aria-label="评论排序">
         <button type="button" :aria-pressed="!state.latest" @click="onInteract.comments(bv, true, false)">热门</button>
         <button type="button" :aria-pressed="state.latest" @click="onInteract.comments(bv, true, true)">最新</button>
       </div>
-      <button type="button" aria-label="刷新评论" class="tool-button" @click="onInteract.load('', true)"><Icon name="refresh" :size="15" /></button>
-      <button ref="closeButton" type="button" aria-label="收起评论" class="tool-button" @click="close"><Icon name="x" :size="16" /></button>
+      <DsIconButton icon="refresh" label="刷新评论" @click="onInteract.load('', true)" />
+      <DsIconButton :button-ref="element => { closeButton = element; }" icon="x" label="收起评论" @click="close" />
     </header>
     <div :key="String(state.latest)" class="comment-scroll" tabindex="0" @scroll="scroll">
       <CommentItem v-for="item in page?.items" :key="item.id" v-bind="shared" :item="item"
@@ -96,7 +97,7 @@ watch(() => props.state.open, focusDrawer, { flush: "post" });
         <DsButton v-for="item in emotes" :key="item" size="sm" variant="quiet" @click="insert(item)">{{ item }}</DsButton>
       </div>
       <footer>
-        <button class="tool-button" type="button" aria-label="选择表情" :aria-expanded="picker" :disabled="entry?.busy" @click="picker = !picker"><Icon name="smile" :size="18" /></button>
+        <DsIconButton icon="smile" label="选择表情" :aria-expanded="picker" :disabled="entry?.busy" @click="picker = !picker" />
         <DsButton variant="primary" type="submit" size="sm" :disabled="entry?.busy || entry?.loading || !draft.message.trim()">发送</DsButton>
       </footer>
     </form>

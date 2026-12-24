@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, provide } from "vue";
+import DsButton from "../../shared/DsButton.vue";
+import { computed } from "vue";
 import { accountMid } from "../../features/account/account-state.ts";
 import { playerQualityRefs, type mainWindowRefs } from "../../platform/main-window-refs.ts";
 import type { draftBindings } from "../../platform/draft-ports.ts";
@@ -8,7 +9,6 @@ import type { queueDrawerCallbacks } from "../../features/playback/queue-drawer.
 import type { ShellProjection } from "../shell-projection.ts";
 import type { ShellStages, SidebarPresentation } from "../shell-stages.ts";
 import type { DynamicBackgroundPresentation, ImageForegroundPresentation } from "../../features/settings/dynamic-background.ts";
-import { observeFloatingSurface } from "../../features/settings/dynamic-background.ts";
 import type { RootModals } from "../root-modals.ts";
 import type { libraryCallbacks, pagesCallbacks } from "../root-modals.ts";
 import { initializeTrackColumns, trackColumnWidths, trackColumnDrag, trackColumnCallbacks } from "../track-columns.ts";
@@ -58,6 +58,7 @@ import DynamicBackground from "../../features/settings/components/DynamicBackgro
 import WindowTitlebar from "./WindowTitlebar.vue";
 import { headerCallbacks } from "../header-discovery-port.ts";
 import DsDialog from "../../shared/DsDialog.vue";
+import DsPageHead from "../../shared/DsPageHead.vue";
 import ResizeHotspots from "./ResizeHotspots.vue";
 import Icon from "./Icon.vue";
 import Sidebar from "./Sidebar.vue";
@@ -68,7 +69,9 @@ installTrackColumnInitialization(initializeTrackColumns);
 
 const searchColumns = ["plays", "pubdate", "duration"] as const;
 const playsColumns = ["plays", "duration"] as const;
-const libraryColumns = ["duration"] as const;
+const recentColumns = ["uploader", "plays", "duration"] as const;
+const libraryColumns = ["uploader", "added", "duration"] as const;
+const collectionColumns = ["duration"] as const;
 
 const props = defineProps<{
   drawer: QueueDrawerView;
@@ -98,15 +101,8 @@ const props = defineProps<{
   playback: PlaybackControls;
 }>();
 
-provide("floatingArtwork", computed(() => {
-  const { settings } = props.snapshot;
-  if (settings.theme === "image" && props.foreground && settings.background?.dataUrl) return "image";
-  if (settings.theme === "dynamic" && props.background.artworks?.[props.background.front]) return "dynamic";
-}));
-provide("popoverBackground", computed(() => {
-  const theme = props.snapshot.settings.theme;
-  return theme === "image" || theme === "dynamic" ? props.background : undefined;
-}));
+// 插槽里的文字要跟父组件同步更新。
+const vSync = {};
 </script>
 <template>
     <link rel="stylesheet" :href="tokensHref" />
@@ -119,7 +115,7 @@ provide("popoverBackground", computed(() => {
     <button v-if="snapshot.header.open && headerCallbacks && !snapshot.playbackDisplay.presentation.immersiveOpen && shell.currentView !== 'search'"
       class="header-search-scrim" type="button" tabindex="-1" aria-label="关闭即时搜索" @click="headerCallbacks.close" />
     <ResizeHotspots />
-    <div class="app-shell" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
+    <div class="app-shell" :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
       <Sidebar :data-image-region-scheme="foreground?.regions.sidebar" :model="sidebar" :current-view="shell.currentView" :playlists="snapshot.library.playlists" :selected-playlist-id="snapshot.library.selectedPlaylistId" :playlist-detail="snapshot.library.view.playlistDetail" :on-playlist="pageCallbacks.playlist" :on-folders="pageCallbacks.browseFolders" :folders-open="snapshot.library.view.biliFavoritesOpen" :sync="shell.sync" :on-sync="settingsCallbacks.syncNow" :account="snapshot.account" :on-account="accountCallbacks.open" />
 
       <main :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'queue-drawer-sliding': !drawer.stage.hidden, 'queue-drawer-open': drawer.stage.open, 'queue-drawer-reserved': drawer.stage.opening || drawer.stage.open }" aria-labelledby="queue-heading">
@@ -136,7 +132,7 @@ provide("popoverBackground", computed(() => {
               <div class="home-actions">
                 <HomeUpdateNotice :model="snapshot.home.update" :on-open="pageCallbacks.update" />
                 <span id="home-cache-note" class="home-cache-note" hidden>{{ shell.homeCache }}</span>
-                <button id="refresh-ranking-button" :ref="element => mainWindowRefs.refreshRankingButton(element as HTMLButtonElement|null)" :title="shell.homeRefreshTitle" :disabled="shell.homeRefreshDisabled" class="ds-btn ds-body home-refresh-button" type="button">刷新</button>
+                <DsButton id="refresh-ranking-button" :button-ref="mainWindowRefs.refreshRankingButton" :title="shell.homeRefreshTitle" :disabled="shell.homeRefreshDisabled" class="home-refresh-button">刷新</DsButton>
               </div>
             </header>
 
@@ -202,7 +198,7 @@ provide("popoverBackground", computed(() => {
               <SearchTabs :tids="snapshot.search.tids" :sort="snapshot.search.sortMode" :active="shell.currentView === 'search'" :logged-in="!!accountMid(snapshot.account)" :account="snapshot.search.account" :callbacks="pageCallbacks" />
 
               <p v-if="shell.searchAlert" id="search-alert" class="search-status search-alert" role="status" aria-live="polite">{{ shell.searchAlert }}</p>
-              <button v-if="snapshot.search.restricted && !snapshot.search.account && accountMid(snapshot.account)" id="search-use-account" class="ds-btn ds-btn--sm ds-label" type="button" @click="pageCallbacks.searchAccount(true)">改用账号搜索</button>
+              <DsButton v-if="snapshot.search.restricted && !snapshot.search.account && accountMid(snapshot.account)" id="search-use-account" size="sm" @click="pageCallbacks.searchAccount(true)">改用账号搜索</DsButton>
 
               <header class="list-head search-results-head">
                 <div>
@@ -223,7 +219,7 @@ provide("popoverBackground", computed(() => {
                 :column-drag="trackColumnDrag"
                 :column-callbacks="trackColumnCallbacks"
               />
-              <button v-if="snapshot.search.loadMoreFailed" id="search-retry-button" class="ds-btn ds-body search-retry-button" type="button" :disabled="snapshot.search.cooldownRemaining > 0" @click="pageCallbacks.retrySearch">{{ snapshot.search.cooldownRemaining > 0 ? `加载失败，请约 ${snapshot.search.cooldownRemaining} 秒后重试` : "加载失败，点击重试" }}</button>
+              <DsButton v-sync v-if="snapshot.search.loadMoreFailed" id="search-retry-button" class="search-retry-button" :disabled="snapshot.search.cooldownRemaining > 0" @click="pageCallbacks.retrySearch">{{ snapshot.search.cooldownRemaining > 0 ? `加载失败，请约 ${snapshot.search.cooldownRemaining} 秒后重试` : "加载失败，点击重试" }}</DsButton>
             </section>
           </div>
         </section>
@@ -241,6 +237,7 @@ provide("popoverBackground", computed(() => {
             :cover-rows="lists.favorites.rows"
             :cover-local-artwork="shell.libraryFilter.scope === 'favorites' && shell.libraryFilter.pauseLookups"
             cover-tone="pink"
+            cover-stacked
             status-id="favorites-status"
             :status-text="shell.favoritesStatus"
             :status-hidden="!snapshot.library.loadError"
@@ -251,7 +248,11 @@ provide("popoverBackground", computed(() => {
             list-class="library-list"
             surface-class="library-search-surface"
             :columns="libraryColumns"
+            heading="我喜欢的"
+            :on-play-all="() => pageCallbacks.playFavorites(false)"
+            :on-shuffle-play="() => pageCallbacks.playFavorites(true)"
             :model="lists.favorites"
+            :empty="snapshot.library.loadError ? undefined : { icon: 'heart', title: '还没有喜欢的歌', text: '听到喜欢的，点一下心形就会出现在这里。' }"
             :filtered-model="lists.favoritesFiltered"
             :filtering="shell.libraryFilter.scope === 'favorites' && Boolean(shell.libraryFilter.terms.length)"
             :filter-active="shell.currentView === 'favorites'"
@@ -285,14 +286,17 @@ provide("popoverBackground", computed(() => {
           />
           <p v-if="snapshot.recent.error" class="search-status" role="status">{{ snapshot.recent.error }}</p>
           <p v-else-if="snapshot.recent.loading" class="search-status" role="status">正在读取播放记录…</p>
-          <p v-else-if="!snapshot.recent.items.length" class="recent-empty">还没有播放记录</p>
           <TrackTable
             list-id="recent-list"
             list-label="最近播放"
             surface-class="library-search-surface"
-            :columns="playsColumns"
+            :columns="recentColumns"
+            heading="最近播放"
+            :on-play-all="() => pageCallbacks.playRecentAll(false)"
+            :on-shuffle-play="() => pageCallbacks.playRecentAll(true)"
             plays-label="播放时间"
             :model="lists.recent"
+            :empty="snapshot.recent.error || snapshot.recent.loading ? undefined : { icon: 'clock', title: '还没有播放记录', text: '听过的歌会按时间排在这里。' }"
             :filtered-model="lists.recentFiltered"
             :filtering="shell.libraryFilter.scope === 'recent' && Boolean(shell.libraryFilter.terms.length)"
             :filter-active="shell.currentView === 'recent'"
@@ -311,14 +315,10 @@ provide("popoverBackground", computed(() => {
 
         <section id="view-playlists" class="view library-view library-search-view" :class="{'is-active':shell.currentView === 'playlists'}" :hidden="shell.currentView !== 'playlists'" :onScroll="shell.libraryFilter.scope.startsWith('playlist:') && shell.libraryFilter.terms.length ? libraryFilterCallbacks.scroll : undefined">
           <BiliFavoritesPage v-if="snapshot.library.view.biliFavoritesOpen" :library="snapshot.library" :mid="accountMid(snapshot.account)" :callbacks="pageCallbacks" />
-          <header class="list-head library-head" :hidden="snapshot.library.view.playlistDetail || snapshot.library.view.biliFavoritesOpen">
-            <div>
-              <h1>我的歌单</h1>
-              <p id="playlists-status" class="search-status" role="status" :hidden="!shell.playlistsStatus">{{ shell.playlistsStatus }}</p>
-            </div>
+          <DsPageHead title="我的歌单" meta-id="playlists-status" :meta="shell.playlistsStatus || shell.playlistsMeta" :hidden="snapshot.library.view.playlistDetail || snapshot.library.view.biliFavoritesOpen">
+            <LibraryFilterBar v-if="shell.currentView === 'playlists' && !snapshot.library.view.playlistDetail && !snapshot.library.view.biliFavoritesOpen" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :playlist-count="lists.directories.rows.length" :count="lists.playlistSearch.total ?? 0" placeholder="搜索歌单和歌曲" :callbacks="libraryFilterCallbacks" :show-total="false" />
             <PlaylistCreateActions :callbacks="pageCallbacks" />
-          </header>
-          <LibraryFilterBar :backdrop="background" v-if="shell.currentView === 'playlists' && !snapshot.library.view.playlistDetail && !snapshot.library.view.biliFavoritesOpen" :draft="shell.libraryFilter.draft" :filtered="Boolean(shell.libraryFilter.terms.length)" :playlist-count="lists.directories.rows.length" :count="shell.libraryFilter.terms.length ? lists.playlistSearch.total ?? 0 : snapshot.library.playlists.reduce((sum, playlist) => sum + playlist.items.length, 0)" placeholder="搜索歌单和歌曲" :callbacks="libraryFilterCallbacks" :show-total="snapshot.library.playlists.length > 0" />
+          </DsPageHead>
           <div class="playlist-layout" :hidden="snapshot.library.view.biliFavoritesOpen">
             <div class="playlist-directory-surface" :class="{'playlist-directory-filtered':shell.libraryFilter.scope === 'playlists' && shell.libraryFilter.terms.length}" :hidden="snapshot.library.view.playlistDetail || shell.libraryFilter.scope === 'playlists' && Boolean(shell.libraryFilter.terms.length) && !lists.directories.rows.length">
               <h2 v-if="shell.libraryFilter.scope === 'playlists' && shell.libraryFilter.terms.length && lists.directories.rows.length" class="playlist-filter-heading">歌单</h2>
@@ -372,7 +372,11 @@ provide("popoverBackground", computed(() => {
                 list-class="library-list"
                 surface-class="library-search-surface"
                 :columns="libraryColumns"
+                :heading="shell.playlistTitle"
+                :on-play-all="() => pageCallbacks.playPlaylist(false)"
+                :on-shuffle-play="() => pageCallbacks.playPlaylist(true)"
                 :model="lists.playlist"
+                :empty="snapshot.library.loadError ? undefined : { icon: 'note', title: '这个歌单还是空的', text: '在任何一首歌的「更多」里，点「加入歌单」。' }"
                 :filtered-model="lists.playlistFiltered"
                 :filtering="shell.libraryFilter.scope.startsWith('playlist:') && Boolean(shell.libraryFilter.terms.length)"
                 :filter-active="shell.currentView === 'playlists' && snapshot.library.view.playlistDetail"
@@ -393,7 +397,7 @@ provide("popoverBackground", computed(() => {
         </section>
 
         <section v-if="snapshot.collection.active" id="view-collection" class="view library-view library-search-view is-active" :hidden="shell.currentView !== 'collection'" :onScroll="shell.libraryFilter.scope.startsWith('collection:') && shell.libraryFilter.terms.length ? libraryFilterCallbacks.scroll : undefined">
-          <button type="button" class="home-feed-back ds-btn ds-btn--sm ds-btn--quiet ds-body" @click="collectionCallbacks.close"><Icon name="chevronLeft" :size="14" />返回</button>
+          <DsButton variant="quiet" size="sm" class="home-feed-back" @click="collectionCallbacks.close"><Icon name="chevronLeft" :size="14" />返回</DsButton>
           <LibraryPageHeader
             head-class="collection-head"
             source="合集"
@@ -409,14 +413,18 @@ provide("popoverBackground", computed(() => {
             :status-text="snapshot.collection.error || (snapshot.collection.loading ? '正在加载…' : snapshot.collection.hasMore ? `已加载 ${snapshot.collection.items.length} 个视频` : '没有更多了')"
           />
           <CollectionToolbar :state="snapshot.collection" :favorited="snapshot.library.favorites.some(entry => entry.kind === 'collection' && entry.collectionId === snapshot.collection.fullSnapshot?.collectionId)" :callbacks="collectionCallbacks" />
-          <button v-if="snapshot.collection.error" type="button" class="ds-btn ds-body" @click="collectionCallbacks.retry">重试</button>
+          <DsButton v-if="snapshot.collection.error" @click="collectionCallbacks.retry">重试</DsButton>
           <TrackTable
             list-id="collection-results"
             list-label="合集视频列表"
             list-class="library-list"
             surface-class="library-search-surface"
-            :columns="libraryColumns"
+            :columns="collectionColumns"
+            :heading="normalizeDisplayTitle(snapshot.collection.title)"
+            :on-play-all="collectionCallbacks.playAll"
+            :on-shuffle-play="collectionCallbacks.shufflePlay"
             :model="lists.collection"
+            :empty="snapshot.collection.error || snapshot.collection.loading ? undefined : { icon: 'note', title: '这个合集里没有视频' }"
             :filtered-model="lists.collectionFiltered"
             :filtering="shell.libraryFilter.scope.startsWith('collection:') && Boolean(shell.libraryFilter.terms.length)"
             :filter-active="shell.currentView === 'collection'"
@@ -435,7 +443,7 @@ provide("popoverBackground", computed(() => {
         </section>
 
         <section id="view-settings" class="view settings-view" :class="{'is-active':shell.currentView === 'settings'}" :hidden="shell.currentView !== 'settings'">
-          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :on-geometry="observeFloatingSurface" :background="background" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" :account="snapshot.account" />
+          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" :account="snapshot.account" />
         </section>
       </main>
     </div>
@@ -460,23 +468,18 @@ provide("popoverBackground", computed(() => {
     />
 
     <InteractionDialog v-if="snapshot.interactions.dialog" :dialog="snapshot.interactions.dialog" :state="snapshot.interactions"
-      :on-interact="accountCallbacks.interactions" :background="background" :theme="snapshot.settings.theme" :on-geometry="observeFloatingSurface" />
-    <ImmersivePlayer :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :style="snapshot.settings.theme === 'dynamic' && background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" />
-    <PlaybackNotice :on-geometry="observeFloatingSurface" :surface-style="background.surfaces?.notice" :background="background" :theme="snapshot.settings.theme" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" />
+      :on-interact="accountCallbacks.interactions" />
+    <ImmersivePlayer :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" />
+    <PlaybackNotice :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" />
     <QueueDrawer :model="drawer" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />
-    <PlaybackBar :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :style="background.palettes[background.front] ? { '--cover-color': background.palettes[background.front]?.[0] } : undefined" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" />
-    <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu && playerQualityRefs.button" :anchor="playerQualityRefs.button" :preference="snapshot.settings.audioQuality" :available-audio-ids="snapshot.playbackDisplay.audioQuality.availableAudioIds" :on-choose="callbacks.qualityChoose" :on-close="callbacks.qualityClose" />
+    <PlaybackBar :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" />
+    <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu && playerQualityRefs.button" :anchor="snapshot.playbackDisplay.presentation.immersiveOpen && playerQualityRefs.immersive || playerQualityRefs.button" :preference="snapshot.settings.audioQuality" :available-audio-ids="snapshot.playbackDisplay.audioQuality.availableAudioIds" :on-choose="callbacks.qualityChoose" :on-close="callbacks.qualityClose" />
 
     <AccountDialog
       v-if="snapshot.account.dialogOpen"
       :account="snapshot.account"
       :callbacks="accountCallbacks"
       :mask-ref="bindAccountDialogRef"
-      :cover-color="background.palettes[background.front]?.[0]"
-      :surface-style="background.surfaces?.account"
-      :show-backdrop="snapshot.settings.theme === 'image' || snapshot.settings.theme === 'dynamic'"
-      :background="background"
-      :on-geometry="observeFloatingSurface"
     />
 
     <DsDialog
@@ -490,11 +493,6 @@ provide("popoverBackground", computed(() => {
       :subtitle="shell.librarySubtitle"
       close-button-id="close-library-modal-button"
       close-label="关闭"
-      :cover-color="background.palettes[background.front]?.[0]"
-      :surface-style="background.surfaces?.library"
-      :show-backdrop="!stages.library.hidden && (snapshot.settings.theme === 'image' || snapshot.settings.theme === 'dynamic')"
-      :background="background"
-      :on-geometry="observeFloatingSurface"
       :mask-ref="mainWindowRefs.libraryModal"
       :close-button-ref="mainWindowRefs.closeLibraryModalButton"
       :revision="modals.library"
@@ -505,8 +503,8 @@ provide("popoverBackground", computed(() => {
       </template>
       <div v-if="snapshot.library.session.open && modals.library?.kind === 'favoriteImport' && !modals.library.data.folder && !modals.library.data.firstPage" class="import-options">
         <p class="ds-caption">普通导入读取公开收藏夹。关联歌单还支持 UP 主合集、系列链接，之后会自动更新。</p>
-        <button v-if="!accountMid(snapshot.account)" type="button" class="ds-btn ds-btn--quiet ds-caption" @click="libraryCallbacks.onClose(); accountCallbacks.open()">登录浏览我的收藏夹与稍后再看</button>
-        <button v-if="modals.library.data.mode !== 'linkOnly'" type="button" class="ds-btn ds-body" :disabled="modals.library.busy" @click="pageCallbacks.createLinked()">关联歌单</button>
+        <DsButton v-if="!accountMid(snapshot.account)" variant="quiet" @click="libraryCallbacks.onClose(); accountCallbacks.open()">登录浏览我的收藏夹与稍后再看</DsButton>
+        <DsButton v-if="modals.library.data.mode !== 'linkOnly'" :disabled="modals.library.busy" @click="pageCallbacks.createLinked()">关联歌单</DsButton>
       </div>
       <div id="library-modal-body" :ref="element => mainWindowRefs.libraryModalBody(element as HTMLDivElement|null)" class="library-modal-body"><LibraryModalBody v-for="model in modals.library ? [modals.library] : []" v-bind="model" :key="model.key" v-bind.prop="libraryCallbacks" /></div>
       <template #footer>
@@ -523,18 +521,13 @@ provide("popoverBackground", computed(() => {
       title-id="pages-modal-title"
       described-by="pages-modal-sub"
       :show-header="false"
-      :cover-color="background.palettes[background.front]?.[0]"
-      :surface-style="background.surfaces?.pages"
-      :show-backdrop="!stages.pages.hidden && (snapshot.settings.theme === 'image' || snapshot.settings.theme === 'dynamic')"
-      :background="background"
-      :on-geometry="observeFloatingSurface"
       :mask-ref="mainWindowRefs.pagesModal"
       :revision="`${modals.pages?.key ?? ''}|${shell.pagesTitle}|${shell.pagesSub}|${shell.pagesStatus}|${shell.restoreHidden}|${shell.restoreDisabled}|${shell.restoreText}`"
     >
       <template #header>
         <div class="pages-modal-heading">
           <h2 id="pages-modal-title">{{ shell.pagesTitle }}</h2>
-          <button id="pages-modal-restore-all" :ref="element => mainWindowRefs.pagesModalRestoreAll(element as HTMLButtonElement|null)" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" :hidden="shell.restoreHidden" :disabled="shell.restoreDisabled">{{ shell.restoreText }}</button>
+          <DsButton v-sync id="pages-modal-restore-all" :button-ref="mainWindowRefs.pagesModalRestoreAll" variant="quiet" size="sm" :hidden="shell.restoreHidden" :disabled="shell.restoreDisabled">{{ shell.restoreText }}</DsButton>
         </div>
       </template>
       <p id="pages-modal-sub" class="modal-sub">{{ shell.pagesSub }}</p>
@@ -542,7 +535,7 @@ provide("popoverBackground", computed(() => {
       <ul id="pages-modal-list" :ref="element => mainWindowRefs.pagesModalList(element as HTMLUListElement|null)" class="pages-list"><PagesList v-for="model in modals.pages ? [modals.pages] : []" v-bind="model" :key="model.key" v-bind.prop="pagesCallbacks" /></ul>
       <template #footer>
         <div class="modal-actions">
-          <button id="pages-modal-close" :ref="element => mainWindowRefs.pagesModalClose(element as HTMLButtonElement|null)" class="ds-btn ds-btn--sm ds-caption" type="button">关闭</button>
+          <DsButton id="pages-modal-close" :button-ref="mainWindowRefs.pagesModalClose" size="sm">关闭</DsButton>
         </div>
       </template>
     </DsDialog>

@@ -1,6 +1,6 @@
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
 
-export type TrackColumnId = "plays" | "pubdate" | "duration";
+export type TrackColumnId = "uploader" | "added" | "plays" | "pubdate" | "duration";
 export type PageSelection = { startPage?: CommandContract.VideoPage; pages?: CommandContract.VideoPage[] };
 export type TrackRowModel = Readonly<{
   creatorTitle?: string;
@@ -12,7 +12,7 @@ export type TrackRowModel = Readonly<{
   localArtwork?: boolean;
   collection?: import("../library/library-entry.ts").CollectionEntry;
   key: string; index: number; search: boolean; video: Readonly<CommandContract.TrackSnapshotInput & { playCount?: number | null; pubdate?: number | null }>;
-  playCountText: string; pubdateText: string; active: boolean; playing?: boolean; batch?: boolean; selected?: boolean; selectionMode?: "none" | "desktop" | "mobile";
+  playCountText: string; pubdateText: string; addedAt?: string; showUploader?: boolean; active: boolean; playing?: boolean; batch?: boolean; selected?: boolean; selectionMode?: "none" | "desktop" | "mobile";
   favorited: boolean; pageCount: number; unavailableReason: string;
   durationText?: string; thumbnailSrc?: string;
   playPagesVersion?: number; badgePagesVersion?: number; pageCountBvid?: string; onBadgeNode?(node: HTMLButtonElement | null): void;

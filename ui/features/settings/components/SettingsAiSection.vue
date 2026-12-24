@@ -2,8 +2,6 @@
 import DsSelect from "../../../shared/DsSelect.vue";
 import DsTextField from "../../../shared/DsTextField.vue";
 import DsButton from "../../../shared/DsButton.vue";
-import FloatingBackdrop from "./FloatingBackdrop.vue";
-import type { DynamicBackgroundPresentation } from "../dynamic-background.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { SettingsControl, SettingsControls } from "../settings-controls.ts";
 import type { SettingsSnapshot } from "../settings-state.ts";
@@ -15,8 +13,6 @@ const props = defineProps<{
   callbacks: SettingsCallbacks;
   draftBindings: typeof draftBindings;
   surfaceVisible: boolean;
-  background?: DynamicBackgroundPresentation;
-  onGeometry?: (element: HTMLElement) => () => void;
 }>();
 
 const empty: SettingsControl = {};
@@ -54,7 +50,7 @@ function bindKeyInput(input: HTMLInputElement | null): void {
                 aria-describedby="ai-help-bubble">?<span
                   id="ai-help-bubble"
                   class="ai-help-bubble"
-                  role="tooltip" :style="background?.surfaces?.help"><FloatingBackdrop v-if="(surfaceVisible ?? state.session.panelOpen) && background && (state.theme === 'image' || state.theme === 'dynamic')" :model="background" :on-geometry="onGeometry" /><strong>规则</strong>
+                  role="tooltip"><strong>规则</strong>
                   <ul>
                     <li>请填到服务商要求的版本段，例如 https://api.openai.com/v1</li>
                     <li>只追加所选规范的端点，不自动补 /v1</li>

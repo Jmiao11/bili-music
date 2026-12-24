@@ -49,6 +49,7 @@
     "../../ui/app/startup-platform.ts",
     "../../ui/app/sidebar.ts",
     "../../ui/features/tracks/root-lists.ts",
+    "../../ui/features/tracks/virtual-window.ts",
     "../../ui/features/tracks/track-context-menu.ts",
     "../../ui/features/tracks/track-selection.ts",
     "../../ui/features/settings/settings-adapter.ts",

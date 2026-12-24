@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DsButton from "../../../shared/DsButton.vue";
 import { computed, onMounted, onUnmounted, shallowRef, watch } from "vue";
 import DsSelect from "../../../shared/DsSelect.vue";
 import { choiceId } from "../subtitles.ts";
@@ -77,6 +78,7 @@ const sources = computed(() => {
     ...(manual ? [{ value: "auto", label: "恢复自动选择" }] : []),
   ];
 });
+const showSources = computed(() => props.visible && !props.model.matchPanelOpen && sources.value.length > 0 && !aiEntry.value);
 const timingSource = computed(() => {
   const { userCalibrated, matchInfo, timeScale } = props.model;
   if (userCalibrated) return "手动";
@@ -136,6 +138,8 @@ function handleLineActivate(index: number): void {
   if (props.model.full && !props.model.tapCalibrateMode) return;
   props.callbacks.seekLyricLine(index);
 }
+// 插槽里的文字要跟父组件同步更新。
+const vSync = {};
 </script>
 <template>
   <div class="lyrics-pane" :class="{ 'is-panel-open': model.matchPanelOpen, 'has-plain': hasPlainLyrics }">
@@ -146,24 +150,20 @@ function handleLineActivate(index: number): void {
       :visible="visible"
     />
 
-    <div v-if="visible && !model.matchPanelOpen && (sources.length || subtitles.message)" class="lyrics-source-row">
-      <DsSelect menu v-if="sources.length && !aiEntry" id="lyrics-source" aria-label="歌词来源" placeholder="选择歌词来源"
-        :value="subtitles.selected" :options="sources" @change="callbacks.chooseLyricsSource" @reselect="callbacks.chooseLyricsSource">
-        <template #badge><small v-if="subtitles.selected && !subtitles.manual" class="lyrics-auto-badge">自动</small></template>
-      </DsSelect>
+    <div v-if="visible && !model.matchPanelOpen && (aiEntry || subtitles.message)" class="lyrics-status-banner">
       <span v-if="subtitles.message" role="status">{{ subtitles.message }}</span>
-      <button v-if="aiEntry" id="lyrics-ai-subtitle" type="button" class="imm-pill-btn" @click="callbacks.chooseLyricsSource(choiceId(aiEntry))">查看 B 站 AI 字幕 · {{ aiEntry.label }}</button>
+      <DsButton v-sync v-if="aiEntry" id="lyrics-ai-subtitle" size="sm" @click="callbacks.chooseLyricsSource(choiceId(aiEntry))">查看 B 站 AI 字幕 · {{ aiEntry.label }}</DsButton>
     </div>
     <div v-if="showDeviationBanner" class="lyrics-status-banner" role="note">
       <Icon name="info" :size="14" />
       <span>复用原曲歌词，时间轴可能存在偏差</span>
-      <button type="button" class="lyrics-banner-action" @click="callbacks.toggleLyricsTapCalibrate()">点句校准</button>
+      <DsButton size="sm" variant="quiet" class="lyrics-banner-action" @click="callbacks.toggleLyricsTapCalibrate()">点句校准</DsButton>
     </div>
 
     <div v-if="visible && model.tapCalibrateMode && !model.matchPanelOpen" class="lyrics-status-banner lyrics-status-banner--accent" role="status">
       <Icon name="target" :size="14" />
       <span>点句校准中 · 点击此刻正在唱到的歌词</span>
-      <button type="button" class="lyrics-banner-action" @click="callbacks.toggleLyricsTapCalibrate()">退出</button>
+      <DsButton size="sm" variant="quiet" class="lyrics-banner-action" @click="callbacks.toggleLyricsTapCalibrate()">退出</DsButton>
     </div>
     <div v-else-if="visible && model.calibrationNotice && !model.matchPanelOpen" class="lyrics-status-banner lyrics-status-banner--success" role="status">
       <Icon name="check" :size="14" />
@@ -226,15 +226,15 @@ function handleLineActivate(index: number): void {
       <div v-if="hasPlainLyrics" class="lyrics-plain-view">
         <div class="lyrics-plain-header">
           <span class="lyrics-plain-badge">纯文本歌词 · 仅支持阅读</span>
-          <button v-if="visible" type="button" class="lyrics-banner-action" @click="callbacks.openLyricsMatchPanel(false)">切换匹配</button>
+          <DsButton size="sm" variant="quiet" v-if="visible" class="lyrics-banner-action" @click="callbacks.openLyricsMatchPanel(false)">切换匹配</DsButton>
         </div>
         <div class="lyrics-plain-scroll">
           <p v-for="(line, index) in model.plainLines" :key="index" class="lyrics-plain-line">{{ line }}</p>
         </div>
       </div>
 
-      <div v-if="showPendingCard && model.bestCandidate" class="lyrics-pending-card">
-        <span class="lyrics-pending-eyebrow">待确认最佳候选</span>
+      <div v-if="showPendingCard && model.bestCandidate" class="lyrics-pending-card" :class="{ 'is-bar': hasSyncedLyrics }">
+        <span class="lyrics-pending-eyebrow">这是这首歌的歌词吗？</span>
         <div class="lyrics-pending-info">
           <strong class="lyrics-pending-title">
             {{ model.bestCandidate.name }}
@@ -247,16 +247,16 @@ function handleLineActivate(index: number): void {
           </p>
         </div>
         <div class="lyrics-pending-buttons">
-          <button type="button" class="imm-pill-btn imm-pill-btn--primary" @click="callbacks.confirmBestLyricsCandidate()">
+          <DsButton :size="hasSyncedLyrics ? 'sm' : 'md'" variant="solid" @click="callbacks.confirmBestLyricsCandidate()">
             <Icon name="check" :size="14" />
-            <span>一键确认</span>
-          </button>
-          <button type="button" class="imm-pill-btn" @click="callbacks.previewLyricsCandidate(model.bestCandidate)">
+            <span>确认使用</span>
+          </DsButton>
+          <DsButton :size="hasSyncedLyrics ? 'sm' : 'md'" @click="callbacks.previewLyricsCandidate(model.bestCandidate)">
             <Icon name="eye" :size="14" />
             <span>预览</span>
-          </button>
-          <button type="button" class="imm-pill-btn" @click="callbacks.openLyricsMatchPanel(false)">全部候选</button>
-          <button type="button" class="imm-pill-btn imm-pill-btn--ghost" @click="callbacks.rejectLyrics()">都不是</button>
+          </DsButton>
+          <DsButton :size="hasSyncedLyrics ? 'sm' : 'md'" @click="callbacks.openLyricsMatchPanel(false)">全部候选</DsButton>
+          <DsButton :size="hasSyncedLyrics ? 'sm' : 'md'" variant="quiet" @click="callbacks.rejectLyrics()">都不是</DsButton>
         </div>
       </div>
 
@@ -271,35 +271,34 @@ function handleLineActivate(index: number): void {
       >{{ model.placeholder }}</p>
 
       <div v-if="showEmptyActions" class="lyrics-empty-actions">
-        <button type="button" class="imm-pill-btn" @click="callbacks.openLyricsMatchPanel(true)">
+        <DsButton size="sm" @click="callbacks.openLyricsMatchPanel(true)">
           <Icon name="search" :size="14" />
           <span>手动匹配</span>
-        </button>
-        <button type="button" class="imm-pill-btn imm-pill-btn--ghost" @click="callbacks.rematchLyrics()">
-          <Icon name="refresh" :size="13" />
+        </DsButton>
+        <DsButton size="sm" variant="quiet" @click="callbacks.rematchLyrics()">
+          <Icon name="refresh" :size="14" />
           <span>重新匹配</span>
-        </button>
-        <button v-if="!model.aiRetryHidden" type="button" class="imm-pill-btn imm-pill-btn--ghost" @click="callbacks.retryLyricsAi()">
-          <Icon name="sparkles" :size="13" />
+        </DsButton>
+        <DsButton size="sm" variant="quiet" v-if="!model.aiRetryHidden" @click="callbacks.retryLyricsAi()">
+          <Icon name="sparkles" :size="14" />
           <span>用 AI 再试</span>
-        </button>
+        </DsButton>
       </div>
 
-      <button
+      <DsButton size="sm"
         v-if="visible && hasSyncedLyrics && !model.full && model.userScrolling && !model.matchPanelOpen"
-        type="button"
         class="lyrics-resume-follow"
         @click="callbacks.resumeLyricsAutoScroll()"
       >
-        <Icon name="target" :size="13" />
+        <Icon name="target" :size="14" />
         <span>回到当前句</span>
-      </button>
+      </DsButton>
     </div>
 
     <div
       class="lyrics-controls"
       :class="{
-        'is-visible-bar': hasSyncedLyrics || hasPlainLyrics,
+        'is-visible-bar': hasSyncedLyrics || hasPlainLyrics || showSources,
         'is-calibration-open': model.calibrationOpen,
         'is-idle': model.idle && !model.calibrationOpen && !model.tapCalibrateMode && !model.matchPanelOpen,
       }"
@@ -317,103 +316,93 @@ function handleLineActivate(index: number): void {
           <span v-if="subtitles.busy">正在校准…</span>
           <span v-else-if="!locked && subtitles.reason">{{ subtitles.reason }}</span>
         </div>
-        <button id="lyrics-offset-minus" class="imm-pill-btn imm-pill-btn--compact" type="button" aria-label="歌词提前 0.5 秒">−0.5s</button>
-        <button v-if="visible" type="button" class="imm-pill-btn imm-pill-btn--compact" aria-label="歌词提前 0.1 秒" @click="callbacks.adjustLyricsOffset(-100)">−0.1s</button>
+        <DsButton size="sm" variant="quiet" id="lyrics-offset-minus" aria-label="歌词提前 0.5 秒">−0.5s</DsButton>
+        <DsButton size="sm" variant="quiet" v-if="visible" aria-label="歌词提前 0.1 秒" @click="callbacks.adjustLyricsOffset(-100)">−0.1s</DsButton>
         <span id="lyrics-offset-value" class="lyrics-offset-value">{{ model.offset }}</span>
-        <button v-if="visible" type="button" class="imm-pill-btn imm-pill-btn--compact" aria-label="歌词延后 0.1 秒" @click="callbacks.adjustLyricsOffset(100)">+0.1s</button>
-        <button id="lyrics-offset-plus" class="imm-pill-btn imm-pill-btn--compact" type="button" aria-label="歌词延后 0.5 秒">+0.5s</button>
+        <DsButton size="sm" variant="quiet" v-if="visible" aria-label="歌词延后 0.1 秒" @click="callbacks.adjustLyricsOffset(100)">+0.1s</DsButton>
+        <DsButton size="sm" variant="quiet" id="lyrics-offset-plus" aria-label="歌词延后 0.5 秒">+0.5s</DsButton>
         <span v-if="visible" class="lyrics-tray-divider" aria-hidden="true"></span>
-        <button
+        <DsButton size="sm" variant="quiet"
           v-if="visible"
-          type="button"
-          class="imm-pill-btn imm-pill-btn--compact"
           :class="{ 'is-active': model.tapCalibrateMode }"
           @click="callbacks.toggleLyricsTapCalibrate()"
         >
-          <Icon name="target" :size="13" />
+          <Icon name="target" :size="14" />
           <span>点句</span>
-        </button>
-        <button
+        </DsButton>
+        <DsButton size="sm" variant="quiet"
           v-if="visible"
-          type="button"
-          class="imm-pill-btn imm-pill-btn--compact imm-pill-btn--ghost"
           :disabled="model.matchInfo?.originalTiming"
           aria-label="恢复默认时间轴偏移"
           title="保留版本倍率，停止自动校准"
           @click="callbacks.resetLyricsOffset()"
         >
-          <Icon name="rotateCcw" :size="13" />
+          <Icon name="rotateCcw" :size="14" />
           <span>恢复原始时间轴</span>
-        </button>
+        </DsButton>
         <template v-if="visible && model.calibrationOpen">
-          <button type="button" class="imm-pill-btn imm-pill-btn--compact" @click="callbacks.adjustLyricsOffset(-model.offsetMs)">手动设为 0</button>
-          <button type="button" class="imm-pill-btn imm-pill-btn--compact" :disabled="subtitles.busy || !!locked" @click="callbacks.recalibrateLyrics(false)">重新校准</button>
-          <button type="button" class="imm-pill-btn imm-pill-btn--compact" :disabled="!locked" @click="callbacks.recalibrateLyrics(true)">恢复自动校准</button>
+          <DsButton size="sm" variant="quiet" @click="callbacks.adjustLyricsOffset(-model.offsetMs)">手动设为 0</DsButton>
+          <DsButton size="sm" variant="quiet" :disabled="subtitles.busy || !!locked" @click="callbacks.recalibrateLyrics(false)">重新校准</DsButton>
+          <DsButton size="sm" variant="quiet" :disabled="!locked" @click="callbacks.recalibrateLyrics(true)">恢复自动校准</DsButton>
           <details class="lyrics-tech" :key="model.generation">
             <summary>技术详情</summary>
             <div>{{ details }}</div>
-            <button type="button" class="imm-pill-btn imm-pill-btn--compact" @click="copyDetails">复制详情</button>
+            <DsButton size="sm" variant="quiet" @click="copyDetails">复制详情</DsButton>
             <span role="status">{{ copyNotice }}</span>
           </details>
         </template>
       </div>
 
       <div class="lyrics-toolbar-row">
+        <DsSelect menu v-if="showSources" id="lyrics-source" aria-label="歌词来源" placeholder="选择歌词来源"
+          :value="subtitles.selected" :options="sources" @change="callbacks.chooseLyricsSource" @reselect="callbacks.chooseLyricsSource">
+          <template #badge><small v-if="subtitles.selected && !subtitles.manual" class="lyrics-auto-badge">自动</small></template>
+        </DsSelect>
         <div class="lyrics-toolbar-pills">
-          <button
+          <DsButton v-sync size="sm" variant="quiet"
             v-if="visible && hasSyncedLyrics && !subtitles.active"
-            type="button"
-            class="imm-pill-btn imm-pill-btn--compact"
             :class="{ 'is-active': model.calibrationOpen || model.tapCalibrateMode || offsetActive }"
             :aria-expanded="model.calibrationOpen"
             @click="callbacks.toggleLyricsCalibration()"
           >
-            <Icon name="sliders" :size="13" />
+            <Icon name="sliders" :size="14" />
             <span>{{ offsetActive ? model.offset : '校准' }}</span>
-          </button>
+          </DsButton>
 
-          <button
+          <DsButton size="sm" variant="quiet"
             v-if="visible && hasSyncedLyrics && model.wordSyncReliable && !model.full"
-            type="button"
-            class="imm-pill-btn imm-pill-btn--compact"
             :class="{ 'is-active': model.wordSyncEnabled }"
             :aria-pressed="model.wordSyncEnabled"
             title="切换逐字高亮"
             @click="callbacks.toggleLyricsWordSync()"
           >
             <span>逐字</span>
-          </button>
+          </DsButton>
 
-          <button
+          <DsButton size="sm" variant="quiet"
             v-if="visible && hasSyncedLyrics && model.hasTranslation"
-            type="button"
-            class="imm-pill-btn imm-pill-btn--compact"
             :class="{ 'is-active': model.translationEnabled }"
             :aria-pressed="model.translationEnabled"
             title="切换翻译歌词"
             @click="callbacks.toggleLyricsTranslation()"
           >
-            <Icon name="languages" :size="13" />
-            <span>译</span>
-          </button>
+            <Icon name="languages" :size="14" />
+            <span>翻译</span>
+          </DsButton>
 
-          <button
+          <DsButton v-sync size="sm" variant="quiet"
             id="lyrics-mode-toggle"
-            class="imm-pill-btn imm-pill-btn--compact"
             :class="{ 'is-active': model.full }"
-            type="button"
-          >{{ model.full ? '同步' : '全文' }}</button>
+          ><Icon name="lyrics" :size="14" /><span>{{ model.full ? '同步' : '全文' }}</span></DsButton>
 
-          <button
+          <DsButton size="sm" variant="quiet"
             v-if="visible"
-            type="button"
-            class="imm-pill-btn imm-pill-btn--compact"
             :class="{ 'is-active': model.matchPanelOpen }"
             @click="model.matchPanelOpen ? callbacks.closeLyricsMatchPanel() : callbacks.openLyricsMatchPanel(false)"
           >
-            <Icon name="search" :size="13" />
+            <Icon name="search" :size="14" />
             <span>匹配</span>
-          </button>
+          </DsButton>
         </div>
       </div>
     </div>

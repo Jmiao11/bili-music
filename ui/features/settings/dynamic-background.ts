@@ -17,10 +17,9 @@ type DynamicBackgroundPresentation = Readonly<{
   front: number;
   palettes: readonly (readonly string[] | null)[];
   artworks?: readonly (DynamicArtwork | null)[];
-  surfaces?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }>;
 let backgroundPresentation: DynamicBackgroundPresentation = { paused: false, front: 0, palettes: [null, null] };
-function readDynamicBackgroundPresentation(): DynamicBackgroundPresentation { return projectFloatingSurfaceBackground(backgroundPresentation); }
+function readDynamicBackgroundPresentation(): DynamicBackgroundPresentation { return backgroundPresentation; }
 let backgroundListeners: Set<() => void> | null = null;
 function subscribeDynamicBackground(listener: () => void): () => void { (backgroundListeners ??= new Set()).add(listener); return () => { backgroundListeners?.delete(listener); }; }
 function updateBackdrop(fields: Partial<DynamicBackgroundPresentation>): void { backgroundPresentation = { ...backgroundPresentation, ...fields }; refreshPresentation(); for (const listener of backgroundListeners ?? []) listener(); }
@@ -96,6 +95,22 @@ function oklabToLinearRgb(lightness: number, a: number, b: number): [number, num
     -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
     -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
   ];
+}
+
+/** 界面用的代表色：明度固定，只取封面的色相，彩度封顶。四项依次为明度、彩度倍率、彩度上限。 */
+const TONE_RANGE = { light: [.955, .55, .02], dark: [.285, .62, .038], glowLight: [.885, .8, .046], glowDark: [.46, .95, .095] } as const;
+function averageOklab(pixels: Uint8ClampedArray): readonly [number, number] {
+  let a = 0, b = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const lab = rgbToOklab(pixels[i], pixels[i + 1], pixels[i + 2]);
+    a += lab[1]; b += lab[2];
+  }
+  const count = pixels.length / 4 || 1;
+  return [a / count, b / count];
+}
+function toneColor([a, b]: readonly [number, number], mode: keyof typeof TONE_RANGE): string {
+  const [lightness, gain, cap] = TONE_RANGE[mode], chroma = Math.hypot(a, b);
+  return oklchToRgb(lightness, Math.min(cap, chroma * gain), Math.atan2(b, a) * 180 / Math.PI);
 }
 
 function inGamut(rgb: readonly number[]): boolean {
@@ -675,6 +690,9 @@ function createImageForeground() {
     const w = decoded.naturalWidth * scale, h = decoded.naturalHeight * scale;
     context.drawImage(decoded, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
     raster = context.getImageData(0, 0, canvas.width, canvas.height);
+    const average = averageOklab(raster.data);
+    document.documentElement.style.setProperty("--wall-tone-light", toneColor(average, "light"));
+    document.documentElement.style.setProperty("--wall-tone-dark", toneColor(average, "dark"));
     aspect = height / width; geometry = ""; queueGeometry = "";
     return raster;
   }
@@ -780,43 +798,4 @@ export { prepareImageTheme };
 export { relativeLuminance, imageMaskOpacity, effectiveImageMask, imageScheme, readImageScheme, regionForeground, sampleRegion, readImageForegroundPresentation };
 export type { ImageScheme, ImageForegroundPresentation };
 
-let floatingGeometryKey = "";
-let floatingPresentation: DynamicBackgroundPresentation | undefined;
-function projectFloatingSurfaceBackground(base: DynamicBackgroundPresentation): DynamicBackgroundPresentation {
-  if (typeof document === "undefined" || !["image","dynamic"].includes(document.documentElement?.dataset.theme ?? "")) return base;
-  const surfaces: Record<string,Record<string,string>> = {};
-  for (const [name,selector] of Object.entries({
-    settings:"#settings-modal > .settings-panel", library:"#library-modal > .settings-panel", pages:"#pages-modal > .settings-panel",
-    account:"#account-dialog > .settings-panel", interaction:"#interaction-dialog > .settings-panel",
-    help:"#ai-help-bubble", notice:"#playback-notice", preview:"#header-search-panel", history:".search-history",
-    "player-quality-menu":"#player-quality-menu", "track-context-menu":"#track-context-menu", select:".ds-listbox",
-    batch:".track-batch-bar:not(.track-batch-bar--compact)", queueBatch:".track-batch-bar--compact",
-  })) {
-    const surface = document.querySelector?.<HTMLElement>(selector);
-    const rect = surface?.getBoundingClientRect?.();
-    if (!surface || !rect || rect.width <= 0 || rect.height <= 0) continue;
-    surfaces[name] = { "--floating-visibility": "visible", "--floating-left": `${-rect.left - surface.clientLeft}px`, "--floating-top": `${-rect.top - surface.clientTop}px` };
-    if (surface.scrollTop) surfaces[name]["--floating-scroll"] = `${surface.scrollTop}px`;
-  }
-  const key = JSON.stringify(surfaces);
-  if (!Object.keys(surfaces).length) return base;
-  if (key !== floatingGeometryKey || floatingPresentation?.palettes !== base.palettes || floatingPresentation?.artworks !== base.artworks || floatingPresentation?.front !== base.front || floatingPresentation?.paused !== base.paused) {
-    floatingGeometryKey = key; floatingPresentation = {...base,surfaces};
-  }
-  return floatingPresentation ?? base;
-}
-
-function observeFloatingSurface(element: HTMLElement): () => void {
-  const surface = element.parentElement;
-  if (!surface) return () => {};
-  const observer = new ResizeObserver(refreshPresentation);
-  observer.observe(surface);
-  // Reka 只改外层定位元素的 style；翻转、跟随时尺寸不变，ResizeObserver 不会触发。
-  const popper = surface.closest("[data-reka-popper-content-wrapper]");
-  const moved = popper ? new MutationObserver(refreshPresentation) : null;
-  if (popper) moved?.observe(popper, { attributes: true, attributeFilter: ["style"] });
-  const scroll = surface.matches(".settings-panel, .header-search-panel, .ds-menu") ? surface : null;
-  scroll?.addEventListener("scroll", refreshPresentation, {passive:true,capture:true});
-  return () => { observer.disconnect(); moved?.disconnect(); scroll?.removeEventListener("scroll", refreshPresentation, true); };
-}
-export { observeFloatingSurface };
+export { averageOklab, linearToSrgb, toneColor };

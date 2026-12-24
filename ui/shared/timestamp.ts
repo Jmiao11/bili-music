@@ -52,6 +52,16 @@ function formatLocalDate(raw: string | number | null | undefined): string {
   return ms === null ? "—" : new Date(ms).toLocaleDateString("zh-CN");
 }
 
+/** 列表里的日期：今天、昨天、本年只写月日，往年带年份。 */
+function formatRelativeDate(raw: string | number | null | undefined, now = Date.now()): string {
+  const ms = parseTimestampMs(raw);
+  if (ms === null) return "—";
+  const date = new Date(ms), today = new Date(now);
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days === 0 || days === 1) return days ? "昨天" : "今天";
+  return date.getFullYear() === today.getFullYear() ? `${date.getMonth() + 1} 月 ${date.getDate()} 日` : formatLocalDate(ms);
+}
+
 const localTime = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 function formatLocalTime(raw: string | number | null | undefined): string {
   const ms = parseTimestampMs(raw);
@@ -65,5 +75,6 @@ export {
   formatLocalDate,
   formatLocalDateTime,
   formatLocalTime,
+  formatRelativeDate,
   parseTimestampMs,
 };

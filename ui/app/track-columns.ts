@@ -14,7 +14,7 @@ function applyWidth(column: ResizableTrackColumn): void {
 function initializeTrackColumns(): void {
   try { Object.assign(trackColumnWidths, parseTrackColumnWidths(localStorage.getItem(TRACK_COLUMNS_KEY))); }
   catch { Object.assign(trackColumnWidths, TRACK_COLUMN_DEFAULTS); }
-  for (const column of ["uploader", "pages", "plays", "duration"] as const) applyWidth(column);
+  for (const column of ["uploader", "pages", "added", "plays", "duration"] as const) applyWidth(column);
 }
 function saveWidths(): void {
   try { localStorage.setItem(TRACK_COLUMNS_KEY, JSON.stringify(trackColumnWidths)); }

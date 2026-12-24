@@ -89,7 +89,7 @@ test("word-by-word lyrics, translations, toggles and track identity with origina
   assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-word-sync"), "false");
 
   // 关闭译文并持久化
-  const transToggle = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.trim() === "译");
+  const transToggle = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.trim() === "翻译");
   assert.ok(transToggle);
   await h.fire(transToggle, "click");
   assert.equal(h.doc.querySelectorAll(".lyrics-line-translation").length, 0);

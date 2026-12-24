@@ -462,10 +462,9 @@ function openImmersive() {
 }
 
 function closeImmersive() {
-  if (immersivePlayer.contains(document.activeElement)) {
-    openImmersiveButton.focus({ preventScroll: true });
-  }
+  const focused = immersivePlayer.contains(document.activeElement);
   getPlaybackDisplayActions().setImmersiveOpen(false);
+  if (focused) openImmersiveButton.focus({ preventScroll: true });
 }
 
 function openSettings(category?: SettingsCategory) {

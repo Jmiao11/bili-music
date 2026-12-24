@@ -19,6 +19,6 @@ function bindButton(value: Element | ComponentPublicInstance | null): void {
 </script>
 <template>
   <button :ref="bindButton" :type="type ?? 'button'" class="ds-ib" :class="{ 'ds-ib--sm': size === 'sm' }" :aria-label="label" :title="title ?? label" :disabled="disabled">
-    <slot><Icon v-if="icon" :name="icon" :size="iconSize ?? 16" /></slot>
+    <slot><Icon v-if="icon" :name="icon" :class="{ 'is-solid': icon === 'play' }" :size="iconSize ?? 16" /></slot>
   </button>
 </template>

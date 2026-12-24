@@ -701,8 +701,7 @@ test("更多频道通过页面菜单切换频道并返回焦点", async t => {
   for (const theme of ["dynamic", "light", "image", "dark"]) {
     h.store.actions.settings.setTheme(theme, false);
     await h.microtasks();
-    assert.equal(!!list.querySelector(".floating-backdrop"), theme === "dynamic" || theme === "image", theme);
-    assert.equal(list.querySelector(".floating-image, .dynamic-background"), null, "无背景数据时只用主题底色");
+    assert.equal(list.querySelector(".floating-image, .dynamic-background"), null, theme + " 的菜单用不透明底色，不带背景副本");
   }
   await selectKey(h, h.doc.activeElement!, "End");
   await selectKey(h, h.doc.activeElement!, "Enter");

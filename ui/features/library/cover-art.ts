@@ -108,7 +108,7 @@ function resetCoverImageCache(): void {
   inFlightRetries.clear();
 }
 
-function coverCandidates(tracks: readonly CoverTrack[], tier: number): CoverTrack[] {
+function coverCandidates(tracks: readonly CoverTrack[], tier: number, wide = false): CoverTrack[] {
   const seen = new Set<string>();
   const result: CoverTrack[] = [];
   for (const track of tracks) {
@@ -121,7 +121,7 @@ function coverCandidates(tracks: readonly CoverTrack[], tier: number): CoverTrac
     seen.add(identity);
     const size = track.width && track.height ? Math.min(tier, track.width, track.height) : tier;
     const thumbnail = /^https?:\/\/i\d+\.hdslb\.com\//i.test(path)
-      ? path + `@${size}w_${size}h_1c.webp` + (end < 0 ? "" : url.slice(end)) : url;
+      ? path + `@${size}w_${wide ? Math.round(size / 1.6) : size}h_1c.webp` + (end < 0 ? "" : url.slice(end)) : url;
     result.push({ key: track.key, url: thumbnail });
   }
   return result;

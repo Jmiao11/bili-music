@@ -1,0 +1,569 @@
+/* 曲目列表与列表页头：所有列表页共用这一套，页面内不再单独覆盖。规则见 docs/design/track-columns.md。 */
+
+/* ---- 列表页的滚动容器 ---- */
+:is(.library-search-view, .track-surface) { --list-end: calc(var(--player-height) + var(--ds-space-4)); }
+.library-search-view {
+  --page-inset: var(--ds-space-8);
+  position: relative;
+  isolation: isolate;
+  overflow-y: auto;
+  /* 末行要能滚到播放栏上方。 */
+  padding: 0 var(--page-inset) var(--list-end);
+  scroll-padding-bottom: var(--list-end);
+  scrollbar-gutter: stable;
+}
+.library-view { container: page / inline-size; }
+.library-search-view .playlist-detail { flex: none; }
+
+/* 合集页头下面的操作和状态：不被列表压扁，彼此留出间距。 */
+#view-collection > :not(.track-surface) { flex: none; }
+#view-collection > :is(.home-actions, .search-status, .ds-field, .library-hero ~ .ds-btn) { margin-top: var(--ds-space-3); }
+#view-collection > .home-actions { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+#view-collection > .ds-btn { align-self: flex-start; }
+
+/* ---- 带封面的页头 ---- */
+.library-hero {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-6);
+  padding-top: var(--ds-space-3);
+}
+.library-hero > .stacked-cover {
+  flex: none;
+  width: 216px;
+  aspect-ratio: 16 / 10;
+}
+.library-hero .stacked-tile { border-radius: var(--ds-radius-md); aspect-ratio: 16 / 10; }
+.library-hero .stacked-cover:is([data-count="2"], [data-count="3"]) { width: 246px; aspect-ratio: auto; }
+.library-hero .stacked-cover:is([data-count="2"], [data-count="3"]) .stacked-tile {
+  justify-self: end;
+  width: 216px;
+  transform-origin: 50% 100%;
+  transform: translate(var(--fan-x, 0), var(--fan-y, 0)) scale(var(--fan-scale, 1)) rotate(var(--fan-turn, 0deg));
+  filter: none;
+}
+.library-hero .stacked-tile[data-layer="1"] { --fan-x: -17px; --fan-y: 1px; --fan-scale: .9; --fan-turn: -4deg; }
+.library-hero .stacked-tile[data-layer="2"] { --fan-x: -32px; --fan-y: 2px; --fan-scale: .8; --fan-turn: -8deg; }
+.library-hero-copy {
+  flex: 1;
+  min-width: 0;
+  align-self: flex-end;
+}
+.library-hero-copy :is(h1, h2, p) { margin: 0; }
+.library-hero-source { color: var(--ds-text-2); }
+.library-hero-copy :is(h1, h2) {
+  overflow: hidden;
+  color: var(--ds-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-hero-meta, .library-hero .playlist-source, .library-hero-status {
+  color: var(--ds-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.library-hero .playlist-source {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.library-hero .playlist-source > *:not(:last-child, :has(+ .ds-input))::after {
+  content: "·";
+  margin-inline-start: 6px;
+  color: var(--ds-text-3);
+}
+.library-hero .playlist-source .ds-btn {
+  min-height: var(--ds-space-6);
+  gap: 0;
+  padding: 0;
+  border-radius: var(--ds-radius-xs);
+  background: none;
+  color: var(--ds-text-2);
+}
+.library-hero .playlist-source .ds-btn:hover { color: var(--ds-text); }
+.library-hero .playlist-source .ds-btn--strong { color: var(--ds-ink); }
+.library-hero .playlist-source .ds-input { flex: 1 1 200px; max-width: 360px; margin-inline-start: var(--ds-space-2); }
+.library-hero-actions, .library-hero-actions .playlist-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+.library-hero-actions { margin-top: var(--ds-space-3); }
+.library-hero-actions .playlist-actions { gap: 2px; }
+.library-hero-actions .playlist-actions[hidden] { display: none; }
+
+/* 页头后面的一片颜色就是同一张封面放大模糊，不另外取色，也不多请求图片。 */
+.library-hero-wash {
+  position: absolute;
+  /* stylelint-disable-next-line ds/z-index -- 垫在本层内容后面 */
+  z-index: -1;
+  inset: 0 calc(-1 * var(--page-inset)) auto;
+  width: calc(100% + 2 * var(--page-inset));
+  height: 420px;
+  object-fit: cover;
+  opacity: .34;
+  filter: blur(56px) saturate(1.4);
+  /* 顶边也要化开，否则会在标题栏下沿切出一条线。 */
+  --wash-y: linear-gradient(transparent, var(--ds-thumb) 72px, transparent);
+  --wash-x: linear-gradient(90deg, transparent, var(--ds-thumb) 160px, var(--ds-thumb) calc(100% - 80px), transparent);
+  -webkit-mask: var(--wash-y), var(--wash-x);
+  -webkit-mask-composite: source-in;
+  mask: var(--wash-y), var(--wash-x);
+  mask-composite: intersect;
+  pointer-events: none;
+}
+:root[data-theme="light"] .library-hero-wash { opacity: .24; filter: blur(56px) saturate(1.8) brightness(1.25); }
+:root:is([data-theme="image"], [data-theme="dynamic"]) .library-hero-wash { display: none; }
+@supports (animation-timeline: scroll()) {
+  /* stylelint-disable-next-line ds/motion-easing -- 进度跟滚动距离走，必须线性 */
+  .library-hero-wash { animation: library-wash-out linear both; animation-timeline: scroll(nearest); animation-range: 0 160px; }
+  @keyframes library-wash-out { to { opacity: 0; } }
+}
+
+/* ---- 列表表面与列宽 ----
+   所有行和表头共用一份网格；缺少的列宽度为 0，变窄时先收次要列，再收 UP 主或播放量。 */
+.track-surface {
+  --row-bleed: 0px;
+  --c-uploader: 0px;
+  --c-pages: 0px;
+  --c-added: 0px;
+  --c-plays: 0px;
+  --c-pubdate: 0px;
+  --c-duration: calc(max(44px, min(var(--track-duration-width, 56px), 8cqi)) + var(--ds-space-3));
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: track-list-surface / inline-size;
+}
+.track-surface:is(.library-search-surface, .home-feed-tracks) { --row-bleed: var(--ds-space-2); flex: none; }
+.has-uploader-column { --c-uploader: calc(min(var(--track-uploader-width, 132px), 16cqi) + var(--ds-space-3)); }
+.has-pages-column { --c-pages: calc(max(48px, min(var(--track-pages-width, 64px), 9cqi)) + var(--ds-space-3)); }
+.has-added-column { --c-added: calc(min(var(--track-added-width, 88px), 13cqi) + var(--ds-space-3)); }
+.has-plays-column { --c-plays: calc(max(56px, min(var(--track-plays-width, 72px), 12cqi)) + var(--ds-space-3)); }
+.has-pubdate-column { --c-pubdate: calc(80px + var(--ds-space-3)); }
+.track-surface > .tracklist, .track-surface > .track-columns { margin-inline: calc(-1 * var(--row-bleed)); }
+.track-surface:not(.library-search-surface, .home-feed-tracks) > :is(.track-columns, .tracklist) {
+  overflow-y: hidden; /* 表头要有滚动容器，预留的滚动条位置才生效 */
+  scrollbar-gutter: stable;
+}
+
+.tracklist {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  list-style: none;
+}
+.track-surface:not(.library-search-surface, .home-feed-tracks) > .tracklist { overflow-y: auto; padding-bottom: var(--list-end); scroll-padding-bottom: var(--list-end); }
+:is(.library-search-surface, .home-feed-tracks) > .tracklist { overflow: visible; }
+.library-search-surface > .tracklist[hidden] { display: none; }
+.library-filter-spacer { padding: 0; margin: 0; pointer-events: none; }
+
+/* ---- 表头 ---- */
+.track-columns { display: none; }
+.track-columns > span { position: relative; min-width: 0; white-space: nowrap; }
+.track-columns > .column-index { text-align: center; }
+.column-resize {
+  position: absolute;
+  inset: calc(-1 * var(--ds-space-2)) auto calc(-1 * var(--ds-space-2)) calc(-1 * var(--ds-space-3));
+  width: var(--ds-space-3);
+  cursor: col-resize;
+  touch-action: none;
+}
+.column-resize::after {
+  content: "";
+  position: absolute;
+  inset: var(--ds-space-2) auto var(--ds-space-2) 5px;
+  width: 1px;
+  background: var(--ds-text-3);
+  opacity: 0;
+  transition: opacity var(--ds-t-fast) var(--ds-ease);
+}
+.track-columns:hover .column-resize::after { opacity: .35; }
+.column-resize:is(:hover, :focus-visible, .is-column-dragging)::after { width: 2px; background: var(--ds-ink); opacity: 1; }
+.column-resize:focus-visible { outline: none; }
+:root:has(.is-column-dragging) { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+
+/* ---- 停在顶上的表头 ---- */
+.library-sticky-header {
+  position: sticky;
+  z-index: var(--ds-z-drag);
+  top: 0;
+  flex: none;
+  margin-inline: calc(-1 * var(--page-inset));
+  padding-inline: calc(var(--page-inset) - var(--row-bleed));
+  pointer-events: none;
+}
+/* 没停住时这一层压在页头按钮上，只有搜索和表头能点。 */
+.library-sticky-header > .track-columns, .library-sticky-bar > .library-filter-bar, .is-stuck > .library-sticky-bar { pointer-events: auto; }
+.library-sticky-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--ds-control-lg);
+  padding-inline: var(--row-bleed);
+}
+.library-sticky-title {
+  min-width: 0;
+  max-width: 46%;
+  margin-inline-end: var(--ds-space-2);
+  overflow: hidden;
+  color: var(--ds-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-sticky-bar > :is(.library-sticky-title, .ds-ib) {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(var(--ds-space-2));
+  transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy);
+}
+.is-stuck > .library-sticky-bar > :is(.library-sticky-title, .ds-ib) { visibility: visible; opacity: 1; transform: none; }
+.library-sticky-bar > .library-filter-bar { margin-inline-start: auto; }
+.library-sticky-sentinel { height: 0; }
+/* 盖住滚动行的是窗口背景的副本，不对滚动内容取样。 */
+.library-sticky-backdrop {
+  position: absolute;
+  /* stylelint-disable-next-line ds/z-index -- 垫在本层内容后面 */
+  z-index: -1;
+  inset: 0;
+  clip-path: inset(0);
+  pointer-events: none;
+  background: var(--ds-air);
+}
+.library-sticky-backdrop > .dynamic-background, .library-sticky-image { z-index: 0; }
+.library-sticky-image { display: none; }
+:root[data-theme="image"] .library-sticky-image {
+  position: fixed;
+  inset: 0;
+  display: block;
+  background: var(--app-background) center / cover no-repeat;
+  filter: blur(var(--glass-blur));
+  transform: scale(1.08);
+}
+:root:is([data-theme="dynamic"], [data-theme="image"]) .library-sticky-backdrop { background: transparent; }
+.library-sticky-header > .library-sticky-backdrop { visibility: hidden; }
+.library-sticky-header.is-stuck > .library-sticky-backdrop { visibility: visible; }
+.library-sticky-header.is-stuck { box-shadow: 0 1px 0 var(--ds-line); }
+.library-search-surface > .track-columns { position: sticky; z-index: var(--ds-z-drag); top: var(--ds-control-lg); }
+.library-search-surface > .track-columns > .library-sticky-backdrop { inset-inline: calc(-1 * var(--ds-space-2)); }
+
+/* 没有内容时只留空状态，表头、页内搜索和空列表都收起。 */
+#app .track-surface.is-empty > :not(.ds-empty) { display: none; }
+
+/* ---- 页内搜索 ---- */
+.library-filter-bar { display: flex; flex: none; align-items: center; gap: var(--ds-space-3); }
+.library-filter-bar .ds-input {
+  width: 176px;
+  min-height: calc(var(--ds-control-md) - 2px);
+  box-shadow: none;
+  transition: width var(--ds-spring-smooth-t) var(--ds-spring-smooth), box-shadow var(--ds-t-fast) var(--ds-ease);
+}
+.library-filter-bar .ds-input:is(:focus-within, :has(.ds-input-clear)) { width: 216px; }
+.library-filter-limit { color: var(--ds-text-2); }
+.library-title-match { color: var(--ds-ink); font-weight: var(--ds-weight-700); }
+.library-match-detail { margin-inline-start: .45em; color: var(--ds-text-2); font-weight: var(--ds-weight-400); }
+
+/* ---- 曲目行：窄处的两行布局，桌面宽度在下面改成多列 ---- */
+.track-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--ds-cover-w) minmax(0, 1fr) auto auto var(--ds-touch);
+  align-items: center;
+  height: var(--ds-row-mobile);
+  margin: 0;
+  padding-inline: var(--ds-space-1);
+  border-radius: var(--ds-radius-md);
+  transition: background var(--ds-t-fast) var(--ds-ease);
+}
+.track-row:where(.is-selecting) { grid-template-columns: 28px var(--ds-cover-w) minmax(0, 1fr) auto auto var(--ds-touch); }
+.track-badges { grid-column: -4; }
+.track-duration { grid-column: -3; }
+.track-more-button { grid-column: -2; }
+.track-row.is-selected { background: var(--ds-sel); }
+.track-row:has(.track[aria-current="true"]) { background: var(--track-row-active); }
+.track-row:hover { background: var(--ds-hover); }
+.track-row:is(.is-selected, :has(.track[aria-current="true"])):hover { background: var(--ds-sel); }
+
+.track-index-cell { position: relative; display: grid; place-items: center; height: 100%; }
+.track-row:not(.is-selecting) > .track-index-cell { display: none; }
+.track-index-cell > * { grid-area: 1 / 1; }
+.track-number { color: var(--ds-text-3); font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; }
+.track-row .track-hover-play-btn {
+  z-index: var(--ds-z-content);
+  display: none;
+  place-items: center;
+  width: var(--ds-control-sm);
+  height: var(--ds-control-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ds-radius-pill);
+  background: none;
+  color: var(--ds-text);
+  cursor: pointer;
+}
+.track-hover-play { fill: currentColor; stroke: none; }
+.track-index-cell > .track-hover-play, .track-drag-handle { display: none; }
+
+.track-cover {
+  position: relative;
+  display: block;
+  width: var(--ds-cover-w);
+  height: var(--ds-cover-h);
+  overflow: hidden;
+  border-radius: var(--ds-radius-xs);
+  background: var(--ds-hover);
+}
+.track-cover > .cover-placeholder { display: grid; place-items: center; width: 100%; height: 100%; color: var(--ds-text-3); }
+.track-cover > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.track-row .track-cover-eq {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  width: auto;
+  height: auto;
+  padding-block: calc((var(--ds-cover-h) - 14px) / 2);
+  background: var(--ds-scrim);
+}
+.track-row .track-cover-eq span { background: var(--ds-thumb); }
+.track-index-cell .eq span { background: var(--ds-ink); }
+
+.track-title-cell { min-width: 0; padding-inline-start: var(--ds-space-3); }
+.track-title-line, .track-sub-line, .track-up-line { display: flex; align-items: center; min-width: 0; }
+.track-sub-line { gap: var(--ds-space-1); }
+.track-row .track {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ds-text);
+  text-align: start;
+  cursor: pointer;
+}
+/* 整行都是播放按钮的点击区域。 */
+.track-row .track::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.track-title { display: flex; align-items: center; overflow: hidden; font-size: var(--ds-font-body); font-weight: var(--ds-weight-500); line-height: 18px; white-space: nowrap; }
+.track-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.track-title > .library-match-detail { flex: none; }
+.track[aria-current="true"] .track-title { color: var(--ds-ink); font-weight: var(--ds-weight-600); }
+.track-cached { flex: none; display: grid; margin-inline-start: var(--ds-space-1); color: var(--ds-text-3); }
+.track-up { min-width: 0; overflow: hidden; color: var(--ds-text-2); font-size: var(--ds-font-caption); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.track-playlist-origin { flex: 0 1 auto; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+:is(.track-unavailable, .source-removed) {
+  flex: none;
+  padding-inline: 5px;
+  border-radius: var(--ds-space-1);
+  background: var(--ds-sel);
+  color: var(--ds-text-2);
+  font-size: var(--ds-font-micro);
+  line-height: 16px;
+}
+.track-row.is-unavailable .track-title { color: var(--ds-text-3); }
+.track-row.is-unavailable .track-cover { opacity: .5; }
+.track-row.needs-network { opacity: .45; }
+
+:is(.track-uploader, .track-added, .track-play, .track-pubdate) { display: none; }
+:is(.track-uploader, .track-added, .track-play, .track-pubdate, .track-duration) {
+  min-width: 0;
+  margin-inline-start: var(--ds-space-3);
+  overflow: hidden;
+  color: var(--ds-text-3);
+  font-size: var(--ds-font-caption);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.track-uploader { color: var(--ds-text-2); }
+.track-duration { text-align: end; }
+
+.track-badges { position: relative; z-index: var(--ds-z-content); display: inline-flex; margin-inline-start: var(--ds-space-3); }
+.track-surface .page-count-badge {
+  max-width: 100%;
+  height: 22px;
+  padding: 0 var(--ds-space-2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-hover);
+  color: var(--ds-text-2);
+  font-size: var(--ds-font-micro);
+  font-weight: var(--ds-weight-500);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.track-surface .page-count-badge:hover { background: var(--ds-sel); color: var(--ds-text); }
+.track-surface :is(.page-count-badge, .track)[aria-busy="true"] { cursor: progress; }
+
+.track-actions { display: contents; }
+.track-row .track-action { position: relative; z-index: var(--ds-z-content); display: none; }
+.track-row .track-action.track-more-button { display: inline-grid; width: var(--ds-touch); height: var(--ds-touch); }
+.track-row .track-action.is-favorited { color: var(--ds-ink); }
+.track-action.is-favorited .ui-icon { fill: currentColor; }
+
+.track-row[draggable="true"] { cursor: default; }
+.track-row.is-dragging { opacity: .55; }
+.track-row:is(.is-drop-before, .is-drop-after)::after {
+  content: "";
+  position: absolute;
+  z-index: var(--ds-z-content);
+  inset: -1px 0 auto;
+  height: 2px;
+  background: var(--ds-accent);
+  pointer-events: none;
+}
+.track-row.is-drop-after::after { inset: auto 0 -1px; }
+
+.track-row.skeleton-row { background: none; }
+.skeleton-track { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--ds-space-3); pointer-events: none; }
+.skeleton-cover { flex: none; width: var(--ds-cover-w); height: var(--ds-cover-h); border-radius: var(--ds-radius-xs); background: var(--ds-sel); }
+.skeleton-meta { flex: 1; display: grid; gap: 7px; }
+.skeleton-meta > * { height: 10px; border-radius: var(--ds-radius-xs); background: var(--ds-sel); }
+.skeleton-meta > span { width: 38%; }
+.skeleton-meta > small { width: 22%; }
+
+/* 屏幕外的行跳过绘制；会画到行外的状态（焦点环、把手、插入线）除外。 */
+@supports (overflow-clip-margin: 4px) {
+  #app .tracklist > .track-row:not(:focus-within, :hover, .is-dragging, .is-drop-before, .is-drop-after) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto var(--ds-row-mobile);
+    overflow-clip-margin: 4px;
+  }
+}
+
+/* 桌面端一直是多列；队列打开、窗口变窄时逐列收起。 */
+@media (min-width: 761px) {
+  .library-hero + .track-surface { margin-top: calc(-1 * var(--ds-control-md) - var(--ds-space-1)); pointer-events: none; }
+  .library-hero + .track-surface > :not(.library-sticky-header) { pointer-events: auto; }
+  @container track-list-surface (width > 340px) {
+    .track-columns, .track-row {
+      display: grid;
+      grid-template-columns:
+        28px calc(var(--ds-cover-w) + var(--ds-space-3)) minmax(0, 1fr) 36px
+        var(--c-uploader) var(--c-pages) var(--c-added) var(--c-plays) var(--c-pubdate) var(--c-duration) 36px;
+      height: var(--ds-row);
+      padding-inline: var(--ds-space-1) 6px;
+    }
+    .track-columns {
+      flex: none;
+      align-items: center;
+      height: var(--ds-row-head);
+      color: var(--ds-text-2);
+      font-size: var(--ds-font-micro);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .track-columns > span { margin-inline-start: var(--ds-space-3); }
+    .track-columns > .column-index { margin: 0; }
+    .track-columns > .column-duration { text-align: end; }
+    :is(.column-index, .track-row > .track-index-cell) { grid-column: 1; }
+    .track-row:not(.skeleton-row) > .track-index-cell { display: grid; }
+    .track-row > .track-cover { grid-column: 2; margin-inline-start: var(--ds-space-3); }
+    :is(.column-title, .track-title-cell) { grid-column: 3; }
+    :is(.column-uploader, .track-uploader) { grid-column: 5; }
+    :is(.column-pages, .track-badges) { grid-column: 6; }
+    :is(.column-added, .track-added) { grid-column: 7; }
+    :is(.column-play, .track-play) { grid-column: 8; }
+    :is(.column-pubdate, .track-pubdate) { grid-column: 9; }
+    :is(.column-duration, .track-duration) { grid-column: 10; }
+    .track-row > * { grid-row: 1; }
+    .track-row > :is(.track-uploader, .track-added, .track-play, .track-pubdate) { display: block; }
+
+    /* 行间细线从歌名处开始，指到、当前或选中的行不画。 */
+    .track-row:not(:first-child)::before {
+      content: "";
+      position: absolute;
+      inset: 0 6px auto 107px;
+      height: 1px;
+      background: var(--ds-line);
+      opacity: .7;
+      pointer-events: none;
+    }
+    .track-row:is(:hover, .is-selected, :has(.track[aria-current="true"]))::before,
+    .track-row:is(:hover, .is-selected, :has(.track[aria-current="true"])) + .track-row::before { opacity: 0; }
+
+    .track-row:hover .track-hover-play-btn { display: grid; }
+    .track-row:hover .track-number { visibility: hidden; }
+    .track-row:is(.is-selecting, :has(.track[aria-current="true"])) .track-hover-play-btn { display: none; }
+    .track-row.is-selecting:hover .track-number { visibility: visible; }
+    .track-row:not(:has(.track-select-indicator.is-checked)) .track-cover-eq { display: none; }
+    .track-row[draggable="true"]:is(:hover, .is-dragging):not(:has(.track[aria-current="true"])) .track-drag-handle {
+      position: absolute;
+      inset-inline-start: calc(-1 * var(--ds-space-3));
+      display: block;
+      color: var(--ds-text-3);
+    }
+
+    /* 指到一行时歌名右侧出现操作，不盖住别的列；已喜欢的小红心常显。 */
+    .track-row .track-action {
+      grid-row: 1;
+      grid-column: 3;
+      display: inline-grid;
+      justify-self: end;
+      width: var(--ds-control-sm);
+      height: var(--ds-control-sm);
+      opacity: 0;
+    }
+    .track-row .queue-next-button { margin-inline-end: var(--ds-control-sm); }
+    .track-row .favorite-button { grid-column: 4; justify-self: start; }
+    .track-row .track-action.track-more-button { grid-column: 11; width: var(--ds-control-sm); height: var(--ds-control-sm); opacity: .7; }
+    .track-row .favorite-button.is-favorited { opacity: 1; }
+    .track-row:not(:hover, :focus-within) .favorite-button.is-favorited .ui-icon { width: 13px; height: 13px; }
+    #favorites-list .track-row:not(:hover, :focus-within) .favorite-button.is-favorited { opacity: 0; }
+    .track-row:is(:hover, :focus-within) .track-action { opacity: 1; }
+    .track-row:is(:hover, :focus-within) .track-title-cell { padding-inline-end: calc(2 * var(--ds-control-sm) + var(--ds-space-1)); }
+    .track-row.is-mobile-selecting .track-action { visibility: hidden; }
+    .skeleton-track { grid-column: 2 / -1; padding-inline-start: var(--ds-space-3); }
+  }
+  /* 先收添加时间和发布日期，再收 UP 主；没有 UP 主列的列表收播放量。 */
+  @container track-list-surface (width <= 780px) {
+    .track-columns, .track-row { --c-added: 0px; --c-pubdate: 0px; }
+    .track-surface :is(.column-added, .track-added, .column-pubdate, .track-pubdate) { display: none; }
+  }
+  @container track-list-surface (width <= 640px) {
+    .has-uploader-column :is(.track-columns, .track-row) { --c-uploader: 0px; }
+    .has-uploader-column :is(.column-uploader, .track-uploader) { display: none; }
+    .has-plays-column:not(.has-uploader-column) :is(.track-columns, .track-row) { --c-plays: 0px; }
+    .has-plays-column:not(.has-uploader-column) :is(.column-play, .track-play) { display: none; }
+  }
+  /* 页头也跟着收一档：随机播放只留图标，搜索收成图标，点开再展开。 */
+  @container page (width <= 720px) {
+    .library-hero > .stacked-cover { width: 160px; }
+    .library-hero .stacked-cover:is([data-count="2"], [data-count="3"]) { width: 184px; }
+    .library-hero .stacked-cover:is([data-count="2"], [data-count="3"]) .stacked-tile { width: 160px; }
+    .library-hero-copy :is(h1, h2) { font-size: var(--ds-font-page-title); line-height: 36px; }
+    .library-hero-actions > .library-shuffle { width: var(--ds-control-md); padding: 0; }
+    .library-hero-actions > .library-shuffle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #app .library-filter-bar .ds-input:not(:focus-within, :has(.ds-input-clear)) { width: var(--ds-control-md); padding-inline: 9px; background: none; }
+    .library-filter-bar .ds-input:not(:focus-within, :has(.ds-input-clear)) input { opacity: 0; cursor: pointer; }
+    #app .library-filter-bar .ds-input:is(:focus-within, :has(.ds-input-clear)):not(#_) { background: var(--ds-floating-base); }
+  }
+}
+@media (max-width: 760px) {
+  .library-search-view { --page-inset: var(--ds-space-3); }
+  .library-hero { gap: var(--ds-space-3); }
+  .library-hero > .stacked-cover, .library-hero .stacked-cover:is([data-count="2"], [data-count="3"]) .stacked-tile { width: clamp(96px, 30vw, 160px); }
+  .library-hero .stacked-cover:is([data-count="2"], [data-count="3"]) { width: calc(clamp(96px, 30vw, 160px) + var(--ds-space-6)); }
+  .library-hero-copy :is(h1, h2) { font-size: var(--ds-font-hero-title); line-height: 30px; }
+  .library-hero:has(.playlist-source) { flex-wrap: wrap; }
+  .library-hero:has(.playlist-source) .library-hero-copy { flex: 1 1 16rem; }
+  .library-hero-actions { flex-wrap: wrap; }
+}
+@media (pointer: coarse) {
+  .track-row .track-action, .track-surface .page-count-badge { min-width: var(--ds-touch); min-height: var(--ds-touch); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .library-sticky-bar > *, .library-filter-bar .ds-input, .track-row, .column-resize::after { transition: none; }
+}

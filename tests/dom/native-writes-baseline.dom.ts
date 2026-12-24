@@ -212,34 +212,6 @@ test("interactive theme stages publish the root and four image regions in one DO
   assert.ok(batches.every(batch => batch.theme === "light"));
 });
 
-test("the settings backdrop clips in the panel's local box under an identity transform", async t => {
-  const h = await fixture({ playback:true, nativeWrites:true }); t.after(h.dispose);
-  const panel = h.doc.querySelector<HTMLElement>("#library-modal > .settings-panel")!;
-  panel.style.transform = "matrix(1, 0, 0, 1, 0, 0)";
-  panel.getBoundingClientRect = () => new h.window.DOMRect(270, 76, 640, 608);
-  h.store.actions.library.openModal("generic", "背景裁剪测试", "");
-  h.raf(); await h.microtasks();
-  await h.fire(h.doc.querySelector('[data-theme-option="image"]')!, "click");
-  const backdrop = panel.querySelector<HTMLElement>(":scope > .floating-backdrop")!;
-  assert.ok(backdrop);
-  assert.equal(panel.style.getPropertyValue("--floating-visibility"),"visible");
-  const css = fs.readFileSync(new URL("../../ui/styles.css",import.meta.url),"utf8");
-  const rule = css.match(/^\.floating-backdrop \{[^}]+\}/m)?.[0];
-  const parent = css.match(/^#app \.settings-panel:has\(> \.floating-backdrop\) \{[^}]+\}/m)?.[0];
-  assert.ok(rule);
-  assert.ok(parent);
-  const stylesheet = h.doc.createElement("style");
-  stylesheet.textContent = parent + "\n" + rule;
-  h.doc.head.append(stylesheet);
-  const style = h.window.getComputedStyle(backdrop);
-  assert.equal(h.window.getComputedStyle(panel).position,"relative");
-  assert.equal(h.window.getComputedStyle(panel).transform,"matrix(1, 0, 0, 1, 0, 0)");
-  assert.equal(style.position,"absolute");
-  assert.equal(style.inset,"0");
-  assert.equal(style.clipPath,"inset(0 round 7px)");
-  assert.equal(panel.style.getPropertyValue("--floating-clip"),"");
-});
-
 test("the root theme transition exception rejects the same class on an application node", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bili-theme-guard-"));
   try {

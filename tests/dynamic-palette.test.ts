@@ -1,5 +1,4 @@
-import { accentChannels } from "../ui/features/settings/settings-state.ts";
-import { FIELD_WIDTH, FIELD_HEIGHT, renderDynamicArtwork, rgbToOklab, extractDominantColor, extractDynamicPalette as extractDynamicPaletteNative } from "../ui/features/settings/dynamic-background.ts";
+import { FIELD_WIDTH, renderDynamicArtwork, rgbToOklab, extractDominantColor, extractDynamicPalette as extractDynamicPaletteNative } from "../ui/features/settings/dynamic-background.ts";
 import { sourceSlice } from "./helpers/source-slice.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "./helpers/module-syntax.ts";
@@ -254,55 +253,10 @@ test("64x40 and 64x64 palette extraction stays below 2ms after warmup", () => {
   }
 });
 
-function paletteLuminance(rgb: number[]): number {
-  return rgb.reduce((sum, value, index) => { const n = value / 255; return sum + (n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][index]; }, 0);
-}
-
-
 test("dominant color extraction is deterministic including tied quantized populations", () => {
   const samples: Area[] = [[[216,30,75],200],[[22,150,210],200],[[190,170,30],200]];
   const first = palette(...samples);
   for(let i=0;i<5;i++) assert.deepEqual(palette(...samples), first);
   assert.equal(first.length, 1);
   assert.deepEqual(plain(colors.extractDynamicPalette(new Uint8ClampedArray())), ["rgb(24, 24, 24)"]);
-});
-
-
-test("dynamic text tokens and all six accents meet contrast on palette and gray fallback extremes", () => {
-  const css=readFileSync(path.join(import.meta.dirname,"../ui/styles/tokens.css"),"utf8");
-  const rule=css.match(/:root\[data-theme="dynamic"\] \{([^}]+)\}/)![1];
-  const text=["text","text2","text3","danger"].map(name=>{const hex=rule.match(new RegExp("--"+name+": #([0-9a-f]{6})"))![1];return [0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));});
-  const weight=Number(rule.match(/--accent-text: color-mix\(in srgb, var\(--accent\) (\d+)%/)![1])/100;
-  const covers:number[][]=[];
-  for(let r=0;r<=255;r+=51)for(let g=0;g<=255;g+=51)for(let b=0;b<=255;b+=51){
-    const { pixels } = renderDynamicArtwork(artwork([[r,g,b],1]), 1, 1);
-    covers.push([...pixels.slice(0, 3)]);
-  }
-  for(const accent of ["pink","blue","purple","green","orange","cyan"]){
-    const rgb=accentChannels(accent,"dynamic");
-    const foreground=[...text,rgb.map(v=>v*weight+255*(1-weight))];
-    for(const background of [...covers,[24,24,24]]){
-      const surface=background.map(v=>v*.955+255*.045);
-      for(const color of foreground)assert.ok((paletteLuminance(color)+.05)/(paletteLuminance(surface)+.05)>=4.5,JSON.stringify({accent,color,surface}));
-    }
-  }
-});
-
-test("dynamic translucent inputs and glass surfaces keep text and placeholder contrast", () => {
-  const tokens = readFileSync(path.join(import.meta.dirname, "../ui/styles/tokens.css"), "utf8");
-  const css = readFileSync(path.join(import.meta.dirname, "../ui/styles.css"), "utf8");
-  const dynamic = tokens.match(/:root\[data-theme="dynamic"\] \{([^}]+)\}/)![1];
-  const alpha = Number(/--input:\s*rgba\(255, 255, 255, (\.\d+)\)/.exec(dynamic)![1]);
-  const glassAlpha = Number(/--floating-surface: rgba\(24, 24, 24, (\.\d+)\)/.exec(css)![1]);
-  const tint = Number(/--dynamic-glass: color-mix\(in srgb, var\(--cover-color, var\(--root\)\) (\d+)%,/.exec(css)![1]) / 100;
-  const text = dynamic.match(/--text: #([a-f0-9]{6})/)![1].match(/../g)!.map(value => parseInt(value, 16));
-  const text2 = [225, 230, 236];
-  const { pixels: sampled } = renderDynamicArtwork(artwork([[39, 84, 37], 1]), 1, 1);
-  const middle = ((FIELD_HEIGHT >> 1) * FIELD_WIDTH + (FIELD_WIDTH >> 1)) * 4;
-  const background = [...sampled.slice(middle, middle + 3)];
-  const input = background.map(value => 255 * alpha + value * (1 - alpha));
-  const glass = background.map(value => 255 * tint + 24 * glassAlpha * (1 - tint) + value * (1 - glassAlpha) * (1 - tint));
-  assert.ok(contrast(text, input) >= 7);
-  assert.ok(contrast(text2, input) >= 4.5);
-  assert.ok(contrast(text, glass) >= 7);
 });

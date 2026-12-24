@@ -6,8 +6,8 @@ import test from "node:test";
 
 type Theme = "dark" | "light" | "dynamic";
 type Color = { name: string; value: string | Record<Theme, string> };
-const { color } = JSON.parse(readFileSync(new URL("../docs/design/system/tokens.json", import.meta.url), "utf8")) as {
-  color: { tokens: Color[] };
+const { color, color: { imageLightOverrides } } = JSON.parse(readFileSync(new URL("../docs/design/system/tokens.json", import.meta.url), "utf8")) as {
+  color: { tokens: Color[]; imageLightOverrides: Record<string, string> };
 };
 const cssFile = new URL("../ui/styles/ds-tokens.css", import.meta.url);
 const css = readFileSync(cssFile, "utf8");
@@ -17,10 +17,10 @@ test("design CSS is byte-identical to generator output", () => {
   execFileSync(process.execPath, [script, "--check"], { stdio: "pipe" });
 });
 
-test("v1.1 uses pink by default and defines the base control tokens", () => {
+test("uses pink by default and defines the base control tokens", () => {
   const root = css.match(/^:root \{([^}]+)\}/m)?.[1] ?? "";
   for (const [name, value] of Object.entries({
-    "accent": "#f28bae", "ink": "#f28bae", "touch": "44px", "listbox-max": "296px",
+    "accent": "#f28bae", "row": "44px", "cover-w": "51px", "cover-h": "32px", "icon": "16px", "player": "62px", "touch": "44px", "listbox-max": "296px",
     "weight-500": "500", "weight-600": "600",
   })) {
     assert.ok(root.includes("--ds-" + name + ": " + value + ";"), name);
@@ -53,7 +53,7 @@ test("each design color is declared in all five theme scopes", () => {
     for (const { name, value } of color.tokens) {
       const theme = (["dark", "light", "dynamic", "dynamic", "light"] as const)[index];
       const override = index === 4
-        ? { paper: "rgba(255,255,255,0.62)", raised: "rgba(250,250,251,0.72)" }[name as "paper" | "raised"]
+        ? imageLightOverrides[name]
         : undefined;
       const expected = override ?? (typeof value === "string" ? value : value[theme]);
       assert.deepEqual(body.match(new RegExp("^  --ds-" + name + ": .+;$", "gm")),

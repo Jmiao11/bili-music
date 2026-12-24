@@ -2,7 +2,7 @@ export type VirtualWindowRange = Readonly<{ start: number; end: number; rowHeigh
 
 const VIRTUAL_THRESHOLD = 120;
 const OVERSCAN = 12;
-const DESKTOP_ROW_HEIGHT = 48;
+const DESKTOP_ROW_HEIGHT = 44;
 const MOBILE_ROW_HEIGHT = 52;
 
 function findScrollContainer(host: HTMLElement): HTMLElement | null {

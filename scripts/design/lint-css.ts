@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import stylelint, { type RuleBase } from "stylelint";
@@ -83,6 +83,9 @@ const plugins = ruleNames.map(name => {
 
 const configuredRules = Object.fromEntries(ruleNames.map(name => ["ds/" + name, true]));
 type Counts = Record<string, Record<string, number>>;
+
+// 按钮统一走 DsButton / DsIconButton；导航项、卡片、标签页这类整块可点的结构留在基线里，只减不增。
+const bareButtons = (source: string) => source.match(/<button(?=[\s>])|\bh\("button"/g)?.length ?? 0;
 export async function readCounts(): Promise<Counts> {
   const { results } = await stylelint.lint({
     cwd: root, files: ["ui/**/*.css", "!ui/styles/tokens.css", "!ui/styles/ds-tokens.css", "!ui/styles/ds-tokens.runtime.css"],
@@ -97,6 +100,11 @@ export async function readCounts(): Promise<Counts> {
       counts[file] ??= Object.create(null);
       counts[file][warning.rule] = (counts[file][warning.rule] ?? 0) + 1;
     }
+  }
+  for (const path of globSync("ui/**/*.vue", { cwd: root })) {
+    const file = path.split(sep).join("/");
+    const count = /^ui\/shared\/Ds/.test(file) ? 0 : bareButtons(readFileSync(new URL(file, new URL("../../", import.meta.url)), "utf8"));
+    if (count) counts[file] = { "ds/bare-button": count };
   }
   return counts;
 }
@@ -134,20 +142,21 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   assert.deepEqual([...literalRules("border-radius", "0 var(--ds-radius-md) / var(--ds-radius-lg)")], []);
   assert.deepEqual([...literalRules("font", "600 13px/20px sans-serif")], ["font-size", "font-weight"]);
   assert.deepEqual([...literalRules("animation", "fade 200ms steps(3)")], ["motion-time", "motion-easing"]);
+  assert.equal(bareButtons('<button type="button">a</button><DsButton /><button>b</button>'), 2);
   assert.deepEqual(compareCounts({ sample: { color: 2, radius: 1 } }, { sample: { color: 1, radius: 2 } }),
     { increases: ["sample radius 1 → 2"], decreases: ["sample color 2 → 1"] });
 
   const baseline = JSON.parse(readFileSync(baselineFile, "utf8")) as Counts;
   const counts = await readCounts();
   const { increases, decreases } = compareCounts(baseline, counts);
-  assert.ok(increases.length === 0, "CSS 字面值计数增加：\n" + increases.join("\n"));
+  assert.ok(increases.length === 0, "设计规则计数增加（请用令牌和 DsButton / DsIconButton）：\n" + increases.join("\n"));
   if (decreases.length > 0) {
     if (args[0] === "--update") {
       writeFileSync(baselineFile, serializeCounts(counts));
-      console.log("已降低 CSS 基线：\n" + decreases.join("\n"));
+      console.log("已降低设计规则基线：\n" + decreases.join("\n"));
     } else {
       console.log("以下计数已降低，请运行 npm run lint:css -- --update：\n" + decreases.join("\n"));
     }
   }
-  console.log("PASS CSS 字面值计数未增加");
+  console.log("PASS 写死的颜色、字号和裸按钮未增加");
 }

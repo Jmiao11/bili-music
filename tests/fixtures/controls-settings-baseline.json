@@ -89,7 +89,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "true",
-          "class": "ds-label is-active",
+          "class": "is-active",
           "data-tids": "3",
           "role": "tab",
           "tabindex": "0",
@@ -103,7 +103,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "ds-label",
+          "class": "",
           "data-tids": "28",
           "role": "tab",
           "tabindex": "-1",
@@ -117,7 +117,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "ds-label",
+          "class": "",
           "data-tids": "31",
           "role": "tab",
           "tabindex": "-1",
@@ -142,7 +142,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "true",
-          "class": "ds-label is-active",
+          "class": "is-active",
           "data-sort-mode": "all",
           "role": "tab",
           "tabindex": "0",
@@ -156,7 +156,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "ds-label",
+          "class": "",
           "data-sort-mode": "single",
           "role": "tab",
           "tabindex": "-1",
@@ -170,7 +170,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "ds-label",
+          "class": "",
           "data-sort-mode": "collection",
           "role": "tab",
           "tabindex": "-1",
@@ -292,23 +292,75 @@
       {
         "tag": "button",
         "attributes": {
-          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
+          "aria-label": "改名",
+          "class": "ds-ib",
           "id": "rename-playlist-button",
+          "title": "改名",
           "type": "button"
         },
         "children": [
-          "改名"
+          {
+            "tag": "svg",
+            "attributes": {
+              "aria-hidden": "true",
+              "class": "ui-icon",
+              "fill": "none",
+              "focusable": "false",
+              "height": "16",
+              "stroke": "currentColor",
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              "stroke-width": "1.75",
+              "viewBox": "0 0 24 24",
+              "width": "16"
+            },
+            "children": [
+              {
+                "tag": "path",
+                "attributes": {
+                  "d": "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"
+                },
+                "children": []
+              }
+            ]
+          }
         ]
       },
       {
         "tag": "button",
         "attributes": {
-          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-btn--danger ds-caption",
+          "aria-label": "删除歌单",
+          "class": "ds-ib",
           "id": "delete-playlist-button",
+          "title": "删除歌单",
           "type": "button"
         },
         "children": [
-          "删除"
+          {
+            "tag": "svg",
+            "attributes": {
+              "aria-hidden": "true",
+              "class": "ui-icon",
+              "fill": "none",
+              "focusable": "false",
+              "height": "16",
+              "stroke": "currentColor",
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              "stroke-width": "1.75",
+              "viewBox": "0 0 24 24",
+              "width": "16"
+            },
+            "children": [
+              {
+                "tag": "path",
+                "attributes": {
+                  "d": "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"
+                },
+                "children": []
+              }
+            ]
+          }
         ]
       }
     ]

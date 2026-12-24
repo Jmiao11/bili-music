@@ -228,19 +228,19 @@ test("delegated columns drag keyboard reset and restart keep all lists untouched
     await pointer(handle("plays"), "pointerdown", 400);
     assert.equal(captured.has(7), true);
     await pointer(h.window, "pointermove", 390);
-    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-plays-width"), "90px");
+    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-plays-width"), "82px");
     assert.equal(h.window.localStorage.getItem("bilibili-music.track-columns"), null);
     await pointer(h.window, "pointerup", 390);
     assert.equal(captured.size, 0);
     await pointer(h.window, "pointermove", 100);
-    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-plays-width"), "90px");
+    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-plays-width"), "82px");
     await nextDomEventTurn(); await h.fire(handle("plays"), "keydown", { key: "ArrowRight" });
-    assert.equal(handle("plays").getAttribute("aria-valuenow"), "98");
+    assert.equal(handle("plays").getAttribute("aria-valuenow"), "90");
     await pointer(handle("plays"), "pointerdown", 500);
     await pointer(h.window, "pointerup", 500);
     await pointer(handle("plays"), "pointerdown", 500);
-    assert.equal(handle("plays").getAttribute("aria-valuenow"), "80");
-    for (const [column, expected, defaultWidth] of [["plays", "90", "80"], ["duration", "82", "72"]] as const) {
+    assert.equal(handle("plays").getAttribute("aria-valuenow"), "72");
+    for (const [column, expected, defaultWidth] of [["plays", "82", "72"], ["duration", "66", "56"]] as const) {
       await pointer(handle(column), "pointerdown", 600);
       await pointer(h.window, "pointermove", 590);
       await pointer(h.window, "pointerup", 590);
@@ -255,16 +255,16 @@ test("delegated columns drag keyboard reset and restart keep all lists untouched
     await pointer(handle("plays"), "pointerdown", 400);
     await pointer(h.window, "pointermove", 390);
     await pointer(h.window, "pointerup", 390);
-    for (const separator of h.doc.querySelectorAll('[data-track-column="plays"]')) assert.equal(separator.getAttribute("aria-valuenow"), "90");
+    for (const separator of h.doc.querySelectorAll('[data-track-column="plays"]')) assert.equal(separator.getAttribute("aria-valuenow"), "82");
     assert.equal(commits, 0); assert.equal(probe.calls, renders);
     assert.equal(h.rowRenders.length, 0); assert.equal(h.regions.length, 0);
     saved = h.window.localStorage.getItem("bilibili-music.track-columns")!;
-    assert.deepEqual(JSON.parse(saved), { title: "auto", uploader: 160, pages: 72, plays: 90, duration: 72 });
+    assert.deepEqual(JSON.parse(saved), { title: "auto", uploader: 132, pages: 64, added: 88, plays: 82, duration: 56 });
   } finally { stop(); h.dispose(); }
   const restored = await fixture({ playback: true, trackColumns: saved });
   try {
-    assert.equal(restored.doc.documentElement.style.getPropertyValue("--track-plays-width"), "90px");
-    assert.equal(restored.doc.querySelector('[data-track-column="plays"]')!.getAttribute("aria-valuenow"), "90");
+    assert.equal(restored.doc.documentElement.style.getPropertyValue("--track-plays-width"), "82px");
+    assert.equal(restored.doc.querySelector('[data-track-column="plays"]')!.getAttribute("aria-valuenow"), "82");
   } finally { restored.dispose(); }
 });
 
@@ -272,7 +272,7 @@ test("invalid column storage falls back without overwriting and cover opens the 
   const { fixture } = await import("./tracks-fixture.ts");
   const h = await fixture({ playback: true, trackColumns: '{"uploader":1}' });
   try {
-    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-uploader-width"), "160px");
+    assert.equal(h.doc.documentElement.style.getPropertyValue("--track-uploader-width"), "132px");
     assert.equal(h.window.localStorage.getItem("bilibili-music.track-columns"), '{"uploader":1}');
     h.store.actions.playbackDisplay.setCurrentTrack({ ...track(1), hasCurrent: true });
     const cover = h.doc.getElementById("open-immersive-cover-button")!;
@@ -385,7 +385,7 @@ test("quality select persists immediately and switches the current track at its 
     h.core.playListItem("ranking", items, nextIndex); await h.microtasks();
     nextIndex = 1 - nextIndex;
     assert.equal(h.doc.getElementById("player-audio-quality")?.textContent ?? null, label);
-    assert.equal(h.node("player-audio-quality").getAttribute("title"), fallback ? "通过兼容通道播放，音质以实际为准" : null);
+    assert.equal(h.node("player-audio-quality").getAttribute("title"), fallback ? "通过兼容通道播放，音质以实际为准" : "当前音质");
     if (fallback) {
       await h.fire(h.node("player-audio-quality"), "click");
       assert.equal(h.node("player-quality-menu").querySelectorAll('[role="menuitemradio"]').length, 4);

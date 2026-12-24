@@ -58,7 +58,7 @@ function projectPlaybackControls(queue: PlaybackQueueSnapshot, session: DeepRead
   const loopLabel = queue.loopMode === "sequence" ? "关闭循环" : queue.loopMode === "list" ? "列表循环" : queue.loopMode === "single" ? "单曲循环" : null;
   return { bvid, hasCurrent: Boolean(current), favorited, favoriteDisabled: !bvid, favoriteTitle: favorited ? "取消喜欢当前歌曲" : "喜欢当前歌曲",
     favoriteText: favorited ? "♥" : "♡", immersiveFavoriteText: favorited ? "♥ 已喜欢" : "♡ 喜欢",
-    queuePosition: `♪${current ? queue.currentIndex + 1 : 0}/${queue.queue.length}`, pagesHidden,
+    queuePosition: `${current ? queue.currentIndex + 1 : 0}/${queue.queue.length}`, pagesHidden,
     pagesText: pagesHidden ? "" : `P${page}/${pageCount}`, pagesLabel: pagesHidden ? "查看分P" : `查看分P，当前第 ${page} 个，共 ${pageCount} 个`,
     loopLabel, loopMode: queue.loopMode, loopActive: queue.loopMode !== "sequence", shuffle: queue.shuffle };
 }

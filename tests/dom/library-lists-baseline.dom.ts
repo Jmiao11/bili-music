@@ -78,7 +78,7 @@ test("library list DOM switching playlists changes selected card tracks and acti
 test("library list DOM unavailable markers and badges retain content refresh timing", () => run(async h => {
   await seed(h); h.store.actions.library.markUnavailable(track(1).bvid, "不可用");
   assert.equal(h.nodes.favoritesList.querySelector(".track-unavailable"), null); h.store.actions.library.refreshViews();
-  for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) { assert.equal(host.children[0].classList.contains("is-unavailable"), true); assert.equal(host.querySelector(".track-unavailable")?.textContent, "!"); }
+  for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) { assert.equal(host.children[0].classList.contains("is-unavailable"), true); assert.equal(host.querySelector(".track-unavailable")?.textContent, "已失效"); assert.equal(host.querySelector(".track-unavailable")?.getAttribute("title"), "不可用"); }
   h.store.actions.pages.remember(track(1).bvid, videoMeta); for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) assert.equal(host.querySelector(".track-badges")?.firstElementChild?.textContent, "2P");
 }));
 

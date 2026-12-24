@@ -56,18 +56,18 @@ test("Stage 6 unified headers, Play All / Shuffle Play, single count, and condit
   ];
   setupLibraryHarness(h, items, [{ id: "p1", name: "测试歌单", createdAt: "1", items: items.map(videoEntry) }]);
 
-  // Favorites: Play All, Shuffle Play, single count, normalized display title (raw stored unchanged), two-line title cell, no uploader column, pages column hidden until a row has pages or a collection
+  // Favorites: Play All, Shuffle Play, single count, normalized display title (raw stored unchanged), uploader column, pages column hidden until a row has pages or a collection
   await h.fire(h.doc.querySelector('#sidebar [data-view="favorites"]')!, "click");
   assert.equal(h.doc.querySelector("#favorites-list-columns .column-pages"), null);
-  assert.equal(h.doc.querySelector("#favorites-list-columns .column-uploader"), null);
-  assert.equal(h.doc.querySelector("#favorites-count")?.textContent, "3 首");
+  assert.equal(h.doc.querySelector("#favorites-list-columns .column-uploader")?.textContent, "UP 主");
+  assert.equal(h.doc.querySelector("#favorites-count")?.textContent, "3 首 · 3 分钟");
   assert.equal(h.doc.querySelector("#view-favorites .ds-input-count"), null, "unfiltered bar does not duplicate count");
   assert.equal(h.doc.querySelector("#favorites-list .track-title-cell .track-title")?.textContent, "Math Title");
   assert.equal(h.store.getState().library.favorites[0].kind === "video" ? h.store.getState().library.favorites[0].video.title : "", "𝐌𝐚𝐭𝐡 𝐓𝐢𝐭𝐥𝐞");
   assert.equal(h.doc.querySelector("#favorites-list .track-title-cell .track-up")?.getAttribute("title"), "非常非常长的UP主名称测试悬停全名");
 
   const favButtons = [...h.doc.querySelectorAll<HTMLButtonElement>("#view-favorites .library-hero-actions button")];
-  assert.deepEqual(favButtons.map(b => b.textContent?.trim()), ["播放全部", "随机播放"]);
+  assert.deepEqual(favButtons.map(b => b.textContent?.trim()), ["播放", "随机播放"]);
   await h.fire(favButtons[0], "click");
   assert.equal(h.store.getState().playbackQueue.queueSource, "favorites");
   assert.equal(h.store.getState().playbackQueue.queue.length, 3);
@@ -80,7 +80,7 @@ test("Stage 6 unified headers, Play All / Shuffle Play, single count, and condit
   assert.ok(h.doc.querySelector("#recent-list-columns"));
   assert.equal(h.doc.querySelector("#recent-list-columns .column-pages"), null);
   const recentButtons = [...h.doc.querySelectorAll<HTMLButtonElement>("#view-recent .library-hero-actions button")];
-  assert.deepEqual(recentButtons.map(b => b.textContent?.trim()), ["播放全部", "随机播放"]);
+  assert.deepEqual(recentButtons.map(b => b.textContent?.trim()), ["播放", "随机播放"]);
   await h.fire(recentButtons[0], "click");
   assert.equal(h.store.getState().playbackQueue.queueSource, "recent");
 
@@ -92,12 +92,12 @@ test("Stage 6 unified headers, Play All / Shuffle Play, single count, and condit
   assert.equal(activeSidebarItems.length, 1, "only the active playlist item is highlighted in sidebar");
   assert.ok(activeSidebarItems[0].classList.contains("sidebar-playlist"));
   assert.ok(activeSidebarItems[0].classList.contains("is-selected"));
-  const playlistPlayAll = [...h.doc.querySelectorAll<HTMLButtonElement>("#view-playlists .library-hero-actions button")].find(b => b.textContent?.trim() === "播放全部")!;
+  const playlistPlayAll = [...h.doc.querySelectorAll<HTMLButtonElement>("#view-playlists .library-hero-actions button")].find(b => b.textContent?.trim() === "播放")!;
   await h.fire(playlistPlayAll, "click");
   assert.equal(h.store.getState().playbackQueue.queueSource, "playlist");
 });
 
-test("Stage 6 pages column appears only when rows have pages or collections and badges live in the sub-line", async t => {
+test("Stage 6 pages column appears only when rows have pages or collections and badges live in their own column", async t => {
   const h = await fixture({ playback: true }); t.after(h.dispose);
   const items = [track(1), track(2)];
   setupLibraryHarness(h, items, []);
@@ -114,8 +114,7 @@ test("Stage 6 pages column appears only when rows have pages or collections and 
   assert.equal(surface.classList.contains("has-pages-column"), true);
   const badges = h.doc.querySelector("#favorites-list .track-badges")!;
   assert.equal(badges.textContent, "2P");
-  assert.equal(badges.parentElement?.className, "track-sub-line");
-  assert.equal(badges.previousElementSibling?.className, "track-up-line");
+  assert.equal(badges.parentElement, h.doc.querySelector("#favorites-list .track-row"));
   assert.equal(h.doc.querySelector("#favorites-list .track-up-line .track-up")?.textContent, "作者");
   assert.equal(h.doc.querySelector("#favorites-list .track-row:nth-child(2) .track-badges"), null);
 });

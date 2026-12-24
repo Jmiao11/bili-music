@@ -797,7 +797,7 @@ test("待确认时先显示人工字幕，一键确认改用歌词，没有人�
   assert.equal(h.node("lyrics-source").textContent?.trim(), "B 站字幕 · 中文自动");
   assert.equal(h.node("lyrics-lines").textContent, "人工");
   const confirm = h.doc.querySelector<HTMLButtonElement>(".lyrics-pending-card button")!;
-  assert.match(confirm.textContent!, /一键确认/);
+  assert.match(confirm.textContent!, /确认使用/);
   await h.fire(confirm, "click");
   assert.equal(h.node("lyrics-lines").textContent, "确认歌词");
   assert.match(h.node("lyrics-source").textContent!, /LRCLIB · 逐行/);
