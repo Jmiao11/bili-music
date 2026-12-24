@@ -10,7 +10,7 @@
 - 先查[改功能指南](docs/where-to-change.md)，只读相关的代码和文档。
 - 优先复用现有组件和代码。重大改造前，先看成熟开源项目的源码；许可兼容的可以复用，不兼容的只参考思路。
 - 同一规则只写在一处，其他地方引用。先改现有文档，再考虑新增；过时内容直接删，历史看 Git。
-- 界面改动先看[设计系统](docs/design/system/README.md)和[界面规则](docs/ui-spec.md)，设计数值以 `tokens.json` 为准，新样式使用 `var(--ds-*)` 和 `.ds-*`。
+- 界面改动先看[设计系统](docs/design/system/README.md)和[界面规则](docs/ui-spec.md)，设计数值以 `tokens.json` 为准，必须使用令牌和公共组件。
 
 ## 技术约束
 

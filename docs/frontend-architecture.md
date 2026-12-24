@@ -112,7 +112,7 @@ C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collec
 | G0、HTML精确比较、平台产物一致、开发入口 | verify:dist及其内置错误脚本/标签反例，real-module-startup来源与覆盖探针 |
 | 安全隐私与固化边界 | settings-privacy、备份/Rust日志隐私、media-volume-ownership、播放控制/请求/会话/mini宿主守卫 |
 
-G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 499 条、首个 `trackchange` 的零基索引 226，Git/LF SHA256 为 `c5f80a2468e3742fcfae743964f8e64ded19169b75c9673ebf943c7bb9ad7225`（新增错误日志的 `window` `error`、`unhandledrejection` 监听与「导出诊断信息」按钮的 `click` 监听，其余 496 条逐项不变）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
+G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 509 条、首个 `trackchange` 的零基索引 236，Git/LF SHA256 为 `5b7fc34b61ff9a07d9bfe38ab4482fc44e0ee9adc7f11f63d16fef0237ef3bc3`（相对上一版：新增四个无 id 按钮和沉浸页「更多」按钮的 `click` 监听，以及三组判断表头是否停住的 IntersectionObserver；去掉沉浸页「在 B 站打开」的 `click` 监听；播放栏与沉浸页按钮的安装先后随模板顺序变化；播放、请求、媒体、`trackchange` 和跨窗监听的相对顺序不变）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
 
 列宽展示和设置初始化见[列宽规格](design/track-columns.md)。表头 ARIA 由 Vue 管理，拖动只投影文档根变量并刷新表头。
 
@@ -136,17 +136,17 @@ settings-view.ts 沿既有回调将外观状态交给 dynamic-background.ts，�
 
 迷你窗复用既有主题同步通道，在image主题负载增加非持久化imageScheme。图片解码完成后通知既有背景订阅者，方案变更仍由原帧合并发送，不新增通道/监听。迷你窗Vue根按负载绑定方案与显示档位，和主窗使用同一专用前景/遮罩公式；非image负载结构不变。离屏读图失败和迟到结果仍受版本号保护。
 
-### UI-6 浮层与列宽原生端口
+### 浮层与列宽原生端口
 
-AppShell装配稳定observeFloatingSurface回调，FloatingBackdrop以typed ref交回自己的节点。几何控制器仅观察parentElement，以同一个捕获阶段scroll监听处理自身及正文后代滚动并调用既有refreshPresentation；不提交store、不改FIX-1、不新增启动阶段。背景装饰只在浮层打开时挂载，隐藏时清理；浮层背板相对已定位的宿主绝对定位，裁剪为宿主可绘制区域；即使祖先带单位 transform，也不会用视口 inset 裁宿主坐标。测量后由 Vue 投影视口背景偏移与可见性，不再单独采样前景，也不由控制器写宿主。交互式主题切换准备离屏图片/封面后同步提交，html 的 theme-switching 类只保留一次绘制，启动初态沿用同步入口。新增条件ResizeObserver和局部scroll经UI-6单项授权；dark启动未挂载背景，G0事件不增减。Image/canvas离屏端口未新增。
+浮层用不透明底色，不测量几何，也不挂背景副本。交互式主题切换准备离屏图片/封面后同步提交，html 的 theme-switching 类只保留一次绘制，启动初态沿用同步入口。
+
+封面取色在 `cover-colors.ts`：对 320px 封面离屏采样一次，把播放栏、浮层和沉浸页要用的颜色写到文档根变量；迟到的结果丢弃，取不到时清空变量。写入点登记在 native-writes。
 
 UI-12 起，track-columns.ts 读取所选固定列的实际宽度作为拖动起点，复用指针捕获、表头委托事件及拖动期间的 window 监听。松开后保存所选列，沿用既有偏好格式。标题和其他列的宽度由共享 CSS 模板计算。
 
 搜索页激活后绑定历史输入与关闭事件。再次点击当前搜索侧栏项时，由搜索控制器将结果容器的 `scrollTop` 置为 0，并同步分页滚动基准。
 
-FloatingBackdrop仅为公开Vue生命周期/ref导入新增一条精确vueImports登记；未放宽其他SFC的导入或原生写权。
-
-操作菜单统一由 `DsMenu` 承接 Reka UI：按钮触发用 DropdownMenu 并以按钮元素为锚点，右键用 ContextMenu 并以指针坐标为锚点。定位、翻转、边界避让、键盘导航和外部点击由 Reka 处理。`DsMenu` 只负责打开时聚焦、关闭时同步归还焦点，以及触发位置随列表滚走时收起。`track-context-menu.ts` 与 `playbackDisplay.audioQualityMenu` 只保存打开状态，不保存坐标。Reka 移动菜单时只改外层元素的 style，observeFloatingSurface 为此增加条件 MutationObserver，关闭时断开。音质菜单只调用既有音质设置 action，不进入播放/取流状态机。
+操作菜单统一由 `DsMenu` 承接 Reka UI：按钮触发用 DropdownMenu 并以按钮元素为锚点，右键用 ContextMenu 并以指针坐标为锚点。定位、翻转、边界避让、键盘导航和外部点击由 Reka 处理。`DsMenu` 只负责打开时聚焦、关闭时同步归还焦点，以及触发位置随列表滚走时收起。`track-context-menu.ts` 与 `playbackDisplay.audioQualityMenu` 只保存打开状态，不保存坐标。音质菜单只调用既有音质设置 action，不进入播放/取流状态机。
 
 ### Q-3b 播放队列抽屉
 

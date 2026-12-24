@@ -8,7 +8,7 @@ UI 任务先查[设计系统](design/system/README.md)与[现行界面规则](ui
 
 | 功能 | 状态切片 | 界面 | 流程/副作用 | 主要测试 |
 |---|---|---|---|---|
-| 现行界面变量、外壳、四页与行/播放栏 | 沿用既有切片 | [现行界面规则](ui-spec.md)、styles/tokens.css、styles.css、AppShell、Sidebar、TrackRow、PlaybackBar、app/components/Icon.vue | 仅展示与变量映射，不改控制器；侧栏保留 220/72px | tracks-baseline.dom、playback-tree.dom、verify:dist（G0 不变） |
+| 现行界面变量、外壳、四页与行/播放栏 | 沿用既有切片 | [现行界面规则](ui-spec.md)、styles/shell.css（侧栏、播放栏）、styles/tracks.css（列表、页头）、styles/immersive.css（沉浸页）、styles.css（其余）、AppShell、Sidebar、TrackRow、PlaybackBar、app/components/Icon.vue | 仅展示与变量映射，不改控制器；侧栏保留 220/72px | tracks-baseline.dom、playback-tree.dom、verify:dist（G0 不变） |
 | 曲目列宽/分P列 | 独立表头显示模型（非业务store） | TrackColumns、TrackRow；[列宽规格](design/track-columns.md) | app/track-columns.ts，appearance原设置初始化；track-column-state校验 | track-column-state、playback-tree.dom、G0 |
 | 动态背景 | 组件本地显示投影，不新增业务store切片 | features/settings/components/DynamicBackground.vue | features/settings/dynamic-background.ts取色/取消 | native-writes-baseline.dom、dynamic-background.dom |
 | 页面导航/外壳/提示优先级 | 现有home/search/library/settings；本地动画阶段 | AppShell、Sidebar、WindowTitlebar | app/shell-projection.ts、app/shell-stages.ts、app/sidebar.ts、app/window-controls.ts；platform/main-window-refs.ts只回传节点 | native-writes-baseline.dom、controls-settings-characterization.dom、pages/library浮层测试 |
