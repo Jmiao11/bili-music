@@ -2,13 +2,14 @@
 import DsButton from "../../../shared/DsButton.vue";
 import { computed, onMounted, onUnmounted, shallowRef, watch } from "vue";
 import DsSelect from "../../../shared/DsSelect.vue";
-import { choiceId } from "../subtitles.ts";
+import { lyricsSources } from "../subtitles.ts";
 import Icon from "../../../app/components/Icon.vue";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { LyricsDisplaySnapshot } from "../lyrics-display-state.ts";
 import { readLyricFrame, subscribeLyricFrame } from "../lyric-frame.ts";
 import { formatCandidateDuration } from "../lyric-timeline.ts";
 import type { PlaybackCallbacks } from "../../playback/root-playback.ts";
+import LyricsEmpty from "./LyricsEmpty.vue";
 import LyricsMatchPanel from "./LyricsMatchPanel.vue";
 
 const props = defineProps<{
@@ -56,29 +57,12 @@ const showPendingCard = computed(() =>
   !props.model.matchPanelOpen &&
   Boolean(props.model.bestCandidate),
 );
-const showEmptyActions = computed(() =>
-  props.visible &&
-  !hasSyncedLyrics.value &&
-  !hasPlainLyrics.value &&
-  !props.model.matchPanelOpen &&
-  !showPendingCard.value &&
-  props.model.status !== "loading" &&
-  props.model.status !== "idle",
-);
+const isEmpty = computed(() => !hasSyncedLyrics.value && !hasPlainLyrics.value && !showPendingCard.value);
 const offsetActive = computed(() => props.model.offsetMs !== 0);
 
 const subtitles = computed(() => props.model.subtitles);
-const aiEntry = computed(() => !showPendingCard.value && !subtitles.value.musicLabel && !subtitles.value.active &&
-  subtitles.value.choices.length === 1 && subtitles.value.choices[0].ai ? subtitles.value.choices[0] : undefined);
-const sources = computed(() => {
-  const { choices, musicLabel, manual } = subtitles.value;
-  return [
-    ...(musicLabel ? [{ value: "music", label: musicLabel }] : []),
-    ...choices.map(c => ({ value: choiceId(c), label: `${c.ai ? "B 站 AI 字幕" : "B 站字幕"} · ${c.label}` })),
-    ...(manual ? [{ value: "auto", label: "恢复自动选择" }] : []),
-  ];
-});
-const showSources = computed(() => props.visible && !props.model.matchPanelOpen && sources.value.length > 0 && !aiEntry.value);
+const sources = computed(() => lyricsSources(subtitles.value).options);
+const showSources = computed(() => props.visible && !isEmpty.value && !props.model.matchPanelOpen && sources.value.length > 0);
 const timingSource = computed(() => {
   const { userCalibrated, matchInfo, timeScale } = props.model;
   if (userCalibrated) return "手动";
@@ -150,10 +134,7 @@ const vSync = {};
       :visible="visible"
     />
 
-    <div v-if="visible && !model.matchPanelOpen && (aiEntry || subtitles.message)" class="lyrics-status-banner">
-      <span v-if="subtitles.message" role="status">{{ subtitles.message }}</span>
-      <DsButton v-sync v-if="aiEntry" id="lyrics-ai-subtitle" size="sm" @click="callbacks.chooseLyricsSource(choiceId(aiEntry))">查看 B 站 AI 字幕 · {{ aiEntry.label }}</DsButton>
-    </div>
+    <div v-if="visible && !isEmpty && !model.matchPanelOpen && subtitles.message" class="lyrics-status-banner" role="status">{{ subtitles.message }}</div>
     <div v-if="showDeviationBanner" class="lyrics-status-banner" role="note">
       <Icon name="info" :size="14" />
       <span>复用原曲歌词，时间轴可能存在偏差</span>
@@ -260,30 +241,7 @@ const vSync = {};
         </div>
       </div>
 
-      <p
-        id="lyrics-placeholder"
-        class="lyrics-placeholder"
-        :class="{
-          'is-loading': model.status === 'loading',
-          'is-plain-label': hasPlainLyrics,
-          'is-suppressed': showPendingCard,
-        }"
-      >{{ model.placeholder }}</p>
-
-      <div v-if="showEmptyActions" class="lyrics-empty-actions">
-        <DsButton size="sm" @click="callbacks.openLyricsMatchPanel(true)">
-          <Icon name="search" :size="14" />
-          <span>手动匹配</span>
-        </DsButton>
-        <DsButton size="sm" variant="quiet" @click="callbacks.rematchLyrics()">
-          <Icon name="refresh" :size="14" />
-          <span>重新匹配</span>
-        </DsButton>
-        <DsButton size="sm" variant="quiet" v-if="!model.aiRetryHidden" @click="callbacks.retryLyricsAi()">
-          <Icon name="sparkles" :size="14" />
-          <span>用 AI 再试</span>
-        </DsButton>
-      </div>
+      <LyricsEmpty v-show="isEmpty" text-id="lyrics-placeholder" :model="model" :callbacks="callbacks" :visible="visible && isEmpty && !model.matchPanelOpen" />
 
       <DsButton size="sm"
         v-if="visible && hasSyncedLyrics && !model.full && model.userScrolling && !model.matchPanelOpen"

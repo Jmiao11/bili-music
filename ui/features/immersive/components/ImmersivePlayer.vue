@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import DsButton from "../../../shared/DsButton.vue";
 import DsIconButton from "../../../shared/DsIconButton.vue";
-import { computed, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, onUnmounted, shallowRef, useTemplateRef, watch } from "vue";
 import Icon from "../../../app/components/Icon.vue";
 import CommentPanel from "../../interactions/CommentPanel.vue";
-import type { InteractionSnapshot } from "../../interactions/interaction-state.ts";
+import { interactionCounts, type InteractionSnapshot } from "../../interactions/interaction-state.ts";
 import type { AccountCallbacks } from "../../account/account-port.ts";
 import LyricsDisplay from "./LyricsDisplay.vue";
-import { normalizeDisplayTitle, parseLocalTrackIdentity } from "../../../shared/track-utils.ts";
+import LyricsEmpty from "./LyricsEmpty.vue";
+import { createSpring } from "../../../shared/spring.ts";
+import { formatPlayCount, formatPubdate, normalizeDisplayTitle, parseLocalTrackIdentity } from "../../../shared/track-utils.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../../playback/root-playback.ts";
@@ -37,6 +39,18 @@ const bv = computed(() => props.display.currentTrack.bvid);
 const entry = computed(() => props.interactions.videos[bv.value]);
 const video = computed(() => entry.value?.video);
 const status = computed(() => entry.value?.status);
+const counts = computed(() => interactionCounts(entry.value));
+// 评论打开后以列表给的总数为准，自己发出或删掉的也算在内。
+const replies = computed(() => (props.interactions.bvid === bv.value && props.interactions.pages[""]?.page ? props.interactions.pages[""].total : video.value?.replies) ?? undefined);
+const big = (value?: number) => value === undefined ? "" : formatPlayCount(value);
+function spoken(name: string, value?: number) {
+  const label = value === undefined ? name : `${name}，${big(value)}`;
+  return { "aria-label": label, title: label };
+}
+const videoFacts = computed(() => [
+  video.value?.plays != null && `${big(video.value.plays)} 次播放`,
+  video.value?.published && formatPubdate(video.value.published),
+].filter(Boolean).join(" · "));
 const blocked = computed(() => !!props.mid && (!status.value || entry.value.loading || entry.value.busy));
 const showing = computed(() => props.interactions.open && props.interactions.bvid === bv.value);
 function comments(open: boolean) {
@@ -100,13 +114,16 @@ const hasOriginDiff = computed(() =>
   ),
 );
 
-const isCenteredMode = computed(() => !showing.value &&
-  props.lyrics.lines.length === 0 &&
-  props.lyrics.plainLines.length === 0 &&
-  !props.lyrics.matchPanelOpen &&
-  !props.lyrics.bestCandidate && !props.lyrics.subtitles.choices.length && !props.lyrics.subtitles.message &&
-  (props.lyrics.status === "skip" || props.lyrics.status === "none" || props.lyrics.status === "idle"),
-);
+/* 左栏居中还是让出右栏：右侧有内容时马上让位；没有内容时，等歌词和字幕都有结论才居中，之前保持原样，不来回切。 */
+const sideFilled = computed(() => showing.value || props.lyrics.matchPanelOpen || props.lyrics.lines.length > 0 ||
+  props.lyrics.plainLines.length > 0 || Boolean(props.lyrics.bestCandidate));
+const lyricsSettled = computed(() => !props.display.currentTrack.hasCurrent || props.lyrics.status === "blocked" ||
+  props.lyrics.status !== "loading" && props.lyrics.status !== "idle" && props.lyrics.subtitles.checked);
+const layout = computed<Readonly<{ bvid: string; centered: boolean }>>(old => ({
+  bvid: bv.value,
+  centered: !sideFilled.value && (lyricsSettled.value || Boolean(old?.centered) && (visible.value || old?.bvid === bv.value)),
+}));
+const isCenteredMode = computed(() => layout.value.centered);
 
 const mobilePreviewLyric = computed(() => {
   if (props.lyrics.lines.length > 0) {
@@ -186,24 +203,43 @@ function settleField(id: number): void {
   if (fields.value.at(-1)?.id === id) fields.value = fields.value.slice(-1).map(field => ({ ...field, entering: false }));
 }
 
-/* 封面从播放栏飞到这里：只量一次起点和终点，中间全由 --imm-v 从 0 到 1 推出来，中途反向也接得上。 */
-const flight = shallowRef<Record<string, number> | null>(null);
-watch(() => props.display.presentation.immersiveOpen, () => {
-  if (flight.value) return;
-  const from = document.getElementById("thumbnail")?.getBoundingClientRect(), to = art.value?.getBoundingClientRect();
-  if (!from?.width || !to?.width || !covers.value.length) return;
-  flight.value = {
-    "--ax": from.x + from.width / 2, "--ay": from.y + from.height / 2, "--aw": from.width, "--ah": from.height,
-    "--bx": to.x + to.width / 2, "--by": to.y + to.height / 2, "--bw": to.width, "--bh": to.height,
-  };
+/* 展开和收起：--imm-v 由弹簧推动，中途反向保留速度。封面每帧重新量起点和落点，左栏移动时跟着转向，不会跳。 */
+const moving = shallowRef(false);
+const flying = computed(() => moving.value && covers.value.length > 0);
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function drawFlight(value: number): void {
+  const host = root.value, from = document.getElementById("thumbnail")?.getBoundingClientRect(), to = art.value?.getBoundingClientRect();
+  if (!host) return;
+  host.style.setProperty("--imm-v", value.toFixed(5));
+  if (!from?.width || !to?.width) return;
+  for (const [name, box] of [["a", from], ["b", to]] as const) {
+    host.style.setProperty(`--${name}x`, (box.x + box.width / 2).toFixed(2));
+    host.style.setProperty(`--${name}y`, (box.y + box.height / 2).toFixed(2));
+    host.style.setProperty(`--${name}w`, box.width.toFixed(2));
+    host.style.setProperty(`--${name}h`, box.height.toFixed(2));
+  }
+}
+function settleFlight(): void {
+  moving.value = false;
+  root.value?.style.removeProperty("--imm-v");
+  props.callbacks.immersiveSettled();
+}
+const flight = createSpring(drawFlight, settleFlight);
+watch(() => props.display.presentation.immersiveOpen, open => {
+  const target = Number(open);
+  if (reduced()) {
+    flight.set(target);
+    moving.value = false;
+    root.value?.style.removeProperty("--imm-v");
+    return;
+  }
+  moving.value = true;
+  flight.to(target);
 });
+onUnmounted(() => flight.set(0));
 watch(() => props.display.presentation.immersiveOpen, open => {
   if (open && !root.value?.contains(document.activeElement)) root.value?.querySelector<HTMLElement>(".immersive-sheet")?.focus({ preventScroll: true });
 }, { flush: "post" });
-function settleFlight(event: TransitionEvent): void {
-  if (event.target === root.value) flight.value = null;
-  props.callbacks.immersiveTransition(event);
-}
 // 插槽里的文字要跟父组件同步更新。
 const vSync = {};
 </script>
@@ -219,12 +255,13 @@ const vSync = {};
       'is-playing': display.buttonPlaying,
       'is-centered-mode': isCenteredMode,
       'is-mobile-lyrics': mobileTab === 'lyrics',
-      'is-flying': flight,
+      'is-moving': moving,
+      'is-flying': flying,
       'is-long': primaryTitle.length > 17,
     }"
-    :style="{ ...flight, '--dir': trackDirection(queue) }"
+    :style="{ '--dir': trackDirection(queue) }"
     :aria-hidden="!display.presentation.immersiveOpen"
-    @transitionend="settleFlight"
+    @transitionend.self="callbacks.immersiveSettled()"
     @click="callbacks.immersiveBackdrop($event)"
   >
     <div class="immersive-backdrop" data-close-immersive="true" aria-hidden="true">
@@ -321,6 +358,7 @@ const vSync = {};
             <div v-if="visible && originOpen && (hasOriginDiff || video)" class="immersive-origin-card" role="region" aria-label="原始视频信息">
               <p class="immersive-origin-title">{{ rawVideoTitle }}</p>
               <p v-if="partTitle" class="immersive-origin-part">分 P：{{ partTitle }}</p>
+              <p v-if="videoFacts" class="immersive-origin-part">{{ videoFacts }}</p>
               <p class="immersive-origin-meta">
                 <img v-if="video?.avatar" class="bili-avatar" :src="video.avatar" referrerpolicy="no-referrer" alt="" />
                 <span>UP 主：{{ video?.name || rawUploader || '—' }}</span>
@@ -378,33 +416,27 @@ const vSync = {};
             </div>
 
             <div v-if="visible && bv" class="bili-actions" role="group" aria-label="B 站互动">
-              <button type="button" :aria-pressed="status?.liked" :disabled="blocked"
+              <button type="button" v-bind="spoken(status?.liked ? '已点赞' : '点赞', counts.likes)" :aria-pressed="status?.liked" :disabled="blocked"
                 @click="account.interactions.write(bv, { kind: 'like', active: !status?.liked })">
-                <Icon :key="String(status?.liked)" name="thumbsUp" class="ds-icon-swap" :class="{ 'is-solid': status?.liked }" :size="18" />{{ status?.liked ? '已点赞' : '点赞' }}
+                <Icon :key="String(status?.liked)" name="thumbsUp" class="ds-icon-swap" :class="{ 'is-solid': status?.liked }" :size="18" />{{ big(counts.likes) || (status?.liked ? '已点赞' : '点赞') }}
               </button>
-              <button type="button" :disabled="blocked || video?.uid === String(mid) || (status && video && status.coins >= video.limit)" :aria-pressed="!!status?.coins"
+              <button type="button" v-bind="spoken(status?.coins ? `已投 ${status.coins} 枚硬币` : '投币', counts.coins)" :disabled="blocked || video?.uid === String(mid) || (status && video && status.coins >= video.limit)" :aria-pressed="!!status?.coins"
                 @click="account.interactions.dialog(bv, 'coin')">
-                <Icon name="coins" :size="18" />{{ status?.coins ? '已投 ' + status.coins : '投币' }}
+                <Icon name="coins" :size="18" />{{ big(counts.coins) || (status?.coins ? '已投 ' + status.coins : '投币') }}
               </button>
-              <button type="button" aria-label="收藏到 B 站" title="收藏到 B 站" :aria-pressed="status?.saved" :disabled="blocked"
+              <button type="button" v-bind="spoken(status?.saved ? '已收藏到 B 站' : '收藏到 B 站', counts.favorites)" :aria-pressed="status?.saved" :disabled="blocked"
                 @click="account.interactions.dialog(bv, 'save')">
-                <Icon :key="String(status?.saved)" name="star" class="ds-icon-swap" :class="{ 'is-solid': status?.saved }" :size="18" />{{ status?.saved ? '已收藏' : '收藏' }}
+                <Icon :key="String(status?.saved)" name="star" class="ds-icon-swap" :class="{ 'is-solid': status?.saved }" :size="18" />{{ big(counts.favorites) || (status?.saved ? '已收藏' : '收藏') }}
               </button>
-              <button type="button" :aria-pressed="showing" @click="comments(!showing)"><Icon name="message" :class="{ 'is-solid': showing }" :size="18" />评论</button>
+              <button type="button" v-bind="spoken('评论', replies)" :aria-pressed="showing" @click="comments(!showing)"><Icon name="message" :class="{ 'is-solid': showing }" :size="18" />{{ big(replies) || '评论' }}</button>
             </div>
             <div v-if="visible && entry?.error && !showing" class="ds-caption" role="status">
               {{ entry.error }}
               <DsButton v-if="mid || !video" variant="quiet" @click="account.interactions.inspect(bv, true)">刷新状态</DsButton>
             </div>
+            <LyricsEmpty v-if="visible && isCenteredMode" class="immersive-centered-footer" :model="lyrics" :callbacks="callbacks" visible />
           </div>
 
-          <div v-if="visible && isCenteredMode" class="immersive-centered-footer">
-            <span class="immersive-centered-status">{{ lyrics.placeholder }}</span>
-            <div v-if="lyrics.status !== 'loading'" class="immersive-centered-actions">
-              <DsButton size="sm" @click="callbacks.openLyricsMatchPanel(true)"><Icon name="search" :size="14" />手动匹配歌词</DsButton>
-              <DsButton v-if="!lyrics.aiRetryHidden" size="sm" variant="quiet" @click="callbacks.retryLyricsAi()"><Icon name="sparkles" :size="14" />用 AI 再试</DsButton>
-            </div>
-          </div>
         </div>
 
         <CommentPanel v-if="visible && bv && interactions.bvid === bv && (showing || interactions.pages[''])"
@@ -420,7 +452,7 @@ const vSync = {};
       </div>
     </div>
 
-    <div v-if="flight" class="immersive-hero" aria-hidden="true">
+    <div v-if="flying" class="immersive-hero" aria-hidden="true">
       <div class="immersive-hero-shadow"></div>
       <img class="immersive-hero-cover" referrerpolicy="no-referrer" :src="covers.at(-1)?.url" alt="" />
     </div>

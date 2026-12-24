@@ -88,7 +88,7 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 ### 视频互动与评论（8b）
 
-`interaction_video` 按 BV 读取公开稿件信息和真实作者。`interaction_status`、`interaction_balance`、`interaction_folders` 使用账号代际查询互动状态、余额和自建收藏夹中的选中位置。`interaction_comments` 按登录状态、视频、排序、页码与可选根评论读取。视频、作者、评论和收藏夹 ID 均为十进制字符串。
+`interaction_video` 按 BV 读取公开稿件信息和真实作者，并带回同一响应里的播放、点赞、投币、收藏、评论数和发布时间（秒）。缺失或异常的数值为 `null`，前端不显示。`interaction_status`、`interaction_balance`、`interaction_folders` 使用账号代际查询互动状态、余额和自建收藏夹中的选中位置。`interaction_comments` 按登录状态、视频、排序、页码与可选根评论读取。视频、作者、评论和收藏夹 ID 均为十进制字符串。
 
 `interaction_write` 接收账号代际、BV、稿件 ID 和单一操作。Rust 复核目标、使用当前凭据提交一次。投币成功时返回接口提供的附加点赞结果（布尔值），无此字段及其余操作成功时返回 null。验证挑战立即停止，结果不明时只回查。评论文本不解析 HTML，`open_comment_link` 仅允许不含凭据的 HTTP(S) 网页。命令字段见 [CommandMap](../types/command-contract.d.ts)。
 

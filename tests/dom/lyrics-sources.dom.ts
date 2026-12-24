@@ -686,8 +686,11 @@ test("automatic display prefers human subtitles and only shows AI after opting i
   changeTrack(h, track(1).bvid, 22); await h.microtasks();
   assert.equal(model().lines.length, 0);
   assert.equal(h.calls.filter(c => c.command === "get_subtitle_lines").length, 1);
+  // 提示、AI 字幕和手动匹配在同一组里，左栏保持居中。
+  const footer = h.doc.querySelector(".is-centered .immersive-centered-footer")!;
+  assert.match(footer.textContent ?? "", /暂无歌词.*查看 B 站 AI 字幕.*手动匹配.*重新匹配/s);
+  await h.fire(footer.querySelector(".lyrics-ai-subtitle")!, "click");
   assert.ok(!h.doc.querySelector(".immersive-content.is-centered"));
-  await h.fire(h.node("lyrics-ai-subtitle"), "click");
   assert.equal(model().lines[0].text, "生成");
   changeTrack(h, track(2).bvid, 33); await h.microtasks();
   assert.equal(model().subtitles.active?.ai, true);
@@ -834,4 +837,31 @@ test("旧字幕偏好迁到对应分 P，迟到的字幕不能覆盖新选择", 
   assert.equal(button.textContent?.trim(), "QQ 音乐 · 逐字");
   assert.equal(storage.getItem(key), "music");
   assert.equal(h.store.getState().lyricsDisplay.lines[0].text, "Ａ保留正文");
+});
+
+test("左栏等歌词和字幕都有结论才居中，等待期间不来回切", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const lyrics = [deferred(), deferred()], subtitles = [deferred(), deferred()];
+  h.reply(async (command, args) => {
+    const at = args.cid === 11 ? 0 : 1;
+    if (command === "resolve_lyrics") return lyrics[at].promise;
+    if (command === "list_subtitles") return subtitles[at].promise;
+    return responses()(command);
+  });
+  const seen: boolean[] = [];
+  const centered = () => h.doc.querySelector(".immersive-content")!.classList.contains("is-centered");
+  h.store.subscribe(() => { if (seen.at(-1) !== centered()) seen.push(centered()); });
+  setCurrentTrack(h, "没有歌词的歌");
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.equal(centered(), false);
+  lyrics[0].resolve({ status: "none", lyrics: null, offset_ms: 0 }); await h.microtasks();
+  assert.equal(centered(), false);
+  subtitles[0].resolve({ choices: [ai] }); await h.microtasks();
+  assert.equal(centered(), true);
+  // 下一首还在加载时保持居中，有了歌词再让位。
+  changeTrack(h, track(1).bvid, 22); await h.microtasks();
+  assert.equal(centered(), true);
+  lyrics[1].resolve({ status: "auto", offset_ms: 0, lyrics: { hasLyric: true, lines: [{ time: 0, text: "有歌词" }] } }); await h.microtasks();
+  assert.equal(centered(), false);
+  assert.deepEqual(seen, [false, true, false]);
 });

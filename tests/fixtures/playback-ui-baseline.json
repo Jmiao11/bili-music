@@ -1454,13 +1454,21 @@
                         "children": []
                       },
                       {
-                        "tag": "p",
+                        "tag": "div",
                         "attributes": {
-                          "class": "lyrics-placeholder",
-                          "id": "lyrics-placeholder"
+                          "class": "lyrics-empty"
                         },
                         "children": [
-                          "暂无歌词"
+                          {
+                            "tag": "p",
+                            "attributes": {
+                              "class": "lyrics-placeholder",
+                              "id": "lyrics-placeholder"
+                            },
+                            "children": [
+                              "暂无歌词"
+                            ]
+                          }
                         ]
                       }
                     ]

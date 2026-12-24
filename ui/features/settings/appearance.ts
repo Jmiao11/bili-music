@@ -919,8 +919,8 @@ installSettingsCallbacks({importData: async () => {
 
 installPlaybackCallbacks({
   openImmersive, closeImmersive,
-  immersiveTransition: event => {
-    if (event.target === immersivePlayer && !immersivePlayer.classList.contains("is-open")) getPlaybackDisplayActions().hideImmersive();
+  immersiveSettled: () => {
+    if (!getApplicationStore().getState().playbackDisplay.presentation.immersiveOpen) getPlaybackDisplayActions().hideImmersive();
   },
   immersiveBackdrop: event => {
     if ((event.target as HTMLElement).dataset.closeImmersive === "true") closeImmersive();

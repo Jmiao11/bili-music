@@ -122,9 +122,9 @@ function initializeLyrics() {
     const sync = plain.length ? "纯文本" : matchInfo?.sync === "word" ? "逐字" : "逐行";
     display.subtitles({ musicLabel: hasMusic ? platform + " · " + sync : "", selected: hasMusic ? "music" : "", versionScale });
     const { account } = store.getState();
-    if (account.loggingOut) return;
+    if (account.loggingOut) return display.subtitles({ checked: true });
     if (account.health === "restricted") {
-      display.subtitles({ reason: "账号请求受限" });
+      display.subtitles({ checked: true, reason: "账号请求受限" });
       return;
     }
     const scope = { bvid: currentBvid, cid: currentCid, generation: account.generation, loggedIn: account.status === "authenticated" };

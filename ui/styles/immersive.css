@@ -8,8 +8,8 @@
   --tone-light: var(--cover-tone-light);
 }
 /* 完全展开后底层不再绘制；窗口按钮和拖动区留在最上面。 */
-body:has(#immersive-player.is-open:not(.is-flying)) #app :is(.app-shell, #result) { opacity: 0; }
-body:has(#immersive-player.is-open:not(.is-flying)) #app #queue-drawer { visibility: hidden; }
+body:has(#immersive-player.is-open:not(.is-moving)) #app :is(.app-shell, #result) { opacity: 0; }
+body:has(#immersive-player.is-open:not(.is-moving)) #app #queue-drawer { visibility: hidden; }
 body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
 #app:has(.app-shell.immersive-open) .window-titlebar { background: transparent; }
 
@@ -55,6 +55,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   &:not(.is-playing) .immersive-dim { opacity: 1; }
 
   /* ---- 展开中的封面：始终是最终尺寸，只动 transform 和 clip-path，图片不拉伸 ---- */
+  /* 起点 a 和落点 b 由 ImmersivePlayer 每帧写入。 */
   & .immersive-hero {
     --w: calc(var(--aw) + (var(--bw) - var(--aw)) * var(--imm-v));
     --h: calc(var(--ah) + (var(--bh) - var(--ah)) * var(--imm-v));
@@ -80,7 +81,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   /* ---- 页面骨架 ---- */
   & .immersive-sheet { position: absolute; z-index: var(--ds-z-content); inset: 0; outline: none; }
   & .immersive-header, & :is(.lyrics-pane, .bili-comments) { opacity: var(--imm-in); }
-  & :is(.immersive-track, .immersive-controls, .immersive-centered-footer, .immersive-mobile-lyric-preview) {
+  & :is(.immersive-track, .immersive-controls, .immersive-mobile-lyric-preview) {
     opacity: var(--imm-in-late);
     transform: translateY(calc((1 - var(--imm-v)) * 22px));
   }
@@ -160,8 +161,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .bili-actions button:last-child[aria-pressed="true"] { background: var(--ds-sel); }
   & .bili-actions button:disabled { opacity: .5; cursor: default; pointer-events: none; }
   & .immersive-controls > .ds-caption { margin-top: var(--ds-space-2); color: var(--ds-text-2); }
-  & .immersive-centered-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--ds-space-3); margin-top: 14px; color: var(--ds-text-3); font-size: var(--ds-font-caption); }
-  & .immersive-centered-actions { display: flex; gap: var(--ds-space-1); }
+  & .immersive-centered-footer { margin-top: 14px; animation: ds-fade-in var(--ds-t-slow) var(--ds-ease); }
 
   /* ---- 歌词 ---- */
   & .lyrics-pane { display: flex; flex-direction: column; gap: var(--ds-space-2); min-height: 0; }
@@ -217,10 +217,10 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   }
   & .lyric-word.is-sung { background: none; color: inherit; transform: none; }
   & .lyrics-resume-follow { position: absolute; right: var(--ds-space-6); bottom: var(--ds-space-3); background: var(--ds-floating-base); box-shadow: var(--ds-shadow-float); }
-  & .lyrics-placeholder { margin: 0; color: var(--ds-text-3); font-size: var(--ds-font-title-sm); text-align: center; }
-  & .has-lyrics .lyrics-placeholder, & .lyrics-placeholder.is-suppressed { display: none; }
-  & .lyrics-placeholder.is-plain-label { display: none; }
-  & .lyrics-empty-actions { display: flex; justify-content: center; gap: var(--ds-space-2); margin-top: var(--ds-space-4); }
+  & .lyrics-empty { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+  & .lyrics-empty p { margin: 0; color: var(--ds-text-2); }
+  & .lyrics-placeholder { font-size: var(--ds-font-body); }
+  & .lyrics-empty-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--ds-space-1) var(--ds-space-2); margin-top: var(--ds-space-2); }
   & .lyrics-plain-view { display: flex; flex-direction: column; height: 100%; }
   & .lyrics-plain-header { display: flex; align-items: center; gap: var(--ds-space-2); color: var(--ds-text-3); font-size: var(--ds-font-caption); }
   & .lyrics-plain-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-block: var(--ds-space-3) var(--ds-space-8); }
@@ -391,11 +391,18 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
       transform: translateX(-23vw);
       transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth);
     }
-    & .is-centered .immersive-stage { transform: none; }
+    /* 居中只动 transform，封面和操作整体平移；歌词提示挂在下面，不参与排版，所以不会把封面顶上去。 */
+    & .is-centered .immersive-stage { transform: translateY(-36px); }
+    & .immersive-controls { position: relative; }
+    & .immersive-centered-footer { position: absolute; inset: 100% -96px auto; }
     & .immersive-track { margin-top: var(--ds-space-6); }
     & .immersive-controls { margin-top: 14px; }
     & :is(.lyrics-pane, .bili-comments) { position: absolute; inset: 0 44px 0 53.5vw; }
     & .is-centered .lyrics-pane { display: none; }
+    & .immersive-content:not(.is-centered) > .lyrics-pane { animation: ds-fade-in var(--ds-t-slow) var(--ds-ease); }
+  }
+  @media (min-width: 981px) and (max-height: 800px) {
+    & .is-centered .immersive-stage { transform: translateY(-34px) scale(.86); }
   }
 
   /* ---- 手机：沿用现有的上下布局和「歌曲 / 歌词 / 评论」切换 ---- */
@@ -404,7 +411,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     & .immersive-sheet { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--ds-space-2); padding: 48px var(--ds-space-6) var(--ds-space-5); }
     & .immersive-content { display: grid; grid-template-rows: auto minmax(200px, 1fr); justify-items: center; row-gap: var(--ds-space-4); min-height: 0; overflow-y: auto; }
     & .immersive-content.is-centered { grid-template-rows: minmax(0, 1fr); align-items: center; }
-    & .is-centered .lyrics-pane { display: none; }
+    &:not(.is-mobile-lyrics) .is-centered .lyrics-pane { display: none; }
     & .immersive-stage { display: flex; flex-direction: column; gap: var(--ds-space-4); width: min(100%, 440px); min-width: 0; }
     & .immersive-art-box { width: min(100%, 352px); align-self: center; }
     & :is(.lyrics-pane, .bili-comments) { width: min(100%, 560px); min-height: 0; }
@@ -458,12 +465,9 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   }
 }
 
-/* 认得弹簧曲线的 WebView 才做展开；其余和「减少动态效果」都只淡入淡出。 */
-@supports (transition-timing-function: linear(0, 1)) {
-  @media (prefers-reduced-motion: no-preference) {
-    :root #app #immersive-player { opacity: 1; transition: --imm-v calc(var(--ds-spring-smooth-t) * .9) var(--ds-spring-smooth); }
-    :root #app #immersive-player.is-open { transition-duration: var(--ds-spring-smooth-t); }
-  }
+/* 展开由弹簧推动；「减少动态效果」只淡入淡出。 */
+@media (prefers-reduced-motion: no-preference) {
+  :root #app #immersive-player { opacity: 1; transition: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root #app #immersive-player {

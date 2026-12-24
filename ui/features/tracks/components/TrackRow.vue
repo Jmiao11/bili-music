@@ -32,7 +32,8 @@ export default defineComponent({
       ];
       const uploaderText = row.collection ? `更新于 ${collectionDate(row.collection.snapshot.fetchedAt)}` : songArtist(video) || video.bvid;
       const uploaderTitle = row.creatorTitle ?? (row.fromPlaylist ? `${uploaderText} · ${row.fromPlaylist}` : uploaderText);
-      const durationLabel = row.collection ? `${row.collection.videoCount} 个` : row.durationText ?? (video.durationSeconds ? formatDuration(video.durationSeconds) : "0:00");
+      const seconds = row.collection ? row.collection.snapshot.items.reduce((sum, item) => sum + item.durationSeconds, 0) : video.durationSeconds;
+      const durationLabel = row.durationText ?? (seconds ? formatDuration(seconds) : row.collection ? "" : "0:00");
       const inMobileSelect = row.selectionMode === "mobile";
       const showCheck = row.selected && (row.batch || inMobileSelect);
 

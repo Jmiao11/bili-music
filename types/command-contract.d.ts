@@ -52,7 +52,10 @@ declare namespace CommandContract {
     trackDecisions?: Record<string, LinkedTrackDecision>;
   }
 
-  interface InteractionVideo { aid: string; uid: string; name: string; avatar: string | null; limit: number }
+  interface InteractionVideo {
+    aid: string; uid: string; name: string; avatar: string | null; limit: number;
+    plays: number | null; likes: number | null; coins: number | null; favorites: number | null; replies: number | null; published: number | null;
+  }
   interface InteractionStatus { liked: boolean; coins: number; saved: boolean; following: boolean }
   interface BiliComment {
     id: string; uid: string; name: string; avatar: string | null; message: string; emotes: Record<string, string>;

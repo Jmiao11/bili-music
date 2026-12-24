@@ -16,7 +16,7 @@ type LyricsLine = CommandContract.LyricLine;
 type LyricsCandidate = { songId: string; name: string; singer: string; duration: number };
 type ManualLyricsResult = LyricsCandidate & { metadata: string };
 function initialSubtitles() {
-  return { choices: [] as CommandContract.SubtitleChoice[], selected: "", manual: false, active: null as CommandContract.SubtitleChoice | null,
+  return { choices: [] as CommandContract.SubtitleChoice[], /** 字幕列表已有结论，之后布局不再变。 */ checked: false, selected: "", manual: false, active: null as CommandContract.SubtitleChoice | null,
     musicLabel: "", message: "", versionScale: 1, busy: false, reason: "", alignment: null as CommandContract.LyricAlignment | null,
     reference: null as CommandContract.SubtitleChoice | null };
 }

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createApplicationStore } from "../ui/store/app-state.ts";
 import { initializeApplicationStore } from "../ui/store/application-store.ts";
 import { initializeAccountOnStartup } from "../ui/features/account/account-controller.ts";
+import { interactionCounts } from "../ui/features/interactions/interaction-state.ts";
 import { resolveVipBadge } from "../ui/features/account/account-state.ts";
 import { projectAudioQualityLabel, projectQualityMenuOptions } from "../ui/features/playback/playback-display-view.ts";
 
@@ -396,6 +397,38 @@ test("linked refresh feedback reports added, source-removed and restored counts 
   await store.actions.library.refreshLink("p1", true);
   assert.equal(store.getState().library.view.linkFeedback["p1"]?.text, "已更新（新增 2 首，1 首来源已移除）");
   assert.equal(store.getState().library.view.linkFeedback["p1"]?.retry, false);
+});
+
+test("interaction counts follow confirmed writes only and stay hidden when missing", async () => {
+  let failure = "";
+  const store = createApplicationStore({
+    invoke: (async (command: string) => {
+      if (command === "get_account_status") return sampleView({ generation: 1, status: "authenticated", profile: sampleProfile() });
+      if (command === "interaction_video") return { aid: "1", uid: "98", limit: 2, likes: 99, coins: 7, favorites: 5 };
+      if (command === "interaction_status") return { liked: false, saved: true, coins: 1, following: false };
+      if (command === "interaction_folders") return [{ mediaId: "1", selected: true }];
+      if (command === "interaction_write") { if (failure) throw failure; return null; }
+      throw Error(command);
+    }) as never, now: () => 5, setTimeout: () => 0, clearTimeout() {}, report() {},
+  }, { freeze: true });
+  const { interactions: api, account } = store.actions;
+  const bv = "BV0000000001", counts = () => interactionCounts(store.getState().interactions.videos[bv]);
+  await account.hydrateStatus();
+  await api.inspect(bv);
+  assert.deepEqual(counts(), { likes: 99, coins: 7, favorites: 5 });
+  failure = "操作失败";
+  await api.write(bv, { kind: "like", active: true });
+  assert.equal(counts().likes, 99);
+  failure = "";
+  await api.write(bv, { kind: "like", active: true });
+  await api.write(bv, { kind: "coin", previous: 1, amount: 1, liked: false });
+  await api.dialog(bv, "save");
+  await api.write(bv, { kind: "save", add: [], remove: ["1"] });
+  assert.deepEqual(counts(), { likes: 100, coins: 8, favorites: 4 });
+  await api.write(bv, { kind: "like", active: false });
+  assert.equal(counts().likes, 99);
+  assert.deepEqual(interactionCounts(), { likes: undefined, coins: undefined, favorites: undefined });
+  assert.equal(interactionCounts({ video: { aid: "1", uid: "2", name: "", avatar: null, limit: 2, plays: null, likes: 0, coins: null, favorites: null, replies: null, published: null } }).likes, 0);
 });
 
 test("interaction cache, single submission, timeout reconciliation, restrictions and stale account isolation", async () => {
