@@ -13,7 +13,6 @@ import {
   isCoverLoaded,
   markCoverFailed,
   markCoverLoaded,
-  playlistTone,
   resetCoverImageCache,
   waitCoverRetry,
 } from "../ui/features/library/cover-art.ts";
@@ -35,18 +34,13 @@ test("cover slots keep request parameters, source order and the ten-track bounda
   assert.deepEqual(coverSlots(pool, new Set(pool)), []);
 });
 
-test("playlist tones are stable by id and span all four hues", () => {
-  const ids = ["a", "b", "c", "d"];
-  assert.equal(new Set(ids.map(playlistTone)).size, 4);
-  const tones = new Map(ids.map(id => [id, playlistTone(id)]));
-  for (const id of [...ids].reverse()) assert.equal(playlistTone(id), tones.get(id));
-});
-
-test("stacked covers keep the front whole and peek upright behind it", () => {
+test("文件夹封面：第一张不歪，后两张对称露边，减少动态效果时不打开", () => {
   const css = readFileSync(new URL("../ui/styles.css", import.meta.url), "utf8");
   const layer = (n: number) => new RegExp(`\\.stacked-tile\\[data-layer="${n}"\\] \\{([^}]*)\\}`).exec(css)![1];
-  assert.doesNotMatch(layer(0), /transform|filter/);
-  for (const n of [1, 2]) { assert.match(layer(n), /translateY\(.*scale\(/); assert.doesNotMatch(layer(n), /rotate/); }
+  assert.doesNotMatch(layer(0), /rotate|scale/);
+  assert.match(layer(1), /rotate\(calc\(2\.4deg/);
+  assert.match(layer(2), /rotate\(calc\(-2\.4deg/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*#app \.stacked-cover \{ --open: 0; \}/);
 });
 
 test("cover window starts at the highlight, wraps once and examines at most ten tracks", () => {

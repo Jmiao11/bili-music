@@ -9,7 +9,7 @@ import type { AccountCallbacks } from "../../account/account-port.ts";
 import LyricsDisplay from "./LyricsDisplay.vue";
 import LyricsEmpty from "./LyricsEmpty.vue";
 import { createSpring } from "../../../shared/spring.ts";
-import { formatPlayCount, formatPubdate, normalizeDisplayTitle, parseLocalTrackIdentity } from "../../../shared/track-utils.ts";
+import { formatPlayCount, formatPubdate, normalizeDisplayTitle, parseLocalTrackIdentity, playingIdentity } from "../../../shared/track-utils.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../../playback/root-playback.ts";
@@ -79,7 +79,7 @@ const localIdentity = computed(() => {
 });
 
 // 与播放栏、迷你窗和系统媒体卡一致，不随歌词匹配结果改名。
-const primaryTitle = computed(() => localIdentity.value.title || "尚未播放");
+const primaryTitle = computed(() => playingIdentity(props.display.currentTrack, props.controls.pagesHidden === false, props.lyrics.resolvedTrack).title || "尚未播放");
 
 const primaryArtist = computed(() => {
   if (localIdentity.value.artist) {
@@ -420,7 +420,7 @@ const vSync = {};
                 @click="account.interactions.write(bv, { kind: 'like', active: !status?.liked })">
                 <Icon :key="String(status?.liked)" name="thumbsUp" class="ds-icon-swap" :class="{ 'is-solid': status?.liked }" :size="18" />{{ big(counts.likes) || (status?.liked ? '已点赞' : '点赞') }}
               </button>
-              <button type="button" v-bind="spoken(status?.coins ? `已投 ${status.coins} 枚硬币` : '投币', counts.coins)" :disabled="blocked || video?.uid === String(mid) || (status && video && status.coins >= video.limit)" :aria-pressed="!!status?.coins"
+              <button type="button" v-bind="spoken(status?.coins ? `${video && status.coins >= video.limit ? '已投满' : '已投'} ${status.coins} 枚硬币` : '投币', counts.coins)" :disabled="blocked || video?.uid === String(mid)" :aria-pressed="!!status?.coins"
                 @click="account.interactions.dialog(bv, 'coin')">
                 <Icon name="coins" :size="18" />{{ big(counts.coins) || (status?.coins ? '已投 ' + status.coins : '投币') }}
               </button>

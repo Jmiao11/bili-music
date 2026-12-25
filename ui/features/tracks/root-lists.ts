@@ -13,6 +13,7 @@ type BatchBarModel = Readonly<{
   onAddToQueue(): void;
   onUnfavorite?(): void;
   onRemoveFromPlaylist?(): void;
+  onRemoveFromHistory?(): void;
   onClear(): void;
 }>;
 type FeedTarget = "home" | "newSongs" | "forYou" | "following" | "channel";

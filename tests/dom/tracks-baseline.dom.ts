@@ -15,7 +15,7 @@ for (const source of ["ranking", "recommendation", "search"] as const) {
     assert.equal(row.querySelector("img")?.referrerPolicy, "no-referrer");
     assert.equal(row.querySelector(".track-up")?.textContent, "作者"); assert.equal(row.querySelector(".track-play")?.textContent, "1");
     assert.equal(row.querySelector(".track-duration")?.textContent, "1:00"); assert.equal(row.querySelectorAll(".track-actions button").length, 4);
-    assert.equal(row.querySelectorAll(".track-pubdate").length, source === "search" ? 1 : 0);
+    assert.equal(row.querySelectorAll(".track-pubdate").length, 1);
   }));
   test(`track DOM ${source} highlight uses existing source and search version conditions`, () => run(async h => {
     const list = await seed(h, source, [track(1), track(2)]);
@@ -74,7 +74,7 @@ test("track DOM home loading displays eight skeleton rows", () => run(async h =>
   const pending = deferred();
   h.reply(async command => command === "get_ai_config" ? { hasKey: false } : pending.promise);
   const load = h.home.refreshAiKeyState(); await h.microtasks();
-  assert.equal(h.doc.querySelectorAll("#home-explore-panel .is-loading, .home-spotlight.is-loading").length, 2);
+  assert.equal(h.doc.querySelectorAll("#home-explore-panel .is-loading, .home-spotlight.is-loading").length, 3);
   h.store.actions.openHomeSection("ranking");
   const list = h.doc.querySelector("#home-ranking-list")!;
   assert.equal(list.children.length, 8); assert.equal(list.querySelectorAll("li.skeleton-row").length, 8);

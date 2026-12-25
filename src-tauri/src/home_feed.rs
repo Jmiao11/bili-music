@@ -357,6 +357,7 @@ mod tests {
                 thumbnail_url: String::new(),
                 duration_seconds: 60,
                 play_count: None,
+                pubdate: None,
             })
             .collect()
     }

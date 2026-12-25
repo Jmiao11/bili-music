@@ -11,11 +11,13 @@ import { getApplicationStore } from "../home/home.ts";
 import { renderLibrarySnapshot } from "./library-view.ts";
 import type { LibraryBindings } from "./library-view.ts";
 import { currentPlayableTrack, playListItem } from "../playback/playback-core.ts";
-import { getPlaybackMessagesActions } from "../playback/playback-messages.ts";
+import { getPlaybackMessagesActions, setPlaybackStatus } from "../playback/playback-messages.ts";
+import { offerUndo } from "../playback/playback-notice.ts";
 import { libraryQueueEntries } from "../playback/playback-queue-state.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
-import { librarySummary, matchesLibraryTerms } from "./library-entry.ts";
-import { formatLocalTime, formatRelativeDate } from "../../shared/timestamp.ts";
+import { librarySummary, matchesLibraryTerms, removedEntries } from "./library-entry.ts";
+import { displaySongTitle, songTitle } from "../../shared/track-utils.ts";
+import { linkedTime } from "../../shared/timestamp.ts";
 
 let libraryMounted = false;
 type DragKind = keyof LibrarySnapshot["drags"];
@@ -127,8 +129,7 @@ function projectLibraryLists(state: ReturnType<ReturnType<typeof getApplicationS
 
 function playlistMeta({ items, linkedSource }: Readonly<{ items: LibrarySnapshot["favorites"]; linkedSource?: LibrarySnapshot["playlists"][number]["linkedSource"] }>, mid: number | undefined): string {
   if (!linkedSource) return librarySummary(items);
-  const { lastRefreshedAt: at } = linkedSource;
-  return `${items.length} 首 · ${linkPaused(linkedSource, mid) ? "需要登录，已暂停更新" : at ? `${formatRelativeDate(at)} ${formatLocalTime(at)} 更新` : "尚未更新"}`;
+  return `${items.length} 首 · ${linkPaused(linkedSource, mid) ? "需要登录，已暂停更新" : linkedTime(linkedSource)}`;
 }
 
 function libraryBindings(): LibraryBindings {
@@ -157,8 +158,33 @@ function getLibraryActions() {
 function getLibrarySnapshot() { return getApplicationStore().getState().library; }
 function renderLibraryViews(): void { getLibraryActions().refreshViews(); }
 function loadLibrary(): Promise<void> { return getLibraryActions().loadLibrary(); }
+type Removable = Parameters<typeof songTitle>[0] | null;
+function removedText(count: number, what: string, only: Removable, unit = "项"): string {
+  return only ? `${what}「${displaySongTitle(songTitle(only))}」` : `${what} ${count} ${unit}`;
+}
+/** 移除喜欢或歌单里的条目，成功后可以撤销。playlistId 为空时是「我喜欢的」。 */
+async function removeWithUndo<T>(playlistId: string | null, remove: () => Promise<T>): Promise<T> {
+  const entries = () => playlistId === null ? getLibrarySnapshot().favorites : getLibrarySnapshot().playlists.find(p => p.id === playlistId)?.items;
+  const before = entries() ?? [], result = await remove(), after = entries();
+  const removed = after ? removedEntries(before, after) : [];
+  if (removed.length) {
+    const { entry } = removed[0];
+    offerUndo(removedText(removed.length, playlistId === null ? "已取消喜欢" : "已移出歌单", removed.length > 1 ? null : entry.kind === "video" ? entry.video : entry),
+      () => getLibraryActions().restoreEntries(playlistId, removed));
+  }
+  return result;
+}
+async function deletePlays(bvids: readonly string[]): Promise<void> {
+  const { items } = getApplicationStore().getState().recent, { recent } = getApplicationStore().actions;
+  const targets = new Set(bvids.map(bvid => bvid.toLowerCase()));
+  const removed = items.filter(item => targets.has(item.bvid.toLowerCase())).map(item => ({ ...item }));
+  if (!removed.length) return;
+  try { await recent.remove(removed.map(item => item.bvid)); }
+  catch (error) { setPlaybackStatus(`删除播放记录失败：${error}`); return; }
+  offerUndo(removedText(removed.length, "已删除播放记录", removed.length > 1 ? null : removed[0], "条"), () => recent.restore(removed));
+}
 async function toggleFavorite(video = currentPlayableTrack()) {
-  const result = await getLibraryActions().toggleFavorite(video ?? null); if (!result) return;
+  const result = await removeWithUndo(null, () => getLibraryActions().toggleFavorite(video ?? null)); if (!result) return;
   if ("failed" in result) {
     window.dispatchEvent(new CustomEvent("bilibili-music-favorite-change", { detail: { bvid: result.track.bvid, title: result.track.title, failed: true } }));
   } else {
@@ -175,14 +201,14 @@ function renameSelectedPlaylist(): void { const p = getLibrarySnapshot().playlis
 function deleteSelectedPlaylist(): void { getLibraryActions().showDelete(); }
 function choosePlaylistAndAdd(video = currentPlayableTrack()): void { getLibraryActions().showChoose(video ?? null); }
 function choosePlaylistAndAddBatch(items: readonly BatchLibraryItem[]): void { getLibraryActions().showBatchChoose(items); }
-function batchUnfavoriteEntries(items: readonly BatchLibraryItem[]): Promise<number> { return getLibraryActions().batchUnfavorite(items); }
-function batchRemovePlaylistEntries(id: string, items: readonly BatchRemoveItem[]): Promise<number> { return getLibraryActions().batchRemoveFromPlaylist(id, items); }
+function batchUnfavoriteEntries(items: readonly BatchLibraryItem[]): Promise<number> { return removeWithUndo(null, () => getLibraryActions().batchUnfavorite(items)); }
+function batchRemovePlaylistEntries(id: string, items: readonly BatchRemoveItem[]): Promise<number> { return removeWithUndo(id, () => getLibraryActions().batchRemoveFromPlaylist(id, items)); }
 function importFavoritePlaylist(): void { getLibraryActions().showImport(); }
 function openPurgeUnavailableTracksModal(): Promise<void> { return getLibraryActions().showPurge(); }
-function removeTrackFromPlaylist(id: string, bvid: string): Promise<void> { return getLibraryActions().removeTrack(id, bvid); }
-function toggleFavoriteCollection(entry: DeepReadonly<CommandContract.LibraryCollection>): Promise<void> { return getLibraryActions().toggleCollectionFavorite(entry); }
+function removeTrackFromPlaylist(id: string, bvid: string): Promise<void> { return removeWithUndo(id, () => getLibraryActions().removeTrack(id, bvid)); }
+function toggleFavoriteCollection(entry: DeepReadonly<CommandContract.LibraryCollection>): Promise<void> { return removeWithUndo(null, () => getLibraryActions().toggleCollectionFavorite(entry)); }
 function choosePlaylistAndAddCollection(entry: DeepReadonly<CommandContract.LibraryCollection>): void { getLibraryActions().showCollectionChoose(entry); }
-function removeCollectionFromPlaylist(id: string, entryId: string): Promise<void> { return getLibraryActions().removeCollection(entryId, id); }
+function removeCollectionFromPlaylist(id: string, entryId: string): Promise<void> { return removeWithUndo(id, () => getLibraryActions().removeCollection(entryId, id)); }
 function markLibraryUnavailable(bvid: string, reason: string): void { getLibraryActions().markUnavailable(bvid, reason); }
 function clearLibraryUnavailable(bvid: string): boolean { return getLibraryActions().clearUnavailable(bvid); }
 function openLoudnessModal(): void { getLibraryActions().openModal("loudness", "响度归一化", ""); }
@@ -201,4 +227,4 @@ function copySelectedPlaylistSource(): void {
 }
 function openSelectedPlaylistSource(): void { void getLibraryActions().openPlaylistSource(); }
 
-export { batchRemovePlaylistEntries, batchUnfavoriteEntries, cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, choosePlaylistAndAddBatch, clearLibraryUnavailable, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };
+export { deletePlays, batchRemovePlaylistEntries, batchUnfavoriteEntries, cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, choosePlaylistAndAddBatch, clearLibraryUnavailable, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };

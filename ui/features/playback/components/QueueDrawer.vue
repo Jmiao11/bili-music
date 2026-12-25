@@ -4,7 +4,7 @@ import type { QueueDrawerView, QueueDrawerRow as Row } from "../queue-drawer-vie
 import type { queueDrawerCallbacks } from "../queue-drawer.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import { rowDragHandlers } from "../../../shared/controller-runtime.ts";
-import { displaySongTitle } from "../../../shared/track-utils.ts";
+import { displaySongTitle, songTitle } from "../../../shared/track-utils.ts";
 import Icon from "../../../app/components/Icon.vue";
 import DsButton from "../../../shared/DsButton.vue";
 import DsEmpty from "../../../shared/DsEmpty.vue";
@@ -12,7 +12,7 @@ import DsIconButton from "../../../shared/DsIconButton.vue";
 import TrackBatchBar from "../../tracks/components/TrackBatchBar.vue";
 import QueueDrawerRow from "./QueueDrawerRow.vue";
 
-const props = defineProps<{ model: QueueDrawerView; callbacks: typeof queueDrawerCallbacks; refs: typeof mainWindowRefs }>();
+const props = defineProps<{ model: QueueDrawerView; callbacks: typeof queueDrawerCallbacks; refs: typeof mainWindowRefs; cached?: ReadonlySet<string> }>();
 const expanded = reactive(new Map<number, boolean>());
 const isExpanded = (row: Row) => expanded.get(row.id) ?? row.active;
 const toggle = (row: Row) => expanded.set(row.id, !isExpanded(row));
@@ -59,13 +59,13 @@ onBeforeUnmount(() => props.callbacks.dispose());
             @pointerup="callbacks.pointerEnd()"
             @pointercancel="callbacks.pointerEnd()">
             <Icon v-if="!model.shuffle && model.selectionMode !== 'mobile'" class="queue-drag-handle" name="grip" :size="14" />
-            <QueueDrawerRow :row="row" :index="index" :expanded="!!row.entry.collection && isExpanded(row)" :playing="model.playing" :batch-selection="model.batchVisible" :choose="callbacks.choose" :toggle="toggle" />
+            <QueueDrawerRow :row="row" :index="index" :expanded="!!row.entry.collection && isExpanded(row)" :playing="model.playing" :cached="!row.entry.collection && cached?.has(row.entry.bvid.toLowerCase())" :batch-selection="model.batchVisible" :choose="callbacks.choose" :toggle="toggle" />
             <DsIconButton v-if="model.hasCurrent" size="sm" class="queue-remove" icon="minus" label="移出队列" :value="index" @click="remove" />
             <DsIconButton size="sm" class="queue-more" icon="ellipsis" label="更多操作" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)" />
           </div>
           <ul v-if="row.entry.collection && isExpanded(row)" class="queue-members" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined">
-            <li v-for="(member,i) in row.entry.collection.data.snapshot.items" :key="member.bvid" :class="{ 'is-current': row.active && i === row.memberIndex }"><span class="queue-title">{{ displaySongTitle(member.title) }}</span></li>
-            <li v-if="row.active && row.entry.collection.historyTrack && row.memberIndex === -1" class="is-current"><span class="queue-title">{{ displaySongTitle(row.entry.collection.historyTrack.title) }}</span></li>
+            <li v-for="(member,i) in row.entry.collection.data.snapshot.items" :key="member.bvid" :class="{ 'is-current': row.active && i === row.memberIndex }"><span class="queue-title">{{ displaySongTitle(songTitle(member)) }}</span></li>
+            <li v-if="row.active && row.entry.collection.historyTrack && row.memberIndex === -1" class="is-current"><span class="queue-title">{{ displaySongTitle(songTitle(row.entry.collection.historyTrack)) }}</span></li>
           </ul>
         </li>
       </template>

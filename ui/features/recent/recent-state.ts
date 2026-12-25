@@ -2,11 +2,13 @@ import type { DeepReadonly } from "../../store/state-store.ts";
 import { compareTimestampsDesc, parseTimestampMs } from "../../shared/timestamp.ts";
 
 type RecentState = {
-  items: CommandContract.PlayHistoryItem[]; cached: ReadonlySet<string>; online: boolean;
+  items: CommandContract.PlayHistoryItem[];
+  /** 本机有缓存的视频（小写 BV），所有列表的缓存标记都看它。 */
+  cached: ReadonlySet<string>; online: boolean;
   now: number; loading: boolean; error: string;
 };
 type RecentSnapshot = DeepReadonly<RecentState>;
-type RecentAdapter = { invoke: <K extends "get_play_history" | "check_audio_cache">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]> };
+type RecentAdapter = { invoke: <K extends "get_play_history" | "delete_play_history" | "restore_play_history" | "list_cached_bvids">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]> };
 
 function initialRecentState(): RecentState { return { items: [], cached: new Set(), online: true, now: 0, loading: false, error: "" }; }
 function recentItems(items: readonly CommandContract.PlayHistoryItem[]): CommandContract.PlayHistoryItem[] {
@@ -41,31 +43,35 @@ function recentPage(item: Readonly<CommandContract.PlayHistoryItem> | undefined)
 function createRecentActions(read: () => RecentSnapshot, commit: (next: RecentSnapshot) => void, adapter: RecentAdapter) {
   let loadVersion = 0, cacheVersion = 0;
   const update = (fields: Partial<RecentSnapshot>) => commit({ ...read(), ...fields });
-  async function refreshCache(quality: CommandContract.AudioQuality): Promise<void> {
-    const version = ++cacheVersion, items = read().items;
-    update({ cached: new Set() });
-    const tracks = items.flatMap(item => item.lastCid ? [{ bvid: item.bvid, cid: item.lastCid }] : []);
-    if (!tracks.length) return;
-    try {
-      const hits = await adapter.invoke("check_audio_cache", { tracks, quality });
-      if (version !== cacheVersion || items !== read().items) return;
-      update({ cached: new Set(tracks.filter((_, i) => hits[i] === true).map(track => track.bvid.toLowerCase())) });
-    } catch { /* 查询失败时不声称可离线播放。 */ }
+  async function refreshCache(): Promise<void> {
+    const version = ++cacheVersion;
+    let cached = new Set<string>();
+    // 查询失败时不声称可离线播放。
+    try { cached = new Set((await adapter.invoke("list_cached_bvids")).map(bvid => bvid.toLowerCase())); } catch { /* 保持为空 */ }
+    const before = read().cached;
+    if (version !== cacheVersion || cached.size === before.size && [...cached].every(bvid => before.has(bvid))) return;
+    update({ cached });
   }
-  async function load(quality: () => CommandContract.AudioQuality, now: number, includeCache = true): Promise<void> {
-    const version = ++loadVersion; ++cacheVersion;
-    update({ now, loading: true, error: "", cached: new Set() });
+  async function load(now: number): Promise<void> {
+    const version = ++loadVersion;
+    update({ now, loading: true, error: "" });
     try {
       const items = recentItems(await adapter.invoke("get_play_history"));
-      if (version !== loadVersion) return;
-      update({ items, loading: false });
-      if (includeCache) await refreshCache(quality());
+      if (version === loadVersion) update({ items, loading: false });
     } catch {
       if (version === loadVersion) update({ loading: false, error: "播放记录读取失败，请重新进入页面重试。" });
     }
   }
+  async function change(request: () => Promise<CommandContract.PlayHistoryItem[]>): Promise<void> {
+    const items = recentItems(await request());
+    // 成功后才作废在途的读取，失败时读取照常完成。
+    ++loadVersion;
+    update({ items, loading: false });
+  }
+  const remove = (bvids: string[]) => change(() => adapter.invoke("delete_play_history", { bvids }));
+  const restore = (items: CommandContract.PlayHistoryItem[]) => change(() => adapter.invoke("restore_play_history", { items }));
   function connectivity(online: boolean): void { if (read().online !== online) update({ online }); }
-  return { load, refreshCache, connectivity };
+  return { load, refreshCache, remove, restore, connectivity };
 }
 export { initialRecentState, createRecentActions, recentItems, formatPlayedAt, playedGroup, recentPage };
 export type { RecentSnapshot };

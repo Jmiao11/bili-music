@@ -2,8 +2,10 @@ import type { createLyricsDisplayActions, LyricsDisplaySnapshot } from "./lyrics
 
 type Choice = CommandContract.SubtitleChoice;
 type Line = CommandContract.LyricLine;
-const preferenceKey = "bilibili-music.subtitle-language";
-const sourcePrefix = "bilibili-music.lyrics-source:";
+/** 上次手动选的字幕语言。 */
+const subtitlePreferenceKey = "bilibili-music.subtitle-language";
+/** 某个视频（分 P）手动选的歌词来源：music、human:语言 或 ai:语言。 */
+const lyricsSourceKey = (bvid: string, cid: number | string) => `bilibili-music.lyrics-source:${bvid}:${cid}`;
 
 function choiceId(choice: Choice) {
   return (choice.ai ? "ai:" : "human:") + choice.language;
@@ -13,6 +15,11 @@ function languageKey(language: string) {
   const key = language.toLowerCase().replace(/^ai-/, "").split(/[-_]/)[0];
   const aliases: Record<string, string> = { cn: "zh", cmn: "zh", chi: "zh", zho: "zh", jp: "ja", jpn: "ja", kor: "ko", eng: "en" };
   return aliases[key] ?? key;
+}
+
+/** 有些短视频的字幕从一小时开始记，换算回来。 */
+function captionOrigin(cues: readonly { time: number }[], duration: number): number {
+  return duration > 0 && duration < 3600 && cues[0].time >= 3600 && cues[cues.length - 1].time <= 3600 + duration ? 3600 : 0;
 }
 
 function preferredScript(lines: Line[]) {
@@ -36,17 +43,17 @@ function createSubtitleSession(options: {
   apply(result: CommandContract.LyricAlignment): void;
 }) {
   const { invoke, display, scope, music, duration, hasMusic, valid } = options;
-  const key = sourcePrefix + scope.bvid + ":" + scope.cid;
+  const key = lyricsSourceKey(scope.bvid, scope.cid);
   let preferred = "";
   let saved = "";
   try {
     const storage = window.localStorage;
-    preferred = storage.getItem(preferenceKey) ?? "";
-    const legacy = storage.getItem(preferenceKey + "-track")?.match(/^(BV[\da-z]{10}:\d+):/i);
+    preferred = storage.getItem(subtitlePreferenceKey) ?? "";
+    const legacy = storage.getItem(subtitlePreferenceKey + "-track")?.match(/^(BV[\da-z]{10}:\d+):/i);
     if (legacy && preferred) {
-      const oldKey = sourcePrefix + legacy[1];
+      const [bvid, cid] = legacy[1].split(":"), oldKey = lyricsSourceKey(bvid, cid);
       if (storage.getItem(oldKey) === null) storage.setItem(oldKey, preferred);
-      storage.removeItem(preferenceKey + "-track");
+      storage.removeItem(subtitlePreferenceKey + "-track");
     }
     saved = storage.getItem(key) ?? "";
   } catch {
@@ -86,7 +93,7 @@ function createSubtitleSession(options: {
       else window.localStorage.setItem(key, value);
       if (value !== "auto" && value !== "music") {
         preferred = value;
-        window.localStorage.setItem(preferenceKey, value);
+        window.localStorage.setItem(subtitlePreferenceKey, value);
       }
     } catch {
       display.setCalibrationNotice("歌词来源偏好保存失败");
@@ -109,7 +116,7 @@ function createSubtitleSession(options: {
     try {
       const lines = await cues(choice);
       if (!valid() || current !== selection) return;
-      const origin = duration > 0 && duration < 3600 && lines[0].time >= 3600 && lines[lines.length - 1].time <= 3600 + duration ? 3600 : 0;
+      const origin = captionOrigin(lines, duration);
       if (persist) remember(value);
       display.subtitles({ selected: choiceId(choice), manual, active: choice, message: "" });
       options.show(choice, lines.map(({ time, text }) => ({ time: time - origin, text })));
@@ -194,4 +201,4 @@ function lyricsSources({ choices, musicLabel, manual, active }: Subtitles) {
   return { ai, options };
 }
 
-export { choiceId, createSubtitleSession, lyricsSources };
+export { captionOrigin, choiceId, createSubtitleSession, languageKey, lyricsSourceKey, lyricsSources, subtitlePreferenceKey };

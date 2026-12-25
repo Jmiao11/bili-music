@@ -18,7 +18,7 @@ function setupLibraryHarness(h: Awaited<ReturnType<typeof fixture>>, items: Retu
   h.reply(async (command, args) => {
     if (command === "list_favorites") return favorites;
     if (command === "list_playlists") return currentPlaylists;
-    if (command === "list_unavailable_tracks" || command === "check_audio_cache") return [];
+    if (command === "list_unavailable_tracks" || command === "list_cached_bvids") return [];
     if (command === "get_play_history") return items.map((video, index) => ({ ...video, lastPlayedAt: String(h.clock() - index * 1000), count: 1 }));
     if (command === "toggle_favorite") {
       const bvid = String((args.track as { bvid?: string })?.bvid ?? "").toLowerCase();

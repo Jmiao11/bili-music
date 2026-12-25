@@ -2,6 +2,7 @@ import { createSubtitleSession } from "./subtitles.ts";
 import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
+import type { ApplicationSnapshot } from "../../store/application-store.ts";
 import { normalizeDisplayTitle, parseLocalTrackIdentity, stripMvLabel } from "../../shared/track-utils.ts";
 import { getPlaybackCommands } from "../settings/appearance.ts";
 import { calibrationOffsetMsForLine, createLyricClock, seekTimeForLyricLine } from "./lyric-clock.ts";
@@ -12,6 +13,51 @@ import {
   resolveEffectiveMatchInfo, splitPlainLyrics, type TimedWordRange,
 } from "./lyric-timeline.ts";
 import type { LyricsPreviewState, MergedLyricsCandidate, ResolvedTrackIdentity } from "./lyrics-display-state.ts";
+/** 某个视频（分 P）的歌词匹配条件，沉浸页和小窗共用。 */
+function lyricsOptions(state: ApplicationSnapshot, bvid: string, cid: number, useAi: boolean): CommandContract.LyricsOptions {
+  const current = state.playbackDisplay.currentTrack;
+  const queue = state.playbackQueue;
+  const active = queue.currentIndex >= 0 ? queue.queue[queue.currentIndex] : undefined;
+  const pages = state.playbackSession.currentPages;
+  const cached = state.pages.videoPagesByBvid.get(bvid);
+  const page = pages.find(entry => entry.cid === cid);
+  const cachedPage = cached?.pages.find(entry => entry.cid === cid);
+  const multi = pages.length > 1 || (cached?.videos ?? 0) > 1 || (page?.page ?? cachedPage?.page ?? 1) > 1;
+  // 多分 P 播放时 current.title 是分 P 标题，actionTrack 保留视频原标题。
+  const original = multi && current.actionTrack?.bvid === bvid ? current.actionTrack.title : "";
+  const rawTitle = original || (current.hasCurrent ? current.title : active?.title ?? "");
+  const durationValue = page?.durationSeconds || cachedPage?.durationSeconds || (current.hasCurrent ? current.durationSeconds : active?.durationSeconds) || 0;
+  // 推荐只标识视频，不能代替某一分 P 的信息；首页副标题是 UP 主，不是演唱者。
+  const suggested = multi ? undefined : state.home.recommendations.find(item => item.bvid === bvid);
+  const musicMetadata = multi ? undefined : current.actionTrack?.bvid === bvid ? current.actionTrack.musicMetadata
+    : active?.bvid === bvid ? active.musicMetadata : undefined;
+  return {
+    vkeys: state.settings.lyrics.vkeys,
+    lrclib: state.settings.lyrics.lrclib,
+    autoAi: state.home.aiHasKey === true && state.settings.lyrics.autoAi,
+    useAi,
+    title: normalizeDisplayTitle(rawTitle).trim(),
+    ...(musicMetadata ? { musicMetadata } : {}),
+    ...(suggested?.title ? { recommendation: { title: normalizeDisplayTitle(suggested.title).trim(), artist: "" } } : {}),
+    part: multi ? page?.part || cachedPage?.part || rawTitle : "",
+    duration: Math.max(0, Math.round(Number(durationValue) || 0)),
+  };
+}
+
+type LyricsRequests = Map<string, Promise<CommandContract.ResolveOutcome>>;
+let lyricsRequests: LyricsRequests | null = null;
+/** 沉浸页和小窗同时要同一首时只请求一次。 */
+function requestLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, bvid: string, cid: number, force = false, useAi = false) {
+  const args = { bvid, cid, force, options: lyricsOptions(state, bvid, cid, useAi) }, key = JSON.stringify(args);
+  const requests: LyricsRequests = lyricsRequests ??= new Map();
+  let result = requests.get(key);
+  if (!result) {
+    result = invoke("resolve_lyrics", args).finally(() => requests.delete(key));
+    requests.set(key, result);
+  }
+  return result;
+}
+
 function initializeLyrics() {
   "use strict";
 
@@ -133,7 +179,7 @@ function initializeLyrics() {
     const session = createSubtitleSession({
       scope, invoke, display, songId, music, hasMusic, versionScale, source: source ?? "unknown",
       pending: Boolean(model().bestCandidate),
-      duration: audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : lyricsOptions(false).duration,
+      duration: audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : lyricsOptions(store.getState(), currentBvid, currentCid, false).duration,
       enabled: force || store.getState().settings.lyrics.autoAlign,
       valid: () => session === subtitles && lyricsSurface && immersiveVisible() && isCurrentRequest(version, scope.bvid, scope.cid),
       canAlign: () => revision === offsetRevision && Boolean(songId) && !matchInfo?.userCalibrated && !matchInfo?.originalTiming,
@@ -797,37 +843,6 @@ function initializeLyrics() {
     return presentation.immersiveOpen && !presentation.immersiveHidden;
   }
 
-  function lyricsOptions(useAi: boolean): CommandContract.LyricsOptions {
-    const state = store.getState();
-    const current = state.playbackDisplay.currentTrack;
-    const queue = state.playbackQueue;
-    const active = queue.currentIndex >= 0 ? queue.queue[queue.currentIndex] : undefined;
-    const pages = state.playbackSession.currentPages;
-    const cached = state.pages.videoPagesByBvid.get(currentBvid);
-    const page = pages.find(entry => entry.cid === currentCid);
-    const cachedPage = cached?.pages.find(entry => entry.cid === currentCid);
-    const multi = pages.length > 1 || (cached?.videos ?? 0) > 1 || (page?.page ?? cachedPage?.page ?? 1) > 1;
-    // 多分 P 播放时 current.title 是分 P 标题，actionTrack 保留视频原标题。
-    const original = multi && current.actionTrack?.bvid === currentBvid ? current.actionTrack.title : "";
-    const rawTitle = original || (current.hasCurrent ? current.title : active?.title ?? "");
-    const durationValue = page?.durationSeconds || cachedPage?.durationSeconds || (current.hasCurrent ? current.durationSeconds : active?.durationSeconds) || 0;
-    // 推荐只标识视频，不能代替某一分 P 的信息；首页副标题是 UP 主，不是演唱者。
-    const suggested = multi ? undefined : state.home.recommendations.find(item => item.bvid === currentBvid);
-    const musicMetadata = multi ? undefined : current.actionTrack?.bvid === currentBvid ? current.actionTrack.musicMetadata
-      : active?.bvid === currentBvid ? active.musicMetadata : undefined;
-    return {
-      vkeys: state.settings.lyrics.vkeys,
-      lrclib: state.settings.lyrics.lrclib,
-      autoAi: state.home.aiHasKey === true && state.settings.lyrics.autoAi,
-      useAi,
-      title: normalizeDisplayTitle(rawTitle).trim(),
-      ...(musicMetadata ? { musicMetadata } : {}),
-      ...(suggested?.title ? { recommendation: { title: normalizeDisplayTitle(suggested.title).trim(), artist: "" } } : {}),
-      part: multi ? page?.part || cachedPage?.part || rawTitle : "",
-      duration: Math.max(0, Math.round(Number(durationValue) || 0)),
-    };
-  }
-
   async function resolveAt(version: number, bvid: string, cid: number, force = false, useAi = false) {
     if (!invoke) throw new Error("Tauri invoke 不可用");
     for (let attempt = 0; ; attempt++) {
@@ -835,7 +850,7 @@ function initializeLyrics() {
       await flushOffsetSave();
       if (!isCurrentRequest(version, bvid, cid)) return;
       try {
-        const result = await invoke("resolve_lyrics", { bvid, cid, force, options: lyricsOptions(useAi) });
+        const result = await requestLyrics(invoke, store.getState(), bvid, cid, force, useAi);
         if (!isCurrentRequest(version, bvid, cid)) return;
         applyOutcome(result, revision);
         setMusic(result.song_id);
@@ -1087,7 +1102,7 @@ function initializeLyrics() {
       display.clearResults();
     }
     try {
-      const result = await invoke("search_lyrics_songs", { keyword, options: lyricsOptions(false) });
+      const result = await invoke("search_lyrics_songs", { keyword, options: lyricsOptions(store.getState(), currentBvid, currentCid, false) });
       if (!isCurrentManualSearch(requestVersion, searchVersion, bvid, cid)) return;
       renderManualResults(result);
     } catch (error) {
@@ -1328,4 +1343,4 @@ function initializeLyrics() {
   };
 }
 
-export { initializeLyrics };
+export { initializeLyrics, lyricsOptions, requestLyrics };

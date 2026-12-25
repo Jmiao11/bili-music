@@ -1,9 +1,9 @@
-/* 封面延伸底图：主窗的今日精选、AI 横幅和迷你窗共用。 */
+/* 封面延伸底图：主窗的今日精选和迷你窗共用。 */
 
 .cover-strip {
   position: relative;
   overflow: hidden;
-  background: var(--ds-paper-2);
+  background: var(--ds-on-cover-dark);
   color: var(--ds-text);
 }
 .cover-strip[data-ink="light"] {
@@ -25,6 +25,14 @@
   --ds-on-solid: var(--ds-on-cover-light);
 }
 .cover-strip-field, .cover-strip-field > span { position: absolute; inset: 0; background-size: 100% 100%; }
+/* 封面完整显示，右缘外面接一段镜像；两张连成一片再一起化开，看不出边。--art 是封面宽度。 */
+.cover-strip-art {
+  position: absolute; left: 0; top: 0; width: calc(var(--art) * 1.4); height: 100%; pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, var(--ds-thumb) 52%, color-mix(in srgb, var(--ds-thumb) 85%, transparent) 60%, color-mix(in srgb, var(--ds-thumb) 46%, transparent) 70%, color-mix(in srgb, var(--ds-thumb) 15%, transparent) 79%, transparent 88%);
+  mask-image: linear-gradient(90deg, var(--ds-thumb) 52%, color-mix(in srgb, var(--ds-thumb) 85%, transparent) 60%, color-mix(in srgb, var(--ds-thumb) 46%, transparent) 70%, color-mix(in srgb, var(--ds-thumb) 15%, transparent) 79%, transparent 88%);
+}
+.cover-strip-art > * { position: absolute; left: 0; top: 0; width: var(--art); height: 100%; object-fit: cover; }
+.cover-strip-art > .cover-strip-mirror { left: calc(var(--art) - 1px); transform: scaleX(-1); }
 .cover-strip-enter-active { transition: opacity var(--ds-t-hero) var(--ds-ease); }
 .cover-strip-leave-active { transition: opacity var(--ds-t-press) var(--ds-t-hero); }
 .cover-strip-enter-from, .cover-strip-leave-to { opacity: 0; }

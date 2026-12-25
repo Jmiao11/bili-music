@@ -4,6 +4,8 @@ import vm from "node:vm";
 import { readDynamicArtwork, readDynamicPalette, readImageScheme, subscribeDynamicBackground } from "../../ui/features/settings/dynamic-background.ts";
 import { selectMiniPlayerSnapshot, selectMiniPlayerMessages } from "../../ui/mini/mini-player-projection.ts";
 import { createApplicationStore } from "../../ui/store/app-state.ts";
+import { removedEntries } from "../../ui/features/library/library-entry.ts";
+import { displaySongTitle, songTitle } from "../../ui/shared/track-utils.ts";
 import { stripModuleSyntax } from "./module-syntax.ts";
 import { createPlaybackControlFixture } from "./playback-control-fixture.ts";
 
@@ -35,11 +37,12 @@ async function createMiniHostFixture() {
       return { favorited, items: favorited ? [{ kind: "video", entryId: `video:${track.bvid.toLowerCase()}`, video: { ...track, addedAt: "1700000000000" } }] : [] } as CommandMap[typeof command]["result"];
     }, setTimeout: () => 0, clearTimeout() {}, report() {},
   });
+  Object.assign(h.context, { removedEntries, displaySongTitle, songTitle, offerUndo() {} });
   h.context.getLibraryActions = () => library.actions.library;
   h.context.getLibrarySnapshot = () => library.getState().library;
   h.context.currentPlayableTrack = () => h.store.getState().playbackQueue.queue[h.store.getState().playbackQueue.currentIndex] ?? null;
   const favorite = stripModuleSyntax(fs.readFileSync(path.join(ui, "features/library/library-ui.ts"), "utf8"), "ui/features/library/library-ui.ts");
-  vm.runInContext(favorite.slice(favorite.indexOf("async function toggleFavorite("), favorite.indexOf("function closeLibraryModal(")), h.context);
+  vm.runInContext(favorite.slice(favorite.indexOf("function removedText("), favorite.indexOf("function closeLibraryModal(")), h.context);
   const main = stripModuleSyntax(fs.readFileSync(path.join(ui, "app/main.ts"), "utf8"), "ui/app/main.ts");
   h.context.favoriteCurrentButton = h.node("#favorite-current-button");
   const favoriteLine = main.split(/\r?\n/).find(line => line.startsWith('installPlaybackCallbacks({ favorite:'));
@@ -57,6 +60,7 @@ async function createMiniHostFixture() {
   const hostSource = stripModuleSyntax(fs.readFileSync(path.join(ui, "mini/mini-player-host.ts"), "utf8"), "ui/mini/mini-player-host.ts");
   const tauri = h.context.window.__TAURI__; h.context.window.__TAURI__ = undefined;
   h.context.setMainWindowHidden = () => {};
+  h.context.startMiniLyrics = () => ({ setEnabled() {}, stop() {} });
   const createHost = vm.runInContext(hostSource + "\ncreateMiniPlayerHost", h.context);
   h.context.window.__TAURI__ = tauri;
   Object.defineProperty(root.dataset, "theme", { configurable: true, get: () => h.store.getState().settings.theme || "dark",

@@ -32,6 +32,12 @@ zip = "2"
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tauri-plugin-global-shortcut = "2.3.2"
 
+# 小窗悬停用；tauri 在 macOS 上已经带了同样的版本，不增加产物里的依赖。
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "NSResponder", "NSTrackingArea", "NSView"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "=0.61.3", features = [
     "Win32_Foundation",

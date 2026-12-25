@@ -96,8 +96,10 @@ function homeContent(home: HomeSnapshot, recent: ReadonlySet<string> = new Set()
   const candidates = fresh.length ? fresh : all;
   const selected = Math.max(0, candidates.findIndex(entry => entry.track.bvid === home.spotlightBvid));
   const spotlight = candidates[selected];
-  const nextSpotlight = candidates.length > 1 ? candidates[(selected + 1) % candidates.length] : undefined;
-  if (spotlight) use([spotlight.track]);
+  // 两首一组，「换一组」按顺序往后走，走到头接着从头来。
+  const spotlights = candidates.length > 1 ? [spotlight, candidates[(selected + 1) % candidates.length]] : candidates;
+  const nextSpotlight = candidates.length > 2 ? candidates[(selected + 2) % candidates.length] : undefined;
+  use(spotlights.map(entry => entry.track));
 
   const isFollowing = firstOccurrence(used);
   const following = entries(home, "following").filter(entry => isFollowing(entry.track)).slice(0, PREVIEW.following);
@@ -121,7 +123,7 @@ function homeContent(home: HomeSnapshot, recent: ReadonlySet<string> = new Set()
 
   const choices = channel.tracks.filter(firstOccurrence(used));
   const batch = diversePreview(choices, channel.offset, PREVIEW.channel);
-  return { spotlight, nextSpotlight, following, recommended, newSongs, ranking, channel, sorted: sortedChannel(channel), batch, available: choices.length, hasMore: channel.pages.some(Boolean) };
+  return { spotlights, nextSpotlight, following, recommended, newSongs, ranking, channel, sorted: sortedChannel(channel), batch, available: choices.length, hasMore: channel.pages.some(Boolean) };
 }
 
 function sortedChannel({ order, tracks }: HomeSnapshot["channels"][HomeSnapshot["channel"]]): readonly DiscoveryTrack[] {

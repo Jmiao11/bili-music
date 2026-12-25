@@ -40,7 +40,7 @@ function syncBounds(): void {
 }
 function scroll(direction: -1 | 1): void {
   const node = strip.value;
-  node?.scrollBy?.({ left: direction * Math.max(260, Math.round(node.clientWidth * .8)) });
+  node?.scrollBy?.({ left: direction * Math.max(260, node.clientWidth) });
   syncBounds();
 }
 function artist(track: ShelfTrack, index: number): string {
@@ -67,7 +67,7 @@ const vSync = {};
       </template>
     </template>
     <slot name="notice" />
-    <ul ref="strip" class="home-shelf" :class="{ 'is-wide': wide }" @scroll.passive="syncBounds">
+    <ul v-if="tracks.length" ref="strip" class="home-shelf" :class="{ 'is-wide': wide }" @scroll.passive="syncBounds">
       <li v-for="(track, index) in tracks" :key="track.bvid" class="home-card" :class="{ 'is-current': currentBvid === track.bvid }"
         @contextmenu.prevent="onMenu(track, () => onPlay(index), { x: $event.clientX, y: $event.clientY })">
         <DsHit :label="`播放${songTitle(track)}`" :title="songTitle(track)" :current="currentBvid === track.bvid" @click="onPlay(index)" />

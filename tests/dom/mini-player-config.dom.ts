@@ -31,9 +31,11 @@ test("mini capability is scoped to the mini window and only grants required wind
   assert.deepEqual(capability.permissions, [
     "core:event:default",
     "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
     "core:window:allow-outer-position",
     "core:window:allow-outer-size",
     "core:window:allow-set-position",
+    "core:window:allow-set-size",
     "core:window:allow-available-monitors",
   ]);
 });
@@ -49,6 +51,13 @@ test("backend registers the three mini window commands and close recovery hook",
   assert.match(miniBackend, /#\[cfg\(target_os = "windows"\)\]/);
   assert.doesNotMatch(miniBackend, /cfg!\(windows\)/);
   assert.match(miniBackend, /pub\s+async\s+fn\s+open_mini_player/);
+});
+
+test("小窗可以调大小，界面和原生窗口用同一组最小、最大尺寸", async () => {
+  const backend = read("src-tauri/src/mini_player.rs"), { MINI_SIZE_LIMITS } = await import("../../ui/mini/view-model.ts");
+  const range = (name: string) => new RegExp(`${name}: \\(f64, f64\\) = \\((\\d+)\\.0, (\\d+)\\.0\\)`).exec(backend)!.slice(1).map(Number);
+  assert.deepEqual([range("MINI_MIN_SIZE"), range("MINI_MAX_SIZE")], [MINI_SIZE_LIMITS.min, MINI_SIZE_LIMITS.max]);
+  assert.match(backend, /\.resizable\(true\)/);
 });
 
 test("mini window keeps rounded corners transparent on Windows and macOS", () => {

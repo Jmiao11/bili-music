@@ -18,34 +18,24 @@
 .home-update-button:hover { background: var(--ds-hover); color: var(--ds-text); }
 
 /* ---- 今日精选 ---- */
-.home-spotlight { height: 220px; border-radius: var(--ds-radius-xl); }
-/* 卡片变窄时底图不跟着压扁，文字也让到封面右边。 */
-.home-spotlight .cover-strip-field > span { background-size: max(100%, 765px) 100%; background-repeat: no-repeat; }
+/* 两张并排，质感和迷你窗一致；四种主题都是压深的封面色。 */
+.home-spotlights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-4); }
+.home-spotlight { --art: 218px; height: 136px; border-radius: var(--ds-radius-xl); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+.home-spotlight:has(> .home-spotlight-hit:active) { transform: scale(.985); }
 .home-spotlight.is-loading { background: var(--ds-hover); }
-.home-spotlight-cover {
-  --edge: linear-gradient(90deg, var(--ds-thumb) 46%, transparent);
-  position: absolute;
-  inset: 0 auto 0 0;
-  aspect-ratio: 16 / 10;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  color: var(--ds-text-2);
-}
-.home-spotlight-cover img { width: 100%; height: 100%; object-fit: cover; -webkit-mask-image: var(--edge); mask-image: var(--edge); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); animation: ds-fade-in var(--ds-t-hero) var(--ds-ease); }
-.home-spotlight-cover:has(.ds-hit:is(:hover, :focus-visible)) img { transform: scale(1.03); }
-.home-spotlight[data-ink="dark"] .home-spotlight-cover { --edge: linear-gradient(90deg, var(--ds-thumb) 66%, transparent); }
-.home-spotlight-copy { position: absolute; inset: auto var(--ds-space-6) var(--ds-space-6) max(42.5%, 332px); }
-.home-spotlight-copy > * { animation: home-rise var(--ds-spring-smooth-t) var(--ds-spring-smooth) backwards, ds-fade-in var(--ds-t-base) var(--ds-ease) backwards; }
-@keyframes home-rise { from { transform: translateY(10px); } }
-.home-spotlight :is(h2, p) { margin: 0; }
-.home-spotlight-copy > p { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
-.home-spotlight-copy > .home-spotlight-artist { color: var(--ds-text); }
-.home-spotlight b, .home-ai b { color: var(--ds-text); font-weight: var(--ds-weight-700); }
-.home-spotlight h2 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.home-spotlight-actions { display: flex; align-items: center; gap: 2px; margin-top: var(--ds-space-3); }
-.home-spotlight-actions > .ds-btn--solid { margin-inline-end: var(--ds-space-2); }
-.home-spotlight-next { position: absolute; z-index: var(--ds-z-content); top: var(--ds-space-3); right: var(--ds-space-3); }
+.home-spotlight-cover { display: grid; grid-template: 100% / 100%; place-items: center; color: var(--ds-text-2); }
+.home-spotlight-cover img { width: 100%; height: 100%; object-fit: cover; }
+.home-spotlight-copy { position: absolute; inset: 0 var(--ds-space-3) 0 calc(var(--art) + var(--ds-space-4)); display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; pointer-events: none; }
+/* 换一组时文字从右边依次进来，右边那张晚半拍。 */
+.home-spotlight-copy > * { animation: home-rise var(--ds-spring-smooth-t) var(--ds-spring-smooth) backwards, ds-fade-in var(--ds-t-slow) var(--ds-ease) backwards; }
+.home-spotlight:nth-child(2) .home-spotlight-copy > * { animation-delay: var(--ds-t-press); }
+@keyframes home-rise { from { transform: translateX(14px); } }
+.home-spotlight :is(h3, p) { margin: 0; }
+.home-spotlight-source, .home-spotlight-facts { overflow: hidden; color: var(--ds-text-2); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-spotlight-title { display: -webkit-box; overflow: hidden; color: var(--ds-text); font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-700); line-height: 21px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.home-spotlight .home-tag { margin-inline-start: 6px; }
+.home-spotlight-actions { display: flex; align-items: center; gap: 2px; margin-top: 6px; pointer-events: auto; }
+.home-spotlight-actions > .ds-btn--solid { margin-inline-end: var(--ds-space-1); }
 .home-tag { flex: none; padding-inline: 5px; border-radius: var(--ds-space-1); background: var(--ds-hover); color: var(--ds-text-2); line-height: 16px; }
 
 /* ---- 分区标题 ---- */
@@ -57,7 +47,7 @@
 .home-section-open:hover svg { color: var(--ds-text); transform: translateX(3px); }
 .home-section-note { min-width: 0; overflow: hidden; color: var(--ds-text-2); text-overflow: ellipsis; white-space: nowrap; }
 .home-section-tools { display: flex; flex: none; align-items: center; gap: 2px; margin-inline: auto calc(-1 * var(--ds-space-2)); }
-.home-empty { margin: 0; padding-block: var(--ds-space-4); color: var(--ds-text-2); }
+.home-empty { margin: 0; padding-block: var(--ds-space-1); color: var(--ds-text-2); }
 
 /* ---- 封面 ---- */
 .home-cover { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 10; border-radius: var(--ds-radius-md); background: var(--ds-hover); color: var(--ds-text-3); }
@@ -67,11 +57,12 @@
 .home-cover-length { position: absolute; right: 6px; bottom: 6px; padding-inline: 5px; border-radius: var(--ds-space-1); background: var(--ds-scrim-strong); color: var(--ds-thumb); font-variant-numeric: tabular-nums; line-height: 17px; }
 
 /* ---- 一排封面 ---- */
-.home-shelf { display: flex; gap: var(--ds-space-4); margin: 0 calc(-1 * var(--page-inset)); padding: 2px var(--page-inset) var(--ds-space-1); overflow: auto hidden; overscroll-behavior-x: contain; scroll-padding-inline: var(--page-inset); scrollbar-width: none; list-style: none; }
+/* 一屏正好放下整数张，两端和标题、工具对齐；--n 是张数。 */
+.home-shelf { --n: 5; display: flex; gap: var(--ds-space-4); margin: 0 calc(-1 * var(--ds-space-1)); padding: var(--ds-space-1); overflow: auto hidden; overscroll-behavior-x: contain; scroll-padding-inline: var(--ds-space-1); scroll-snap-type: x proximity; scrollbar-width: none; list-style: none; }
+.home-shelf.is-wide { --n: 4; }
 .home-shelf::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: no-preference) { .home-shelf { scroll-behavior: smooth; } }
-.home-card { position: relative; flex: 0 0 148px; display: grid; align-content: start; min-width: 0; border-radius: var(--ds-radius-md); }
-.home-shelf.is-wide .home-card { flex-basis: 190px; }
+.home-card { position: relative; flex: 0 0 calc((100% - (var(--n) - 1) * var(--ds-space-4)) / var(--n)); scroll-snap-align: start; display: grid; align-content: start; min-width: 0; border-radius: var(--ds-radius-md); }
 .home-card .home-cover { margin-bottom: var(--ds-space-2); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
 .home-card:hover .home-cover { transform: translateY(-2px); }
 .home-card .ds-hit:active ~ .home-cover { transform: scale(.97); }
@@ -102,21 +93,17 @@
 .home-song-actions .is-active, .home-spotlight .is-active { color: var(--ds-ink); }
 :is(.home-song-actions, .home-spotlight) .is-active svg { fill: currentColor; }
 
-/* ---- AI 横幅 ---- */
-.home-ai { height: 156px; border-radius: var(--ds-radius-xl); }
-/* 只用底图最右边那一段颜色，不出现第一张封面的画面。 */
-.home-ai .cover-strip-field > span { background-size: 240% 100%; background-position: 100% 0; }
-.home-ai-copy { position: absolute; z-index: var(--ds-z-content); left: var(--ds-space-6); top: 50%; width: 48%; transform: translateY(-50%); }
-.home-ai-copy > :is(p, h2) { margin: 0; }
-.home-ai-copy > p { display: flex; align-items: center; gap: var(--ds-space-1); color: var(--ds-text-2); }
-.home-ai-title { overflow: hidden; font-size: var(--ds-font-hero-title); font-weight: var(--ds-weight-700); line-height: 30px; text-overflow: ellipsis; white-space: nowrap; }
-.home-ai-art { position: absolute; right: var(--ds-space-6); top: 50%; display: flex; transform: translateY(-50%); pointer-events: none; }
-.home-ai-art .home-cover { width: 142px; margin-inline-start: -68px; box-shadow: var(--ds-shadow-button); transform: rotate(var(--turn, 0deg)) translateY(var(--drop, 0)); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
-.home-ai-art .home-cover:nth-child(1) { --turn: -4deg; }
-.home-ai-art .home-cover:nth-child(2) { --turn: -1deg; --drop: -3px; }
-.home-ai-art .home-cover:nth-child(3) { --turn: 2deg; }
-.home-ai-art .home-cover:nth-child(4) { --turn: 5deg; --drop: 4px; }
-.home-ai:hover .home-ai-art .home-cover { --turn: 0deg; --drop: -3px; }
+/* ---- AI 推荐：一行，不和今日精选抢 ---- */
+.home-ai { display: flex; align-items: center; gap: var(--ds-space-1); min-height: 84px; padding: var(--ds-space-3) var(--ds-space-4); border-radius: var(--ds-radius-lg); background: var(--ds-paper); }
+/* 倒着排，第一张画在最上面。 */
+.home-ai-art { display: flex; flex: none; flex-direction: row-reverse; margin-inline-end: var(--ds-space-4); color: var(--ds-text-2); }
+.home-ai-art .home-cover { width: 84px; border-radius: var(--ds-radius-sm); box-shadow: var(--ds-shadow-tile); transform: scale(calc(1 - .08 * var(--back))); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+.home-ai-art .home-cover:not(:first-child) { margin-inline-end: -52px; }
+.home-ai:hover .home-ai-art .home-cover { transform: translateX(calc(6px * var(--back))) scale(calc(1 - .08 * var(--back))); }
+.home-ai-copy { flex: 1; min-width: 0; }
+.home-ai-copy > :is(p, h2) { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-ai-title { color: var(--ds-text); font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-600); line-height: 22px; }
+.home-ai-meta { margin-top: 2px; color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
 .home-sign { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); min-height: 64px; padding-inline: var(--ds-space-5) var(--ds-space-4); border-radius: var(--ds-radius-lg); background: var(--ds-hover); color: var(--ds-text-2); }
 .home-setup-line { display: flex; align-items: center; gap: var(--ds-space-2); margin: 0; color: var(--ds-text-2); }
 .home-setup-line .ds-btn { color: var(--ds-ink); }
@@ -151,32 +138,39 @@
 .home-feed-detail .home-setup-hint[hidden] { display: none; }
 .home-feed-detail .home-setup-hint p { margin: 0; }
 
+@container page (width >= 960px) { .home-shelf { --n: 6; } .home-shelf.is-wide { --n: 5; } }
+@container page (width >= 1180px) { .home-shelf { --n: 7; } .home-shelf.is-wide { --n: 6; } }
+@container page (width >= 1440px) { .home-shelf { --n: 8; } .home-shelf.is-wide { --n: 7; } }
 @container page (width <= 780px) {
   .home-songs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .home-spotlight { height: 200px; }
-  .home-spotlight .cover-strip-field > span { background-size: max(100%, 696px) 100%; }
-  .home-spotlight-copy { left: max(42.5%, 304px); }
-  .home-spotlight h2 { font-size: var(--ds-font-hero-title); line-height: 28px; }
-  .home-ai-art .home-cover:nth-child(4) { display: none; }
+  .home-shelf { --n: 4; }
+  .home-shelf.is-wide { --n: 3; }
+}
+/* 窄了就上下排，压矮一点、省掉来源；触屏改成一排左右滑，露出第二张的一截。 */
+@container page (width <= 700px) {
+  .home-spotlights { grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-3); }
+  .home-spotlight { --art: 166px; height: 104px; }
+  .home-spotlight-source { display: none; }
+  .home-spotlight-title { -webkit-line-clamp: 1; line-clamp: 1; }
 }
 @container page (width <= 560px) {
   .home-songs { grid-template-columns: minmax(0, 1fr); }
-  .home-spotlight { height: auto; padding: var(--ds-space-4); }
-  /* 上下排布时只用底图右边那段颜色。 */
-  .home-spotlight .cover-strip-field > span { background-position: 100% 0; background-size: 240% 100%; }
-  .home-spotlight-cover { inset: 0 0 auto; }
-  .home-spotlight[data-ink] .home-spotlight-cover { --edge: linear-gradient(var(--ds-thumb) 40%, transparent 92%); }
-  .home-spotlight-copy { position: relative; z-index: var(--ds-z-content); inset: auto; margin-top: 46cqi; }
-  .home-spotlight-next.ds-btn { background: var(--ds-scrim); color: var(--ds-thumb); }
-  .home-ai-copy { left: var(--ds-space-4); width: calc(100% - 2 * var(--ds-space-4)); }
-  .home-ai-art { display: none; }
+  .home-shelf { --n: 3; }
+  .home-shelf.is-wide { --n: 2; }
+  .home-ai { flex-wrap: wrap; }
+  .home-ai-copy { flex-basis: 60%; }
 }
-/* 开着队列的小窗口：封面压低一点，下面的栏目才看得到。 */
-@container page (400px < width <= 560px) {
-  .home-spotlight .home-spotlight-cover { aspect-ratio: 2; }
-  .home-spotlight-copy { margin-top: 34cqi; }
+@container page (width <= 400px) {
+  /* 手机上露出下一张的一截，提示可以左右滑。 */
+  .home-shelf { --n: 2.4; }
+  .home-shelf.is-wide { --n: 1.8; }
 }
 @media (pointer: coarse) {
+  @container page (width <= 700px) {
+    .home-spotlights { grid-template-columns: repeat(2, 88%); margin-inline: calc(-1 * var(--ds-space-1)); padding-inline: var(--ds-space-1); overflow: auto hidden; scroll-padding-inline: var(--ds-space-1); scroll-snap-type: x mandatory; scrollbar-width: none; }
+    .home-spotlight { height: 120px; scroll-snap-align: start; }
+    .home-spotlight-add { display: none; }
+  }
   .home-song > time { display: none; }
   .home-song-actions { display: flex; }
   .home-song-actions > :not(:last-child) { display: none; }
@@ -184,6 +178,6 @@
   .home-tabs .ds-seg button { min-height: var(--ds-touch); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-spotlight-copy > *, .home-spotlight-cover img { animation: none; }
+  .home-spotlight-copy > * { animation-name: none, ds-fade-in; }
   .home-card .home-cover, .home-ai-art .home-cover, .home-section-open svg { transition: none; }
 }

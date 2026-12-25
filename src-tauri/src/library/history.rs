@@ -1,7 +1,8 @@
 #[cfg(test)]
-use super::sync::meta::{hist_entry_key, HIST_CLEARED_AT_KEY};
+use super::sync::meta::HIST_CLEARED_AT_KEY;
 use super::sync::meta::{
-    normalize_timestamp_str, read_sync_meta_at, sync_meta_path_beside, write_sync_meta_at,
+    hist_entry_key, normalize_timestamp_str, parse_timestamp_ms, read_sync_meta_at,
+    sync_meta_path_beside, write_sync_meta_at,
 };
 use super::{
     clean_text, library_file_path, normalize_bvid, now_string, read_json_or_default,
@@ -143,8 +144,9 @@ fn get_search_history_at(
 ) -> Result<Vec<SearchHistoryItem>, String> {
     Ok(read_search_history_at(guard, &path()?)?.items)
 }
+/// 清空并交回清掉的记录，供撤销时放回。
 #[tauri::command]
-pub fn clear_search_history() -> Result<(), String> {
+pub fn clear_search_history() -> Result<Vec<SearchHistoryItem>, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
     clear_search_history_at(guard, || search_history_path(guard))
@@ -153,8 +155,44 @@ pub fn clear_search_history() -> Result<(), String> {
 fn clear_search_history_at(
     guard: &crate::storage::StorageGuard,
     path: impl Fn() -> Result<PathBuf, String>,
+) -> Result<Vec<SearchHistoryItem>, String> {
+    let path = path()?;
+    // 读不出来也照样清空，只是没有可以放回的。
+    let removed = read_search_history_at(guard, &path).unwrap_or_default();
+    write_json_atomic(guard, &path, &SearchHistoryFile::default())?;
+    Ok(removed.items)
+}
+
+/// 撤销清空：和之后新搜的合在一起，仍按时间排序。
+#[tauri::command]
+pub fn restore_search_history(items: Vec<SearchHistoryItem>) -> Result<(), String> {
+    let storage_guard = crate::storage::lock_storage()?;
+    let guard = &storage_guard;
+    restore_search_history_at(guard, &search_history_path(guard)?, items)
+}
+
+fn restore_search_history_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    items: Vec<SearchHistoryItem>,
 ) -> Result<(), String> {
-    write_json_atomic(guard, &path()?, &SearchHistoryFile::default())
+    let mut file = read_search_history_at(guard, path)?;
+    for mut item in items {
+        item.keyword = normalize_search_keyword(&item.keyword)?;
+        let key = item.keyword.to_lowercase();
+        match file
+            .items
+            .iter_mut()
+            .find(|current| current.keyword.to_lowercase() == key)
+        {
+            Some(current) => current.count = current.count.saturating_add(item.count),
+            None => file.items.push(item),
+        }
+    }
+    file.items
+        .sort_by_key(|item| std::cmp::Reverse(parse_timestamp_ms(&item.searched_at)));
+    file.items.truncate(MAX_SEARCH_HISTORY_ITEMS);
+    write_json_atomic(guard, path, &file)
 }
 #[tauri::command]
 pub fn record_play(
@@ -271,26 +309,83 @@ fn read_play_history_at(
     Ok(file)
 }
 
-#[cfg(test)]
-pub(crate) fn delete_play_history_item_at(
+#[tauri::command]
+pub fn delete_play_history(bvids: Vec<String>) -> Result<Vec<PlayHistoryItem>, String> {
+    let storage_guard = crate::storage::lock_storage()?;
+    let guard = &storage_guard;
+    delete_play_history_at(guard, &play_history_path(guard)?, &bvids)
+}
+
+/// 删除并记下墓碑，其他设备同步后也会删掉；之后又播放过的，播放时间比墓碑新，不受影响。
+pub(crate) fn delete_play_history_at(
     guard: &crate::storage::StorageGuard,
     path: &Path,
-    bvid: &str,
-) -> Result<(), String> {
-    let bvid = normalize_bvid(bvid)?;
+    bvids: &[String],
+) -> Result<Vec<PlayHistoryItem>, String> {
+    let keys = bvids
+        .iter()
+        .map(|bvid| normalize_bvid(bvid).map(|bvid| hist_entry_key(&bvid)))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut file = read_play_history_at(guard, path)?;
-    let before = file.items.len();
-    file.items
-        .retain(|item| !item.bvid.eq_ignore_ascii_case(&bvid));
-    if file.items.len() == before {
-        return Ok(());
+    let (removed, kept): (Vec<_>, Vec<_>) = file
+        .items
+        .into_iter()
+        .partition(|item| keys.contains(&hist_entry_key(&item.bvid)));
+    file.items = kept;
+    if removed.is_empty() {
+        return Ok(file.items);
     }
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
     let ts = meta.tick();
-    meta.record_tombstone(hist_entry_key(&bvid), ts);
+    for item in &removed {
+        meta.record_tombstone(hist_entry_key(&item.bvid), ts);
+    }
     write_json_atomic(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)
+    write_sync_meta_at(guard, &meta_path, &meta)?;
+    Ok(file.items)
+}
+
+/// 撤销删除：按原来的播放时间放回。期间又播放过的保留新记录。
+#[tauri::command]
+pub fn restore_play_history(items: Vec<PlayHistoryItem>) -> Result<Vec<PlayHistoryItem>, String> {
+    let storage_guard = crate::storage::lock_storage()?;
+    let guard = &storage_guard;
+    restore_play_history_at(guard, &play_history_path(guard)?, items)
+}
+
+fn restore_play_history_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    items: Vec<PlayHistoryItem>,
+) -> Result<Vec<PlayHistoryItem>, String> {
+    let mut file = read_play_history_at(guard, path)?;
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    meta.tick();
+    for mut item in items {
+        item.bvid = normalize_bvid(&item.bvid)?;
+        let key = hist_entry_key(&item.bvid);
+        meta.remove_tombstone(&key);
+        if file
+            .items
+            .iter()
+            .any(|current| hist_entry_key(&current.bvid) == key)
+        {
+            continue;
+        }
+        let played = parse_timestamp_ms(&item.last_played_at);
+        let index = file
+            .items
+            .iter()
+            .position(|current| parse_timestamp_ms(&current.last_played_at) < played)
+            .unwrap_or(file.items.len());
+        file.items.insert(index, item);
+    }
+    file.items.truncate(MAX_PLAY_HISTORY_ITEMS);
+    write_json_atomic(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
+    Ok(file.items)
 }
 
 #[cfg(test)]
@@ -421,6 +516,55 @@ mod tests {
             thumbnail_url: " https://example.test/cover ".to_owned(),
             duration_seconds: 123,
         }
+    }
+
+    #[test]
+    fn deleted_plays_can_be_restored_with_their_time_and_count() {
+        let root = test_path();
+        fs::create_dir(&root).unwrap();
+        let path = root.join("play-history.json");
+        let guard = crate::storage::lock_storage().unwrap();
+        for bvid in ["BV1GF4X6MEb1", "BV1rW4y1Q7o7", "BV1gB7m6eEHm"] {
+            super::record_play_at(&guard, || Ok(path.clone()), history_input(bvid)).unwrap();
+        }
+        let original = super::get_play_history_at(&guard, || Ok(path.clone())).unwrap();
+        assert!(super::delete_play_history_at(&guard, &path, &["av1".to_owned()]).is_err());
+        let removed = [original[1].bvid.clone(), original[2].bvid.clone()];
+        assert_eq!(
+            super::delete_play_history_at(&guard, &path, &removed).unwrap(),
+            original[..1]
+        );
+        // 删除后又播放过的保留新记录，另一条按原来的时间和次数放回。
+        super::record_play_at(&guard, || Ok(path.clone()), history_input(&removed[0])).unwrap();
+        let restored =
+            super::restore_play_history_at(&guard, &path, original[1..].to_vec()).unwrap();
+        let order: Vec<_> = restored.iter().map(|item| item.bvid.as_str()).collect();
+        assert_eq!(order, ["BV1rW4y1Q7o7", "BV1gB7m6eEHm", "BV1GF4X6MEb1"]);
+        assert_ne!(restored[0].last_played_at, original[1].last_played_at);
+        assert_eq!(restored[2], original[2]);
+        let meta = super::read_sync_meta_at(&guard, &super::sync_meta_path_beside(&path)).unwrap();
+        assert!(meta.tombstones.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn cleared_search_history_can_be_restored() {
+        let path = test_path();
+        let guard = crate::storage::lock_storage().unwrap();
+        for keyword in ["Jay", "周深"] {
+            super::record_search_history_at(&guard, || Ok(path.clone()), keyword.into()).unwrap();
+        }
+        let removed = super::clear_search_history_at(&guard, || Ok(path.clone())).unwrap();
+        assert_eq!(removed.len(), 2);
+        super::record_search_history_at(&guard, || Ok(path.clone()), "jay".into()).unwrap();
+        super::restore_search_history_at(&guard, &path, removed).unwrap();
+        let items = super::get_search_history_at(&guard, || Ok(path.clone())).unwrap();
+        let summary: Vec<_> = items
+            .iter()
+            .map(|i| (i.keyword.as_str(), i.count))
+            .collect();
+        assert_eq!(summary, [("jay", 2), ("周深", 1)]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

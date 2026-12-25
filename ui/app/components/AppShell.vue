@@ -24,7 +24,6 @@ import PlaylistCreateActions from "../../features/library/components/PlaylistCre
 import PlaylistSource from "../../features/library/components/PlaylistSource.vue";
 import { longDuration, tracksSummary } from "../../features/library/library-entry.ts";
 import CoverImage from "../../features/library/components/CoverImage.vue";
-import { playlistTone } from "../../features/library/cover-art.ts";
 import SearchTabs from "../../features/search/components/SearchTabs.vue";
 import SearchForm from "../../features/search/components/SearchForm.vue";
 import SearchIdle from "../../features/search/components/SearchIdle.vue";
@@ -67,7 +66,7 @@ import ResizeHotspots from "./ResizeHotspots.vue";
 import Icon from "./Icon.vue";
 import Sidebar from "./Sidebar.vue";
 import { formatLocalDate } from "../../shared/timestamp.ts";
-import { displaySongTitle, normalizeDisplayTitle } from "../../shared/track-utils.ts";
+import { displaySongTitle, normalizeDisplayTitle, songTitle } from "../../shared/track-utils.ts";
 
 const tokensHref = new URL("../../styles/tokens.css", import.meta.url).href;
 installTrackColumnInitialization(initializeTrackColumns);
@@ -75,7 +74,7 @@ installTrackColumnInitialization(initializeTrackColumns);
 const searchColumns = ["uploader", "plays", "pubdate", "duration"] as const;
 const playsColumns = ["plays", "duration"] as const;
 const feedColumns = ["uploader", "plays", "duration"] as const;
-const channelColumns = ["uploader", "plays", "pubdate", "duration"] as const;
+const datedFeedColumns = ["uploader", "plays", "pubdate", "duration"] as const;
 const recentColumns = ["uploader", "plays", "duration"] as const;
 const libraryColumns = ["uploader", "added", "duration"] as const;
 const collectionColumns = ["duration"] as const;
@@ -116,6 +115,7 @@ const collectionMeta = computed(() => {
   const { total, items, fullSnapshot } = props.snapshot.collection;
   return [`${total} 个视频`, items.length >= total && longDuration(items.reduce((sum, item) => sum + item.durationSeconds, 0)), fullSnapshot && `更新于 ${formatLocalDate(fullSnapshot.snapshot.fetchedAt)}`].filter(Boolean).join(" · ");
 });
+const recentCached = computed(() => props.snapshot.recent.items.filter(item => props.snapshot.recent.cached.has(item.bvid.toLowerCase())).length);
 /** 首页里打开的栏目或频道。 */
 const feed = computed(() => openFeed(props.snapshot));
 // 插槽里的文字要跟父组件同步更新。
@@ -170,7 +170,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
             </section>
             <template v-else>
               <p id="home-ranking-status" class="sr-only" role="status" aria-live="polite">{{ shell.homeStatus }}</p>
-              <HomeDiscovery :home="snapshot.home" :active="shell.currentView === 'home'" :tone="snapshot.settings.theme === 'light' || snapshot.settings.theme === 'image' && foreground?.scheme === 'light' ? 'light' : 'dark'" :is-logged-in="!!accountMid(snapshot.account)" :on-login="accountCallbacks.open" :items="snapshot.recent.items" :library="snapshot.library" :day="shell.homeDay" :current-bvid="currentBvid" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :list="feed && lists[feed]" :callbacks="pageCallbacks" :focus-refs="mainWindowRefs">
+              <HomeDiscovery :home="snapshot.home" :active="shell.currentView === 'home'" :is-logged-in="!!accountMid(snapshot.account)" :on-login="accountCallbacks.open" :items="snapshot.recent.items" :library="snapshot.library" :day="shell.homeDay" :current-bvid="currentBvid" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :list="feed && lists[feed]" :callbacks="pageCallbacks" :focus-refs="mainWindowRefs">
                 <template #ai-feedback><HomeSetupHint :model="homeControls" :callbacks="pageCallbacks" /></template>
                 <template #ai-input><HomeHint :main-window-refs="mainWindowRefs" :draft-bindings="draftBindings" :model="homeControls" :callbacks="pageCallbacks" /></template>
                 <template #default="{ list, listId, title, play, empty }">
@@ -181,7 +181,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
                     :list-label="title"
                     list-class="library-list"
                     surface-class="library-search-surface"
-                    :columns="feed === 'channel' ? channelColumns : feedColumns"
+                    :columns="list.rows.some(row => row.showPubdate) ? datedFeedColumns : feedColumns"
                     :heading="title"
                     :on-play-all="() => play(false)"
                     :on-shuffle-play="() => play(true)"
@@ -250,7 +250,6 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
             :cover-shown="shell.currentView === 'favorites'"
             :cover-rows="lists.favorites.rows"
             :cover-local-artwork="shell.libraryFilter.scope === 'favorites' && shell.libraryFilter.pauseLookups"
-            cover-tone="pink"
             status-id="favorites-status"
             :status-text="shell.favoritesStatus"
             :status-hidden="!snapshot.library.loadError"
@@ -288,14 +287,13 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
             head-class="recent-head"
             source="资料库"
             title="最近播放"
-            :count-text="[tracksSummary(snapshot.recent.items), snapshot.recent.cached.size && `已缓存 ${snapshot.recent.cached.size} 首`].filter(Boolean).join(' · ')"
+            :count-text="[tracksSummary(snapshot.recent.items), recentCached && `已缓存 ${recentCached} 首`].filter(Boolean).join(' · ')"
             :can-play="snapshot.recent.items.length > 0"
             :on-play-all="() => pageCallbacks.playRecentAll(false)"
             :on-shuffle-play="() => pageCallbacks.playRecentAll(true)"
             :cover-shown="shell.currentView === 'recent'"
             :cover-rows="lists.recent.rows"
             :cover-local-artwork="shell.libraryFilter.scope === 'recent' && shell.libraryFilter.pauseLookups"
-            cover-tone="blue"
           />
           <p v-if="snapshot.recent.error" class="search-status" role="status">{{ snapshot.recent.error }}</p>
           <p v-else-if="snapshot.recent.loading" class="search-status" role="status">正在读取播放记录…</p>
@@ -370,7 +368,6 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
                 :cover-shown="shell.currentView === 'playlists' && snapshot.library.view.playlistDetail"
                 :cover-rows="lists.playlist.rows"
                 :cover-local-artwork="shell.libraryFilter.scope.startsWith('playlist:') && shell.libraryFilter.pauseLookups"
-                :cover-tone="playlistTone(snapshot.library.selectedPlaylistId)"
               >
                 <template v-if="shell.playlistSource" #meta>
                   <PlaylistSource :source="shell.playlistSource" :paused="shell.linkPaused" :on-login="accountCallbacks.open" :refresh="snapshot.library.view.linkFeedback[snapshot.library.selectedPlaylistId]" :feedback="shell.playlistSourceFeedback" :callbacks="pageCallbacks" />
@@ -422,7 +419,6 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
             :cover-shown="shell.currentView === 'collection'"
             :cover-rows="lists.collection.rows"
             :cover-local-artwork="shell.libraryFilter.scope.startsWith('collection:') && shell.libraryFilter.pauseLookups"
-            cover-tone="purple"
             :status-text="snapshot.collection.loading ? '正在加载…' : snapshot.collection.hasMore && !snapshot.collection.error ? `已加载 ${snapshot.collection.items.length} 个视频` : ''"
             :status-hidden="!snapshot.collection.loading && (!snapshot.collection.hasMore || !!snapshot.collection.error)"
           >
@@ -472,6 +468,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
         :on-add-to-queue="batchBar.onAddToQueue"
         :on-unfavorite="batchBar.onUnfavorite"
         :on-remove-from-playlist="batchBar.onRemoveFromPlaylist"
+        :on-remove-from-history="batchBar.onRemoveFromHistory"
         :on-clear="batchBar.onClear"
       />
     </Teleport>
@@ -487,9 +484,9 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
     <InteractionDialog v-if="snapshot.interactions.dialog" :dialog="snapshot.interactions.dialog" :state="snapshot.interactions"
       :on-interact="accountCallbacks.interactions" />
     <ImmersivePlayer :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" />
-    <PlaybackNotice :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" />
-    <QueueDrawer :model="drawer" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />
-    <PlaybackBar :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" />
+    <PlaybackNotice :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" :on-undo="callbacks.undo" />
+    <QueueDrawer :model="drawer" :cached="snapshot.recent.cached" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />
+    <PlaybackBar :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" :matched="snapshot.lyricsDisplay.resolvedTrack" />
     <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu && playerQualityRefs.button" :anchor="snapshot.playbackDisplay.presentation.immersiveOpen && playerQualityRefs.immersive || playerQualityRefs.button" :preference="snapshot.settings.audioQuality" :available-audio-ids="snapshot.playbackDisplay.audioQuality.availableAudioIds" :on-choose="callbacks.qualityChoose" :on-close="callbacks.qualityClose" />
 
     <AccountDialog
@@ -518,7 +515,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
       :status="shell.libraryStatus"
     >
       <template #header-extra>
-        <p v-if="modals.library?.kind === 'choose' && modals.library.data.track" class="modal-sub">加入单视频「{{ displaySongTitle(modals.library.data.track.title) }}」</p>
+        <p v-if="modals.library?.kind === 'choose' && modals.library.data.track" class="modal-sub">加入单视频「{{ displaySongTitle(songTitle(modals.library.data.track)) }}」</p>
       </template>
       <div v-if="snapshot.library.session.open && modals.library?.kind === 'favoriteImport' && !modals.library.data.folder && !modals.library.data.found" class="import-options">
         <p class="ds-caption">普通导入读取公开收藏夹。关联歌单还支持 UP 主合集、系列链接，之后会自动更新。</p>
@@ -550,7 +547,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
       </template>
       <div class="pages-summary">
         <span class="pick-cover"><CoverImage v-if="modals.pages" :src="modals.pages.modal.video.thumbnailUrl" bucket="wide" /></span>
-        <span class="pick-copy"><strong>{{ modals.pages ? displaySongTitle(modals.pages.modal.video.title) || modals.pages.modal.video.bvid : '' }}</strong><small id="pages-modal-sub">{{ [shell.pagesSub, longDuration(modals.pages?.modal.pages.reduce((sum, page) => sum + page.durationSeconds, 0) ?? 0)].filter(Boolean).join(' · ') }}</small></span>
+        <span class="pick-copy"><strong>{{ modals.pages ? displaySongTitle(songTitle(modals.pages.modal.video)) || modals.pages.modal.video.bvid : '' }}</strong><small id="pages-modal-sub">{{ [shell.pagesSub, longDuration(modals.pages?.modal.pages.reduce((sum, page) => sum + page.durationSeconds, 0) ?? 0)].filter(Boolean).join(' · ') }}</small></span>
       </div>
       <p id="pages-modal-status" class="pages-modal-status ds-body" role="alert" aria-live="assertive">{{ shell.pagesStatus }}</p>
       <ul id="pages-modal-list" :ref="element => mainWindowRefs.pagesModalList(element as HTMLUListElement|null)" class="pages-list"><PagesList v-for="model in modals.pages ? [modals.pages] : []" v-bind="model" :key="model.key" v-bind.prop="pagesCallbacks" /></ul>

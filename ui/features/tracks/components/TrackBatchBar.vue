@@ -10,6 +10,7 @@ defineProps<{
   onUnfavorite?: () => void;
   onRemoveFromPlaylist?: () => void;
   onRemoveFromQueue?: () => void;
+  onRemoveFromHistory?: () => void;
   onClear: () => void;
 }>();
 </script>
@@ -31,6 +32,9 @@ defineProps<{
       </DsButton>
       <DsButton v-if="onRemoveFromQueue" variant="danger" @click="onRemoveFromQueue">
         <Icon name="x" :size="16" /><span>移出队列</span>
+      </DsButton>
+      <DsButton v-if="onRemoveFromHistory" variant="danger" @click="onRemoveFromHistory">
+        <Icon name="trash" :size="16" /><span>删除记录</span>
       </DsButton>
     </div>
     <DsButton variant="quiet" class="track-batch-cancel" @click="onClear">取消</DsButton>

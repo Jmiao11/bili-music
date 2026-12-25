@@ -20,7 +20,7 @@ declare namespace CommandContract {
   interface SearchStatePage { keyword: string; tids: number; sortMode: string; items: SearchVideo[]; page: number; hasMore: boolean; }
   interface SearchStateHistoryItem { keyword: string; searchedAt: number; }
   interface SavedSearchState { version: number; history: SearchStateHistoryItem[]; lastResult: (SearchStatePage & { savedAt: number }) | null; }
-  interface RankingTrack { musicMetadata?: MusicMetadata; bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; playCount: number | null; }
+  interface RankingTrack { musicMetadata?: MusicMetadata; bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; playCount: number | null; pubdate?: number; }
   interface YtDlpAvailability { available: boolean; path: string; }
   interface BackgroundImage { path: string; displayName: string; dataUrl: string; width: number; height: number; }
   interface AudioCacheSettings { enabled: boolean; maxBytes: number; }
@@ -30,6 +30,7 @@ declare namespace CommandContract {
   interface CollectionSnapshot { fetchedAt: string; items: TrackSnapshot[]; }
   interface LibraryCollection { collectionId: number; anchorBvid: string; title: string; thumbnailUrl: string; videoCount: number; addedAt: string; snapshot: CollectionSnapshot; sourceStatus: "active" | "invalid"; }
   type LibraryEntry = { kind: "video"; entryId: string; video: TrackSnapshot } | ({ kind: "collection"; entryId: string } & LibraryCollection);
+  interface RestoredEntry { index: number; entry: LibraryEntry; }
   interface FavoriteToggleResult { favorited: boolean; items: LibraryEntry[]; }
   interface PlaylistSource { kind: string; mediaId: string; url: string; importedAt: string; }
   type LinkedSourceKind = "bili-fav" | "bili-season" | "bili-series" | "bili-toview";
@@ -242,7 +243,7 @@ interface CommandMap {
   cache_track_audio: { args: { audioUrl: string; bvid: string; cid?: number | null; audioId?: number | null; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number }; result: string };
   get_audio_cache_settings: { args: undefined; result: CommandContract.AudioCacheSettings };
   set_audio_cache_settings: { args: { enabled: boolean; maxBytes: number }; result: CommandContract.AudioCacheSettings };
-  check_audio_cache: { args: { tracks: { bvid: string; cid: number }[]; quality: CommandContract.AudioQuality }; result: boolean[] };
+  list_cached_bvids: { args: undefined; result: string[] };
   get_audio_cache_usage: { args: undefined; result: CommandContract.AudioCacheUsage };
   clear_audio_cache: { args: undefined; result: number };
   get_track_loudness: { args: { key: string; audioId?: number | null }; result: number | null };
@@ -257,6 +258,7 @@ interface CommandMap {
   write_search_state: { args: { page: CommandContract.SearchStatePage }; result: CommandContract.SearchStateHistoryItem[] };
   delete_search_state_history: { args: { keyword: string }; result: CommandContract.SearchStateHistoryItem[] };
   clear_search_state_history: { args: undefined; result: CommandContract.SearchStateHistoryItem[] };
+  restore_search_state_history: { args: { items: CommandContract.SearchStateHistoryItem[] }; result: CommandContract.SearchStateHistoryItem[] };
   get_music_ranking: { args: { source: "ranking" | "newSongs" | "forYou"; mode: "cache" | "auto" | "retry" | "refresh"; today: string }; result: { section: { date: string; fetchedAt: number; items: CommandContract.RankingTrack[]; seeds?: CommandContract.HomeFeedSeed[]; noSeedsDate?: string }; newSongs: CommandContract.RankingTrack[]; sequence: number; restricted: boolean; error: string | null; requestAt: number | null; available?: boolean } };
   get_stream_source: { args: undefined; result: string };
   get_yt_dlp_availability: { args: undefined; result: CommandContract.YtDlpAvailability };
@@ -266,6 +268,7 @@ interface CommandMap {
   choose_background_image: { args: undefined; result: CommandContract.BackgroundImage | null };
   load_background_image: { args: { path: string }; result: CommandContract.BackgroundImage };
   list_favorites: { args: undefined; result: CommandContract.LibraryEntry[] };
+  restore_favorites: { args: { items: CommandContract.RestoredEntry[] }; result: CommandContract.LibraryEntry[] };
   toggle_favorite: { args: { track: CommandContract.TrackSnapshotInput }; result: CommandContract.FavoriteToggleResult };
   reorder_favorite: { args: { fromIndex: number; toIndex: number }; result: CommandContract.LibraryEntry[] };
   toggle_collection_favorite: { args: { collection: CommandContract.LibraryCollection }; result: CommandContract.FavoriteToggleResult };
@@ -278,15 +281,19 @@ interface CommandMap {
   rename_playlist: { args: { id: string; name: string }; result: CommandContract.Playlist[] };
   delete_playlist: { args: { id: string }; result: CommandContract.Playlist[] };
   add_to_playlist: { args: { id: string; track: CommandContract.TrackSnapshotInput }; result: CommandContract.Playlist[] };
+  restore_playlist_items: { args: { id: string; items: CommandContract.RestoredEntry[] }; result: CommandContract.Playlist[] };
   remove_from_playlist: { args: { id: string; bvid: string }; result: CommandContract.Playlist[] };
   reorder_playlist_item: { args: { id: string; fromIndex: number; toIndex: number }; result: CommandContract.Playlist[] };
   reorder_playlist: { args: { fromIndex: number; toIndex: number }; result: CommandContract.Playlist[] };
   record_search_history: { args: { keyword: string }; result: null };
-  clear_search_history: { args: undefined; result: null };
+  clear_search_history: { args: undefined; result: CommandContract.SearchHistoryItem[] };
+  restore_search_history: { args: { items: CommandContract.SearchHistoryItem[] }; result: null };
   get_shortcuts: { args: undefined; result: CommandContract.Shortcuts };
   set_shortcuts: { args: { bindings: CommandContract.ShortcutBindingsInput }; result: null };
   record_play: { args: { track: CommandContract.TrackSnapshotInput; lastCid?: number | null; lastPage?: number | null; lastPartName?: string | null }; result: null };
   get_play_history: { args: undefined; result: CommandContract.PlayHistoryItem[] };
+  delete_play_history: { args: { bvids: string[] }; result: CommandContract.PlayHistoryItem[] };
+  restore_play_history: { args: { items: CommandContract.PlayHistoryItem[] }; result: CommandContract.PlayHistoryItem[] };
   get_playback_progress: { args: { bvid: string }; result: CommandContract.VideoPlaybackProgress | null };
   update_playback_progress: { args: { change: CommandContract.PlaybackProgressChange }; result: null };
   get_playback_state: { args: undefined; result: CommandContract.PlaybackState | null };

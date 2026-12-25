@@ -15,6 +15,8 @@ mod library;
 mod loudness;
 mod lyrics;
 mod main_window;
+#[cfg(target_os = "macos")]
+mod mini_hover;
 mod mini_player;
 mod proxy;
 mod ranking;
@@ -173,7 +175,7 @@ fn main() {
                 audio_cache::get_audio_cache_settings,
                 audio_cache::set_audio_cache_settings,
                 audio_cache::get_audio_cache_usage,
-                audio_cache::check_audio_cache,
+                audio_cache::list_cached_bvids,
                 audio_cache::clear_audio_cache,
                 library::loudness_store::get_track_loudness,
                 commands::media::get_video_pages,
@@ -202,24 +204,30 @@ fn main() {
                 library::collections::remove_collection_entry,
                 library::favorites::toggle_favorite,
                 library::favorites::reorder_favorite,
+                library::favorites::restore_favorites,
                 library::playlists::list_playlists,
                 library::playlists::create_playlist,
                 library::playlists::rename_playlist,
                 library::playlists::delete_playlist,
                 library::playlists::add_to_playlist,
                 library::playlists::remove_from_playlist,
+                library::playlists::restore_playlist_items,
                 library::playlists::reorder_playlist_item,
                 library::playlists::reorder_playlist,
                 library::history::record_search_history,
                 library::history::clear_search_history,
+                library::history::restore_search_history,
                 search_state::get_search_state,
                 search_state::write_search_state,
                 search_state::delete_search_state_history,
                 search_state::clear_search_state_history,
+                search_state::restore_search_state_history,
                 library::shortcut_config::get_shortcuts,
                 library::shortcut_config::set_shortcuts,
                 library::history::record_play,
                 library::history::get_play_history,
+                library::history::delete_play_history,
+                library::history::restore_play_history,
                 library::playback_progress::get_playback_progress,
                 library::playback_progress::update_playback_progress,
                 library::playback_state::get_playback_state,

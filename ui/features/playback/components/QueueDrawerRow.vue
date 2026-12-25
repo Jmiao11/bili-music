@@ -4,7 +4,7 @@ import { formatDuration, displaySongTitle, normalizeDisplayTitle, songArtist, so
 import Icon from "../../../app/components/Icon.vue";
 import DsIconButton from "../../../shared/DsIconButton.vue";
 import CoverImage from "../../library/components/CoverImage.vue";
-defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; playing?: boolean; batchSelection?: boolean; toggle: (row: QueueDrawerRow) => void; choose: (index: number, event?: MouseEvent) => void }>();
+defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; playing?: boolean; cached?: boolean; batchSelection?: boolean; toggle: (row: QueueDrawerRow) => void; choose: (index: number, event?: MouseEvent) => void }>();
 </script>
 <template>
   <button type="button" class="queue-track" :data-queue-index="index" :aria-current="row.active ? 'true' : undefined" @click="choose(index, $event)">
@@ -17,6 +17,7 @@ defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; playing?: b
       </span>
       <CoverImage :src="row.entry.thumbnailUrl" bucket="thumb" :draggable="false" placeholder-class="queue-cover" />
       <span class="queue-text"><span class="queue-title" :title="displaySongTitle(songTitle(row.entry))">{{ displaySongTitle(songTitle(row.entry)) }}</span><span class="queue-meta" :title="songArtist(row.entry)">{{ songArtist(row.entry) }}</span></span>
+      <span v-if="cached" class="track-cached" title="已缓存,可离线播放"><Icon name="bolt" :size="12" /></span>
       <span class="queue-meta queue-duration">{{ formatDuration(row.entry.durationSeconds) }}</span>
     </template>
   </button>

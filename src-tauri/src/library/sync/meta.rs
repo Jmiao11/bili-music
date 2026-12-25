@@ -449,7 +449,7 @@ mod tests {
         {
             let guard = crate::storage::lock_storage().unwrap();
             let hpath = root.join("play-history.json");
-            history::delete_play_history_item_at(&guard, &hpath, "BV1gB7m6eEHm").unwrap();
+            history::delete_play_history_at(&guard, &hpath, &["BV1gB7m6eEHm".to_owned()]).unwrap();
             let meta = read_sync_meta_at(&guard, &root.join(SYNC_META_FILE)).unwrap();
             assert!(meta
                 .tombstones

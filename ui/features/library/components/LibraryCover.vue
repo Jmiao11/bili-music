@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { TrackRowModel } from "../../tracks/track-list-model.ts";
-import { coverWindow, type CoverTone } from "../cover-art.ts";
+import { coverWindow } from "../cover-art.ts";
 import StackedCover from "./StackedCover.vue";
 
-const props = defineProps<{ rows: readonly TrackRowModel[]; tone: CoverTone; shown: boolean; localArtwork?: boolean }>();
+const props = defineProps<{ rows: readonly TrackRowModel[]; shown: boolean; localArtwork?: boolean }>();
 let coverKey = "", coverTracks: ReturnType<typeof coverWindow> = [];
 const tracks = computed(() => {
   const active = props.rows.findIndex(row => row.active);
@@ -19,5 +19,5 @@ const tracks = computed(() => {
 </script>
 
 <template>
-  <StackedCover :tracks="tracks" wash :local-artwork="localArtwork" :tone="tone" :shown="shown" :nominal-side="216" />
+  <StackedCover :tracks="tracks" wash :local-artwork="localArtwork" :shown="shown" :nominal-side="216" />
 </template>

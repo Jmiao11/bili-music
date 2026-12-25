@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { FIELD_HEIGHT, FIELD_WIDTH, GRID_HEIGHT, GRID_WIDTH, STRIP, STRIP_GRID, renderCoverField, renderCoverStrip } from "../ui/features/playback/cover-colors.ts";
+import { STRIP, STRIP_GRID, renderCoverStrip } from "../ui/features/playback/cover-colors.ts";
 import {
-  averageOklab, effectiveImageMask, linearToSrgb, oklabToLinearRgb, relativeLuminance, renderDynamicArtwork, rgbToOklab, toneColor,
+  averageOklab, effectiveImageMask, GRID_HEIGHT, GRID_WIDTH, linearToSrgb, MAIN_FIELD, oklabToLinearRgb, relativeLuminance, renderCoverField, rgbToOklab, toneColor,
 } from "../ui/features/settings/dynamic-background.ts";
 import { ACCENT_COLORS, initialSettingsState } from "../ui/features/settings/settings-state.ts";
 
@@ -63,7 +63,8 @@ test("body text keeps 4.5:1 on every surface layer in dark and light", () => {
 
 test("body text keeps 4.5:1 over any cover in the dynamic theme and over any image at the default mask", () => {
   for (const cover of covers) {
-    const { pixels } = renderDynamicArtwork(solid(cover, 1), 1, 1);
+    const pixels = new Uint8ClampedArray(MAIN_FIELD.width * MAIN_FIELD.height * 4);
+    renderCoverField(solid(cover, GRID_WIDTH * GRID_HEIGHT), "main", pixels, MAIN_FIELD);
     const field = [...pixels.slice(0, 3)];
     for (const surface of [field, over(raw("paper", "dynamic"), field), tone(cover, "dark")]) assertReadable("dynamic", surface, `dynamic ${cover}`);
   }
@@ -79,27 +80,28 @@ test("the immersive field keeps its lightness range and text contrast whatever t
   const split = (first: Rgb, second: Rgb) => new Uint8ClampedArray(Array.from({ length: GRID_WIDTH * GRID_HEIGHT },
     (_, index) => [...(index % GRID_WIDTH < GRID_WIDTH / 2 ? first : second), 255]).flat());
   for (const grid of [split([0, 0, 0], [255, 255, 255]), split([255, 0, 0], [0, 0, 255]), split([255, 240, 0], [0, 255, 200]), solid([255, 255, 255], GRID_WIDTH * GRID_HEIGHT)]) {
-    for (const [scheme, low, high] of [["light", .905, .95], ["dark", .29, .43]] as const) {
-      const pixels = new Uint8ClampedArray(FIELD_WIDTH * FIELD_HEIGHT * 4);
-      renderCoverField(grid, scheme, pixels);
-      for (let index = 0; index < pixels.length; index += 4 * 997) {
+    for (const [scheme, low, high] of [["light", .905, .95], ["dark", .29, .43], ["main", .235, .325]] as const) {
+      const pixels = new Uint8ClampedArray(MAIN_FIELD.width * MAIN_FIELD.height * 4);
+      renderCoverField(grid, scheme, pixels, MAIN_FIELD);
+      for (let index = 0; index < pixels.length; index += 4 * 97) {
         const surface = [...pixels.slice(index, index + 3)], [lightness] = rgbToOklab(surface[0], surface[1], surface[2]);
         assert.ok(lightness > low - .015 && lightness < high + .015, `${scheme} ${lightness}`);
-        assertReadable(scheme, surface, `field ${scheme}`, ["immersive-text-2", "immersive-text-3"]);
+        if (scheme === "main") assertReadable("dynamic", surface, "field main");
+        else assertReadable(scheme, surface, `field ${scheme}`, ["immersive-text-2", "immersive-text-3"]);
       }
     }
   }
 });
 
-test("封面延伸底图右侧的文字对比度和封面无关，深浅由主题或封面决定", () => {
+test("封面延伸底图右侧的文字对比度和封面无关，深浅由封面或固定深底决定", () => {
   const { width, height } = STRIP_GRID;
   const halves = (first: Rgb, second: Rgb) => new Uint8ClampedArray(Array.from({ length: width * height },
     (_, index) => [...(index % 9 < 5 ? first : second), 255]).flat());
   const grids = [...covers.filter((_, index) => index % 5 === 0).map(cover => solid(cover, width * height)), halves([0, 0, 0], [255, 255, 255]), halves([255, 240, 0], [0, 60, 255])];
   const pixels = new Uint8ClampedArray(STRIP.width * STRIP.height * 4);
-  for (const grid of grids) for (const strip of ["dark", "light", "cover"] as const) {
+  for (const grid of grids) for (const strip of ["dark", "cover"] as const) {
     const ink = renderCoverStrip(grid, strip, pixels);
-    if (strip !== "cover") assert.equal(ink, strip === "dark" ? "light" : "dark");
+    if (strip === "dark") assert.equal(ink, "light");
     const text: Rgb = ink === "light" ? [255, 255, 255] : over(raw("text", "light"), [0, 0, 0]);
     for (let y = 0; y < STRIP.height; y += 23) for (let x = Math.ceil(STRIP.width * .45); x < STRIP.width; x += 41) {
       const at = (y * STRIP.width + x) * 4, ratio = contrast(text, [...pixels.slice(at, at + 3)]);

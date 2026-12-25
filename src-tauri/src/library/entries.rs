@@ -49,6 +49,28 @@ pub enum LibraryEntry {
     },
 }
 
+/// 撤销移除时由前端交回的原条目和它原来的位置。
+#[derive(Deserialize)]
+pub struct RestoredEntry {
+    pub index: usize,
+    pub entry: Value,
+}
+
+/// 校验交回的条目，并按原位置从前往后排好，逐个插回时位置才对得上。
+pub(super) fn decode_restored(
+    items: Vec<RestoredEntry>,
+) -> Result<Vec<(usize, LibraryEntry)>, String> {
+    let (indexes, values): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .map(|item| (item.index, item.entry))
+        .unzip();
+    let mut entries = decode_entries(2, values)?;
+    entries.iter_mut().for_each(normalize_entry_timestamps);
+    let mut restored: Vec<_> = indexes.into_iter().zip(entries).collect();
+    restored.sort_by_key(|(index, _)| *index);
+    Ok(restored)
+}
+
 impl From<TrackSnapshot> for LibraryEntry {
     fn from(video: TrackSnapshot) -> Self {
         Self::Video {

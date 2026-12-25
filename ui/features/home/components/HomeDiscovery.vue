@@ -25,7 +25,6 @@ const props = defineProps<{
   home: HomeSnapshot;
   /** 正停在首页，进入时重新计算去重。 */
   active: boolean;
-  tone: "light" | "dark";
   isLoggedIn: boolean;
   onLogin: () => void;
   items: RecentSnapshot["items"];
@@ -153,7 +152,6 @@ const vSync = {};
       :on-shuffle-play="() => playDetail(true)"
       :cover-shown="active"
       :cover-rows="list?.rows ?? []"
-      cover-tone="purple"
     >
       <template #meta>
         <p v-if="home.view.section === 'ai' && home.description" class="library-hero-status ds-caption" :title="home.description">描述：{{ home.description }}</p>
@@ -177,8 +175,15 @@ const vSync = {};
   </section>
 
   <div v-else id="discover-featured" class="home-discovery" tabindex="-1">
-    <HomeSpotlight v-if="content.spotlight" :entry="content.spotlight" :next="content.nextSpotlight" :favorite="favorites.has(content.spotlight.track.bvid.toLowerCase())" :tone="tone" :callbacks="callbacks" :on-play="() => playEntry(content.spotlight!)" />
-    <div v-else-if="home.feed.ranking.busy || home.feed.newSongs.busy" class="home-spotlight is-loading" role="status"><span class="sr-only">正在加载今日精选…</span></div>
+    <HomeSection v-sync v-if="content.spotlights.length" title="今日精选">
+      <template #tools><DsButton v-if="content.nextSpotlight" size="sm" variant="quiet" class="home-spotlight-next" @click="callbacks.nextSpotlight(content.nextSpotlight.track.bvid)"><Icon name="refresh" :size="14" />换一组</DsButton></template>
+      <div class="home-spotlights">
+        <HomeSpotlight v-for="(entry, index) in content.spotlights" :key="index" :entry="entry" :favorite="favorites.has(entry.track.bvid.toLowerCase())" :callbacks="callbacks" :on-play="() => playEntry(entry)" :on-menu="openMenu" />
+      </div>
+    </HomeSection>
+    <HomeSection v-sync v-else-if="home.feed.ranking.busy || home.feed.newSongs.busy" title="今日精选">
+      <div class="home-spotlights" role="status"><i class="home-spotlight is-loading"></i><i class="home-spotlight is-loading"></i><span class="sr-only">正在加载今日精选…</span></div>
+    </HomeSection>
 
     <HomeShelf v-sync v-if="items.length" id="home-recent" title="最近播放" open-label="查看全部最近播放" :on-open="callbacks.openRecent" :tracks="items.slice(0, RECENT)"
       :detail="(_, index) => formatPlayedAt(items[index].lastPlayedAt, new Date())" :current-bvid="currentBvid" :playing="playing" :on-play="callbacks.playRecent" :on-menu="openMenu" />
@@ -194,7 +199,7 @@ const vSync = {};
       <p v-else class="home-empty ds-body">暂无更多推荐</p>
     </HomeSection>
 
-    <HomeAiBanner v-if="home.aiHasKey" :home="home" :day="day" :tone="tone" :on-play="() => callbacks.playFeed('ai')" :on-open="() => callbacks.openFeed('ai')" :open-ref="node => focusRefs.homeFeedCardOpen('ai', node)" />
+    <HomeAiBanner v-if="home.aiHasKey" :home="home" :day="day" :on-play="() => callbacks.playFeed('ai')" :on-open="() => callbacks.openFeed('ai')" :open-ref="node => focusRefs.homeFeedCardOpen('ai', node)" />
 
     <HomeShelf v-sync v-if="isLoggedIn" id="home-following-shelf" wide data-feed="following" :title="homeFeeds.following.title" :note="updated('following')" open-label="查看全部关注新作" :aria-busy="home.feed.following.busy"
       :on-open="() => callbacks.openFeed('following')" :open-ref="node => focusRefs.homeFeedCardOpen('following', node)" :tracks="content.following.map(entry => entry.track)"

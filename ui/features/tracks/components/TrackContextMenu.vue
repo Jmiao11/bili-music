@@ -60,6 +60,9 @@ function dialog(event: Event, kind: "coin" | "save"): void {
       <DropdownMenuItem as="button" v-if="menu.payload.onRemoveFromQueue" type="button" class="track-menu-item track-menu-item--danger ds-body" @select="run(menu.payload.onRemoveFromQueue)">
         <Icon name="x" :size="16" /><span>移出队列</span>
       </DropdownMenuItem>
+      <DropdownMenuItem as="button" v-if="menu.payload.onRemoveFromHistory" type="button" class="track-menu-item track-menu-item--danger ds-body" @select="run(menu.payload.onRemoveFromHistory)">
+        <Icon name="trash" :size="16" /><span>删除播放记录</span>
+      </DropdownMenuItem>
       <div class="track-menu-sep" role="separator"></div>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onClearSelection)">
         <Icon name="x" :size="16" /><span>取消选择</span>
@@ -69,7 +72,7 @@ function dialog(event: Event, kind: "coin" | "save"): void {
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onPlay)">
         <Icon name="play" :size="16" /><span>立即播放</span>
       </DropdownMenuItem>
-      <DropdownMenuItem as="button" v-if="menu.payload.onQueueNext && !menu.payload.collection" type="button" class="track-menu-item ds-body" :disabled="Boolean(menu.payload.unavailableReason)" @select="run(menu.payload.onQueueNext)">
+      <DropdownMenuItem as="button" v-if="menu.payload.onQueueNext" type="button" class="track-menu-item ds-body" :disabled="Boolean(menu.payload.unavailableReason)" @select="run(menu.payload.onQueueNext)">
         <Icon name="queueNext" :size="16" /><span>下一首播放</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onFavorite)">
@@ -83,6 +86,9 @@ function dialog(event: Event, kind: "coin" | "save"): void {
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onRemoveFromQueue" type="button" class="track-menu-item track-menu-item--danger ds-body" @select="run(menu.payload.onRemoveFromQueue)">
         <Icon name="x" :size="16" /><span>移出队列</span>
+      </DropdownMenuItem>
+      <DropdownMenuItem as="button" v-if="menu.payload.onRemoveFromHistory" type="button" class="track-menu-item track-menu-item--danger ds-body" @select="run(menu.payload.onRemoveFromHistory)">
+        <Icon name="trash" :size="16" /><span>删除播放记录</span>
       </DropdownMenuItem>
       <div class="track-menu-sep" role="separator"></div>
       <DropdownMenuItem as="button" v-if="menu.payload.collection && menu.payload.onOpenCollection" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onOpenCollection)">

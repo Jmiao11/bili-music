@@ -129,7 +129,7 @@ type HomeAdapter = {
     read: () => StoredUpdateCheck | null;
     write: (entry: StoredUpdateCheck) => void;
   };
-  invoke: <K extends "check_for_update" | "open_update_download" | "get_ai_config" | "get_music_ranking" | "get_following_music_feed" | "get_saved_recommendations" | "get_recommendations" | "search_videos" | "record_search_history" | LibraryCommand | SettingsCommand | AccountCommand | InteractionCommand | "get_video_meta" | "get_cached_video_pages" | "get_collection_page" | "get_play_history" | "check_audio_cache">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
+  invoke: <K extends "check_for_update" | "open_update_download" | "get_ai_config" | "get_music_ranking" | "get_following_music_feed" | "get_saved_recommendations" | "get_recommendations" | "search_videos" | "record_search_history" | LibraryCommand | SettingsCommand | AccountCommand | InteractionCommand | "get_video_meta" | "get_cached_video_pages" | "get_collection_page" | "get_play_history" | "delete_play_history" | "restore_play_history" | "list_cached_bvids">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
   setTimeout: (callback: () => void, delay: number) => number;
   clearTimeout: (id: number) => void;
   report: (level: "warn" | "error", message: string, error: unknown) => void;

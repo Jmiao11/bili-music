@@ -175,8 +175,8 @@ test("queue drawer receives matching search pages and recent jumps retain known 
   h.node<HTMLInputElement>('search-keyword').value='分页';
   await h.search.loadMoreSearchResults();assert.equal(h.doc.querySelectorAll('[data-queue-index]').length,21);
   const recent=[{...track(1),lastPlayedAt:'2',count:1,lastCid:11,lastPage:1,lastPartName:'P1'},{...track(2),lastPlayedAt:'1',count:1,lastCid:22,lastPage:2,lastPartName:'P2'}];
-  h.reply(async(command)=>command==='get_play_history'?recent:command==='check_audio_cache'?[false,false]:command==='get_video_pages'?[{cid:11,page:1,part:'P1',durationSeconds:60},{cid:22,page:2,part:'P2',durationSeconds:60}]:base(command));
-  await h.store.actions.recent.load(()=>'highest',1);h.core.playListItem('recent',h.store.getState().recent.items,0);await h.microtasks();
+  h.reply(async(command)=>command==='get_play_history'?recent:command==='list_cached_bvids'?[]:command==='get_video_pages'?[{cid:11,page:1,part:'P1',durationSeconds:60},{cid:22,page:2,part:'P2',durationSeconds:60}]:base(command));
+  await h.store.actions.recent.load(1);h.core.playListItem('recent',h.store.getState().recent.items,0);await h.microtasks();
   await h.click(h.doc.querySelector('[data-queue-index="1"]')!);await h.microtasks();
   assert.equal(h.calls.filter(c=>c.command==='prepare_audio').at(-1)?.args.cid,22);
   assert.equal(h.store.getState().playbackQueue.queueSource,'recent');

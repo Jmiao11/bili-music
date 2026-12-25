@@ -147,3 +147,40 @@ test("移动父项只提交一次，当前项、历史及随机剩余索引跟�
     assert.deepEqual([after.queueSource, after.queueSearchVersion, after.playlistId], ["direct", null, null]);
   }
 });
+
+test("撤销移除时随机剩余顺序和历史各归原位，期间播放过的照算", () => {
+  const items = collection(6).snapshot.items;
+  const store = createStateStore(initialPlaybackQueueState(), createPlaybackQueueActions, { freeze: true });
+  const actions = store.actions, order = () => store.getState().queue.map(entry => entry.bvid);
+  actions.replaceQueue(items, "playlist", null, "list");
+  actions.selectIndex(1, false, null);
+  actions.changeShuffle(true, () => 0.99);
+  actions.selectIndex(actions.takeRandomNext(() => 0) ?? -1, true, null);
+  const before = store.getState();
+  assert.equal(before.currentIndex, 5); assert.deepEqual(before.randomRemaining, [0, 2, 3, 4]);
+  // 移出已经听过的 1 和还没听的 3，然后正常放到下一首（原来的 4）。
+  for (const index of [3, 1]) actions.removeNonCurrentEntry(index);
+  assert.deepEqual(store.getState().randomRemaining, [0, 1, 2]);
+  const next = actions.takeRandomNext(() => 0) ?? -1;
+  assert.equal(order()[next], items[4].bvid);
+  actions.selectIndex(next, true, null);
+  actions.reinsert(before, [1, 3]);
+  const state = store.getState();
+  assert.deepEqual(order(), items.map(item => item.bvid));
+  assert.equal(state.currentIndex, 4);
+  assert.deepEqual(state.randomRemaining, [0, 2, 3]);
+  assert.deepEqual(state.history.map(entry => entry.index), [1, 5]);
+  assert.deepEqual([state.queueSource, state.playlistId], ["playlist", "list"]);
+});
+
+test("合集加入下一首，紧邻同一合集时不重复", () => {
+  const group = collection(3), [first, second] = group.snapshot.items;
+  const store = createStateStore(initialPlaybackQueueState(), createPlaybackQueueActions, { freeze: true });
+  store.actions.replaceQueue([first, second]); store.actions.selectIndex(0, false, null);
+  const [entry] = libraryQueueEntries([collectionEntry(group)]);
+  assert.equal(store.actions.insertNextVideo(entry), true);
+  assert.equal(store.actions.insertNextVideo(entry), false);
+  // 合集的锚点和单曲同一个 BV，不能当成重复。
+  assert.equal(store.actions.insertNextVideo(first), true);
+  assert.deepEqual(store.getState().queue.map(item => Boolean(item.collection)), [false, false, true, false]);
+});

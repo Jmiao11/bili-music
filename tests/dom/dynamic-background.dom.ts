@@ -443,7 +443,7 @@ test("sampling follows natural aspect ratio and falls back to a 64x64 square", a
   await wide.onload!();
   await app.run("idle");
   assert.deepEqual(app.drawSize, [64, 40]);
-  assert.deepEqual([app.canvases.at(-1)!.width, app.canvases.at(-1)!.height], [96, 54]);
+  assert.deepEqual([app.canvases.at(-1)!.width, app.canvases.at(-1)!.height], [160, 96]);
   app.track("tall");
   const tall = app.images.at(-1)!;
   tall.naturalWidth = 400; tall.naturalHeight = 640;

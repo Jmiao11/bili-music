@@ -24,9 +24,10 @@ const Event = eventDom.window.Event;
 eventDom.window.close();
 const closeWindows: (() => void)[] = [];
 afterEach(() => { for (const close of closeWindows.splice(0)) close(); });
-async function setup({ stored = null, failStorage = false, failSetPosition = false, initial, failReadyEvent=false }: { stored?: string | null; failStorage?: boolean; failSetPosition?: boolean; initial?: Partial<MiniPlayerStatePayload>; failReadyEvent?:boolean } = {}) {
+async function setup({ stored = null, size = null, failStorage = false, failSetPosition = false, initial, failReadyEvent=false, mac=false }: { mac?: boolean; size?: string | null; stored?: string | null; failStorage?: boolean; failSetPosition?: boolean; initial?: Partial<MiniPlayerStatePayload>; failReadyEvent?:boolean } = {}) {
   const dom = new JSDOM(readFileSync(path.join(import.meta.dirname, "../../ui/mini.html"), "utf8"), {url:"http://localhost/mini.html"});
   closeWindows.push(() => dom.window.close());
+  if (mac) Object.defineProperty(dom.window.navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
   const controls = Object.fromEntries([...dom.window.document.querySelectorAll<HTMLElement>("[id]")].map(node => ["#"+node.id, node])) as unknown as Record<string, MiniElement>;
   const root = dom.window.document.documentElement as unknown as MiniElement;
   const document = dom.window.document as unknown as EventTarget & {documentElement:MiniElement;querySelector(selector:string):MiniElement|null;getElementById(id:string):MiniElement|null;activeElement?:MiniElement};
@@ -40,9 +41,9 @@ async function setup({ stored = null, failStorage = false, failSetPosition = fal
   const invoked: string[] = [];
   const writes: [string, string][] = [];
   const storage = {
-    getItem() {
+    getItem(name: string) {
       if (failStorage) throw new Error("blocked");
-      return stored;
+      return name === "bilibili-music.mini-player-size" ? size : stored;
     },
     setItem(name: string, value: string) {
       if (failStorage) throw new Error("blocked");
@@ -53,7 +54,7 @@ async function setup({ stored = null, failStorage = false, failSetPosition = fal
     listen(name: string, handler: (...args: unknown[]) => unknown) {
       listeners.set(name, handler);
       startupOrder.push("listen:"+name);
-      if(initial) handler({payload:initial});
+      if(initial && name === "mini-player-state") handler({payload:initial});
       return Promise.resolve(() => listeners.delete(name));
     },
     emit(name: string, payload: unknown) {
@@ -65,10 +66,12 @@ async function setup({ stored = null, failStorage = false, failSetPosition = fal
     },
   };
   type Position = { x: number; y: number };
-  type WindowApi = { startDragging(): Promise<void>; moved?: (event?: unknown) => unknown; position?: Position;
+  type WindowApi = { size?: { width: number; height: number }; resizing?: string; setSize(size: { width: number; height: number }): Promise<void>; startResizeDragging(direction: string): Promise<void>; startDragging(): Promise<void>; moved?: (event?: unknown) => unknown; position?: Position;
     onMoved(handler: (event?: unknown) => unknown): Promise<() => void>; outerPosition(): Promise<Position>; outerSize(): Promise<{ width: number; height: number }>; setPosition(position: Position): Promise<void> };
   const windowApi: WindowApi = {
     startDragging: () => Promise.resolve(),
+    startResizeDragging(direction) { this.resizing = direction; return Promise.resolve(); },
+    setSize(size) { this.size = size; return Promise.resolve(); },
     onMoved(handler: (event?: unknown) => unknown) { this.moved = handler; return Promise.resolve(() => {}); },
     outerPosition: () => Promise.resolve({ x: 410, y: 220 }),
     outerSize: () => Promise.resolve({ width: 320, height: 92 }),
@@ -79,7 +82,7 @@ async function setup({ stored = null, failStorage = false, failSetPosition = fal
     },
   };
   const availableMonitors = () => Promise.resolve([{ position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } }]);
-  const dpi = { PhysicalPosition: class PhysicalPosition { declare x: number; declare y: number; constructor(x: number, y: number) { this.x = x; this.y = y; } } };
+  const dpi = { PhysicalPosition: class PhysicalPosition { declare x: number; declare y: number; constructor(x: number, y: number) { this.x = x; this.y = y; } }, LogicalSize: class LogicalSize { declare width: number; declare height: number; constructor(width: number, height: number) { this.width = width; this.height = height; } } };
   const window = dom.window;
   const runtime = await loadMiniFactory(dom.window.document);
   closeWindows.push(runtime.restore);
@@ -200,6 +203,7 @@ test("start restores a valid position, signals both handshake channels, and rend
   });
   assert.equal(app.controls["#mini-title"].textContent, "正在播放");
   assert.equal(app.document.querySelector("#mini-cover")!.getAttribute("src"), "https://example.com/a.jpg");
+  assert.equal(app.document.querySelector("#mini-cover")!.getAttribute("referrerpolicy"), "no-referrer");
   assert.equal(app.controls["#mini-previous"].disabled, true);
   assert.equal(app.controls["#mini-next"].disabled, false);
   assert.equal(app.controls["#mini-play-pause"].dataset.playing, "true");
@@ -301,8 +305,8 @@ test("mini controls rest only while playing without a notice", async () => {
     app.fire("mini-player-state", { title: "曲目", hasCurrent: true, ...state });
     assert.equal(quiet(), expected);
   }
-  const buttons = app.window.document.querySelectorAll<HTMLButtonElement>(".mini-controls button");
-  assert.equal(buttons.length, 5, "收起时按钮仍在，键盘能聚焦");
+  const buttons = app.window.document.querySelectorAll<HTMLButtonElement>(".mini-panel button:not([hidden])");
+  assert.equal(buttons.length, 7, "收起时按钮仍在，键盘能聚焦");
 });
 
 test("long titles scroll by their measured overflow", async () => {
@@ -405,14 +409,13 @@ test("position restore failures do not block the mini window handshake", async (
 test("mini real DOM is ready before either handshake channel and early snapshots are synchronous", async () => {
   const app = await setup({initial:{title:"握手前快照",notice:"握手前提示",hasCurrent:true,canNext:true}});
   await app.controller.start();
-  assert.deepEqual(app.startupOrder,["listen:mini-player-state","emit:mini-player-ready","invoke:mini_player_ready"]);
+  assert.deepEqual(app.startupOrder,["listen:mini-player-state","listen:mini-player-hover","listen:mini-player-lyrics","emit:mini-player-ready","invoke:mini_player_ready"]);
   assert.equal(app.readyNodes.length,2);
   for(const node of app.readyNodes) assert.equal(node,app.document.getElementById("mini-title"));
   assert.equal(app.controls["#mini-title"].textContent,"握手前快照");
   assert.equal(app.controls["#mini-notice"].textContent,"握手前提示");
   assert.equal(app.controls["#mini-play-pause"].disabled,false);
   assert.equal(app.controls["#mini-drag-region"].getAttribute("aria-label"),"迷你播放器");
-  assert.equal(app.controls["#mini-cover"].getAttribute("referrerpolicy"),"no-referrer");
   assert.equal(app.controls["#mini-notice"].getAttribute("aria-live"),"polite");
 });
 
@@ -482,4 +485,81 @@ test("mini appearance follows only the cover: theme changes never load a backgro
   }
   assert.equal(app.invoked.includes("load_background_image"), false);
   app.window.dispatchEvent(new Event("beforeunload"));
+});
+
+test("lyrics lead the window line by line, step aside for notices and can be switched off", async () => {
+  const app = await setup();
+  await app.controller.start();
+  const page = app.document as unknown as Document, text = () => [...page.querySelectorAll(".mini-lyric")].find(node => !node.className.includes("leave"))?.textContent ?? null;
+  Object.defineProperty(page, "hidden", { configurable: true, get: () => false });
+  let seq = 0;
+  const at = (positionSeconds: number, extra = {}, advancing = false) => app.fire("mini-player-state", { title: "歌名", uploader: "UP 主", hasCurrent: true, isPlaying: true, notice: "", ...extra,
+    progress: { seq: ++seq, positionSeconds, durationSeconds: 100, advancing, playbackRate: 1, sentAtMs: Date.now() } });
+  at(0);
+  app.fire("mini-player-lyrics", { lines: [{ time: 2, text: "第一句" }, { time: 4, text: "♪ 第二句 ♪" }, { time: 6, text: "♪♪" }], timeScale: 1, offsetMs: 500, ai: true });
+  const songShown = () => !page.querySelector(".mini-song")!.classList.contains("is-away");
+  // 刚换歌先显示歌名；第一句之前和空行时也是歌名和 UP 主。
+  at(2.6); assert.equal(text(), null); assert.equal(songShown(), true);
+  await new Promise(resolve => setTimeout(resolve, 3050));
+  assert.equal(text(), "第一句");
+  at(0); await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(text(), null); assert.equal(songShown(), true);
+  at(2.4); assert.equal(text(), null);
+  at(2.6); assert.equal(text(), "第一句");
+  assert.equal(songShown(), false);
+  assert.equal(page.querySelector(".mini-heading")?.textContent, "歌名UP 主");
+  assert.equal(page.querySelector(".mini-ai")?.textContent, "AI");
+  at(2.6, { notice: "已经是最后一首了" }); assert.equal(page.querySelector(".mini-shell")!.classList.contains("is-quiet"), false); assert.equal(app.controls["#mini-notice"].hidden, false);
+  at(4.45, {}, true); assert.equal(text(), "第一句");
+  await new Promise(resolve => setTimeout(resolve, 140));
+  assert.equal(text(), "第二句");
+  at(7); assert.equal(text(), null);
+  at(5); assert.equal(text(), "第二句");
+  const button = page.querySelector<HTMLButtonElement>("#mini-lyrics")!;
+  assert.equal(button.getAttribute("aria-pressed"), "true");
+  button.click();
+  assert.equal(text(), null); assert.equal(button.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(app.writes.at(-1), ["bilibili-music.mini-lyrics", "false"]);
+  assert.deepEqual(app.emitted.at(-1), { name: "mini-player-lyrics-enabled", payload: false });
+  button.click(); assert.equal(text(), "第二句");
+  app.fire("mini-player-lyrics", null); assert.equal(text(), null);
+});
+
+test("on macOS the buttons stay until native hover reports arrive, then follow the pointer", async () => {
+  const app = await setup({ mac: true });
+  await app.controller.start();
+  const shell = () => (app.document as unknown as Document).querySelector(".mini-shell")!.classList;
+  app.fire("mini-player-state", { title: "曲目", hasCurrent: true, isPlaying: true });
+  assert.equal(shell().contains("is-quiet"), false);
+  app.fire("mini-player-hover", true);
+  assert.deepEqual([shell().contains("is-quiet"), shell().contains("is-hovered")], [true, true]);
+  app.fire("mini-player-hover", false);
+  assert.deepEqual([shell().contains("is-quiet"), shell().contains("is-hovered")], [true, false]);
+});
+
+test("小窗恢复上次的大小并收进范围，拖边缘调大小，停下来后记住", async () => {
+  const app = await setup({ size: JSON.stringify({ width: 5000, height: 20 }) });
+  await app.controller.start();
+  assert.deepEqual({ ...app.windowApi.size }, { width: 720, height: 76 });
+  const page = app.document as unknown as Document;
+  let drags = 0;
+  app.windowApi.startDragging = () => { drags++; return Promise.resolve(); };
+  const down = (node: Element) => { const event = new page.defaultView!.Event("pointerdown", { bubbles: true, cancelable: true }); Object.defineProperty(event, "button", { value: 0 }); node.dispatchEvent(event); };
+  down(page.querySelector(".mini-edge.is-southeast")!);
+  assert.equal(app.windowApi.resizing, "SouthEast");
+  assert.equal(drags, 0);
+  down(page.querySelector(".mini-now")!);
+  assert.equal(drags, 1);
+  down(page.querySelector("#mini-next")!);
+  assert.equal(drags, 1);
+  Object.assign(app.window, { innerWidth: 500, innerHeight: 120 });
+  for (let i = 0; i < 5; i++) app.window.dispatchEvent(new app.window.Event("resize"));
+  await new Promise(resolve => setTimeout(resolve, 260));
+  const saved = app.writes.filter(([name]) => name === "bilibili-music.mini-player-size");
+  assert.deepEqual(saved, [["bilibili-music.mini-player-size", JSON.stringify({ width: 500, height: 120 })]]);
+
+  for (const bad of [null, "{", JSON.stringify({ width: "宽" })]) {
+    const fresh = await setup({ size: bad });
+    await fresh.controller.start();
+    assert.equal(fresh.windowApi.size, undefined);
+  }
 });

@@ -160,6 +160,36 @@ pub(crate) fn clear_search_state_history() -> Result<Vec<HistoryItem>, String> {
     remove_history(&path()?, None)
 }
 
+/// 撤销清空：和之后新搜的合在一起，仍按时间排序，最多留最近几条。
+fn restore_history(path: &Path, items: Vec<HistoryItem>) -> Result<Vec<HistoryItem>, String> {
+    let guard = storage::lock_storage()?;
+    let mut state = read(&guard, path)?;
+    for item in items {
+        let key = item.keyword.trim().to_lowercase();
+        if !key.is_empty()
+            && !state
+                .history
+                .iter()
+                .any(|current| current.keyword.trim().to_lowercase() == key)
+        {
+            state.history.push(item);
+        }
+    }
+    state
+        .history
+        .sort_by_key(|item| std::cmp::Reverse(item.searched_at));
+    state.history.truncate(MAX_HISTORY);
+    storage::write_json_atomic(&guard, path, &state)?;
+    Ok(state.history)
+}
+
+#[tauri::command]
+pub(crate) fn restore_search_state_history(
+    items: Vec<HistoryItem>,
+) -> Result<Vec<HistoryItem>, String> {
+    restore_history(&path()?, items)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,8 +269,21 @@ mod tests {
             1
         );
         assert_eq!(remove_history(&path, Some(" song 5 ")).unwrap().len(), 9);
+        let saved = load(&path).history;
         assert!(remove_history(&path, None).unwrap().is_empty());
         assert_eq!(load(&path).last_result.unwrap().page.keyword, "SONG 5");
+        // 撤销清空：清空后又搜过的保留新时间，其余按原时间放回。
+        write_page(&path, page("Song 7", 1, 1, 1), 60).unwrap();
+        let restored = restore_history(&path, saved).unwrap();
+        let keywords: Vec<_> = restored.iter().map(|item| item.keyword.as_str()).collect();
+        assert_eq!(
+            keywords,
+            [
+                "Song 7", "Song 11", "Song 10", "Song 9", "Song 8", "Song 6", "Song 4", "Song 3",
+                "Song 2"
+            ]
+        );
+        assert_eq!(restored[0].searched_at, 60);
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(dir).unwrap();
     }

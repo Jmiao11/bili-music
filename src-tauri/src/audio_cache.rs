@@ -8,7 +8,7 @@ use crate::{
     },
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -482,70 +482,35 @@ fn lookup_cached_file_at(
     }
 }
 
-#[derive(Deserialize)]
-pub(crate) struct AudioCacheIdentity {
-    bvid: String,
-    cid: u64,
-}
-
+/// 有完整缓存文件的视频 BV 号。只读：不建目录、不清理索引、不更新访问时间。
 #[tauri::command]
-pub(crate) async fn check_audio_cache(
+pub(crate) async fn list_cached_bvids(
     state: tauri::State<'_, AppState>,
-    tracks: Vec<AudioCacheIdentity>,
-    quality: AudioQuality,
-) -> Result<Vec<bool>, String> {
+) -> Result<BTreeSet<String>, String> {
     let (_, auth) = state.account.active_playback_auth().await;
-    check_audio_cache_for(
-        tracks,
-        quality,
-        CacheScope {
-            auth_uid: auth.map(|auth| auth.uid),
-            allow_hires: true,
-        },
-    )
+    cached_bvids(auth.map(|auth| auth.uid))
 }
 
-fn check_audio_cache_for(
-    tracks: Vec<AudioCacheIdentity>,
-    quality: AudioQuality,
-    scope: CacheScope,
-) -> Result<Vec<bool>, String> {
-    if tracks.len() > 200 {
-        return Err("缓存查询最多200项。".to_owned());
-    }
-    for track in &tracks {
-        if track.bvid.len() != 12
-            || !track.bvid.starts_with("BV")
-            || !track.bvid[2..].bytes().all(|b| b.is_ascii_alphanumeric())
-        {
-            return Err("无效的 BV 号。".to_owned());
-        }
-        if track.cid == 0 {
-            return Err("无效的 CID。".to_owned());
-        }
-    }
+fn cached_bvids(auth_uid: Option<u64>) -> Result<BTreeSet<String>, String> {
     let _lock = AUDIO_CACHE_INDEX_LOCK
         .lock()
         .map_err(|_| "音频缓存索引锁异常。")?;
     let dir = library_root()?.join("cache").join("audio");
     let index = read_index_at(&dir.join(INDEX_FILE))?;
-    let now = now_millis();
-    tracks
+    if !index.enabled {
+        return Ok(BTreeSet::new());
+    }
+    Ok(index
+        .items
         .iter()
-        .map(|track| {
-            inspect_cached_file_at(
-                &dir,
-                &index,
-                &track.bvid,
-                Some(track.cid),
-                quality,
-                None,
-                now,
-                scope,
-            )
-            .map(|result| matches!(result, CacheLookup::Hit(_)))
+        .filter(|item| {
+            (!item.is_private() || auth_uid.is_some() && auth_uid == index.account_memo_uid)
+                && validate_cache_file_name(&item.file_name).is_ok()
+                && is_complete_file(&dir.join(&item.file_name), item.bytes)
         })
-        .collect()
+        .filter_map(|item| item.key.split(':').next())
+        .map(str::to_owned)
+        .collect())
 }
 
 fn finish_download_at(
@@ -1014,68 +979,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cache_query_command_is_readonly_and_validates_inputs() {
+    fn cached_bvids_lists_complete_files_without_writing() {
         let temp = TempDir::new();
         crate::storage::set_test_root(temp.path().to_owned());
-        let tracks = || {
-            vec![AudioCacheIdentity {
-                bvid: "BV1xx411c7mD".into(),
-                cid: 42,
-            }]
-        };
-        assert_eq!(
-            check_audio_cache_for(tracks(), AudioQuality::Highest, CacheScope::default()).unwrap(),
-            vec![false]
-        );
+        assert!(cached_bvids(None).unwrap().is_empty());
         let dir = temp.path().join("cache/audio");
         assert!(!dir.exists());
         fs::create_dir_all(&dir).unwrap();
-        quality_cache(&dir, &[30232]);
-        remember_audio_quality_at(
-            &dir,
-            memo_key("BV1xx411c7mD", Some(42), AudioQuality::Highest).unwrap(),
-            30232,
-            now_millis(),
-            &[],
-            None,
-        )
-        .unwrap();
+        quality_cache(&dir, &[30232, HIRES_AUDIO_ID]);
         let path = dir.join(INDEX_FILE);
+        let mut index = read_index_at(&path).unwrap();
+        index.account_memo_uid = Some(7);
+        write_index_at(&path, &index).unwrap();
         let before = fs::read(&path).unwrap();
-        assert_eq!(
-            check_audio_cache_for(tracks(), AudioQuality::Highest, CacheScope::default()).unwrap(),
-            vec![true]
-        );
+        let hit = BTreeSet::from(["BV1xx411c7mD".to_owned()]);
+        assert_eq!(cached_bvids(None).unwrap(), hit);
+        let public = index.items.iter().find(|item| !item.is_private()).unwrap();
+        fs::write(dir.join(&public.file_name), b"cut").unwrap();
+        // 公开音轨不完整后，只剩当前账号自己的那份。
+        assert!(cached_bvids(None).unwrap().is_empty());
+        assert!(cached_bvids(Some(8)).unwrap().is_empty());
+        assert_eq!(cached_bvids(Some(7)).unwrap(), hit);
         assert_eq!(fs::read(&path).unwrap(), before);
-        let index = read_index_at(&path).unwrap();
-        fs::remove_file(dir.join(&index.items[0].file_name)).unwrap();
-        assert_eq!(
-            check_audio_cache_for(tracks(), AudioQuality::Highest, CacheScope::default()).unwrap(),
-            vec![false]
-        );
-        assert_eq!(fs::read(&path).unwrap(), before);
-        for (bvid, cid) in [("invalid", 42), ("BV1xx411c7mD", 0)] {
-            assert!(check_audio_cache_for(
-                vec![AudioCacheIdentity {
-                    bvid: bvid.into(),
-                    cid
-                }],
-                AudioQuality::Highest,
-                CacheScope::default()
-            )
-            .is_err());
-        }
-        assert!(check_audio_cache_for(
-            (0..201)
-                .map(|_| AudioCacheIdentity {
-                    bvid: "BV1xx411c7mD".into(),
-                    cid: 42
-                })
-                .collect(),
-            AudioQuality::Highest,
-            CacheScope::default()
-        )
-        .is_err());
+        index.enabled = false;
+        write_index_at(&path, &index).unwrap();
+        assert!(cached_bvids(Some(7)).unwrap().is_empty());
     }
 
     #[test]
@@ -1194,7 +1122,6 @@ mod tests {
         .unwrap()
         .is_none());
         assert!(read_index_at(&path).unwrap().items.is_empty());
-        crate::contract_tests::assert_fixture("audio-cache-hits", &vec![true, false]);
     }
 
     fn quality_cache(dir: &Path, ids: &[i64]) {

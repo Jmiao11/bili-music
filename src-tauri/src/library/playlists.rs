@@ -1,6 +1,6 @@
 use super::entries::{
-    backup_before_v2, decode_entries, entries_json, entries_version, normalize_entry_timestamps,
-    LibraryEntry,
+    backup_before_v2, decode_entries, decode_restored, entries_json, entries_version,
+    normalize_entry_timestamps, LibraryEntry, RestoredEntry,
 };
 use super::linked::{LinkedSource, LinkedTrackDecision};
 use super::sync::meta::{
@@ -649,45 +649,85 @@ fn reorder_playlist_item_at(
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
     let ts = meta.tick();
     ensure_playlist_item_positions(&mut file, id);
-    let moved_entry_key = {
-        let playlist = find_playlist_mut(&mut file, id)?;
-        let item = playlist.items.remove(from_index);
-        let key = item.key();
-        playlist.items.insert(to_index, item);
-        key
+    let item = find_playlist_mut(&mut file, id)?.items.remove(from_index);
+    insert_playlist_item_at(&mut file, id, to_index, item, ts)?;
+    write_playlists(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
+    Ok(file.playlists)
+}
+
+/// 插到指定位置，并给它一个落在前后两项之间的位置键。
+fn insert_playlist_item_at(
+    file: &mut PlaylistsFile,
+    id: &str,
+    index: usize,
+    entry: LibraryEntry,
+    ts: u64,
+) -> Result<(), String> {
+    let entry_key = entry.key();
+    let playlist = find_playlist_mut(file, id)?;
+    playlist.items.insert(index, entry);
+    let neighbor_key = |at: Option<usize>| {
+        at.and_then(|at| playlist.items.get(at))
+            .map(|entry| playlist_item_key(id, &entry.key()))
     };
-    let (before, after) = {
-        let playlist = file
-            .playlists
-            .iter()
-            .find(|p| p.id == id)
-            .ok_or_else(|| "歌单不存在。".to_owned())?;
-        let before = (to_index > 0)
-            .then(|| {
-                file.positions
-                    .get(&playlist_item_key(id, &playlist.items[to_index - 1].key()))
-                    .cloned()
-            })
-            .flatten();
-        let after = (to_index + 1 < playlist.items.len())
-            .then(|| {
-                file.positions
-                    .get(&playlist_item_key(id, &playlist.items[to_index + 1].key()))
-                    .cloned()
-            })
-            .flatten();
-        (before, after)
-    };
+    let (before, after) = (
+        neighbor_key(index.checked_sub(1)),
+        neighbor_key(Some(index + 1)),
+    );
+    let before = before.and_then(|key| file.positions.get(&key).cloned());
+    let after = after.and_then(|key| file.positions.get(&key).cloned());
     match pos_between(before.as_deref(), after.as_deref()) {
         Ok(new_pos) if !needs_rebalance(&new_pos) => {
             file.positions
-                .insert(playlist_item_key(id, &moved_entry_key), new_pos);
-            file.times
-                .insert(playlist_item_pos_key(id, &moved_entry_key), ts);
+                .insert(playlist_item_key(id, &entry_key), new_pos);
+            file.times.insert(playlist_item_pos_key(id, &entry_key), ts);
         }
-        _ => rebalance_playlist_item_positions(&mut file, id, ts),
+        _ => rebalance_playlist_item_positions(file, id, ts),
     }
-    sort_playlist_items_by_pos(&mut file, id);
+    sort_playlist_items_by_pos(file, id);
+    Ok(())
+}
+
+/// 撤销移出歌单：放回原来的位置，保留原来的加入时间；关联歌单也不再把它当成手动排除。
+#[tauri::command]
+pub fn restore_playlist_items(
+    id: String,
+    items: Vec<RestoredEntry>,
+) -> Result<Vec<Playlist>, String> {
+    let storage_guard = crate::storage::lock_storage()?;
+    let guard = &storage_guard;
+    restore_playlist_items_at(guard, &playlists_path(guard)?, &id, items)
+}
+
+fn restore_playlist_items_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    id: &str,
+    items: Vec<RestoredEntry>,
+) -> Result<Vec<Playlist>, String> {
+    let restored = decode_restored(items)?;
+    let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    ensure_playlist_item_positions(&mut file, id);
+    for (index, entry) in restored {
+        let entry_key = entry.key();
+        let items = &find_playlist_mut(&mut file, id)?.items;
+        if items.iter().any(|item| item.key() == entry_key) {
+            continue;
+        }
+        let index = index.min(items.len());
+        let is_video = entry.video().is_some();
+        insert_playlist_item_at(&mut file, id, index, entry, ts)?;
+        let item_key = playlist_item_key(id, &entry_key);
+        file.times.insert(item_key.clone(), ts);
+        meta.remove_tombstone(&item_key);
+        if is_video {
+            file.record_decision(id, &entry_key, LinkedTrackDecision::Manual, ts);
+        }
+    }
     write_playlists(guard, path, &file)?;
     write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(file.playlists)
@@ -909,6 +949,31 @@ mod tests {
         // Compact JSON makes an unnecessary write via the pretty-printing writer detectable.
         fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
         (path, file)
+    }
+
+    #[test]
+    fn restored_items_return_to_their_places_with_original_times() {
+        let (path, original) = reorder_fixture();
+        let guard = crate::storage::lock_storage().unwrap();
+        let items = &original.playlists[0].items;
+        for index in [0, 2] {
+            let bvid = items[index].video().unwrap().bvid.clone();
+            remove_from_playlist_at(&guard, &path, "test".into(), bvid).unwrap();
+        }
+        let restored = |index: usize| RestoredEntry {
+            index,
+            entry: serde_json::to_value(&items[index]).unwrap(),
+        };
+        let result =
+            restore_playlist_items_at(&guard, &path, "test", vec![restored(2), restored(0)])
+                .unwrap();
+        assert_eq!(&result[0].items, items);
+        let meta = read_sync_meta_at(&guard, &sync_meta_path_beside(&path)).unwrap();
+        assert!(meta.tombstones.is_empty());
+        // 歌单已经删掉时不写入。
+        assert!(restore_playlist_items_at(&guard, &path, "gone", vec![restored(0)]).is_err());
+        drop(guard);
+        cleanup_playlist_dir(&path);
     }
 
     #[test]

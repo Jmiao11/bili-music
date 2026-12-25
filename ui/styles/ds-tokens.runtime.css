@@ -36,6 +36,9 @@
   --ds-glass-rim-low: rgba(255,255,255,0.03);
   --ds-glass-specular: rgba(255,255,255,0.14);
   --ds-glass-solid: #1f1f24;
+  --ds-folder: #3b3c43;
+  --ds-folder-front: rgba(66,67,75,0.60);
+  --ds-folder-rim: rgba(255,255,255,0.13);
   --ds-scrim: rgba(0,0,0,0.45);
   --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
@@ -62,6 +65,7 @@
   --ds-shadow-cover: 0 6px 16px rgba(0,0,0,0.22), 0 26px 56px rgba(0,0,0,0.34);
   --ds-shadow-control: 0 1px 3px rgba(0,0,0,0.30);
   --ds-shadow-button: 0 4px 14px rgba(0,0,0,0.22);
+  --ds-shadow-tile: 0 1px 6px rgba(0,0,0,0.20);
   --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
   --ds-shadow-bar: 0 10px 30px rgba(0,0,0,0.22), 0 2px 6px rgba(0,0,0,0.12);
   --ds-shadow-float: 0 14px 36px rgba(0,0,0,0.32), 0 2px 8px rgba(0,0,0,0.18);
@@ -191,6 +195,9 @@
   --ds-glass-rim-low: rgba(0,0,0,0.06);
   --ds-glass-specular: rgba(255,255,255,0.50);
   --ds-glass-solid: #f6f6f8;
+  --ds-folder: #dbdad6;
+  --ds-folder-front: rgba(244,243,240,0.64);
+  --ds-folder-rim: rgba(255,255,255,0.85);
   --ds-scrim: rgba(28,27,26,0.28);
   --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
@@ -217,6 +224,7 @@
   --ds-shadow-cover: 0 4px 12px rgba(36,33,30,0.14), 0 24px 52px rgba(36,33,30,0.24);
   --ds-shadow-control: 0 1px 3px rgba(40,37,33,0.16);
   --ds-shadow-button: 0 4px 14px rgba(40,37,33,0.15);
+  --ds-shadow-tile: 0 1px 6px rgba(0,0,0,0.20);
   --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
   --ds-shadow-bar: 0 10px 28px rgba(40,37,33,0.09), 0 1px 4px rgba(40,37,33,0.05);
   --ds-shadow-float: 0 14px 36px rgba(40,37,33,0.16), 0 2px 8px rgba(40,37,33,0.07);
@@ -260,6 +268,9 @@
   --ds-glass-rim-low: rgba(255,255,255,0.03);
   --ds-glass-specular: rgba(255,255,255,0.14);
   --ds-glass-solid: #1f1f24;
+  --ds-folder: color-mix(in oklab, var(--ds-tone) 80%, #fff);
+  --ds-folder-front: color-mix(in oklab, var(--ds-tone) 48%, rgba(255,255,255,0.16));
+  --ds-folder-rim: rgba(255,255,255,0.18);
   --ds-scrim: rgba(0,0,0,0.45);
   --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
@@ -286,6 +297,7 @@
   --ds-shadow-cover: 0 6px 16px rgba(0,0,0,0.22), 0 26px 56px rgba(0,0,0,0.34);
   --ds-shadow-control: 0 1px 3px rgba(0,0,0,0.30);
   --ds-shadow-button: 0 4px 14px rgba(0,0,0,0.22);
+  --ds-shadow-tile: 0 1px 6px rgba(0,0,0,0.20);
   --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
   --ds-shadow-bar: 0 10px 30px rgba(0,0,0,0.22), 0 2px 6px rgba(0,0,0,0.12);
   --ds-shadow-float: 0 14px 36px rgba(0,0,0,0.32), 0 2px 8px rgba(0,0,0,0.18);
@@ -332,6 +344,9 @@
   --ds-glass-rim-low: rgba(255,255,255,0.03);
   --ds-glass-specular: rgba(255,255,255,0.14);
   --ds-glass-solid: #1f1f24;
+  --ds-folder: color-mix(in oklab, var(--ds-tone) 80%, #fff);
+  --ds-folder-front: color-mix(in oklab, var(--ds-tone) 48%, rgba(255,255,255,0.16));
+  --ds-folder-rim: rgba(255,255,255,0.18);
   --ds-scrim: rgba(0,0,0,0.45);
   --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
@@ -358,6 +373,7 @@
   --ds-shadow-cover: 0 6px 16px rgba(0,0,0,0.22), 0 26px 56px rgba(0,0,0,0.34);
   --ds-shadow-control: 0 1px 3px rgba(0,0,0,0.30);
   --ds-shadow-button: 0 4px 14px rgba(0,0,0,0.22);
+  --ds-shadow-tile: 0 1px 6px rgba(0,0,0,0.20);
   --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
   --ds-shadow-bar: 0 10px 30px rgba(0,0,0,0.22), 0 2px 6px rgba(0,0,0,0.12);
   --ds-shadow-float: 0 14px 36px rgba(0,0,0,0.32), 0 2px 8px rgba(0,0,0,0.18);
@@ -403,6 +419,9 @@
   --ds-glass-rim-low: rgba(0,0,0,0.06);
   --ds-glass-specular: rgba(255,255,255,0.50);
   --ds-glass-solid: #f6f6f8;
+  --ds-folder: color-mix(in oklab, var(--ds-tone) 88%, #000);
+  --ds-folder-front: rgba(248,247,245,0.56);
+  --ds-folder-rim: rgba(255,255,255,0.85);
   --ds-scrim: rgba(28,27,26,0.28);
   --ds-scrim-strong: rgba(0,0,0,0.62);
   --ds-immersive-mask: rgba(8,8,10,0.18);
@@ -429,6 +448,7 @@
   --ds-shadow-cover: 0 4px 12px rgba(36,33,30,0.14), 0 24px 52px rgba(36,33,30,0.24);
   --ds-shadow-control: 0 1px 3px rgba(40,37,33,0.16);
   --ds-shadow-button: 0 4px 14px rgba(40,37,33,0.15);
+  --ds-shadow-tile: 0 1px 6px rgba(0,0,0,0.20);
   --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
   --ds-shadow-bar: 0 10px 28px rgba(40,37,33,0.09), 0 1px 4px rgba(40,37,33,0.05);
   --ds-shadow-float: 0 14px 36px rgba(40,37,33,0.16), 0 2px 8px rgba(40,37,33,0.07);
