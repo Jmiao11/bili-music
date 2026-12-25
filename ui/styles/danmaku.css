@@ -1,0 +1,46 @@
+/* 弹幕。规则见 docs/design/danmaku.md。 */
+:root #app #immersive-player {
+  /* 歌词页：在背景之上、内容之下；左右两边像从雾里进出。颜色取主题文字色。 */
+  & .danmaku-page {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    color: var(--ds-text);
+    opacity: var(--imm-in);
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 9%, var(--ds-thumb) 91%, transparent);
+    mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 9%, var(--ds-thumb) 91%, transparent);
+    animation: ds-fade-in var(--ds-t-spread) var(--ds-ease);
+  }
+  /* 视频里：和画面同一个框，在按钮和提示下面。 */
+  & .danmaku-video { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; animation: ds-fade-in var(--ds-t-slow) var(--ds-ease); }
+  /* 全屏：给底部歌词和控制栏留出位置，收起控制栏时也不下移。 */
+  & .is-full .danmaku-video { top: var(--safe-top, 0px); height: calc(100% - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 184px); }
+
+  @media (max-width: 760px) {
+    & .danmaku-page { transition: opacity var(--ds-t-base) var(--ds-ease); }
+    &.is-moving .danmaku-page { opacity: 0; }
+    & .is-full .danmaku-video { height: calc(100% - var(--safe-top) - var(--safe-bottom) - 214px); }
+    & .immersive-dock { padding-inline: var(--ds-space-5); }
+    & .video-stage .video-time { display: none; }
+  }
+}
+
+/* 设置菜单：上面两个开关，下面每行一组选项。 */
+#app .danmaku-menu { width: 268px; padding: 6px; }
+#app .danmaku-check { display: flex; align-items: center; gap: var(--ds-space-2); width: 100%; min-height: var(--ds-control-md); padding: 0 var(--ds-space-2); border: 0; border-radius: var(--ds-radius-sm); background: none; color: var(--ds-text); font: inherit; font-size: var(--ds-font-caption); text-align: start; }
+#app .danmaku-check:is(:hover, :focus-visible) { background: var(--ds-hover); }
+#app .danmaku-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); min-height: var(--ds-control-md); padding-inline: var(--ds-space-2); color: var(--ds-text-2); font-size: var(--ds-font-caption); }
+#app .danmaku-options { display: flex; padding: 2px; border-radius: var(--ds-radius-pill); background: var(--ds-hover); }
+#app .danmaku-options button { min-height: 26px; padding: 0 10px; border: 0; border-radius: var(--ds-radius-pill); background: none; color: var(--ds-text-2); font: inherit; font-size: var(--ds-font-caption); transition: background var(--ds-t-fast) var(--ds-ease), color var(--ds-t-fast) var(--ds-ease); }
+#app .danmaku-options button:is(:hover, :focus-visible) { color: var(--ds-text); }
+#app .danmaku-options button[aria-checked="true"] { background: var(--ds-sel); color: var(--ds-text); font-weight: var(--ds-weight-600); }
+@media (max-width: 760px) {
+  #app .danmaku-menu { width: auto; }
+  #app :is(.danmaku-check, .danmaku-row) { min-height: var(--ds-touch); font-size: var(--ds-font-body); }
+  #app .danmaku-options button { min-height: 36px; padding-inline: var(--ds-space-3); font-size: var(--ds-font-body); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root #app #immersive-player :is(.danmaku-page, .danmaku-video) { animation: none; }
+}

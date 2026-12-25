@@ -393,6 +393,7 @@ dependencies = [
  "base64 0.22.1",
  "bilibili-music-core",
  "ebur128",
+ "flate2",
  "html-escape",
  "image",
  "jni 0.21.1",

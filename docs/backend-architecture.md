@@ -37,6 +37,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 | resolve.rs | prepare / cancel 命令、ResolveCoordinator、AudioResponse、debug 本地流注册；依赖 state、audio_cache、guest_playurl、proxy、ytdlp_adapter。 |
 | guest_playurl.rs | 同一客户端的游客身份、WBI 缓存、视频/分P信息与音频直链解析和探测；输出核心库 StreamAudioInfo。 |
 | video.rs | 播放页视频的取地址和释放。复用游客身份、签名、线路探测和代理，令牌表独立，和音频的请求、取消互不影响；代理路由 `/video/{token}` 把类型改成 video/mp4。 |
+| danmaku.rs | 弹幕读取。独立客户端，游客身份，只请求一次；解压和解析 XML，只留普通弹幕的纯文本。 |
 | wbi.rs | 共用 WBI key 获取与参数签名；guest 与 search 复用算法。 |
 | search.rs、account/search.rs | 搜索请求、按身份隔离的原始结果缓存与受限状态；游客沿用共用客户端，账号搜索走账号会话。规则见[搜索状态](design/search-state.md)。 |
 | state.rs | AppState 和 auto / guest / yt-dlp 运行时模式；保存共享游客客户端与解析协调器。 |

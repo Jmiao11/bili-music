@@ -6,6 +6,7 @@ mod ai;
 mod appearance;
 mod audio_cache;
 mod commands;
+mod danmaku;
 mod fav_import;
 mod guest_playurl;
 mod home_feed;
@@ -201,6 +202,7 @@ pub fn run() {
                 resolve::prepare_audio,
                 video::prepare_video,
                 video::release_video,
+                danmaku::get_danmaku,
                 analyze_track_loudness,
                 audio_cache::cache_track_audio,
                 audio_cache::get_audio_cache_settings,

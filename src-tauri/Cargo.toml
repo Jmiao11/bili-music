@@ -17,6 +17,7 @@ axum = "0.8"
 base64 = "0.22"
 bilibili-music-core = { path = ".." }
 ebur128 = "0.1.10"
+flate2 = "1"
 html-escape = "0.2"
 image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
 md5 = "0.8"

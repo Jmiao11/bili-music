@@ -40,9 +40,10 @@
     & .immersive-art:not(:hover, :focus-within) .video-full-button { opacity: 0; }
   }
 
-  /* 清晰度挨着音质，两个一起居中。 */
-  & .immersive-time-row:has(.video-quality-button) .player-quality-button { margin-inline-start: auto; }
-  & .immersive-time-row .video-quality-button.player-quality-button { margin-inline: 0 auto; background: none; font-size: var(--ds-font-micro); }
+  /* 清晰度和弹幕挨着音质，几个一起居中。 */
+  & .immersive-time-row button:first-of-type { margin-inline-start: auto; }
+  & .immersive-time-row button:last-of-type { margin-inline-end: auto; }
+  & .immersive-time-row .video-quality-button.player-quality-button { background: none; font-size: var(--ds-font-micro); }
 
   /* ---- 全屏 ---- */
   & .video-stage.is-full { z-index: var(--ds-z-window); overflow: hidden; background: var(--ds-field-fallback); touch-action: manipulation; }
@@ -85,7 +86,7 @@
   & :is(.video-keys, .video-tools) { display: flex; align-items: center; gap: var(--ds-space-2); min-height: var(--ds-control-lg); }
   & .video-tools { justify-content: flex-end; }
   & .video-bar .ds-ib { color: var(--ds-text); }
-  & .video-tools .ds-ib[aria-pressed="false"] { opacity: .55; }
+  & .video-tools .ds-ib:is([aria-pressed="false"], .is-off) { opacity: .55; }
   & .video-time { font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
   & .video-tools .ds-btn { color: var(--ds-text); }
 

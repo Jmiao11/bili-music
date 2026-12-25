@@ -7,6 +7,7 @@ declare namespace CommandContract {
   type AudioQuality = "highest" | "hires" | "192k" | "132k" | "64k";
   interface AvailableUpdate { version: string; }
   interface AudioResponse { audioUrl: string; audioId: number | null; isFallback: boolean; availableAudioIds: number[]; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
+  interface Danmaku { time: number; mode: number; size: number; color: number; weight: number; text: string }
   interface VideoQualityOption { id: number; label: string; available: boolean; reason: string }
   interface VideoResponse { videoUrl: string; qualityId: number; qualities: VideoQualityOption[]; muxed: boolean }
   interface AccountProfile { mid: number; uname: string; avatarUrl: string; level: number; levelExp: number | null; levelMinExp: number | null; levelNextExp: number | null; coins: number | null; seniorMember: boolean; vipActive: boolean; vipType: number; vipLabel: string | null; vipTheme: string | null; vipDueDate: number | null; }
@@ -243,6 +244,7 @@ interface CommandMap {
   exit_mini_player: { args: undefined; result: null };
   prepare_audio: { args: { bvId: string; cid?: number | null; cacheCid?: number | null; page?: number | null; part?: string | null; durationSeconds?: number | null; quality?: CommandContract.AudioQuality; audioId?: number | null; allowHires?: boolean | null }; result: CommandContract.AudioResponse };
   prepare_video: { args: { bvId: string; cid?: number | null; quality?: number | null; codecs: ("avc" | "hevc" | "av1")[] }; result: CommandContract.VideoResponse };
+  get_danmaku: { args: { cid: number }; result: CommandContract.Danmaku[] };
   release_video: { args: undefined; result: null };
   analyze_track_loudness: { args: { audioUrl: string; key: string; audioId?: number | null }; result: number | null };
   cache_track_audio: { args: { audioUrl: string; bvid: string; cid?: number | null; audioId?: number | null; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number }; result: string };

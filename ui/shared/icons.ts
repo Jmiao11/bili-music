@@ -94,8 +94,9 @@ const icons = {
   queueNext: line("M16 5H3M11 12H3M11 19H3M15 12v7l6-3.5z"),
   volume: line(SPEAKER),
   quality: line(SPEAKER),
-  // 视频。全屏选中是退出全屏
+  // 视频和弹幕。全屏选中是退出全屏
   video: { off: line(CAMERA), on: filled(CAMERA) },
+  danmaku: line("M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2zM7 7h4M14 7h3M7 11h10M7 15h2M12 15h3"),
   videoFull: { off: line("M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"), on: line("M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3") },
   // 歌词
   lyrics: line("M17 6H3M21 12H8M21 18H8M3 12v6"),

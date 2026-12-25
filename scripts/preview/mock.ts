@@ -154,6 +154,13 @@ const handlers: Handlers = {
     return { videoUrl, qualityId: selected.id, qualities, muxed: false };
   },
   release_video: () => null,
+  get_danmaku: ({ cid }) => {
+    if (offline) throw new Error("网络连接失败");
+    const words = ["好听到循环一整天", "2026 年还有人在听吗", "前奏一响就起鸡皮疙瘩", "哈哈哈哈哈哈", "夏天的风吹过来了", "单曲循环第 100 遍", "这句真的绝了", "晚安", "打卡", "从电影那边过来的", "谁懂啊这个转音", "吉他好干净", "数着对岸忽明忽暗的船", "想起了高中的操场", "❤️❤️❤️", "UP 主快出下一首", "耳机党狂喜", "失恋的时候听哭了", "The bass line is so good", "给我也整一个"];
+    const colors = [0xffffff, 0xffffff, 0xffffff, 0xfe0302, 0xffff00, 0x00cd00, 0x4266be, 0xcc0273];
+    const pick = (index: number, size: number) => (index * 7919 + cid * 31) % size;
+    return Array.from({ length: 2400 }, (_, index) => ({ time: index * .1, mode: index % 23 === 0 ? 5 : index % 31 === 0 ? 4 : 1, size: index % 9 ? 25 : 18, color: colors[pick(index, colors.length)], weight: pick(index, 11), text: words[pick(index, words.length)] }));
+  },
   cancel_prepare_audio: () => null, cache_track_audio: () => null as never, list_cached_bvids: () => library.filter((_, index) => index % 3 === 0).map(track => track.bvid), get_track_loudness: () => null, analyze_track_loudness: () => null,
   get_playback_state: () => empty ? null : { version: 2, queue: library.slice(0, 14), currentIndex: 0, positionSeconds: 42, page: 1, cid: 1, savedAt: Math.round(now / 1000) } as unknown as CommandContract.PlaybackState,
   save_playback_state: () => null, clear_playback_state: () => null, get_playback_progress: () => null, update_playback_progress: () => null,

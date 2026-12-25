@@ -169,4 +169,4 @@ function initializeVideo(): void {
   });
 }
 
-export { initializeVideo };
+export { heard, initializeVideo };

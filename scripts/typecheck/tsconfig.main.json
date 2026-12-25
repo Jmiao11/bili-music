@@ -32,6 +32,7 @@
     "../../ui/shared/timestamp.ts",
     "../../ui/features/pages/pages-state.ts",
     "../../ui/features/recent/recent-state.ts",
+    "../../ui/features/danmaku/danmaku-state.ts",
     "../../ui/features/video/video-state.ts",
     "../../ui/store/state-store.ts",
     "../../ui/features/search/search-state.ts",
@@ -95,6 +96,7 @@
     "../../ui/features/video/video-port.ts",
     "../../ui/features/recent/recent-controller.ts",
     "../../ui/app/mobile-routes.ts",
+    "../../ui/features/danmaku/danmaku-port.ts",
     "../../ui/shared/sheet.ts",
     "../../ui/app/header-discovery.ts",
     "../../ui/app/main-window-ready.ts",
@@ -110,6 +112,7 @@
     "../../ui/mini/mini-lyrics.ts",
     "../../ui/mini/view-model.ts",
     "../../ui/app/android.ts",
+    "../../ui/features/danmaku/danmaku-controller.ts",
     "../../ui/features/video/video-controller.ts"
   ]
 }

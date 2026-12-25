@@ -9,6 +9,9 @@ import type { PlaybackCallbacks } from "../../playback/root-playback.ts";
 import { markBackwards } from "../../playback/track-direction.ts";
 import type { VideoCallbacks } from "../video-port.ts";
 import { videoQualityLabel, type VideoSnapshot } from "../video-state.ts";
+import DanmakuVideo from "../../danmaku/components/DanmakuVideo.vue";
+import type { DanmakuComment } from "../../danmaku/danmaku-list.ts";
+import type { DanmakuSnapshot } from "../../danmaku/danmaku-state.ts";
 import VideoLayer from "./VideoLayer.vue";
 
 /** 平时贴在封面上，全屏时整块搬到播放页最上面。搬动不重建 video，画面不断。 */
@@ -24,8 +27,11 @@ const props = defineProps<{
   line: string;
   /** 手机展开了整屏歌词，封面缩得很小，先不加载画面。 */
   suspended: boolean;
+  danmaku: DanmakuSnapshot;
+  /** 要画在画面里的弹幕；画在歌词页时是空的。 */
+  comments: readonly DanmakuComment[];
 }>();
-const emit = defineEmits<{ quality: [anchor: HTMLElement] }>();
+const emit = defineEmits<{ quality: [anchor: HTMLElement]; danmaku: [anchor: HTMLElement] }>();
 
 const stage = useTemplateRef<HTMLElement>("stage");
 const timeline = computed(() => projectPlaybackProgress(props.display));
@@ -36,7 +42,7 @@ const hint = computed(() => props.suspended ? "" : !props.video.online ? "没有
 /* 控制栏：几秒没有操作就收起，暂停、菜单打开或键盘停在上面时一直显示。 */
 const IDLE_MS = 2600;
 const idle = shallowRef(false), keyboard = shallowRef(false);
-const hidden = computed(() => idle.value && props.display.buttonPlaying && !props.video.menu && !keyboard.value && !props.display.isSeeking);
+const hidden = computed(() => idle.value && props.display.buttonPlaying && !props.video.menu && !props.danmaku.menu && !keyboard.value && !props.display.isSeeking);
 let timer: ReturnType<typeof setTimeout> | undefined;
 function wake(): void {
   idle.value = false;
@@ -68,8 +74,8 @@ onUnmounted(() => clearTimeout(timer));
       :role="video.full ? 'dialog' : undefined" :aria-modal="video.full || undefined" :aria-label="video.full ? '全屏视频' : undefined" :tabindex="video.full ? -1 : undefined"
       @pointermove="moved" @pointerup="tapped" @focusin="focused" @focusout="keyboard = false" @dblclick="doubled">
       <img v-if="video.full && poster" class="video-poster" :src="poster" referrerpolicy="no-referrer" alt="" />
-      <!-- 弹幕以后放在画面后面、控制栏前面，和画面同一个框。 -->
       <VideoLayer v-if="source" :key="source.videoUrl" :src="source.videoUrl" :playing="display.buttonPlaying" :pulse="display.view.progressVersion" :callbacks="callbacks" />
+      <DanmakuVideo v-if="comments.length" :comments="comments" :settings="danmaku.video" :full="video.full" :playing="display.buttonPlaying" :pulse="display.view.progressVersion" :audio="callbacks.audio" />
 
       <p v-if="hint" :key="hint" class="video-hint" role="status">{{ hint }}</p>
       <div v-else-if="video.status === 'failed' && !suspended" class="video-hint" role="status">
@@ -98,6 +104,7 @@ onUnmounted(() => clearTimeout(timer));
           <div class="video-tools">
             <span class="video-time">{{ timeline.currentTime }} / {{ timeline.duration }}</span>
             <DsButton v-if="video.source" size="sm" variant="quiet" :aria-label="`清晰度：${videoQualityLabel(video)}`" aria-haspopup="menu" :aria-expanded="video.menu" @click="emit('quality', $event.currentTarget as HTMLElement)">{{ videoQualityLabel(video) }}</DsButton>
+            <DsIconButton label="弹幕" icon="danmaku" :class="{ 'is-active': danmaku.enabled, 'is-off': !danmaku.enabled }" aria-haspopup="menu" :aria-expanded="danmaku.menu" @click="emit('danmaku', $event.currentTarget as HTMLElement)" />
             <DsIconButton label="歌词" :title="video.captions ? '关闭歌词' : '显示歌词'" :aria-pressed="video.captions" :class="{ 'is-active': video.captions }" icon="lyrics" @click="callbacks.captions()" />
             <DsIconButton label="退出全屏" icon="videoFull" active @click="callbacks.full(false)" />
           </div>

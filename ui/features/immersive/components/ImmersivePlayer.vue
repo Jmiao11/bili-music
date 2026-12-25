@@ -26,6 +26,11 @@ import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import VideoQualityMenu from "../../video/components/VideoQualityMenu.vue";
 import VideoStage from "../../video/components/VideoStage.vue";
+import DanmakuMenu from "../../danmaku/components/DanmakuMenu.vue";
+import DanmakuPage from "../../danmaku/components/DanmakuPage.vue";
+import { readableDanmaku } from "../../danmaku/danmaku-list.ts";
+import type { DanmakuCallbacks } from "../../danmaku/danmaku-port.ts";
+import type { DanmakuSnapshot } from "../../danmaku/danmaku-state.ts";
 import type { VideoCallbacks } from "../../video/video-port.ts";
 import { videoQualityLabel, type VideoSnapshot } from "../../video/video-state.ts";
 
@@ -48,6 +53,8 @@ const props = defineProps<{
   callbacks: PlaybackCallbacks;
   videoMode: VideoSnapshot;
   videoCallbacks: VideoCallbacks;
+  danmaku: DanmakuSnapshot;
+  danmakuCallbacks: DanmakuCallbacks;
 }>();
 
 const bv = computed(() => props.display.currentTrack.bvid);
@@ -173,6 +180,23 @@ function chooseVideoQuality(anchor: EventTarget | null): void {
   qualityAnchor.value = anchor as HTMLElement;
   props.videoCallbacks.menu(!props.videoMode.menu);
 }
+
+/* 弹幕：数据和过滤只有一份，开着视频时画在画面里，否则画在歌词页的背景上。
+   几个中间值分开算，换句、报时不会让整份弹幕重新过滤。 */
+const danmakuAnchor = shallowRef<HTMLElement | null>(null);
+function openDanmakuMenu(anchor: EventTarget | null): void {
+  danmakuAnchor.value = anchor as HTMLElement;
+  props.danmakuCallbacks.menu(!props.danmaku.menu);
+}
+const danmakuPlace = computed(() => {
+  const { enabled, full, source, status } = props.videoMode;
+  if (!props.danmaku.enabled || !props.display.presentation.immersiveOpen || !props.videoMode.windowShown || props.mobile && wordsOpen.value && !full) return "";
+  return enabled && (full || source) ? "video" : enabled && status === "loading" ? "" : "page";
+});
+const danmakuItems = computed(() => props.danmaku.items), lyricLines = computed(() => props.lyrics.lines), hideLyrics = computed(() => props.danmaku.hideLyrics);
+const danmakuDrawn = computed(() => danmakuPlace.value !== "");
+const danmakuComments = computed(() => danmakuDrawn.value ? readableDanmaku(danmakuItems.value, lyricLines.value, hideLyrics.value) : []);
+const danmakuLayout = computed(() => [showing.value, props.lyrics.matchPanelOpen, props.lyrics.full, props.lyrics.generation, isCenteredMode.value, moving.value].join());
 
 function toggleOriginInfo(): void {
   originOpen.value = !originOpen.value;
@@ -428,6 +452,8 @@ const vSync = {};
       <div class="immersive-dim"></div>
     </div>
 
+    <DanmakuPage v-if="danmakuPlace === 'page' && danmakuComments.length" :comments="danmakuComments" :density="danmaku.page.density" :mobile="!!mobile" :playing="display.buttonPlaying" :pulse="display.view.progressVersion" :audio="videoCallbacks.audio" :layout="danmakuLayout" />
+
     <div class="immersive-sheet" role="dialog" aria-modal="true" aria-labelledby="immersive-title" tabindex="-1" :inert="videoMode.full || undefined">
       <header class="immersive-header">
         <DsButton id="close-immersive-button" class="immersive-close" aria-label="收起沉浸播放页" @click="callbacks.closeImmersive()">
@@ -458,7 +484,7 @@ const vSync = {};
                 <Icon name="music" />
               </div>
               <VideoStage v-if="visible && videoMode.enabled" :video="videoMode" :callbacks="videoCallbacks" :playback="callbacks" :display="display" :title="primaryTitle" :artist="primaryArtist"
-                :poster="display.currentTrack.thumbnailUrl" :line="lyricLine" :suspended="!!mobile && wordsOpen && !videoMode.full" @quality="chooseVideoQuality" />
+                :poster="display.currentTrack.thumbnailUrl" :line="lyricLine" :suspended="!!mobile && wordsOpen && !videoMode.full" :danmaku="danmaku" :comments="danmakuPlace === 'video' ? danmakuComments : []" @quality="chooseVideoQuality" @danmaku="openDanmakuMenu" />
             </div>
           </div>
 
@@ -496,6 +522,7 @@ const vSync = {};
             ><Icon :key="String(controls.immersiveFavorited)" name="playerFavorite" class="ds-icon-swap" :active="controls.immersiveFavorited" size="xl" /></DsIconButton>
             <DsIconButton id="immersive-add-playlist-button" label="加入歌单" :disabled="!display.currentTrack.actionTrack" @click="callbacks.addPlaylistImmersive(display.currentTrack.actionTrack)"><Icon name="add" size="xl" /></DsIconButton>
             <DsIconButton v-if="visible && !mobile" id="immersive-video-button" :label="videoLabel" :class="{ 'is-active': videoMode.enabled }" :aria-pressed="videoMode.enabled" :aria-disabled="videoOffline || undefined" :disabled="!display.currentTrack.hasCurrent" @click="videoCallbacks.toggle()"><Icon name="video" :active="videoMode.enabled" size="xl" /></DsIconButton>
+            <DsIconButton v-if="visible && !mobile" id="immersive-danmaku-button" :label="danmaku.enabled ? '关闭弹幕' : '弹幕'" :class="{ 'is-active': danmaku.enabled }" :aria-pressed="danmaku.enabled" @click="danmakuCallbacks.toggle()"><Icon name="danmaku" size="xl" /></DsIconButton>
             <DsIconButton id="immersive-more-button" label="更多操作" aria-haspopup="menu" :disabled="!display.currentTrack.actionTrack" @click="openTrackContextMenu({ kind: 'player', title: primaryTitle, videoTitle: rawVideoTitle }, $event.currentTarget as HTMLElement)"><Icon name="more" size="xl" /></DsIconButton>
 
             <div v-if="visible && originOpen && (hasOriginDiff || video)" class="immersive-origin-card" role="region" aria-label="原始视频信息">
@@ -545,6 +572,7 @@ const vSync = {};
                 <span id="immersive-current-time">{{ timeline.currentTime }}</span>
                 <button v-if="visible" :ref="element => refs.immersiveQualityButton(element as HTMLButtonElement | null)" class="player-quality-button ds-micro" type="button" :aria-label="`音质：${qualityLabel}`" :title="display.audioQuality.isFallback ? compatibilityQualityHint : '当前音质'" aria-haspopup="menu" :aria-expanded="display.audioQualityMenu" :disabled="!display.currentTrack.hasCurrent" @click="callbacks.qualityToggle()" @keydown="callbacks.qualityKeydown($event)">{{ qualityLabel }}</button>
                 <DsButton v-if="visible && videoMode.enabled && videoMode.source" size="sm" variant="quiet" class="player-quality-button video-quality-button" :aria-label="`清晰度：${videoQualityLabel(videoMode)}`" title="当前清晰度" aria-haspopup="menu" :aria-expanded="videoMode.menu" @click="chooseVideoQuality($event.currentTarget)">{{ videoQualityLabel(videoMode) }}</DsButton>
+                <DsButton v-if="visible && danmaku.enabled" size="sm" variant="quiet" class="player-quality-button video-quality-button" aria-label="弹幕设置" title="弹幕设置" aria-haspopup="menu" :aria-expanded="danmaku.menu" @click="openDanmakuMenu($event.currentTarget)">弹幕</DsButton>
                 <span id="immersive-duration">{{ timeline.duration }}</span>
               </div>
             </div>
@@ -572,9 +600,10 @@ const vSync = {};
               </button>
               <button type="button" v-bind="spoken('评论', replies)" :aria-pressed="showing" @click="comments(!showing)"><Icon name="comment" :active="showing" />{{ big(replies) || '评论' }}</button>
             </div>
-            <div v-if="mobile" class="immersive-dock" role="group" aria-label="歌词、视频、评论和队列">
+            <div v-if="mobile" class="immersive-dock" role="group" aria-label="歌词、视频、弹幕、评论和队列">
               <DsIconButton :class="{ 'is-on': wordsOpen }" :aria-pressed="wordsOpen" label="歌词" @click="setWords(!wordsOpen)"><Icon name="lyrics" :active="wordsOpen" /></DsIconButton>
               <DsIconButton :class="{ 'is-on': videoMode.enabled }" :label="videoLabel" :aria-pressed="videoMode.enabled" :aria-disabled="videoOffline || undefined" :disabled="!bv" @click="videoCallbacks.toggle()"><Icon name="video" :active="videoMode.enabled" /></DsIconButton>
+              <DsIconButton :class="{ 'is-on': danmaku.enabled }" :label="danmaku.enabled ? '关闭弹幕' : '弹幕'" :aria-pressed="danmaku.enabled" @click="danmakuCallbacks.toggle()"><Icon name="danmaku" /></DsIconButton>
               <DsIconButton :label="spoken('评论', replies)['aria-label']" :disabled="!bv" @click="comments(true)"><Icon name="comment" /><small v-if="replies" class="ds-micro">{{ big(replies) }}</small></DsIconButton>
               <DsIconButton label="播放队列" @click="onQueue?.()"><Icon name="queue" /><i v-if="controls.shuffle || controls.loopMode === 'single'" class="immersive-mode-mark"><Icon :name="controls.shuffle ? 'shuffleMark' : 'loopOneMark'" /></i></DsIconButton>
             </div>
@@ -605,6 +634,7 @@ const vSync = {};
       <div class="immersive-hero-shadow"></div>
       <img class="immersive-hero-cover" referrerpolicy="no-referrer" :src="covers.at(-1)?.url" alt="" />
     </div>
+    <DanmakuMenu v-if="danmaku.menu && danmakuAnchor?.isConnected" :anchor="danmakuAnchor" :danmaku="danmaku" :video="videoMode.enabled" :callbacks="danmakuCallbacks" />
     <VideoQualityMenu v-if="videoMode.menu && qualityAnchor?.isConnected" :key="String(videoMode.full)" :anchor="qualityAnchor" :video="videoMode" :callbacks="videoCallbacks" />
   </section>
 </template>

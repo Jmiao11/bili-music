@@ -11,6 +11,7 @@ import fixtureAiConnectionTestResult from "../tests/fixtures/contract/ai-connect
 import fixtureAudioCacheSettings from "../tests/fixtures/contract/audio-cache-settings.json";
 import fixtureAudioCacheUsage from "../tests/fixtures/contract/audio-cache-usage.json";
 import fixtureAudioResponse from "../tests/fixtures/contract/audio-response.json";
+import fixtureDanmaku from "../tests/fixtures/contract/danmaku.json";
 import fixtureVideoResponse from "../tests/fixtures/contract/video-response.json";
 import fixtureBackgroundImage from "../tests/fixtures/contract/background-image.json";
 import fixtureCachedVideoPages from "../tests/fixtures/contract/cached-video-pages.json";
@@ -237,6 +238,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   prepare_audio: fixtureAudioResponse,
   prepare_video: fixtureVideoResponse,
   release_video: null,
+  get_danmaku: fixtureDanmaku,
   analyze_track_loudness: 1,
   cache_track_audio: "sample",
   get_audio_cache_settings: fixtureAudioCacheSettings,

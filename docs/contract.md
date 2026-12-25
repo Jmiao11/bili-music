@@ -178,6 +178,8 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 
 `VideoResponse` 中的 `videoUrl` 是本机代理地址，`qualityId` 是实际档位。`qualities` 从高到低列出 `{ id, label, available, reason }`，仅不可用时给出原因。`muxed` 为真时只有当前混合流一档，画面仍须静音。新请求取代未完成的请求，`release_video()` 取消请求并撤销视频地址。两条命令都不改变音频播放。
 
+`get_danmaku({ cid })` 用游客身份请求一次，返回整个分 P 按时间排好的 `Danmaku[]`：`{ time, mode, size, color, weight, text }`，`mode` 为 1（滚动）、4（底部）、5（顶部）、6（反向）。没有弹幕返回空数组；受限和失败返回错误，界面不提示。
+
 ## 命令的结果覆盖
 
 数组和 Record 使用元素 DTO 的 fixture；基本类型、null 不另造重复 JSON。下表与 CommandMap 一致。
@@ -193,6 +195,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `exit_mini_player` | `null` | null；不需要额外 fixture |
 | `prepare_audio` | `AudioResponse` | DTO；`audio-response.json`；不需要额外 fixture |
 | `prepare_video` | `VideoResponse` | `video-response.json` |
+| `get_danmaku` | `Danmaku[]` | `danmaku.json` |
 | `release_video` | `null` | 无需额外 fixture |
 | `analyze_track_loudness` | `number 或 null` | 基本类型或 null；不需要额外 fixture |
 | `cache_track_audio` | `string` | 基本类型；不需要额外 fixture |

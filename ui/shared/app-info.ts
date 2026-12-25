@@ -89,7 +89,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`,
     "",
-    "BiliMusic-Desktop（视频画面跟随声音的部分）",
+    "BiliMusic-Desktop（视频画面跟随声音、弹幕分行的部分）",
     "MIT License，全文同上。Copyright (c) 2026 BiliMusic Contributors",
   ].join("\n"),
 } as const;
