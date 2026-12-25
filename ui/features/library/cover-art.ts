@@ -1,7 +1,5 @@
 import { displayThumbnailUrl } from "../../shared/track-utils.ts";
 
-const tones = ["coral", "teal", "purple", "green"] as const;
-type CoverTone = "pink" | "blue" | typeof tones[number];
 type CoverBucket = "thumb" | "square" | "wide" | "large" | "original";
 
 const COVER_CACHE_MAX = 500;
@@ -11,12 +9,6 @@ const COVER_RETRY_DELAY_MS = 350;
 const loadedCovers = new Set<string>();
 const failedCovers = new Map<string, number>();
 const inFlightRetries = new Map<string, Promise<void>>();
-
-function playlistTone(id: string): CoverTone {
-  let hash = 0;
-  for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
-  return tones[hash % tones.length];
-}
 
 type CoverTrack = Readonly<{ key: string; url: string; width?: number; height?: number }>;
 
@@ -143,8 +135,7 @@ export {
   isCoverLoaded,
   markCoverFailed,
   markCoverLoaded,
-  playlistTone,
   resetCoverImageCache,
   waitCoverRetry,
 };
-export type { CoverBucket, CoverTone, CoverTrack };
+export type { CoverBucket, CoverTrack };

@@ -11,7 +11,7 @@ watch([() => props.url, () => props.tone], async ([url, tone]) => {
 }, { immediate: true });
 </script>
 <template>
-  <div class="cover-strip" :data-ink="strip?.ink ?? (tone === 'light' ? 'dark' : 'light')">
+  <div class="cover-strip" :data-ink="strip?.ink ?? 'light'">
     <div class="cover-strip-field" aria-hidden="true"><Transition name="cover-strip"><span v-if="strip" :key="strip.url" :style="{ backgroundImage: `url(${strip.url})` }"></span></Transition></div>
     <slot />
   </div>

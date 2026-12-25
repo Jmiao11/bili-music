@@ -7,14 +7,13 @@
 #playlists-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: var(--ds-space-6) var(--ds-space-5); margin: 0; padding: var(--ds-space-2) 0; list-style: none; }
 #playlists-list > li { position: relative; min-width: 0; container-type: inline-size; }
 .playlist-card { display: grid; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--ds-radius-md); background: none; color: var(--ds-text); font: inherit; text-align: start; cursor: pointer; }
-.playlist-card > .stacked-cover { margin-bottom: var(--ds-space-2); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
-#playlists-list > li:hover .stacked-cover { transform: translateY(-2px); }
+.playlist-card > .stacked-cover { margin-bottom: 10px; transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
 .playlist-card:active > .stacked-cover { transform: scale(.98); }
 .playlist-card > .playlist-name { overflow: hidden; font-size: var(--ds-font-body-strong); font-weight: var(--ds-weight-600); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .playlist-card > small { display: flex; align-items: center; gap: var(--ds-space-1); overflow: hidden; color: var(--ds-text-2); font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; line-height: 17px; white-space: nowrap; }
 .playlist-card > small svg { flex: none; }
-/* 封面高度是宽度的 10/16，按钮贴在封面右下角。 */
-.playlist-card-play { position: absolute; z-index: var(--ds-z-content); top: calc(62.5cqi - 38px); right: 10px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: var(--ds-radius-pill); background: var(--ds-scrim-strong); color: var(--ds-thumb); opacity: 0; transform: scale(.8); cursor: pointer; transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
+/* 播放键在夹面右下，跟着夹面打开出现；封面高度是宽度的 228/320。 */
+.playlist-card-play { position: absolute; z-index: var(--ds-z-content); top: calc(71.25cqi - 43px); right: 9px; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--ds-radius-pill); background: var(--ds-solid); color: var(--ds-on-solid); opacity: 0; transform: scale(.7); cursor: pointer; transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
 #playlists-list > li:is(:hover, :focus-within) > .playlist-card-play { opacity: 1; transform: none; }
 .playlist-card-play:active { transform: scale(.9); }
 #playlists-list > li[draggable="true"] { cursor: grab; }

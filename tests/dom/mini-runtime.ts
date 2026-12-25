@@ -7,6 +7,8 @@ import vue from "@vitejs/plugin-vue";
 import { vueFeatureFlags } from "../../scripts/vue/features.ts";
 
 type MiniController = {start():Promise<void>;render(state?:Partial<MiniPlayerStatePayload>):void};
+// 过渡动画在测试结束后还可能要下一帧，所以不随 restore 撤掉。
+(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame ??= (callback: () => void) => setTimeout(callback, 0);
 async function loadMiniFactory(document:Document) {
   const project=path.resolve(import.meta.dirname,"../.."),output=fs.mkdtempSync(path.join(os.tmpdir(),"bili-mini-dom-"));
   const descriptors=new Map<string,PropertyDescriptor|undefined>();

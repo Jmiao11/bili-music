@@ -47,6 +47,8 @@ test("home previews preserve spotlight rotation and source indices", () => {
   const input = { ...home, forYou: songs(1, 20), ranking: songs(21, 12), newSongs: songs(33, 12), spotlightBvid: song(34).bvid };
   const result = homeContent(input);
   assert.deepEqual(result.spotlight, { source: "newSongs", index: 1, track: song(34) });
+  // 每四首一组排成小封面，「换一首」按顺序走。
+  assert.deepEqual(result.spotlights.map(entry => entry.index), [0, 1, 2, 3]);
   assert.deepEqual(result.nextSpotlight, { source: "newSongs", index: 2, track: song(35) });
   assert.deepEqual(result.newSongs.map(row => row.index), [0, 2, 3, 4, 5, 6]);
   assert.deepEqual(result.ranking.map(row => row.index), [0, 1, 2, 3, 4, 5]);

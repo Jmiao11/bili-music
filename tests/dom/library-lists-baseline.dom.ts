@@ -82,17 +82,6 @@ test("library list DOM unavailable markers and badges retain content refresh tim
   h.store.actions.pages.remember(track(1).bvid, videoMeta); for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) assert.equal(host.querySelector(".track-badges")?.firstElementChild?.textContent, "2P");
 }));
 
-test("playlist grid keeps the tone of each id through reorder and rename", () => run(async h => {
-  const a = playlist("a"), b = playlist("b");
-  await seed(h, [], [a, b]);
-  const tone = (id: string) => h.nodes.playlistsList.querySelector(`[data-playlist-id="${id}"] .stacked-cover`)?.getAttribute("data-tone");
-  const before = tone("a");
-  assert.ok(before);
-  assert.notEqual(tone("b"), before);
-  await seed(h, [], [b, { ...a, name: "新名称", items: [] }]);
-  assert.equal(tone("a"), before, "调整顺序后色调不变");
-}));
-
 test("playlist grid has independent controls and starts the same queue as the first detail row", () => run(async h => {
   await seed(h, [], [playlist("a", []), playlist("b", [track(3), track(2)])]);
   await h.fire(h.doc.querySelector('[data-view="playlists"]')!, "click");

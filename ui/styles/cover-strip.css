@@ -1,9 +1,9 @@
-/* 封面延伸底图：主窗的今日精选、AI 横幅和迷你窗共用。 */
+/* 封面延伸底图：主窗的今日精选和迷你窗共用。 */
 
 .cover-strip {
   position: relative;
   overflow: hidden;
-  background: var(--ds-paper-2);
+  background: var(--ds-on-cover-dark);
   color: var(--ds-text);
 }
 .cover-strip[data-ink="light"] {
@@ -25,6 +25,14 @@
   --ds-on-solid: var(--ds-on-cover-light);
 }
 .cover-strip-field, .cover-strip-field > span { position: absolute; inset: 0; background-size: 100% 100%; }
+/* 封面右缘化开：两段渐变相乘，头尾都是慢慢变，看不出竖缝。 */
+.cover-strip-art {
+  --fade: linear-gradient(90deg, var(--ds-thumb) 30%, transparent 99%), linear-gradient(90deg, var(--ds-thumb) 46%, transparent 99%);
+  -webkit-mask: var(--fade);
+  -webkit-mask-composite: source-in;
+  mask: var(--fade);
+  mask-composite: intersect;
+}
 .cover-strip-enter-active { transition: opacity var(--ds-t-hero) var(--ds-ease); }
 .cover-strip-leave-active { transition: opacity var(--ds-t-press) var(--ds-t-hero); }
 .cover-strip-enter-from, .cover-strip-leave-to { opacity: 0; }

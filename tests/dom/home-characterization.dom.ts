@@ -17,7 +17,7 @@ async function openFeed(h: { doc: Document; fire: Awaited<ReturnType<typeof real
   if (source === "ranking" || source === "newSongs") {
     await h.fire(h.doc.querySelector(`#home-tab-${source}`)!, "click");
     await h.fire(h.doc.querySelector(".home-explore-foot button:last-child")!, "click", { detail: 0 });
-  } else await h.fire(h.doc.querySelector(source === "ai" ? ".home-ai-copy .ds-btn:last-child" : `[data-feed="${source}"] .home-section-open`)!, "click", { detail: 0 });
+  } else await h.fire(h.doc.querySelector(source === "ai" ? ".home-ai-open" : `[data-feed="${source}"] .home-section-open`)!, "click", { detail: 0 });
 }
 
 const songTitle = (h: { doc: Document }, scope = "#home-explore-panel") => h.doc.querySelector(scope + " .home-song strong")?.textContent;
@@ -666,7 +666,7 @@ test("older AI results use the date-only generated label on card and detail head
   });
   await h.home.refreshAiKeyState();
   const label = `${generated.getMonth() + 1} 月 ${generated.getDate()} 日`;
-  assert.equal(h.doc.querySelector(".home-ai-meta")?.textContent, `1 首 · ${label}生成`);
+  assert.equal(h.doc.querySelector(".home-ai-meta")?.textContent, `AI 推荐 · 1 首 · ${label}生成`);
   await openFeed(h, "ai");
   assert.equal(h.doc.querySelector(".library-hero-meta")?.textContent?.startsWith("1 首 · 1 分钟 · " + label), true);
 });
@@ -849,9 +849,14 @@ test("今日精选跳过跨栏目重复的 BV，完整轮换并保持原始播�
   await h.home.refreshAiKeyState();
   const title = () => h.doc.querySelector("#home-spotlight-title")?.textContent;
   assert.equal(title(), a.title);
-  for (const expected of [b,c]) {
-    await h.fire(h.doc.querySelector(".home-spotlight-next")!, "click");
+  // 点哪张小封面就换哪首，原来的那首回到它的位置，其余不动。
+  const thumbs = () => [...h.doc.querySelectorAll(".home-spotlight-thumb .ds-hit")].map(node => node.getAttribute("title"));
+  assert.deepEqual(thumbs(), [b, c].map(item => item.title));
+  const pick = (selector: string) => h.fire(h.doc.querySelector(selector)!, "click");
+  for (const [selector, expected, rest] of [[".home-spotlight-thumb:nth-last-child(1) .ds-hit", c, [b, a]], [".home-spotlight-next", a, [b, c]], [".home-spotlight-next", b, [a, c]], [".home-spotlight-next", c, [a, b]]] as const) {
+    await pick(selector);
     assert.equal(title(), expected.title);
+    assert.deepEqual(thumbs(), rest.map(item => item.title));
   }
   await h.fire(h.doc.querySelector(".home-spotlight-play")!, "click");
   const { queue, currentIndex } = h.store.getState().playbackQueue;
@@ -1067,24 +1072,25 @@ test("今日精选使用统一压缩图、避免背景双发竞争，并具备�
   const coverImg = spotlight.querySelector<HTMLImageElement>(".home-spotlight-cover img")!;
   assert.equal(coverImg.getAttribute("src"), `${coverBase}@640w_400h_1c.webp`, "今日精选用 16:10 的大图");
   // 切换到第二首，测试 大图失败 -> 降级原图 -> 原图失败后有限重试 1 次 -> 仍失败展示音符占位而非破损图。
-  await h.fire(h.doc.querySelector(".home-spotlight-next")!, "click");
+  await h.fire(h.doc.querySelector(".home-spotlight-thumb .ds-hit")!, "click");
+  await new Promise(resolve => setTimeout(resolve, 50));
   const nextSpotlight = h.doc.querySelector<HTMLElement>(".home-spotlight")!;
-  const secondImg = nextSpotlight.querySelector<HTMLImageElement>(".home-spotlight-cover img")!;
+  const secondImg = nextSpotlight.querySelector<HTMLImageElement>(".home-spotlight-cover:not(.cover-strip-leave-active) img")!;
   assert.equal(secondImg.getAttribute("src"), `${brokenBase}@640w_400h_1c.webp`);
 
   await h.fire(secondImg, "error");
-  const fallbackImg = nextSpotlight.querySelector<HTMLImageElement>(".home-spotlight-cover img")!;
+  const fallbackImg = nextSpotlight.querySelector<HTMLImageElement>(".home-spotlight-cover:not(.cover-strip-leave-active) img")!;
   assert.equal(fallbackImg.getAttribute("src"), brokenBase, "webp 缩略图失败自动回退到原图");
 
   await h.fire(fallbackImg, "error");
-  assert.equal(nextSpotlight.querySelector(".home-spotlight-cover img"), null, "重试等待期间不展示破损 img");
+  assert.equal(nextSpotlight.querySelector(".home-spotlight-cover:not(.cover-strip-leave-active) img"), null, "重试等待期间不展示破损 img");
   await new Promise(resolve => setTimeout(resolve, 420));
-  const retryImg = nextSpotlight.querySelector<HTMLImageElement>(".home-spotlight-cover img")!;
+  const retryImg = nextSpotlight.querySelector<HTMLImageElement>(".home-spotlight-cover:not(.cover-strip-leave-active) img")!;
   assert.equal(retryImg.getAttribute("src"), brokenBase, "等待退避后执行唯一一次有限重试");
 
   await h.fire(retryImg, "error");
-  assert.equal(nextSpotlight.querySelector(".home-spotlight-cover img"), null, "彻底失败后移除破损 img");
-  assert.ok(nextSpotlight.querySelector(".home-spotlight-cover svg.ui-icon"), "彻底失败后展示统一音符占位");
+  assert.equal(nextSpotlight.querySelector(".home-spotlight-cover:not(.cover-strip-leave-active) img"), null, "彻底失败后移除破损 img");
+  assert.ok(nextSpotlight.querySelector(".home-spotlight-cover:not(.cover-strip-leave-active) svg.ui-icon"), "彻底失败后展示统一音符占位");
 
   // 频道歌曲用 16:10 的小图。
   await h.fire(h.doc.querySelector("#home-tab-cover")!, "click");
@@ -1165,11 +1171,10 @@ test("改版首页提供独立 AI 入口、精选快捷操作、推荐行操作�
   assert.equal(banner.querySelector(".home-ai-title")?.textContent, "深夜放松歌单");
   assert.equal(h.doc.querySelector(".home-spotlight-source")?.textContent, "为你推荐");
   const spotlightAdd = h.doc.querySelector<HTMLButtonElement>('.home-spotlight .home-spotlight-actions [aria-label="加入歌单"]')!;
-  const spotlightQueueNext = h.doc.querySelector<HTMLButtonElement>('.home-spotlight .home-spotlight-actions [aria-label="下一首播放"]')!;
   assert.ok(spotlightAdd);
-  assert.ok(spotlightQueueNext);
   const featured = h.doc.querySelector("#home-spotlight-title")?.textContent;
-  await h.fire(spotlightQueueNext, "click");
+  await h.fire(h.doc.querySelector('.home-spotlight-actions [aria-label="更多操作"]')!, "click");
+  await h.fire([...h.doc.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.includes("下一首播放"))!, "click");
   assert.equal(h.store.getState().playbackQueue.queue.some(item => item.title === featured), true, "今日精选支持直接加入下一首播放");
 
   // 推荐行和频道行都能直接喜欢、加入歌单、下一首播放；探索栏能用方向键切换。

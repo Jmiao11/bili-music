@@ -5,6 +5,8 @@ import { MINI_LYRICS_KEY } from "./view-model.ts";
 import type { MiniView, MiniCallbacks } from "./view-model.ts";
 import { activeLineIndexAt } from "../features/immersive/lyric-timeline.ts";
 import { seekTimeForLyricLine } from "../features/immersive/lyric-clock.ts";
+/** 换歌后歌名停留多久，再让给歌词。 */
+const INTRODUCE_MS = 3000;
 const MINI_POSITION_KEY = "bilibili-music.mini-player-position";
 function readMiniPosition(storage: Pick<Storage, "getItem">): TauriPosition | null {
   try {
@@ -81,7 +83,7 @@ function createMiniPlayerController({
   let progressView: MiniView["progress"];
   let receivedAt = 0, compensatedSeconds = 0;
   let lyrics: TauriAppEventMap["mini-player-lyrics"] = null, lyric: MiniView["lyric"] = null, lyricTimer: number | null = null;
-  let lyricsOn = true;
+  let lyricsOn = true, introducing = false, introduceTimer: number | null = null;
   try { lyricsOn = storage.getItem(MINI_LYRICS_KEY) !== "false"; } catch { /* 读不到就按默认打开 */ }
   const renderView = createMiniRenderer(document.body);
   const callbacks: MiniCallbacks = {
@@ -92,7 +94,7 @@ function createMiniPlayerController({
     noticeKey: event => { if(!controlsBound || event.key !== "Escape") return; expanded=false; renderRoot(); noticeMoreButton.focus?.(); },
     drag: event => { if(controlsBound) dragWindow(event); },
   };
-  function renderRoot() { renderView({snapshot,lyric,lyricsOn,progress:progressView,hasSnapshot,expanded,distance,duration,scrolling,autoHide,hovering},callbacks); }
+  function renderRoot() { renderView({snapshot,lyric,introducing,lyricsOn,progress:progressView,hasSnapshot,expanded,distance,duration,scrolling,autoHide,hovering},callbacks); }
   renderRoot();
   const {title,titleViewport,restoreButton,noticeMoreButton,noticeFull,root}=readMiniPorts(document);
   const unlisteners: (() => void)[] = [];
@@ -168,8 +170,12 @@ function createMiniPlayerController({
         lyricTimer = window.setTimeout(() => { lyricTimer = null; updateLyric(); renderRoot(); }, Math.max(0, wait) * 1000 + 10);
       }
     }
-    // 歌词出现时歌名那一行是藏起来的，回来后要重新量宽度。
-    if (before && !lyric) updateTitleScroll();
+  }
+
+  function introduce() {
+    if (introduceTimer !== null) window.clearTimeout(introduceTimer);
+    introducing = true;
+    introduceTimer = window.setTimeout(() => { introduceTimer = null; introducing = false; renderRoot(); }, INTRODUCE_MS);
   }
 
   function toggleLyrics() {
@@ -206,7 +212,7 @@ function createMiniPlayerController({
     snapshot = state;
     hasSnapshot = true;
     const nextTitle = state.title || "尚未播放", titleChanged = nextTitle !== lastTitle;
-    if(titleChanged) { lastTitle=nextTitle; distance=null; duration=null; scrolling=false; }
+    if(titleChanged) { lastTitle=nextTitle; introduce(); distance=null; duration=null; scrolling=false; }
     renderRoot();
     if(titleChanged) updateTitleScroll(true);
     root.dataset.theme = ["light", "image", "dynamic"].includes(state.theme ?? "") ? state.theme ?? "dark" : "dark";
@@ -309,6 +315,7 @@ function createMiniPlayerController({
     window?.addEventListener?.("beforeunload", () => {
       disposed = true;
       if (lyricTimer !== null) window.clearTimeout(lyricTimer);
+      if (introduceTimer !== null) window.clearTimeout(introduceTimer);
       if (titleScrollFrame != null) {
         window.cancelAnimationFrame?.(titleScrollFrame);
       }

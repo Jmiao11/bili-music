@@ -68,7 +68,14 @@ function formatLocalTime(raw: string | number | null | undefined): string {
   return ms === null ? "—" : localTime.format(ms);
 }
 
+/** 关联歌单一行里的时间：没有完整读过来源时写关联的时间，不写「尚未更新」。 */
+function linkedTime({ lastRefreshedAt, linkedAt }: Readonly<{ lastRefreshedAt?: number; linkedAt: number }>): string {
+  const at = lastRefreshedAt || linkedAt;
+  return `${formatRelativeDate(at)} ${formatLocalTime(at)} ${lastRefreshedAt ? "更新" : "关联"}`;
+}
+
 export {
+  linkedTime,
   MAX_VALID_TS_MS,
   MIN_VALID_TS_MS,
   compareTimestampsDesc,

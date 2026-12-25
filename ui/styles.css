@@ -129,13 +129,6 @@
   mix-blend-mode: plus-lighter;
   transition: opacity var(--motion-ambient) var(--ease-out);
 }
-.dynamic-background-layer::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, var(--ds-immersive-mask) 0%, var(--ds-scrim) 100%);
-  opacity: calc(var(--dynamic-scrim, 0.24) * 0.72);
-}
 .dynamic-background-layer.is-visible { opacity: 1; }
 
 /* 底层页面同步淡出，避免列表与封面透进歌词；共享原渐变层，不切换 z-index。 */
@@ -967,33 +960,41 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   #app .titlebar-pill-message > span, #app .titlebar-island-icon[data-kind="loading"] svg { animation: none; }
 }
 
-/* 齐叠：第一首完整在前，后两张在上方整齐露一条边。露边的位置一直留着，封面数不同也能对齐。 */
+/* 文件夹封面：背板、最多三张封面、磨砂夹面。平时露出大半张封面；--open 为 1 时封面升起散开，夹面向前打开。 */
 .stacked-cover {
-  --peek: 7px;
-  position: relative; isolation: isolate; display: grid; width: 100%; padding-top: calc(2 * var(--peek)); place-items: center; pointer-events: none;
+  --open: 0;
+  position: relative; isolation: isolate; display: block; width: 100%; aspect-ratio: 320 / 228; color: var(--ds-text-3); pointer-events: none;
 }
 .stacked-cover::before {
-  content: ""; grid-area: 1 / 1; width: 100%; aspect-ratio: 16 / 10; border-radius: var(--ds-radius-md);
+  --folder: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 228'%3E%3Cpath d='M20 0H94c12 0 17 4 23 10s11 9 23 9H300a20 20 0 0 1 20 20V208a20 20 0 0 1-20 20H20a20 20 0 0 1-20-20V20A20 20 0 0 1 20 0Z'/%3E%3C/svg%3E");
+  content: ""; position: absolute; inset: 0; background: var(--ds-folder);
+  -webkit-mask: var(--folder) center / 100% 100% no-repeat; mask: var(--folder) center / 100% 100% no-repeat;
 }
-.stacked-cover[data-count="0"]::before { background: var(--art-gradient); }
-.stacked-cover[data-tone="pink"] { --art-gradient: var(--cover-pink); }
-.stacked-cover[data-tone="blue"] { --art-gradient: var(--cover-blue); }
-.stacked-cover[data-tone="coral"] { --art-gradient: var(--cover-coral); }
-.stacked-cover[data-tone="teal"] { --art-gradient: var(--cover-teal); }
-.stacked-cover[data-tone="purple"] { --art-gradient: var(--cover-purple); }
-.stacked-cover[data-tone="green"] { --art-gradient: var(--cover-green); }
-
-.stacked-note.ui-icon { grid-area: 1 / 1; width: 22%; height: 22%; color: white; opacity: .55; }
+.stacked-note.ui-icon { position: absolute; left: 41%; top: 28%; width: 18%; height: auto; aspect-ratio: 1; }
 .stacked-tile {
-  grid-area: 1 / 1; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--ds-radius-md);
-  transform-origin: 50% 0;
-  transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth), filter var(--ds-t-base) var(--ds-ease), opacity var(--ds-t-base) var(--ds-ease);
+  position: absolute; left: 8%; top: 13%; width: 84%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--ds-radius-sm); box-shadow: var(--ds-shadow-tile);
+  transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth), opacity var(--ds-t-base) var(--ds-ease);
 }
 .stacked-tile[data-layer="-1"] { opacity: 0; }
-.stacked-tile[data-layer="0"] { z-index: 3; }
-.stacked-tile[data-layer="1"] { z-index: 2; transform: translateY(calc(-1 * var(--peek))) scale(.94); filter: brightness(.82); }
-.stacked-tile[data-layer="2"] { z-index: 1; transform: translateY(calc(-2 * var(--peek))) scale(.88); filter: brightness(.66); }
-@media (prefers-reduced-motion: reduce) { .stacked-tile { transition: none; } }
+.stacked-tile[data-layer="0"] { z-index: 3; transform: translateY(calc(var(--open) * -10%)); }
+.stacked-tile[data-layer="1"] { z-index: 2; transform: translate(calc(3.5% + var(--open) * 7%), calc(-3.5% - var(--open) * 10%)) rotate(calc(2.4deg + var(--open) * 4deg)) scale(.96); }
+.stacked-tile[data-layer="2"] { z-index: 1; transform: translate(calc(-3.5% - var(--open) * 7%), calc(-3.5% - var(--open) * 12%)) rotate(calc(-2.4deg - var(--open) * 4deg)) scale(.96); }
+.stacked-front {
+  position: absolute; z-index: var(--ds-z-content); inset: auto 0 0; height: 30%; border-radius: var(--ds-radius-md); background: var(--ds-folder-front); box-shadow: inset 0 1px 0 var(--ds-folder-rim);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  /* 用缩短代替 rotateX：3D 旋转会把 backdrop-filter 裁出一块。 */
+  transform: scale(calc(1 + var(--open) * .025), calc(1 - var(--open) * .13)); transform-origin: 50% 100%;
+  transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth);
+}
+/* 打开时三张封面稍微错开；收回时一起走。 */
+#playlists-list > li:is(:hover, :focus-within):not(.is-dragging) .stacked-cover, .library-hero > .stacked-cover:hover { --open: 1; }
+#playlists-list > li:hover .stacked-tile[data-layer="1"], .library-hero > .stacked-cover:hover .stacked-tile[data-layer="1"] { --late: calc(var(--ds-t-press) / 3); transition-delay: var(--late); }
+#playlists-list > li:hover .stacked-tile[data-layer="2"], .library-hero > .stacked-cover:hover .stacked-tile[data-layer="2"] { --late: calc(var(--ds-t-press) / 1.5); transition-delay: var(--late); }
+.library-hero > .stacked-cover { pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) {
+  #app .stacked-cover { --open: 0; }
+  .stacked-tile { transition: opacity var(--ds-t-base) var(--ds-ease); }
+}
 
 :root[data-theme="dynamic"] :is(input, textarea)::placeholder {
   color: var(--text2);

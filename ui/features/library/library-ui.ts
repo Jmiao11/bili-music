@@ -17,7 +17,7 @@ import { libraryQueueEntries } from "../playback/playback-queue-state.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
 import { librarySummary, matchesLibraryTerms, removedEntries } from "./library-entry.ts";
 import { displaySongTitle, songTitle } from "../../shared/track-utils.ts";
-import { formatLocalTime, formatRelativeDate } from "../../shared/timestamp.ts";
+import { linkedTime } from "../../shared/timestamp.ts";
 
 let libraryMounted = false;
 type DragKind = keyof LibrarySnapshot["drags"];
@@ -129,8 +129,7 @@ function projectLibraryLists(state: ReturnType<ReturnType<typeof getApplicationS
 
 function playlistMeta({ items, linkedSource }: Readonly<{ items: LibrarySnapshot["favorites"]; linkedSource?: LibrarySnapshot["playlists"][number]["linkedSource"] }>, mid: number | undefined): string {
   if (!linkedSource) return librarySummary(items);
-  const { lastRefreshedAt: at } = linkedSource;
-  return `${items.length} 首 · ${linkPaused(linkedSource, mid) ? "需要登录，已暂停更新" : at ? `${formatRelativeDate(at)} ${formatLocalTime(at)} 更新` : "尚未更新"}`;
+  return `${items.length} 首 · ${linkPaused(linkedSource, mid) ? "需要登录，已暂停更新" : linkedTime(linkedSource)}`;
 }
 
 function libraryBindings(): LibraryBindings {

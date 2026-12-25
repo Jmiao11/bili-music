@@ -3,9 +3,9 @@ import { computed, reactive, ref, watch } from "vue";
 import { localLibraryArtwork } from "../library-entry.ts";
 import Icon from "../../../app/components/Icon.vue";
 import { measureCoverTier } from "../../../platform/cover-size.ts";
-import { coverCandidates, coverSlots, isCoverFailed, isCoverLoaded, markCoverFailed, markCoverLoaded, type CoverTone, type CoverTrack } from "../cover-art.ts";
+import { coverCandidates, coverSlots, isCoverFailed, isCoverLoaded, markCoverFailed, markCoverLoaded, type CoverTrack } from "../cover-art.ts";
 
-const props = defineProps<{ tracks: readonly CoverTrack[]; tone: CoverTone; shown: boolean; localArtwork?: boolean; nominalSide: number; wash?: boolean }>();
+const props = defineProps<{ tracks: readonly CoverTrack[]; shown: boolean; localArtwork?: boolean; nominalSide: number; wash?: boolean }>();
 const tier = ref(0);
 function measure(box: HTMLElement) { tier.value = measureCoverTier(box, props.nominalSide); }
 const vArtworkSize = { mounted: measure, updated: measure };
@@ -36,10 +36,11 @@ function onTileError(url: string) {
 </script>
 
 <template>
-  <span v-artwork-size="shown" class="stacked-cover" :data-tone="tone" :data-count="visible.length" aria-hidden="true">
+  <span v-artwork-size="shown" class="stacked-cover" :data-count="visible.length" aria-hidden="true">
     <Icon v-if="!visible.length" name="note" class="stacked-note" />
     <img v-for="track in slots" :key="track.key" class="stacked-tile" :data-layer="visible.indexOf(track)" :src="track.url"
       alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer" @load="onTileLoad(track.url)" @error="onTileError(track.url)" />
+    <span class="stacked-front"></span>
   </span>
   <img v-if="wash && visible.length" class="library-hero-wash" :src="visible[0].url" alt="" aria-hidden="true" draggable="false" referrerpolicy="no-referrer" />
 </template>

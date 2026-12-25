@@ -2,7 +2,6 @@
 import DsButton from "../../../shared/DsButton.vue";
 import Icon from "../../../app/components/Icon.vue";
 import LibraryCover from "../../library/components/LibraryCover.vue";
-import type { CoverTone } from "../../library/cover-art.ts";
 import type { TrackRowModel } from "../track-list-model.ts";
 
 defineProps<{
@@ -19,8 +18,6 @@ defineProps<{
   coverShown: boolean;
   coverRows: readonly TrackRowModel[];
   coverLocalArtwork?: boolean;
-  coverTone: CoverTone;
-  /** 三张封面叠放，只有「我喜欢的」用。 */
   statusId?: string;
   statusText?: string;
   statusHidden?: boolean;
@@ -28,7 +25,7 @@ defineProps<{
 </script>
 <template>
   <header class="library-hero" :class="headClass">
-    <LibraryCover :shown="coverShown" :rows="coverRows" :local-artwork="coverLocalArtwork" :tone="coverTone" />
+    <LibraryCover :shown="coverShown" :rows="coverRows" :local-artwork="coverLocalArtwork" />
     <div class="library-hero-copy">
       <p class="library-hero-source ds-caption">{{ source }}</p>
       <component :is="titleTag ?? 'h1'" :id="titleId" class="ds-list-title" :title="title">{{ title }}</component>

@@ -250,7 +250,8 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .lyrics-toolbar-row .ds-btn { padding-inline: 10px; color: var(--ds-text-3); font-weight: var(--ds-weight-400); font-variant-numeric: tabular-nums; }
   & .lyrics-toolbar-row .ds-btn:is(:hover, [aria-expanded="true"]) { background: var(--ds-hover); color: var(--ds-text); }
   & .lyrics-toolbar-row .ds-btn.is-active { color: var(--ds-text); font-weight: var(--ds-weight-600); }
-  & .lyrics-toolbar-row .ds-menu-trigger { height: var(--ds-control-sm); padding-inline: 10px; background: none; color: var(--ds-text-3); font-weight: var(--ds-weight-400); }
+  & .lyrics-toolbar-row .ds-menu-trigger { height: var(--ds-control-sm); gap: var(--ds-space-2); padding-inline: 10px; background: none; color: var(--ds-text-3); font-size: var(--ds-font-caption); font-weight: var(--ds-weight-400); }
+  & .lyrics-auto-badge { padding-inline-start: var(--ds-space-2); border-inline-start: 1px solid var(--ds-line); font-size: inherit; }
   & .lyrics-toolbar-row .ds-menu-trigger:is(:hover, [aria-expanded="true"]) { background: var(--ds-hover); color: var(--ds-text); }
   & .lyrics-calibration-tray { display: none; }
   & .lyrics-calibration-tray.is-open {

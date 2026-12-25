@@ -4,7 +4,7 @@ type MiniProgressView = Readonly<{ seq: number; sample: number; start: number; d
 type MiniLyricView = Readonly<{ index: number; text: string; ai: boolean }>;
 /** 小窗歌词开关，两个窗口共用这一项；没存过就是打开。 */
 const MINI_LYRICS_KEY = "bilibili-music.mini-lyrics";
-type MiniView = Readonly<{progress?:MiniProgressView;lyric:MiniLyricView|null;lyricsOn:boolean;snapshot:DeepReadonly<Partial<MiniPlayerStatePayload>>;hasSnapshot:boolean;expanded:boolean;/** 平时收起按钮，指针移入再出现。 */autoHide:boolean;/** 原生报告的指针在窗口里，只有 macOS 有。 */hovering:boolean;distance:string|null;duration:string|null;scrolling:boolean}>;
+type MiniView = Readonly<{progress?:MiniProgressView;lyric:MiniLyricView|null;/** 刚换歌，先显示歌名和歌手。 */introducing:boolean;lyricsOn:boolean;snapshot:DeepReadonly<Partial<MiniPlayerStatePayload>>;hasSnapshot:boolean;expanded:boolean;/** 平时收起按钮，指针移入再出现。 */autoHide:boolean;/** 原生报告的指针在窗口里，只有 macOS 有。 */hovering:boolean;distance:string|null;duration:string|null;scrolling:boolean}>;
 type MiniCallbacks = Readonly<{command(action:TauriAppEventMap["mini-player-command"]["action"]):void;restore():void;lyrics():void;more():void;noticeKey(event:KeyboardEvent):void;drag(event:PointerEvent):void}>;
 export {MINI_LYRICS_KEY};
 export type {MiniView,MiniCallbacks};

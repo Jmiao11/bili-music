@@ -51,7 +51,7 @@ const paths = {
   loader: "M21 12a9 9 0 1 1-6.219-8.56",
   checkCircle: "M21.801 10A10 10 0 1 1 17 3.335M9 11l3 3L22 4",
   alertCircle: "M12 8v4M12 16h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
-  ellipsis: "M12 12h.01M19 12h.01M5 12h.01",
+  ellipsis: "M11.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0M18.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0M4.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0",
   palette: "M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8ZM13.5 6.5h.01M17.5 10.5h.01M6.5 12.5h.01M8.5 7.5h.01",
   keyboard: "M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
   cloud: "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z",
@@ -75,5 +75,5 @@ const paths = {
 };
 </script>
 <template>
-  <svg class="ui-icon" :width="size ?? 15" :height="size ?? 15" viewBox="0 0 24 24" fill="none" stroke="currentColor" :stroke-width="name === 'ellipsis' ? 3.4 : 1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path :d="paths[name]" /></svg>
+  <svg class="ui-icon" :width="size ?? 15" :height="size ?? 15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path :d="paths[name]" /></svg>
 </template>

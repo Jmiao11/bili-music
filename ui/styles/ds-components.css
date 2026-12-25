@@ -193,6 +193,7 @@ button.ds-chip:active { transform: scale(.92); }
 .ds-page-head[hidden] { display: none; }
 .ds-page-head :is(h1, p) { margin: 0; }
 .ds-page-head h1 { color: var(--ds-text); }
+.ds-page-head h1 + p { margin-top: var(--ds-space-2); }
 .ds-page-head p { color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
 .ds-page-head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
 .ds-field { display: flex; flex-direction: column; gap: var(--ds-space-2); min-width: 0; }

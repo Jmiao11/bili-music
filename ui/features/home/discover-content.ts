@@ -81,6 +81,7 @@ function diversePreview(tracks: readonly DiscoveryTrack[], offset: number, size:
   return { rows, next: wrappedNext, canRotate };
 }
 
+const SPOTLIGHTS = 4;
 const PREVIEW = { ranking: 6, following: 6, newSongs: 6, recommended: 12, channel: 6 } as const;
 
 /** 同一首歌在首页只出现一次：最近播放（recent，BV 小写）和热门榜按原样显示，其他栏目让开它们，也互相让开。 */
@@ -96,6 +97,9 @@ function homeContent(home: HomeSnapshot, recent: ReadonlySet<string> = new Set()
   const candidates = fresh.length ? fresh : all;
   const selected = Math.max(0, candidates.findIndex(entry => entry.track.bvid === home.spotlightBvid));
   const spotlight = candidates[selected];
+  // 每四首一组排成右侧的小封面，「换一首」按顺序走完全部。
+  const group = Math.floor(selected / SPOTLIGHTS) * SPOTLIGHTS;
+  const spotlights = candidates.slice(group, group + SPOTLIGHTS);
   const nextSpotlight = candidates.length > 1 ? candidates[(selected + 1) % candidates.length] : undefined;
   if (spotlight) use([spotlight.track]);
 
@@ -121,7 +125,7 @@ function homeContent(home: HomeSnapshot, recent: ReadonlySet<string> = new Set()
 
   const choices = channel.tracks.filter(firstOccurrence(used));
   const batch = diversePreview(choices, channel.offset, PREVIEW.channel);
-  return { spotlight, nextSpotlight, following, recommended, newSongs, ranking, channel, sorted: sortedChannel(channel), batch, available: choices.length, hasMore: channel.pages.some(Boolean) };
+  return { spotlight, spotlights, nextSpotlight, following, recommended, newSongs, ranking, channel, sorted: sortedChannel(channel), batch, available: choices.length, hasMore: channel.pages.some(Boolean) };
 }
 
 function sortedChannel({ order, tracks }: HomeSnapshot["channels"][HomeSnapshot["channel"]]): readonly DiscoveryTrack[] {

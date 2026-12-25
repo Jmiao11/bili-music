@@ -9,6 +9,6 @@ defineProps<{ model: DynamicBackgroundPresentation; sticky?: boolean }>();
     <DynamicBackground :model="model" />
   </div>
   <div v-else class="dynamic-background" aria-hidden="true" :class="{'is-paused':model.paused}">
-    <div v-for="(palette,index) in model.palettes" :key="index" class="dynamic-background-layer" :class="{'is-visible':index === model.front}" :style="{ '--dynamic-color-1': palette?.[0], '--dynamic-artwork': model.artworks?.[index] ? 'url(' + model.artworks[index]?.dataUrl + ')' : undefined, '--dynamic-scrim': model.artworks?.[index]?.opacity }"></div>
+    <div v-for="(palette,index) in model.palettes" :key="index" class="dynamic-background-layer" :class="{'is-visible':index === model.front}" :style="{ '--dynamic-color-1': palette?.[0], '--dynamic-artwork': model.artworks?.[index] ? 'url(' + model.artworks[index]?.dataUrl + ')' : undefined }"></div>
   </div>
 </template>

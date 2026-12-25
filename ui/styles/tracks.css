@@ -40,6 +40,7 @@
 }
 .library-hero-copy :is(h1, h2, p) { margin: 0; }
 .library-hero-source { color: var(--ds-text-2); }
+.library-hero-copy :is(h1, h2) + * { margin-top: var(--ds-space-2); }
 .library-hero-copy :is(h1, h2) {
   overflow: hidden;
   color: var(--ds-text);
@@ -92,8 +93,8 @@
   width: calc(100% + 2 * var(--page-inset));
   height: calc(100% + var(--ds-space-8));
   object-fit: cover;
-  opacity: .34;
-  filter: blur(56px) saturate(1.4);
+  opacity: .3;
+  filter: blur(90px) saturate(1.3);
   /* 顶边也要化开，否则会在标题栏下沿切出一条线。 */
   --wash-y: linear-gradient(transparent, var(--ds-thumb) 40%, transparent);
   --wash-x: linear-gradient(90deg, transparent, var(--ds-thumb) 160px, var(--ds-thumb) calc(100% - 80px), transparent);
@@ -104,7 +105,7 @@
   pointer-events: none;
 }
 /* 浅底上直接铺深色封面会发灰：先提饱和、压对比再提亮，只留淡淡的色相。 */
-:root[data-theme="light"] .library-hero-wash { opacity: .42; filter: blur(56px) saturate(2.6) contrast(.42) brightness(1.72); }
+:root[data-theme="light"] .library-hero-wash { opacity: .34; filter: blur(90px) saturate(1.9) contrast(.36) brightness(1.72); }
 :root:is([data-theme="image"], [data-theme="dynamic"]) .library-hero-wash { display: none; }
 @supports (animation-timeline: scroll()) {
   /* stylelint-disable-next-line ds/motion-easing -- 进度跟滚动距离走，必须线性 */
@@ -516,7 +517,7 @@
     }
     .track-row .queue-next-button { margin-inline-end: var(--ds-control-sm); }
     .track-row .favorite-button { grid-column: 4; justify-self: start; }
-    .track-row .track-action.track-more-button { grid-column: 11; width: var(--ds-control-sm); height: var(--ds-control-sm); opacity: .7; }
+    .track-row .track-action.track-more-button { grid-column: 11; width: var(--ds-control-sm); height: var(--ds-control-sm); }
     .track-row .favorite-button.is-favorited { opacity: 1; }
     .track-row:not(:hover, :focus-within) .favorite-button.is-favorited .ui-icon { width: 13px; height: 13px; }
     #favorites-list .track-row:not(:hover, :focus-within) .favorite-button.is-favorited { opacity: 0; }

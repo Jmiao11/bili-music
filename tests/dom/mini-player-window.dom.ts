@@ -201,6 +201,7 @@ test("start restores a valid position, signals both handshake channels, and rend
   });
   assert.equal(app.controls["#mini-title"].textContent, "正在播放");
   assert.equal(app.document.querySelector("#mini-cover")!.getAttribute("src"), "https://example.com/a.jpg");
+  assert.equal(app.document.querySelector("#mini-cover")!.getAttribute("referrerpolicy"), "no-referrer");
   assert.equal(app.controls["#mini-previous"].disabled, true);
   assert.equal(app.controls["#mini-next"].disabled, false);
   assert.equal(app.controls["#mini-play-pause"].dataset.playing, "true");
@@ -302,8 +303,8 @@ test("mini controls rest only while playing without a notice", async () => {
     app.fire("mini-player-state", { title: "曲目", hasCurrent: true, ...state });
     assert.equal(quiet(), expected);
   }
-  const buttons = app.window.document.querySelectorAll<HTMLButtonElement>(".mini-controls button");
-  assert.equal(buttons.length, 6, "收起时按钮仍在，键盘能聚焦");
+  const buttons = app.window.document.querySelectorAll<HTMLButtonElement>(".mini-panel button:not([hidden])");
+  assert.equal(buttons.length, 7, "收起时按钮仍在，键盘能聚焦");
 });
 
 test("long titles scroll by their measured overflow", async () => {
@@ -413,7 +414,6 @@ test("mini real DOM is ready before either handshake channel and early snapshots
   assert.equal(app.controls["#mini-notice"].textContent,"握手前提示");
   assert.equal(app.controls["#mini-play-pause"].disabled,false);
   assert.equal(app.controls["#mini-drag-region"].getAttribute("aria-label"),"迷你播放器");
-  assert.equal(app.controls["#mini-cover"].getAttribute("referrerpolicy"),"no-referrer");
   assert.equal(app.controls["#mini-notice"].getAttribute("aria-live"),"polite");
 });
 
@@ -488,20 +488,25 @@ test("mini appearance follows only the cover: theme changes never load a backgro
 test("lyrics lead the window line by line, step aside for notices and can be switched off", async () => {
   const app = await setup();
   await app.controller.start();
-  const page = app.document as unknown as Document, text = () => page.querySelector(".mini-lyric")?.textContent ?? null;
+  const page = app.document as unknown as Document, text = () => [...page.querySelectorAll(".mini-lyric")].find(node => !node.className.includes("leave"))?.textContent ?? null;
   Object.defineProperty(page, "hidden", { configurable: true, get: () => false });
   let seq = 0;
   const at = (positionSeconds: number, extra = {}, advancing = false) => app.fire("mini-player-state", { title: "歌名", uploader: "UP 主", hasCurrent: true, isPlaying: true, notice: "", ...extra,
     progress: { seq: ++seq, positionSeconds, durationSeconds: 100, advancing, playbackRate: 1, sentAtMs: Date.now() } });
   at(0);
   app.fire("mini-player-lyrics", { lines: [{ time: 2, text: "第一句" }, { time: 4, text: "第二句" }, { time: 6, text: "" }], timeScale: 1, offsetMs: 500, ai: true });
-  // 第一句之前和空行时，还是歌名和 UP 主。
-  assert.equal(text(), null); assert.equal(app.controls["#mini-title-viewport"].hidden, false);
+  const songShown = () => !page.querySelector(".mini-song")!.classList.contains("is-away");
+  // 刚换歌先显示歌名；第一句之前和空行时也是歌名和 UP 主。
+  at(2.6); assert.equal(text(), null); assert.equal(songShown(), true);
+  await new Promise(resolve => setTimeout(resolve, 3050));
+  assert.equal(text(), "第一句");
+  at(0); await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(text(), null); assert.equal(songShown(), true);
   at(2.4); assert.equal(text(), null);
   at(2.6); assert.equal(text(), "第一句");
-  assert.equal(app.controls["#mini-title-viewport"].hidden, true);
-  assert.equal(page.querySelector(".mini-line")?.textContent, "歌名 · UP 主AI");
-  at(2.6, { notice: "已经是最后一首了" }); assert.equal(text(), null); assert.equal(app.controls["#mini-notice"].hidden, false);
+  assert.equal(songShown(), false);
+  assert.equal(page.querySelector(".mini-heading")?.textContent, "歌名UP 主");
+  assert.equal(page.querySelector(".mini-ai")?.textContent, "AI");
+  at(2.6, { notice: "已经是最后一首了" }); assert.equal(page.querySelector(".mini-shell")!.classList.contains("is-quiet"), false); assert.equal(app.controls["#mini-notice"].hidden, false);
   at(4.45, {}, true); assert.equal(text(), "第一句");
   await new Promise(resolve => setTimeout(resolve, 140));
   assert.equal(text(), "第二句");

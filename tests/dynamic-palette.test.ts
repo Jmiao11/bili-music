@@ -1,4 +1,4 @@
-import { FIELD_WIDTH, renderDynamicArtwork, rgbToOklab, extractDominantColor, extractDynamicPalette as extractDynamicPaletteNative } from "../ui/features/settings/dynamic-background.ts";
+import { GRID_HEIGHT, GRID_WIDTH, MAIN_FIELD, renderCoverField, rgbToOklab, extractDynamicPalette as extractDynamicPaletteNative } from "../ui/features/settings/dynamic-background.ts";
 import { sourceSlice } from "./helpers/source-slice.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "./helpers/module-syntax.ts";
@@ -107,101 +107,36 @@ test("muted chromatic artwork preserves OKLCH hue inside the mapping envelope", 
   close(primary.lightness, .34, .01);
 });
 
-function fieldLightness(pixels: Uint8ClampedArray): number[] {
-  return Array.from({ length: pixels.length / 4 }, (_, i) => rgbToOklab(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2])[0]);
+/** 动态主题的主界面底图：每个像素的明度、彩度和色相。 */
+function mainField(pixel: (x: number, y: number) => number[]) {
+  const pixels = new Uint8ClampedArray(MAIN_FIELD.width * MAIN_FIELD.height * 4);
+  renderCoverField(image(GRID_WIDTH, GRID_HEIGHT, pixel), "main", pixels, MAIN_FIELD);
+  return Array.from({ length: pixels.length / 4 }, (_, i) => {
+    const rgb = [...pixels.slice(i * 4, i * 4 + 3)], [lightness, a, b] = rgbToOklab(rgb[0], rgb[1], rgb[2]);
+    return { rgb, lightness, chroma: Math.hypot(a, b), hue: (Math.atan2(b, a) * 180 / Math.PI + 360) % 360 };
+  });
 }
 
-test("ambient cover preserves spatial color distribution with smooth Gaussian falloff", () => {
-  const split = image(64, 40, x => x < 32 ? [230, 56, 84] : [32, 168, 224]);
-  const { pixels } = renderDynamicArtwork(split, 64, 40);
-  const left = oklch([...pixels.slice((27 * FIELD_WIDTH + 14) * 4, (27 * FIELD_WIDTH + 14) * 4 + 3)]);
-  const right = oklch([...pixels.slice((27 * FIELD_WIDTH + FIELD_WIDTH - 15) * 4, (27 * FIELD_WIDTH + FIELD_WIDTH - 15) * 4 + 3)]);
-  assert.ok(colors.hueDistance(left.hue, right.hue) >= 60, `expected distinct left/right hues: ${left.hue} vs ${right.hue}`);
-  assert.ok(left.chroma >= 0.045 && right.chroma >= 0.045, JSON.stringify({ left, right }));
-  assert.deepEqual(pixels, renderDynamicArtwork(split, 64, 40).pixels);
-});
-
-test("ambient cover keeps chromatic richness without oversaturating neon covers", () => {
-  const neon = image(64, 40, x => x < 32 ? [255, 20, 175] : [0, 240, 255]);
-  const { pixels } = renderDynamicArtwork(neon, 64, 40);
-  let maximum = 0, total = 0;
-  for (let i = 0; i < pixels.length; i += 4) {
-    const [, a, b] = rgbToOklab(pixels[i], pixels[i + 1], pixels[i + 2]);
-    const c = Math.hypot(a, b);
-    total += c;
-    maximum = Math.max(maximum, c);
-  }
-  const mean = total / (pixels.length / 4);
-  assert.ok(mean >= 0.04 && maximum <= 0.16, JSON.stringify({ mean, maximum }));
-});
-
-test("clearly chromatic covers maintain vivid ambient chroma and WCAG >= 7:1 text contrast", () => {
-  for (const color of [[0, 0, 255], [230, 40, 40], [170, 110, 90]]) {
-    const cover = image(64, 40, () => color);
-    const dominant = extractDominantColor(cover, 64, 40);
-    assert.ok(dominant && dominant.chroma >= .08);
-    const { pixels } = renderDynamicArtwork(cover, 64, 40);
-    let total = 0, minimum = Infinity;
-    for (let i = 0; i < pixels.length; i += 4) {
-      const rgb = [pixels[i], pixels[i + 1], pixels[i + 2]];
-      const [, a, b] = rgbToOklab(rgb[0], rgb[1], rgb[2]);
-      total += Math.hypot(a, b);
-      minimum = Math.min(minimum, contrast([247, 249, 252], rgb));
-    }
-    const mean = total / (pixels.length / 4);
-    assert.ok(mean >= .04, JSON.stringify({ color, mean }));
-    assert.ok(minimum >= 7, JSON.stringify({ color, minimum }));
+test("主界面底图保留封面左右的颜色，但不出现高饱和、亮斑和硬边", () => {
+  for (const [left, right] of [[[230, 56, 84], [32, 168, 224]], [[255, 20, 175], [0, 240, 255]], [[255, 255, 255], [0, 0, 0]]]) {
+    const field = mainField(x => x < GRID_WIDTH / 2 ? left : right), row = 48 * MAIN_FIELD.width;
+    if (left[0] !== left[1]) assert.ok(colors.hueDistance(field[row + 14].hue, field[row + MAIN_FIELD.width - 15].hue) >= 45);
+    assert.ok(Math.max(...field.map(({ chroma }) => chroma)) <= .085);
+    for (let i = 1; i < field.length; i++) if (i % MAIN_FIELD.width) assert.ok(Math.abs(field[i].lightness - field[i - 1].lightness) < .012);
   }
 });
 
-test("ambient cover creates tonal depth between highlight and shadow regions while staying dark at edges", () => {
-  const cover = image(64, 56, (x, y) => Math.hypot(x - 24, y - 18) < 15 ? [249, 200, 50] : [18, 22, 34]);
-  const { pixels } = renderDynamicArtwork(cover, 64, 56);
-  const lightness = fieldLightness(pixels);
-  const sorted = [...lightness].sort((a, b) => a - b);
-  const depth = sorted[Math.floor(sorted.length * 0.95)] - sorted[Math.floor(sorted.length * 0.05)];
-  assert.ok(depth >= 0.08, String(depth));
-  const bottomRight = lightness[lightness.length - 1];
-  const upperGlow = lightness[16 * FIELD_WIDTH + 34];
-  assert.ok(upperGlow > bottomRight, `${upperGlow} <= ${bottomRight}`);
+test("黄色封面压暗后偏橙棕，不发绿", () => {
+  for (const { hue, chroma } of mainField(() => [250, 200, 40])) {
+    assert.ok(hue > 40 && hue < 75, String(hue));
+    assert.ok(chroma < .06, String(chroma));
+  }
 });
 
-test("monochrome and grayscale covers render sleek cool graphite depth instead of muddy tint", () => {
-  const mono = image(64, 40, (x, y) => {
-    const v = Math.round(24 + 210 * Math.exp(-5 * (((x / 63) - 0.4) ** 2 + ((y / 39) - 0.35) ** 2)));
-    return [v, v, v];
-  });
-  const { pixels } = renderDynamicArtwork(mono, 64, 40);
-  let maxChroma = 0;
-  for (let i = 0; i < pixels.length; i += 4) {
-    const [, a, b] = rgbToOklab(pixels[i], pixels[i + 1], pixels[i + 2]);
-    maxChroma = Math.max(maxChroma, Math.hypot(a, b));
+test("任何封面上正文对比度都不低于 7:1", () => {
+  for (const color of [[255, 252, 248], [0, 0, 0], [0, 0, 255], [230, 40, 40], [0, 255, 200], [250, 200, 40]]) {
+    for (const { rgb } of mainField(x => x % 9 < 5 ? color : [255 - color[0], color[1], color[2]])) assert.ok(contrast([247, 249, 252], rgb) >= 7, String(color));
   }
-  const lightness = fieldLightness(pixels);
-  const topMean = lightness.slice(0, FIELD_WIDTH * 12).reduce((s, v) => s + v, 0) / (FIELD_WIDTH * 12);
-  const bottomMean = lightness.slice(-FIELD_WIDTH * 12).reduce((s, v) => s + v, 0) / (FIELD_WIDTH * 12);
-  assert.ok(maxChroma <= 0.015, String(maxChroma));
-  assert.ok(topMean > bottomMean, `${topMean} <= ${bottomMean}`);
-});
-
-test("bright, dark, pure-white and mixed covers adapt scrim opacity and preserve >= 7:1 text contrast", () => {
-  const text = [247, 249, 252];
-  const bright = renderDynamicArtwork(image(64, 40, () => [255, 252, 248]), 64, 40);
-  const dark = renderDynamicArtwork(image(64, 40, () => [0, 0, 0]), 64, 40);
-  const seam = renderDynamicArtwork(image(64, 40, x => x < 32 ? [250, 80, 0] : [0, 130, 220]), 64, 40);
-  assert.ok(bright.opacity > dark.opacity, `${bright.opacity} <= ${dark.opacity}`);
-  for (const { pixels } of [bright, dark, seam]) {
-    let minimum = Infinity;
-    for (let i = 0; i < pixels.length; i += 4) {
-      const ratio = contrast(text, [...pixels.slice(i, i + 3)]);
-      minimum = Math.min(minimum, ratio);
-      assert.equal(pixels[i + 3], 255);
-    }
-    assert.ok(minimum >= 7, String(minimum));
-  }
-  const truncated = renderDynamicArtwork(new Uint8ClampedArray([255, 0, 0, 255]), 2, 2);
-  assert.equal(Number.isFinite(truncated.opacity), true);
-  assert.equal(truncated.pixels[3], 255);
 });
 
 test("OKLab conversion and aspect-preserving sample dimensions are deterministic", () => {

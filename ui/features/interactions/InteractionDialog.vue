@@ -25,6 +25,7 @@ const liked = ref(false);
 const changed = ref<string[]>([]);
 const limit = computed(() => Math.max(0, Math.min(Math.floor(props.dialog.balance ?? 0),
   (entry.value.video?.limit ?? 0) - (entry.value.status?.coins ?? 0))));
+const full = computed(() => props.dialog.kind === "coin" && !!entry.value.video && (entry.value.status?.coins ?? 0) >= entry.value.video.limit);
 const disabled = computed(() => entry.value.busy || !!props.dialog.error ||
   (props.dialog.kind === "coin" && !limit.value) || (props.dialog.kind === "save" && !changed.value.length));
 function submit() {
@@ -55,7 +56,7 @@ function submit() {
           </div>
           <label class="coin-like"><span>同时点赞</span><DsSwitch :checked="liked" :on-change="v => liked = v" /></label>
         </template>
-        <p v-else>{{ dialog.balance < 1 ? '硬币余额不足' : '此视频已无法继续投币' }}</p>
+        <p v-else>{{ full ? '这个视频已经投满了，谢谢支持。' : dialog.balance < 1 ? '硬币余额不足' : '此视频已无法继续投币' }}</p>
       </template>
       <ul v-else-if="dialog.folders?.length" class="pick-list">
         <li v-for="f in dialog.folders" :key="f.mediaId">
@@ -66,8 +67,8 @@ function submit() {
       <p v-else-if="dialog.folders">请先在 B 站创建收藏夹</p>
       <p v-else role="status">正在加载…</p>
       <footer class="library-modal-actions">
-        <DsButton variant="quiet" @click="onInteract.closeDialog">取消</DsButton>
-        <DsButton type="submit" :variant="dialog.kind === 'delete' ? 'danger' : 'solid'" :disabled="disabled">
+        <DsButton variant="quiet" @click="onInteract.closeDialog">{{ full ? '知道了' : '取消' }}</DsButton>
+        <DsButton v-if="!full" type="submit" :variant="dialog.kind === 'delete' ? 'danger' : 'solid'" :disabled="disabled">
           {{ entry.busy ? '提交中…' : dialog.kind === 'delete' ? '确认删除' : dialog.kind === 'coin' ? '确认投币' : '保存' }}
         </DsButton>
       </footer>

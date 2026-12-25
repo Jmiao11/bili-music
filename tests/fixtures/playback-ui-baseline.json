@@ -582,7 +582,7 @@
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
-                      "stroke-width": "3.4",
+                      "stroke-width": "1.75",
                       "viewBox": "0 0 24 24",
                       "width": "16"
                     },
@@ -590,7 +590,7 @@
                       {
                         "tag": "path",
                         "attributes": {
-                          "d": "M12 12h.01M19 12h.01M5 12h.01"
+                          "d": "M11.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0M18.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0M4.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0"
                         },
                         "children": []
                       }
@@ -1061,7 +1061,7 @@
                               "stroke": "currentColor",
                               "stroke-linecap": "round",
                               "stroke-linejoin": "round",
-                              "stroke-width": "3.4",
+                              "stroke-width": "1.75",
                               "viewBox": "0 0 24 24",
                               "width": "20"
                             },
@@ -1069,7 +1069,7 @@
                               {
                                 "tag": "path",
                                 "attributes": {
-                                  "d": "M12 12h.01M19 12h.01M5 12h.01"
+                                  "d": "M11.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0M18.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0M4.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0"
                                 },
                                 "children": []
                               }

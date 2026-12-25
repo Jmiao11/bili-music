@@ -8,65 +8,70 @@ body { font-family: var(--ds-font-sans); }
 .mini-shell { width: 100%; height: 100%; overflow: hidden; border-radius: var(--ds-radius-md); user-select: none; }
 .mini-shell > .cover-strip { width: 100%; height: 100%; background: var(--ds-on-cover-dark); }
 .mini-cover, .mini-cover-empty { position: absolute; left: 0; top: 0; width: 147px; height: 92px; }
-.mini-cover { object-fit: cover; -webkit-mask-image: linear-gradient(90deg, #000 60%, transparent); mask-image: linear-gradient(90deg, #000 60%, transparent); animation: mini-cover-in var(--ds-t-hero) var(--ds-ease); }
+.mini-cover { object-fit: cover; }
 .mini-cover-empty { padding: 32px 59px; color: var(--ds-text-2); }
-@keyframes mini-cover-in { from { opacity: 0; } }
 
-/* ---- 歌名和第二行 ---- */
-.mini-copy { position: absolute; left: 146px; right: 14px; top: 9px; }
+/* ---- 平时：一句歌词，或者刚换歌时的歌名和歌手 ---- */
+.mini-now, .mini-panel { position: absolute; inset: 0 var(--ds-space-4) 0 140px; }
+.mini-now { pointer-events: none; }
+.mini-lyric, .mini-song { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; margin: 0; }
+.mini-lyric { font-size: var(--ds-font-section); font-weight: var(--ds-weight-700); line-height: 25px; text-wrap: balance; }
+.mini-lyric span { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.mini-lyric.is-long { text-wrap: wrap; font-size: var(--ds-font-title-sm); line-height: 21px; }
+.mini-lyric.is-long span { -webkit-line-clamp: 3; line-clamp: 3; }
 .mini-title-viewport { overflow: hidden; white-space: nowrap; }
-.mini-title-viewport.has-scrolling-title { -webkit-mask-image: linear-gradient(90deg, transparent, #000 6px, #000 calc(100% - 6px), transparent); mask-image: linear-gradient(90deg, transparent, #000 6px, #000 calc(100% - 6px), transparent); }
-.mini-title { display: inline-block; min-width: 100%; padding-inline-end: 14px; font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-700); line-height: 20px; will-change: transform; }
-.mini-title.is-scrolling { animation: mini-title-scroll var(--mini-title-duration, 8s) ease-in-out infinite alternate; }
+.mini-title-viewport.has-scrolling-title { -webkit-mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 6px, var(--ds-thumb) calc(100% - 6px), transparent); mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 6px, var(--ds-thumb) calc(100% - 6px), transparent); }
+.mini-title { display: inline-block; min-width: 100%; padding-inline-end: 14px; font-size: var(--ds-font-section); font-weight: var(--ds-weight-700); line-height: 26px; }
+.mini-title.is-scrolling { will-change: transform; animation: mini-title-scroll var(--mini-title-duration, 8s) ease-in-out infinite alternate; }
 @keyframes mini-title-scroll { to { transform: translateX(var(--mini-title-distance, 0px)); } }
-.mini-line { display: flex; align-items: center; gap: var(--ds-space-1); height: 17px; color: var(--ds-text-2); font-size: var(--ds-font-caption); line-height: 17px; }
-.mini-line > :is(.mini-artist, #mini-notice) { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#mini-notice { color: var(--ds-text); }
+.mini-artist { overflow: hidden; color: var(--ds-text-2); font-size: var(--ds-font-caption); line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+/* 换句和换歌：旧的往上让开，新的从下面进来。 */
+.mini-song, .mini-swap-enter-active, .mini-swap-leave-active { transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth), opacity var(--ds-t-base) var(--ds-ease); }
+.mini-swap-leave-active { transition-duration: var(--ds-t-base); }
+.mini-swap-enter-from { opacity: 0; transform: translateY(12px); }
+.mini-song.is-away, .mini-swap-leave-to { opacity: 0; transform: translateY(-10px); }
+
+/* ---- 指针移入：歌名和操作 ---- */
+.mini-panel { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; row-gap: 5px; }
+.mini-line { display: flex; align-items: center; gap: var(--ds-space-1); height: 24px; }
+.mini-line > :is(.mini-heading, #mini-notice) { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--ds-font-caption); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.mini-heading strong { font-size: var(--ds-font-body-strong); font-weight: var(--ds-weight-600); }
+.mini-heading span { margin-inline-start: 6px; color: var(--ds-text-2); }
 .mini-notice-more { flex: none; padding: 0 6px; border: 0; border-radius: var(--ds-radius-pill); background: var(--ds-hover); color: var(--ds-text); font: inherit; font-size: var(--ds-font-micro); cursor: pointer; }
 .mini-notice-full { position: absolute; z-index: var(--ds-z-menu); inset: 48px 6px 6px; padding: 3px 10px; border-radius: var(--ds-radius-sm); background: var(--ds-on-solid); color: var(--ds-text); font-size: var(--ds-font-caption); line-height: 16px; overflow: auto; overflow-wrap: anywhere; user-select: text; }
-
-/* 当前这句歌词：平时最多两行，按钮出现时让出一行。 */
-.mini-lyric { display: grid; align-content: center; margin: 0; font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-700); line-height: 20px; animation: mini-lyric-in var(--ds-t-base) var(--ds-ease); }
-.mini-lyric span { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; }
-@keyframes mini-lyric-in { from { opacity: 0; transform: translateY(6px); } }
-.mini-ai { flex: none; padding: 0 5px; border-radius: var(--ds-radius-pill); background: var(--ds-hover); color: var(--ds-text); font-size: var(--ds-font-micro); line-height: 14px; }
-
-/* ---- 控制 ---- */
-.mini-controls { position: absolute; left: 133px; right: 9px; bottom: 11px; display: flex; align-items: center; }
-.mini-icon-button { display: grid; flex: none; place-items: center; width: 28px; height: 30px; padding: 0; border: 0; border-radius: var(--ds-radius-pill); background: none; color: var(--ds-text); cursor: pointer; transition: background var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
+.mini-controls { display: flex; align-items: center; justify-content: space-between; margin-inline: -7px; }
+.mini-icon-button { position: relative; display: grid; flex: none; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ds-radius-pill); background: none; color: var(--ds-text); cursor: pointer; transition: background var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
 .mini-icon-button:hover:not(:disabled) { background: var(--ds-hover); }
 .mini-icon-button:active:not(:disabled) { transform: scale(.86); }
 .mini-icon-button:disabled { opacity: .4; cursor: default; }
 .mini-play-button { width: 34px; height: 34px; }
+.mini-restore { width: 24px; height: 24px; margin-inline-end: -5px; color: var(--ds-text-2); }
 .mini-icon-button :is(.is-solid, .is-solid path) { fill: currentColor; }
-.mini-favorite { margin-inline-start: auto; }
 .mini-favorite.is-favorited svg { fill: currentColor; }
 .mini-lyrics-button[aria-pressed="false"] { opacity: .5; }
+.mini-ai { position: absolute; top: 1px; right: -3px; color: var(--ds-text-2); font-size: var(--ds-font-micro); font-weight: var(--ds-weight-700); line-height: 10px; transform: scale(.8); }
 .mini-shell :is(button, [tabindex]):focus-visible { outline: 2px solid var(--ds-text); outline-offset: -2px; }
 
-/* 正在播放时平时只留封面和文字；指针移入、键盘聚焦、暂停、加载或有提示时按钮才出现。 */
-.mini-copy { transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
-.mini-controls { transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
-.mini-progress { transition: opacity var(--ds-t-fast) var(--ds-ease); }
+/* 正在播放时平时只留一句；指针移入、键盘聚焦、暂停、加载或有提示时换成操作。两边错开，不叠在一起。 */
+.mini-now, .mini-line, .mini-controls { transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+.mini-now { opacity: 0; transform: translateY(-8px); }
+.mini-controls { --late: calc(var(--ds-t-press) / 2); transition-delay: var(--late); }
+.mini-progress { transition: opacity var(--ds-t-base) var(--ds-ease); }
 .mini-shell.is-quiet:not(:hover, .is-hovered, :has(:focus-visible)) {
-  & .mini-copy { transform: translateY(17px); }
-  & .mini-copy:has(.mini-lyric) { transform: translateY(3px); }
-  & .mini-lyric { height: 52px; }
-  & .mini-lyric span { -webkit-line-clamp: 2; line-clamp: 2; }
-  & .mini-lyric.is-long { font-size: var(--ds-font-body); line-height: 17px; }
-  & .mini-lyric.is-long span { -webkit-line-clamp: 3; line-clamp: 3; }
-  & .mini-controls { opacity: 0; transform: translateY(var(--ds-space-2)); }
-  & .mini-progress { opacity: .6; }
+  & .mini-now { opacity: 1; transform: none; }
+  & :is(.mini-line, .mini-controls) { opacity: 0; --late: 0s; transform: translateY(var(--ds-space-2)); }
+  & .mini-progress { opacity: 0; }
 }
 
 /* ---- 进度 ---- */
-.mini-progress { position: absolute; left: 146px; right: 16px; bottom: 6px; height: 2px; overflow: hidden; border-radius: var(--ds-radius-pill); background: var(--ds-hover); pointer-events: none; }
+.mini-progress { position: absolute; inset: auto 0 0; height: 2px; overflow: hidden; background: var(--ds-hover); pointer-events: none; }
 .mini-progress-fill { height: 100%; border-radius: inherit; background: var(--ds-text); transform-origin: left center; transform: scaleX(var(--mini-progress-start)); }
 .mini-progress-fill.is-advancing { animation: mini-progress-advance var(--mini-progress-duration) linear forwards; }
 @keyframes mini-progress-advance { to { transform: scaleX(1); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .mini-cover, .mini-lyric, .mini-title.is-scrolling, .mini-progress-fill.is-advancing { animation: none; }
-  .mini-icon-button, .mini-copy, .mini-controls { transition: none; }
+  .mini-title.is-scrolling, .mini-progress-fill.is-advancing { animation: none; }
+  .mini-icon-button { transition: none; }
+  :is(.mini-now, .mini-line, .mini-controls, .mini-song, .mini-swap-enter-from, .mini-swap-leave-to) { transform: none !important; }
   .mini-progress-fill { transform: scaleX(var(--mini-progress-sample)); }
 }
