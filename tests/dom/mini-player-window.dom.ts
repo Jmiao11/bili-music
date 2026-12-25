@@ -53,7 +53,7 @@ async function setup({ stored = null, failStorage = false, failSetPosition = fal
     listen(name: string, handler: (...args: unknown[]) => unknown) {
       listeners.set(name, handler);
       startupOrder.push("listen:"+name);
-      if(initial) handler({payload:initial});
+      if(initial && name === "mini-player-state") handler({payload:initial});
       return Promise.resolve(() => listeners.delete(name));
     },
     emit(name: string, payload: unknown) {
@@ -302,7 +302,7 @@ test("mini controls rest only while playing without a notice", async () => {
     assert.equal(quiet(), expected);
   }
   const buttons = app.window.document.querySelectorAll<HTMLButtonElement>(".mini-controls button");
-  assert.equal(buttons.length, 5, "收起时按钮仍在，键盘能聚焦");
+  assert.equal(buttons.length, 6, "收起时按钮仍在，键盘能聚焦");
 });
 
 test("long titles scroll by their measured overflow", async () => {
@@ -405,7 +405,7 @@ test("position restore failures do not block the mini window handshake", async (
 test("mini real DOM is ready before either handshake channel and early snapshots are synchronous", async () => {
   const app = await setup({initial:{title:"握手前快照",notice:"握手前提示",hasCurrent:true,canNext:true}});
   await app.controller.start();
-  assert.deepEqual(app.startupOrder,["listen:mini-player-state","emit:mini-player-ready","invoke:mini_player_ready"]);
+  assert.deepEqual(app.startupOrder,["listen:mini-player-state","listen:mini-player-lyrics","emit:mini-player-ready","invoke:mini_player_ready"]);
   assert.equal(app.readyNodes.length,2);
   for(const node of app.readyNodes) assert.equal(node,app.document.getElementById("mini-title"));
   assert.equal(app.controls["#mini-title"].textContent,"握手前快照");
@@ -482,4 +482,36 @@ test("mini appearance follows only the cover: theme changes never load a backgro
   }
   assert.equal(app.invoked.includes("load_background_image"), false);
   app.window.dispatchEvent(new Event("beforeunload"));
+});
+
+test("lyrics lead the window line by line, step aside for notices and can be switched off", async () => {
+  const app = await setup();
+  await app.controller.start();
+  const page = app.document as unknown as Document, text = () => page.querySelector(".mini-lyric")?.textContent ?? null;
+  Object.defineProperty(page, "hidden", { configurable: true, get: () => false });
+  let seq = 0;
+  const at = (positionSeconds: number, extra = {}, advancing = false) => app.fire("mini-player-state", { title: "歌名", uploader: "UP 主", hasCurrent: true, isPlaying: true, notice: "", ...extra,
+    progress: { seq: ++seq, positionSeconds, durationSeconds: 100, advancing, playbackRate: 1, sentAtMs: Date.now() } });
+  at(0);
+  app.fire("mini-player-lyrics", { lines: [{ time: 2, text: "第一句" }, { time: 4, text: "第二句" }, { time: 6, text: "" }], timeScale: 1, offsetMs: 500, ai: true });
+  // 第一句之前和空行时，还是歌名和 UP 主。
+  assert.equal(text(), null); assert.equal(app.controls["#mini-title-viewport"].hidden, false);
+  at(2.4); assert.equal(text(), null);
+  at(2.6); assert.equal(text(), "第一句");
+  assert.equal(app.controls["#mini-title-viewport"].hidden, true);
+  assert.equal(page.querySelector(".mini-line")?.textContent, "歌名 · UP 主AI");
+  at(2.6, { notice: "已经是最后一首了" }); assert.equal(text(), null); assert.equal(app.controls["#mini-notice"].hidden, false);
+  at(4.45, {}, true); assert.equal(text(), "第一句");
+  await new Promise(resolve => setTimeout(resolve, 140));
+  assert.equal(text(), "第二句");
+  at(7); assert.equal(text(), null);
+  at(5); assert.equal(text(), "第二句");
+  const button = page.querySelector<HTMLButtonElement>("#mini-lyrics")!;
+  assert.equal(button.getAttribute("aria-pressed"), "true");
+  button.click();
+  assert.equal(text(), null); assert.equal(button.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(app.writes.at(-1), ["bilibili-music.mini-lyrics", "false"]);
+  assert.deepEqual(app.emitted.at(-1), { name: "mini-player-lyrics-enabled", payload: false });
+  button.click(); assert.equal(text(), "第二句");
+  app.fire("mini-player-lyrics", null); assert.equal(text(), null);
 });

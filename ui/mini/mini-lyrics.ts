@@ -1,0 +1,102 @@
+import { getApplicationStore } from "../features/home/home.ts";
+import { requestLyrics } from "../features/immersive/lyrics.ts";
+import { resolveEffectiveMatchInfo } from "../features/immersive/lyric-timeline.ts";
+import { captionOrigin, choiceId, languageKey, lyricsSourceKey, subtitlePreferenceKey } from "../features/immersive/subtitles.ts";
+import { MINI_LYRICS_KEY } from "./view-model.ts";
+
+type MiniLyrics = TauriAppEventMap["mini-player-lyrics"];
+type Choice = CommandContract.SubtitleChoice;
+/** 字幕请求受限后，换账号之前不再自动请求。 */
+let restrictedGeneration: number | null = null;
+
+function readStored(storage: Pick<Storage, "getItem">, key: string): string {
+  try { return storage.getItem(key) ?? ""; } catch { return ""; }
+}
+
+/**
+ * 给小窗找当前这首的歌词：手动选的来源 → 已确认的歌词 → 人工字幕 → AI 字幕。
+ * 待确认、没有时间轴的不显示。AI 字幕只在这里自动使用。
+ */
+async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid }: {
+  invoke: CommandInvoke; storage: Pick<Storage, "getItem">; readStore: typeof getApplicationStore; bvid: string; cid: number; valid(): boolean;
+}): Promise<MiniLyrics> {
+  const saved = readStored(storage, lyricsSourceKey(bvid, cid)), preferred = readStored(storage, subtitlePreferenceKey);
+  const { account } = readStore().getState();
+  let duration = 0, instrumental = false, choices: Choice[] | null = null;
+
+  async function music(): Promise<MiniLyrics> {
+    const { options, result } = requestLyrics(invoke, readStore().getState(), bvid, cid);
+    duration = options.duration;
+    const outcome = await result.catch(() => null);
+    instrumental = outcome?.status === "skip";
+    const lines = outcome?.lyrics?.lines ?? [], info = resolveEffectiveMatchInfo(outcome);
+    if (outcome?.status !== "bound" && outcome?.status !== "auto" || info.identity.state === "pending" || !lines.length) return null;
+    return { lines: lines.map(({ time, text }) => ({ time, text })), timeScale: info.timeScale ?? 1, offsetMs: outcome.offset_ms, ai: false };
+  }
+
+  async function subtitle(pick: (choices: Choice[]) => Choice | undefined): Promise<MiniLyrics> {
+    const usable = () => valid() && !account.loggingOut && account.health !== "restricted" && restrictedGeneration !== account.generation
+      && readStore().getState().account.generation === account.generation;
+    const scope = { bvid, cid, generation: account.generation, loggedIn: account.status === "authenticated" };
+    if (!usable()) return null;
+    try {
+      choices ??= (await invoke("list_subtitles", scope)).choices;
+      const choice = pick(choices);
+      if (!choice || !usable()) return null;
+      const cues = await invoke("get_subtitle_lines", { ...scope, language: choice.language, ai: choice.ai });
+      if (!cues.length) return null;
+      const origin = captionOrigin(cues, duration);
+      // 两句之间空得久就留一个空行，让小窗回到歌名。
+      const lines = cues.flatMap(({ time, end, text }, index) => [{ time: time - origin, text },
+        ...(end > time && (cues[index + 1]?.time ?? Infinity) - end > 3 ? [{ time: end - origin, text: "" }] : [])]);
+      return { lines, timeScale: 1, offsetMs: 0, ai: choice.ai };
+    } catch (error) {
+      if (String(error).includes("受限")) restrictedGeneration = account.generation;
+      choices ??= [];
+      return null;
+    }
+  }
+  const automatic = (ai: boolean) => (rows: Choice[]) => {
+    const own = rows.filter(choice => choice.ai === ai);
+    return own.find(choice => choiceId(choice) === preferred) ?? own.find(choice => languageKey(choice.language) === "zh") ?? own[0];
+  };
+
+  const chosen = /^(human|ai):/.test(saved) ? await subtitle(rows => rows.find(choice => choiceId(choice) === saved)) : null;
+  if (chosen || !valid()) return chosen;
+  return await music() ?? await subtitle(automatic(false)) ?? (instrumental ? null : await subtitle(automatic(true)));
+}
+
+/** 小窗打开期间跟着当前歌曲送歌词；开关关掉时不匹配。返回停止函数。 */
+function startMiniLyrics({ invoke, window, send, readStore = getApplicationStore, find = findMiniLyrics }: {
+  invoke: CommandInvoke; window: Window; send(payload: MiniLyrics): void; readStore?: typeof getApplicationStore; find?: typeof findMiniLyrics;
+}): { setEnabled(enabled: boolean): void; stop(): void } {
+  let version = 0, enabled = false, shown = false, lyricTrack = { bvid: "", cid: 0 };
+  async function load(): Promise<void> {
+    const mine = ++version, { bvid, cid } = lyricTrack;
+    if (shown) { shown = false; send(null); }
+    if (!enabled || !bvid || cid <= 0) return;
+    const valid = () => mine === version;
+    try {
+      const lyrics = await find({ invoke, storage: window.localStorage, readStore, bvid, cid, valid });
+      if (valid() && lyrics) { shown = true; send(lyrics); }
+    } catch (error) { console.warn("mini lyrics failed:", error); }
+  }
+  const changed = ({ detail }: WindowEventMap["bili-track-changed"]) => {
+    const bvid = detail?.bvid ?? "", cid = Number(detail?.cid) || 0;
+    if (bvid === lyricTrack.bvid && cid === lyricTrack.cid) return;
+    lyricTrack = { bvid, cid };
+    void load();
+  };
+  function setEnabled(next: boolean): void {
+    if (next === enabled) return;
+    enabled = next;
+    void load();
+  }
+  const { playbackDisplay, playbackSession, playbackQueue } = readStore().getState();
+  lyricTrack = { bvid: playbackDisplay.currentTrack.bvid, cid: playbackSession.currentPages[playbackQueue.currentPageIndex]?.cid ?? 0 };
+  window.addEventListener("bili-track-changed", changed);
+  setEnabled(readStored(window.localStorage, MINI_LYRICS_KEY) !== "false");
+  return { setEnabled, stop() { version++; window.removeEventListener("bili-track-changed", changed); } };
+}
+
+export { findMiniLyrics, startMiniLyrics };

@@ -4,6 +4,7 @@ import { getApplicationStore } from "../features/home/home.ts";
 import { toggleFavorite } from "../features/library/library-ui.ts";
 import { getPlaybackCommands } from "../features/settings/appearance.ts";
 import { selectMiniPlayerMessages, selectMiniPlayerSnapshot } from "./mini-player-projection.ts";
+import { startMiniLyrics } from "./mini-lyrics.ts";
 import { setPlaybackStatus } from "../features/playback/playback-messages.ts";
 
 function subscribeMiniPlayerTheme(listener: () => void) {
@@ -49,7 +50,8 @@ function createMiniPlayerHost({
   favorite = toggleFavorite,
   setHidden = setMainWindowHidden,
   readStore = getApplicationStore,
-}: { eventApi: TauriEventApi; invoke: CommandInvoke; document: Document; window: Window; console: Console; setTimeoutFn?: Window["setTimeout"]; clearTimeoutFn?: Window["clearTimeout"]; subscribeTheme?: (listener: () => void) => () => void; requestFrame?: (callback: FrameRequestCallback) => number; cancelFrame?: (id: number) => void; getSnapshot?: () => ReturnType<typeof getMiniPlayerHostSnapshot>; commands?: () => Pick<ReturnType<typeof getPlaybackCommands>, "previous" | "togglePlayPause" | "next">; setStatus?: (message: string) => void; favorite?: typeof toggleFavorite; setHidden?: typeof setMainWindowHidden; readStore?: typeof getApplicationStore }) {
+  startLyrics = startMiniLyrics,
+}: { eventApi: TauriEventApi; invoke: CommandInvoke; document: Document; window: Window; console: Console; setTimeoutFn?: Window["setTimeout"]; clearTimeoutFn?: Window["clearTimeout"]; subscribeTheme?: (listener: () => void) => () => void; requestFrame?: (callback: FrameRequestCallback) => number; cancelFrame?: (id: number) => void; getSnapshot?: () => ReturnType<typeof getMiniPlayerHostSnapshot>; commands?: () => Pick<ReturnType<typeof getPlaybackCommands>, "previous" | "togglePlayPause" | "next">; setStatus?: (message: string) => void; favorite?: typeof toggleFavorite; setHidden?: typeof setMainWindowHidden; readStore?: typeof getApplicationStore; startLyrics?: typeof startMiniLyrics }) {
   const openButton = document.querySelector("#mini-player-button");
   const audio = document.querySelector("#audio") as HTMLAudioElement | null;
   const unlisteners: (() => void)[] = [];
@@ -60,6 +62,7 @@ function createMiniPlayerHost({
   let themeFrame: number | null = null;
   let unlistenTheme: (() => void) | null = null;
   let watchingClose = false;
+  let lyrics: ReturnType<typeof startMiniLyrics> | null = null;
   let stopProgress = () => {};
   let progress: MiniPlayerProgress = { seq: 0 };
   let sourceReady = false, advancing = false;
@@ -74,6 +77,7 @@ function createMiniPlayerHost({
     setHidden(false);
     stopThemeSync();
     stopProgress();
+    lyrics?.stop(); lyrics = null;
   }
 
   function scheduleThemeSync() {
@@ -85,6 +89,7 @@ function createMiniPlayerHost({
     // Register only after ready so startup listener installation remains unchanged.
     if (!watchingClose) {
       watchingClose = true;
+      void listen("mini-player-lyrics-enabled", ({ payload }) => lyrics?.setEnabled(payload));
       void eventApi.listen("tauri://destroyed", stopMiniSync, { target: { kind: "Window", label: MINI_PLAYER_LABEL } })
         .then(unlisten => { if (disposed) unlisten(); else unlisteners.push(unlisten); })
         .catch(error => { watchingClose = false; setHidden(false); console.warn("mini player close listener failed:", error); });
@@ -215,6 +220,10 @@ function createMiniPlayerHost({
     publish();
     startThemeSync();
     startProgressSync();
+    lyrics = startLyrics({ invoke: invokeMini, window, readStore, send(payload) {
+      if (disposed || !miniReady) return;
+      Promise.resolve(eventApi.emitTo(MINI_PLAYER_LABEL, "mini-player-lyrics", payload)).catch(error => console.warn("mini player lyrics publish failed:", error));
+    } });
   }
 
   async function openMiniPlayer() {

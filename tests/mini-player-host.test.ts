@@ -55,6 +55,7 @@ function setup() {
   const listeners = new Map();
   const emitted: { label: string; name: string; payload: MiniPlayerStatePayload }[] = [];
   const invoked: string[] = [];
+  const lyrics: (string | boolean)[] = [];
   const timers = new Map();
   let nextTimer = 0;
   const eventApi = {
@@ -100,6 +101,10 @@ function setup() {
     },
     subscribeTheme: () => () => {},
     setHidden() {},
+    startLyrics: ({ send }: { send(payload: TauriAppEventMap["mini-player-lyrics"]): void }) => {
+      lyrics.push("start");
+      return { setEnabled: (enabled: boolean) => { lyrics.push(enabled); send(null); }, stop: () => { lyrics.push("stop"); } };
+    },
     setStatus: (text: string) => { store.actions.playbackMessages.setStatus(text); controls["#status"].textContent = store.getState().playbackMessages.status; },
     commands: () => { throw new Error("Unexpected playback command in publication-only fixture"); },
     favorite: () => { throw new Error("Unexpected favorite command in publication-only fixture"); },
@@ -121,6 +126,7 @@ function setup() {
     emitted,
     invoked,
     timers,
+    lyrics,
     host,
     fire: (name: string, payload = {}) => listeners.get(name)?.({ payload }),
   };
@@ -180,6 +186,18 @@ test("ready publishes the current track and the four commands click existing con
     next: fixture.navigation.filter(action => action === "next").length, togglePlay: fixture.audio.operations.filter(action => action === "play").length,
     favorite: favoriteCalls, emptyFavorite: fixture.invoked.filter(command => command === "toggle_favorite").length - favoriteCalls },
   { previous: 1, next: 1, togglePlay: 1, favorite: 1, emptyFavorite: 0 });
+});
+
+test("lyrics run only while the mini window is open and follow its switch", async () => {
+  const app = setup();
+  await settle();
+  assert.deepEqual(app.lyrics, []); assert.equal(app.listeners.has("mini-player-lyrics-enabled"), false);
+  app.fire("mini-player-ready"); await settle();
+  assert.deepEqual(app.lyrics, ["start"]);
+  app.fire("mini-player-lyrics-enabled", false as unknown as object);
+  assert.deepEqual([app.emitted.at(-1)?.label, app.emitted.at(-1)?.name, app.emitted.at(-1)?.payload], ["mini", "mini-player-lyrics", null]);
+  app.fire("tauri://destroyed");
+  assert.deepEqual(app.lyrics, ["start", false, "stop"]);
 });
 
 test("notices synchronize on ready, change and expiration", async () => {

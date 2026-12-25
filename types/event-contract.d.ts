@@ -42,6 +42,10 @@ interface TauriAppEventMap {
   "sync-exit-notice": CommandContract.SyncExitNotice;
   "mini-player-state": MiniPlayerStatePayload;
   "mini-player-command": { action: "previous" | "toggle_play" | "next" } | { action: "toggle_favorite"; bvid: string };
+  /** 整首歌词，小窗按自己的进度样本推算当前句；没有可用的歌词时为 null。 */
+  "mini-player-lyrics": { lines: readonly { time: number; text: string }[]; timeScale: number; offsetMs: number; ai: boolean } | null;
+  /** 小窗里的歌词开关变了。 */
+  "mini-player-lyrics-enabled": boolean;
   // The event plugin receives Option<JsonValue> and emits None as JSON null.
   "mini-player-ready": null;
 }

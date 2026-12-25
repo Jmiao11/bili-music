@@ -1,7 +1,10 @@
 import { ACCENT_COLORS } from "../features/settings/settings-state.ts";
 import { createMiniRenderer } from "./root-mount.ts";
 import { installErrorLog } from "../platform/error-log.ts";
+import { MINI_LYRICS_KEY } from "./view-model.ts";
 import type { MiniView, MiniCallbacks } from "./view-model.ts";
+import { activeLineIndexAt } from "../features/immersive/lyric-timeline.ts";
+import { seekTimeForLyricLine } from "../features/immersive/lyric-clock.ts";
 const MINI_POSITION_KEY = "bilibili-music.mini-player-position";
 function readMiniPosition(storage: Pick<Storage, "getItem">): TauriPosition | null {
   try {
@@ -77,15 +80,19 @@ function createMiniPlayerController({
   let progress: MiniPlayerProgress = { seq: -1 };
   let progressView: MiniView["progress"];
   let receivedAt = 0, compensatedSeconds = 0;
+  let lyrics: TauriAppEventMap["mini-player-lyrics"] = null, lyric: MiniView["lyric"] = null, lyricTimer: number | null = null;
+  let lyricsOn = true;
+  try { lyricsOn = storage.getItem(MINI_LYRICS_KEY) !== "false"; } catch { /* 读不到就按默认打开 */ }
   const renderView = createMiniRenderer(document.body);
   const callbacks: MiniCallbacks = {
     command: action => { if(controlsBound) emitCommand(action); },
     restore: () => { if(controlsBound) restoreMain(); },
+    lyrics: () => { if(controlsBound) toggleLyrics(); },
     more: () => { if(controlsBound && snapshot.notice) { expanded = !expanded; renderRoot(); } },
     noticeKey: event => { if(!controlsBound || event.key !== "Escape") return; expanded=false; renderRoot(); noticeMoreButton.focus?.(); },
     drag: event => { if(controlsBound) dragWindow(event); },
   };
-  function renderRoot() { renderView({snapshot,progress:progressView,hasSnapshot,expanded,distance,duration,scrolling,autoHide},callbacks); }
+  function renderRoot() { renderView({snapshot,lyric,lyricsOn,progress:progressView,hasSnapshot,expanded,distance,duration,scrolling,autoHide},callbacks); }
   renderRoot();
   const {title,titleViewport,restoreButton,noticeMoreButton,noticeFull,root}=readMiniPorts(document);
   const unlisteners: (() => void)[] = [];
@@ -136,14 +143,48 @@ function createMiniPlayerController({
     measureTitleOverflow();
   }
 
-  function updateProgressView() {
-    progressView = undefined;
+  /** 按最近一次进度样本推算现在播到哪；没有有效样本时为空。 */
+  function currentPosition() {
     if (!("positionSeconds" in progress) || !Number.isFinite(progress.durationSeconds) || progress.durationSeconds <= 0 ||
-        !Number.isFinite(progress.positionSeconds) || !Number.isFinite(progress.playbackRate) || progress.playbackRate <= 0) return;
+        !Number.isFinite(progress.positionSeconds) || !Number.isFinite(progress.playbackRate) || progress.playbackRate <= 0) return null;
     const { seq, positionSeconds, durationSeconds, advancing, playbackRate } = progress;
     const sampleTime = Math.min(Math.max(0, positionSeconds), durationSeconds);
     const elapsed = advancing ? compensatedSeconds + (window.performance.now() - receivedAt) / 1000 : 0;
-    const position = Math.min(durationSeconds, sampleTime + elapsed * playbackRate);
+    return { seq, sampleTime, durationSeconds, advancing, playbackRate, position: Math.min(durationSeconds, sampleTime + elapsed * playbackRate) };
+  }
+
+  /** 算出当前句，并在下一句开始时再算一次；窗口看不见时不排定时。 */
+  function updateLyric() {
+    if (lyricTimer !== null) { window.clearTimeout(lyricTimer); lyricTimer = null; }
+    const now = currentPosition(), before = lyric;
+    lyric = null;
+    if (lyrics && lyricsOn && now) {
+      const { lines, timeScale, offsetMs, ai } = lyrics;
+      const index = activeLineIndexAt(lines, now.position, timeScale, offsetMs), text = lines[index]?.text.trim();
+      if (text) lyric = before?.index === index && before.text === text ? before : { index, text, ai };
+      const next = lines[index + 1];
+      if (next && now.advancing && !document.hidden) {
+        const wait = (seekTimeForLyricLine(next.time, timeScale, offsetMs) - now.position) / now.playbackRate;
+        lyricTimer = window.setTimeout(() => { lyricTimer = null; updateLyric(); renderRoot(); }, Math.max(0, wait) * 1000 + 10);
+      }
+    }
+    // 歌词出现时歌名那一行是藏起来的，回来后要重新量宽度。
+    if (before && !lyric) updateTitleScroll();
+  }
+
+  function toggleLyrics() {
+    lyricsOn = !lyricsOn;
+    try { storage.setItem(MINI_LYRICS_KEY, String(lyricsOn)); } catch (error) { warn("mini lyrics preference save failed:", error); }
+    updateLyric();
+    renderRoot();
+    Promise.resolve(eventApi.emit("mini-player-lyrics-enabled", lyricsOn)).catch(error => warn("mini lyrics switch failed:", error));
+  }
+
+  function updateProgressView() {
+    progressView = undefined;
+    const now = currentPosition();
+    if (!now) return;
+    const { seq, sampleTime, durationSeconds, advancing, playbackRate, position } = now;
     progressView = {
       seq, sample: sampleTime / durationSeconds, start: position / durationSeconds,
       duration: advancing && !document.hidden ? (durationSeconds - position) / playbackRate : 0,
@@ -158,6 +199,7 @@ function createMiniPlayerController({
       const delay = "sentAtMs" in progress ? Date.now() - progress.sentAtMs : 0;
       compensatedSeconds = delay >= 0 && delay <= 1000 ? delay / 1000 : 0;
       updateProgressView();
+      updateLyric();
     }
     if(!state.notice && (document.activeElement === noticeMoreButton || document.activeElement === noticeFull)) restoreButton.focus?.();
     if(!state.notice) expanded=false;
@@ -259,12 +301,14 @@ function createMiniPlayerController({
   async function start() {
     const visibility = () => {
       updateProgressView();
+      updateLyric();
       renderRoot();
     };
     document.addEventListener("visibilitychange", visibility);
     unlisteners.push(() => document.removeEventListener("visibilitychange", visibility));
     window?.addEventListener?.("beforeunload", () => {
       disposed = true;
+      if (lyricTimer !== null) window.clearTimeout(lyricTimer);
       if (titleScrollFrame != null) {
         window.cancelAnimationFrame?.(titleScrollFrame);
       }
@@ -276,6 +320,7 @@ function createMiniPlayerController({
       }
     }, { once: true });
     await listen("mini-player-state", ({ payload }) => render(payload));
+    await listen("mini-player-lyrics", ({ payload }) => { lyrics = payload; updateLyric(); renderRoot(); });
     controlsBound = true;
     await restorePosition();
     try {

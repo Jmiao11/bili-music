@@ -60,6 +60,7 @@ async function createMiniHostFixture() {
   const hostSource = stripModuleSyntax(fs.readFileSync(path.join(ui, "mini/mini-player-host.ts"), "utf8"), "ui/mini/mini-player-host.ts");
   const tauri = h.context.window.__TAURI__; h.context.window.__TAURI__ = undefined;
   h.context.setMainWindowHidden = () => {};
+  h.context.startMiniLyrics = () => ({ setEnabled() {}, stop() {} });
   const createHost = vm.runInContext(hostSource + "\ncreateMiniPlayerHost", h.context);
   h.context.window.__TAURI__ = tauri;
   Object.defineProperty(root.dataset, "theme", { configurable: true, get: () => h.store.getState().settings.theme || "dark",

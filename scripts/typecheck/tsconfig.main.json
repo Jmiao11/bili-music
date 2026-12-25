@@ -96,6 +96,8 @@
     "../../ui/features/immersive/lyric-frame.ts",
     "../../ui/features/immersive/lyric-timeline.ts",
     "../../ui/mini/mini-player-host.ts",
-    "../../ui/mini/mini-player-projection.ts"
+    "../../ui/mini/mini-player-projection.ts",
+    "../../ui/mini/mini-lyrics.ts",
+    "../../ui/mini/view-model.ts"
   ]
 }
