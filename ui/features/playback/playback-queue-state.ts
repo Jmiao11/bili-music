@@ -55,19 +55,19 @@ function shuffledQueueIndexes(values: readonly number[], random: () => number): 
   return result;
 }
 
-type QueueEdit = { insert: CommandContract.TrackSnapshotInput } | { remove: number };
+type QueueEdit = { insert: DeepReadonly<QueueInput> } | { remove: number };
 function editQueue(state: PlaybackQueueSnapshot, operation: QueueEdit): PlaybackQueueSnapshot {
   const video = "insert" in operation ? operation.insert : undefined;
   const position = "remove" in operation ? operation.remove : state.currentIndex + 1;
   const adjacent = state.queue[position];
   if (video) {
-    if (state.currentIndex >= 0 && adjacent && !adjacent.collection && adjacent.bvid.toLowerCase() === video.bvid.toLowerCase()) return state;
+    if (state.currentIndex >= 0 && adjacent && adjacent.collection?.data.collectionId === video.collection?.data.collectionId && (video.collection || adjacent.bvid.toLowerCase() === video.bvid.toLowerCase())) return state;
   } else if (!Number.isInteger(position) || !adjacent || state.currentIndex < 0) return state;
 
   const survives = (index: number) => !!video || index !== position;
   const shift = (index: number) => index < position ? index : index + (video ? 1 : -1);
   const queue = [...state.queue];
-  if (video) queue.splice(position, 0, normalizeTrack(video));
+  if (video) queue.splice(position, 0, normalizeQueueEntry(video));
   else queue.splice(position, 1);
   return remapQueue(state, queue, shift, survives, video && state.shuffle ? position : undefined);
 }
@@ -81,6 +81,30 @@ function remapQueue(state: PlaybackQueueSnapshot, queue: PlaybackQueueSnapshot["
     history: state.history.some(entry => !survives(entry.index) || shift(entry.index) !== entry.index)
       ? state.history.filter(entry => survives(entry.index)).map(entry => shift(entry.index) === entry.index ? entry : { ...entry, index: shift(entry.index) }) : state.history,
   };
+}
+
+const queueKeys = (state: PlaybackQueueSnapshot) => state.queue.map(entry => entry.entryId ?? entry.bvid.toLowerCase()).join("\n");
+/** 两份队列是不是同样的条目、同样的顺序。 */
+function sameQueue(a: PlaybackQueueSnapshot, b: PlaybackQueueSnapshot): boolean { return queueKeys(a) === queueKeys(b); }
+
+/** 撤销移除：把 before 里 indexes（从小到大）的条目放回原来的位置，随机顺序和历史也各归原位，正在播放的不变。 */
+function reinsertEntries(state: PlaybackQueueSnapshot, before: PlaybackQueueSnapshot, indexes: readonly number[]): PlaybackQueueSnapshot {
+  let next = state;
+  const placed = new Map<number, number>();
+  for (const index of indexes) {
+    const at = Math.min(index, next.queue.length), queue = [...next.queue];
+    queue.splice(at, 0, before.queue[index]);
+    placed.set(index, at);
+    next = remapQueue(next, queue, value => value < at ? value : value + 1, () => true);
+  }
+  const randomRemaining = [...next.randomRemaining], history = [...next.history];
+  if (state.shuffle) {
+    before.randomRemaining.forEach((index, slot) => { const at = placed.get(index); if (at !== undefined) randomRemaining.splice(slot, 0, at); });
+    if (!before.shuffle) randomRemaining.unshift(...placed.values());
+  }
+  before.history.forEach((entry, slot) => { const at = placed.get(entry.index); if (at !== undefined && slot <= history.length) history.splice(slot, 0, { ...entry, index: at }); });
+  const { queueSource, queueSearchVersion, playlistId } = sameQueue(next, before) ? before : next;
+  return { ...next, randomRemaining, history, queueSource, queueSearchVersion, playlistId };
 }
 
 function moveQueueParent(state: PlaybackQueueSnapshot, from: number, to: number): PlaybackQueueSnapshot {
@@ -104,7 +128,7 @@ function createPlaybackQueueActions(read: () => PlaybackQueueSnapshot, commit: (
     if (next === state) return false;
     commit(next); return true;
   }
-  const insertNextVideo = (insert: CommandContract.TrackSnapshotInput) => commitEdit(editQueue(read(), { insert }));
+  const insertNextVideo = (insert: DeepReadonly<QueueInput>) => commitEdit(editQueue(read(), { insert }));
   const removeNonCurrentEntry = (remove: number) => remove !== read().currentIndex && commitEdit(editQueue(read(), { remove }));
   function removeCurrentEntry(random: () => number): void {
     const state = read();
@@ -125,6 +149,9 @@ function createPlaybackQueueActions(read: () => PlaybackQueueSnapshot, commit: (
       currentDisplayTrack: null, collectionNeedsRefresh: !!edited.queue[next]?.collection,
       queueSource: edited.queue.length ? "direct" : "none" });
   }
+  /** 整份放回，包括正在播放的歌、随机顺序和历史。 */
+  const restoreQueue = (before: PlaybackQueueSnapshot) => commit({ ...before, collectionNeedsRefresh: false });
+  const reinsert = (before: PlaybackQueueSnapshot, indexes: readonly number[]) => commit(reinsertEntries(read(), before, indexes));
   function clearQueue(): void {
     const { loopMode, shuffle } = read();
     commit({ ...initialPlaybackQueueState(), loopMode, shuffle });
@@ -266,8 +293,8 @@ function createPlaybackQueueActions(read: () => PlaybackQueueSnapshot, commit: (
     });
     return normalized.length;
   }
-  return { appendVideos, moveParent, removeNonCurrentEntry, removeCurrentEntry, clearQueue, insertNextVideo, activeTrack: () => activeQueueTrack(read()), persistedQueue: () => playbackQueueEntries(read()), persistedTraversal: () => playbackTraversal(read()), advanceCollection, freezeCollection, settleCollectionUnit, restoreTraversal, advancePage, appendSearchQueue, changeShuffle, cycleLoop, fillTrackMetadata, markPlayed, nextNavigation, previousNavigation, replaceQueue, resetPage, resetRandom, restoreSelection, retreatPage, selectIndex, selectPage, selectCollectionPage, setDisplayTrack, takeRandomNext: drawNextQueueIndex };
+  return { restoreQueue, reinsert, appendVideos, moveParent, removeNonCurrentEntry, removeCurrentEntry, clearQueue, insertNextVideo, activeTrack: () => activeQueueTrack(read()), persistedQueue: () => playbackQueueEntries(read()), persistedTraversal: () => playbackTraversal(read()), advanceCollection, freezeCollection, settleCollectionUnit, restoreTraversal, advancePage, appendSearchQueue, changeShuffle, cycleLoop, fillTrackMetadata, markPlayed, nextNavigation, previousNavigation, replaceQueue, resetPage, resetRandom, restoreSelection, retreatPage, selectIndex, selectPage, selectCollectionPage, setDisplayTrack, takeRandomNext: drawNextQueueIndex };
 }
 
-export { createPlaybackQueueActions, initialPlaybackQueueState, activeQueueTrack, playbackQueueEntries, playbackTraversal, libraryQueueEntries };
+export { sameQueue, createPlaybackQueueActions, initialPlaybackQueueState, activeQueueTrack, playbackQueueEntries, playbackTraversal, libraryQueueEntries };
 export type { PlaybackQueueSnapshot, QueueInput };

@@ -72,7 +72,7 @@ function dialog(event: Event, kind: "coin" | "save"): void {
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onPlay)">
         <Icon name="play" :size="16" /><span>立即播放</span>
       </DropdownMenuItem>
-      <DropdownMenuItem as="button" v-if="menu.payload.onQueueNext && !menu.payload.collection" type="button" class="track-menu-item ds-body" :disabled="Boolean(menu.payload.unavailableReason)" @select="run(menu.payload.onQueueNext)">
+      <DropdownMenuItem as="button" v-if="menu.payload.onQueueNext" type="button" class="track-menu-item ds-body" :disabled="Boolean(menu.payload.unavailableReason)" @select="run(menu.payload.onQueueNext)">
         <Icon name="queueNext" :size="16" /><span>下一首播放</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onFavorite)">

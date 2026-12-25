@@ -61,8 +61,13 @@ test("资料库、最近播放与合集详情按父项类型提供入口", async
   await h.library.loadLibrary();
   for (const list of [h.nodes.favoritesList,h.nodes.playlistTracks]) {
     assert.equal(list.children[0].querySelector<HTMLButtonElement>(selector)?.disabled, true);
-    assert.equal(list.children[1].querySelector(selector), null);
+    assert.ok(list.children[1].querySelector(selector));
   }
+  h.core.playListItem("direct",[track(5),track(6)],0); await h.microtasks();
+  await h.fire(h.nodes.favoritesList.children[1].querySelector(selector)!,"click",{detail:1});
+  await h.fire(h.nodes.favoritesList.children[1].querySelector(selector)!,"click",{detail:1});
+  const queued=h.store.getState().playbackQueue.queue;
+  assert.equal(queued.length,3); assert.equal(queued[1].collection?.data.collectionId,data.collectionId);
   h.store.actions.settings.navigate("recent"); await h.microtasks();
   assert.ok(h.doc.querySelector("#recent-list " + selector));
   h.store.actions.collection.open({kind:"collection",bvid:data.anchorBvid,id:data.collectionId},data.title,2,"home",0,data);
@@ -383,4 +388,64 @@ test("清除排队或在途时关窗保存仍按顺序发出", async t => {
   assert.deepEqual([saves, clears], [1, 1]);
   clear.resolve(null); await h.microtasks();
   assert.deepEqual([saves, clears], [3, 1]);
+});
+
+const undoButton = (h: Awaited<ReturnType<typeof fixture>>) => h.doc.querySelector<HTMLButtonElement>("#playback-notice button")!;
+async function playing(t: { after(fn: () => void): void }) {
+  const h=await fixture({playback:true});t.after(h.dispose);
+  h.reply(async cmd=>cmd==="get_video_pages"?[]:responses()(cmd));
+  h.core.playListItem("ranking",[1,2,3,4].map(track),1);await h.microtasks();
+  const audio=h.doc.querySelector("audio")!;
+  Object.defineProperties(audio,{duration:{configurable:true,value:200},readyState:{configurable:true,value:4}});
+  audio.currentTime=42;
+  return {h,audio,prepared:()=>h.calls.filter(c=>c.command==="prepare_audio").map(c=>c.args.bvId)};
+}
+for (const paused of [false,true]) test(`清空队列后撤销，恢复歌曲、进度和随机顺序（${paused?"暂停":"播放"}中）`, async t => {
+  const {h,audio,prepared}=await playing(t);
+  h.store.actions.playbackQueue.changeShuffle(true,()=>0);
+  Object.defineProperty(audio,"paused",{configurable:true,get:()=>paused});
+  const before=h.core.getQueueSnapshot(), count=prepared().length;
+  h.core.clearPlaybackQueue();await h.microtasks();
+  assert.equal(h.core.getQueueSnapshot().queue.length,0);
+  await h.fire(undoButton(h),"click");await h.microtasks();
+  const after=h.core.getQueueSnapshot();
+  assert.deepEqual(after.queue.map(x=>x.bvid),before.queue.map(x=>x.bvid));
+  assert.equal(after.currentIndex,1);assert.equal(after.queueSource,"ranking");
+  assert.deepEqual(after.randomRemaining,before.randomRemaining);
+  if(paused){
+    assert.equal(prepared().length,count);
+    assert.equal(h.store.getState().playbackSession.pendingResume?.positionSeconds,42);
+  }else{
+    assert.equal(prepared().length,count+1);assert.equal(prepared().at(-1),track(2).bvid);
+    assert.equal(audio.currentTime,42);
+  }
+});
+
+test("清空后又放了别的歌，撤销只把原队列放回，不打断现在的播放", async t => {
+  const {h,prepared}=await playing(t);
+  h.core.clearPlaybackQueue();
+  h.core.playListItem("direct",[track(9)],0);await h.microtasks();
+  const count=prepared().length;
+  await h.fire(undoButton(h),"click");await h.microtasks();
+  const state=h.core.getQueueSnapshot();
+  assert.deepEqual(state.queue.map(x=>x.bvid),[1,2,3,4,9].map(n=>track(n).bvid));
+  assert.equal(state.queue[state.currentIndex].bvid,track(9).bvid);
+  assert.equal(prepared().length,count);
+});
+
+test("移出别的歌后撤销不影响播放，移出当前这首后撤销回到原来的歌", async t => {
+  const {h,audio,prepared}=await playing(t);
+  Object.defineProperty(audio,"paused",{configurable:true,get:()=>false});
+  const count=prepared().length, order=()=>h.core.getQueueSnapshot().queue.map(x=>x.bvid), original=order();
+  h.core.removeQueueEntries([0,3]);
+  assert.equal(h.store.getState().playbackMessages.notice.text,"已移出队列 2 首");
+  await h.fire(undoButton(h),"click");
+  assert.deepEqual(order(),original);assert.equal(h.core.getQueueSnapshot().currentIndex,1);
+  assert.equal(h.core.getQueueSnapshot().queueSource,"ranking");
+  assert.equal(prepared().length,count);assert.equal(audio.currentTime,42);
+  h.core.removeQueueEntry(1);await h.microtasks();
+  assert.equal(prepared().at(-1),track(3).bvid);
+  await h.fire(undoButton(h),"click");await h.microtasks();
+  assert.deepEqual(order(),original);assert.equal(h.core.getQueueSnapshot().currentIndex,1);
+  assert.equal(prepared().at(-1),track(2).bvid);assert.equal(audio.currentTime,42);
 });

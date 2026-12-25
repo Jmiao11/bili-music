@@ -12,7 +12,7 @@ import DsIconButton from "../../../shared/DsIconButton.vue";
 import TrackBatchBar from "../../tracks/components/TrackBatchBar.vue";
 import QueueDrawerRow from "./QueueDrawerRow.vue";
 
-const props = defineProps<{ model: QueueDrawerView; callbacks: typeof queueDrawerCallbacks; refs: typeof mainWindowRefs }>();
+const props = defineProps<{ model: QueueDrawerView; callbacks: typeof queueDrawerCallbacks; refs: typeof mainWindowRefs; cached?: ReadonlySet<string> }>();
 const expanded = reactive(new Map<number, boolean>());
 const isExpanded = (row: Row) => expanded.get(row.id) ?? row.active;
 const toggle = (row: Row) => expanded.set(row.id, !isExpanded(row));
@@ -59,7 +59,7 @@ onBeforeUnmount(() => props.callbacks.dispose());
             @pointerup="callbacks.pointerEnd()"
             @pointercancel="callbacks.pointerEnd()">
             <Icon v-if="!model.shuffle && model.selectionMode !== 'mobile'" class="queue-drag-handle" name="grip" :size="14" />
-            <QueueDrawerRow :row="row" :index="index" :expanded="!!row.entry.collection && isExpanded(row)" :playing="model.playing" :batch-selection="model.batchVisible" :choose="callbacks.choose" :toggle="toggle" />
+            <QueueDrawerRow :row="row" :index="index" :expanded="!!row.entry.collection && isExpanded(row)" :playing="model.playing" :cached="!row.entry.collection && cached?.has(row.entry.bvid.toLowerCase())" :batch-selection="model.batchVisible" :choose="callbacks.choose" :toggle="toggle" />
             <DsIconButton v-if="model.hasCurrent" size="sm" class="queue-remove" icon="minus" label="移出队列" :value="index" @click="remove" />
             <DsIconButton size="sm" class="queue-more" icon="ellipsis" label="更多操作" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)" />
           </div>

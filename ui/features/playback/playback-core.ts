@@ -4,14 +4,15 @@ import { installPageCallbacks } from "../../app/root-controls.ts";
 import { readSearchDraft } from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "./root-playback.ts";
 import { findEnabledPageIndex, isPageDisabled, pickRandomEnabledPageIndex } from "../pages/page-selection.ts";
-import { buildDisplayTrack, displayThumbnailUrl, formatDuration, isBvId, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, unavailableTrackReason } from "../../shared/track-utils.ts";
+import { buildDisplayTrack, displaySongTitle, displayThumbnailUrl, formatDuration, isBvId, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, songTitle, unavailableTrackReason } from "../../shared/track-utils.ts";
 import type { SearchPageCommit } from "../search/search-state.ts";
 import { invoke } from "../../platform/runtime-api.ts";
 import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLAYBACK_STATE_SAVE_INTERVAL_MS } from "../../shared/controller-runtime.ts";
 import { HIRES_AUDIO_ID, audioFailure, createProgressRecorder, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio, sourceUnloadable } from "./playback-policy.ts";
-import { clearPlaybackNotice, showPlaybackNotice } from "./playback-notice.ts";
+import { clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
 import type { PageSelection } from "../tracks/track-list-model.ts";
+import { sameQueue } from "./playback-queue-state.ts";
 import type { QueueInput } from "./playback-queue-state.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { clearLibraryUnavailable, getLibrarySnapshot, markLibraryUnavailable, openLoudnessModal, renderLibraryViews } from "../library/library-ui.ts";
@@ -1365,24 +1366,60 @@ function stopEditedQueue() {
   window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: { bvid: "", cid: 0 } }));
 }
 
+function playbackWanted(): boolean {
+  const session = getSessionSnapshot();
+  return getQualitySwitchIntent()?.playing ??
+    (getSearchSnapshot().playbackBusy || session.resumeInProgress || (!session.pendingResume && !audio.paused));
+}
+
+/** 在移除或清空之前调用，返回的函数在完成后给出撤销提示。indexes 从小到大。 */
+function prepareQueueUndo(indexes: readonly number[]): (message: string) => void {
+  const before = getQueueSnapshot(), playing = before.currentIndex >= 0 && playbackWanted();
+  const { page = null, cid = null } = currentVideoPage() ?? getSessionSnapshot().currentPages[0] ?? {};
+  const resume = getSessionSnapshot().pendingResume ?? { positionSeconds: audio.src ? audio.currentTime : 0, page, cid };
+  return message => {
+    const after = getQueueSnapshot();
+    offerUndo(message, () => {
+      // 正在播放的没动过，或者之后又换了队列，就只把条目放回，不打断现在的播放。
+      if (!indexes.includes(before.currentIndex) || !sameQueue(getQueueSnapshot(), after)) {
+        getQueueActions().reinsert(before, indexes);
+        savePlaybackState();
+        return;
+      }
+      resetEditedPlaybackSelection();
+      if (playing) { getRequestActions().beginRequest(); stopAudioElement(); }
+      else stopEditedQueue();
+      getQueueActions().restoreQueue(before);
+      const track = currentPlayableTrack();
+      if (track) {
+        getSessionActions().setPendingResume(resume);
+        renderRestoredPlaybackUi(track, resume.positionSeconds, "已恢复播放队列，点击播放继续。");
+      }
+      emitCurrentTrackChanged();
+      savePlaybackState();
+      if (track && playing) void resumePendingPlayback();
+    });
+  };
+}
+
 function clearPlaybackQueue(): void {
+  const { queue } = getQueueSnapshot(), offer = queue.length ? prepareQueueUndo(queue.map((_, index) => index)) : null;
   getQueueActions().clearQueue();
   resetEditedPlaybackSelection();
   stopEditedQueue();
   emitCurrentTrackChanged();
   savePlaybackState();
+  offer?.("已清空播放队列");
 }
 
-function removeQueueEntry(index: number): void {
+function dropQueueEntry(index: number): void {
   const queue = getQueueSnapshot();
   if (index !== queue.currentIndex) {
     if (getQueueActions().removeNonCurrentEntry(index)) savePlaybackState();
     return;
   }
   if (index < 0) return;
-  const session = getSessionSnapshot();
-  const play = getQualitySwitchIntent()?.playing ??
-    (getSearchSnapshot().playbackBusy || session.resumeInProgress || (!session.pendingResume && !audio.paused));
+  const play = playbackWanted();
   const order = readShuffleCollectionPrefs().order;
   getQueueActions().removeCurrentEntry(Math.random);
   resetEditedPlaybackSelection();
@@ -1408,7 +1445,7 @@ function removeQueueEntry(index: number): void {
   savePlaybackState();
 }
 
-function queueVideoNext(video: CommandContract.TrackSnapshotInput): void {
+function queueVideoNext(video: QueueInput): void {
   const state = getQueueSnapshot();
   if (!state.queue.length) {
     playListItem("direct", [video], 0);
@@ -1440,11 +1477,15 @@ function appendVideosToQueue(videos: readonly QueueInput[]): void {
 }
 
 function removeQueueEntries(indexes: readonly number[]): void {
-  const unique = [...new Set(indexes.filter(index => Number.isInteger(index) && index >= 0))].sort((a, b) => b - a);
-  for (const index of unique) {
-    if (index < getQueueSnapshot().queue.length) removeQueueEntry(index);
-  }
+  const { queue } = getQueueSnapshot();
+  const removed = [...new Set(indexes)].filter(index => queue[index]).sort((a, b) => a - b);
+  if (!removed.length) return;
+  const offer = prepareQueueUndo(removed);
+  for (const index of [...removed].reverse()) dropQueueEntry(index);
+  offer(removed.length > 1 ? `已移出队列 ${removed.length} 首` : `已移出队列「${displaySongTitle(songTitle(queue[removed[0]]))}」`);
 }
+
+function removeQueueEntry(index: number): void { removeQueueEntries([index]); }
 
 function playQueueIndex(
   index: number,
