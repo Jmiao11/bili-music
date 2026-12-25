@@ -8,8 +8,10 @@ type MiniView = Readonly<{progress?:MiniProgressView;lyric:MiniLyricView|null;/*
 type MiniCallbacks = Readonly<{command(action:TauriAppEventMap["mini-player-command"]["action"]):void;restore():void;lyrics():void;more():void;noticeKey(event:KeyboardEvent):void;drag(event:PointerEvent):void}>;
 /** 去掉歌词首尾的音符等装饰；只剩符号的句子当空行。 */
 function lyricText(text: string): string {
-  const bare = text.replace(/^[\s♩-♯𝄞🎵🎶🎼🎤〜～~*＊•·]+|[\s♩-♯𝄞🎵🎶🎼🎤〜～~*＊•·]+$/gu, "");
-  return /[\p{L}\p{N}]/u.test(bare) ? bare : "";
+  // 依次是音符、高音谱号、音乐类表情。
+  const bare = text.replace(/^[\s♩-♯\u{1D11E}\u{1F3A4}\u{1F3B5}\u{1F3B6}\u{1F3BC}〜～~*＊•·]+|[\s♩-♯\u{1D11E}\u{1F3A4}\u{1F3B5}\u{1F3B6}\u{1F3BC}〜～~*＊•·]+$/gu, "");
+  const hasText = /[\p{L}\p{N}]/u;
+  return hasText.test(bare) ? bare : "";
 }
 export {MINI_LYRICS_KEY, lyricText};
 export type {MiniView,MiniCallbacks};

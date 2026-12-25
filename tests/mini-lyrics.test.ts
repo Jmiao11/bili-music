@@ -73,7 +73,7 @@ test("手动选过的来源排在最前；纯音乐不用 AI 字幕", async () =
 });
 
 test("小窗歌词去掉首尾音符，只有符号的当空行", () => {
-  for (const [text, expected] of [["♪ 发如雪 ♪", "发如雪"], ["♫～ La la ～♫", "La la"], ["♪♪♪", ""], ["……", ""], ["(Oh) 你好 #1", "(Oh) 你好 #1"], ["", ""]]) assert.equal(lyricText(text), expected);
+  for (const [text, expected] of [["♪ 发如雪 ♪", "发如雪"], ["♫～ La la ～♫", "La la"], ["🎵 你好 🎶", "你好"], ["♪♪♪", ""], ["……", ""], ["(Oh) 你好 #1", "(Oh) 你好 #1"], ["", ""]]) assert.equal(lyricText(text), expected);
 });
 
 test("字幕受限后立即停止，换账号之前不再自动请求", async () => {
