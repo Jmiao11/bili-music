@@ -253,3 +253,28 @@ test("collection resume restores the frozen member page position and round witho
     assert.equal(h.calls.filter(call => call.command === "get_collection_page").length, 0);
   } finally { h.dispose(); }
 });
+
+test("合集某页加载失败后点重试，新加载的歌接进正在播放的队列", async () => {
+  const h = await setup(), all = collection(40);
+  const page = (n: number) => ({ items: all.snapshot.items.slice((n - 1) * 20, n * 20).map(item => ({ ...item, playCount: null, pubdate: null })), total: 40, hasMore: n < 2, snapshot: null });
+  let failing = true;
+  try {
+    h.reply(async (command, args) => {
+      if (command !== "get_collection_page") return h.baseReply(command, args);
+      if (args.page === 2 && failing) throw Error("offline");
+      return page(Number(args.page));
+    });
+    h.store.actions.collection.open({ kind: "collection", bvid: all.anchorBvid, id: 31 }, "测试合集", 40, "search", 0); await h.microtasks();
+    const view = h.doc.querySelector("#view-collection")!, button = (name: string) => [...view.querySelectorAll("button")].find(node => (node.textContent?.trim() || node.ariaLabel) === name)!;
+    await h.fire(button("播放"), "click"); await h.microtasks();
+    const queue = () => h.store.getState().playbackQueue.queue.length;
+    assert.equal(queue(), 20);
+    await h.fire(view.querySelector("#collection-results")!, "scroll"); await h.microtasks();
+    assert.match(h.store.getState().collection.error, /加载失败/); assert.equal(queue(), 20);
+    failing = false;
+    await h.fire(button("重试"), "click"); await h.microtasks();
+    assert.equal(h.store.getState().collection.items.length, 40);
+    assert.equal(queue(), 40);
+    assert.equal(h.core.currentPlayableTrack()?.bvid, all.snapshot.items[0].bvid, "正在播放的歌不变");
+  } finally { h.dispose(); }
+});

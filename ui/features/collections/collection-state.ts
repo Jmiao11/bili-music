@@ -105,7 +105,7 @@ function createCollectionActions(read: () => CollectionSnapshot, commit: (next: 
       update({ items: [...read().items, ...unique.map(normalizeTrack)], page, total: result.total, hasMore: result.hasMore && unique.length > 0, loading: false });
     } catch (error) { if (isLatest()) update({ loading: false, error: `合集加载失败：${String(error)}` }); }
   }
-  function retry(): Promise<void> { return read().page && !read().usingSnapshot ? loadNextPage() : refresh(); }
+  function retry(beforeCommit?: BeforeCommit): Promise<void> { return read().page && !read().usingSnapshot ? loadNextPage(beforeCommit) : refresh(); }
   function chooseAnchor(bvid: string): void {
     const state = read(); if (state.loading || state.source?.kind !== "collection" || !state.fullSnapshot?.snapshot.items.some(item => item.bvid === bvid)) return;
     update({ source: { ...state.source, bvid } }); void refresh();

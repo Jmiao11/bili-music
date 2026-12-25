@@ -69,7 +69,7 @@ function onCollectionScroll(event: Event): void {
   const list = event.currentTarget as HTMLElement;
   if (list.scrollHeight - list.scrollTop - list.clientHeight <= LOAD_MORE_THRESHOLD_PX) void loadMoreCollection();
 }
-const collectionCallbacks = { open: openCollection, close: closeCollection, retry: () => { void readApplicationStore().actions.collection.retry(); },
+const collectionCallbacks = { open: openCollection, close: closeCollection, retry: () => { void readApplicationStore().actions.collection.retry(extendQueue); },
   refresh: () => { void readApplicationStore().actions.collection.refresh(); }, favorite: favoriteCollection,
   add: () => addCollection(), addAll: () => addCollection(true), chooseAnchor: (bvid: string) => readApplicationStore().actions.collection.chooseAnchor(bvid), scroll: onCollectionScroll,
   playAll: () => playCollectionAll(false), shufflePlay: () => playCollectionAll(true) };
