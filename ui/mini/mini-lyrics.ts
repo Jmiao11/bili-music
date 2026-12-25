@@ -1,5 +1,5 @@
 import { getApplicationStore } from "../features/home/home.ts";
-import { requestLyrics } from "../features/immersive/lyrics.ts";
+import { lyricsOptions, requestLyrics } from "../features/immersive/lyrics.ts";
 import { resolveEffectiveMatchInfo } from "../features/immersive/lyric-timeline.ts";
 import { captionOrigin, choiceId, languageKey, lyricsSourceKey, subtitlePreferenceKey } from "../features/immersive/subtitles.ts";
 import { MINI_LYRICS_KEY } from "./view-model.ts";
@@ -21,13 +21,11 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid }: 
   invoke: CommandInvoke; storage: Pick<Storage, "getItem">; readStore: typeof getApplicationStore; bvid: string; cid: number; valid(): boolean;
 }): Promise<MiniLyrics> {
   const saved = readStored(storage, lyricsSourceKey(bvid, cid)), preferred = readStored(storage, subtitlePreferenceKey);
-  const { account } = readStore().getState();
-  let duration = 0, instrumental = false, choices: Choice[] | null = null;
+  const state = readStore().getState(), { account } = state, { duration } = lyricsOptions(state, bvid, cid, false);
+  let instrumental = false, choices: Choice[] | null = null;
 
   async function music(): Promise<MiniLyrics> {
-    const { options, result } = requestLyrics(invoke, readStore().getState(), bvid, cid);
-    duration = options.duration;
-    const outcome = await result.catch(() => null);
+    const outcome = await requestLyrics(invoke, readStore().getState(), bvid, cid).catch(() => null);
     instrumental = outcome?.status === "skip";
     const lines = outcome?.lyrics?.lines ?? [], info = resolveEffectiveMatchInfo(outcome);
     if (outcome?.status !== "bound" && outcome?.status !== "auto" || info.identity.state === "pending" || !lines.length) return null;
@@ -35,8 +33,10 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid }: 
   }
 
   async function subtitle(pick: (choices: Choice[]) => Choice | undefined): Promise<MiniLyrics> {
-    const usable = () => valid() && !account.loggingOut && account.health !== "restricted" && restrictedGeneration !== account.generation
-      && readStore().getState().account.generation === account.generation;
+    const usable = () => {
+      const now = readStore().getState().account;
+      return valid() && now.generation === account.generation && !now.loggingOut && now.health !== "restricted" && restrictedGeneration !== now.generation;
+    };
     const scope = { bvid, cid, generation: account.generation, loggedIn: account.status === "authenticated" };
     if (!usable()) return null;
     try {

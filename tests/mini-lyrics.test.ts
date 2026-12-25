@@ -17,17 +17,18 @@ const human = { language: "zh-CN", label: "中文", ai: false }, english = { lan
 
 function setup({ music = outcome("none") as unknown, choices = [] as unknown[], stored = {} as Record<string, string>, fail = "" } = {}) {
   const calls: { command: string; args: Record<string, unknown> }[] = [];
+  let origin = 0;
   const store = createApplicationStore({ invoke: async () => { throw Error("unexpected"); }, setTimeout: () => 0, clearTimeout() {}, report() {} });
   const invoke = (async (command: string, args: Record<string, unknown>) => {
     calls.push({ command, args });
     if (command === fail) throw Error("字幕请求受限");
     if (command === "resolve_lyrics") return music;
     if (command === "list_subtitles") return { needLogin: false, choices };
-    return [{ time: 2, end: 4, text: args.ai ? "AI 字幕" : `字幕 ${args.language}` }, { time: 10, end: 12, text: "第二句" }];
+    return [{ time: origin + 2, end: origin + 4, text: args.ai ? "AI 字幕" : `字幕 ${args.language}` }, { time: origin + 10, end: origin + 12, text: "第二句" }];
   }) as CommandInvoke;
   const storage = { getItem: (key: string) => stored[key] ?? null };
   const find = () => findMiniLyrics({ invoke, storage, readStore: () => store, bvid, cid, valid: () => true });
-  return { calls, store, invoke, find, commands: () => calls.map(call => call.command) };
+  return { calls, store, invoke, find, offset(value: number) { origin = value; }, commands: () => calls.map(call => call.command) };
 }
 
 test("已确认的歌词直接用，不再请求字幕；倍率和偏移一起带上", async () => {
@@ -58,6 +59,10 @@ test("手动选过的来源排在最前；纯音乐不用 AI 字幕", async () =
   const h = setup({ music: outcome("auto"), choices: [human, ai], stored: { [key]: "ai:ai-zh" } });
   assert.equal((await h.find())?.ai, true);
   assert.deepEqual(h.commands(), ["list_subtitles", "get_subtitle_lines"]);
+  // 从一小时开始记的字幕也要换算，这时还没匹配过歌词。
+  h.store.actions.playbackDisplay.setCurrentTrack({ bvid, title: "歌", durationSeconds: 60, hasCurrent: true });
+  h.offset(3600);
+  assert.equal((await h.find())?.lines[0].time, 2);
   // 选过的字幕已经没有了，退回歌词。
   const gone = setup({ music: outcome("auto"), choices: [], stored: { [key]: "human:ja" } });
   assert.equal((await gone.find())?.lines[0].text, "歌词一");

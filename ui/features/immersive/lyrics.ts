@@ -48,14 +48,14 @@ type LyricsRequests = Map<string, Promise<CommandContract.ResolveOutcome>>;
 let lyricsRequests: LyricsRequests | null = null;
 /** 沉浸页和小窗同时要同一首时只请求一次。 */
 function requestLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, bvid: string, cid: number, force = false, useAi = false) {
-  const options = lyricsOptions(state, bvid, cid, useAi), args = { bvid, cid, force, options }, key = JSON.stringify(args);
+  const args = { bvid, cid, force, options: lyricsOptions(state, bvid, cid, useAi) }, key = JSON.stringify(args);
   const requests: LyricsRequests = lyricsRequests ??= new Map();
   let result = requests.get(key);
   if (!result) {
     result = invoke("resolve_lyrics", args).finally(() => requests.delete(key));
     requests.set(key, result);
   }
-  return { options, result };
+  return result;
 }
 
 function initializeLyrics() {
@@ -850,7 +850,7 @@ function initializeLyrics() {
       await flushOffsetSave();
       if (!isCurrentRequest(version, bvid, cid)) return;
       try {
-        const result = await requestLyrics(invoke, store.getState(), bvid, cid, force, useAi).result;
+        const result = await requestLyrics(invoke, store.getState(), bvid, cid, force, useAi);
         if (!isCurrentRequest(version, bvid, cid)) return;
         applyOutcome(result, revision);
         setMusic(result.song_id);
@@ -1343,4 +1343,4 @@ function initializeLyrics() {
   };
 }
 
-export { initializeLyrics, requestLyrics };
+export { initializeLyrics, lyricsOptions, requestLyrics };
