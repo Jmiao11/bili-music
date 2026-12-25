@@ -250,6 +250,19 @@ fn environment_failure(error: &str) -> bool {
     .any(|keyword| error.contains(keyword))
 }
 
+/// 视频本身的问题：B 站给了业务错误码，或者没有能播的音频轨。
+fn definite_failure(error: &str) -> bool {
+    !environment_failure(error)
+        && [
+            "failed with code",
+            "no data.dash.audio",
+            "dash.audio is empty",
+            "no browser-playable AAC",
+        ]
+        .iter()
+        .any(|keyword| error.contains(keyword))
+}
+
 async fn prepare_audio_with_dependencies(
     state: &AppState,
     bv_id: String,
@@ -400,6 +413,9 @@ async fn prepare_audio_with_dependencies(
                                 }
                                 // yt-dlp 不可用时游客侧的失败才是真正原因。
                                 if error == AudioError::YtDlpNotFound.to_string()
+                                    // B 站已经说明原因时，yt-dlp 只会给出笼统的退出码。
+                                    || (error.starts_with("yt-dlp failed with exit code")
+                                        && definite_failure(&guest_error))
                                     || (error != AUDIO_RESOLUTION_CANCELLED
                                         && !error.starts_with("yt-dlp failed with exit code")
                                         && environment_failure(&guest_error))
@@ -1064,6 +1080,7 @@ mod prepare_tests {
             for (guest, ytdlp, expected) in [
                 (network, broken, network),
                 (network, answered, answered),
+                (gone, answered, gone),
                 (gone, broken, broken),
                 (
                     network,

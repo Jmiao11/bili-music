@@ -19,6 +19,8 @@ pub struct LyricsOptions {
     lrclib: bool,
     auto_ai: bool,
     use_ai: bool,
+    /// 后台补查：等所有来源查完再比质量，并允许自动 AI 识别。
+    more: bool,
     title: String,
     part: String,
     duration: i64,
@@ -33,6 +35,7 @@ impl Default for LyricsOptions {
             lrclib: true,
             auto_ai: false,
             use_ai: false,
+            more: false,
             title: String::new(),
             part: String::new(),
             duration: 0,
@@ -83,6 +86,8 @@ struct SearchState {
     attempted: HashSet<String>,
     rejected: HashSet<String>,
     force: bool,
+    /// 有来源还没查完就先返回了。
+    unfinished: bool,
 }
 
 impl SearchState {
@@ -205,7 +210,7 @@ impl MatchInfo {
     }
 
     fn binding_evidence(&mut self, binding: &LyricsBinding, saved: Option<&AutoMatch>) {
-        if binding.source != "auto" {
+        if !binding.automatic() {
             self.evidence = vec![Evidence::ManualBinding];
         } else if let Some(saved) = saved {
             self.evidence.clone_from(&saved.evidence);
@@ -218,7 +223,7 @@ impl MatchInfo {
         if binding.source == "import" {
             self.source = Some("import".into());
         }
-        if let Some(saved) = saved.filter(|_| binding.source == "auto") {
+        if let Some(saved) = saved.filter(|_| binding.automatic()) {
             self.time_scale = saved.time_scale;
             let mv = self.version_tags.contains(&VersionTag::Mv);
             self.version_tags.clone_from(&saved.version_tags);
@@ -301,6 +306,172 @@ fn manual_rows(input: &MatchInput, rows: Vec<Candidate>) -> Vec<ScoredCandidate>
     unique
 }
 
+/// 一个来源查完的结果；途中取到的歌词先单独送出。
+enum Found {
+    Timed(Eligibility, Candidate, Lyrics),
+    Done(SourceResult),
+}
+
+struct SourceResult {
+    source: Source,
+    rows: Vec<Candidate>,
+    plain: Option<(Candidate, Lyrics)>,
+    attempted: Vec<String>,
+    instrumental: bool,
+    error: Option<String>,
+}
+
+/// 一次查询的条件，各来源的任务共用。
+struct Plan {
+    identity: Identity,
+    pairs: Vec<(String, String)>,
+    duration: i64,
+    rejected: HashSet<String>,
+    attempted: HashSet<String>,
+    force: bool,
+    generation: Option<u64>,
+}
+
+type FoundSender = tokio::sync::mpsc::UnboundedSender<Found>;
+
+/// 先有歌词的来源到了，再等这么久看另一个来源是否也马上就到。
+const GRACE: Duration = Duration::from_millis(300);
+
+impl Plan {
+    fn target(&self, kind: Eligibility) -> i64 {
+        let id = &self.identity;
+        if kind == Eligibility::OriginalSong {
+            id.speed_ratio
+                .map_or(id.seconds, |rate| (id.seconds as f64 * rate).round() as i64)
+        } else {
+            id.seconds
+        }
+    }
+
+    async fn search(&self, source: Source) -> SourceResult {
+        let mut found = SourceResult {
+            source,
+            rows: vec![],
+            plain: None,
+            attempted: vec![],
+            instrumental: false,
+            error: None,
+        };
+        if let Err(error) = self.search_into(&mut found).await {
+            found.error = Some(error);
+        }
+        found
+    }
+
+    async fn search_into(&self, found: &mut SourceResult) -> Result<(), String> {
+        let source = found.source;
+        let mut ids = HashSet::new();
+        let exact = source == Source::Lrclib && (1..=3600).contains(&self.duration);
+        let mut searched = HashSet::new();
+        for (title, artist) in &self.pairs {
+            let signature = (exact && !artist.is_empty()).then_some((
+                title.as_str(),
+                artist.as_str(),
+                self.duration,
+            ));
+            for params in signature.into_iter().map(Some).chain(std::iter::once(None)) {
+                if params.is_none() && !searched.insert(title) {
+                    continue;
+                }
+                let rows = source
+                    .search_with_policy(title, params, self.generation, self.force)
+                    .await?;
+                let mut exact_timed = false;
+                for row in rows {
+                    if self.rejected.contains(&row.song_id) || !ids.insert(row.song_id.clone()) {
+                        continue;
+                    }
+                    if row.instrumental {
+                        if self.identity.confirms_instrumental(&row) {
+                            found.instrumental = true;
+                            return Ok(());
+                        }
+                        continue;
+                    }
+                    if params.is_some() && self.identity.selection(&row).is_some() {
+                        exact_timed =
+                            read_lyrics_cache(&row.song_id)?.is_some_and(|l| !l.lines.is_empty());
+                    }
+                    found.rows.push(row);
+                }
+                if exact_timed {
+                    break;
+                }
+            }
+            if found
+                .rows
+                .iter()
+                .any(|row| self.identity.selection(row).is_some())
+            {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// 取这个来源里对得上的候选歌词，取到一份就送出一份。
+    async fn fetch(&self, found: &mut SourceResult, send: &FoundSender) {
+        if let Err(error) = self.fetch_into(found, send).await {
+            found.error = Some(error);
+        }
+    }
+
+    async fn fetch_into(&self, found: &mut SourceResult, send: &FoundSender) -> Result<(), String> {
+        let mut eligible: Vec<_> = found
+            .rows
+            .iter()
+            .filter_map(|row| self.identity.selection(row).map(|kind| (kind, row)))
+            .collect();
+        eligible.sort_by_key(|(kind, row)| (*kind, matching::delta(self.target(*kind), row)));
+        // 已经取到的最好一档，以及它的时长差。
+        let mut reached: Option<(Eligibility, u64)> = None;
+        for group in recording_groups(eligible.into_iter().map(|(_, row)| row)) {
+            let kind = self.identity.selection(group[0]).unwrap();
+            let gap = matching::delta(self.target(kind), group[0]);
+            if reached.is_some_and(|(tier, closest)| tier != kind || gap > closest + 3) {
+                break;
+            }
+            for row in group.into_iter().take(3) {
+                if self.attempted.contains(&row.song_id) || found.attempted.contains(&row.song_id) {
+                    continue;
+                }
+                found.attempted.push(row.song_id.clone());
+                let lyrics = found
+                    .source
+                    .fetch_with_policy(&row.song_id, self.generation, self.force)
+                    .await?;
+                if instrumental_lyrics(&lyrics) {
+                    if self.identity.confirms_instrumental(row) {
+                        found.instrumental = true;
+                        return Ok(());
+                    }
+                    continue;
+                }
+                if self.identity.lyrics_conflict(&lyrics) {
+                    continue;
+                }
+                if lyrics.plain_text.is_some() {
+                    found.plain.get_or_insert_with(|| (row.clone(), lyrics));
+                    continue;
+                }
+                if !lyrics.lines.iter().any(|l| !l.text.trim().is_empty()) {
+                    continue;
+                }
+                let gap = matching::delta(self.target(kind), row);
+                reached = Some((kind, reached.map_or(gap, |(_, old)| old.min(gap))));
+                let _ = send.send(Found::Timed(kind, row.clone(), lyrics));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 两个来源同时查。一般先到先用，`more` 时等都查完再挑质量最好的。
 async fn find(
     input: &MatchInput,
     identity: &Identity,
@@ -333,182 +504,106 @@ async fn find(
     });
     pairs.truncate(2);
     let used_keyword = pairs.first().map(|p| p.0.clone()).unwrap_or_default();
-    let mut rows = Vec::new();
-    let mut ids = HashSet::new();
-    for source in options.sources() {
-        if state.blocked {
-            break;
-        }
-        if state.failed.contains(&source) {
-            continue;
-        }
-        let exact = source == Source::Lrclib && (1..=3600).contains(&input.page_duration);
-        let mut searched = HashSet::new();
-        for (title, artist) in &pairs {
-            let signature = (exact && !artist.is_empty()).then_some((
-                title.as_str(),
-                artist.as_str(),
-                input.page_duration,
-            ));
-            for params in signature.into_iter().map(Some).chain(std::iter::once(None)) {
-                if params.is_none() && !searched.insert(title) {
-                    continue;
-                }
-                let found = match source
-                    .search_with_policy(title, params, generation, state.force)
-                    .await
-                {
-                    Ok(rows) => rows,
-                    Err(error) => {
-                        state.failure(source, error, generation)?;
-                        break;
-                    }
-                };
-                let mut exact_timed = false;
-                for row in found {
-                    if state.rejected.contains(&row.song_id) || !ids.insert(row.song_id.clone()) {
-                        continue;
-                    }
-                    if row.instrumental {
-                        if identity.confirms_instrumental(&row) {
-                            state.instrumental = Some(source);
-                            return Ok(skip_match());
-                        }
-                        continue;
-                    }
-                    if params.is_some() && identity.selection(&row).is_some() {
-                        match read_lyrics_cache(&row.song_id) {
-                            Ok(cached) => exact_timed = cached.is_some_and(|l| !l.lines.is_empty()),
-                            Err(error) => {
-                                state.failure(source, error, generation)?;
-                                break;
-                            }
-                        }
-                    }
-                    rows.push(row);
-                }
-                if exact_timed || state.failed.contains(&source) {
-                    break;
-                }
-            }
-            if state.failed.contains(&source)
-                || rows.iter().any(|row| {
-                    Source::of(&row.song_id) == source && identity.selection(row).is_some()
-                })
-            {
-                break;
-            }
-        }
-    }
-    let target = |kind| {
-        if kind == Eligibility::OriginalSong {
-            identity.speed_ratio.map_or(identity.seconds, |rate| {
-                (identity.seconds as f64 * rate).round() as i64
-            })
-        } else {
-            identity.seconds
-        }
-    };
-    let mut eligible: Vec<_> = rows
-        .iter()
-        .filter_map(|row| identity.selection(row).map(|kind| (kind, row)))
+    // 裸曲名可能对应不同歌手，要等两边都查完才知道有没有歧义。
+    let decisive = !identity.pairs[0].1.is_empty() || identity.original.is_some();
+    let plan = std::sync::Arc::new(Plan {
+        identity: identity.clone(),
+        pairs,
+        duration: input.page_duration,
+        rejected: state.rejected.clone(),
+        attempted: state.attempted.clone(),
+        force: state.force,
+        generation,
+    });
+    let sources: Vec<_> = options
+        .sources()
+        .filter(|source| !state.blocked && !state.failed.contains(source))
         .collect();
-    // 裸曲名和时长仍能对应不同歌手时，留给用户确认。
-    if identity.pairs[0].1.is_empty() && identity.original.is_none() {
-        if let Some((_, first)) = eligible.first() {
-            let singers = matching::credits(&first.singer);
-            if eligible
-                .iter()
-                .skip(1)
-                .any(|(_, row)| singers.is_disjoint(&matching::credits(&row.singer)))
-            {
-                eligible.clear();
-            }
-        }
-    }
-    eligible.sort_by_key(|(kind, row)| (*kind, matching::delta(target(*kind), row)));
-    let groups = recording_groups(eligible.into_iter().map(|(_, row)| row));
-    let mut timed = Vec::new();
-    let mut tier = None;
-    for group in groups {
-        if state.blocked {
-            break;
-        }
-        let kind = identity.selection(group[0]).unwrap();
-        let seconds = target(kind);
-        if !timed.is_empty()
-            && (Some(kind) != tier
-                || matching::delta(seconds, group[0])
-                    > timed
-                        .iter()
-                        .map(|(c, _)| matching::delta(seconds, c))
-                        .min()
-                        .unwrap()
-                        + 3)
-        {
-            break;
-        }
-        // 保留录音组内各来源的不同编号，先轮到每个来源，再比较同源副本。
-        let mut group = group;
-        if let Some(second) = group
+    let (send, mut found) = tokio::sync::mpsc::unbounded_channel();
+    let tasks: Vec<_> = sources
+        .iter()
+        .map(|&source| {
+            let (plan, send) = (plan.clone(), send.clone());
+            tokio::spawn(async move {
+                let mut result = plan.search(source).await;
+                if decisive && result.error.is_none() && !result.instrumental {
+                    plan.fetch(&mut result, &send).await;
+                }
+                let _ = send.send(Found::Done(result));
+            })
+        })
+        .collect();
+    let mut gathered = gather(
+        &mut found,
+        tasks,
+        options.more || !decisive,
+        generation,
+        state,
+    )
+    .await?;
+    if !decisive && !gathered.instrumental && !state.blocked {
+        let mut singers = gathered
+            .rows
             .iter()
-            .position(|row| Source::of(&row.song_id) != Source::of(&group[0].song_id))
-        {
-            group.swap(1, second);
-        }
-        for row in group.into_iter().take(3) {
-            let source = Source::of(&row.song_id);
-            if state.failed.contains(&source) || !state.attempted.insert(row.song_id.clone()) {
-                continue;
-            }
-            let lyrics = match source
-                .fetch_with_policy(&row.song_id, generation, state.force)
-                .await
-            {
-                Ok(lyrics) => lyrics,
-                Err(error) => {
-                    state.failure(source, error, generation)?;
-                    if state.blocked {
-                        break;
-                    }
-                    continue;
-                }
-            };
-            if instrumental_lyrics(&lyrics) {
-                if identity.confirms_instrumental(row) {
-                    state.instrumental = Some(source);
-                    return Ok(skip_match());
-                }
-                continue;
-            }
-            if identity.lyrics_conflict(&lyrics) {
-                continue;
-            }
-            if lyrics.plain_text.is_some() {
-                state.plain.get_or_insert_with(|| (row.clone(), lyrics));
-                continue;
-            }
-            if !lyrics.lines.iter().any(|l| !l.text.trim().is_empty()) {
-                continue;
-            }
-            tier = Some(kind);
-            timed.push((row.clone(), lyrics));
+            .filter(|row| identity.selection(row).is_some())
+            .map(|row| matching::credits(&row.singer));
+        let ambiguous = singers
+            .next()
+            .is_some_and(|first| singers.any(|other| first.is_disjoint(&other)));
+        if !ambiguous {
+            let tasks: Vec<_> = sources
+                .iter()
+                .filter(|source| !state.failed.contains(source))
+                .map(|&source| {
+                    let (plan, send) = (plan.clone(), send.clone());
+                    let mut result = SourceResult {
+                        source,
+                        rows: gathered
+                            .rows
+                            .iter()
+                            .filter(|row| Source::of(&row.song_id) == source)
+                            .cloned()
+                            .collect(),
+                        plain: None,
+                        attempted: vec![],
+                        instrumental: false,
+                        error: None,
+                    };
+                    tokio::spawn(async move {
+                        plan.fetch(&mut result, &send).await;
+                        let _ = send.send(Found::Done(result));
+                    })
+                })
+                .collect();
+            let fetched = gather(&mut found, tasks, options.more, generation, state).await?;
+            gathered.timed = fetched.timed;
+            gathered.instrumental = fetched.instrumental;
         }
     }
+    if gathered.instrumental {
+        return Ok(skip_match());
+    }
+    let Gathered {
+        rows, mut timed, ..
+    } = gathered;
     if !state.blocked {
-        if let Some(index) = best_candidate(&timed, tier.map(target).unwrap_or(identity.seconds)) {
-            let (candidate, lyrics) = timed.swap_remove(index);
-            return Ok((
-                MatchOutcome {
-                    confidence: "high".into(),
-                    used_keyword,
-                    candidates: vec![ScoredCandidate {
-                        candidate,
-                        score: 1.0,
-                    }],
-                },
-                Some(lyrics),
-            ));
+        if let Some(tier) = timed.iter().map(|(kind, ..)| *kind).min() {
+            timed.retain(|(kind, ..)| *kind == tier);
+            let mut timed: Vec<_> = timed.into_iter().map(|(_, row, l)| (row, l)).collect();
+            if let Some(index) = best_candidate(&timed, plan.target(tier)) {
+                let (candidate, lyrics) = timed.swap_remove(index);
+                return Ok((
+                    MatchOutcome {
+                        confidence: "high".into(),
+                        used_keyword,
+                        candidates: vec![ScoredCandidate {
+                            candidate,
+                            score: 1.0,
+                        }],
+                    },
+                    Some(lyrics),
+                ));
+            }
         }
     }
     let candidates = manual_rows(input, rows);
@@ -526,6 +621,76 @@ async fn find(
         None,
     ))
 }
+
+#[derive(Default)]
+struct Gathered {
+    rows: Vec<Candidate>,
+    timed: Vec<(Eligibility, Candidate, Lyrics)>,
+    instrumental: bool,
+}
+
+/// 收集各来源的结果。受限或确认是纯音乐时，其余来源立即停止；
+/// 不耐心等时，有了歌词就先返回，没查完的在后台写进缓存。
+async fn gather(
+    found: &mut tokio::sync::mpsc::UnboundedReceiver<Found>,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+    patient: bool,
+    generation: Option<u64>,
+    state: &mut SearchState,
+) -> Result<Gathered, String> {
+    let mut result = Gathered::default();
+    let mut done = vec![];
+    let mut deadline = None;
+    while done.len() < tasks.len() {
+        let next = match deadline {
+            Some(at) => match tokio::time::timeout_at(at, found.recv()).await {
+                Ok(next) => next,
+                Err(_) => {
+                    state.unfinished = true;
+                    break;
+                }
+            },
+            None => found.recv().await,
+        };
+        match next {
+            Some(Found::Timed(kind, row, lyrics)) => {
+                result.timed.push((kind, row, lyrics));
+                if !patient && deadline.is_none() {
+                    deadline = Some(tokio::time::Instant::now() + GRACE);
+                }
+            }
+            Some(Found::Done(source)) => {
+                state.attempted.extend(source.attempted);
+                if source.instrumental {
+                    state.instrumental = Some(source.source);
+                    result.instrumental = true;
+                }
+                if let Some(error) = source.error {
+                    let failed = state.failure(source.source, error, generation);
+                    if failed.is_err() || state.blocked {
+                        tasks.iter().for_each(|task| task.abort());
+                        failed?;
+                        break;
+                    }
+                }
+                if let Some(plain) = source.plain {
+                    state.plain.get_or_insert(plain);
+                }
+                done.push((source.source, source.rows));
+                if result.instrumental {
+                    tasks.iter().for_each(|task| task.abort());
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+    // 候选按来源的固定顺序排，不看谁先到。
+    done.sort_by_key(|(source, _)| *source as usize);
+    result.rows = done.into_iter().flat_map(|(_, rows)| rows).collect();
+    Ok(result)
+}
+
 async fn hint_for(
     bvid: &str,
     cid: i64,
@@ -601,6 +766,7 @@ fn compatible_binding(
     binding: &LyricsBinding,
 ) -> bool {
     credits.is_none()
+        || binding.source == CAPTION_SOURCE
         || matching::Identity::new(input, credits)
             .selection(&binding_candidate(binding))
             .is_some()
@@ -673,8 +839,12 @@ async fn resolve(
         }
     }
     let credits = options.platform_credits(&input);
-    let protected = bound.is_some_and(|b| b.source != "auto" || initial.mode != timing::Mode::Auto);
-    let trusted = bound.filter(|b| protected || !matching::language_conflict(&input, &b.song_name));
+    let protected = bound.is_some_and(|b| !b.automatic() || initial.mode != timing::Mode::Auto);
+    let trusted = bound.filter(|b| {
+        protected
+            || b.source == CAPTION_SOURCE
+            || !matching::language_conflict(&input, &b.song_name)
+    });
     let verified = trusted.filter(|_| protected || credits.is_none());
     let explicit = verified.and_then(binding_credits).or(credits);
     if explicit.is_none() {
@@ -695,6 +865,7 @@ async fn resolve(
         info.mark_instrumental(None);
         return Ok(info.outcome("skip", *offset_ms));
     }
+    let mut current_quality = None;
     if let Some(b) = trusted {
         let source = Source::of(&b.song_id);
         if !force && !options.use_ai && options.sources().any(|s| s == source) {
@@ -714,8 +885,18 @@ async fn resolve(
                         info.mark_instrumental(Some(source));
                         return Ok(info.outcome("skip", *offset_ms));
                     }
-                    Ok(lyrics) if !protected && identity.lyrics_conflict(&lyrics) => {
+                    Ok(lyrics)
+                        if !protected
+                            && b.source != CAPTION_SOURCE
+                            && identity.lyrics_conflict(&lyrics) =>
+                    {
                         state.rejected.insert(b.song_id.clone());
+                    }
+                    // 后台补查时，手上这份先记着，找到更好的才换。
+                    Ok(lyrics)
+                        if options.more && b.source == "auto" && !lyrics.lines.is_empty() =>
+                    {
+                        current_quality = Some(quality(&lyrics));
                     }
                     Ok(lyrics) if !lyrics.lines.is_empty() => {
                         info.bound(b, initial.automatic.as_ref(), &lyrics);
@@ -763,6 +944,8 @@ async fn resolve(
     };
     if (options.use_ai
         || options.auto_ai
+            && options.more
+            && current_quality.is_none()
             && result
                 .as_ref()
                 .is_some_and(|(m, _)| matches!(m.confidence.as_str(), "medium" | "low")))
@@ -805,6 +988,14 @@ async fn resolve(
         }
     }
     let (matched, lyrics) = result.ok_or("AI 配置不完整")?;
+    if current_quality.is_some_and(|old| lyrics.as_ref().is_none_or(|l| quality(l) <= old)) {
+        check_current(Some(generation))?;
+        let options = LyricsOptions {
+            more: false,
+            ..options
+        };
+        return Box::pin(resolve(bvid, cid, false, options)).await;
+    }
     let guard = crate::storage::lock_storage()?;
     check_current(Some(generation))?;
     if initial != snapshot(&guard, &key)? {
@@ -883,6 +1074,13 @@ async fn resolve(
             outcome.candidates = matched.candidates;
         }
     }
+    // 没把握时自动 AI 识别放到后台补查。
+    outcome.more = !options.more
+        && match outcome.status.as_str() {
+            "auto" => state.unfinished,
+            "candidates" | "none" | "error" => options.auto_ai && !options.use_ai,
+            _ => false,
+        };
     outcome.match_info = Some(info);
     Ok(outcome)
 }

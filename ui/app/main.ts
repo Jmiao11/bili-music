@@ -237,6 +237,7 @@ installPageCallbacks({
   channelBatch: (offset, more) => { void getApplicationStore().actions.discovery.batch(offset, more); },
   recommendationBatch: offset => getApplicationStore().actions.discovery.recommend(offset),
   nextSpotlight: bvid => getApplicationStore().actions.discovery.spotlight(bvid),
+  togglePlay: () => { void getPlaybackCommands().togglePlayPause(); },
   playDiscovery: (tracks, index, shuffle) => {
     if (!tracks.length) return;
     if (shuffle) {

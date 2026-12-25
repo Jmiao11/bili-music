@@ -190,6 +190,16 @@ pub struct LyricsBinding {
     pub checked_at: i64,
 }
 
+/// 没把握的候选经字幕核对后采用。和 auto 一样由程序决定，但不再按标题重新质疑。
+const CAPTION_SOURCE: &str = "subtitle";
+
+impl LyricsBinding {
+    /// 程序自己选的，不是用户手动选或导入的。
+    fn automatic(&self) -> bool {
+        matches!(self.source.as_str(), "auto" | CAPTION_SOURCE)
+    }
+}
+
 // 倍率取决于这次绑定的录音版本，用户偏移仍独立保存在原偏移文件。
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -254,6 +264,9 @@ pub struct ResolveOutcome {
     pub candidates: Vec<ScoredCandidate>,
     #[serde(rename = "matchInfo", default, skip_serializing_if = "Option::is_none")]
     pub match_info: Option<match_info::MatchInfo>,
+    /// 先给了能用的结果，还有更好的可以在后台找（带 `more` 再查一次）。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 #[derive(Deserialize)]
@@ -1113,6 +1126,7 @@ fn empty_resolve_outcome(status: &str, offset_ms: i64) -> ResolveOutcome {
         offset_ms,
         used_keyword: String::new(),
         candidates: Vec::new(),
+        more: false,
         match_info: None,
     }
 }

@@ -411,6 +411,7 @@ mod tests {
             assert_fixture(
                 &format!("resolve-outcome-{suffix}"),
                 &crate::lyrics::ResolveOutcome {
+                    more: false,
                     status: if some { "bound" } else { "matched" }.into(),
                     song_id: "song-1".into(),
                     song_name: "歌曲".into(),
@@ -437,6 +438,7 @@ mod tests {
         assert_fixture(
             "resolve-outcome-pending",
             &crate::lyrics::ResolveOutcome {
+                more: false,
                 status: "candidates".into(),
                 song_id: String::new(),
                 song_name: String::new(),

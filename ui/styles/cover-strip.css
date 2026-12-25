@@ -31,8 +31,9 @@
   -webkit-mask-image: linear-gradient(90deg, var(--ds-thumb) 52%, color-mix(in srgb, var(--ds-thumb) 85%, transparent) 60%, color-mix(in srgb, var(--ds-thumb) 46%, transparent) 70%, color-mix(in srgb, var(--ds-thumb) 15%, transparent) 79%, transparent 88%);
   mask-image: linear-gradient(90deg, var(--ds-thumb) 52%, color-mix(in srgb, var(--ds-thumb) 85%, transparent) 60%, color-mix(in srgb, var(--ds-thumb) 46%, transparent) 70%, color-mix(in srgb, var(--ds-thumb) 15%, transparent) 79%, transparent 88%);
 }
-.cover-strip-art > * { position: absolute; left: 0; top: 0; width: var(--art); height: 100%; object-fit: cover; }
-.cover-strip-art > .cover-strip-mirror { left: calc(var(--art) - 1px); transform: scaleX(-1); }
+/* 有些封面自带一圈边框：右缘裁掉 2% 再接，镜像也从同一处开始，边框不会夹在中间变成竖线。 */
+.cover-strip-art > * { position: absolute; left: 0; top: 0; width: var(--art); height: 100%; object-fit: cover; clip-path: inset(0 2% 0 0); }
+.cover-strip-art > .cover-strip-mirror { left: calc(var(--art) * .96 - 1px); transform: scaleX(-1); }
 .cover-strip-enter-active { transition: opacity var(--ds-t-hero) var(--ds-ease); }
 .cover-strip-leave-active { transition: opacity var(--ds-t-press) var(--ds-t-hero); }
 .cover-strip-enter-from, .cover-strip-leave-to { opacity: 0; }

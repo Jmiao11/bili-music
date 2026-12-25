@@ -46,7 +46,6 @@ type PlaybackCallbacks = {
   previewLyricsCandidate(candidate: MergedLyricsCandidate): void;
   closeLyricsPreview(): void;
   confirmLyricsPreview(): void;
-  confirmBestLyricsCandidate(): void;
   notifyLyricsUserScroll(): void;
   resumeLyricsAutoScroll(): void;
   rematchLyrics(): void;
@@ -86,7 +85,6 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   previewLyricsCandidate: candidate => playbackHandlers.previewLyricsCandidate?.(candidate),
   closeLyricsPreview: () => playbackHandlers.closeLyricsPreview?.(),
   confirmLyricsPreview: () => playbackHandlers.confirmLyricsPreview?.(),
-  confirmBestLyricsCandidate: () => playbackHandlers.confirmBestLyricsCandidate?.(),
   notifyLyricsUserScroll: () => playbackHandlers.notifyLyricsUserScroll?.(),
   resumeLyricsAutoScroll: () => playbackHandlers.resumeLyricsAutoScroll?.(),
   rematchLyrics: () => playbackHandlers.rematchLyrics?.(),

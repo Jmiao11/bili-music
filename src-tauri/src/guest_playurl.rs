@@ -367,7 +367,7 @@ async fn first_working_audio_url<'a>(
     client: &reqwest::Client,
     audio: &'a AudioStream,
 ) -> Result<&'a str, String> {
-    let candidates = ordered_candidates(audio);
+    let candidates = ordered_candidates(audio.url_candidates());
     #[cfg(debug_assertions)]
     stream_diag_candidates(audio, &candidates);
     if candidates.is_empty() {
@@ -428,7 +428,8 @@ async fn first_working_muxed_url(
     client: &reqwest::Client,
     durl: &DurlStream,
 ) -> Result<String, String> {
-    let candidates = durl.url_candidates();
+    // 和 DASH 一样先试允许的主机；第一个地址常是第三方节点，选中它后面会被拒绝。
+    let candidates = ordered_candidates(durl.url_candidates());
     if candidates.is_empty() {
         return Err("durl entry has no baseUrl/url".to_owned());
     }
@@ -1313,8 +1314,7 @@ fn is_volatile_mcdn_host(url: &str) -> bool {
 }
 
 /// 候选重排：合规非 mcdn、合规 mcdn、不合规三档，组内严格保序。
-fn ordered_candidates(audio: &AudioStream) -> Vec<&str> {
-    let mut candidates = audio.url_candidates();
+fn ordered_candidates(mut candidates: Vec<&str>) -> Vec<&str> {
     // 保留第 3 档：所有合规候选都失败时仍会探测它，行为不差于现状，
     // 且日志能区分“所有合规候选都失败”与“被排序坑了”。
     candidates.sort_by_key(|url| {
@@ -2210,6 +2210,22 @@ mod tests {
     }
 
     #[test]
+    fn durl_prefers_an_allowed_host_over_a_third_party_node() {
+        let durl: DurlStream = serde_json::from_value(serde_json::json!({
+            "url":"https://node.edge.mountaintoys.cn/a.mp4",
+            "backup_url":["https://upos-sz-mirrorcos.bilivideo.com/a.mp4"]
+        }))
+        .unwrap();
+        assert_eq!(
+            ordered_candidates(durl.url_candidates()),
+            [
+                "https://upos-sz-mirrorcos.bilivideo.com/a.mp4",
+                "https://node.edge.mountaintoys.cn/a.mp4"
+            ]
+        );
+    }
+
+    #[test]
     fn durl_fallback_reports_missing_durl_clearly() {
         let data = PlayurlData {
             dash: Some(DashData::default()),
@@ -2251,7 +2267,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            ordered_candidates(&audio),
+            ordered_candidates(audio.url_candidates()),
             vec![
                 "https://upos-sz-mirrorcos.bilivideo.com/backup1.mp4",
                 "https://cn-sccd-ct-02-11.bilivideo.com/backup2.mp4",
@@ -2269,7 +2285,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            ordered_candidates(&audio),
+            ordered_candidates(audio.url_candidates()),
             vec![
                 "https://xy1x1x1x1xy.mcdn.bilivideo.cn/a.mp4",
                 "https://xy2x2x2x2xy.mcdn.bilivideo.cn/b.mp4",
@@ -2289,7 +2305,7 @@ mod tests {
         ];
         let audio = audio_stream(urls.clone());
         assert_eq!(
-            ordered_candidates(&audio),
+            ordered_candidates(audio.url_candidates()),
             vec![urls[2], urls[5], urls[0], urls[3], urls[1], urls[4]]
         );
     }
@@ -2301,7 +2317,10 @@ mod tests {
             "https://upos-hz-mirrorakam.akamaized.net/a.mp4",
             "https://upos-a.bilivideo.cn/a.mp4",
         ];
-        assert_eq!(ordered_candidates(&audio_stream(urls.clone())), urls);
+        assert_eq!(
+            ordered_candidates(audio_stream(urls.clone()).url_candidates()),
+            urls
+        );
     }
 
     #[test]
@@ -2311,7 +2330,10 @@ mod tests {
             "https://a.mcdn.example.org/a.mp4",
             "https://bilivideo.com.example.org/c.mp4",
         ];
-        assert_eq!(ordered_candidates(&audio_stream(urls.clone())), urls);
+        assert_eq!(
+            ordered_candidates(audio_stream(urls.clone()).url_candidates()),
+            urls
+        );
     }
 
     #[test]
@@ -2326,7 +2348,7 @@ mod tests {
         ]);
         let original = audio.url_candidates();
         let expected: Vec<_> = [2, 5, 0, 3, 1, 4].map(|index| original[index]).into();
-        let ordered = ordered_candidates(&audio);
+        let ordered = ordered_candidates(audio.url_candidates());
         assert_eq!(ordered, expected);
         // 相同内容来自不同 String；同时断言引用身份，确认重复项没有互换。
         assert!(ordered
@@ -2337,7 +2359,7 @@ mod tests {
 
     #[test]
     fn candidates_allow_empty_list() {
-        assert!(ordered_candidates(&audio_stream(vec![])).is_empty());
+        assert!(ordered_candidates(audio_stream(vec![]).url_candidates()).is_empty());
     }
 
     #[test]

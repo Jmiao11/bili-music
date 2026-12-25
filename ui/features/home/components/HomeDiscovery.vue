@@ -53,7 +53,8 @@ const recentAtEntry = shallowRef<ReadonlySet<string>>(new Set());
 watch([() => props.active, () => Object.values(props.home.feed).map(feed => feed.fetchedAt).join(), () => props.items.length > 0], ([active]) => {
   if (active) recentAtEntry.value = new Set(props.items.slice(0, RECENT).map(item => item.bvid.toLowerCase()));
 }, { immediate: true });
-const content = computed(() => homeContent(props.home, recentAtEntry.value));
+const blocked = computed(() => new Set([...props.home.unplayable, ...props.library.unavailableBvids.keys()]));
+const content = computed(() => homeContent(props.home, recentAtEntry.value, blocked.value));
 
 const currentChannel = computed(() => musicChannels.find(item => item.id === props.home.channel) ?? musicChannels[0]);
 const extraSelected = computed(() => exploreTab.value === "channel" && extraChannels.some(item => item.id === props.home.channel));
@@ -178,7 +179,7 @@ const vSync = {};
     <HomeSection v-sync v-if="content.spotlights.length" title="今日精选">
       <template #tools><DsButton v-if="content.nextSpotlight" size="sm" variant="quiet" class="home-spotlight-next" @click="callbacks.nextSpotlight(content.nextSpotlight.track.bvid)"><Icon name="refresh" :size="14" />换一组</DsButton></template>
       <div class="home-spotlights">
-        <HomeSpotlight v-for="(entry, index) in content.spotlights" :key="index" :entry="entry" :favorite="favorites.has(entry.track.bvid.toLowerCase())" :callbacks="callbacks" :on-play="() => playEntry(entry)" :on-menu="openMenu" />
+        <HomeSpotlight v-for="(entry, index) in content.spotlights" :key="index" :entry="entry" :favorite="favorites.has(entry.track.bvid.toLowerCase())" :current="currentBvid === entry.track.bvid" :playing="playing" :callbacks="callbacks" :on-play="() => currentBvid === entry.track.bvid ? callbacks.togglePlay() : playEntry(entry)" :on-menu="openMenu" />
       </div>
     </HomeSection>
     <HomeSection v-sync v-else-if="home.feed.ranking.busy || home.feed.newSongs.busy" title="今日精选">

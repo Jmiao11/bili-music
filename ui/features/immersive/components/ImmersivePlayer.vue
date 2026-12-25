@@ -116,7 +116,7 @@ const hasOriginDiff = computed(() =>
 
 /* 左栏居中还是让出右栏：右侧有内容时马上让位；没有内容时，等歌词和字幕都有结论才居中，之前保持原样，不来回切。 */
 const sideFilled = computed(() => showing.value || props.lyrics.matchPanelOpen || props.lyrics.lines.length > 0 ||
-  props.lyrics.plainLines.length > 0 || Boolean(props.lyrics.bestCandidate));
+  props.lyrics.plainLines.length > 0);
 const lyricsSettled = computed(() => !props.display.currentTrack.hasCurrent || props.lyrics.status === "blocked" ||
   props.lyrics.status !== "loading" && props.lyrics.status !== "idle" && props.lyrics.subtitles.checked);
 const layout = computed<Readonly<{ bvid: string; centered: boolean }>>(old => ({
@@ -131,7 +131,6 @@ const mobilePreviewLyric = computed(() => {
     return active?.text ?? "";
   }
   if (props.lyrics.plainLines.length > 0) return props.lyrics.plainLines[0];
-  if (props.lyrics.bestCandidate) return `待确认歌词：${props.lyrics.bestCandidate.name}`;
   return props.lyrics.placeholder || "暂无歌词";
 });
 

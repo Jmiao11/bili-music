@@ -96,7 +96,7 @@ function createMiniPlayerController({
   let progress: MiniPlayerProgress = { seq: -1 };
   let progressView: MiniView["progress"];
   let receivedAt = 0, compensatedSeconds = 0;
-  let lyrics: TauriAppEventMap["mini-player-lyrics"] = null, lyric: MiniView["lyric"] = null, lyricTimer: number | null = null;
+  let lyrics: TauriAppEventMap["mini-player-lyrics"] = null, queued: TauriAppEventMap["mini-player-lyrics"] = null, lyric: MiniView["lyric"] = null, lyricTimer: number | null = null;
   let lyricsOn = true, introducing = false, introduceTimer: number | null = null;
   try { lyricsOn = storage.getItem(MINI_LYRICS_KEY) !== "false"; } catch { /* 读不到就按默认打开 */ }
   const renderView = createMiniRenderer(document.body);
@@ -173,6 +173,8 @@ function createMiniPlayerController({
   function updateLyric() {
     if (lyricTimer !== null) { window.clearTimeout(lyricTimer); lyricTimer = null; }
     const now = currentPosition(), before = lyric;
+    // 换来源（字幕换成歌词）等这一句唱完，不在半句中间跳。
+    if (queued && !(lyrics && before && now?.advancing && activeLineIndexAt(lyrics.lines, now.position, lyrics.timeScale, lyrics.offsetMs) === before.index)) { lyrics = queued; queued = null; }
     lyric = null;
     if (lyrics && lyricsOn && now) {
       const { lines, timeScale, offsetMs, ai } = lyrics;
@@ -371,7 +373,7 @@ function createMiniPlayerController({
     }, { once: true });
     await listen("mini-player-state", ({ payload }) => render(payload));
     await listen("mini-player-hover", ({ payload }) => { autoHide = true; hovering = payload; renderRoot(); });
-    await listen("mini-player-lyrics", ({ payload }) => { lyrics = payload; updateLyric(); renderRoot(); });
+    await listen("mini-player-lyrics", ({ payload }) => { queued = payload; if (!payload) lyrics = null; updateLyric(); renderRoot(); });
     controlsBound = true;
     await restorePosition(await restoreSize());
     window.addEventListener("resize", handleResize);

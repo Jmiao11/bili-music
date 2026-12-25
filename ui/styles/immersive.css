@@ -217,10 +217,13 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   }
   & .lyric-word.is-sung { background: none; color: inherit; transform: none; }
   & .lyrics-resume-follow { position: absolute; right: var(--ds-space-6); bottom: var(--ds-space-3); background: var(--ds-floating-base); box-shadow: var(--ds-shadow-float); }
-  & .lyrics-empty { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+  /* 一行：提示和入口。 */
+  & .lyrics-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--ds-space-1); }
   & .lyrics-empty p { margin: 0; color: var(--ds-text-2); }
   & .lyrics-placeholder { font-size: var(--ds-font-body); }
-  & .lyrics-empty-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--ds-space-1) var(--ds-space-2); margin-top: var(--ds-space-2); }
+  & .lyrics-empty-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--ds-space-1); }
+  & .lyrics-find.ds-btn { padding-inline: var(--ds-space-2); color: var(--ds-text-3); }
+  & .lyrics-find.ds-btn:hover { color: var(--ds-text); }
   & .lyrics-plain-view { display: flex; flex-direction: column; height: 100%; }
   & .lyrics-plain-header { display: flex; align-items: center; gap: var(--ds-space-2); color: var(--ds-text-3); font-size: var(--ds-font-caption); }
   & .lyrics-plain-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-block: var(--ds-space-3) var(--ds-space-8); }
@@ -229,17 +232,6 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .lyrics-banner-action { color: var(--ds-ink); }
 
   /* 待确认的歌词：直接放在歌词的位置；已经有字幕时缩成最上面一行。 */
-  & .lyrics-pending-card { display: grid; gap: var(--ds-space-5); }
-  & .lyrics-pending-eyebrow { color: var(--ds-text-2); font-size: var(--ds-font-body); }
-  & .lyrics-pending-info { margin-top: calc(-1 * var(--ds-space-3)); }
-  & .lyrics-pending-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); font-size: var(--lyric-size); font-weight: var(--ds-weight-700); line-height: 1.35; }
-  & .lyrics-pending-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-1); margin: 2px 0 0; color: var(--ds-text-2); font-size: var(--ds-font-body); }
-  & .lyrics-pending-buttons { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
-  & .lyrics-pending-card.is-bar { order: -1; display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
-  & .is-bar :is(.lyrics-pending-eyebrow, .lyrics-pending-meta) { font-size: var(--ds-font-caption); }
-  & .is-bar .lyrics-pending-info { flex: 1; display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; margin: 0; }
-  & .is-bar .lyrics-pending-title { font-size: var(--ds-font-body); }
-  & .is-bar .lyrics-pending-buttons { gap: 2px; }
 
   /* 歌词下面的一排：三秒不动就淡出，指针移上来或键盘走到时回来。 */
   & .lyrics-controls { display: none; position: relative; flex: none; margin-inline-start: -10px; padding-inline-end: var(--ds-space-6); transition: opacity var(--ds-t-slow) var(--ds-ease); }

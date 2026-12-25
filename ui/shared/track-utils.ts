@@ -244,11 +244,14 @@ function playbackFailureMessage(error: unknown, isPage: boolean = false): string
   }
   if (
     message.includes("failed with code 62002") ||
+    message.includes("failed with code 62012") ||
     message.includes("failed with code -404") ||
     message.includes("failed with code -403")
   ) {
     return `${subject}已被删除或设为私密`;
   }
+  if (message.includes("failed with code 87007") || message.includes("failed with code 87008")) return `${subject}是充电专属内容`;
+  if (message.includes("failed with code -10403")) return `${subject}仅限大会员或部分地区观看`;
   if (
     message.includes("no data.dash.audio") ||
     message.includes("dash.audio is empty") ||
@@ -270,6 +273,7 @@ function playbackFailureMessage(error: unknown, isPage: boolean = false): string
   if (message.includes("yt-dlp was not found")) return "未找到 yt-dlp";
   if (message.includes("guest for v_voucher")) return "B 站暂时限制了游客取流，请稍后重试，或放置 yt-dlp 启用兜底";
   if (
+    message.includes("audio CDN host is not allowed") ||
     message.includes("failed probe") ||
     message.includes("probe request failed") ||
     message.includes("probe returned") ||
@@ -281,6 +285,12 @@ function playbackFailureMessage(error: unknown, isPage: boolean = false): string
     return "音频源暂时连不上";
   }
   return `${subject}无法播放`;
+}
+
+/** 是不是视频自己放不了。断网、超时、受限和音频源的问题都不算，换个时间就能放。 */
+function isVideoFault(error: unknown): boolean {
+  return !/probe|CDN|HTTP 412|code -(?:412|352)\b|v_voucher|timed out|request failed/i.test(String(error))
+    && /已被删除|没有可播放的音频|充电专属|仅限/.test(playbackFailureMessage(error));
 }
 
 function unavailableTrackReason(error: unknown): string {
@@ -425,7 +435,7 @@ function formatDuration(seconds: number): string {
 }
 
 function formatHomeTrackDuration(seconds: number): string {
-  return seconds > 0 ? formatDuration(seconds) : "—";
+  return seconds > 0 ? formatDuration(seconds) : "";
 }
 
 function formatPlayCount(value: unknown): string {
@@ -462,4 +472,4 @@ function formatPubdate(value: unknown): string {
   ).padStart(2, "0")}`;
 }
 
-export { buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingIdentity, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };
+export { buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingIdentity, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, isVideoFault, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };

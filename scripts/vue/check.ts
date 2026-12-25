@@ -25,6 +25,7 @@ const vueImports: Record<string, string[]> = {
   "ui/features/immersive/components/ImmersivePlayer.vue": ["vue"],
   "ui/features/immersive/components/LyricsDisplay.vue": ["vue"],
   "ui/features/immersive/components/LyricsMatchPanel.vue": ["vue"],
+  "ui/features/immersive/components/LyricsEmpty.vue": ["vue"],
   "ui/features/home/components/HomeDiscovery.vue": ["vue"],
   "ui/features/home/components/HomeShelf.vue": ["vue"],
   "ui/features/pages/components/PagesList.vue": ["vue"],

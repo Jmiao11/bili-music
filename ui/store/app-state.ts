@@ -83,6 +83,8 @@ type HomeState = {
   channelDetail: boolean;
   recommendationOffset: number;
   spotlightBvid: string;
+  /** 本次运行里播放失败的视频（BV 小写），首页不再推荐。 */
+  unplayable: ReadonlySet<string>;
   feed: Record<FeedSource | "following", FeedView>;
   following: ReturnType<typeof normalizeTrack>[];
   newSongs: ReturnType<typeof normalizeTrack>[];
@@ -176,7 +178,7 @@ function isHomePopular(home: HomeSnapshot): boolean {
 
 function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreOptions = {}) {
   const initial: { interactions: ReturnType<typeof initialInteractions>; account: ReturnType<typeof initialAccountState>; recent: ReturnType<typeof initialRecentState>; lyricsDisplay: ReturnType<typeof initialLyricsDisplayState>; playbackMessages: ReturnType<typeof initialPlaybackMessagesState>; playbackSession: PlaybackSessionState; playbackRequest: PlaybackRequestState; playbackQueue: ReturnType<typeof initialPlaybackQueueState>; playbackDisplay: ReturnType<typeof initialPlaybackDisplayState>; playbackSettings: ReturnType<typeof initialPlaybackSettingsState>; settings: ReturnType<typeof initialSettingsState>; pages: ReturnType<typeof initialPagesState>; home: HomeState; header: ReturnType<typeof initialHeaderSearch>; search: ReturnType<typeof initialSearchState>; library: ReturnType<typeof initialLibraryState>; collection: ReturnType<typeof initialCollectionState> } = { interactions: initialInteractions(), account: initialAccountState(), recent: initialRecentState(), lyricsDisplay: initialLyricsDisplayState(), playbackMessages: initialPlaybackMessagesState(), collection: initialCollectionState(), home: {
-    channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "",
+    channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "", unplayable: new Set<string>(),
     channels: hydrateChannels(adapter),
     update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "" },
     following: [], feed: {following: emptyFeed(),ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
@@ -334,6 +336,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       },
       recommend(offset: number) { update({ recommendationOffset: offset }); },
       spotlight(bvid: string) { update({ spotlightBvid: bvid }); },
+      unplayable(bvid: string) { update({ unplayable: new Set(home().unplayable).add(bvid.toLowerCase()) }); },
     };
 
     function localDate(ms: number) {

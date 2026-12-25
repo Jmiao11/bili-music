@@ -7,7 +7,6 @@ import Icon from "../../../app/components/Icon.vue";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { LyricsDisplaySnapshot } from "../lyrics-display-state.ts";
 import { readLyricFrame, subscribeLyricFrame } from "../lyric-frame.ts";
-import { formatCandidateDuration } from "../lyric-timeline.ts";
 import type { PlaybackCallbacks } from "../../playback/root-playback.ts";
 import LyricsEmpty from "./LyricsEmpty.vue";
 import LyricsMatchPanel from "./LyricsMatchPanel.vue";
@@ -52,16 +51,11 @@ const showDeviationBanner = computed(() =>
   props.model.matchInfo?.recording === "originalSong" &&
   !props.model.userCalibrated && props.model.matchInfo.timelineSource !== "subtitle",
 );
-const showPendingCard = computed(() =>
-  props.visible &&
-  !props.model.matchPanelOpen &&
-  Boolean(props.model.bestCandidate),
-);
-const isEmpty = computed(() => !hasSyncedLyrics.value && !hasPlainLyrics.value && !showPendingCard.value);
+const isEmpty = computed(() => !hasSyncedLyrics.value && !hasPlainLyrics.value);
 const offsetActive = computed(() => props.model.offsetMs !== 0);
 
 const subtitles = computed(() => props.model.subtitles);
-const sources = computed(() => lyricsSources(subtitles.value).options);
+const sources = computed(() => lyricsSources(subtitles.value));
 const showSources = computed(() => props.visible && !isEmpty.value && !props.model.matchPanelOpen && sources.value.length > 0);
 const timingSource = computed(() => {
   const { userCalibrated, matchInfo, timeScale } = props.model;
@@ -211,33 +205,6 @@ const vSync = {};
         </div>
         <div class="lyrics-plain-scroll">
           <p v-for="(line, index) in model.plainLines" :key="index" class="lyrics-plain-line">{{ line }}</p>
-        </div>
-      </div>
-
-      <div v-if="showPendingCard && model.bestCandidate" class="lyrics-pending-card" :class="{ 'is-bar': hasSyncedLyrics }">
-        <span class="lyrics-pending-eyebrow">这是这首歌的歌词吗？</span>
-        <div class="lyrics-pending-info">
-          <strong class="lyrics-pending-title">
-            {{ model.bestCandidate.name }}
-            <span v-for="tag in model.bestCandidate.versionTags" :key="tag" class="lyrics-version-chip">{{ tag }}</span>
-          </strong>
-          <p class="lyrics-pending-meta">
-            <span v-if="model.bestCandidate.singer">{{ model.bestCandidate.singer }}</span>
-            <span v-if="formatCandidateDuration(model.bestCandidate.duration)"> · {{ formatCandidateDuration(model.bestCandidate.duration) }}</span>
-            <span v-for="source in model.bestCandidate.sourceLabels" :key="source" class="lyrics-source-chip">{{ source }}</span>
-          </p>
-        </div>
-        <div class="lyrics-pending-buttons">
-          <DsButton :size="hasSyncedLyrics ? 'sm' : 'md'" variant="solid" @click="callbacks.confirmBestLyricsCandidate()">
-            <Icon name="check" :size="14" />
-            <span>确认使用</span>
-          </DsButton>
-          <DsButton :size="hasSyncedLyrics ? 'sm' : 'md'" @click="callbacks.previewLyricsCandidate(model.bestCandidate)">
-            <Icon name="eye" :size="14" />
-            <span>预览</span>
-          </DsButton>
-          <DsButton :size="hasSyncedLyrics ? 'sm' : 'md'" @click="callbacks.openLyricsMatchPanel(false)">全部候选</DsButton>
-          <DsButton :size="hasSyncedLyrics ? 'sm' : 'md'" variant="quiet" @click="callbacks.rejectLyrics()">都不是</DsButton>
         </div>
       </div>
 

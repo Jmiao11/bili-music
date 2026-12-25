@@ -303,7 +303,7 @@ test("discovery sections render timestamps and start isolated real queues", asyn
     if (source === "ranking") assert.equal(list.querySelector("img")?.getAttribute("src")?.startsWith(thumbnail),true);
     if (source === "newSongs") {
       assert.equal(currentLabel(), oldLabel);
-      assert.equal(list.querySelector(".track-duration")?.textContent,"—");
+      assert.equal(list.querySelector(".track-duration")?.textContent,"");
       assert.equal(list.querySelector(".track-play")?.textContent,"—");
       h.store.actions.pages.remember(items[0].bvid,videoMeta);
       assert.equal(list.querySelector(".page-count-badge")?.textContent,"2P");
@@ -859,10 +859,23 @@ test("今日精选跳过跨栏目重复的 BV，完整轮换并保持原始播�
   await h.fire(h.doc.querySelector(".home-spotlight-next")!, "click");
   await h.fire(h.doc.querySelector(".home-spotlight-next")!, "click");
   assert.equal(title(), c.title);
-  await h.fire(h.doc.querySelector(".home-spotlight-play")!, "click");
+  const play = () => h.doc.querySelector<HTMLButtonElement>(".home-spotlight-play")!;
+  assert.equal(play().textContent, "播放");
+  await h.fire(play(), "click");
   const { queue, currentIndex } = h.store.getState().playbackQueue;
   assert.equal(currentIndex, 1);
   assert.equal(queue[currentIndex].bvid, c.bvid);
+  // 正在播放的那张有状态，再点是暂停，不会从头放。
+  assert.equal(h.doc.querySelectorAll(".home-spotlight.is-current").length, 1);
+  const count = h.calls.filter(call => call.command === "prepare_audio").length;
+  h.store.actions.playbackDisplay.setSessionState("playing");
+  assert.equal(play().textContent, "暂停");
+  assert.match(h.doc.querySelector(".home-spotlight-source")!.textContent!, /正在播放/);
+  await h.fire(play(), "click");
+  assert.equal(h.calls.filter(call => call.command === "prepare_audio").length, count);
+  // 播放失败的本次不再推荐。
+  h.store.actions.discovery.unplayable(c.bvid);
+  assert.ok(!titles().includes(c.title));
 });
 
 test("频道风控冷却与顶栏即时搜索共享，中途受限保留已得曲目并在冷却后恢复", async t => {

@@ -83,14 +83,14 @@ function diversePreview(tracks: readonly DiscoveryTrack[], offset: number, size:
 
 const PREVIEW = { ranking: 6, following: 6, newSongs: 6, recommended: 12, channel: 6 } as const;
 
-/** 同一首歌在首页只出现一次：最近播放（recent，BV 小写）和热门榜按原样显示，其他栏目让开它们，也互相让开。 */
-function homeContent(home: HomeSnapshot, recent: ReadonlySet<string> = new Set()) {
+/** 同一首歌在首页只出现一次：最近播放（recent，BV 小写）和热门榜按原样显示，其他栏目让开它们，也互相让开。blocked 是播不了的，只留在榜单里。 */
+function homeContent(home: HomeSnapshot, recent: ReadonlySet<string> = new Set(), blocked: ReadonlySet<string> = new Set()) {
   const ranking = entries(home, "ranking").slice(0, PREVIEW.ranking);
-  const used = new Set([...recent, ...ranking.map(entry => entry.track.bvid.toLowerCase())]);
+  const used = new Set([...recent, ...blocked, ...ranking.map(entry => entry.track.bvid.toLowerCase())]);
   const use = (rows: readonly DiscoveryTrack[]) => { for (const { bvid } of rows) used.add(bvid.toLowerCase()); };
 
   const unique = firstOccurrence();
-  const all = [...entries(home, "forYou"), ...entries(home, "newSongs"), ...entries(home, "ranking")].filter(entry => unique(entry.track));
+  const all = [...entries(home, "forYou"), ...entries(home, "newSongs"), ...entries(home, "ranking")].filter(entry => !blocked.has(entry.track.bvid.toLowerCase()) && unique(entry.track));
   const fresh = all.filter(entry => !used.has(entry.track.bvid.toLowerCase()));
   // 歌太少、全都在别处出现过时，精选仍要有内容。
   const candidates = fresh.length ? fresh : all;

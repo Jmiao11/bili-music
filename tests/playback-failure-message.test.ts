@@ -4,6 +4,7 @@ import { readFileSync } from "./helpers/module-syntax.ts";
 import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
+import { isVideoFault } from "../ui/shared/track-utils.ts";
 import { environmentFailure } from "../ui/features/playback/playback-policy.ts";
 
 const source = readFileSync(path.join(import.meta.dirname, "../ui/features/playback/playback-core.ts"), "utf8");
@@ -84,7 +85,7 @@ test("probe, request, and HTTP 412 failures report a temporary source outage", (
 
 test("unmatched errors keep the generic video or page subject", () => {
   const errors = [
-    "audio CDN host is not allowed: mbf909o.edge.mountaintoys.cn",
+    "Bilibili view response has no cid",
     "yt-dlp returned invalid audio metadata: stream result line is missing",
   ];
   for (const error of errors) {
@@ -128,4 +129,13 @@ test("environment failures are separated from failures of the song itself", () =
   for (const error of ["Bilibili view failed with code -404: 啥都木有", "Bilibili playurl failed with code -403: 访问权限不足", "Bilibili playurl response has no data.dash.audio",
     "all audio URLs for id 30232 failed probe: audio URL probe returned HTTP 403 Forbidden", "yt-dlp was not found. Set YT_DLP_PATH or place yt-dlp beside the executable.",
     "Bilibili rejected the cookie (login required). Export a fresh cookies.txt while logged in.", "all pages disabled by user"]) assert.equal(environmentFailure(error), "", error);
+});
+
+test("只有视频自身的问题才不再推荐；断网、超时、受限和音源探测失败都不算", () => {
+  for (const error of ["Bilibili view failed with code 62002: 稿件不可见", "Bilibili playurl failed with code 87007: 充电专属", "Bilibili playurl failed with code -10403: 地区限制",
+    "Bilibili playurl response has no data.dash.audio"]) assert.equal(isVideoFault(error), true, error);
+  for (const error of ["Bilibili view returned HTTP 412", "Bilibili view failed with code -412: 请求被拦截", "Bilibili view failed with code -352: 风控", "Bilibili asked the guest for v_voucher verification",
+    "yt-dlp request failed: timed out", "failed to fetch WBI keys: connection closed", "all audio URLs for id 30232 failed probe: audio URL probe returned HTTP 502 Bad Gateway",
+    "durl fallback unavailable: probe request failed", "audio CDN host is not allowed: example.com", "audio decode failed", "audio stream request failed",
+    "yt-dlp was not found. Set YT_DLP_PATH", "all pages disabled by user", "说不清的错误"]) assert.equal(isVideoFault(error), false, error);
 });

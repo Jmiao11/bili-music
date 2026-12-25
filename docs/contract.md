@@ -64,7 +64,7 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 ### 字幕和自动校准
 
-歌词页面可见时才调用 `list_subtitles`，传入 BV、CID、账号代际与登录状态。先以游客请求播放器字幕元数据，明确要求登录后才带当前账号重试。优先使用现有 WBI 密钥缓存，冷缓存沿用 yt-dlp 的 BV/CID 参数，不额外请求导航或身份接口。列表只返回语言、名称、AI 标志和登录要求。`get_subtitle_lines` 按该列表查找地址，禁止重定向和 Cookie，只接受 HTTPS 字幕源，下载上限 4 MiB。风控立即停止。
+歌词页面可见、小窗歌词打开，或为下一首提前准备时才调用 `list_subtitles`，传入 BV、CID、账号代际与登录状态。先以游客请求播放器字幕元数据，明确要求登录后才带当前账号重试。优先使用现有 WBI 密钥缓存，冷缓存沿用 yt-dlp 的 BV/CID 参数，不额外请求导航或身份接口。列表只返回语言、名称、AI 标志和登录要求。`get_subtitle_lines` 按该列表查找地址，禁止重定向和 Cookie，只接受 HTTPS 字幕源，下载上限 4 MiB。风控立即停止。
 
 `align_lyrics` 接收歌词比较副本、来源、绑定歌曲、版本倍率、时长及字幕标识。未传字幕行时只查本地结果。传入字幕后由 Rust 计算剩余倍率与毫秒偏移，`force` 绕过已缓存结果。原文证据不足时再尝试逐行翻译。仅 `reason=null` 可采用，显示时间为 `原始秒数 × 版本倍率 × 剩余倍率 + biasMs / 1000`。字幕自身按视频时间显示，切换显示来源不改变校准用的语言。`set_lyrics_offset` 始终代表手动选择。`restore_lyrics_timing` 用 `automatic=false` 锁定版本时间轴，`true` 解除锁定并遵循全局开关。
 
@@ -246,7 +246,8 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `search_lyrics_songs` | `Candidate[]` | 数组元素；`candidate.json`；不需要额外 fixture |
 | `get_lyrics_offset` | `number` | 基本类型；不需要额外 fixture |
 | `set_lyrics_offset` | `null` | null；不需要额外 fixture |
-| `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options，传本地曲名、分 P、秒数、来源和 AI 偏好。可选 recommendation 携带同 BV 推荐标题和已知歌手，禁止用上传者补歌手。手动绑定和缓存的已确认身份优先。推荐与 AI 提取仅用于检索。自动选择按歌名、歌手、版本、时长及实际时间轴筛选，在与最近有效时长差相距 3 秒内择优，优先逐字与翻译。score 仅用于手选列表排序。none 无结果，plain 仅无时间轴，error 来源故障，blocked 风控停止，candidates 需手选，skip 主动跳过，auto 自动绑定，bound 已有绑定。force 绕过候选否决和未命中缓存。matchInfo 与样例见[歌词匹配结果](#歌词匹配结果) |
+| `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options，传本地曲名、分 P、秒数、来源和 AI 偏好。可选 recommendation 携带同 BV 推荐标题和已知歌手，禁止用上传者补歌手。手动绑定和缓存的已确认身份优先。推荐与 AI 提取仅用于检索。自动选择按歌名、歌手、版本、时长及实际时间轴筛选，在与最近有效时长差相距 3 秒内择优，优先逐字与翻译。score 仅用于手选列表排序。两个来源同时查，先得到有把握的结果就返回，此时 more 为 true（没有时省略），前端可带 `options.more=true` 在后台再查一次：等所有来源查完，质量更高才更换自动绑定，自动 AI 也只在这一次运行。none 无结果，plain 仅无时间轴，error 来源故障，blocked 风控停止，candidates 需手选，skip 主动跳过，auto 自动绑定，bound 已有绑定。force 绕过候选否决和未命中缓存。matchInfo 与样例见[歌词匹配结果](#歌词匹配结果) |
+| `verify_lyrics_candidate` | `boolean` | 用字幕核对一条没把握的候选。时间轴对得上且至少 35% 的句子一致才记成自动匹配（`source` 为 `subtitle`），返回是否采用；用户手动选过或排除过的不改。不联网；不需要额外 fixture |
 | `set_lyrics_binding` | `null` | null；不需要额外 fixture |
 | `reject_lyrics_candidates` | `null` | 按 bvid、cid 记录本次展示的 songIds；不需要额外 fixture |
 | `get_recommendations` | `SavedRecommendations` | 数组元素；`search-video-none.json`, `search-video-some.json`；不需要额外 fixture |

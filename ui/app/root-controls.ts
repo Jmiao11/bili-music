@@ -13,6 +13,7 @@ type PageCallbacks = {
   channelBatch(offset: number, more: boolean): void;
   recommendationBatch(offset: number): void;
   nextSpotlight(bvid: string): void;
+  togglePlay(): void;
   playDiscovery(tracks: readonly CommandContract.SearchVideo[], index: number, shuffle?: boolean): void;
   queueNext(track: CommandContract.TrackSnapshotInput): void;
   addToPlaylist(track: CommandContract.TrackSnapshotInput): void;
@@ -53,6 +54,7 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   channelBatch: (offset, more) => pageHandlers.channelBatch?.(offset, more),
   recommendationBatch: offset => pageHandlers.recommendationBatch?.(offset),
   nextSpotlight: bvid => pageHandlers.nextSpotlight?.(bvid),
+  togglePlay: () => pageHandlers.togglePlay?.(),
   playDiscovery: (tracks, index, shuffle) => pageHandlers.playDiscovery?.(tracks, index, shuffle),
   queueNext: track => pageHandlers.queueNext?.(track),
   addToPlaylist: track => pageHandlers.addToPlaylist?.(track),

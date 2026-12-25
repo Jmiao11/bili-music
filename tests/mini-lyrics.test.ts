@@ -5,6 +5,7 @@ import { createApplicationStore } from "../ui/store/app-state.ts";
 // lyrics.ts 等模块在加载时读取浏览器环境；这里只用到其中的纯函数。
 Object.assign(globalThis, { window: Object.assign(new EventTarget(), { __TAURI__: { core: { invoke: async () => null } } }), document: { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, documentElement: { dataset: {}, style: { setProperty() {} } } } });
 const { findMiniLyrics, startMiniLyrics } = await import("../ui/mini/mini-lyrics.ts");
+const { certainNext, prepareNextLyrics } = await import("../ui/features/immersive/lyrics.ts");
 import { lyricText } from "../ui/mini/view-model.ts";
 
 const bvid = "BV1234567890", cid = 11;
@@ -16,28 +17,31 @@ const outcome = (status: string, state: "confirmed" | "pending" | "unknown" = "c
 });
 const human = { language: "zh-CN", label: "中文", ai: false }, english = { language: "en", label: "English", ai: false }, ai = { language: "ai-zh", label: "中文（自动生成）", ai: true };
 
-function setup({ music = outcome("none") as unknown, choices = [] as unknown[], stored = {} as Record<string, string>, fail = "" } = {}) {
+function setup({ music = outcome("none") as unknown, choices = [] as unknown[], stored = {} as Record<string, string>, fail = "", verify = "" } = {}) {
   const calls: { command: string; args: Record<string, unknown> }[] = [];
-  let origin = 0;
+  let origin = 0, verified = false;
   const store = createApplicationStore({ invoke: async () => { throw Error("unexpected"); }, setTimeout: () => 0, clearTimeout() {}, report() {} });
   const invoke = (async (command: string, args: Record<string, unknown>) => {
     calls.push({ command, args });
     if (command === fail) throw Error("字幕请求受限");
-    if (command === "resolve_lyrics") return music;
+    if (command === "resolve_lyrics") return verified ? outcome("bound") : music;
+    if (command === "get_lyrics_by_id") return { lines: [line(1, "一"), line(5, "二"), line(9, "三")] };
+    if (command === "verify_lyrics_candidate") return verified = (args.candidate as { song_id: string }).song_id === verify;
     if (command === "list_subtitles") return { needLogin: false, choices };
-    return [{ time: origin + 2, end: origin + 4, text: args.ai ? "AI 字幕" : `字幕 ${args.language}` }, { time: origin + 10, end: origin + 12, text: "第二句" }];
+    return [{ time: origin + 2, end: origin + 4, text: args.ai ? "AI 字幕" : `字幕 ${args.language}` }, { time: origin + 10, end: origin + 12, text: "第二句" }, { time: origin + 14, end: origin + 15, text: "第三句" }];
   }) as CommandInvoke;
-  const storage = { getItem: (key: string) => stored[key] ?? null };
-  const find = () => findMiniLyrics({ invoke, storage, readStore: () => store, bvid, cid, valid: () => true });
-  return { calls, store, invoke, find, offset(value: number) { origin = value; }, commands: () => calls.map(call => call.command) };
+  const storage = { getItem: (key: string) => stored[key] ?? null }, shown: (string | undefined)[] = [];
+  const find = (via = invoke, valid = () => true) => findMiniLyrics({ invoke: via, storage, readStore: () => store, bvid, cid, valid, emit: lyrics => { shown.push(lyrics?.lines[0].text); } });
+  return { calls, shown, store, invoke, find, offset(value: number) { origin = value; }, commands: () => calls.map(call => call.command) };
 }
 
-test("已确认的歌词直接用，不再请求字幕；倍率和偏移一起带上", async () => {
+test("歌词和字幕同时找，已确认的歌词优先；倍率和偏移一起带上", async () => {
   for (const status of ["auto", "bound"]) {
     const h = setup({ music: outcome(status), choices: [human] });
     assert.deepEqual(await h.find(), { lines: [line(1, "歌词一")], timeScale: 1.02, offsetMs: 300, ai: false });
-    assert.deepEqual(h.commands(), ["resolve_lyrics"]);
-    assert.equal(h.calls[0].args.force, false);
+    assert.deepEqual(h.commands().slice(0, 2), ["list_subtitles", "resolve_lyrics"]);
+    assert.equal(h.calls[1].args.force, false);
+    assert.equal(h.shown.at(-1), "歌词一");
   }
 });
 
@@ -45,14 +49,23 @@ test("拿不准时先用人工字幕，没有才用带标记的 AI 字幕", asyn
   for (const music of [outcome("candidates", "pending"), outcome("auto", "pending"), outcome("plain"), outcome("none")]) {
     const h = setup({ music, choices: [ai, english, human] }), found = await h.find();
     assert.equal(found?.ai, false);
-    // 两句之间空得久，补一个空行回到歌名；最后一句结束后也一样。
-    assert.deepEqual(found?.lines, [line(2, "字幕 zh-CN"), line(4, ""), line(10, "第二句"), line(12, "")]);
-    assert.deepEqual(h.commands(), ["resolve_lyrics", "list_subtitles", "get_subtitle_lines"]);
+    // 两句之间空得久，补一个空行回到歌名；。
+    assert.deepEqual(found?.lines, [line(2, "字幕 zh-CN"), line(4, ""), line(10, "第二句"), line(14, "第三句"), line(15, "")]);
+    assert.deepEqual(h.commands(), ["list_subtitles", "resolve_lyrics", "get_subtitle_lines"]);
   }
   const h = setup({ choices: [ai] }), found = await h.find();
   assert.equal(found?.ai, true); assert.equal(found?.lines[0].text, "AI 字幕");
   assert.equal(h.commands().filter(command => command === "list_subtitles").length, 1);
   assert.equal(await setup().find(), null);
+});
+
+test("和沉浸页一样用字幕核对候选，对得上就换成正式歌词", async () => {
+  const candidate = { song_id: "7", name: "歌", singer: "人", duration: 60 };
+  const music = { ...outcome("candidates", "pending"), lyrics: null, candidates: [{ candidate, score: .7 }] };
+  const h = setup({ music, choices: [human], verify: "7" });
+  assert.equal((await h.find())?.lines[0].text, "歌词一");
+  assert.deepEqual(h.commands(), ["list_subtitles", "resolve_lyrics", "get_subtitle_lines", "get_lyrics_by_id", "verify_lyrics_candidate", "resolve_lyrics"]);
+  assert.equal((await setup({ music, choices: [human] }).find())?.lines[0].text, "字幕 zh-CN");
 });
 
 test("手动选过的来源排在最前；纯音乐不用 AI 字幕", async () => {
@@ -72,6 +85,62 @@ test("手动选过的来源排在最前；纯音乐不用 AI 字幕", async () =
   assert.equal((await setup({ music, choices: [human] }).find())?.ai, false);
 });
 
+test("歌词慢时先送字幕，歌词到了再换；后台补查到更好的再换一次，切歌后不再送", async () => {
+  const run = async (stored = {}, valid = () => true) => {
+    const h = setup({ choices: [human], stored });
+    let release = (_value: unknown) => {};
+    const slow = new Promise(resolve => { release = resolve; });
+    const via = (async (command: string, args: Record<string, unknown>) => {
+      if (command !== "resolve_lyrics") return (h.invoke as unknown as (command: string, args: unknown) => Promise<unknown>)(command, args);
+      if ((args.options as { more?: boolean }).more) return { ...outcome("auto"), song_id: "q2", lyrics: { hasLyric: true, lines: [line(1, "更好的")] } };
+      return slow;
+    }) as CommandInvoke;
+    const finding = h.find(via, valid);
+    await new Promise(setImmediate);
+    return { h, finding, release };
+  };
+  const first = await run();
+  assert.deepEqual(first.h.shown, ["字幕 zh-CN"]);
+  first.release({ ...outcome("auto"), more: true });
+  assert.equal((await first.finding)?.lines[0].text, "更好的");
+  assert.deepEqual(first.h.shown, ["字幕 zh-CN", "歌词一", "更好的"]);
+
+  let current = true;
+  const switched = await run({}, () => current);
+  current = false; switched.release(outcome("auto")); await switched.finding;
+  assert.deepEqual(switched.h.shown, ["字幕 zh-CN"]);
+
+  // 指定要正式歌词的，字幕不抢先。
+  const wanted = await run({ [`bilibili-music.lyrics-source:${bvid}:${cid}`]: "music" });
+  assert.deepEqual(wanted.h.shown, []);
+  wanted.release(outcome("auto")); await wanted.finding;
+  assert.deepEqual(wanted.h.shown, ["歌词一"]);
+});
+
+test("只替确定的下一首提前找歌词和字幕，不重复、不多要", async () => {
+  const song = (n: number) => ({ bvid: `BV00000000${n}0`, title: `歌${n}`, uploader: "人", thumbnailUrl: "", durationSeconds: 100 });
+  const h = setup({ choices: [human] }), { store } = h, queue = store.actions.playbackQueue;
+  const pages = (count: number) => ({ videos: count, pages: Array.from({ length: count }, (_, index) => ({ cid: 90 + index, page: index + 1, part: "", duration: 100 })), cached_at: 0 });
+  let cached: Record<string, unknown> = { [song(2).bvid]: pages(1) };
+  const via = (async (command: string, args: Record<string, unknown>) => {
+    const result = await (h.invoke as unknown as (command: string, args: unknown) => Promise<unknown>)(command, args);
+    return command === "get_cached_video_pages" ? cached : result;
+  }) as CommandInvoke;
+  const run = async () => { h.calls.length = 0; await prepareNextLyrics(via, store.getState()); return h.commands().sort(); };
+  queue.replaceQueue([song(1), song(2)]); queue.selectIndex(0, false, null);
+  assert.deepEqual(await run(), ["get_cached_video_pages", "get_subtitle_lines", "list_subtitles", "resolve_lyrics"]);
+  const { args } = h.calls.find(call => call.command === "resolve_lyrics")!;
+  assert.deepEqual([args.bvid, args.cid, (args.options as { title: string }).title], [song(2).bvid, 90, "歌2"]);
+  cached = { [song(2).bvid]: pages(2) }; assert.deepEqual(await run(), ["get_cached_video_pages"]);
+  cached = {}; assert.deepEqual(await run(), ["get_cached_video_pages"]);
+  queue.selectIndex(1, false, null); if (store.getState().playbackQueue.loopMode !== "list") assert.deepEqual(await run(), []);
+  queue.selectIndex(0, false, null);
+  const state = store.getState(), playing = (extra: object) => ({ ...state, playbackQueue: { ...state.playbackQueue, ...extra } });
+  assert.equal(certainNext(playing({ shuffle: true })), undefined);
+  assert.equal(certainNext(playing({ loopMode: "single" })), undefined);
+  assert.equal(certainNext(state)?.bvid, song(2).bvid);
+});
+
 test("小窗歌词去掉首尾音符，只有符号的当空行", () => {
   for (const [text, expected] of [["♪ 发如雪 ♪", "发如雪"], ["♫～ La la ～♫", "La la"], ["🎵 你好 🎶", "你好"], ["♪♪♪", ""], ["……", ""], ["(Oh) 你好 #1", "(Oh) 你好 #1"], ["", ""]]) assert.equal(lyricText(text), expected);
 });
@@ -79,7 +148,7 @@ test("小窗歌词去掉首尾音符，只有符号的当空行", () => {
 test("字幕受限后立即停止，换账号之前不再自动请求", async () => {
   const h = setup({ choices: [human, ai], fail: "list_subtitles" });
   assert.equal(await h.find(), null);
-  assert.deepEqual(h.commands(), ["resolve_lyrics", "list_subtitles"]);
+  assert.deepEqual(h.commands(), ["list_subtitles", "resolve_lyrics"]);
   const next = setup({ choices: [human] });
   assert.equal(await next.find(), null);
   assert.deepEqual(next.commands(), ["resolve_lyrics"]);
@@ -89,7 +158,7 @@ test("只在开关打开时匹配；切歌先清空，迟到的结果不送出",
   const h = setup(), target = Object.assign(new EventTarget(), { localStorage: { getItem: () => null as string | null } });
   const sent: unknown[] = [], waiting: { bvid: string; resolve(value: unknown): void }[] = [];
   const session = startMiniLyrics({ invoke: h.invoke, window: target as unknown as Window, readStore: () => h.store, send: payload => { sent.push(payload); },
-    find: (({ bvid }: { bvid: string }) => new Promise(resolve => waiting.push({ bvid, resolve }))) as unknown as typeof findMiniLyrics });
+    find: (({ bvid, emit }: { bvid: string; emit(value: unknown): void }) => { waiting.push({ bvid, resolve: emit }); return Promise.resolve(); }) as unknown as typeof findMiniLyrics });
   const change = (bvid: string) => target.dispatchEvent(Object.assign(new Event("bili-track-changed"), { detail: { bvid, cid: bvid ? 1 : 0 } }));
   assert.deepEqual([sent, waiting.length], [[], 0]);
   change("BV1"); change("BV1"); change("BV2");

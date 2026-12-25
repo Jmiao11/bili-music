@@ -251,6 +251,7 @@ fn main() {
                 account::subtitles::get_subtitle_lines,
                 lyrics::timing::restore_lyrics_timing,
                 lyrics::timing::align_lyrics,
+                lyrics::timing::verify_lyrics_candidate,
                 lyrics::get_lyrics_offset,
                 lyrics::set_lyrics_offset,
                 commands::media::resolve_lyrics,
@@ -409,6 +410,7 @@ let unicode = '中'; // 中文 comment
             let source = match path {
                 "src/lib.rs" => include_str!("../../src/lib.rs"),
                 "src-tauri/src/guest_playurl.rs" => include_str!("guest_playurl.rs"),
+                "src-tauri/src/proxy.rs" => include_str!("proxy.rs"),
                 other => panic!("unexpected Rust source: {other}"),
             };
             let source = without_rust_comments(source);

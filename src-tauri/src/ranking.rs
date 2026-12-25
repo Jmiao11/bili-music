@@ -297,6 +297,28 @@ struct RankingV2Item {
     duration: Option<u64>,
     stat: Option<RankingStat>,
     pubdate: Option<serde_json::Value>,
+    #[serde(default)]
+    rights: serde_json::Value,
+    #[serde(default)]
+    redirect_url: serde_json::Value,
+    #[serde(default)]
+    is_upower_exclusive: serde_json::Value,
+}
+
+/// 游客一定取不到完整音频的视频：充电专属、付费，或者会跳转到番剧影视页。字段缺了当能播。
+fn needs_payment(
+    rights: &serde_json::Value,
+    redirect_url: &serde_json::Value,
+    upower: &serde_json::Value,
+) -> bool {
+    let on = |value: &serde_json::Value| value == true || value.as_i64().is_some_and(|n| n > 0);
+    on(upower)
+        || ["pay", "ugc_pay", "arc_pay"]
+            .iter()
+            .any(|key| on(&rights[*key]))
+        || redirect_url
+            .as_str()
+            .is_some_and(|url| !url.trim().is_empty())
 }
 
 pub(crate) fn negative_title(title: &str) -> bool {
@@ -311,10 +333,11 @@ impl RankingV2Item {
         self.pubdate.as_ref()?.as_u64().filter(|at| *at > 0)
     }
     fn is_song(&self) -> bool {
-        ![self.tname.as_deref(), self.tnamev2.as_deref()]
-            .into_iter()
-            .flatten()
-            .any(|name| matches!(name, "乐评盘点" | "音乐教学"))
+        !needs_payment(&self.rights, &self.redirect_url, &self.is_upower_exclusive)
+            && ![self.tname.as_deref(), self.tnamev2.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(|name| matches!(name, "乐评盘点" | "音乐教学"))
             && !self.title.as_deref().is_some_and(negative_title)
     }
 }
@@ -421,6 +444,25 @@ mod tests {
             .is_empty());
         }
     }
+    #[test]
+    fn skips_videos_that_guests_cannot_play() {
+        for edits in [
+            serde_json::json!({"rights":{"arc_pay":1}}),
+            serde_json::json!({"rights":{"ugc_pay":1}}),
+            serde_json::json!({"rights":{"pay":1}}),
+            serde_json::json!({"is_upower_exclusive":true}),
+            serde_json::json!({"redirect_url":"https://www.bilibili.com/bangumi/play/ep1"}),
+        ] {
+            assert!(popular_tracks(vec![candidate(1, edits)]).is_empty());
+        }
+        for edits in [
+            serde_json::json!({"rights":{"pay":0,"elec":1,"arc_pay":0},"redirect_url":"","is_upower_exclusive":false}),
+            serde_json::json!({"rights":null,"redirect_url":null}),
+        ] {
+            assert_eq!(popular_tracks(vec![candidate(1, edits)]).len(), 1);
+        }
+    }
+
     #[test]
     fn duration_boundaries() {
         for (duration, count) in [(59, 0), (60, 1), (600, 1), (601, 0)] {

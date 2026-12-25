@@ -179,6 +179,11 @@ test("five real failed collection audio units consume five slots and apply the e
     assert.equal(h.store.getState().playbackRequest.consecutiveResolveFailures, 5);
     assert.match(h.doc.querySelector("#status")?.textContent ?? "", /多首无法播放，已停止/);
     assert.equal(h.store.getState().playbackQueue.history.length, 0);
+    // 说不清原因的失败不影响首页推荐，视频自身的问题才算。
+    assert.equal(h.store.getState().home.unplayable.size, 0);
+    h.reply(async (command, args) => { if (command === "prepare_audio") throw Error("Bilibili view failed with code 62002: 稿件不可见"); return h.baseReply(command, args); });
+    h.start(); await h.microtasks();
+    assert.ok(h.store.getState().home.unplayable.size > 0);
   } finally { h.dispose(); }
 });
 

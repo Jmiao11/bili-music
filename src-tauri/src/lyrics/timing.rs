@@ -73,6 +73,72 @@ pub(crate) async fn restore_lyrics_timing(
     )
 }
 
+/// 用字幕核对没把握的候选。明显是同一首歌就记成自动匹配，返回是否采用；不联网。
+#[tauri::command]
+pub(crate) async fn verify_lyrics_candidate(
+    bvid: String,
+    cid: i64,
+    candidate: Candidate,
+    lyrics: Vec<LyricLine>,
+    captions: Vec<LyricLine>,
+    duration: f64,
+) -> Result<bool, String> {
+    if !is_safe_song_id(&bvid) || cid <= 0 || !is_safe_song_id(&candidate.song_id) {
+        return Err("无效的歌词候选".into());
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        alignment::align_either(&lyrics, &captions, 1., duration)
+    })
+    .await
+    .map_err(|_| "核对歌词失败")?;
+    if !alignment::same_song(&result) {
+        return Ok(false);
+    }
+    let guard = storage::lock_storage()?;
+    adopt_verified(&guard, &bvid, cid, candidate)
+}
+
+fn adopt_verified(
+    guard: &StorageGuard,
+    bvid: &str,
+    cid: i64,
+    candidate: Candidate,
+) -> Result<bool, String> {
+    let key = offset_key(bvid, cid);
+    let file =
+        crate::library::read_json_or_default::<LyricsBindingsFile>(guard, &bindings_path()?)?;
+    // 核对期间用户可能已经自己选了，或者说过都不是。
+    if file
+        .bindings
+        .get(&key)
+        .is_some_and(|b| !b.song_id.is_empty() && !b.automatic())
+        || file
+            .rejected
+            .get(&key)
+            .is_some_and(|ids| ids.contains(&candidate.song_id))
+    {
+        return Ok(false);
+    }
+    write_auto_binding(
+        guard,
+        bvid,
+        cid,
+        LyricsBinding {
+            song_id: candidate.song_id,
+            song_name: candidate.name,
+            singer: candidate.singer,
+            source: CAPTION_SOURCE.into(),
+            confidence: 1.,
+            checked_at: unix_now(),
+        },
+        &match_info::MatchInfo {
+            recording: match_info::Recording::SameRecording,
+            ..Default::default()
+        },
+    )?;
+    Ok(true)
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Target {
@@ -152,43 +218,12 @@ pub(crate) async fn align_lyrics(
         return Ok(None);
     };
     let (target, result) = tauri::async_runtime::spawn_blocking(move || {
-        let mut result = alignment::align(
+        let result = alignment::align_either(
             &target.lyrics,
             &captions,
             target.version_scale,
             target.duration,
-            Some(alignment::SCALE_RANGE),
         );
-        if result.reason.as_deref() == Some("insufficient") {
-            let translated: Vec<_> = target
-                .lyrics
-                .iter()
-                .filter_map(|l| {
-                    let text = l
-                        .translation
-                        .as_ref()
-                        .filter(|s| !s.is_empty() && *s != &l.text)?;
-                    Some(LyricLine {
-                        time: l.time,
-                        text: text.clone(),
-                        translation: None,
-                        words: None,
-                    })
-                })
-                .collect();
-            if translated.len() >= 3 {
-                let alternate = alignment::align(
-                    &translated,
-                    &captions,
-                    target.version_scale,
-                    target.duration,
-                    Some(alignment::SCALE_RANGE),
-                );
-                if alternate.reason.as_deref() != Some("insufficient") {
-                    result = alternate;
-                }
-            }
-        }
         (target, result)
     })
     .await
@@ -291,6 +326,90 @@ mod tests {
         fs::write(&path, "broken").unwrap();
         assert!(restore_lyrics_timing(bv.into(), 1, true).await.is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "broken");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn captions_adopt_the_right_candidate_but_never_override_the_user() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        storage::set_test_root(root.clone());
+        fs::create_dir_all(&root).unwrap();
+        let bv = "BV1234567890";
+        let rows = |texts: &[&str], shift: f64| -> Vec<LyricLine> {
+            texts
+                .iter()
+                .enumerate()
+                .map(|(i, text)| LyricLine {
+                    time: 10. + i as f64 * 8. + shift,
+                    text: (*text).into(),
+                    translation: None,
+                    words: None,
+                })
+                .collect()
+        };
+        let song = [
+            "风吹过树梢轻轻哼着旋律",
+            "当熟悉的歌再次响起",
+            "把每段旅程写进音符里",
+            "沿着星光找到你的方向",
+            "愿所有等待都有回响",
+            "让远方的灯火照亮归途",
+            "我在四季的尽头等你",
+            "请把心事交给晚风",
+        ];
+        let other = [
+            "城市把灯一盏盏收起",
+            "电台里剩下沙沙的雨",
+            "我数着高架的弧线",
+            "像数你没寄的信",
+            "夜航的船没有岸",
+            "只有月亮在掌舵",
+            "你睡着的那座城",
+            "正好亮着一盏灯",
+        ];
+        let candidate = |id: &str| Candidate {
+            instrumental: false,
+            song_id: id.into(),
+            name: "合成歌曲".into(),
+            singer: "歌手".into(),
+            duration: 80,
+        };
+        let verify = |cid, id: &str, lyrics: &[&str]| {
+            verify_lyrics_candidate(
+                bv.into(),
+                cid,
+                candidate(id),
+                rows(lyrics, 0.),
+                rows(&song, 1.5),
+                90.,
+            )
+        };
+        let bound = |cid| {
+            crate::library::read_json_or_default::<LyricsBindingsFile>(
+                &storage::lock_storage().unwrap(),
+                &bindings_path().unwrap(),
+            )
+            .unwrap()
+            .bindings
+            .get(&offset_key(bv, cid))
+            .map(|b| (b.song_id.clone(), b.automatic()))
+        };
+        assert!(!verify(1, "11", &other).await.unwrap());
+        // 只对上开头两句的串烧不算。
+        let medley = [&song[..2], &other[..]].concat();
+        assert!(!verify(1, "12", &medley).await.unwrap());
+        assert_eq!(bound(1), None);
+        assert!(verify(1, "13", &song).await.unwrap());
+        assert_eq!(bound(1), Some(("13".into(), true)));
+
+        set_lyrics_binding(bv.into(), 2, "21".into(), "手选".into(), "歌手".into())
+            .await
+            .unwrap();
+        assert!(!verify(2, "22", &song).await.unwrap());
+        assert_eq!(bound(2), Some(("21".into(), false)));
+        reject_lyrics_candidates(bv.into(), 3, vec!["31".into()]).unwrap();
+        assert!(!verify(3, "31", &song).await.unwrap());
+        assert_eq!(bound(3), None);
         fs::remove_dir_all(root).unwrap();
     }
 }

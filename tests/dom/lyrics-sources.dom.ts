@@ -584,7 +584,7 @@ function calibrationButton(h: PlaybackFixture, text: string) {
   return button;
 }
 
-test("subtitles wait for lyrics, preserve the original text, compose only the residual scale and copy safe details", async t => {
+test("subtitles only load while visible, preserve the original text, compose only the residual scale and copy safe details", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const gate = deferred();
   let copied = "";
@@ -666,7 +666,7 @@ test("manual zero wins an in-flight alignment, survives replay, and only restori
   assert.equal(model().offsetMs, 45000);
 });
 
-test("automatic display prefers human subtitles and only shows AI after opting in, with native seek times", async t => {
+test("没有歌词时自动先用人工字幕，没有才用带标记的 AI 字幕；纯音乐不用", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   h.reply(async (command, args) => {
     if (command === "resolve_lyrics") return { status: "none", lyrics: null, offset_ms: 1000 };
@@ -685,17 +685,14 @@ test("automatic display prefers human subtitles and only shows AI after opting i
   assert.equal(h.media.currentTime, 12);
   assert.equal(model().activeIndex, 1);
   changeTrack(h, track(1).bvid, 22); await h.microtasks();
-  assert.equal(model().lines.length, 0);
-  assert.equal(h.calls.filter(c => c.command === "get_subtitle_lines").length, 1);
-  // 提示、AI 字幕和手动匹配在同一组里，左栏保持居中。
-  const footer = h.doc.querySelector(".is-centered .immersive-centered-footer")!;
-  assert.match(footer.textContent ?? "", /暂无歌词.*查看 B 站 AI 字幕.*手动匹配.*重新匹配/s);
-  await h.fire(footer.querySelector(".lyrics-ai-subtitle")!, "click");
-  assert.ok(!h.doc.querySelector(".immersive-content.is-centered"));
   assert.equal(model().lines[0].text, "生成");
+  assert.equal(h.node("lyrics-source").textContent?.trim(), "B 站 AI 字幕 · 中文自动");
+  assert.equal(h.window.localStorage.getItem("bilibili-music.subtitle-language"), null, "自动选的不记成偏好");
+  h.reply(async command => command === "resolve_lyrics" ? { status: "skip", lyrics: null, offset_ms: 0 }
+    : command === "list_subtitles" ? { choices: [ai] } : responses()(command));
   changeTrack(h, track(2).bvid, 33); await h.microtasks();
-  assert.equal(model().subtitles.active?.ai, true);
-  assert.equal(h.window.localStorage.getItem("bilibili-music.subtitle-language"), "ai:ai-zh");
+  assert.equal(model().lines.length, 0);
+  assert.ok(h.doc.querySelector(".is-centered .immersive-centered-footer .lyrics-find"));
 });
 
 test("stale alignments cannot cross a part, a playback ABA, account replacement, rebinding or dismissal", async t => {
@@ -783,33 +780,50 @@ test("歌词菜单显示实际来源，手动选择按视频和分 P 保留，�
   assert.equal(h.node("lyrics-lines").textContent, "生成");
 });
 
-test("待确认时先显示人工字幕，一键确认改用歌词，没有人工字幕时待确认卡优先于已许可的 AI", async t => {
+test("用字幕核对没把握的候选：对得上换成正式歌词，对不上继续用字幕，受限立即停", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
-  const candidate = { song_id: "lrclib-123", name: "候选", singer: "甲", duration: 180 };
-  h.window.localStorage.setItem("bilibili-music.subtitle-language", "ai:ai-zh");
+  const candidate = (id: string) => ({ song_id: id, name: "候选" + id, singer: "甲", duration: 180 });
+  let adopted = "", limited = false;
+  const cues = ["第一句", "第二句", "第三句"].map((text, index) => ({ time: index * 5, end: index * 5 + 3, text }));
   h.reply(async (command, args) => {
-    if (command === "resolve_lyrics") return { status: "candidates", candidates: [{ candidate }],
-      matchInfo: { identity: { state: "pending", bestCandidate: candidate } } };
-    if (command === "list_subtitles") return { choices: args.cid === 11 ? [ai, human] : [ai] };
-    if (command === "get_subtitle_lines") return [{ time: 0, end: 2, text: args.ai ? "生成" : "人工" }];
-    if (command === "get_lyrics_by_id") return { hasLyric: true, lines: [{ time: 0, text: "确认歌词" }] };
-    if (command === "align_lyrics") return aligned;
+    if (command === "resolve_lyrics") return adopted ? { ...musicResult, status: "bound", song_id: adopted }
+      : { status: "candidates", offset_ms: 0, lyrics: null, candidates: ["1", "2"].map(id => ({ candidate: candidate(id) })), matchInfo: { identity: { state: "pending", bestCandidate: candidate("1") } } };
+    if (command === "list_subtitles") return { choices: [ai, human] };
+    if (command === "get_subtitle_lines") return cues;
+    if (command === "get_lyrics_by_id") { if (limited) throw Error("歌词请求受限"); return { hasLyric: true, lines: cues.map(({ time, text }) => ({ time, text: text + args.songId })) }; }
+    if (command === "verify_lyrics_candidate") {
+      const { candidate: { song_id }, captions } = args as CommandMap["verify_lyrics_candidate"]["args"];
+      assert.deepEqual(captions.map(line => line.text), ["第一句", "第二句", "第三句"]);
+      if (song_id !== "2" || args.cid !== 11) return false;
+      adopted = song_id; return true;
+    }
+    if (command === "align_lyrics") return null;
     return responses()(command);
   });
+  const count = (command: string) => h.calls.filter(call => call.command === command).length;
   openImmersive(h);
-  changeTrack(h, track(1).bvid, 11); await h.microtasks();
-  assert.equal(h.node("lyrics-source").textContent?.trim(), "B 站字幕 · 中文自动");
-  assert.equal(h.node("lyrics-lines").textContent, "人工");
-  const confirm = h.doc.querySelector<HTMLButtonElement>(".lyrics-pending-card button")!;
-  assert.match(confirm.textContent!, /确认使用/);
-  await h.fire(confirm, "click");
-  assert.equal(h.node("lyrics-lines").textContent, "确认歌词");
-  assert.match(h.node("lyrics-source").textContent!, /LRCLIB · 逐行/);
+  changeTrack(h, track(1).bvid, 11); await h.microtasks(); await h.microtasks();
+  assert.equal(count("verify_lyrics_candidate"), 2);
+  assert.equal(h.node("lyrics-source").textContent?.trim(), "QQ 音乐 · 逐字自动");
   assert.equal(h.doc.querySelector(".lyrics-pending-card"), null);
-  changeTrack(h, track(1).bvid, 22); await h.microtasks();
-  assert.ok(h.doc.querySelector(".lyrics-pending-card"));
-  assert.equal(h.node("lyrics-lines").textContent, "");
-  assert.equal(h.calls.filter(call => call.command === "get_subtitle_lines").length, 1);
+
+  adopted = "";
+  changeTrack(h, track(1).bvid, 22); await h.microtasks(); await h.microtasks();
+  assert.equal(count("verify_lyrics_candidate"), 4);
+  assert.equal(h.node("lyrics-lines").textContent, "第一句第二句第三句");
+  assert.equal(h.node("lyrics-source").textContent?.trim(), "B 站字幕 · 中文自动");
+
+  limited = true;
+  const fetched = count("get_lyrics_by_id");
+  changeTrack(h, track(1).bvid, 33); await h.microtasks(); await h.microtasks();
+  assert.equal(count("get_lyrics_by_id"), fetched + 1);
+  assert.equal(h.node("lyrics-lines").textContent, "第一句第二句第三句");
+
+  // 用户手动选了字幕，就不再核对。
+  limited = false;
+  h.window.localStorage.setItem(`bilibili-music.lyrics-source:${track(1).bvid}:44`, "human:zh-Hans");
+  changeTrack(h, track(1).bvid, 44); await h.microtasks(); await h.microtasks();
+  assert.equal(count("verify_lyrics_candidate"), 4);
 });
 
 test("旧字幕偏好迁到对应分 P，迟到的字幕不能覆盖新选择", async t => {
@@ -865,4 +879,77 @@ test("左栏等歌词和字幕都有结论才居中，等待期间不来回切",
   lyrics[1].resolve({ status: "auto", offset_ms: 0, lyrics: { hasLyric: true, lines: [{ time: 0, text: "有歌词" }] } }); await h.microtasks();
   assert.equal(centered(), false);
   assert.deepEqual(seen, [false, true, false]);
+});
+
+const captionRows = [{ time: 0, end: 9, text: "字幕一" }, { time: 10, end: 19, text: "字幕二" }, { time: 20, end: 29, text: "字幕三" }];
+const official = (songId: string, text: string, extra = {}) => ({ status: "auto", song_id: songId, offset_ms: 0, matchInfo: { timeScale: 1, source: "vkeys", identity: { state: "confirmed" } },
+  lyrics: { hasLyric: true, lines: [0, 10, 20].map((time, index) => ({ time, text: text + index })) }, ...extra });
+
+async function captionFixture(more: () => unknown = () => official("1", "正式")) {
+  const h = await playbackFixture(), lyrics: ReturnType<typeof deferred>[] = [];
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") {
+      if ((args as CommandMap["resolve_lyrics"]["args"]).options.more) return more();
+      lyrics.push(deferred()); return lyrics.at(-1)!.promise;
+    }
+    if (command === "list_subtitles") return { choices: [human] };
+    if (command === "get_subtitle_lines") return captionRows;
+    if (command === "align_lyrics") return null;
+    return responses()(command);
+  });
+  const at = async (time: number) => { h.media.currentTime = time; h.audio.dispatchEvent(new h.window.Event("timeupdate")); await h.microtasks(); };
+  h.media.paused = false;
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks(); await at(3);
+  const text = () => h.node("lyrics-lines").textContent;
+  return { h, lyrics, at, text, count: (command: string) => h.calls.filter(call => call.command === command).length };
+}
+
+test("字幕先显示，有把握的歌词等换句再换；补查到更好的也等换句", async t => {
+  let further = 0;
+  const f = await captionFixture(() => { further++; return official("2", "更好"); }); t.after(f.h.dispose);
+  assert.equal(f.text(), "字幕一字幕二字幕三");
+  f.lyrics[0].resolve(official("1", "正式", { more: true })); await f.h.microtasks(); await f.at(5);
+  assert.equal(f.text(), "字幕一字幕二字幕三");
+  await f.at(10.5);
+  assert.equal(f.text(), "正式0正式1正式2");
+  assert.equal(f.h.store.getState().lyricsDisplay.activeIndex, 1);
+  assert.equal(f.h.node("lyrics-source").textContent?.trim(), "QQ 音乐 · 逐行自动");
+  assert.deepEqual([further, f.count("list_subtitles"), f.count("get_subtitle_lines")], [1, 1, 1]);
+  await f.at(20.5);
+  assert.equal(f.text(), "更好0更好1更好2");
+});
+
+test("歌词没把握、出错或受限都不清掉已显示的字幕；手动选的字幕不被歌词替换", async t => {
+  for (const status of ["none", "plain", "error", "blocked"]) {
+    const f = await captionFixture(); t.after(f.h.dispose);
+    f.lyrics[0].resolve({ status, song_id: "", offset_ms: 0, lyrics: status === "plain" ? { plainText: "纯文本", lines: [] } : null }); await f.h.microtasks();
+    assert.equal(f.text(), "字幕一字幕二字幕三", status);
+    if (status === "blocked") assert.equal(f.count("align_lyrics") + f.count("get_lyrics_by_id"), 0);
+  }
+  const f = await captionFixture(); t.after(f.h.dispose);
+  await selectValue(f.h, f.h.node("lyrics-source"), "human:zh-Hans");
+  f.lyrics[0].resolve(official("1", "正式")); await f.h.microtasks(); await f.at(10.5);
+  assert.equal(f.text(), "字幕一字幕二字幕三");
+});
+
+test("等换句时切歌，旧歌的歌词不会显示到新歌上", async t => {
+  const f = await captionFixture(); t.after(f.h.dispose);
+  f.lyrics[0].resolve(official("1", "旧歌")); await f.h.microtasks();
+  changeTrack(f.h, track(1).bvid, 22); await f.h.microtasks(); await f.at(10.5);
+  assert.equal(f.text(), "字幕一字幕二字幕三");
+  f.lyrics[1].resolve(official("2", "新歌")); await f.h.microtasks(); await f.at(20.5);
+  assert.equal(f.text(), "新歌0新歌1新歌2");
+});
+
+test("最后 30 秒只提前找一次下一首，当前这首还没找完时不打断", async t => {
+  const f = await captionFixture(); t.after(f.h.dispose);
+  const { h } = f, queue = h.store.actions.playbackQueue;
+  queue.replaceQueue([track(1), track(2)]); queue.selectIndex(0, false, null);
+  const asked = () => h.calls.filter(call => call.command === "get_cached_video_pages" && JSON.stringify(call.args.bvids) === JSON.stringify([track(2).bvid])).length;
+  const before = asked();
+  h.media.duration = 100;
+  await f.at(75); assert.equal(asked(), before);
+  f.lyrics[0].resolve(official("1", "正式")); await h.microtasks();
+  await f.at(60); assert.equal(asked(), before);
+  await f.at(76); await f.at(80); assert.equal(asked(), before + 1);
 });

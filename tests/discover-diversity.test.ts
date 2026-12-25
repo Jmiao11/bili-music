@@ -70,6 +70,10 @@ test("同一首歌在首页只出现一次，最近播放和热门榜保持原�
   assert.equal(new Set(shown).size, shown.length);
   assert.ok(shown.every(bvid => !recent.has(bvid)));
   assert.deepEqual(content.following.map(row => row.index), [1, 4, 5, 6, 7, 8]);
+  // 播不了的不再推荐，榜单照常显示。
+  const blocked = homeContent(input, recent, new Set([song(1), content.spotlights[0].track].map(track => track.bvid.toLowerCase())));
+  assert.deepEqual(blocked.ranking, content.ranking);
+  assert.ok(!blocked.spotlights.some(entry => entry.track.bvid === content.spotlights[0].track.bvid));
   // 只剩榜单上的歌时，精选仍有内容。
   assert.deepEqual(homeContent({ ...home, ranking: songs(1, 3) }).spotlights[0].track, song(1));
 });

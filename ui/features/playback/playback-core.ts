@@ -4,7 +4,7 @@ import { installPageCallbacks } from "../../app/root-controls.ts";
 import { readSearchDraft } from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "./root-playback.ts";
 import { findEnabledPageIndex, isPageDisabled, pickRandomEnabledPageIndex } from "../pages/page-selection.ts";
-import { buildDisplayTrack, displaySongTitle, displayThumbnailUrl, formatDuration, isBvId, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, songTitle, unavailableTrackReason } from "../../shared/track-utils.ts";
+import { buildDisplayTrack, displaySongTitle, displayThumbnailUrl, formatDuration, isBvId, isVideoFault, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, songTitle, unavailableTrackReason } from "../../shared/track-utils.ts";
 import type { SearchPageCommit } from "../search/search-state.ts";
 import { invoke } from "../../platform/runtime-api.ts";
 import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
@@ -1207,6 +1207,7 @@ async function loadCurrentTrack({
     }
 
     console.error(`prepare_audio failed for ${video.bvid}:`, error);
+    if (isVideoFault(error)) getApplicationStore().actions.discovery.unplayable(video.bvid);
 
     const unavailableReason = unavailableTrackReason(error);
     if (unavailableReason) {

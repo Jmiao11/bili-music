@@ -20,20 +20,37 @@
 /* ---- 今日精选 ---- */
 /* 两张并排，质感和迷你窗一致；四种主题都是压深的封面色。 */
 .home-spotlights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-4); }
-.home-spotlight { --art: 218px; height: 136px; border-radius: var(--ds-radius-xl); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
-.home-spotlight:has(> .home-spotlight-hit:active) { transform: scale(.985); }
+.home-spotlight { --art: 218px; height: 136px; border-radius: var(--ds-radius-xl); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth), box-shadow var(--ds-t-slow) var(--ds-ease); }
+@media (prefers-reduced-motion: no-preference) {
+  /* 指针移入：卡片微浮，封面慢慢放大；移开时快一点回来。 */
+  .home-spotlight .cover-strip-art { transform-origin: 0 50%; transition: transform var(--ds-t-spread) var(--ds-ease); }
+  .home-spotlight:is(:hover, :has(:focus-visible)) { transform: translateY(-2px); box-shadow: var(--ds-shadow-button); }
+  .home-spotlight:is(:hover, :has(:focus-visible)) .cover-strip-art { --slow: calc(var(--ds-t-spread) * 5); transition-duration: var(--slow); transform: scale(1.06); }
+  /* 换一组：新封面从右边进，旧的往左让开，右边那张晚半拍。 */
+  .home-spotlight .cover-strip-art:is(.cover-strip-enter-active, .cover-strip-leave-active) { transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth), opacity var(--ds-t-slow) var(--ds-ease); }
+  .home-spotlight .cover-strip-art.cover-strip-enter-from { transform: translateX(16%); }
+  .home-spotlight .cover-strip-art.cover-strip-leave-to { transform: translateX(-10%); }
+  .home-spotlight:nth-child(2) .cover-strip-art:is(.cover-strip-enter-active, .cover-strip-leave-active) { transition-delay: var(--ds-t-press); }
+  .home-spotlight:has(> .home-spotlight-hit:active) { transform: scale(.985); }
+}
 .home-spotlight.is-loading { background: var(--ds-hover); }
 .home-spotlight-cover { display: grid; grid-template: 100% / 100%; place-items: center; color: var(--ds-text-2); }
 .home-spotlight-cover img { width: 100%; height: 100%; object-fit: cover; }
-.home-spotlight-copy { position: absolute; inset: 0 var(--ds-space-3) 0 calc(var(--art) + var(--ds-space-4)); display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; pointer-events: none; }
+/* 叠在整卡点击区上面，空白处放行点击，按钮自己接。 */
+.home-spotlight-copy { position: absolute; z-index: var(--ds-z-content); inset: 0 var(--ds-space-3) 0 calc(var(--art) + var(--ds-space-4)); display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; pointer-events: none; }
 /* 换一组时文字从右边依次进来，右边那张晚半拍。 */
 .home-spotlight-copy > * { animation: home-rise var(--ds-spring-smooth-t) var(--ds-spring-smooth) backwards, ds-fade-in var(--ds-t-slow) var(--ds-ease) backwards; }
 .home-spotlight:nth-child(2) .home-spotlight-copy > * { animation-delay: var(--ds-t-press); }
 @keyframes home-rise { from { transform: translateX(14px); } }
 .home-spotlight :is(h3, p) { margin: 0; }
-.home-spotlight-source, .home-spotlight-facts { overflow: hidden; color: var(--ds-text-2); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-spotlight-source { display: flex; align-items: center; gap: 6px; color: var(--ds-text-2); }
+.home-spotlight.is-current .home-spotlight-source { color: var(--ds-text); }
+.home-spotlight-source .eq span { background: var(--ds-text); }
+/* 只留一行的高度：放不下的标签换到第二行，整个藏起来。 */
+.home-spotlight-facts { display: flex; flex-wrap: wrap; align-items: center; height: 18px; overflow: hidden; color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
+.home-spotlight-facts > span:first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-spotlight-title { display: -webkit-box; overflow: hidden; color: var(--ds-text); font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-700); line-height: 21px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
-.home-spotlight .home-tag { margin-inline-start: 6px; }
+.home-spotlight .home-tag { margin: 1px 0 1px 6px; }
 .home-spotlight-actions { display: flex; align-items: center; gap: 2px; margin-top: 6px; pointer-events: auto; }
 .home-spotlight-actions > .ds-btn--solid { margin-inline-end: var(--ds-space-1); }
 .home-tag { flex: none; padding-inline: 5px; border-radius: var(--ds-space-1); background: var(--ds-hover); color: var(--ds-text-2); line-height: 16px; }

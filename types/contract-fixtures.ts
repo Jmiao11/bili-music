@@ -314,6 +314,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   get_lyrics_offset: 1,
   set_lyrics_offset: null,
   resolve_lyrics: fixtureResolveOutcomeSome,
+  verify_lyrics_candidate: true,
   set_lyrics_binding: null,
   reject_lyrics_candidates: null,
   get_recommendations: {version:1,items:[fixtureSearchVideoSome],generated_at:1,description:"合成"},

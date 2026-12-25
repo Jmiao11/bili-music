@@ -174,7 +174,7 @@ declare namespace CommandContract {
   interface LyricWord { time: number; text: string; }
   interface LyricLine { time: number; text: string; translation?: string; words?: LyricWord[]; }
   interface Lyrics { lrc: string; trans: string; hasLyric: boolean; lines: LyricLine[]; plainText?: string; }
-  interface LyricsOptions { musicMetadata?: MusicMetadata; vkeys: boolean; lrclib: boolean; autoAi: boolean; useAi: boolean; title: string; part: string; duration: number; recommendation?: { title: string; artist: string }; }
+  interface LyricsOptions { musicMetadata?: MusicMetadata; vkeys: boolean; lrclib: boolean; autoAi: boolean; useAi: boolean; more?: boolean; title: string; part: string; duration: number; recommendation?: { title: string; artist: string }; }
   interface PageMeta { cid: number; page: number; part: string; duration: number; }
   interface CachedVideoPages { musicMetadata?: MusicMetadata; videos: number; pages: PageMeta[]; cached_at: number; owner?: { mid: number }; }
   interface HomeFeedSeed { bvid: string; title: string; }
@@ -209,7 +209,7 @@ declare namespace CommandContract {
     source: string | null;
     evidence: ("platformMetadata" | "title" | "lexicon" | "ai" | "manualBinding")[];
   }
-  interface ResolveOutcome { status: string; song_id: string; song_name: string; singer: string; lyrics: Lyrics | null; offset_ms: number; used_keyword: string; candidates: ScoredCandidate[]; matchInfo?: LyricMatchInfo; }
+  interface ResolveOutcome { status: string; song_id: string; song_name: string; singer: string; lyrics: Lyrics | null; offset_ms: number; used_keyword: string; candidates: ScoredCandidate[]; matchInfo?: LyricMatchInfo; /** 后台还可以再查一次更好的。 */ more?: boolean; }
   interface Candidate { song_id: string; name: string; singer: string; duration: number; }
   interface ScoredCandidate { candidate: Candidate; score: number; }
 }
@@ -320,6 +320,7 @@ interface CommandMap {
   get_lyrics_offset: { args: { bvid: string; cid: number }; result: number };
   set_lyrics_offset: { args: { bvid: string; cid: number; offsetMs: number }; result: null };
   resolve_lyrics: { args: { bvid: string; cid: number; force?: boolean | null; options: CommandContract.LyricsOptions }; result: CommandContract.ResolveOutcome & { matchInfo: CommandContract.LyricMatchInfo } };
+  verify_lyrics_candidate: { args: { bvid: string; cid: number; candidate: CommandContract.Candidate; lyrics: CommandContract.LyricLine[]; captions: CommandContract.LyricLine[]; duration: number }; result: boolean };
   set_lyrics_binding: { args: { bvid: string; cid: number; songId: string; songName: string; singer: string }; result: null };
   reject_lyrics_candidates: { args: { bvid: string; cid: number; songIds: string[] }; result: null };
   get_recommendations: { args: { userHint?: string | null }; result: CommandContract.SavedRecommendations };

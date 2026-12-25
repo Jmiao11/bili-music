@@ -23,7 +23,7 @@ function draftRef(value: Element | ComponentPublicInstance | null): void {
 
 const hasLyricsContent = computed(() => props.model.lines.length > 0 || props.model.plainLines.length > 0);
 const panelOpen = computed(() => props.model.matchPanelOpen);
-const isCompact = computed(() => !panelOpen.value && (hasLyricsContent.value || Boolean(props.model.bestCandidate) || props.model.manualHidden));
+const isCompact = computed(() => !panelOpen.value && (hasLyricsContent.value || props.model.manualHidden));
 const preview = computed(() => props.visible ? props.model.preview : null);
 const showCandidateList = computed(() => props.model.mergedCandidates.length > 0 || props.model.candidates.length > 0);
 const hasSearchOutput = computed(() =>

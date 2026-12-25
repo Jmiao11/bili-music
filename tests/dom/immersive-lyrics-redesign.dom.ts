@@ -230,14 +230,16 @@ test("pending best candidate, duplicate recording merge, preview-then-confirm an
   assert.deepEqual(merged[0].sourceLabels, ["vkeys", "LRCLIB"]);
   assert.deepEqual(merged[0].versionTags, ["Live"]);
 
-  // 待确认卡片轻展示最佳候选，点击预览 -> 加载预览 -> 确认绑定（仅 1 次 get_lyrics_by_id）
-  const pendingCard = h.doc.querySelector(".lyrics-pending-card");
-  assert.ok(pendingCard);
-  assert.match(pendingCard.textContent ?? "", /晴天/);
-  assert.match(pendingCard.textContent ?? "", /Live/);
-  const previewBtn = [...pendingCard.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "预览");
-  assert.ok(previewBtn);
-  await h.fire(previewBtn, "click");
+  // 没把握又没字幕：只有一行入口，进「匹配」后预览 -> 确认绑定（仅 1 次 get_lyrics_by_id）
+  assert.equal(detailCalls, 0, "没有字幕就不去取候选歌词");
+  const empty = [...h.doc.querySelectorAll(".lyrics-empty")].find(node => node.querySelector(".lyrics-find"))!;
+  assert.equal(empty.textContent?.trim(), "未自动匹配到歌词看看 2 个可能的结果");
+  await h.fire(empty.querySelector(".lyrics-find")!, "click");
+  assert.equal(h.store.getState().lyricsDisplay.matchPanelOpen, true);
+  const row = h.doc.querySelector("#lyrics-candidates .lyrics-candidate-row")!;
+  assert.match(row.textContent ?? "", /晴天.*Live/);
+  assert.ok(h.doc.querySelector("#lyrics-candidates .lyrics-candidate-none"));
+  await h.fire(row.querySelector('[aria-label="预览歌词"]')!, "click");
   assert.equal(detailCalls, 1);
   assert.match(h.doc.querySelector(".lyrics-preview-pane")?.textContent ?? "", /预览确认歌词-3001/);
 

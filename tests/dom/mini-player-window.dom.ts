@@ -521,6 +521,10 @@ test("lyrics lead the window line by line, step aside for notices and can be swi
   assert.deepEqual(app.writes.at(-1), ["bilibili-music.mini-lyrics", "false"]);
   assert.deepEqual(app.emitted.at(-1), { name: "mini-player-lyrics-enabled", payload: false });
   button.click(); assert.equal(text(), "第二句");
+  // 换来源等这一句唱完；清空立即生效。
+  at(5, {}, true); app.fire("mini-player-lyrics", { lines: [{ time: 2, text: "新一" }, { time: 5.2, text: "新二" }, { time: 6, text: "新三" }], timeScale: 1, offsetMs: 0, ai: false });
+  at(5.3, {}, true); assert.equal(text(), "第二句");
+  at(6.6, {}, true); assert.equal(text(), "新三");
   app.fire("mini-player-lyrics", null); assert.equal(text(), null);
 });
 

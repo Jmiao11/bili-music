@@ -117,7 +117,8 @@ impl Identity {
         } else {
             self.performer.as_ref().or(self.original.as_ref())
         }?;
-        (!credits(artist).is_disjoint(&credits(&row.singer))).then_some(Eligibility::OriginalSong)
+        (!performer_keys(artist).is_disjoint(&credits(&row.singer)))
+            .then_some(Eligibility::OriginalSong)
     }
 
     pub(in crate::lyrics) fn scale(&self, duration: i64) -> f64 {

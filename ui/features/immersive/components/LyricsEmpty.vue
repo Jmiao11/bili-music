@@ -1,27 +1,28 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import DsButton from "../../../shared/DsButton.vue";
 import DsSelect from "../../../shared/DsSelect.vue";
-import Icon from "../../../app/components/Icon.vue";
 import type { PlaybackCallbacks } from "../../playback/root-playback.ts";
 import type { LyricsDisplaySnapshot } from "../lyrics-display-state.ts";
-import { choiceId, lyricsSources } from "../subtitles.ts";
+import { lyricsSources } from "../subtitles.ts";
 
-/** 没有歌词时的提示和所有出路，居中和两栏共用。 */
-defineProps<{ model: LyricsDisplaySnapshot; callbacks: PlaybackCallbacks; visible: boolean; textId?: string }>();
+/** 没有歌词时的一行提示和入口，居中和两栏共用。候选、重新匹配、AI 再试都在「匹配」里。 */
+const props = defineProps<{ model: LyricsDisplaySnapshot; callbacks: PlaybackCallbacks; visible: boolean; textId?: string }>();
+/** 歌词没把握、字幕还没有结论时，先不下「没有歌词」的结论。 */
+const waiting = computed(() => props.visible && !props.model.subtitles.checked && !["idle", "loading", "blocked", "error"].includes(props.model.status));
+const candidates = computed(() => props.model.mergedCandidates.length);
+const sources = computed(() => lyricsSources(props.model.subtitles));
 // 插槽里的文字要跟父组件同步更新。
 const vSync = {};
 </script>
 <template>
   <div class="lyrics-empty">
-    <p :id="textId" class="lyrics-placeholder">{{ model.placeholder }}</p>
-    <p v-if="visible && model.subtitles.message" class="lyrics-empty-message ds-caption" role="status">{{ model.subtitles.message }}</p>
-    <div v-if="visible && model.status !== 'loading' && model.status !== 'idle'" class="lyrics-empty-actions">
-      <DsButton v-sync v-if="lyricsSources(model.subtitles).ai" class="lyrics-ai-subtitle" size="sm" variant="solid" @click="callbacks.chooseLyricsSource(choiceId(lyricsSources(model.subtitles).ai!))">查看 B 站 AI 字幕 · {{ lyricsSources(model.subtitles).ai!.label }}</DsButton>
-      <DsSelect v-else-if="lyricsSources(model.subtitles).options.length" menu aria-label="歌词来源" placeholder="选择歌词来源"
-        :value="model.subtitles.selected" :options="lyricsSources(model.subtitles).options" @change="callbacks.chooseLyricsSource" @reselect="callbacks.chooseLyricsSource" />
-      <DsButton size="sm" @click="callbacks.openLyricsMatchPanel(true)"><Icon name="search" :size="14" /><span>手动匹配</span></DsButton>
-      <DsButton size="sm" variant="quiet" @click="callbacks.rematchLyrics()"><Icon name="refresh" :size="14" /><span>重新匹配</span></DsButton>
-      <DsButton v-if="!model.aiRetryHidden" size="sm" variant="quiet" @click="callbacks.retryLyricsAi()"><Icon name="sparkles" :size="14" /><span>用 AI 再试</span></DsButton>
+    <p :id="textId" class="lyrics-placeholder">{{ waiting ? "正在找歌词…" : model.placeholder }}</p>
+    <div v-if="visible && !waiting && model.status !== 'loading' && model.status !== 'idle'" class="lyrics-empty-actions">
+      <span v-if="model.subtitles.message" class="lyrics-empty-message ds-caption" role="status">{{ model.subtitles.message }}</span>
+      <DsSelect v-if="sources.length" menu aria-label="歌词来源" placeholder="选择歌词来源"
+        :value="model.subtitles.selected" :options="sources" @change="callbacks.chooseLyricsSource" @reselect="callbacks.chooseLyricsSource" />
+      <DsButton v-sync size="sm" variant="quiet" class="lyrics-find" @click="callbacks.openLyricsMatchPanel(!candidates)">{{ candidates ? `看看 ${candidates} 个可能的结果` : "找歌词" }}</DsButton>
     </div>
   </div>
 </template>

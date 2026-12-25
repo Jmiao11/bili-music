@@ -470,6 +470,49 @@ fn fixed(all: &[Anchor], left: &[Line]) -> Alignment {
     measure(chain, left.len(), 1., bias, reason)
 }
 
+/// 字幕多是翻译时，原文对不上就拿译文再对一次。
+pub(super) fn align_either(
+    lyrics: &[LyricLine],
+    captions: &[LyricLine],
+    scale: f64,
+    duration: f64,
+) -> Alignment {
+    let run = |lines: &[LyricLine]| align(lines, captions, scale, duration, Some(SCALE_RANGE));
+    let result = run(lyrics);
+    if result.reason.as_deref() != Some("insufficient") {
+        return result;
+    }
+    let translated: Vec<_> = lyrics
+        .iter()
+        .filter_map(|l| {
+            let text = l
+                .translation
+                .as_ref()
+                .filter(|s| !s.is_empty() && *s != &l.text)?;
+            Some(LyricLine {
+                time: l.time,
+                text: text.clone(),
+                translation: None,
+                words: None,
+            })
+        })
+        .collect();
+    if translated.len() < 3 {
+        return result;
+    }
+    let alternate = run(&translated);
+    if alternate.reason.as_deref() == Some("insufficient") {
+        result
+    } else {
+        alternate
+    }
+}
+
+/// 足以认定是同一首歌：时间轴对得上，而且至少三成半的句子对上了。
+pub(super) fn same_song(result: &Alignment) -> bool {
+    result.reason.is_none() && result.matched_lines >= 5 && result.coverage >= 0.35
+}
+
 pub(super) fn align(
     lyrics: &[LyricLine],
     captions: &[LyricLine],

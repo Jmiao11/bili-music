@@ -93,6 +93,23 @@ pub(super) fn credits(value: &str) -> HashSet<String> {
         .collect()
 }
 
+// 「F4言承旭」「G.E.M.邓紫棋」把组合或外文名贴在中文名前面，核对歌手时中文名单独也算。
+fn performer_keys(value: &str) -> HashSet<String> {
+    let mut keys = credits(value);
+    let names: Vec<_> = keys
+        .iter()
+        .filter_map(|key| {
+            let at = key.find(|c: char| !c.is_ascii()).filter(|at| *at > 0)?;
+            let name = &key[at..];
+            (name.chars().count() >= 2
+                && name.chars().all(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)))
+            .then(|| artist_key(name))
+        })
+        .collect();
+    keys.extend(names);
+    keys
+}
+
 // 裸曲名的词库歌手可以限定候选，但不能放宽时长容差。
 pub(super) fn queries(input: &MatchInput) -> Vec<(String, String)> {
     query_pairs(input, track_artist(input)).0
@@ -844,6 +861,7 @@ fn clean_credit(raw: &str) -> String {
         .trim_start_matches("原唱")
         .trim_start_matches("演唱")
         .trim_end_matches("演唱的")
+        .trim_end_matches("演唱")
         .trim_end_matches('的')
         .trim();
     let credit = if contains_marker(&credit.to_ascii_lowercase(), "ai") {
@@ -1389,7 +1407,7 @@ fn score_candidate(input: &MatchInput, candidate: &Candidate) -> f64 {
 
     let title_similarity = similarity(&track_title, comparison_name);
     let singer = credits(&candidate.singer);
-    let artist = credits(&input_artist);
+    let artist = performer_keys(&input_artist);
     let singer_match = !artist.is_disjoint(&singer)
         && !(input_version_tags(input) & TAG_COVER != 0
             && first_field_value(&input.desc, &["原唱"])
@@ -1473,6 +1491,7 @@ pub(super) enum Eligibility {
     OriginalSong,
 }
 
+#[derive(Clone)]
 pub(super) struct Identity {
     pub pairs: Vec<(String, String)>,
     pub tags: u32,
@@ -1637,7 +1656,7 @@ impl Identity {
         }
         let mut fallback = None;
         for (song, singer) in &self.pairs {
-            let wanted = credits(singer);
+            let wanted = performer_keys(singer);
             if !wanted.is_empty() && wanted.is_disjoint(&actual) {
                 continue;
             }
@@ -1844,6 +1863,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn group_prefix_before_a_chinese_name_still_matches_the_singer() {
+        let mut input = match_input();
+        input.title = "F4言承旭演唱《我是真的真的很爱你》现场超清1080p".into();
+        input.page_duration = 250;
+        assert_eq!(
+            track_artist(&input),
+            ("我是真的真的很爱你".into(), "F4言承旭".into())
+        );
+        let id = Identity::new(&input, None);
+        // 现场版复用录音室歌词，歌手只写「言承旭」也对得上，别人唱的不行。
+        assert_eq!(
+            id.selection(&candidate("1", "我是真的真的很爱你", "言承旭", 262)),
+            Some(Eligibility::OriginalSong)
+        );
+        assert!(id
+            .selection(&candidate("2", "我是真的真的很爱你", "其他歌手", 250))
+            .is_none());
+        assert_eq!(performer_keys("MC石").len(), 1);
+        assert!(performer_keys("G.E.M.邓紫棋").contains("邓紫棋"));
     }
 
     #[test]

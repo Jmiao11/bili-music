@@ -118,3 +118,11 @@ test("shared cover cache tracks loaded/failed TTL and deduplicates concurrent re
   await first;
   resetCoverImageCache();
 });
+
+test("今日精选的按钮叠在整卡点击区上面，空白处仍能点整张卡", () => {
+  const css = readFileSync(new URL("../ui/styles/home.css", import.meta.url), "utf8");
+  const copy = /\.home-spotlight-copy \{([^}]*)\}/.exec(css)![1];
+  assert.match(copy, /z-index: var\(--ds-z-content\)/);
+  assert.match(copy, /pointer-events: none/);
+  assert.match(css, /\.home-spotlight-actions \{[^}]*pointer-events: auto/);
+});
