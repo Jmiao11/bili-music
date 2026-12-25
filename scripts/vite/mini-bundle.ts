@@ -17,7 +17,7 @@ export function miniWindowBundle(): Plugin {
       }
       const built = await build({ configFile: false, root: config.root, base: config.base, publicDir: false,
         logLevel: "silent", plugins: [preserveHtmlScripts(), vue()], define: vueFeatureFlags,
-        build: { write: false, modulePreload: false, minify: config.build.minify, target: config.build.target, sourcemap: false,
+        build: { write: false, modulePreload: false, minify: config.build.minify, target: config.build.target, sourcemap: false, assetsInlineLimit: config.build.assetsInlineLimit,
           rolldownOptions: { input: { mini: path.join(config.root, "mini.html") }, output: { codeSplitting: false } } },
       });
       assert.ok(!Array.isArray(built) && "output" in built, "Unexpected mini build output");

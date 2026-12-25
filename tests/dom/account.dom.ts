@@ -26,7 +26,7 @@ function vipView(generation = 1, cookiesFileState: CommandContract.CookiesFileSt
       mid: 98765432,
       uname: "无损听众",
       avatarUrl: "https://i0.hdslb.com/bfs/face/synthetic-avatar.jpg",
-      level: 6,
+      level: 5, levelExp: 15000, levelMinExp: 10800, levelNextExp: 28800, coins: 123.5,
       seniorMember: true,
       vipActive: true,
       vipType: 2,
@@ -89,6 +89,10 @@ test("sidebar account entry runs QR login lifecycle, polls only while open, and 
   assert.equal(pollStep, 3);
   assert.equal(h.doc.getElementById("account-dialog-nickname")?.textContent, "无损听众");
   assert.match(h.doc.getElementById("account-vip-badge")?.textContent ?? "", /年度大会员/);
+  assert.match(h.doc.querySelector(".account-level")!.textContent!, /LV5.*15,000 \/ 28,800 经验.*还差 13,800 升到 LV6/);
+  assert.match(h.doc.querySelector(".account-facts")!.textContent!, /硬币123\.5.*大会员还剩 \d+ 天.*Hi-Res 无损/);
+  await h.fire(h.doc.getElementById("account-open-space")!, "click");
+  assert.deepEqual(h.calls.at(-1), { command: "open_comment_link", args: { url: "https://space.bilibili.com/98765432" } });
   assert.match(entry.textContent ?? "", /无损听众/);
   assert.equal(entry.querySelector<HTMLImageElement>(".sidebar-account-avatar")?.src, "https://i0.hdslb.com/bfs/face/synthetic-avatar.jpg");
 
@@ -351,7 +355,6 @@ test("account search stays opt-in, answers a guest restriction only on request, 
     await h.fire(h.doc.querySelector("#search-form")!, "submit"); await h.microtasks();
   };
   await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
-  assert.equal(h.doc.getElementById("search-identity"), null, "guest has no identity switch");
   view = vipView(1); await h.store.actions.account.hydrateStatus();
   await submit();
   assert.equal(searches().at(-1)!.args.account ?? false, false, "login keeps searching as guest");
@@ -365,12 +368,12 @@ test("account search stays opt-in, answers a guest restriction only on request, 
   await h.fire(h.doc.getElementById("search-use-account")!, "click"); await h.microtasks();
   assert.equal(searches().length, guestCalls + 1);
   assert.equal(searches().at(-1)!.args.account, true);
-  assert.equal(h.doc.querySelector('#search-identity [data-identity="account"]')?.getAttribute("aria-selected"), "true");
+  assert.match(h.doc.querySelector(".search-summary")!.textContent!, /用账号搜到/);
   assert.equal(h.store.getState().search.results[0].bvid, track(2).bvid);
 
   await h.store.actions.account.logout(); await h.microtasks();
   assert.equal(h.store.getState().search.account, false);
-  assert.equal(h.doc.getElementById("search-identity"), null);
+  assert.doesNotMatch(h.doc.querySelector(".search-summary")!.textContent!, /用账号搜到/);
   assert.equal(searches().length, guestCalls + 1, "logout does not replay the search as guest");
 });
 
@@ -507,12 +510,13 @@ test("account folders reload on every visit, restore focus, ignore old responses
   first.resolve({ created: [], collected: [] });
   await h.microtasks();
   assert.equal(h.calls.filter(c => c.command === "list_account_favorite_folders").length, 2);
-  assert.equal(h.doc.querySelectorAll("#bili-favorites section:last-child .folder-tools button").length, 1);
-  assert.equal(h.button("#bili-favorites section:last-child .folder-tools button").textContent, "关联歌单");
+  assert.equal(h.doc.querySelectorAll("#bili-favorites section:last-child .folder-row button").length, 1);
+  assert.equal(h.button("#bili-favorites section:last-child .folder-row button").textContent, "关联");
   assert.match(h.button("#bili-favorites").textContent!, /私人收藏.*私密/s);
-  await h.clickSelector("#bili-favorites section .folder-tools button");
+  await h.clickSelector("#bili-favorites [aria-label='导入私人收藏']");
   assert.deepEqual(h.calls.find(c => c.command === "read_account_favorite_page")?.args, { mediaId: "123", page: 1, existing: [] });
   assert.equal(h.input().value, privateFolder.url);
+  assert.equal(h.doc.querySelectorAll("#library-modal-body .pick-list li").length, 1);
   await h.clickSelector("#library-modal-body [data-library-primary]");
   assert.equal(h.state().selectedPlaylistId, "ordinary");
   assert.equal(h.calls.some(c => c.command === "create_linked_playlist"), false);
@@ -539,12 +543,17 @@ test("folder, watch later, season and series link actions dispatch their specifi
   h.reply(h.respond);
   await h.login();
   await h.clickSelector("#sidebar-bili-favorites");
-  await h.clickSelector("#bili-favorites section .ds-btn--primary");
+  await h.clickSelector("#bili-favorites [aria-label='关联私人收藏']");
   assert.deepEqual(h.calls.filter(c => c.command === "create_linked_playlist").at(-1)?.args,
     { kind: "bili-fav", isPrivate: true, mediaId: "123", collectionId: null, targetMid: null, url: privateFolder.url });
   await h.clickSelector("#sidebar-bili-favorites");
-  assert.match(h.button("#bili-favorites section").textContent!, /已关联.*打开歌单/s);
-  await h.clickSelector("#bili-favorites > .folder-grid article:first-child button");
+  assert.match(h.button("#bili-favorites section").textContent!, /已关联.*已关联的歌单/s);
+  assert.equal(h.doc.querySelectorAll("#bili-favorites [aria-label='关联私人收藏']").length, 1, "已关联的不在下面重复列出");
+  assert.equal(h.doc.querySelector("#bili-favorites section:nth-of-type(2) h2 small")!.textContent, "1", "数字是下面列出的行数");
+  await h.clickSelector("#bili-favorites .folder-card-unlink");
+  assert.match(h.doc.querySelector("#library-modal")!.textContent!, /解除“已关联的歌单”的关联/);
+  h.store.actions.library.closeModal();
+  await h.clickSelector("#bili-favorites [aria-label='关联稍后再看']");
   assert.deepEqual(h.calls.filter(c => c.command === "create_linked_playlist").at(-1)?.args, { kind: "bili-toview" });
 });
 
@@ -556,7 +565,7 @@ test("a playlist linked after leaving the folder page still appears without navi
   const created = deferred();
   h.reply(async command => command === "create_linked_playlist" ? created.promise : h.respond(command));
   await h.clickSelector("#sidebar-bili-favorites");
-  await h.clickSelector("#bili-favorites section .ds-btn--primary");
+  await h.clickSelector("#bili-favorites [aria-label='关联私人收藏']");
   await h.clickSelector("#bili-favorites-back");
   created.resolve({ playlist: linked, playlists: [linked], complete: true, added: 1, skipped: 0, warning: null });
   await h.microtasks();
@@ -572,7 +581,7 @@ test("linked playlist refresh, playable removed row, local removal and confirmed
   await h.login();
   h.settings.navigate("playlists");
   await h.clickSelector('[data-playlist-id="linked"]');
-  assert.match(h.button("#playlist-source").textContent!, /B 站私密收藏夹.*上次更新/s);
+  assert.match(h.button("#playlist-source").textContent!, /B 站私密收藏夹.*更新立即更新/s);
   h.reply(async command => command === "refresh_linked_playlist" ? { status: "incomplete", message: "来源读取不完整", playlist: null, playlists: null } : h.respond(command));
   await h.clickSelector("#refresh-linked-playlist");
   assert.match(h.button("#playlist-source").textContent!, /来源读取不完整/);
@@ -603,20 +612,21 @@ test("guest has no following section, login loads a full feed, logout clears acc
   t.after(h.dispose);
   h.store.actions.account.applyView(guestView());
   await h.microtasks();
-  assert.equal(h.doc.querySelector("#discover-following"), null);
+  assert.equal(h.doc.querySelector('[data-feed="following"]'), null);
+  assert.match(h.doc.querySelector("#home-following-shelf")!.textContent!, /扫码登录/);
   assert.equal(h.calls.some(c => c.command === "get_following_music_feed"), false);
   await h.seed([linked], []);
   h.reply(h.respond);
   await h.login();
   assert.deepEqual(h.calls.find(c => c.command === "get_following_music_feed")?.args, { mode: "auto" });
   assert.equal(h.store.getState().home.forYou[0].bvid, track(8).bvid);
-  await h.clickSelector("#discover-following .home-feed-open");
+  await h.clickSelector("#home-following-shelf .home-section-open");
   assert.equal(h.button("#home-following .track").dataset.bvid, track(7).bvid);
   await h.logout();
   assert.equal(h.store.getState().home.view.section, null);
   assert.deepEqual(h.store.getState().home.following, []);
   assert.equal(h.store.getState().home.forYou[0].bvid, track(9).bvid);
-  assert.equal(h.doc.querySelector("#discover-following, #home-following"), null);
+  assert.equal(h.doc.querySelector("[data-feed=following], #home-following"), null);
   h.settings.navigate("playlists");
   await h.clickSelector('[data-playlist-id="linked"]');
   assert.equal(h.button("#refresh-linked-playlist").disabled, true);
@@ -682,7 +692,7 @@ test("visible interaction targets, folder delta, comment replies and time links 
   assert.deepEqual(writes.at(-1)?.action, { kind: "follow", uid: "98", active: true });
   await click(".bili-actions button:nth-child(2)");
   assert.equal(h.doc.querySelectorAll(".coin-options button").length, 1);
-  assert.equal((node(".coin-options input") as HTMLInputElement).checked, false);
+  assert.equal((node(".coin-like [role=switch]") as HTMLInputElement).checked, false);
   change(2); await h.microtasks();
   assert.equal(h.doc.querySelector("#interaction-dialog"), null);
   change(1); await h.microtasks();
@@ -691,9 +701,9 @@ test("visible interaction targets, folder delta, comment replies and time links 
   assert.equal(h.doc.querySelector("#interaction-dialog"), null);
   change(1); await h.microtasks();
   await click(".bili-actions button:nth-child(3)");
-  assert.deepEqual([...h.doc.querySelectorAll<HTMLInputElement>(".interaction-folders input")].map(el => el.checked), [true, true, false]);
-  await click(".interaction-folders input");
-  await click(".interaction-folders label:last-child input");
+  assert.deepEqual([...h.doc.querySelectorAll<HTMLInputElement>(".pick-list input")].map(el => el.checked), [true, true, false]);
+  await click(".pick-list input");
+  await click(".pick-list li:last-child input");
   await click(".interaction-form button[type=submit]");
   assert.deepEqual(writes.at(-1)?.action, { kind: "save", add: ["3"], remove: ["1"] });
   playbackRequest.activateAudio(0, "mock", 0);
@@ -720,7 +730,7 @@ test("visible interaction targets, folder delta, comment replies and time links 
   assert.equal(h.calls.filter(call => call.command === "open_comment_link").length, 0);
   await click(".comment-message button");
   assert.equal(h.media.currentTime, 32);
-  await click(".bili-comments .bili-tabs button:last-child");
+  await click(".bili-comments .ds-seg button:last-child");
   assert.equal(queries.at(-1)?.latest, true);
   await click(".comment-item footer button:last-child");
   assert.equal(queries.at(-1)?.root, root);
@@ -732,7 +742,7 @@ test("visible interaction targets, folder delta, comment replies and time links 
   assert.equal(h.doc.querySelector(".comment-thread"), null);
   await click(".comment-item footer button:last-child");
   await click(".comment-thread footer button:nth-child(2)");
-  await click(".comment-form .tool-button");
+  await click(".comment-form footer .ds-ib");
   await click(".comment-picker button");
   change(2); await h.microtasks();
   assert.equal((node(".comment-form textarea") as HTMLTextAreaElement).value, "");

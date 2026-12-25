@@ -1,0 +1,30 @@
+/* 封面延伸底图：主窗的今日精选、AI 横幅和迷你窗共用。 */
+
+.cover-strip {
+  position: relative;
+  overflow: hidden;
+  background: var(--ds-paper-2);
+  color: var(--ds-text);
+}
+.cover-strip[data-ink="light"] {
+  --ds-text: var(--ds-on-cover-light);
+  --ds-text-2: var(--ds-on-cover-light-2);
+  --ds-ink: var(--ds-on-cover-light);
+  --ds-hover: var(--ds-on-cover-light-hover);
+  --ds-sel: var(--ds-on-cover-light-hover);
+  --ds-solid: var(--ds-on-cover-light);
+  --ds-on-solid: var(--ds-on-cover-dark);
+}
+.cover-strip[data-ink="dark"] {
+  --ds-text: var(--ds-on-cover-dark);
+  --ds-text-2: var(--ds-on-cover-dark-2);
+  --ds-ink: var(--ds-on-cover-dark);
+  --ds-hover: var(--ds-on-cover-dark-hover);
+  --ds-sel: var(--ds-on-cover-dark-hover);
+  --ds-solid: var(--ds-on-cover-dark);
+  --ds-on-solid: var(--ds-on-cover-light);
+}
+.cover-strip-field, .cover-strip-field > span { position: absolute; inset: 0; background-size: 100% 100%; }
+.cover-strip-enter-active { transition: opacity var(--ds-t-hero) var(--ds-ease); }
+.cover-strip-leave-active { transition: opacity var(--ds-t-press) var(--ds-t-hero); }
+.cover-strip-enter-from, .cover-strip-leave-to { opacity: 0; }

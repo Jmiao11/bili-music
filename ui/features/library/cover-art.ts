@@ -2,7 +2,7 @@ import { displayThumbnailUrl } from "../../shared/track-utils.ts";
 
 const tones = ["coral", "teal", "purple", "green"] as const;
 type CoverTone = "pink" | "blue" | typeof tones[number];
-type CoverBucket = "thumb" | "square" | "wide" | "original";
+type CoverBucket = "thumb" | "square" | "wide" | "large" | "original";
 
 const COVER_CACHE_MAX = 500;
 const COVER_FAILURE_TTL_MS = 300_000;
@@ -33,7 +33,8 @@ function coverTier(side: number, ratio: number): number {
 const bucketSuffix: Record<Exclude<CoverBucket, "original">, string> = {
   thumb: "@64w_64h_1c.webp",
   square: "@320w_320h_1c.webp",
-  wide: "@384w_216h_1c.webp",
+  wide: "@384w_240h_1c.webp",
+  large: "@640w_400h_1c.webp",
 };
 
 function coverBucketUrl(url: string, bucket: CoverBucket): string {
@@ -108,7 +109,7 @@ function resetCoverImageCache(): void {
   inFlightRetries.clear();
 }
 
-function coverCandidates(tracks: readonly CoverTrack[], tier: number): CoverTrack[] {
+function coverCandidates(tracks: readonly CoverTrack[], tier: number, wide = false): CoverTrack[] {
   const seen = new Set<string>();
   const result: CoverTrack[] = [];
   for (const track of tracks) {
@@ -121,7 +122,7 @@ function coverCandidates(tracks: readonly CoverTrack[], tier: number): CoverTrac
     seen.add(identity);
     const size = track.width && track.height ? Math.min(tier, track.width, track.height) : tier;
     const thumbnail = /^https?:\/\/i\d+\.hdslb\.com\//i.test(path)
-      ? path + `@${size}w_${size}h_1c.webp` + (end < 0 ? "" : url.slice(end)) : url;
+      ? path + `@${size}w_${wide ? Math.round(size / 1.6) : size}h_1c.webp` + (end < 0 ? "" : url.slice(end)) : url;
     result.push({ key: track.key, url: thumbnail });
   }
   return result;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { discoveryContent, diverseDiscoveryContent, parseDisplayTitle } from "../ui/features/home/discover-content.ts";
+import { homeContent, parseDisplayTitle } from "../ui/features/home/discover-content.ts";
 import { normalizeTrack } from "../ui/shared/track-utils.ts";
 import { createApplicationStore } from "../ui/store/app-state.ts";
 
@@ -43,33 +43,47 @@ function songs(first: number, count: number) {
   return Array.from({ length: count }, (_, index) => song(first + index));
 }
 
-test("home discovery previews preserve spotlight rotation, source indices and the default projection", () => {
+test("home previews preserve spotlight rotation and source indices", () => {
   const input = { ...home, forYou: songs(1, 20), ranking: songs(21, 12), newSongs: songs(33, 12), spotlightBvid: song(34).bvid };
-  const before = discoveryContent(input);
-  const result = diverseDiscoveryContent(input);
-  assert.deepEqual(result.spotlight, before.spotlight);
-  assert.deepEqual(result.nextSpotlight, before.nextSpotlight);
+  const result = homeContent(input);
+  assert.deepEqual(result.spotlight, { source: "newSongs", index: 1, track: song(34) });
+  assert.deepEqual(result.nextSpotlight, { source: "newSongs", index: 2, track: song(35) });
   assert.deepEqual(result.newSongs.map(row => row.index), [0, 2, 3, 4, 5, 6]);
   assert.deepEqual(result.ranking.map(row => row.index), [0, 1, 2, 3, 4, 5]);
   assert.deepEqual(result.recommended.rows.slice(0, 6), [song(1), song(27), song(40), song(2), song(28), song(41)]);
   assert.equal(result.recommended.rows.length, 12);
   assert.equal(result.recommended.canRotate, true);
-  const next = diverseDiscoveryContent({ ...input, recommendationOffset: result.recommended.next });
+  const next = homeContent({ ...input, recommendationOffset: result.recommended.next });
   assert.notDeepEqual(next.recommended.rows, result.recommended.rows);
-  assert.deepEqual(discoveryContent(input), before);
-  assert.equal(diverseDiscoveryContent(home).spotlight, undefined);
-  assert.deepEqual(diverseDiscoveryContent(home).recommended, { rows: [], next: 0, canRotate: false });
+  assert.equal(homeContent(home).spotlight, undefined);
+  assert.deepEqual(homeContent(home).recommended, { rows: [], next: 0, canRotate: false });
 });
+
+test("同一首歌在首页只出现一次，最近播放和热门榜保持原样，其他栏目让开", () => {
+  const input = { ...home, ranking: songs(1, 12), forYou: songs(5, 20), newSongs: songs(3, 12), following: songs(8, 12),
+    channels: { ...home.channels, acg: { ...home.channels.acg, tracks: songs(1, 40) } } };
+  const recent = new Set([10, 11, 30].map(id => song(id).bvid.toLowerCase()));
+  const content = homeContent(input, recent);
+  assert.deepEqual(content.ranking.map(row => row.track), songs(1, 6));
+  const shown = [content.spotlight, ...content.following, ...content.newSongs, ...content.ranking].map(row => row!.track)
+    .concat(content.recommended.rows, content.batch.rows).map(track => track.bvid.toLowerCase());
+  assert.equal(new Set(shown).size, shown.length);
+  assert.ok(shown.every(bvid => !recent.has(bvid)));
+  assert.deepEqual(content.following.map(row => row.index), [0, 1, 4, 5, 6, 7]);
+  // 只剩榜单上的歌时，精选仍有内容。
+  assert.deepEqual(homeContent({ ...home, ranking: songs(1, 3) }).spotlight?.track, song(1));
+});
+
 
 test("soft title and uploader limits defer duplicates, never repeat BV or combine unknown uploaders", () => {
   const first = song(1, " A ", "【无损】歌手 - 夜曲");
   const duplicate = song(2, "B", "歌手／夜曲[4K]");
   const others = songs(5, 10).map((track, i) => ({ ...track, uploader: i % 2 ? "" : "未知 UP 主" }));
   const forYou = [song(0), first, duplicate, song(3, "a"), song(4, "A"), { ...first, bvid: first.bvid.toLowerCase() }, ...others];
-  const result = diverseDiscoveryContent({ ...home, forYou });
+  const result = homeContent({ ...home, forYou });
   assert.deepEqual(result.recommended.rows, [first, ...others, duplicate]);
   assert.equal(first.title, "【无损】歌手 - 夜曲");
-  const small = diverseDiscoveryContent({ ...home, forYou: forYou.slice(0, 6), newSongs: [song(10, "Z"), song(11, "z"), song(12, "Z")] });
+  const small = homeContent({ ...home, forYou: forYou.slice(0, 6), newSongs: [song(10, "Z"), song(11, "z"), song(12, "Z")] });
   assert.deepEqual(small.recommended.rows, [first, song(12, "Z"), duplicate, song(3, "a")]);
   assert.deepEqual(small.newSongs.map(row => row.index), [0, 1]);
 });
@@ -78,18 +92,17 @@ test("channel reservations yield only for shortages and pagination uses the filt
   const tracks = [song(1), song(2, "作者1"), ...songs(3, 5)];
   const channel = { ...home.channels.acg, tracks, pages: [2], order: "playCount" as const };
   const input = { ...home, channels: { ...home.channels, acg: channel }, forYou: [song(0), ...tracks.slice(0, 5), ...songs(20, 12)] };
-  const result = diverseDiscoveryContent(input);
+  const result = homeContent(input);
   assert.deepEqual(result.recommended.rows, songs(20, 12));
   assert.equal(result.available, 7);
   assert.equal(result.hasMore, true);
   assert.deepEqual(result.sorted, [...tracks].reverse());
-  assert.deepEqual(result.batch.rows, [song(1), ...songs(3, 4)]);
-  assert.equal(result.batch.next, 6);
-  const next = diverseDiscoveryContent({ ...input, channels: { ...input.channels, acg: { ...channel, offset: 6 } } });
+  assert.deepEqual(result.batch.rows, [song(1), ...songs(3, 5)]);
+  assert.equal(result.batch.next, 1);
+  const next = homeContent({ ...input, channels: { ...input.channels, acg: { ...channel, offset: 6 } } });
   assert.deepEqual(next.batch.rows[0], song(7));
-  assert.equal(next.batch.next, 0);
-  const scarce = diverseDiscoveryContent({ ...input, forYou: [song(0), song(1)], ranking: [song(3)] });
-  assert.deepEqual(scarce.recommended.rows, [song(1), song(3)]);
+  const scarce = homeContent({ ...input, forYou: [song(0), song(1)], ranking: [song(3)] });
+  assert.deepEqual(scarce.recommended.rows, [song(1)]);
   assert.equal(scarce.available, 5);
 });
 
@@ -97,16 +110,16 @@ test("rotation disables dead clicks when only reserved tracks remain and advance
   const reservedTrack = song(2);
   const forYou = [song(1), reservedTrack, ...songs(3, 12)];
   const channel = { ...home.channels.acg, tracks: [reservedTrack] };
-  const exact = diverseDiscoveryContent({ ...home, forYou, channels: { ...home.channels, acg: channel } });
+  const exact = homeContent({ ...home, forYou, channels: { ...home.channels, acg: channel } });
   assert.equal(exact.recommended.rows.length, 12);
   assert.equal(exact.recommended.canRotate, false);
   assert.equal(exact.recommended.next, 0);
 
   const deferred = song(31, "重复作者");
   const poolWithDeferred = [song(30, "重复作者"), deferred, ...songs(32, 11)];
-  const firstBatch = diverseDiscoveryContent({ ...home, forYou: [song(0), ...poolWithDeferred] });
+  const firstBatch = homeContent({ ...home, forYou: [song(0), ...poolWithDeferred] });
   assert.equal(firstBatch.recommended.canRotate, true);
   assert.equal(firstBatch.recommended.next, 1);
-  const secondBatch = diverseDiscoveryContent({ ...home, forYou: [song(0), ...poolWithDeferred], recommendationOffset: firstBatch.recommended.next });
+  const secondBatch = homeContent({ ...home, forYou: [song(0), ...poolWithDeferred], recommendationOffset: firstBatch.recommended.next });
   assert.equal(secondBatch.recommended.rows[0].bvid, deferred.bvid);
 });

@@ -58,7 +58,7 @@ import { nextDomEventTurn } from "./event-turn.ts";
 import { deferred, fixture as rootFixture, track as rootTrack, responses } from "./tracks-fixture.ts";
 import type { RootRenderProbe } from "./tracks-fixture.ts";
 
-test("library headers stack up to three loaded covers and replace failed thumbnails", async t => {
+test("every header stacks up to three covers and replaces failed thumbnails", async t => {
   const h = await rootFixture(); t.after(h.dispose);
   for (const size of [0, 1, 2, 5]) {
     const items = Array.from({ length: size }, (_, index) => ({ ...rootTrack(index + 1), thumbnailUrl: `http://127.0.0.1/cover-${index}.png` }));
@@ -79,12 +79,13 @@ test("library headers stack up to three loaded covers and replace failed thumbna
       const tiles = () => [...cover.querySelectorAll<HTMLImageElement>(".stacked-tile")];
       await nextDomEventTurn();
       for (const image of tiles()) await h.fire(image, "load");
-      assert.equal(cover.getAttribute("data-count"), String(Math.min(size, 3)));
-      assert.deepEqual(tiles().map(img => img.src), items.slice(0, 3).map(item => item.thumbnailUrl));
+      const layers = 3;
+      assert.equal(cover.getAttribute("data-count"), String(Math.min(size, layers)));
+      assert.deepEqual(tiles().map(img => img.src), items.slice(0, layers).map(item => item.thumbnailUrl));
       if (size === 5) {
         await h.fire(tiles()[0], "error");
-        await h.fire(tiles()[2], "load");
-        assert.deepEqual(tiles().map(img => img.src), items.slice(1, 4).map(item => item.thumbnailUrl));
+        await h.fire(tiles().at(-1)!, "load");
+        assert.deepEqual(tiles().map(img => img.src), items.slice(1, 1 + layers).map(item => item.thumbnailUrl));
         assert.equal(cover.querySelector("img.stacked-background"), null);
         while (tiles().length) await h.fire(tiles()[0], "error");
         assert.equal(cover.getAttribute("data-count"), "0");
@@ -190,7 +191,7 @@ test("page focus restoration stays guarded until its synchronous focus handlers 
   assert.equal(probe.maxDepth, 1);
 });
 
-test("playing the second song moves its existing cover node to the front without repainting unrelated cards", async t => {
+test("playing the second song switches its playlist cover without repainting unrelated cards", async t => {
   const h = await rootFixture({ playback: true, coverCounters: true }); t.after(h.dispose);
   const items = [1, 2, 3].map(n => ({ ...rootTrack(n), thumbnailUrl: `https://i0.hdslb.com/test/${n}.jpg` }));
   const lists = Array.from({ length: 100 }, (_, i) => ({ id: String(i), name: "歌单" + i, items, createdAt: "0" }));
@@ -210,26 +211,24 @@ test("playing the second song moves its existing cover node to the front without
   const tiles = (e: Element) => [...e.querySelectorAll<HTMLImageElement>(".stacked-tile")];
   await nextDomEventTurn();
   for (const cover of [hero, card, other]) for (const image of tiles(cover)) await h.fire(image, "load");
-  const original = tiles(card);
   const sources = (cover: Element) => tiles(cover).map(img => img.src);
-  const expected = items.map(item => item.thumbnailUrl + "@320w_320h_1c.webp");
-  assert.deepEqual(sources(card), expected);
+  /* 从正在播放的那首开始往后叠三张。 */
+  const heroCover = (index: number) => [0, 1, 2].map(step => items[(index + step) % 3].thumbnailUrl + "@320w_200h_1c.webp");
+  assert.deepEqual(sources(card), heroCover(0));
   assert.equal(h.doc.querySelector<HTMLImageElement>("#playlist-tracks .track-cover img")?.src, items[0].thumbnailUrl);
   const reset = () => { h.cardRenders.length = 0; h.renderCounts.PlaylistCard = 0; h.renderCounts.StackedCover = 0; };
   reset();
   await h.fire(h.doc.querySelectorAll("#playlist-tracks .track")[1], "click", { detail: 0 });
-  const order = [expected[1], expected[2], expected[0]];
-  assert.deepEqual(sources(card), order, "播放第 2 首时第 2 首在最前");
-  assert.deepEqual(sources(hero), order);
-  assert.deepEqual(sources(other), expected);
-  assert.equal(card.querySelector('[data-layer="0"]'), original[1]);
+  assert.deepEqual(sources(card), heroCover(1), "播放第 2 首时换成第 2 首的封面");
+  assert.deepEqual(sources(hero), heroCover(1));
+  assert.deepEqual(sources(other), heroCover(0));
   assert.deepEqual(h.cardRenders, ["0"]);
   assert.equal(h.renderCounts.PlaylistCard, 1);
   assert.equal(h.renderCounts.StackedCover, 2);
   reset();
   await h.fire(h.doc.querySelector("#next-button")!, "click");
-  assert.deepEqual(sources(hero), [expected[2], expected[0], expected[1]]);
-  assert.equal(card.querySelector('[data-layer="0"]'), original[2]);
+  assert.deepEqual(sources(hero), heroCover(2));
+  assert.deepEqual(sources(card), heroCover(2));
   assert.deepEqual(h.cardRenders, ["0"]);
   assert.equal(h.renderCounts.PlaylistCard, 1);
   assert.equal(h.renderCounts.StackedCover, 2);
@@ -239,12 +238,12 @@ test("playing the second song moves its existing cover node to the front without
   assert.equal(h.renderCounts.StackedCover, 0);
   h.store.actions.playbackQueue.replaceQueue(items, "playlist", null, "1");
   h.store.actions.playbackQueue.selectIndex(1, false, null);
-  assert.deepEqual(sources(card), expected);
-  assert.deepEqual(sources(other), order);
+  assert.deepEqual(sources(card), heroCover(0));
+  assert.deepEqual(sources(other), heroCover(1));
   assert.deepEqual([...new Set(h.cardRenders)].sort(), ["0", "1"]);
   lists[1] = { ...lists[1], name: "重命名", items: [items[2]] };
   await h.store.actions.library.loadLibrary(); await h.microtasks();
-  assert.deepEqual(sources(other), [expected[2]]);
+  assert.deepEqual(sources(other), [items[2].thumbnailUrl + "@320w_200h_1c.webp"]);
   assert.equal(other.closest("button")?.getAttribute("aria-label"), "打开歌单 重命名");
 });
 
@@ -465,9 +464,7 @@ test("两处搜索共用历史，顶栏删除后搜索页同步且不触发搜�
   await h.fire(h.doc.querySelector('#header-search-panel [aria-label="删除历史 夜曲"]')!, "click");
   await h.fire(h.doc.querySelector("#app > .header-search-scrim")!, "click");
   await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
-  await nextDomEventTurn();
-  h.nodes.searchKeyword.focus();
-  assert.deepEqual([...h.doc.querySelectorAll("#search-form .search-history-keyword")].map(node => node.textContent), ["雨天"]);
+  assert.deepEqual([...h.doc.querySelectorAll(".search-idle .search-chip .ds-btn")].map(node => node.textContent), ["雨天"]);
   assert.equal(h.calls.filter(call => call.command === "search_videos").length, 0);
 });
 
@@ -481,7 +478,7 @@ test("resize events mark the main window hidden only while it is minimized", asy
   resized(); await h.microtasks();
   assert.equal(h.doc.documentElement.dataset.windowHidden, "true");
   // 该规则让列表均衡条在主窗不可见时暂停。
-  assert.match(readFileSync(new URL("../../ui/styles.css", import.meta.url), "utf8"), /:root\[data-window-hidden="true"\] :is\(\.eq, \.track-cover-eq\) span \{ animation-play-state: paused; \}/);
+  assert.match(readFileSync(new URL("../../ui/styles.css", import.meta.url), "utf8"), /:root\[data-window-hidden="true"\] \.eq span \{ animation-play-state: paused; \}/);
   minimized = false; resized(); await h.microtasks();
   assert.equal(h.doc.documentElement.dataset.windowHidden, "false");
 });

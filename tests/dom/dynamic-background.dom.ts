@@ -332,21 +332,15 @@ test("dynamic texture stays fixed; image retains both sliders and ignores legacy
   }
 
   // 从实际 CSS 提取固定值及增量；背景图滑块与旧动态保存值不能改变沉浸页。
-  const styleMatch3 = css.match(/:root\[data-theme="dynamic"\] \.immersive-sheet \{([^}]+)\}/);
-  if (!styleMatch3) throw new Error("Expected stylesheet rule is missing");
-  const sheetRule = styleMatch3[1];
-  const alphaFormula = sheetRule.match(/background:\s*rgba\(24, 24, 24, min\(([\d.]+), calc\(var\(--panel-alpha\) \+ ([\d.]+)\)\)\);/);
-  const blurFormula = sheetRule.match(/backdrop-filter:\s*blur\(min\((\d+)px, calc\(var\(--glass-blur\) \+ (\d+)px\)\)\);/);
-  assert.ok(alphaFormula);
-  assert.ok(blurFormula);
-  assert.ok(sheetRule.includes(`-webkit-${blurFormula[0]}`));
+  const immersive = readFileSync(path.join(import.meta.dirname, "../../ui/styles/immersive.css"), "utf8");
+  assert.doesNotMatch(immersive, /--panel-alpha|--glass-blur|--content-panel-alpha/);
   assert.ok(dynamicRule.includes("--panel: rgba(24, 24, 24, var(--panel-alpha));"));
   assert.match(css, /:root\[data-theme="dynamic"\] \.panel \{[^}]*backdrop-filter: blur\(var\(--glass-blur\)\);/);
   for (const [name, blur, alpha, expected] of [
-    ["fixed defaults keep main 0px / 20% and immersive 32px / 55%", 0, 20, [0, 0, 32, 0.35]],
-    ["intermediate saved values cannot change dynamic fixed parameters", 24, 50, [0, 0, 32, 0.35]],
-    ["previous immersive thresholds cannot change dynamic fixed parameters", 48, 65, [0, 0, 32, 0.35]],
-    ["maximum saved values cannot change dynamic fixed parameters", 80, 100, [0, 0, 32, 0.35]],
+    ["fixed defaults keep main 0px / 20%", 0, 20, [0, 0]],
+    ["intermediate saved values cannot change dynamic fixed parameters", 24, 50, [0, 0]],
+    ["previous immersive thresholds cannot change dynamic fixed parameters", 48, 65, [0, 0]],
+    ["maximum saved values cannot change dynamic fixed parameters", 80, 100, [0, 0]],
   ] as [string, number, number, number[]][]) {
     await t.test(name, () => {
       const app = load();
@@ -362,11 +356,7 @@ test("dynamic texture stays fixed; image retains both sliders and ignores legacy
       const styleMatch5 = dynamicRule.match(/--panel-alpha:\s*([^;]+);/);
       if (!styleMatch5) throw new Error("Expected stylesheet rule is missing");
       const mainAlpha = Number(styleMatch5[1]);
-      assert.deepEqual([
-        mainBlur, mainAlpha,
-        Math.min(Number(blurFormula[1]), mainBlur + Number(blurFormula[2])),
-        Math.min(Number(alphaFormula[1]), mainAlpha + Number(alphaFormula[2])),
-      ], expected);
+      assert.deepEqual([mainBlur, mainAlpha], expected);
     });
   }
 
@@ -388,10 +378,7 @@ test("dynamic texture stays fixed; image retains both sliders and ignores legacy
       const input = html.match(new RegExp('<input[^>]* id="' + id + '-slider"[^>]*>'))?.[0];
       assert.ok(input?.includes('type="range" min="' + min + '" max="' + max + '" value="' + value + '"'));
     };
-    const contentRules = [...css.matchAll(/([^{}]+)\{[^{}]*background: rgba\(\d+, \d+, \d+, var\(--content-panel-alpha, 0\)\);[^{}]*\}/g)];
-    assert.equal(contentRules.length, 4);
-    assert.equal(contentRules.reduce((count, match) => count + match[1].split(",").length, 0), 16);
-    for (const match of contentRules) assert.match(match[1], /:root\[data-theme="(?:image|dynamic)"\]/);
+    assert.doesNotMatch(css, /var\(--content-panel-alpha, 0\)/, "内容面不再单独铺底色");
   });
 
   await t.test("image controls retain original bounds, invalid-value defaults and storage keys", () => {

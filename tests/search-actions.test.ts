@@ -15,9 +15,9 @@ function deferred<T>() {
 function fixture() {
   const calls: { command: string; args: unknown }[] = [];
   const reports: unknown[][] = [];
-  let reply: (command: string) => Promise<unknown> = async () => page;
+  let reply: (command: string, args: unknown) => Promise<unknown> = async () => page;
   const adapter: HomeAdapter = {
-    invoke: ((command: string, args: unknown) => { calls.push({ command, args }); return reply(command); }) as HomeAdapter["invoke"],
+    invoke: ((command: string, args: unknown) => { calls.push({ command, args }); return reply(command, args); }) as HomeAdapter["invoke"],
     setTimeout: () => 0, clearTimeout() {}, report(...args) { reports.push(args); },
   };
   const store = createApplicationStore(adapter, { freeze: true, onSubscriberError: error => reports.push([error]) });
@@ -274,39 +274,61 @@ test("restricted pagination keeps the retry gated until the countdown reaches ze
   assert.equal(h.read().results.length, page.length + 1);
 });
 
-test("账号搜索只随主动选择携带，受限、成功与分页都不影响游客等待", async () => {
+test("点「用账号搜索」才带账号，受限、成功与分页都不影响游客等待", async () => {
   const h = fixture();
   h.reply(async () => { throw "SEARCH_TEMPORARILY_RESTRICTED:30"; });
-  await h.actions.runSearch({ userKeyword: "歌曲" });
+  await h.actions.runSearch({ userKeyword: "歌曲", loggedIn: true });
+  assert.equal(h.calls.length, 1, "受限后停下，不用账号补搜");
   assert.equal(h.read().restricted, true);
   assert.equal(h.read().account, false, "受限后不自动切换身份");
   assert.equal("account" in (h.calls.at(-1)!.args as object), false);
-  h.actions.chooseAccount(true);
   h.reply(async () => page);
   const saved: unknown[] = [];
-  await h.actions.runSearch({ userKeyword: "歌曲", saveResult: value => saved.push(value) });
+  await h.actions.runSearch({ userKeyword: "歌曲", account: true, saveResult: value => saved.push(value) });
   assert.equal((h.calls.at(-1)!.args as { account?: boolean }).account, true);
   assert.deepEqual(saved, [], "账号结果不写入可恢复的游客搜索");
   await h.actions.loadMoreSearchResults(() => "歌曲", undefined, undefined, { retry: true });
   assert.deepEqual(h.calls.at(-1)!.args, { keyword: "歌曲", page: 2, tids: 3, order: null, rerank: true, sortMode: "all", account: true, manual: true });
   h.reply(async () => { throw "ACCOUNT_SEARCH_LOGIN_REQUIRED"; });
-  await h.actions.runSearch({ userKeyword: "歌曲" });
-  assert.equal(h.read().view.alert, "账号登录已失效，请重新登录或改用游客搜索");
+  await h.actions.runSearch({ userKeyword: "歌曲", account: true });
+  assert.equal(h.read().view.alert, "账号登录已失效，请重新登录");
   assert.equal(h.read().results.length, page.length, "失败保留已有结果");
+  h.reply(async () => page);
+  await h.actions.runSearch({ userKeyword: "歌曲" });
+  assert.equal(h.read().account, false, "下一次搜索回到游客");
+});
+
+test("游客没搜到且已登录时用账号补搜一次；未登录、热门或账号受限时不再请求", async () => {
+  const h = fixture();
+  const accounts = () => h.calls.filter(call => call.command === "search_videos").map(call => (call.args as { account?: boolean }).account ?? false);
+  h.reply(async (_command, args) => (args as { account?: boolean }).account ? page : []);
+  const saved: unknown[] = [];
+  await h.actions.runSearch({ userKeyword: "冷门", loggedIn: true, saveResult: value => saved.push(value) });
+  assert.deepEqual(accounts(), [false, true]);
+  assert.equal(h.read().account, true); assert.equal(h.read().results.length, page.length); assert.deepEqual(saved, []);
+  h.calls.length = 0;
+  await h.actions.runSearch({ userKeyword: "冷门" });
+  await h.actions.runSearch({ userKeyword: "", loggedIn: true });
+  assert.deepEqual(accounts(), [false, false]);
+  h.calls.length = 0;
+  h.reply(async (_command, args) => { if ((args as { account?: boolean }).account) throw "SEARCH_TEMPORARILY_RESTRICTED"; return []; });
+  await h.actions.runSearch({ userKeyword: "冷门", loggedIn: true });
+  assert.deepEqual(accounts(), [false, true]);
+  assert.equal(h.read().account, false); assert.equal(h.read().restricted, false);
+  assert.match(h.read().view.status!, /没有找到普通视频。用账号再搜时：B 站暂时限制了搜索/);
 });
 
 test("账号身份变化丢弃在途账号搜索并回到游客", async () => {
   const h = fixture();
-  h.actions.chooseAccount(true);
   const late = deferred<CommandContract.SearchVideo[]>();
   h.reply(() => late.promise);
-  const pending = h.actions.runSearch({ userKeyword: "歌曲" });
+  const pending = h.actions.runSearch({ userKeyword: "歌曲", account: true });
   const reset = h.actions.resetAccount();
   assert.equal(reset.account, false);
   assert.equal(reset.searchBusy, false);
   assert.equal(reset.view.buttonDisabled, false);
   assert.equal(reset.requestVersion, h.read().requestVersion + 1);
   late.resolve(page); await pending;
-  h.actions.chooseAccount(false);
+  h.reply(async () => page); await h.actions.runSearch({ userKeyword: "歌曲" });
   assert.equal(h.actions.resetAccount(), h.read(), "游客搜索不受账号变化影响");
 });

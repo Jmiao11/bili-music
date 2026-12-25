@@ -207,6 +207,7 @@ function redactAiText(value: unknown, keys: readonly string[]): string {
   for (const key of keys) if (key) result = result.split(key).join("[已隐藏]");
   return result;
 }
+const SHORTCUT_TITLES = { previous: "上一曲", playPause: "播放/暂停", next: "下一曲", volumeUp: "音量增加", volumeDown: "音量降低" } as const satisfies Record<ShortcutAction, string>;
 function createSettingsActions(read: () => SettingsSnapshot, commit: (next: SettingsSnapshot) => void, adapter: SettingsAdapter) {
   const key = (name: string) => "bilibili-music." + name;
   const update = (fields: Partial<SettingsSnapshot>, view: Partial<SettingsSnapshot["view"]> = {
@@ -631,6 +632,8 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     });
   }
   async function saveShortcut(action: ShortcutAction, value: string | null): Promise<void> {
+    const used = value && (Object.keys(SHORTCUT_TITLES) as ShortcutAction[]).find(other => other !== action && read().shortcutBindings[other]?.toLowerCase() === value.toLowerCase());
+    if (used) return notice(`${value} 已经用在「${SHORTCUT_TITLES[used]}」上，换一个组合键，或者先清除那一个。`);
     const bindings = {
       ...read().shortcutBindings, [action]: value
     };
@@ -999,7 +1002,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     setPlaybackProgressMode, restorePlaybackProgressMode, setProgressClear, setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, setLyricsPreference, restoreLyricsPreferences, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, navigate, panel, selectCategory, setMobileDetailOpen, openCategory, setNotice: notice
   };
 }
-export { ACCENT_COLORS, SETTINGS_CATEGORIES, accentChannels, accentValues, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
+export { ACCENT_COLORS, SHORTCUT_TITLES, SETTINGS_CATEGORIES, accentChannels, accentValues, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
 export type { AiInput, LyricsPreference, PlaybackProgressMode, SettingsCategory, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
 
 let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">) => void) | undefined;

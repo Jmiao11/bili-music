@@ -122,6 +122,9 @@ async function loadPagesForCurrentVideo(video: CommandContract.TrackSnapshotInpu
       .map(normalizeVideoPage)
       .filter((page) => page.cid > 0));
     getQueueActions().selectPage(0);
+    // 队列里存的可能是上次播放那一 P 的名字，用这次读到的原视频标题更正。
+    const title = pages?.[0]?.videoTitle?.trim();
+    if (hasMultipleCurrentPages() && title) getQueueActions().fillTrackMetadata(getQueueSnapshot().currentIndex, { title });
 
   } catch (error) {
     let fallback: CommandContract.VideoPage[] = [];
@@ -1702,8 +1705,10 @@ audio.addEventListener("timeupdate", event => {
   if (!snapshot.bvid) return;
   getSessionActions().setPlayRecorded(true);
   const page = currentVideoPage() ?? getSessionSnapshot().currentPages[0];
-  const musicMetadata = getQueueActions().activeTrack()?.musicMetadata;
-  invoke("record_play", { track: musicMetadata ? { ...snapshot, musicMetadata } : snapshot, lastCid: page?.cid ?? null, lastPage: page?.page ?? null, lastPartName: page?.part ?? null }).catch(() => {});
+  const active = getQueueActions().activeTrack(), musicMetadata = active?.musicMetadata;
+  // 记录里存原视频标题，这一 P 的名字在 lastPartName。
+  const track = { ...snapshot, title: active?.title || snapshot.title, ...(musicMetadata ? { musicMetadata } : {}) };
+  invoke("record_play", { track, lastCid: page?.cid ?? null, lastPage: page?.page ?? null, lastPartName: page?.part ?? null }).catch(() => {});
 });
 }
 

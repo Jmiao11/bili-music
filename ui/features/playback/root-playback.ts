@@ -29,7 +29,7 @@ type PlaybackCallbacks = {
   favorite(track: CommandContract.TrackSnapshotInput | null): void; addPlaylist(track: CommandContract.TrackSnapshotInput | null): void; addPlaylistImmersive(track: CommandContract.TrackSnapshotInput | null): void; openVideo(bvid: string): void;
   restart(): void; pages(): void; skip(): void; openImmersive(): void; closeImmersive(): void;
   qualityToggle(): void; qualityKeydown(event: KeyboardEvent): void; qualityChoose(quality: CommandContract.AudioQuality): void; qualityClose(): void;
-  immersiveTransition(event: TransitionEvent): void; immersiveBackdrop(event: MouseEvent): void;
+  immersiveSettled(): void; immersiveBackdrop(event: MouseEvent): void;
   bindLyrics(candidate: LyricsCandidate): void; rejectLyrics(): void; bindManualLyrics(candidate: LyricsCandidate): void; retryLyricsAi(): void;
   seekLyricLine(index: number): void;
   adjustLyricsOffset(deltaMs: number): void;
@@ -67,7 +67,7 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   pages: () => playbackHandlers.pages?.(), skip: () => playbackHandlers.skip?.(),
   qualityToggle: toggleAudioQualityMenu, qualityKeydown: audioQualityButtonKeydown, qualityChoose: chooseAudioQuality, qualityClose: closeAudioQualityMenu,
   openImmersive: () => playbackHandlers.openImmersive?.(), closeImmersive: () => playbackHandlers.closeImmersive?.(),
-  immersiveTransition: event => playbackHandlers.immersiveTransition?.(event), immersiveBackdrop: event => playbackHandlers.immersiveBackdrop?.(event),
+  immersiveSettled: () => playbackHandlers.immersiveSettled?.(), immersiveBackdrop: event => playbackHandlers.immersiveBackdrop?.(event),
   bindLyrics: candidate => playbackHandlers.bindLyrics?.(candidate), rejectLyrics: () => playbackHandlers.rejectLyrics?.(),
   bindManualLyrics: candidate => playbackHandlers.bindManualLyrics?.(candidate),
   retryLyricsAi: () => playbackHandlers.retryLyricsAi?.(),

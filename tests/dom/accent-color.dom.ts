@@ -184,7 +184,7 @@ test("real settings project six presets and the matching ink to the root in all 
       const channels = palette[theme === "light" || scheme === "light" ? "light" : "dark"];
       assert.equal(root.style.getPropertyValue("--ds-accent"), hex(palette.dark), radio.value + "/" + theme);
       assert.equal(root.style.getPropertyValue("--ds-ink-light"), hex(palette.light));
-      assert.equal(root.style.getPropertyValue("--ds-ink"), hex(channels), radio.value + "/" + theme + "/" + scheme);
+      assert.equal(root.style.getPropertyValue("--ds-ink"), theme === "light" || scheme === "light" ? hex(channels) : "", radio.value + "/" + theme + "/" + scheme);
       assert.deepEqual(["r", "g", "b"].map(channel => Number(root.style.getPropertyValue("--accent-" + channel))), channels);
     }
   }

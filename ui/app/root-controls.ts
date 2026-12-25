@@ -21,13 +21,15 @@ type PageCallbacks = {
   shareTrack(bvid:string):void;
   openVideo(bvid:string):void;
   openRecent():void;
+  openFavorites():void;
+  openPlaylists():void;
   playRecent(index:number):void;
   playFavorites(shuffle?: boolean): void;
   playPlaylist(shuffle?: boolean): void;
   playRecentAll(shuffle?: boolean): void;
   update(): void;
   submit(event: SubmitEvent): void; hint(): void; hintKey(event: KeyboardEvent): void; setup(): void;
-  division(tids: string): void; sort(mode: string): void; searchAccount(account: boolean): void;
+  division(tids: string): void; sort(mode: string): void; searchWithAccount(): void;
   showSearchHistory():void; closeSearchHistory(target:EventTarget|null):void;
   selectSearchHistory(keyword:string):void; deleteSearchHistory(keyword:string):void; clearSearchHistory():void; refreshSearch():void; retrySearch():void;
   browseFolders(): void;
@@ -36,7 +38,7 @@ type PageCallbacks = {
   importFolder(folder?: CommandContract.AccountFavoriteFolder): void;
   createLinked(folder?: CommandContract.AccountFavoriteFolder): void;
   refreshLink(): void;
-  unlink(): void;
+  unlink(id?: string): void;
   playlist(id: string): void; createPlaylist(): void; renamePlaylist(): void; deletePlaylist(): void; importPlaylist(): void; copyPlaylistSource(): void; openPlaylistSource(): void;
 };
 const pageHandlers: Partial<PageCallbacks> = {};
@@ -59,13 +61,15 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   shareTrack: bvid => pageHandlers.shareTrack?.(bvid),
   openVideo: bvid => pageHandlers.openVideo?.(bvid),
   openRecent: () => pageHandlers.openRecent?.(),
+  openFavorites: () => pageHandlers.openFavorites?.(),
+  openPlaylists: () => pageHandlers.openPlaylists?.(),
   playRecent: index => pageHandlers.playRecent?.(index),
   playFavorites: shuffle => pageHandlers.playFavorites?.(shuffle),
   playPlaylist: shuffle => pageHandlers.playPlaylist?.(shuffle),
   playRecentAll: shuffle => pageHandlers.playRecentAll?.(shuffle),
   update: () => pageHandlers.update?.(),
   submit: event => pageHandlers.submit?.(event), hint: () => pageHandlers.hint?.(), hintKey: event => pageHandlers.hintKey?.(event), setup: () => pageHandlers.setup?.(),
-  division: tids => pageHandlers.division?.(tids), sort: mode => pageHandlers.sort?.(mode), searchAccount: account => pageHandlers.searchAccount?.(account),
+  division: tids => pageHandlers.division?.(tids), sort: mode => pageHandlers.sort?.(mode), searchWithAccount: () => pageHandlers.searchWithAccount?.(),
   showSearchHistory: () => pageHandlers.showSearchHistory?.(),
   closeSearchHistory: target => pageHandlers.closeSearchHistory?.(target),
   selectSearchHistory: keyword => pageHandlers.selectSearchHistory?.(keyword),
@@ -79,7 +83,7 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   importFolder: folder => pageHandlers.importFolder?.(folder),
   createLinked: folder => pageHandlers.createLinked?.(folder),
   refreshLink: () => pageHandlers.refreshLink?.(),
-  unlink: () => pageHandlers.unlink?.(),
+  unlink: id => pageHandlers.unlink?.(id),
   playlist: id => pageHandlers.playlist?.(id), createPlaylist: () => pageHandlers.createPlaylist?.(), renamePlaylist: () => pageHandlers.renamePlaylist?.(), deletePlaylist: () => pageHandlers.deletePlaylist?.(), importPlaylist: () => pageHandlers.importPlaylist?.(), copyPlaylistSource: () => pageHandlers.copyPlaylistSource?.(), openPlaylistSource: () => pageHandlers.openPlaylistSource?.(),
 });
 function installPageCallbacks(handlers: Partial<PageCallbacks>): void { Object.assign(pageHandlers, handlers); }

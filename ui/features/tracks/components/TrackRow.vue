@@ -6,7 +6,7 @@ import type { TrackRowModel } from "../track-list-model.ts";
 import { displayThumbnailUrl, formatDuration, displaySongTitle, songArtist, songTitle } from "../../../shared/track-utils.ts";
 import { isCoverLoaded, markCoverLoaded } from "../../library/cover-art.ts";
 import { localLibraryArtwork } from "../../library/library-entry.ts";
-import { formatLocalDate } from "../../../shared/timestamp.ts";
+import { formatLocalDate, formatRelativeDate } from "../../../shared/timestamp.ts";
 
 function collectionDate(timestamp: string): string { return formatLocalDate(timestamp); }
 
@@ -32,7 +32,8 @@ export default defineComponent({
       ];
       const uploaderText = row.collection ? `更新于 ${collectionDate(row.collection.snapshot.fetchedAt)}` : songArtist(video) || video.bvid;
       const uploaderTitle = row.creatorTitle ?? (row.fromPlaylist ? `${uploaderText} · ${row.fromPlaylist}` : uploaderText);
-      const durationLabel = row.collection ? `${row.collection.videoCount} 个视频` : row.durationText ?? (video.durationSeconds ? formatDuration(video.durationSeconds) : "0:00");
+      const seconds = row.collection ? row.collection.snapshot.items.reduce((sum, item) => sum + item.durationSeconds, 0) : video.durationSeconds;
+      const durationLabel = row.durationText ?? (seconds ? formatDuration(seconds) : row.collection ? "" : "0:00");
       const inMobileSelect = row.selectionMode === "mobile";
       const showCheck = row.selected && (row.batch || inMobileSelect);
 
@@ -53,14 +54,12 @@ export default defineComponent({
       const coverCell = h("span", { class: "track-cover" }, [
         showThumbnail
           ? h("img", { src: thumbnail, onLoad: () => markCoverLoaded(thumbnail), alt: "", ".loading": "lazy", ".referrerPolicy": "no-referrer", draggable: row.draggable || row.filterDragDisabled ? false : undefined })
-          : h("span", { class: "cover-placeholder" }),
-        ...(row.active ? [h("span", { class: "track-cover-eq" + (row.playing ? "" : " is-paused"), "aria-hidden": "true" }, [h("span"), h("span"), h("span")])] : []),
+          : h("span", { class: "cover-placeholder" }, [h(Icon, { name: "note", size: 16 })]),
+        ...(row.active ? [h("span", { class: "eq track-cover-eq" + (row.playing ? "" : " is-paused"), "aria-hidden": "true" }, [h("span"), h("span"), h("span")])] : []),
       ]);
 
-      const removedBadge = row.removedFromSource ? h("small", { class: "source-removed ds-caption" }, "来源已移除") : null;
       const badges = [
         ...(row.collection ? [h("button", { type: "button", class: "page-count-badge", "data-collection": "true", title: "展开合集", "aria-label": `展开共 ${row.collection.videoCount} 个视频的合集`, onClick: withModifiers(() => row.onBadge(), ["prevent", "stop"]), onDblclick: withModifiers(() => {}, ["stop"]) }, `合集 ${row.collection.videoCount}`)] : row.pageCount > 1 ? [h("button", { ref: (node: unknown) => row.onBadgeNode?.(node as HTMLButtonElement | null), "aria-busy": row.badgePagesVersion === undefined ? undefined : "true", "data-pages-request-version": row.badgePagesVersion, type: "button", class: "page-count-badge", title: "查看分P", "aria-label": `查看 ${row.pageCount} 个分P`, onClick: withModifiers(() => row.onBadge(), ["prevent", "stop"]), onDblclick: withModifiers(() => {}, ["stop"]) }, `${row.pageCount}P`)] : []),
-        ...(row.unavailableReason ? [h("span", { class: "track-unavailable", title: row.unavailableReason, "aria-label": row.unavailableReason }, "!")] : []),
       ];
 
       const titleCell = h("span", { class: "track-title-cell" }, [
@@ -77,33 +76,36 @@ export default defineComponent({
           }, [
             h("span", { class: "track-title", title: normalizedTitle }, row.cached
               ? [h("span", { class: "track-title-text" }, titleNodes), h("span", { class: "track-cached", title: "已缓存,可离线播放" }, [h(Icon, { name: "bolt", size: 12 })])]
-              : titleNodes),
-            ...(removedBadge ? [removedBadge] : []),
+              : [h("span", { class: "track-title-text" }, titleNodes)]),
           ]),
         ]),
         h("span", { class: "track-sub-line" }, [
-          h("span", { class: "track-up-line" }, [
+          ...(row.unavailableReason ? [h("span", { class: "track-unavailable", title: row.unavailableReason, "aria-label": row.unavailableReason }, "已失效")] : []),
+          ...(row.removedFromSource ? [h("small", { class: "source-removed" }, "来源已移除")] : []),
+          ...(row.partText ? [h("span", { class: "track-part", title: row.partText }, row.partText)] : []),
+          h("span", { class: "track-up-line" + (row.showUploader && !row.collection && !row.fromPlaylist && uploaderText === video.uploader ? " is-uploader" : "") }, [
             h("span", { class: "track-up", title: uploaderTitle }, uploaderText),
-            ...(row.removedFromSource ? [h("small", { class: "source-removed ds-caption" }, "来源已移除")] : []),
             ...(row.fromPlaylist ? [h("small", { class: "library-match-detail track-playlist-origin", title: row.fromPlaylist }, " · " + row.fromPlaylist)] : []),
           ]),
-          ...(badges.length ? [h("span", { class: "track-badges" }, badges)] : []),
         ]),
       ]);
 
+      const uploaderCell = row.showUploader ? h("span", { class: "track-uploader", title: video.uploader }, video.uploader) : null;
+      const addedCell = row.addedAt ? h("span", { class: "track-added", title: formatLocalDate(row.addedAt) }, formatRelativeDate(row.addedAt)) : null;
       const playsCell = row.showPlayCount === false ? null : h("span", { class: "track-play" }, row.playCountText);
       const pubdateCell = row.showPubdate ? h("span", { class: "track-pubdate" }, row.pubdateText) : null;
       const durationCell = h("span", { class: "track-duration" }, durationLabel);
 
       const controls = [
-        ...(row.collection ? [] : [h("button", { type: "button", class: "track-action queue-next-button", title: "下一首播放", "aria-label": "下一首播放", disabled: Boolean(row.unavailableReason), onClick: withModifiers(row.onQueueNext, ["stop"]), onDblclick: withModifiers(() => {}, ["stop"]) }, [h(Icon, { name: "queueNext" })])]),
-        h("button", { type: "button", class: "track-action favorite-button" + (row.favorited ? " is-favorited" : ""), "data-favorite-bvid": row.collection ? undefined : video.bvid, title: row.collection ? row.favorited ? "取消喜欢合集" : "喜欢合集" : row.favorited ? "取消喜欢" : "喜欢", "aria-label": row.collection ? row.favorited ? "取消喜欢合集" : "喜欢合集" : row.favorited ? "取消喜欢" : "喜欢", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers(() => row.onFavorite(), ["stop"]) }, [h("span", { class: "sr-only", "aria-hidden": "true" }, row.favorited ? "♥" : "♡"), h(Icon, { name: "heart" })]),
-        h("button", { type: "button", class: "track-action track-playlist-button", title: row.playlistId ? "从歌单移除" : "加入歌单", "aria-label": row.playlistId ? "从歌单移除" : "加入歌单", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers(() => row.playlistId ? row.onRemove?.() : row.onAdd(), ["stop"]) }, [h("span", { class: "sr-only", "aria-hidden": "true" }, row.playlistId ? "−" : "+"), h(Icon, { name: row.playlistId ? "minus" : "plus" })]),
-        h("button", { type: "button", class: "track-action track-more-button", title: "更多操作", "aria-label": "更多操作", "aria-haspopup": "menu", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers((event: Event) => row.onMore?.(event as MouseEvent), ["stop"]) }, [h(Icon, { name: "ellipsis" })]),
+        ...(row.collection ? [] : [h("button", { type: "button", class: "track-action ds-ib ds-ib--sm queue-next-button", title: "下一首播放", "aria-label": "下一首播放", disabled: Boolean(row.unavailableReason), onClick: withModifiers(row.onQueueNext, ["stop"]), onDblclick: withModifiers(() => {}, ["stop"]) }, [h(Icon, { name: "queueNext", size: 16 })])]),
+        h("button", { type: "button", class: "track-action ds-ib ds-ib--sm favorite-button" + (row.favorited ? " is-favorited" : ""), "data-favorite-bvid": row.collection ? undefined : video.bvid, title: row.collection ? row.favorited ? "取消喜欢合集" : "喜欢合集" : row.favorited ? "取消喜欢" : "喜欢", "aria-label": row.collection ? row.favorited ? "取消喜欢合集" : "喜欢合集" : row.favorited ? "取消喜欢" : "喜欢", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers(() => row.onFavorite(), ["stop"]) }, [h("span", { class: "sr-only", "aria-hidden": "true" }, row.favorited ? "♥" : "♡"), h(Icon, { name: "heart", size: 16 })]),
+        h("button", { type: "button", class: "track-action ds-ib ds-ib--sm track-playlist-button", title: row.playlistId ? "从歌单移除" : "加入歌单", "aria-label": row.playlistId ? "从歌单移除" : "加入歌单", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers(() => row.playlistId ? row.onRemove?.() : row.onAdd(), ["stop"]) }, [h("span", { class: "sr-only", "aria-hidden": "true" }, row.playlistId ? "−" : "+"), h(Icon, { name: row.playlistId ? "minus" : "plus", size: 16 })]),
+        h("button", { type: "button", class: "track-action ds-ib ds-ib--sm track-more-button", title: "更多操作", "aria-label": "更多操作", "aria-haspopup": "menu", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers((event: Event) => row.onMore?.(event as MouseEvent), ["stop"]) }, [h(Icon, { name: "ellipsis", size: 16 })]),
       ];
 
       return h("li", {
         "data-page-count-bvid": row.pageCountBvid,
+        "data-group": row.group,
         "aria-selected": row.selected ? "true" : undefined,
         title: row.filterDragDisabled ? "搜索时不可调整顺序" : row.needsNetwork ? "需要联网" : undefined,
         class: "track-row"
@@ -133,6 +135,9 @@ export default defineComponent({
         indexCell,
         coverCell,
         titleCell,
+        ...(uploaderCell ? [uploaderCell] : []),
+        ...(badges.length ? [h("span", { class: "track-badges" }, badges)] : []),
+        ...(addedCell ? [addedCell] : []),
         ...(playsCell ? [playsCell] : []),
         ...(pubdateCell ? [pubdateCell] : []),
         durationCell,

@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from "vue";
-import FloatingBackdrop from "../features/settings/components/FloatingBackdrop.vue";
-import type { DynamicBackgroundPresentation } from "../features/settings/dynamic-background.ts";
 import DsIconButton from "./DsIconButton.vue";
 
 const props = withDefaults(defineProps<{
@@ -12,11 +10,6 @@ const props = withDefaults(defineProps<{
   hidden: boolean;
   titleId: string;
   describedBy?: string;
-  coverColor?: string;
-  surfaceStyle?: Readonly<Record<string, string>>;
-  showBackdrop?: boolean;
-  background?: DynamicBackgroundPresentation;
-  onGeometry?: (element: HTMLElement) => () => void;
   maskRef?: (element: HTMLDivElement | null) => void;
   showHeader?: boolean;
   title?: string;
@@ -35,16 +28,16 @@ function bindMask(value: Element | ComponentPublicInstance | null): void {
 }
 </script>
 <template>
-  <div :id="id" :ref="bindMask" :class="[maskClass ?? 'settings-mask', { 'is-open': open }]" :aria-hidden="!open" :hidden="hidden" :style="coverColor ? { '--cover-color': coverColor } : undefined">
-    <div :class="panelClass ?? 'settings-panel panel'" :style="surfaceStyle" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-describedby="describedBy">
-      <FloatingBackdrop v-if="showBackdrop && background" :model="background" :on-geometry="onGeometry" />
+  <div :id="id" :ref="bindMask" :class="[maskClass ?? 'settings-mask', { 'is-open': open }]" :aria-hidden="!open" :hidden="hidden">
+    <div :class="panelClass ?? 'settings-panel panel'" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-describedby="describedBy">
       <header v-if="showHeader !== false" class="settings-header">
         <div>
           <h2 :id="titleId">{{ title }}</h2>
           <p v-if="subtitleId !== undefined" :id="subtitleId" :hidden="!subtitle">{{ subtitle }}</p>
           <slot name="header-extra" />
         </div>
-        <DsIconButton v-if="closeButtonId || onClose" :id="closeButtonId" :button-ref="closeButtonRef" class="tool-button" icon="x" :icon-size="16" :label="closeLabel ?? '关闭'" :onClick="onClose" />
+        <slot name="tools" />
+        <DsIconButton v-if="closeButtonId || onClose" :id="closeButtonId" :button-ref="closeButtonRef" icon="x" :icon-size="16" :label="closeLabel ?? '关闭'" :onClick="onClose" />
       </header>
       <slot name="header" />
       <slot />

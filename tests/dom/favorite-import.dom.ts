@@ -45,7 +45,7 @@ test("preview allows rename; sequential pages update progress and save once then
     return { id: "new", name: args.name, items: args.tracks };
   }, t);
   await app.submit();
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2, "先读完全部页再选歌");
   assert.equal(app.fields[1].input.value, "收藏夹标题");
   assert.equal(app.fields[1].field.hidden, false);
   app.fields[1].input.value = "我的名字";
@@ -77,8 +77,8 @@ test("closing during pagination ignores late response and never saves", async t 
     if (args.page === 1) return Promise.resolve(page([track("BV0000000001")], true));
     return new Promise((resolve) => { resolvePage = resolve; });
   }, t);
-  await app.submit();
   const pending = app.submit();
+  for (let i = 0; i < 10 && !resolvePage; i++) await Promise.resolve();
   app.context.closeLibraryModal();
   app.context.libraryModalStatus.textContent = "其他操作";
   if (resolvePage === undefined) throw new Error("Favorite page resolver is missing");
@@ -91,7 +91,6 @@ test("closing during pagination ignores late response and never saves", async t 
 test("empty/all-invalid collection creates no playlist", async t => {
   let calls = 0;
   const app = await setup(async () => { calls++; return page([]); }, t);
-  await app.submit();
   await app.submit();
   assert.equal(calls, 1);
   assert.match(app.context.libraryModalStatus.textContent, /没有可导入的视频.*跳过 1 条/);

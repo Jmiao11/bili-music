@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import DsEmpty from "../../../shared/DsEmpty.vue";
+import DsIconButton from "../../../shared/DsIconButton.vue";
 import DynamicBackground from "../../settings/components/DynamicBackground.vue";
 import type { DynamicBackgroundPresentation } from "../../settings/dynamic-background.ts";
 import LibraryFilterBar from "../../library/components/LibraryFilterBar.vue";
@@ -33,7 +36,30 @@ const props = defineProps<{
   columnCallbacks: typeof trackColumnCallbacks;
   onHost?: (node: HTMLUListElement | null) => void;
   onListScroll?: (event: Event) => void;
+  /** 表头停在顶上后显示的标题和播放操作。 */
+  heading?: string;
+  onPlayAll?: () => void;
+  onShufflePlay?: () => void;
+  /** 列表确实没有内容时显示；还在加载或出错时不要传。 */
+  empty?: Readonly<InstanceType<typeof DsEmpty>["$props"]>;
 }>();
+
+const sentinel = ref<HTMLElement | null>(null);
+const stuck = ref(false);
+let observer: IntersectionObserver | undefined;
+onMounted(() => {
+  const root = sentinel.value?.closest(".library-search-view");
+  if (!root || typeof IntersectionObserver !== "function") return;
+  observer = new IntersectionObserver(([entry]) => {
+    stuck.value = !entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0);
+  }, { root });
+  observer.observe(sentinel.value!);
+});
+onBeforeUnmount(() => observer?.disconnect());
+
+function isEmpty(): boolean {
+  return Boolean(props.empty) && !props.filtering && !props.model.skeleton && !props.model.rows.length;
+}
 
 function hasPagesColumn(): boolean {
   return [props.model, props.filteredModel].some(model => model?.kind === "tracks" && model.rows.some(row => Boolean(row.collection) || row.pageCount > 1));
@@ -42,19 +68,25 @@ function hasPagesColumn(): boolean {
 <template>
   <div
     class="track-surface"
-    :class="[surfaceClass, { 'has-plays-column': columns.includes('plays'), 'has-pubdate-column': columns.includes('pubdate'), 'has-pages-column': hasPagesColumn(), 'is-library-filtering': filtering }]"
+    :class="[surfaceClass, { 'has-uploader-column': columns.includes('uploader'), 'has-added-column': columns.includes('added'), 'has-plays-column': columns.includes('plays'), 'has-pubdate-column': columns.includes('pubdate'), 'has-pages-column': hasPagesColumn(), 'is-library-filtering': filtering, 'is-empty': isEmpty() }]"
   >
-    <div v-if="sticky" class="library-sticky-header">
+    <span ref="sentinel" class="library-sticky-sentinel" aria-hidden="true"></span>
+    <div v-if="sticky" class="library-sticky-header" :class="{ 'is-stuck': stuck }">
       <DynamicBackground v-if="backdrop" :model="backdrop" sticky />
-      <LibraryFilterBar
-        v-if="filterActive && filterCallbacks && filterPlaceholder"
-        :draft="filterDraft ?? ''"
-        :filtered="Boolean(filtering)"
-        :count="filtering && filteredModel ? filteredModel.rows.length : model.rows.length"
-        :placeholder="filterPlaceholder"
-        :callbacks="filterCallbacks"
-        :show-total="false"
-      />
+      <div class="library-sticky-bar">
+        <span class="library-sticky-title ds-title-sm" aria-hidden="true">{{ heading }}</span>
+        <DsIconButton v-if="onPlayAll" label="播放" icon="play" :disabled="!model.rows.length" @click="onPlayAll" />
+        <DsIconButton v-if="onShufflePlay" label="随机播放" icon="shuffle" :disabled="!model.rows.length" @click="onShufflePlay" />
+        <LibraryFilterBar
+          v-if="filterActive && filterCallbacks && filterPlaceholder"
+          :draft="filterDraft ?? ''"
+          :filtered="Boolean(filtering)"
+          :count="filtering && filteredModel ? filteredModel.rows.length : model.rows.length"
+          :placeholder="filterPlaceholder"
+          :callbacks="filterCallbacks"
+          :show-total="false"
+        />
+      </div>
       <TrackColumns
         :list="listId"
         :columns="columns"
@@ -85,6 +117,7 @@ function hasPagesColumn(): boolean {
       :model="model"
       @scroll="onListScroll"
     />
+    <DsEmpty v-if="empty && isEmpty()" v-bind="empty" />
     <template v-if="filtering && filteredModel && filterCallbacks">
       <ListHost
         :id="listId"

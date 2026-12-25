@@ -32,6 +32,8 @@ export default defineConfig({
     minify: false,
     target: "esnext",
     sourcemap: false,
+    // CSP 的 style-src 不允许 data:，小样式文件也要保留成文件。
+    assetsInlineLimit: 0,
     rolldownOptions: {
       input: { main: `${ui}index.html` },
     },

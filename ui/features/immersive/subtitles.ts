@@ -1,4 +1,4 @@
-import type { createLyricsDisplayActions } from "./lyrics-display-state.ts";
+import type { createLyricsDisplayActions, LyricsDisplaySnapshot } from "./lyrics-display-state.ts";
 
 type Choice = CommandContract.SubtitleChoice;
 type Line = CommandContract.LyricLine;
@@ -167,16 +167,31 @@ function createSubtitleSession(options: {
       choices = result.choices;
       const reason = choices.length ? "" : result.needLogin ? "查看字幕需要登录" : "没有可用字幕";
       display.subtitles({ choices, reason, message: result.needLogin && !choices.length ? reason : "" });
+      let picked: Promise<void> | undefined;
       if (choices.length && !selection) {
         const available = saved === "music" ? hasMusic : choices.some(c => choiceId(c) === saved);
-        void select(available ? saved : "auto", false);
+        picked = select(available ? saved : "auto", false);
       }
       void calibrate(force);
+      await picked;
+      if (valid()) display.subtitles({ checked: true });
     } catch (error) {
-      if (valid()) display.subtitles({ reason: String(error).includes("受限") ? "字幕请求受限" : "字幕列表获取失败" });
+      if (valid()) display.subtitles({ checked: true, reason: String(error).includes("受限") ? "字幕请求受限" : "字幕列表获取失败" });
     }
   }
   return { start, select };
 }
 
-export { choiceId, createSubtitleSession };
+type Subtitles = LyricsDisplaySnapshot["subtitles"];
+/** 可以切换的歌词来源；只有一条 AI 字幕时单独给按钮。 */
+function lyricsSources({ choices, musicLabel, manual, active }: Subtitles) {
+  const ai = !musicLabel && !active && choices.length === 1 && choices[0].ai ? choices[0] : undefined;
+  const options = ai ? [] : [
+    ...(musicLabel ? [{ value: "music", label: musicLabel }] : []),
+    ...choices.map(c => ({ value: choiceId(c), label: `${c.ai ? "B 站 AI 字幕" : "B 站字幕"} · ${c.label}` })),
+    ...(manual ? [{ value: "auto", label: "恢复自动选择" }] : []),
+  ];
+  return { ai, options };
+}
+
+export { choiceId, createSubtitleSession, lyricsSources };

@@ -66,16 +66,16 @@ test("pages real DOM Tab uses native button list including hidden restore and ex
   const h = await fixture(); try {
     h.pages.openCurrentPagesModal(); h.raf();
     const list = () => [...h.nodes.pagesModal.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
-    assert.deepEqual(list().map(button => button.id || button.className), ["pages-modal-restore-all", "pages-list-button is-current", "pages-disable-button", "pages-list-button", "pages-disable-button", "pages-modal-close"]);
+    assert.deepEqual(list().map(button => button.id || button.className.split(" ").at(-1)), ["pages-modal-restore-all", "pages-modal-close", "ds-hit", "pages-toggle", "ds-hit", "pages-toggle"]);
     assert.equal(h.nodes.pagesModalRestoreAll.hidden, true);
     list()[1].focus(); const backward = await h.fire(h.nodes.pagesModal, "keydown", { key: "Tab", shiftKey: true });
     assert.equal(backward.defaultPrevented, true); assert.equal(h.doc.activeElement, list().at(-1));
     const forward = await h.fire(h.nodes.pagesModal, "keydown", { key: "Tab" });
-    assert.equal(forward.defaultPrevented, true); assert.equal(h.doc.activeElement, h.nodes.pagesModalList.querySelector(".pages-list-button"));
+    assert.equal(forward.defaultPrevented, true); assert.equal(h.doc.activeElement, h.nodes.pagesModalClose);
     list()[2].focus(); const interior = await h.fire(h.nodes.pagesModal, "keydown", { key: "Tab" });
     assert.equal(interior.defaultPrevented, false);
     const gate = deferred(); h.reply(() => gate.promise); const pending = h.pages.changeDisabledPages(track(1).bvid, 11, true);
-    assert.deepEqual(list().map(button => button.id || button.className), ["pages-list-button is-current", "pages-list-button", "pages-modal-close"]);
+    assert.deepEqual(list().map(button => button.id || button.className.split(" ").at(-1)), ["pages-modal-close", "ds-hit", "ds-hit"]);
     gate.resolve([]); await pending; h.pages.closePagesModal();
     const closed = await h.fire(h.nodes.pagesModal, "keydown", { key: "Tab" }); assert.equal(closed.defaultPrevented, false);
   } finally { h.dispose(); }
@@ -106,7 +106,7 @@ test("pages real DOM stale query cannot update cache modal status or a newer tri
     assert.equal(h.store.getState().pages.videoPagesByBvid.has(track(1).bvid), false);
     assert.equal(h.store.getState().pages.modal, null); assert.equal(h.nodes.status.textContent, "正在获取分P信息…");
     second.resolve(meta); await h.flush(); assert.equal(b.button.getAttribute("aria-busy"), null);
-    assert.equal(h.nodes.status.textContent, "原提示"); assert.match(h.nodes.pagesModalSub.textContent ?? "", /曲目2/);
+    assert.equal(h.nodes.status.textContent, "原提示"); assert.match(h.nodes.pagesModal.querySelector(".pages-summary")!.textContent ?? "", /曲目2/);
     h.pages.closePagesModal(); const old = deferred(), latest = deferred(); let query = 0; const same = h.row(3);
     h.reply(() => ++query === 1 ? old.promise : latest.promise); await h.fire(same.item, "dblclick"); await h.fire(same.item, "dblclick");
     old.reject(Error("迟到失败")); await h.microtasks(); assert.equal(same.button.getAttribute("aria-busy"), "true");
@@ -118,7 +118,7 @@ test("pages real DOM stale query cannot update cache modal status or a newer tri
 test("pages real DOM disabled page still plays and closes before the playback callback", async () => {
   const h = await fixture(); try {
     h.pages.openCurrentPagesModal(); h.raf(); h.reply(async () => []); await h.pages.changeDisabledPages(track(1).bvid, 11, true);
-    const item = h.nodes.pagesModalList.children[0], button = item.querySelector<HTMLButtonElement>(".pages-list-button")!;
+    const item = h.nodes.pagesModalList.children[0], button = item.querySelector<HTMLButtonElement>(".ds-hit")!;
     assert.equal(item.classList.contains("is-disabled"), true); assert.equal(button.disabled, false);
     await h.fire(button, "click");
     assert.deepEqual(h.bridge.played, [h.bridge.pages[0]]);
@@ -133,13 +133,13 @@ test("pages real DOM saving disabled preference updates classes disabled busy an
     h.pages.openCurrentPagesModal(); h.raf(); const gate = deferred(); h.reply(() => gate.promise);
     const pending = h.pages.changeDisabledPages(track(1).bvid, 11, true);
     assert.equal(h.nodes.pagesModalList.children[0].classList.contains("is-disabled"), true);
-    assert.deepEqual([...h.nodes.pagesModalList.querySelectorAll<HTMLButtonElement>(".pages-disable-button")].map(button => [button.disabled, button.getAttribute("aria-busy")]), [[true, "true"], [true, "false"]]);
+    assert.deepEqual([...h.nodes.pagesModalList.querySelectorAll<HTMLButtonElement>(".pages-toggle")].map(button => [button.disabled, button.getAttribute("aria-busy")]), [[true, "true"], [true, "false"]]);
     assert.equal(h.nodes.pagesModalRestoreAll.hidden, false); assert.equal(h.nodes.pagesModalRestoreAll.disabled, true);
     assert.equal(h.doc.activeElement, h.nodes.pagesModalClose);
     assert.deepEqual(h.calls[0].args, { bvid: track(1).bvid, cid: 11, disabled: true });
     gate.reject(Error("保存失败")); await pending;
     assert.equal(h.nodes.pagesModalList.children[0].classList.contains("is-disabled"), false);
-    assert.deepEqual([...h.nodes.pagesModalList.querySelectorAll<HTMLButtonElement>(".pages-disable-button")].map(button => [button.disabled, button.getAttribute("aria-busy")]), [[false, "false"], [false, "false"]]);
+    assert.deepEqual([...h.nodes.pagesModalList.querySelectorAll<HTMLButtonElement>(".pages-toggle")].map(button => [button.disabled, button.getAttribute("aria-busy")]), [[false, "false"], [false, "false"]]);
     assert.equal(h.nodes.pagesModalRestoreAll.hidden, true); assert.match(h.nodes.pagesModalStatus.textContent ?? "", /保存分P设置失败：.*保存失败/);
   } finally { h.dispose(); }
 });

@@ -80,6 +80,8 @@ impl AccountService {
             return Err(ApiError::Invalid);
         }
         let owner = &data["owner"];
+        // 计数缺失或异常时留空，不能当成 0，也不能影响互动。
+        let count = |key: &str| data["stat"][key].as_u64();
         Ok(Video {
             aid: number(&data["aid"])?.to_string(),
             uid: number(&owner["mid"])?.to_string(),
@@ -90,17 +92,30 @@ impl AccountService {
                 2 => 1,
                 _ => 0,
             },
+            plays: count("view"),
+            likes: count("like"),
+            coins: count("coin"),
+            favorites: count("favorite"),
+            replies: count("reply"),
+            published: data["pubdate"].as_u64().filter(|&time| time > 0),
         })
     }
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct Video {
     aid: String,
     uid: String,
     name: String,
     avatar: Option<String>,
     limit: u8,
+    plays: Option<u64>,
+    likes: Option<u64>,
+    coins: Option<u64>,
+    favorites: Option<u64>,
+    replies: Option<u64>,
+    published: Option<u64>,
 }
 
 #[tauri::command]
@@ -623,8 +638,52 @@ mod tests {
                 name: "UP".into(),
                 limit: 1,
                 avatar: Some("https://i0.hdslb.com/synthetic.png".into()),
+                plays: Some(1_286_000),
+                likes: Some(52_000),
+                coins: Some(8_042),
+                favorites: Some(12_345),
+                replies: Some(328),
+                published: Some(1_780_000_000),
             },
         );
+    }
+
+    #[tokio::test]
+    async fn video_counts_are_optional_and_never_guessed() {
+        let (service, mut rx) = setup().await;
+        for (extra, plays, likes, published) in [
+            (
+                json!({"stat":{"view":1_286_000,"like":0},"pubdate":1_780_000_000}),
+                Some(1_286_000),
+                Some(0),
+                Some(1_780_000_000),
+            ),
+            (
+                json!({"stat":{"view":"--","like":-1},"pubdate":0}),
+                None,
+                None,
+                None,
+            ),
+            (json!({}), None, None, None),
+        ] {
+            let mut data = json!({"bvid":"BV0000000001","aid":123,"copyright":1,"owner":{"name":"作者","mid":98}});
+            data.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let (video, ()) = tokio::join!(service.video("BV0000000001"), async {
+                let (uri, _, cookie, _, answer) = rx.recv().await.unwrap();
+                assert_eq!(uri, "/x/web-interface/view?bvid=BV0000000001");
+                assert!(!cookie);
+                answer.send(json!({"code":0,"data":data})).unwrap();
+            });
+            let video = video.unwrap();
+            assert_eq!(
+                (video.plays, video.likes, video.published),
+                (plays, likes, published)
+            );
+            assert_eq!(video.coins, None);
+            assert!(rx.try_recv().is_err());
+        }
     }
 
     #[tokio::test]
@@ -786,7 +845,7 @@ mod tests {
             uid: "98".into(),
             name: "作者".into(),
             limit: 2,
-            avatar: None,
+            ..Default::default()
         };
         crate::contract_tests::assert_fixture("interaction-video", &video);
         let action = |a| prepare(&service, session, &video, a);

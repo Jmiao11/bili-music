@@ -65,7 +65,8 @@ async function loadMountedApplication(sourceRoot: string, _files: string[] = [],
   let observerId = 0;
   const observer = (name: string) => class {
     id: number;
-    constructor(_callback: unknown, options?: unknown) { this.id = ++observerId; record({ action: "observer", name, id: this.id, options: options ?? null }); }
+    // root 是页面节点，记成名字才能和 JSON 基线比较。
+    constructor(_callback: unknown, options?: IntersectionObserverInit) { this.id = ++observerId; record({ action: "observer", name, id: this.id, options: options?.root ? { ...options, root: label(options.root) } : options ?? null }); }
     observe(target: object, options?: unknown) { record({ action: "observe", id: this.id, target: label(target), options: options ?? null }); }
     unobserve() {} disconnect() {}
   };

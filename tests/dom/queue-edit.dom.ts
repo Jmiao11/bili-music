@@ -198,7 +198,7 @@ test("清空确认先处理 Esc，确认后留在空抽屉并清除播放显示�
   assert.equal(h.doc.activeElement, clear);
   assert.equal(h.store.getState().playbackQueue.queue.length, 2);
   await h.fire(clear, "click");
-  const confirm = drawer.querySelector<HTMLButtonElement>(".queue-clear-confirm .danger-action")!;
+  const confirm = drawer.querySelector<HTMLButtonElement>(".queue-clear-confirm .ds-btn--danger")!;
   await h.fire(confirm, "click");
   assert.equal(drawer.getAttribute("aria-hidden"), "false");
   assert.equal(h.doc.activeElement, close);

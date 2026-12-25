@@ -14,7 +14,8 @@ import { currentPlayableTrack, playListItem } from "../playback/playback-core.ts
 import { getPlaybackMessagesActions } from "../playback/playback-messages.ts";
 import { libraryQueueEntries } from "../playback/playback-queue-state.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
-import { matchesLibraryTerms } from "./library-entry.ts";
+import { librarySummary, matchesLibraryTerms } from "./library-entry.ts";
+import { formatLocalTime, formatRelativeDate } from "../../shared/timestamp.ts";
 
 let libraryMounted = false;
 type DragKind = keyof LibrarySnapshot["drags"];
@@ -116,12 +117,18 @@ function projectLibraryLists(state: ReturnType<ReturnType<typeof getApplicationS
     const before = playlistCards[index];
     if (sameCards) return before.start === start ? before : { ...before, start };
     return { key: playlist.id, name: playlist.name, count: playlist.items.length, selected: playlist.id === library.selectedPlaylistId, index, handlers, localArtwork,
-      items: playlist.items, start, linkLabel: playlist.linkedSource ? linkPaused(playlist.linkedSource, mid) ? "需登录" : "关联" : "",
+      items: playlist.items, start, linked: Boolean(playlist.linkedSource), meta: playlistMeta(playlist, mid),
       onPlay: () => playListItem("playlist", libraryQueueEntries(playlist.items), 0, { playlistId: playlist.id }),
       onChoose: () => getLibraryActions().choosePlaylist(playlist.id),
       dragClass: visual?.sourceKey === playlist.id ? "is-dragging" : visual?.targetKey === playlist.id ? "is-drop-" + visual.direction : visual?.touched.has(playlist.id) ? "" : undefined };
   });
   setRootPlaylistList(terms ? playlistCards.filter(card => matchesLibraryTerms(terms, card.name)) : playlistCards);
+}
+
+function playlistMeta({ items, linkedSource }: Readonly<{ items: LibrarySnapshot["favorites"]; linkedSource?: LibrarySnapshot["playlists"][number]["linkedSource"] }>, mid: number | undefined): string {
+  if (!linkedSource) return librarySummary(items);
+  const { lastRefreshedAt: at } = linkedSource;
+  return `${items.length} 首 · ${linkPaused(linkedSource, mid) ? "需要登录，已暂停更新" : at ? `${formatRelativeDate(at)} ${formatLocalTime(at)} 更新` : "尚未更新"}`;
 }
 
 function libraryBindings(): LibraryBindings {

@@ -10,7 +10,7 @@ for (const kind of ["favorites", "playlistItems", "playlists"] as const) {
   test(`library list DOM ${kind} structure selected state and static handles`, () => run(async h => {
     await seed(h, [{ ...track(1), thumbnailUrl: "https://example.invalid/cover.jpg", title: "<&>" }], [playlist("a"), playlist("b")]);
     const host = list(h, kind), row = host.children[0]; assert.equal(row.tagName, "LI"); assert.equal(row.getAttribute("draggable"), "true");
-    if (kind === "playlists") { const button = row.querySelector("button")!; assert.equal(button.className, "playlist-card is-selected"); assert.equal(button.getAttribute("data-playlist-id"), "a"); assert.equal(button.querySelector(".playlist-name")?.textContent, "歌单a"); assert.equal(button.querySelector("small")?.textContent, "2 首"); }
+    if (kind === "playlists") { const button = row.querySelector("button")!; assert.equal(button.className, "playlist-card is-selected"); assert.equal(button.getAttribute("data-playlist-id"), "a"); assert.equal(button.querySelector(".playlist-name")?.textContent, "歌单a"); assert.equal(button.querySelector("small")?.textContent, "2 首 · 2 分钟"); }
     else { assert.equal(row.className, "track-row"); assert.equal(row.querySelector("button.track")?.getAttribute("data-library-index"), "0"); assert.equal(row.querySelector(".track-play"), null); assert.equal(row.querySelector(".track-duration")?.textContent, "1:00"); assert.equal(row.querySelector(".favorite-button")?.textContent, "♥"); assert.equal(row.querySelector(".track-playlist-button")?.textContent, kind === "favorites" ? "+" : "−"); assert.equal(row.querySelectorAll(".track-actions button").length, 4); }
   }));
   for (const outcome of ["success", "failure"] as const) test(`library list DOM ${kind} drag ${outcome} preserves visuals saving order and selection`, () => run(async h => {
@@ -78,7 +78,7 @@ test("library list DOM switching playlists changes selected card tracks and acti
 test("library list DOM unavailable markers and badges retain content refresh timing", () => run(async h => {
   await seed(h); h.store.actions.library.markUnavailable(track(1).bvid, "不可用");
   assert.equal(h.nodes.favoritesList.querySelector(".track-unavailable"), null); h.store.actions.library.refreshViews();
-  for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) { assert.equal(host.children[0].classList.contains("is-unavailable"), true); assert.equal(host.querySelector(".track-unavailable")?.textContent, "!"); }
+  for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) { assert.equal(host.children[0].classList.contains("is-unavailable"), true); assert.equal(host.querySelector(".track-unavailable")?.textContent, "已失效"); assert.equal(host.querySelector(".track-unavailable")?.getAttribute("title"), "不可用"); }
   h.store.actions.pages.remember(track(1).bvid, videoMeta); for (const host of [h.nodes.favoritesList, h.nodes.playlistTracks]) assert.equal(host.querySelector(".track-badges")?.firstElementChild?.textContent, "2P");
 }));
 

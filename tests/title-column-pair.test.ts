@@ -51,10 +51,10 @@ test("the title boundary adjusts only the uploader preference in either directio
   const f = fixture();
   f.press();
   assert.equal(f.properties.has("--track-title-width"), false);
-  for (const [delta, width] of [[-80, 240], [40, 120], [300, 80], [-300, 320]]) {
+  for (const [delta, width] of [[-80, 212], [40, 92], [300, 80], [-300, 320]]) {
     f.move(delta);
     assert.equal(f.visible(), width);
-    assert.equal(f.saved().uploader, 160);
+    assert.equal(f.saved().uploader, 132);
   }
   f.finish();
   assert.deepEqual(f.saved(), { ...TRACK_COLUMN_DEFAULTS, uploader: 320 });
@@ -75,12 +75,12 @@ test("the chosen width stops at the fitted limit and release saves that width", 
 test("double press restores the fixed column to its default", () => {
   const f = fixture(320, { ...TRACK_COLUMN_DEFAULTS, title: 400, uploader: 120 });
   f.press(); f.finish(); f.press(1100);
-  assert.equal(f.visible(), 160);
+  assert.equal(f.visible(), TRACK_COLUMN_DEFAULTS.uploader);
   assert.equal(f.saved().title, 400);
 });
 
 test("a stationary press and a change back to the start preserve the preference on a narrow list", () => {
-  const f = fixture(140);
+  const f = fixture(120);
   f.press(); f.finish();
   assert.deepEqual(f.saved(), TRACK_COLUMN_DEFAULTS);
   f.press(1500); f.move(50); f.move(0); f.finish();
@@ -88,8 +88,8 @@ test("a stationary press and a change back to the start preserve the preference 
 });
 
 test("resizing a fitted column preserves all other saved preferences", () => {
-  const f = fixture(140);
+  const f = fixture(120);
   f.press(); f.move(20); f.finish();
-  assert.deepEqual(f.saved(), { ...TRACK_COLUMN_DEFAULTS, uploader: 120 });
-  assert.equal(f.properties.get("--track-plays-width"), "80px");
+  assert.deepEqual(f.saved(), { ...TRACK_COLUMN_DEFAULTS, uploader: 100 });
+  assert.equal(f.properties.get("--track-plays-width"), "72px");
 });

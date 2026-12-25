@@ -1,6 +1,5 @@
 <script lang="ts">
 import { defineComponent, h, mergeProps, type PropType } from "vue";
-import FloatingBackdrop from "../features/settings/components/FloatingBackdrop.vue";
 import { SelectContent, SelectItem, SelectItemText, SelectPortal, SelectRoot, SelectTrigger, SelectValue, SelectViewport, type AcceptableValue } from "reka-ui";
 
 type Option = Readonly<{ value: string; label: string; title?: string; disabled?: boolean }>;
@@ -26,7 +25,7 @@ export default defineComponent({
     return () => h(SelectRoot, {
       modelValue: props.value, disabled: props.disabled, "onUpdate:modelValue": change,
     }, {
-      default: ({ open }: { open: boolean }) => [
+      default: () => [
         h(SelectTrigger, mergeProps(attrs, { class: props.menu ? "ds-menu-trigger" : "ds-select ds-body", value: props.value, disabled: props.disabled }), {
           default: () => [
             h(SelectValue, { class: "ds-select-value" }, { default: () => props.options.find(option => option.value === props.value)?.label ?? props.placeholder }),
@@ -37,7 +36,6 @@ export default defineComponent({
         h(SelectPortal, { to: "body" }, {
           default: () => h(SelectContent, { class: ["ds-popover ds-listbox", { "ds-listbox--menu": props.menu }], position: "popper", collisionPadding: 8, sideOffset: 4 }, {
             default: () => [
-              open && h(FloatingBackdrop, { surface: "select" }),
               h(SelectViewport, { class: "ds-select-viewport" }, {
                 default: () => props.options.map(option => h(SelectItem, {
                   key: option.value, value: option.value, class: "ds-option ds-body", disabled: option.disabled,

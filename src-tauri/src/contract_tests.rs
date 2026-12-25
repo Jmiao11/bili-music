@@ -156,7 +156,11 @@ mod tests {
                 mid: 12345,
                 uname: "示例用户".into(),
                 avatar_url: "https://example.com/avatar.jpg".into(),
-                level: 6,
+                level: 5,
+                level_exp: Some(15000),
+                level_min_exp: Some(10800),
+                level_next_exp: Some(28800),
+                coins: Some(123.5),
                 senior_member: true,
                 vip_active: true,
                 vip_type: 2,
@@ -244,6 +248,7 @@ mod tests {
                 cid: 123,
                 part: "分P".into(),
                 duration_seconds: 120,
+                video_title: "原视频标题".into(),
             },
         );
         assert_fixture("track-snapshot", &track());

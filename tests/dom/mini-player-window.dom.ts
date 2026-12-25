@@ -199,7 +199,7 @@ test("start restores a valid position, signals both handshake channels, and rend
     isPlaying: true, isFavorited: true, favoriteBvid: "BV0000000001", theme: "light", accent: { r: 1, g: 2, b: 3 },
   });
   assert.equal(app.controls["#mini-title"].textContent, "正在播放");
-  assert.equal(app.controls["#mini-cover"].getAttribute("src"), "https://example.com/a.jpg");
+  assert.equal(app.document.querySelector("#mini-cover")!.getAttribute("src"), "https://example.com/a.jpg");
   assert.equal(app.controls["#mini-previous"].disabled, true);
   assert.equal(app.controls["#mini-next"].disabled, false);
   assert.equal(app.controls["#mini-play-pause"].dataset.playing, "true");
@@ -289,9 +289,20 @@ test("mini progress follows new samples, freezes when hidden or paused, and clea
 });
 
 test("mini progress is a two-pixel noninteractive line and reduced motion uses the raw sample", () => {
-  assert.match(styles, /\.mini-progress\s*\{[^}]*position: absolute;[^}]*height: 2px;[^}]*background: var\(--line\);[^}]*pointer-events: none;/s);
-  assert.match(styles, /\.mini-progress-fill\s*\{[^}]*background: var\(--accent\)/s);
-  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.mini-progress-fill\.is-advancing\s*\{[^}]*animation: none;[^}]*\}\s*\.mini-progress-fill\s*\{[^}]*transform: scaleX\(var\(--mini-progress-sample\)\)/s);
+  assert.match(styles, /\.mini-progress \{ position: absolute;[^}]*height: 2px;[^}]*pointer-events: none;/);
+  assert.match(styles, /\.mini-progress-fill \{[^}]*background: var\(--ds-text\)/);
+  assert.match(styles, /@media \(prefers-reduced-motion: reduce\) \{[^@]*\.mini-progress-fill\.is-advancing \{ animation: none; \}[^@]*\.mini-progress-fill \{ transform: scaleX\(var\(--mini-progress-sample\)\); \}/);
+});
+
+test("mini controls rest only while playing without a notice", async () => {
+  const app = await setup(); await app.controller.start();
+  const quiet = () => app.window.document.querySelector(".mini-shell")!.classList.contains("is-quiet");
+  for (const [state, expected] of [[{ isPlaying: true }, true], [{ isPlaying: false }, false], [{ isPlaying: true, notice: "解析失败" }, false]] as const) {
+    app.fire("mini-player-state", { title: "曲目", hasCurrent: true, ...state });
+    assert.equal(quiet(), expected);
+  }
+  const buttons = app.window.document.querySelectorAll<HTMLButtonElement>(".mini-controls button");
+  assert.equal(buttons.length, 5, "收起时按钮仍在，键盘能聚焦");
 });
 
 test("long titles scroll by their measured overflow", async () => {
@@ -454,63 +465,21 @@ test("both image sliders update stored values and their document CSS variables",
     }
   }
   const css = fs.readFileSync(new URL("../../ui/styles.css", import.meta.url), "utf8");
-  assert.match(css, /:root\[data-theme="image"\] body::before,\s*:root\[data-theme="image"\] \.library-sticky-image \{ filter: blur\(var\(--glass-blur\)\)/);
-  assert.match(css, /:is\(#sidebar, #result\) \{ background: transparent/);
+  assert.match(css, /:root\[data-theme="image"\] body::before[^{]*\{ filter: blur\(var\(--glass-blur\)\)/);
+  assert.match(fs.readFileSync(new URL("../../ui/styles/tracks.css", import.meta.url), "utf8"), /:root\[data-theme="image"\] \.library-sticky-image \{[^}]*filter: blur\(var\(--glass-blur\)\);/);
+  assert.match(fs.readFileSync(new URL("../../ui/styles/shell.css", import.meta.url), "utf8"), /#sidebar[^{]*\{[^}]*background: none;/);
 });
 
-test("mini receives image and palette variables synchronously and ignores late image loads", async t => {
-  const dom = new JSDOM(fs.readFileSync(new URL("../../ui/mini.html", import.meta.url), "utf8"), { url: "http://localhost/mini.html" });
-  const runtime = await loadMiniFactory(dom.window.document);
-  t.after(() => { runtime.restore(); dom.window.close(); });
-  type Image = { dataUrl: string };
-  const pending = new Map<string, (image: Image) => void>();
-  const controller = runtime.create({
-    document: dom.window.document, window: dom.window, storage: { getItem: () => null, setItem() {} }, console: { warn() {} },
-    eventApi: { listen: async () => () => {}, emit: async () => {} },
-    invoke: (command: string, args: { path?: string } = {}) => command === "load_background_image" ? new Promise<Image>(resolve => pending.set(args.path!, resolve)) : Promise.resolve(null),
-    windowApi: { onMoved: async () => () => {}, outerSize: async () => ({ width: 280, height: 90 }), outerPosition: async () => ({ x: 0, y: 0 }) },
-    availableMonitors: async () => [], dpi: {},
-  });
-  await controller.start();
-  const shell = () => dom.window.document.querySelector<HTMLElement>(".mini-shell")!;
-  controller.render({ theme: "image", backgroundPath: "first.png", backgroundDim: 40 });
-  assert.equal(dom.window.document.documentElement.dataset.theme, "image");
-  assert.equal(shell().style.getPropertyValue("--background-dim"), "0.4");
-  controller.render({ theme: "image", backgroundPath: "second.png", backgroundDim: 90 });
-  pending.get("second.png")!({ dataUrl: "data:image/png;base64,second" }); await Promise.resolve();
-  assert.ok(shell().style.getPropertyValue("--mini-background").includes("second"));
-  pending.get("first.png")!({ dataUrl: "data:image/png;base64,first" }); await Promise.resolve();
-  assert.ok(shell().style.getPropertyValue("--mini-background").includes("second"));
-  controller.render({ theme: "image", backgroundPath: "second.png", backgroundVersion: 2, backgroundDim: 90 });
-  assert.equal(shell().style.getPropertyValue("--mini-background"), "");
-  const color = "rgb(20, 40, 60)";
-  const dynamicArtwork = { dataUrl: "data:image/png;base64,AA==", opacity: .8 };
-  controller.render({ theme: "dynamic", dynamicColors: [color], dynamicArtwork });
-  pending.get("second.png")!({ dataUrl: "data:image/png;base64,replacement" }); await Promise.resolve();
-  assert.equal(dom.window.document.documentElement.dataset.theme, "dynamic");
-  assert.equal(shell().style.getPropertyValue("--dynamic-color-1"), color);
-  assert.equal(shell().querySelector<HTMLElement>(".dynamic-background-layer.is-visible")?.style.getPropertyValue("--dynamic-artwork"), "url(" + dynamicArtwork.dataUrl + ")");
-  assert.equal(shell().style.getPropertyValue("--mini-background"), "");
-});
-
-
-test("mini crossfade shares the cover bitmap and pauses when hidden", async () => {
-  const app = await setup();await app.controller.start();
-  const color="rgb(40, 70, 60)";
-  const first = { dataUrl: "data:image/png;base64,AA==", opacity: .8 };
-  const second = { dataUrl: "data:image/png;base64,AQ==", opacity: .9 };
-  app.controller.render({theme:"dynamic",dynamicColors:[color],dynamicArtwork:first});
-  const backdrop=()=>app.window.document.querySelector(".dynamic-background")!;
-  const initial=app.window.document.querySelector<HTMLElement>(".dynamic-background-layer.is-visible")!;
-  assert.equal(initial.style.getPropertyValue("--dynamic-artwork"), "url(" + first.dataUrl + ")");
-  app.controller.render({theme:"dynamic",dynamicColors:[color],dynamicArtwork:second});
-  const current=app.window.document.querySelector<HTMLElement>(".dynamic-background-layer.is-visible")!;
-  assert.notEqual(current, initial);
-  assert.equal(current.style.getPropertyValue("--dynamic-color-1"), color);
-  assert.equal(current.style.getPropertyValue("--dynamic-artwork"), "url(" + second.dataUrl + ")");
-  Object.defineProperty(app.document,"hidden",{value:true,configurable:true});app.document.dispatchEvent(new Event("visibilitychange"));
-  assert.equal(backdrop().classList.contains("is-paused"),true);
-  Object.defineProperty(app.document,"hidden",{value:false,configurable:true});app.document.dispatchEvent(new Event("visibilitychange"));
-  assert.equal(backdrop().classList.contains("is-paused"),false);
+test("mini appearance follows only the cover: theme changes never load a background or change its layers", async () => {
+  const app = await setup(); await app.controller.start();
+  const shell = () => app.window.document.querySelector<HTMLElement>(".mini-shell")!;
+  app.controller.render({ title: "曲目", theme: "light", thumbnailUrl: "" });
+  const before = shell().outerHTML;
+  for (const theme of ["dark", "image", "dynamic"] as const) {
+    app.controller.render({ title: "曲目", theme, thumbnailUrl: "", backgroundPath: "first.png", backgroundDim: 40, dynamicColors: ["rgb(20, 40, 60)"] });
+    assert.equal(app.root.dataset.theme, theme);
+    assert.equal(shell().outerHTML, before);
+  }
+  assert.equal(app.invoked.includes("load_background_image"), false);
   app.window.dispatchEvent(new Event("beforeunload"));
 });

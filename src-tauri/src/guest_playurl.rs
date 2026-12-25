@@ -78,6 +78,8 @@ pub struct VideoPage {
     pub cid: u64,
     pub part: String,
     pub duration_seconds: u64,
+    /// 原视频标题。分 P 名常常是歌名，前端靠它显示正确的视频名。
+    pub video_title: String,
 }
 
 pub struct GuestPlayurlClient {
@@ -1005,6 +1007,7 @@ fn normalize_view_pages(
             cid: fallback_cid,
             part: fallback_title.to_owned(),
             duration_seconds: fallback_duration,
+            video_title: fallback_title.to_owned(),
         }];
     }
 
@@ -1024,6 +1027,7 @@ fn normalize_view_pages(
                 page.part.clone()
             },
             duration_seconds: page.duration.unwrap_or(fallback_duration),
+            video_title: fallback_title.to_owned(),
         })
         .collect()
 }

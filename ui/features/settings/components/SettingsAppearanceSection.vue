@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { ObjectDirective } from "vue";
-import Icon from "../../../app/components/Icon.vue";
 import DsButton from "../../../shared/DsButton.vue";
 import DsSettingRow from "../../../shared/DsSettingRow.vue";
 import DsSlider from "../../../shared/DsSlider.vue";
@@ -25,17 +24,17 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
 };
 
 const themeItems = [
-  { id: "dark", label: "深色", caption: "静谧深灰" },
   { id: "light", label: "浅色", caption: "清爽明亮" },
-  { id: "image", label: "背景图", caption: "自定义壁纸" },
-  { id: "dynamic", label: "动态", caption: "封面色场" },
+  { id: "dynamic", label: "动态", caption: "跟着封面变色" },
+  { id: "dark", label: "深色", caption: "静谧深灰" },
+  { id: "image", label: "背景图", caption: "用自己的壁纸" },
 ] as const;
 </script>
 <template>
   <div class="settings-section-stack">
     <section class="settings-group">
-      <h3 class="settings-group-title ds-label">主题风格</h3>
-      <div class="ds-settings-card settings-card">
+      <h3 class="settings-group-title ds-label">主题</h3>
+      <div class="settings-card">
         <div class="theme-cards" role="group" aria-label="主题" @keydown="callbacks.themeKey">
           <button
             v-for="item in themeItems"
@@ -48,37 +47,19 @@ const themeItems = [
             @click="callbacks.theme(item.id)"
           >
             <span class="theme-preview" :class="`theme-preview--${item.id}`" aria-hidden="true">
-              <span class="theme-preview-rail">
-                <span></span>
-                <span></span>
-                <span></span>
-              </span>
-              <span class="theme-preview-stage">
-                <span class="theme-preview-hero"></span>
-                <span class="theme-preview-line"></span>
-                <span class="theme-preview-line is-short"></span>
-                <span class="theme-preview-player">
-                  <span class="theme-preview-dot"></span>
-                </span>
-              </span>
+              <span class="theme-preview-rail"><i></i><i></i><i></i></span>
+              <span class="theme-preview-stage"><i class="is-hero"></i><i></i><i></i><i></i><i class="is-player"></i></span>
             </span>
-            <span class="theme-card-foot">
-              <span class="theme-card-copy">
-                <span class="theme-card-title ds-label">{{ item.label }}</span>
-                <small class="theme-card-caption ds-micro">{{ item.caption }}</small>
-              </span>
-              <span class="theme-card-check" aria-hidden="true">
-                <Icon v-if="state.theme === item.id" name="check" :size="12" />
-              </span>
-            </span>
+            <strong class="ds-body-strong">{{ item.label }}</strong>
+            <small class="ds-caption">{{ item.caption }}</small>
           </button>
         </div>
       </div>
     </section>
 
     <section class="settings-group" :hidden="state.theme !== 'image'">
-      <h3 class="settings-group-title ds-label">背景图与质感</h3>
-      <div class="ds-settings-card settings-card">
+      <h3 class="settings-group-title ds-label">背景图</h3>
+      <div class="settings-card">
         <div id="image-settings" class="image-only" :class="{ 'is-disabled': state.view.themeVersion > 0 && state.theme !== 'image' }">
           <DsSettingRow v-sync title="背景图片">
             <template #description>
@@ -120,7 +101,7 @@ const themeItems = [
 
     <section id="accent-color-settings" class="settings-group">
       <h3 class="settings-group-title ds-label">强调色</h3>
-      <div class="ds-settings-card settings-card">
+      <div class="settings-card">
         <DsSettingRow v-sync description="用于主按钮、当前播放高亮与键盘焦点轮廓" :vertical="true">
           <div class="ds-swatches settings-swatches" role="radiogroup" aria-label="主题色">
             <label v-for="(preset, color) in ACCENT_COLORS" :key="color" class="ds-swatch ds-micro">

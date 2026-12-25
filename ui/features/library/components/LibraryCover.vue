@@ -19,5 +19,5 @@ const tracks = computed(() => {
 </script>
 
 <template>
-  <StackedCover :tracks="tracks" :local-artwork="localArtwork" :tone="tone" :shown="shown" :nominal-side="160" />
+  <StackedCover :tracks="tracks" wash :local-artwork="localArtwork" :tone="tone" :shown="shown" :nominal-side="216" />
 </template>

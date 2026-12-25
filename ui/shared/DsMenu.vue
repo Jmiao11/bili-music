@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from "vue";
 import { ContextMenuContent, ContextMenuRoot, DropdownMenuContent, DropdownMenuRoot } from "reka-ui";
-import FloatingBackdrop from "../features/settings/components/FloatingBackdrop.vue";
 
 /** 每次打开都重新挂载：按钮触发用 DropdownMenu，指针坐标用 ContextMenu。 */
 const props = defineProps<{
@@ -66,7 +65,6 @@ onBeforeUnmount(() => {
         @close-auto-focus.prevent
         @keydown="keydown"
       >
-        <FloatingBackdrop :surface="id" />
         <slot />
       </component>
     </Teleport>

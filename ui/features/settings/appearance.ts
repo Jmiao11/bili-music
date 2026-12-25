@@ -462,10 +462,9 @@ function openImmersive() {
 }
 
 function closeImmersive() {
-  if (immersivePlayer.contains(document.activeElement)) {
-    openImmersiveButton.focus({ preventScroll: true });
-  }
+  const focused = immersivePlayer.contains(document.activeElement);
   getPlaybackDisplayActions().setImmersiveOpen(false);
+  if (focused) openImmersiveButton.focus({ preventScroll: true });
 }
 
 function openSettings(category?: SettingsCategory) {
@@ -920,8 +919,8 @@ installSettingsCallbacks({importData: async () => {
 
 installPlaybackCallbacks({
   openImmersive, closeImmersive,
-  immersiveTransition: event => {
-    if (event.target === immersivePlayer && !immersivePlayer.classList.contains("is-open")) getPlaybackDisplayActions().hideImmersive();
+  immersiveSettled: () => {
+    if (!getApplicationStore().getState().playbackDisplay.presentation.immersiveOpen) getPlaybackDisplayActions().hideImmersive();
   },
   immersiveBackdrop: event => {
     if ((event.target as HTMLElement).dataset.closeImmersive === "true") closeImmersive();

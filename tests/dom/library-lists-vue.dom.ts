@@ -66,9 +66,9 @@ for (const [page, view, hostId] of [["favorites","favorites","favorites-list"],[
     assert.equal(queue.queueSource, page);
     assert.equal(host.children[1].querySelector("button.track")?.getAttribute("aria-current"), "true");
     await queryLibrary(h, "找不到的关键字");
-    assert.match(h.doc.querySelector(".library-filter-empty")?.textContent ?? "", /没有找到与“找不到的关键字”相关的歌曲/);
+    assert.match(h.doc.querySelector(".view:not([hidden]) .ds-empty")?.textContent ?? "", /这里没有和「找不到的关键字」有关的歌/);
     assert.equal(queue.currentIndex, h.store.getState().playbackQueue.currentIndex);
-    await h.fire(h.doc.querySelector(".library-filter-empty button")!, "click");
+    await h.fire(h.doc.querySelector(".view:not([hidden]) .ds-empty button")!, "click");
     assert.equal(libraryDraft(h).value, "");
     await queryLibrary(h, "夜曲");
     await h.fire(libraryDraft(h), "keydown", {key:"Escape"});
@@ -92,7 +92,7 @@ test("playlist overview filters cards and distinct playlist occurrences, caps ro
   libraryReplies(h, playlists);
   await navLibrary(h, "playlists"); await h.advance(800);
   const count = () => h.doc.querySelector("#view-playlists .ds-input-count")?.textContent;
-  assert.equal(count(), "2 个歌单 · 211 首");
+  assert.equal(h.doc.querySelector("#playlists-status")?.textContent, "2 个自建 · 共 211 首");
   const calls = h.calls.length;
   for (let i = 0; i < 10; i++) { await queryLibrary(h, "夜曲"); await queryLibrary(h, ""); }
   await queryLibrary(h, "夜曲");
@@ -296,8 +296,8 @@ test("a long list first bound while hidden follows its own scroll container once
   view.hidden = true; list.style.overflowY = "auto"; view.append(list); h.doc.body.append(view);
   const ranges: (VirtualWindowRange | null)[] = [];
   t.after(bindVirtualWindow(list, () => 1000, range => ranges.push(range)));
-  assert.deepEqual(ranges, [{ start: 0, end: 48, rowHeight: 48 }]);
+  assert.deepEqual(ranges, [{ start: 0, end: 48, rowHeight: 44 }]);
   view.hidden = false; Object.defineProperty(list, "clientHeight", { value: 480 });
-  list.scrollTop = 4800; list.dispatchEvent(new h.window.Event("scroll"));
-  assert.deepEqual(ranges.at(-1), { start: 88, end: 124, rowHeight: 48 });
+  list.scrollTop = 4400; list.dispatchEvent(new h.window.Event("scroll"));
+  assert.deepEqual(ranges.at(-1), { start: 88, end: 124, rowHeight: 44 });
 });

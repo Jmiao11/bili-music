@@ -31,9 +31,9 @@ test("track DOM playback marker moves to the new row", () => run(async h => {
   const list = await seed(h, "ranking", items);
   h.store.actions.playbackQueue.replaceQueue(items, "ranking");
   h.store.actions.playbackQueue.selectIndex(0, false, null);
-  assert.equal(list.querySelector(".eq")?.closest("li"), list.children[0]);
+  assert.equal(list.querySelector(".track-index-cell .eq")?.closest("li"), list.children[0]);
   h.store.actions.playbackQueue.selectIndex(1, false, null);
-  const icons = [...list.querySelectorAll(".eq")];
+  const icons = [...list.querySelectorAll(".track-index-cell .eq")];
   assert.deepEqual(icons.map(icon => icon.closest("li")), [list.children[1]], "切歌后图标只在新行出现");
   assert.equal(icons[0].getAttribute("aria-label"), "正在播放");
   assert.equal(icons[0].children.length, 3);
@@ -63,7 +63,7 @@ test("track DOM badges patch counts and preserve order before favorite and add",
 test("track DOM action rail is separate from badges and contained by the row", () => run(async h => {
   const list = await seed(h, "search"); h.store.actions.pages.remember(track(1).bvid, videoMeta);
   const row = list.children[0], trackButton = row.querySelector("button.track")!, actions = row.querySelector(".track-actions")!, badges = row.querySelector(".track-badges")!, titleCell = row.querySelector(".track-title-cell")!, titleLine = titleCell.querySelector(".track-title-line")!, subLine = titleCell.querySelector(".track-sub-line")!, upLine = subLine.querySelector(".track-up-line")!;
-  assert.equal(titleLine.children[0], trackButton); assert.equal(titleLine.children.length, 1); assert.equal(subLine.children[0], upLine); assert.equal(subLine.children[1], badges); assert.equal(row.lastElementChild, actions);
+  assert.equal(titleLine.children[0], trackButton); assert.equal(titleLine.children.length, 1); assert.equal(subLine.children[0], upLine); assert.equal(badges.parentElement, row); assert.equal(row.lastElementChild, actions);
   assert.equal(actions.querySelector(".page-count-badge"), null);
   assert.equal(actions.querySelectorAll("button").length, 4);
   assert.equal(actions.querySelector(".queue-next-button")?.parentElement, actions);
@@ -74,7 +74,7 @@ test("track DOM home loading displays eight skeleton rows", () => run(async h =>
   const pending = deferred();
   h.reply(async command => command === "get_ai_config" ? { hasKey: false } : pending.promise);
   const load = h.home.refreshAiKeyState(); await h.microtasks();
-  assert.equal(h.doc.querySelectorAll(".home-feed-skeleton").length, 2);
+  assert.equal(h.doc.querySelectorAll("#home-explore-panel .is-loading, .home-spotlight.is-loading").length, 2);
   h.store.actions.openHomeSection("ranking");
   const list = h.doc.querySelector("#home-ranking-list")!;
   assert.equal(list.children.length, 8); assert.equal(list.querySelectorAll("li.skeleton-row").length, 8);

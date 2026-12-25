@@ -1,4 +1,6 @@
 import { readApplicationStore } from "../../store/application-store.ts";
+import type { PageCallbacks } from "../../app/root-controls.ts";
+import { songTitle } from "../../shared/track-utils.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
 
@@ -39,7 +41,7 @@ export type TrackContextMenuState = Readonly<{
   id: number;
   anchor: HTMLElement | Readonly<{ x: number; y: number }>;
   opener: HTMLElement | null;
-  payload: TrackRowContextPayload | TrackBatchContextPayload | { kind: "player"; title: string };
+  payload: TrackRowContextPayload | TrackBatchContextPayload | { kind: "player"; title: string; videoTitle: string };
 }>;
 
 let menuState: TrackContextMenuState | null = null;
@@ -71,8 +73,21 @@ function readTrackContextMenu(): TrackContextMenuState | null {
   return menuState;
 }
 
+/** 首页、搜索和即时搜索里单首歌的菜单，和列表行是同一份。 */
+function openVideoMenu(track: Readonly<CommandContract.TrackSnapshotInput>, favorited: boolean, play: () => void, callbacks: PageCallbacks, anchor: TrackContextMenuState["anchor"]): void {
+  openTrackContextMenu({
+    kind: "row", title: songTitle(track), bvid: track.bvid, favorited, unavailableReason: "", pageCount: 0,
+    onPlay: play,
+    onQueueNext: () => callbacks.queueNext(track),
+    onFavorite: () => callbacks.favoriteTrack(track),
+    onAddToPlaylist: () => callbacks.addToPlaylist(track),
+    onShare: () => callbacks.shareTrack(track.bvid),
+    onOpenVideo: () => callbacks.openVideo(track.bvid),
+  }, anchor);
+}
+
 export {
   closeTrackContextMenu,
-  openTrackContextMenu,
+  openTrackContextMenu, openVideoMenu,
   readTrackContextMenu,
 };

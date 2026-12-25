@@ -40,9 +40,18 @@ npm ci
 - 保持改动小而聚焦；不要借功能开发顺便重构无关模块，也不要覆盖或丢弃他人的未提交改动。
 - 沿用现有 store、组件 props/回调和类型化 ref 端口；Vue 宿主内节点由组件独占写入。修改公开 command、持久化格式、跨窗口事件或 UI 交互语义时，必须同步更新文档和测试。
 - 新增或修改命令时，按 [前后端契约检查清单](docs/contract.md#新增或修改命令) 同步 Rust 签名、fixture、types/ 映射和守卫，并验证 debug/release 与 CRLF 检出。
-- 界面任务先查[设计系统](docs/design/system/README.md)与[现行界面规则](docs/ui-spec.md)。新样式优先使用新版令牌，其余区域按现行界面规则在原页面作用域内渐进调整。
+- 界面任务先查[设计系统](docs/design/system/README.md)与[现行界面规则](docs/ui-spec.md)。步骤见下面的「改界面怎么做」。
 - 删除、改名等需要用户决定的操作必须使用项目自定义浮层；禁止新增浏览器原生 `alert`、`confirm`、`prompt`；设置导入已有的 `window.confirm` 例外保留在控制器。
 - 用户可见错误要说明结果和可行的下一步；调试细节留在日志中。通知的类型、时长、优先级、无障碍和 mini 同步规则以 [用户操作反馈规范](docs/notification-guidelines.md) 为准。
+
+### 改界面怎么做
+
+1. 先看[设计系统](docs/design/system/README.md)的三条原则，再到[现行界面规则](docs/ui-spec.md)找对应页面或组件。
+2. 用现成的公共组件和页面骨架拼。没有合适的，先考虑扩展公共组件，不在页面里另写一套。
+3. 颜色、字号、间距、圆角、阴影、动画时长只用 `--ds-*`。缺数值就改 `docs/design/system/tokens.json`，再运行 `node scripts/design/generate-ds-tokens.ts`。
+4. 四种主题都看一遍，再检查：窗口宽 1080px 时打开队列、系统缩放 125%、很长的标题、没有封面、列表为空、加载中、出错，以及只用键盘操作和开启「减少动态效果」。
+5. 跑 `npm run lint:css`。字面值和裸按钮的数量只能减少；减少后用 `npm run lint:css -- --update` 收紧基线。
+6. 规则有变化时，同一个改动里更新对应文档。
 
 ## 验证要求
 

@@ -89,7 +89,7 @@ test("word-by-word lyrics, translations, toggles and track identity with origina
   assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-word-sync"), "false");
 
   // 关闭译文并持久化
-  const transToggle = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.trim() === "译");
+  const transToggle = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.trim() === "翻译");
   assert.ok(transToggle);
   await h.fire(transToggle, "click");
   assert.equal(h.doc.querySelectorAll(".lyrics-line-translation").length, 0);
@@ -351,7 +351,7 @@ test("immediate local track recognition, clean search prefill and match panel pr
   await h.microtasks();
 
   assert.equal(h.node("immersive-title").textContent?.trim(), "稻香");
-  const centeredMatchBtn = h.doc.querySelector<HTMLButtonElement>(".immersive-centered-actions button");
+  const centeredMatchBtn = h.doc.querySelector<HTMLButtonElement>(".immersive-centered-footer button");
   assert.ok(centeredMatchBtn);
   await h.fire(centeredMatchBtn, "click");
   assert.equal(h.node<HTMLInputElement>("lyrics-manual-input").value, "稻香");
@@ -386,4 +386,19 @@ test("word lyrics stop requesting frames while the main window is hidden", async
   h.doc.documentElement.dataset.windowHidden = "false";
   h.dispatch(h.audio, "timeupdate");
   assert.ok(requested() > stopped, "the next sample resumes lyric frames");
+});
+
+test("互动按钮和原视频卡片显示已有的数量，拿不到的不写 0", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async command => command === "interaction_video"
+    ? { aid: "1", uid: "2", name: "作者", avatar: null, limit: 2, plays: 1286000, likes: 12000, coins: 0, favorites: null, replies: 328, published: 1780000000 }
+    : responses()(command));
+  h.store.actions.playbackDisplay.setCurrentTrack({ ...track(1), hasCurrent: true }, track(1));
+  openImmersive(h); await h.microtasks();
+  const buttons = [...h.doc.querySelectorAll(".bili-actions button")];
+  assert.deepEqual(buttons.map(button => button.textContent?.trim()), ["1.2万", "0", "收藏", "328"]);
+  assert.deepEqual(buttons.map(button => button.getAttribute("aria-label")), ["点赞，1.2万", "投币，0", "收藏到 B 站", "评论，328"]);
+  await h.fire(h.doc.querySelector(".immersive-origin-trigger")!, "click");
+  assert.match(h.doc.querySelector(".immersive-origin-card")!.textContent ?? "", /128\.6万 次播放 · 2026-05-/);
+  assert.equal(h.calls.filter(call => call.command === "interaction_video").length, 1);
 });

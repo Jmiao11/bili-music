@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 226,
+  "firstTrackchange": 236,
   "sequence": [
     {
       "action": "listen",
@@ -136,6 +136,18 @@
     },
     {
       "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
       "target": "#favorites-list-columns",
       "type": "pointerdown",
       "options": null
@@ -203,6 +215,18 @@
     {
       "action": "listen",
       "target": "#delete-playlist-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "button",
       "type": "click",
       "options": null
     },
@@ -802,19 +826,19 @@
     },
     {
       "action": "listen",
-      "target": "#immersive-previous-button",
+      "target": "#immersive-favorite-button",
       "type": "click",
       "options": null
     },
     {
       "action": "listen",
-      "target": "#immersive-play-pause-button",
+      "target": "#immersive-add-playlist-button",
       "type": "click",
       "options": null
     },
     {
       "action": "listen",
-      "target": "#immersive-next-button",
+      "target": "#immersive-more-button",
       "type": "click",
       "options": null
     },
@@ -856,19 +880,19 @@
     },
     {
       "action": "listen",
-      "target": "#open-bilibili-button",
+      "target": "#immersive-previous-button",
       "type": "click",
       "options": null
     },
     {
       "action": "listen",
-      "target": "#immersive-favorite-button",
+      "target": "#immersive-play-pause-button",
       "type": "click",
       "options": null
     },
     {
       "action": "listen",
-      "target": "#immersive-add-playlist-button",
+      "target": "#immersive-next-button",
       "type": "click",
       "options": null
     },
@@ -904,8 +928,8 @@
     },
     {
       "action": "listen",
-      "target": "#loop-mode-button",
-      "type": "click",
+      "target": "#shuffle-toggle",
+      "type": "change",
       "options": null
     },
     {
@@ -928,8 +952,8 @@
     },
     {
       "action": "listen",
-      "target": "#shuffle-toggle",
-      "type": "change",
+      "target": "#loop-mode-button",
+      "type": "click",
       "options": null
     },
     {
@@ -982,13 +1006,13 @@
     },
     {
       "action": "listen",
-      "target": "#open-immersive-button",
+      "target": "#open-bilibili-bar-button",
       "type": "click",
       "options": null
     },
     {
       "action": "listen",
-      "target": "#open-bilibili-bar-button",
+      "target": "#open-immersive-button",
       "type": "click",
       "options": null
     },
@@ -1002,6 +1026,48 @@
       "action": "listen",
       "target": "#volume-slider",
       "type": "input",
+      "options": null
+    },
+    {
+      "action": "observer",
+      "name": "IntersectionObserver",
+      "id": 1,
+      "options": {
+        "root": "#view-favorites"
+      }
+    },
+    {
+      "action": "observe",
+      "id": 1,
+      "target": "span",
+      "options": null
+    },
+    {
+      "action": "observer",
+      "name": "IntersectionObserver",
+      "id": 2,
+      "options": {
+        "root": "#view-recent"
+      }
+    },
+    {
+      "action": "observe",
+      "id": 2,
+      "target": "span",
+      "options": null
+    },
+    {
+      "action": "observer",
+      "name": "IntersectionObserver",
+      "id": 3,
+      "options": {
+        "root": "#view-playlists"
+      }
+    },
+    {
+      "action": "observe",
+      "id": 3,
+      "target": "span",
       "options": null
     },
     {
@@ -1091,12 +1157,12 @@
     {
       "action": "observer",
       "name": "MutationObserver",
-      "id": 1,
+      "id": 4,
       "options": null
     },
     {
       "action": "observe",
-      "id": 1,
+      "id": 4,
       "target": "html",
       "options": {
         "attributes": true,
@@ -1130,12 +1196,12 @@
     {
       "action": "observer",
       "name": "ResizeObserver",
-      "id": 2,
+      "id": 5,
       "options": null
     },
     {
       "action": "observe",
-      "id": 2,
+      "id": 5,
       "target": "#result",
       "options": null
     },
@@ -1467,12 +1533,12 @@
     {
       "action": "observer",
       "name": "MutationObserver",
-      "id": 3,
+      "id": 6,
       "options": null
     },
     {
       "action": "observe",
-      "id": 3,
+      "id": 6,
       "target": "html",
       "options": {
         "attributes": true,

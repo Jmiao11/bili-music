@@ -5,6 +5,7 @@ import type { PageCallbacks } from "../../app/root-controls.ts";
 import { LAST_SEARCH_KEY, LOAD_MORE_THRESHOLD_PX } from "../../shared/controller-runtime.ts";
 import { searchResults } from "../../platform/main-window-refs.ts";
 import { invoke } from "../../platform/runtime-api.ts";
+import { accountMid } from "../account/account-state.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { renderSearchSnapshot } from "./search-view.ts";
 import { appendSearchResults, updateQueueUi } from "../playback/playback-core.ts";
@@ -70,7 +71,6 @@ function getSearchSnapshot() { return getApplicationStore().getState().search; }
 function renderSearchResults(): void { getSearchActions().refreshResults(); }
 function updateMusicTabs(): void { getSearchActions().refreshDivision(); }
 function setSearchDivision(tids: number): void { getSearchActions().chooseDivision(tids); }
-function setSearchAccount(account: boolean): void { getSearchActions().chooseAccount(account); }
 function setSearchSort(sortMode: string): void { getSearchActions().chooseSort(sortMode); }
 function resetSearchForBv(): number { return getSearchActions().resetForBv(); }
 function setSearchPlaybackBusy(busy: boolean): void { getSearchActions().setPlaybackBusy(busy); }
@@ -81,8 +81,9 @@ function fillSearchMetadata(index: number, version: number, metadata: Pick<Comma
 function appendSearchDisplay(videos: readonly CommandContract.SearchVideo[], beforeCommit: (unique: ReturnType<typeof getSearchSnapshot>["results"]) => void, page?: SearchPageCommit) {
   return getSearchActions().appendResults(videos, beforeCommit, page);
 }
-function runSearch({ userKeyword = readSearchDraft().trim(), recordHistory = false }: { userKeyword?: string; recordHistory?: boolean } = {}): Promise<void> {
-  return getSearchActions().runSearch({ userKeyword, recordHistory, saveKeyword: saveLastSearchKeyword, saveResult: persistSearchPage });
+function runSearch({ userKeyword = readSearchDraft().trim(), recordHistory = false, account = false }: { userKeyword?: string; recordHistory?: boolean; account?: boolean } = {}): Promise<void> {
+  const loggedIn = Boolean(accountMid(getApplicationStore().getState().account));
+  return getSearchActions().runSearch({ userKeyword, recordHistory, loggedIn, account: account && loggedIn, saveKeyword: saveLastSearchKeyword, saveResult: persistSearchPage });
 }
 function loadMoreSearchResults(): Promise<void> {
   return getSearchActions().loadMoreSearchResults(() => readSearchDraft(), (videos, page) => appendSearchResults(videos, page), persistSearchPage);
@@ -186,7 +187,7 @@ function onSearchScroll(): void {
   }
 }
 
-function onSearchFilterKey(event: KeyboardEvent, callbacks: Pick<PageCallbacks, "division" | "sort" | "searchAccount">): void {
+function onSearchFilterKey(event: KeyboardEvent, callbacks: Pick<PageCallbacks, "division" | "sort">): void {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !(event.target instanceof HTMLElement)) return;
   const group = event.target.closest("#view-search .search-tab-group");
   if (!group) return;
@@ -206,7 +207,6 @@ function onSearchFilterKey(event: KeyboardEvent, callbacks: Pick<PageCallbacks, 
   tab.focus();
   if (tab.dataset.tids !== undefined) callbacks.division(tab.dataset.tids);
   else if (tab.dataset.sortMode !== undefined) callbacks.sort(tab.dataset.sortMode);
-  else if (tab.dataset.identity !== undefined) callbacks.searchAccount(tab.dataset.identity === "account");
 }
 
 function onSearchHistoryKey(event: KeyboardEvent): boolean {
@@ -227,4 +227,4 @@ function onSearchHistoryKey(event: KeyboardEvent): boolean {
   return true;
 }
 
-export { appendSearchDisplay, clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, fillSearchMetadata, getSearchSnapshot, initializeSearchState, loadMoreSearchResults, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, recognizeSearchBv, refreshSearchFromSidebar, renderSearchResults, resetSearchForBv, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchAccount, setSearchDivision, setSearchPlaybackBusy, setSearchSort, showSearchHistory, updateMusicTabs };
+export { appendSearchDisplay, clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, fillSearchMetadata, getSearchSnapshot, initializeSearchState, loadMoreSearchResults, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, recognizeSearchBv, refreshSearchFromSidebar, renderSearchResults, resetSearchForBv, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchPlaybackBusy, setSearchSort, showSearchHistory, updateMusicTabs };

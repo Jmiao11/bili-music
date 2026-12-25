@@ -6,6 +6,9 @@ import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import { rowDragHandlers } from "../../../shared/controller-runtime.ts";
 import { displaySongTitle } from "../../../shared/track-utils.ts";
 import Icon from "../../../app/components/Icon.vue";
+import DsButton from "../../../shared/DsButton.vue";
+import DsEmpty from "../../../shared/DsEmpty.vue";
+import DsIconButton from "../../../shared/DsIconButton.vue";
 import TrackBatchBar from "../../tracks/components/TrackBatchBar.vue";
 import QueueDrawerRow from "./QueueDrawerRow.vue";
 
@@ -40,7 +43,7 @@ onBeforeUnmount(() => props.callbacks.dispose());
 </script>
 <template>
   <aside id="queue-drawer" :ref="element => refs.queueDrawer(element as HTMLElement | null)" role="dialog" aria-modal="false" aria-labelledby="queue-drawer-title" :hidden="model.stage.hidden" :aria-hidden="!model.stage.open" :inert="!model.stage.open" :class="{ 'is-open': model.stage.open }" :onTransitionend="model.stage.hidden ? undefined : callbacks.transition">
-    <header :inert="!!model.stage.confirming"><h2 id="queue-drawer-title">播放队列</h2><span>{{ model.count }}</span><button :ref="element => refs.queueDrawerClear(element as HTMLButtonElement | null)" type="button" class="small-button quiet danger-action queue-clear" :disabled="!model.count" :onClick="model.stage.open && model.count ? callbacks.openClear : undefined">清空</button><button :ref="element => refs.queueDrawerClose(element as HTMLButtonElement | null)" class="tool-button" type="button" aria-label="关闭" :onClick="model.stage.hidden ? undefined : callbacks.close"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="m6 5 6 6 6-6 1 1-6 6 6 6-1 1-6-6-6 6-1-1 6-6-6-6Z" /></svg></button></header>
+    <header :inert="!!model.stage.confirming"><h2 id="queue-drawer-title">播放队列</h2><span>{{ model.count }}</span><DsButton :button-ref="refs.queueDrawerClear" variant="quiet" size="sm" class="queue-clear" :disabled="!model.count" :onClick="model.stage.open && model.count ? callbacks.openClear : undefined">清空</DsButton><DsIconButton :button-ref="refs.queueDrawerClose" icon="x" label="关闭" :onClick="model.stage.hidden ? undefined : callbacks.close" /></header>
     <ul :ref="element => refs.queueDrawerList(element as HTMLUListElement | null)" class="queue-drawer-list" :inert="!!model.stage.confirming">
       <template v-if="!model.stage.hidden">
         <li v-for="(row,index) in model.rows" :key="row.id" :class="{ 'queue-group': row.entry.collection }">
@@ -57,8 +60,8 @@ onBeforeUnmount(() => props.callbacks.dispose());
             @pointercancel="callbacks.pointerEnd()">
             <Icon v-if="!model.shuffle && model.selectionMode !== 'mobile'" class="queue-drag-handle" name="grip" :size="14" />
             <QueueDrawerRow :row="row" :index="index" :expanded="!!row.entry.collection && isExpanded(row)" :playing="model.playing" :batch-selection="model.batchVisible" :choose="callbacks.choose" :toggle="toggle" />
-            <button v-if="model.hasCurrent" type="button" class="tool-button queue-remove" aria-label="移出队列" title="移出队列" :value="index" @click="remove"></button>
-            <button type="button" class="tool-button queue-more" aria-label="更多操作" title="更多操作" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)"><Icon name="ellipsis" :size="15" /></button>
+            <DsIconButton v-if="model.hasCurrent" size="sm" class="queue-remove" icon="minus" label="移出队列" :value="index" @click="remove" />
+            <DsIconButton size="sm" class="queue-more" icon="ellipsis" label="更多操作" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)" />
           </div>
           <ul v-if="row.entry.collection && isExpanded(row)" class="queue-members" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined">
             <li v-for="(member,i) in row.entry.collection.data.snapshot.items" :key="member.bvid" :class="{ 'is-current': row.active && i === row.memberIndex }"><span class="queue-title">{{ displaySongTitle(member.title) }}</span></li>
@@ -67,6 +70,7 @@ onBeforeUnmount(() => props.callbacks.dispose());
         </li>
       </template>
     </ul>
+    <DsEmpty v-if="!model.stage.hidden && !model.rows.length" class="queue-empty" icon="queue" title="队列是空的" text="从歌单里放一首歌，或者点「下一首播放」。" />
     <TrackBatchBar
       v-if="!model.stage.hidden && model.batchVisible"
       compact
@@ -80,8 +84,8 @@ onBeforeUnmount(() => props.callbacks.dispose());
         <h3 id="queue-clear-title">清空播放队列</h3>
         <p id="queue-clear-description">将停止播放并清空队列。</p>
         <div class="library-modal-actions">
-          <button type="button" class="small-button quiet queue-clear-cancel" @click="callbacks.dismissClear">取消</button>
-          <button type="button" class="secondary-button danger-action" @click="callbacks.confirmClear">清空</button>
+          <DsButton variant="quiet" class="queue-clear-cancel" @click="callbacks.dismissClear">取消</DsButton>
+          <DsButton variant="danger" @click="callbacks.confirmClear">清空</DsButton>
         </div>
       </section>
     </div>

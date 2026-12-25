@@ -60,6 +60,20 @@ test("session history preserves independent music metadata after video info arri
   assert.deepEqual(JSON.parse(JSON.stringify(argument)), { ...track(1), hasCurrent: true, musicMetadata });
 });
 
+test("session replaces a part name stored as the video title with the real one", async () => {
+  const h = await fixture({ deferPages: true });
+  h.store.actions.playbackQueue.replaceQueue([{ ...track(1), title: "005. 半岛铁盒" }]);
+  const loading = await h.start();
+  h.pageRequests[0].resolve(pages(3).map(page => ({ ...page, videoTitle: "周杰伦专辑合集" }))); await h.flush();
+  await h.finish(0, true); await loading.running;
+  assert.equal(h.store.getState().playbackQueue.queue[0].title, "周杰伦专辑合集");
+  const { renderedTrack } = h.store.getState().playbackDisplay;
+  assert.equal(renderedTrack.title, "P1"); assert.equal(renderedTrack.videoTitle, "周杰伦专辑合集");
+  h.context.initPlaybackRecord(); h.audio.currentTime = 30; await h.audio.fire("timeupdate");
+  const { track: recorded, lastPartName } = h.calls.find(c => c.command === "record_play")!.args as { track: { title: string }; lastPartName: string };
+  assert.deepEqual([recorded.title, lastPartName], ["周杰伦专辑合集", "P1"]);
+});
+
 test("session record threshold and identity deduplication retain the exact track argument", async () => {
   const h = await fixture({ pageCount: 2 }); const loading = await h.start(); await h.finish(0, true); await loading.running;
   h.context.initPlaybackRecord(); h.audio.currentTime = 29; await h.audio.fire("timeupdate");
@@ -68,7 +82,7 @@ test("session record threshold and identity deduplication retain the exact track
   assert.equal(h.commands.filter(c => c === "record_play").length, 1);
   // src-tauri/src/library/history.rs:144 record_play(TrackSnapshotInput), camelCase fields.
   const argument = h.calls.find(c => c.command === "record_play")!.args.track;
-  assert.deepEqual(JSON.parse(JSON.stringify(argument)), { ...track(1), title: "P1", hasCurrent: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(argument)), { ...track(1), hasCurrent: true }, "记录原视频标题，不记这一 P 的名字");
   h.context.emitCurrentTrackChanged(); await h.audio.fire("timeupdate");
   assert.equal(h.commands.filter(c => c === "record_play").length, 1);
   h.store.actions.playbackQueue.selectPage(1); h.context.emitCurrentTrackChanged(); await h.audio.fire("timeupdate");

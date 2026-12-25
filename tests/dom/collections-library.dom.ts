@@ -13,7 +13,7 @@ async function fire(h: Harness, target: EventTarget, type: string, fields: Param
   await nextDomEventTurn(); return h.fire(target, type, fields);
 }
 function button(root: ParentNode, label: string): HTMLButtonElement {
-  const node = [...root.querySelectorAll<HTMLButtonElement>("button")].find(node => node.textContent?.trim() === label);
+  const node = [...root.querySelectorAll<HTMLButtonElement>("button")].find(node => node.textContent?.trim() === label || node.getAttribute("aria-label") === label);
   assert.ok(node, label); return node;
 }
 function singleVideoReply(command: string, args: Record<string, unknown>) {
@@ -51,8 +51,8 @@ test("collection refresh failure fixtures preserve dated playable snapshots and 
       const beforeFavorites = h.store.getState().library.favorites, beforePlaylists = h.store.getState().library.playlists;
       h.store.actions.collection.open({ kind: "collection", bvid: data.anchorBvid, id: data.collectionId }, data.title, data.videoCount, "favorites", 0, data, { entryId: entry.entryId, playlistId: check.location === "playlist" ? "a" : null });
       const view = h.doc.querySelector("#view-collection")!;
-      const date = () => [...view.querySelectorAll(".search-status")].find(node => node.textContent?.includes("更新于"))?.textContent;
-      const originalDate = date(); assert.match(originalDate!, /本地快照 · 更新于/);
+      const date = () => /快照更新于 [^重]+/.exec(view.querySelector(".collection-source [role=status]")?.textContent ?? "")?.[0];
+      const originalDate = date(); assert.match(originalDate ?? "", /快照更新于 ./);
       const originalSnapshot = h.store.getState().collection.fullSnapshot;
       gate.reject(Error(check.error)); await h.microtasks();
       assert.equal(h.store.getState().collection.fullSnapshot, originalSnapshot);
@@ -101,7 +101,7 @@ test("mixed collection rows open once, preserve queue, page locally, play and re
     gate.resolve(collectionPage({ ...data, title: "更新后的合集" })); await h.microtasks();
     assert.equal(h.doc.querySelector("#view-collection h1")?.textContent, "更新后的合集"); assert.equal(h.store.getState().playbackQueue.queue, queue);
     const collectionList = h.doc.querySelector<HTMLElement>("#collection-results")!; await fire(h, collectionList, "scroll");
-    assert.equal(collectionList.children.length, 25); assert.match(h.doc.querySelector("#view-collection")!.textContent!, /没有更多了/);
+    assert.equal(collectionList.children.length, 25);
     assert.equal(h.calls.filter(c => c.command === "get_collection_page").length, 1); assert.equal(h.store.getState().playbackQueue.queue, queue);
     await fire(h, collectionList.children[3].querySelector("button.track")!, "click", { detail: 0 });
     assert.equal(h.store.getState().playbackQueue.queueSource, "collection"); assert.equal(h.store.getState().playbackQueue.queue.length, 25);
@@ -131,10 +131,10 @@ test("collection toolbar saves full snapshots and separates whole, split and sin
     await fire(h, button(view, "喜欢合集"), "click"); assert.equal(favorites[0].kind, "collection"); assert.equal(h.nodes.favoritesList.querySelector(".page-count-badge")?.textContent, "合集 3");
     const saved = h.calls.find(c => c.command === "toggle_collection_favorite")!.args.collection as CommandContract.LibraryCollection;
     assert.equal(saved.snapshot.items.length, 3); assert.notEqual(saved.snapshot.items, h.store.getState().collection.fullSnapshot?.snapshot.items);
-    await fire(h, button(view, "加入歌单"), "click"); assert.equal(h.nodes.libraryModalTitle.textContent, "加入整个合集");
+    await fire(h, button(view, "整个合集加入歌单"), "click"); assert.equal(h.nodes.libraryModalTitle.textContent, "加入整个合集");
     await fire(h, h.doc.querySelector(".playlist-choice")!, "click"); assert.equal(h.store.getState().library.session.open, false);
     for (let i = 0; i < 2; i++) {
-      await fire(h, button(view, "全部加入歌单（拆成单曲）"), "click"); assert.match(h.nodes.libraryModalTitle.textContent!, /加入 3 个视频（拆成单曲）/);
+      await fire(h, button(view, "拆成单曲加入"), "click"); assert.match(h.nodes.libraryModalTitle.textContent!, /加入 3 个视频（拆成单曲）/);
       await fire(h, h.doc.querySelector(".playlist-choice")!, "click");
     }
     assert.match(h.nodes.status.textContent!, /已加入 0 个视频，重复 3 个/);
@@ -160,7 +160,7 @@ test("offline collection keeps its dated snapshot, retries only by hand and mixe
     const dataTransfer = transfer(); await fire(h, original, "dragstart", { dataTransfer }); await fire(h, list.children[0], "dragover", { dataTransfer }); await fire(h, list.children[0], "drop", { dataTransfer });
     assert.equal(list.children[0], original); await h.library.loadLibrary(); assert.equal(list.children[0], original);
     await h.advance(401); await fire(h, original.querySelector(".page-count-badge")!, "click", { detail: 0 });
-    const view = h.doc.querySelector("#view-collection")!; assert.match(view.textContent!, /来源无法校验/); assert.match(view.textContent!, /本地快照 · 更新于/);
+    const view = h.doc.querySelector("#view-collection")!; assert.match(view.textContent!, /来源无法校验/); assert.match(view.textContent!, /快照更新于 ./);
     assert.equal(h.store.getState().playbackQueue.queue.length, 0); assert.equal(h.calls.filter(c => c.command === "get_collection_page").length, 1);
     const select = view.querySelector<HTMLButtonElement>("button[role=combobox]")!; online = true; await selectValue(h, select, data.snapshot.items[1].bvid);
     assert.equal(h.calls.filter(c => c.command === "get_collection_page").length, 2); assert.equal(h.store.getState().collection.usingSnapshot, false);

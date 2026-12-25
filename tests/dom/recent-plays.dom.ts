@@ -54,7 +54,7 @@ test("recent page reuses rows, shows cached/offline state and clicks the list in
     h.reply(async command => command === "get_play_history" ? [] : h.base(command));
     h.store.actions.settings.navigate("recent"); await h.microtasks();
     assert.equal(h.list.children.length, 0);
-    assert.equal(h.doc.querySelector(".recent-empty")?.textContent, "还没有播放记录");
+    assert.equal(h.doc.querySelector("#view-recent .ds-empty .ds-title-sm")?.textContent, "还没有播放记录");
   } finally { h.dispose(); }
 });
 for (const fallback of ["disk", "known", "none"] as const) {

@@ -1,9 +1,9 @@
-type TrackColumn = "title" | "uploader" | "pages" | "plays" | "duration";
+type TrackColumn = "title" | "uploader" | "pages" | "added" | "plays" | "duration";
 type ResizableTrackColumn = Exclude<TrackColumn, "title">;
-type TrackColumnWidths = { title: number | "auto"; uploader: number; pages: number; plays: number; duration: number };
+type TrackColumnWidths = { title: number | "auto"; uploader: number; pages: number; added: number; plays: number; duration: number };
 const TRACK_COLUMNS_KEY = "bilibili-music.track-columns";
-const TRACK_COLUMN_DEFAULTS: Readonly<TrackColumnWidths> = { title: "auto", uploader: 160, pages: 72, plays: 80, duration: 72 };
-const TRACK_COLUMN_LIMITS = { title: [240, Number.MAX_SAFE_INTEGER], uploader: [80, 320], pages: [48, 120], plays: [64, 120], duration: [56, 100] } as const;
+const TRACK_COLUMN_DEFAULTS: Readonly<TrackColumnWidths> = { title: "auto", uploader: 132, pages: 64, added: 88, plays: 72, duration: 56 };
+const TRACK_COLUMN_LIMITS = { title: [240, Number.MAX_SAFE_INTEGER], uploader: [80, 320], pages: [48, 120], added: [72, 160], plays: [56, 120], duration: [44, 100] } as const;
 const RECENT_PLAY_TIME_MIN = 72;
 function parseTrackColumnWidths(value: string | null): TrackColumnWidths {
   try {
@@ -11,7 +11,7 @@ function parseTrackColumnWidths(value: string | null): TrackColumnWidths {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ...TRACK_COLUMN_DEFAULTS };
     const widths = parsed as Record<string, unknown>, result = { ...TRACK_COLUMN_DEFAULTS };
     for (const column of Object.keys(TRACK_COLUMN_LIMITS) as TrackColumn[]) {
-      const width = Object.hasOwn(widths, column) ? widths[column] : (column === "title" || column === "pages" ? TRACK_COLUMN_DEFAULTS[column] : undefined);
+      const width = Object.hasOwn(widths, column) ? widths[column] : (column === "title" || column === "pages" || column === "added" ? TRACK_COLUMN_DEFAULTS[column] : undefined);
       if (column === "title" && width === "auto") continue;
       const [min, max] = TRACK_COLUMN_LIMITS[column];
       if (typeof width !== "number" || !Number.isFinite(width) || width < min || width > max) return { ...TRACK_COLUMN_DEFAULTS };

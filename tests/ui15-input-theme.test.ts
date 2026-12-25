@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
 const css = read("../ui/styles.css");
 const tokens = read("../ui/styles/tokens.css");
+const tracks = read("../ui/styles/tracks.css");
+const immersive = read("../ui/styles/immersive.css");
 
 function rules(source: string) {
   const text = source.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -65,8 +67,8 @@ test("compound comment and search fields keep keyboard focus on their frames", (
   for (const input of [".ds-input > input", ".comment-form > textarea", ".lyrics-search-field > input", ".header-search-field > input"]) {
     assert.ok(ring.selector.split(":not(:where(")[1].includes(input), input);
   }
-  assert.equal(styles.find(rule => rule.selector === ".comment-form:focus-within")?.declarations["border-color"], "var(--imm-accent)");
-  assert.equal(styles.find(rule => rule.selector.endsWith(".comment-form textarea"))?.declarations.outline, "0");
+  assert.match(immersive, /& \.comment-form:focus-within \{ box-shadow: inset 0 0 0 1px var\(--ds-ink\); \}/);
+  assert.match(immersive, /& \.comment-form textarea \{[^}]*outline: 0;/);
 });
 
 test("image and dynamic surface tokens use neutral channels with explicit accent and cover exceptions", () => {
@@ -88,37 +90,31 @@ test("image and dynamic surface tokens use neutral channels with explicit accent
     for (const channels of rgb) assert.ok(Math.max(...channels) - Math.min(...channels) <= 2,
       selector + " " + name + ": " + value);
     if (name === "--option-bg") assert.match(value, /^#[0-9a-f]{6}$/i);
-    if (value.includes("var(--cover-color")) assert.match(value, /var\(--cover-color, var\(--root\)\) (?:10|[0-9])%/);
   }
-  for (const token of ["root", "line", "line2", "input", "search-bg", "surface", "floating-surface", "segments-bg",
-    "track-badge-bg", "track-badge-hover", "track-row-hover", "track-row-active", "option-bg"]) {
+  for (const token of ["root", "line", "line2", "input", "search-bg", "segments-bg",
+    "track-badge-bg", "track-badge-hover", "track-row-hover", "track-row-active"]) {
     assert.ok(names.has("--" + token), token);
   }
   assert.doesNotMatch(tokens + css, /#(?:303640|2b3840|1b252b|1d232c)|rgba?\(\s*(?:20,\s*26,\s*35|23,\s*28,\s*45|22,\s*24,\s*28)\b/i);
 });
 
-const stickyRules = css.slice(css.indexOf(":root #app .library-search-view {"), css.indexOf(".library-filter-empty {"));
+const sticky = tracks.slice(tracks.indexOf("\n.library-sticky-header {"), tracks.indexOf("/* ---- 页内搜索 ---- */"));
 
-test("sticky library covering layers use an opaque clipped background without backdrop blur", () => {
-  assert.doesNotMatch(stickyRules, /backdrop-filter\s*:|--library-sticky-opacity/);
-  assert.match(stickyRules, /\.library-sticky-backdrop \{[^}]*inset: 0;[^}]*clip-path: inset\(0\);[^}]*background: var\(--root\);/);
-  assert.match(css, /\.library-sticky-image \{[^}]*background: var\(--app-background\) center \/ cover no-repeat, #0a0a0b;/);
+test("sticky library covering layers copy the window background without backdrop blur", () => {
+  assert.doesNotMatch(sticky, /backdrop-filter\s*:/);
+  assert.match(sticky, /\.library-sticky-backdrop \{[^}]*inset: 0;[^}]*clip-path: inset\(0\);[^}]*background: var\(--ds-air\);/);
+  assert.match(sticky, /\.library-sticky-image \{[^}]*background: var\(--app-background\) center \/ cover no-repeat;/);
 });
 
-test("sticky library headers span both content gutters without changing control alignment", () => {
-  assert.match(stickyRules, /--sticky-side-inset: 20px;[^}]*padding-inline: var\(--sticky-side-inset\);/);
-  assert.match(stickyRules, /width: auto;[^}]*margin-inline: calc\(-1 \* var\(--sticky-side-inset\)\);[^}]*padding-inline: calc\(var\(--space-3\) \+ var\(--sticky-side-inset\)\);/);
+test("sticky library headers span both page gutters without changing column alignment", () => {
+  assert.match(sticky, /margin-inline: calc\(-1 \* var\(--page-inset\)\);[^}]*padding-inline: calc\(var\(--page-inset\) - var\(--row-bleed\)\);/);
 });
 
-test("sticky backdrop renders unconditionally while only its separator depends on scroll-state", () => {
-  assert.doesNotMatch(stickyRules, /\.library-sticky-backdrop \{[^}]*visibility\s*:\s*hidden/);
-  assert.match(stickyRules, /\.library-sticky-backdrop::after \{[^}]*inset: auto 0 0;[^}]*height: 1px;[^}]*visibility: hidden;/);
-  const scrollStateBlocks = [...stickyRules.matchAll(/@container\s+[^{]*scroll-state\([^)]*\)\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/g)].map(match => match[1]);
-  assert.ok(scrollStateBlocks.length > 0, "expected a scroll-state container query for the sticky separator");
-  for (const block of scrollStateBlocks) {
-    assert.doesNotMatch(block, /\.library-sticky-backdrop\s*\{/, "backdrop style must not be gated by scroll-state");
-    assert.match(block, /\.library-sticky-backdrop::after\s*\{[^}]*visibility\s*:\s*visible;/);
-  }
+test("the sticky backdrop, separator, title and play buttons appear only while the header is stuck", () => {
+  assert.match(sticky, /\.library-sticky-header > \.library-sticky-backdrop \{ visibility: hidden; \}/);
+  assert.match(sticky, /\.library-sticky-header\.is-stuck > \.library-sticky-backdrop \{ visibility: visible; \}/);
+  assert.match(sticky, /\.library-sticky-header\.is-stuck \{ box-shadow: 0 1px 0 var\(--ds-line\); \}/);
+  assert.match(sticky, /\.library-sticky-bar > :is\(\.library-sticky-title, \.ds-ib\) \{\s*visibility: hidden;/);
 });
 
 test("every backdrop-filter declaration in styles.css and mini.css has an identical -webkit-backdrop-filter pair", () => {

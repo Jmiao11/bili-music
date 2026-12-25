@@ -12,6 +12,8 @@ type Entry = {
   confirmed?: Partial<Status>;
   selected?: readonly string[];
   writtenAt?: number;
+  /** 和 video 同一时刻的互动状态，之后的变化都相对它计算。 */
+  base?: Status;
   video?: Video; status?: Status; at: number; loading: boolean; busy?: boolean; error?: string;
 };
 type Page = { items: readonly Comment[]; page: number; total: number; more: boolean; loading: boolean; error?: string; collapsed?: boolean };
@@ -141,7 +143,7 @@ function createInteractionActions(read: () => State, commit: (next: State) => vo
       const current = read().videos[bvid];
       const merged = status && { ...status, ...(recent(current) ? current.confirmed : {}),
         coins: Math.max(status.coins, current.status?.coins ?? 0), following: follow?.active ?? status.following };
-      patchVideo(bvid, { video, status: merged, loading: false, at: now() });
+      patchVideo(bvid, { video, status: merged, base: current.base ?? merged, loading: false, at: now() });
     } catch (error) {
       if (version !== epoch) return;
       patchVideo(bvid, { video, loading: false, error: String(error) });
@@ -327,8 +329,19 @@ function createInteractionActions(read: () => State, commit: (next: State) => vo
   return { inspect, reset, comments, toggleReplies, load, draft, dialog, closeDialog, write, link };
 }
 
+/** 互动按钮上的数量：稿件的数字加上自己之后的操作；拿不到的为 undefined。 */
+function interactionCounts({ video, status, base }: Pick<State["videos"][string], "video" | "status" | "base"> = {}) {
+  const count = (value: number | null | undefined, now: number | boolean | undefined, before: number | boolean | undefined) =>
+    value == null ? undefined : Math.max(0, value + Number(now ?? 0) - Number(before ?? 0));
+  return {
+    likes: count(video?.likes, status?.liked, base?.liked),
+    coins: count(video?.coins, status?.coins, base?.coins),
+    favorites: count(video?.favorites, status?.saved, base?.saved),
+  };
+}
+
 type InteractionCallbacks = Omit<ReturnType<typeof createInteractionActions>, "reset">;
 export type InteractionSnapshot = State;
 export type { Comment, Draft, InteractionCommand, InteractionCallbacks };
 
-export { initialInteractions, createInteractionActions };
+export { initialInteractions, createInteractionActions, interactionCounts };

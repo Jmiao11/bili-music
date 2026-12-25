@@ -27,7 +27,7 @@ import { keepFocusInPagesModal } from "../features/pages/pages-view.ts";
 import { finishLibraryModalTransition, keepFocusInLibraryModal } from "../features/library/library-view.ts";
 import { cancelLibraryFilterDrag, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, renameSelectedPlaylist, toggleFavorite, toggleFavoriteCollection } from "../features/library/library-ui.ts";
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
-import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchAccount, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
+import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
 import { installPlaybackCloseFlush } from "./window-controls.ts";
 import { flushPlaybackProgressOnClose, restartRememberedPlayback, saveRememberedProgress, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
@@ -266,6 +266,8 @@ installPageCallbacks({
     if (isBvId(bvid)) void invoke("open_bilibili_video", { bvId: bvid }).catch(() => getApplicationStore().actions.playbackMessages.setStatus("无法打开 B 站视频"));
   },
   openRecent: () => setActiveView("recent"),
+  openFavorites: () => setActiveView("favorites"),
+  openPlaylists: () => { getApplicationStore().actions.library.closeFolders(); getApplicationStore().actions.library.showPlaylistOverview(); setActiveView("playlists"); },
   playRecent: index => playListItem("recent", getApplicationStore().getState().recent.items, index),
   playFavorites: (shuffle = false) => playFavoritesAll(getApplicationStore().getState(), shuffle),
   playPlaylist: (shuffle = false) => playPlaylistAll(getApplicationStore().getState(), shuffle),
@@ -279,7 +281,7 @@ installPageCallbacks({
     const store = getApplicationStore();
     void store.actions.library.refreshLink(store.getState().library.selectedPlaylistId, true);
   },
-  unlink: () => getApplicationStore().actions.library.showUnlink(),
+  unlink: id => getApplicationStore().actions.library.showUnlink(id),
   createPlaylist, renamePlaylist: renameSelectedPlaylist, deletePlaylist: deleteSelectedPlaylist, copyPlaylistSource: copySelectedPlaylistSource, openPlaylistSource: openSelectedPlaylistSource,
   hint: () => {
   if (getHomeSnapshot().view.section !== "ai" || !getHomeSnapshot().aiHasKey) return;
@@ -313,12 +315,7 @@ installPageCallbacks({
     setSearchSort(mode);
     runSearch({ userKeyword: readSearchDraft().trim(), recordHistory: false });
   },
-  searchAccount: account => {
-    if (getSearchSnapshot().account === account || account && !accountMid(getApplicationStore().getState().account)) return;
-    setSearchAccount(account);
-    const userKeyword = readSearchDraft().trim();
-    if (userKeyword) void runSearch({ userKeyword, recordHistory: false });
-  },
+  searchWithAccount: () => { void runSearch({ account: true }); },
 });
 installHomeRankingRetry(() => {
   if (getHomeSnapshot().error) {
@@ -443,7 +440,8 @@ function scheduleVisibleChannel(): void {
   const active = home.channels[home.channel];
   if (active.busy || (active.fetchedAt > 0 && window.Date.now() - active.fetchedAt < 600_000 && !active.error)) return;
   const target = homeFeedRefs.channelPreview;
-  if (target && typeof window.IntersectionObserver === "function") {
+  if (!target) return; // 探索区没停在频道上时不请求。
+  if (typeof window.IntersectionObserver === "function") {
     channelObservationPending = true;
     channelObserver = new window.IntersectionObserver(entries => {
       if (!target.hidden && entries.some(entry => entry.isIntersecting)) loadVisibleChannel();

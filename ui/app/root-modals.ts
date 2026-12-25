@@ -18,7 +18,7 @@ const libraryCallbacks = {
   onSubmitPurge: () => { void libraryBindings?.submitPurge(); }, onName: (name: string) => libraryBindings?.setModalName(name),
   onLink: (link: string) => libraryBindings?.setModalLink(link), onSubmitName: (name: string) => { void libraryBindings?.submitName(name); },
   onSubmitChoose: (id: string) => { void libraryBindings?.submitChoose(id); }, onCreateAndAdd: (name: string) => { void libraryBindings?.createAndAdd(name); },
-  onSubmitImport: (link: string, name: string) => { void libraryBindings?.submitImport(link, name); },
+  onSubmitImport: (link: string, name: string, picked?: readonly string[]) => { void libraryBindings?.submitImport(link, name, picked); },
 };
 function createModalProjection() {
   let previous: ApplicationSnapshot | null = null, pageVersion = 0, libraryKey = 0;

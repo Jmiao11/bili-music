@@ -27,13 +27,22 @@
             "tag": "svg",
             "attributes": {
               "aria-hidden": "true",
-              "viewBox": "0 0 24 24"
+              "class": "ui-icon",
+              "fill": "none",
+              "focusable": "false",
+              "height": "16",
+              "stroke": "currentColor",
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              "stroke-width": "1.75",
+              "viewBox": "0 0 24 24",
+              "width": "16"
             },
             "children": [
               {
                 "tag": "path",
                 "attributes": {
-                  "d": "m20.3 21.7-5.7-5.7a8 8 0 1 1 1.4-1.4l5.7 5.7ZM4 10a6 6 0 1 0 12 0A6 6 0 0 0 4 10Z"
+                  "d": "m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"
                 },
                 "children": []
               }
@@ -45,7 +54,7 @@
               "autocomplete": "off",
               "class": "ds-input ds-input--pill ds-input--lg",
               "id": "search-keyword",
-              "placeholder": "搜索歌曲、歌手，BV 号自动识别",
+              "placeholder": "歌名、歌手、UP 主，或粘贴 BV 号",
               "required": ""
             },
             "value": "",
@@ -64,7 +73,7 @@
           {
             "tag": "button",
             "attributes": {
-              "class": "ds-btn ds-btn--primary ds-label",
+              "class": "ds-btn ds-btn--solid ds-label",
               "id": "search-button",
               "type": "submit"
             },
@@ -89,7 +98,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "true",
-          "class": "ds-label is-active",
+          "class": "is-active",
           "data-tids": "3",
           "role": "tab",
           "tabindex": "0",
@@ -103,7 +112,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "ds-label",
+          "class": "",
           "data-tids": "28",
           "role": "tab",
           "tabindex": "-1",
@@ -117,7 +126,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "ds-label",
+          "class": "",
           "data-tids": "31",
           "role": "tab",
           "tabindex": "-1",
@@ -142,7 +151,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "true",
-          "class": "ds-label is-active",
+          "class": "is-active",
           "data-sort-mode": "all",
           "role": "tab",
           "tabindex": "0",
@@ -156,7 +165,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "ds-label",
+          "class": "",
           "data-sort-mode": "single",
           "role": "tab",
           "tabindex": "-1",
@@ -170,7 +179,7 @@
         "tag": "button",
         "attributes": {
           "aria-selected": "false",
-          "class": "ds-label",
+          "class": "",
           "data-sort-mode": "collection",
           "role": "tab",
           "tabindex": "-1",
@@ -292,23 +301,75 @@
       {
         "tag": "button",
         "attributes": {
-          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
+          "aria-label": "改名",
+          "class": "ds-ib",
           "id": "rename-playlist-button",
+          "title": "改名",
           "type": "button"
         },
         "children": [
-          "改名"
+          {
+            "tag": "svg",
+            "attributes": {
+              "aria-hidden": "true",
+              "class": "ui-icon",
+              "fill": "none",
+              "focusable": "false",
+              "height": "16",
+              "stroke": "currentColor",
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              "stroke-width": "1.75",
+              "viewBox": "0 0 24 24",
+              "width": "16"
+            },
+            "children": [
+              {
+                "tag": "path",
+                "attributes": {
+                  "d": "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"
+                },
+                "children": []
+              }
+            ]
+          }
         ]
       },
       {
         "tag": "button",
         "attributes": {
-          "class": "ds-btn ds-btn--sm ds-btn--quiet ds-btn--danger ds-caption",
+          "aria-label": "删除歌单",
+          "class": "ds-ib",
           "id": "delete-playlist-button",
+          "title": "删除歌单",
           "type": "button"
         },
         "children": [
-          "删除"
+          {
+            "tag": "svg",
+            "attributes": {
+              "aria-hidden": "true",
+              "class": "ui-icon",
+              "fill": "none",
+              "focusable": "false",
+              "height": "16",
+              "stroke": "currentColor",
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              "stroke-width": "1.75",
+              "viewBox": "0 0 24 24",
+              "width": "16"
+            },
+            "children": [
+              {
+                "tag": "path",
+                "attributes": {
+                  "d": "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"
+                },
+                "children": []
+              }
+            ]
+          }
         ]
       }
     ]
@@ -1296,13 +1357,13 @@
                                   "class": "settings-group-title ds-label"
                                 },
                                 "children": [
-                                  "主题风格"
+                                  "主题"
                                 ]
                               },
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -1313,161 +1374,6 @@
                                       "role": "group"
                                     },
                                     "children": [
-                                      {
-                                        "tag": "button",
-                                        "attributes": {
-                                          "aria-pressed": "true",
-                                          "class": "theme-card is-selected",
-                                          "data-theme-option": "dark",
-                                          "type": "button"
-                                        },
-                                        "children": [
-                                          {
-                                            "tag": "span",
-                                            "attributes": {
-                                              "aria-hidden": "true",
-                                              "class": "theme-preview theme-preview--dark"
-                                            },
-                                            "children": [
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "class": "theme-preview-rail"
-                                                },
-                                                "children": [
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {},
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {},
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {},
-                                                    "children": []
-                                                  }
-                                                ]
-                                              },
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "class": "theme-preview-stage"
-                                                },
-                                                "children": [
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-hero"
-                                                    },
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-line"
-                                                    },
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-line is-short"
-                                                    },
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-player"
-                                                    },
-                                                    "children": [
-                                                      {
-                                                        "tag": "span",
-                                                        "attributes": {
-                                                          "class": "theme-preview-dot"
-                                                        },
-                                                        "children": []
-                                                      }
-                                                    ]
-                                                  }
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          {
-                                            "tag": "span",
-                                            "attributes": {
-                                              "class": "theme-card-foot"
-                                            },
-                                            "children": [
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "class": "theme-card-copy"
-                                                },
-                                                "children": [
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-card-title ds-label"
-                                                    },
-                                                    "children": [
-                                                      "深色"
-                                                    ]
-                                                  },
-                                                  {
-                                                    "tag": "small",
-                                                    "attributes": {
-                                                      "class": "theme-card-caption ds-micro"
-                                                    },
-                                                    "children": [
-                                                      "静谧深灰"
-                                                    ]
-                                                  }
-                                                ]
-                                              },
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "aria-hidden": "true",
-                                                  "class": "theme-card-check"
-                                                },
-                                                "children": [
-                                                  {
-                                                    "tag": "svg",
-                                                    "attributes": {
-                                                      "aria-hidden": "true",
-                                                      "class": "ui-icon",
-                                                      "fill": "none",
-                                                      "focusable": "false",
-                                                      "height": "12",
-                                                      "stroke": "currentColor",
-                                                      "stroke-linecap": "round",
-                                                      "stroke-linejoin": "round",
-                                                      "stroke-width": "1.75",
-                                                      "viewBox": "0 0 24 24",
-                                                      "width": "12"
-                                                    },
-                                                    "children": [
-                                                      {
-                                                        "tag": "path",
-                                                        "attributes": {
-                                                          "d": "M20 6 9 17l-5-5"
-                                                        },
-                                                        "children": []
-                                                      }
-                                                    ]
-                                                  }
-                                                ]
-                                              }
-                                            ]
-                                          }
-                                        ]
-                                      },
                                       {
                                         "tag": "button",
                                         "attributes": {
@@ -1491,146 +1397,17 @@
                                                 },
                                                 "children": [
                                                   {
-                                                    "tag": "span",
+                                                    "tag": "i",
                                                     "attributes": {},
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
+                                                    "tag": "i",
                                                     "attributes": {},
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
-                                                    "attributes": {},
-                                                    "children": []
-                                                  }
-                                                ]
-                                              },
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "class": "theme-preview-stage"
-                                                },
-                                                "children": [
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-hero"
-                                                    },
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-line"
-                                                    },
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-line is-short"
-                                                    },
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-player"
-                                                    },
-                                                    "children": [
-                                                      {
-                                                        "tag": "span",
-                                                        "attributes": {
-                                                          "class": "theme-preview-dot"
-                                                        },
-                                                        "children": []
-                                                      }
-                                                    ]
-                                                  }
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          {
-                                            "tag": "span",
-                                            "attributes": {
-                                              "class": "theme-card-foot"
-                                            },
-                                            "children": [
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "class": "theme-card-copy"
-                                                },
-                                                "children": [
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-card-title ds-label"
-                                                    },
-                                                    "children": [
-                                                      "浅色"
-                                                    ]
-                                                  },
-                                                  {
-                                                    "tag": "small",
-                                                    "attributes": {
-                                                      "class": "theme-card-caption ds-micro"
-                                                    },
-                                                    "children": [
-                                                      "清爽明亮"
-                                                    ]
-                                                  }
-                                                ]
-                                              },
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "aria-hidden": "true",
-                                                  "class": "theme-card-check"
-                                                },
-                                                "children": []
-                                              }
-                                            ]
-                                          }
-                                        ]
-                                      },
-                                      {
-                                        "tag": "button",
-                                        "attributes": {
-                                          "aria-pressed": "false",
-                                          "class": "theme-card",
-                                          "data-theme-option": "image",
-                                          "type": "button"
-                                        },
-                                        "children": [
-                                          {
-                                            "tag": "span",
-                                            "attributes": {
-                                              "aria-hidden": "true",
-                                              "class": "theme-preview theme-preview--image"
-                                            },
-                                            "children": [
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "class": "theme-preview-rail"
-                                                },
-                                                "children": [
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {},
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {},
-                                                    "children": []
-                                                  },
-                                                  {
-                                                    "tag": "span",
+                                                    "tag": "i",
                                                     "attributes": {},
                                                     "children": []
                                                   }
@@ -1643,85 +1420,54 @@
                                                 },
                                                 "children": [
                                                   {
-                                                    "tag": "span",
+                                                    "tag": "i",
                                                     "attributes": {
-                                                      "class": "theme-preview-hero"
+                                                      "class": "is-hero"
                                                     },
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-line"
-                                                    },
+                                                    "tag": "i",
+                                                    "attributes": {},
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-line is-short"
-                                                    },
+                                                    "tag": "i",
+                                                    "attributes": {},
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
                                                     "attributes": {
-                                                      "class": "theme-preview-player"
+                                                      "class": "is-player"
                                                     },
-                                                    "children": [
-                                                      {
-                                                        "tag": "span",
-                                                        "attributes": {
-                                                          "class": "theme-preview-dot"
-                                                        },
-                                                        "children": []
-                                                      }
-                                                    ]
+                                                    "children": []
                                                   }
                                                 ]
                                               }
                                             ]
                                           },
                                           {
-                                            "tag": "span",
+                                            "tag": "strong",
                                             "attributes": {
-                                              "class": "theme-card-foot"
+                                              "class": "ds-body-strong"
                                             },
                                             "children": [
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "class": "theme-card-copy"
-                                                },
-                                                "children": [
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-card-title ds-label"
-                                                    },
-                                                    "children": [
-                                                      "背景图"
-                                                    ]
-                                                  },
-                                                  {
-                                                    "tag": "small",
-                                                    "attributes": {
-                                                      "class": "theme-card-caption ds-micro"
-                                                    },
-                                                    "children": [
-                                                      "自定义壁纸"
-                                                    ]
-                                                  }
-                                                ]
-                                              },
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "aria-hidden": "true",
-                                                  "class": "theme-card-check"
-                                                },
-                                                "children": []
-                                              }
+                                              "浅色"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "small",
+                                            "attributes": {
+                                              "class": "ds-caption"
+                                            },
+                                            "children": [
+                                              "清爽明亮"
                                             ]
                                           }
                                         ]
@@ -1749,17 +1495,17 @@
                                                 },
                                                 "children": [
                                                   {
-                                                    "tag": "span",
+                                                    "tag": "i",
                                                     "attributes": {},
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
+                                                    "tag": "i",
                                                     "attributes": {},
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
+                                                    "tag": "i",
                                                     "attributes": {},
                                                     "children": []
                                                   }
@@ -1772,85 +1518,250 @@
                                                 },
                                                 "children": [
                                                   {
-                                                    "tag": "span",
+                                                    "tag": "i",
                                                     "attributes": {
-                                                      "class": "theme-preview-hero"
+                                                      "class": "is-hero"
                                                     },
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-line"
-                                                    },
+                                                    "tag": "i",
+                                                    "attributes": {},
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-preview-line is-short"
-                                                    },
+                                                    "tag": "i",
+                                                    "attributes": {},
                                                     "children": []
                                                   },
                                                   {
-                                                    "tag": "span",
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
                                                     "attributes": {
-                                                      "class": "theme-preview-player"
+                                                      "class": "is-player"
                                                     },
-                                                    "children": [
-                                                      {
-                                                        "tag": "span",
-                                                        "attributes": {
-                                                          "class": "theme-preview-dot"
-                                                        },
-                                                        "children": []
-                                                      }
-                                                    ]
+                                                    "children": []
                                                   }
                                                 ]
                                               }
                                             ]
                                           },
                                           {
+                                            "tag": "strong",
+                                            "attributes": {
+                                              "class": "ds-body-strong"
+                                            },
+                                            "children": [
+                                              "动态"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "small",
+                                            "attributes": {
+                                              "class": "ds-caption"
+                                            },
+                                            "children": [
+                                              "跟着封面变色"
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "tag": "button",
+                                        "attributes": {
+                                          "aria-pressed": "true",
+                                          "class": "theme-card is-selected",
+                                          "data-theme-option": "dark",
+                                          "type": "button"
+                                        },
+                                        "children": [
+                                          {
                                             "tag": "span",
                                             "attributes": {
-                                              "class": "theme-card-foot"
+                                              "aria-hidden": "true",
+                                              "class": "theme-preview theme-preview--dark"
                                             },
                                             "children": [
                                               {
                                                 "tag": "span",
                                                 "attributes": {
-                                                  "class": "theme-card-copy"
+                                                  "class": "theme-preview-rail"
                                                 },
                                                 "children": [
                                                   {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "theme-card-title ds-label"
-                                                    },
-                                                    "children": [
-                                                      "动态"
-                                                    ]
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
                                                   },
                                                   {
-                                                    "tag": "small",
-                                                    "attributes": {
-                                                      "class": "theme-card-caption ds-micro"
-                                                    },
-                                                    "children": [
-                                                      "封面色场"
-                                                    ]
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
                                                   }
                                                 ]
                                               },
                                               {
                                                 "tag": "span",
                                                 "attributes": {
-                                                  "aria-hidden": "true",
-                                                  "class": "theme-card-check"
+                                                  "class": "theme-preview-stage"
                                                 },
-                                                "children": []
+                                                "children": [
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {
+                                                      "class": "is-hero"
+                                                    },
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {
+                                                      "class": "is-player"
+                                                    },
+                                                    "children": []
+                                                  }
+                                                ]
                                               }
+                                            ]
+                                          },
+                                          {
+                                            "tag": "strong",
+                                            "attributes": {
+                                              "class": "ds-body-strong"
+                                            },
+                                            "children": [
+                                              "深色"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "small",
+                                            "attributes": {
+                                              "class": "ds-caption"
+                                            },
+                                            "children": [
+                                              "静谧深灰"
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "tag": "button",
+                                        "attributes": {
+                                          "aria-pressed": "false",
+                                          "class": "theme-card",
+                                          "data-theme-option": "image",
+                                          "type": "button"
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "span",
+                                            "attributes": {
+                                              "aria-hidden": "true",
+                                              "class": "theme-preview theme-preview--image"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "span",
+                                                "attributes": {
+                                                  "class": "theme-preview-rail"
+                                                },
+                                                "children": [
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "span",
+                                                "attributes": {
+                                                  "class": "theme-preview-stage"
+                                                },
+                                                "children": [
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {
+                                                      "class": "is-hero"
+                                                    },
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {},
+                                                    "children": []
+                                                  },
+                                                  {
+                                                    "tag": "i",
+                                                    "attributes": {
+                                                      "class": "is-player"
+                                                    },
+                                                    "children": []
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "tag": "strong",
+                                            "attributes": {
+                                              "class": "ds-body-strong"
+                                            },
+                                            "children": [
+                                              "背景图"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "small",
+                                            "attributes": {
+                                              "class": "ds-caption"
+                                            },
+                                            "children": [
+                                              "用自己的壁纸"
                                             ]
                                           }
                                         ]
@@ -1874,13 +1785,13 @@
                                   "class": "settings-group-title ds-label"
                                 },
                                 "children": [
-                                  "背景图与质感"
+                                  "背景图"
                                 ]
                               },
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -2128,7 +2039,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -2554,7 +2465,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -2800,7 +2711,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -3098,7 +3009,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -3412,7 +3323,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card ai-settings"
+                                  "class": "settings-card ai-settings"
                                 },
                                 "children": [
                                   {
@@ -3736,7 +3647,7 @@
                                           {
                                             "tag": "button",
                                             "attributes": {
-                                              "class": "ds-btn ds-btn--primary ds-label",
+                                              "class": "ds-btn ds-btn--solid ds-label",
                                               "id": "save-ai-config-button",
                                               "type": "button"
                                             },
@@ -3800,7 +3711,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -4209,7 +4120,7 @@
                                       "class": "setting-note"
                                     },
                                     "children": [
-                                      "系统级快捷键在软件处于后台时也会生效，支持 Windows 与 macOS。点击按键后直接按下组合键，按 Esc 取消录制。"
+                                      "系统级快捷键在软件处于后台时也会生效，支持 Windows 与 macOS。点一下按键再按组合键，按 Esc 取消。同一个组合键只能用在一个操作上。"
                                     ]
                                   }
                                 ]
@@ -4254,7 +4165,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card sync-settings"
+                                  "class": "settings-card sync-settings"
                                 },
                                 "children": [
                                   {
@@ -4546,7 +4457,7 @@
                                           {
                                             "tag": "button",
                                             "attributes": {
-                                              "class": "ds-btn ds-btn--primary ds-label",
+                                              "class": "ds-btn ds-btn--solid ds-label",
                                               "data-sync-action": "save",
                                               "id": "save-sync-config-button",
                                               "type": "button"
@@ -4593,7 +4504,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -4813,7 +4724,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -4918,7 +4829,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {
@@ -5074,18 +4985,9 @@
                             },
                             "children": [
                               {
-                                "tag": "h3",
-                                "attributes": {
-                                  "class": "settings-group-title ds-label"
-                                },
-                                "children": [
-                                  "应用信息"
-                                ]
-                              },
-                              {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card settings-about-hero"
+                                  "class": "settings-card settings-about-hero"
                                 },
                                 "children": [
                                   {
@@ -5119,47 +5021,31 @@
                                         ]
                                       },
                                       {
-                                        "tag": "div",
+                                        "tag": "strong",
                                         "attributes": {
-                                          "class": "settings-about-copy"
+                                          "class": "settings-about-title ds-section"
                                         },
                                         "children": [
-                                          {
-                                            "tag": "div",
-                                            "attributes": {
-                                              "class": "settings-about-title-row"
-                                            },
-                                            "children": [
-                                              {
-                                                "tag": "h4",
-                                                "attributes": {
-                                                  "class": "settings-about-title ds-body-strong"
-                                                },
-                                                "children": [
-                                                  "Bili Music"
-                                                ]
-                                              },
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "class": "settings-version-badge ds-micro",
-                                                  "id": "about-app-version"
-                                                },
-                                                "children": [
-                                                  "v1.1.0"
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          {
-                                            "tag": "p",
-                                            "attributes": {
-                                              "class": "settings-about-tagline ds-caption"
-                                            },
-                                            "children": [
-                                              "轻量、安静的 B 站桌面音频播放器"
-                                            ]
-                                          }
+                                          "Bili Music"
+                                        ]
+                                      },
+                                      {
+                                        "tag": "span",
+                                        "attributes": {
+                                          "class": "settings-about-tagline ds-body"
+                                        },
+                                        "children": [
+                                          "轻量、安静的 B 站桌面音频播放器"
+                                        ]
+                                      },
+                                      {
+                                        "tag": "span",
+                                        "attributes": {
+                                          "class": "settings-version-badge ds-caption",
+                                          "id": "about-app-version"
+                                        },
+                                        "children": [
+                                          "v1.1.0"
                                         ]
                                       }
                                     ]
@@ -5316,7 +5202,7 @@
                               {
                                 "tag": "div",
                                 "attributes": {
-                                  "class": "ds-settings-card settings-card"
+                                  "class": "settings-card"
                                 },
                                 "children": [
                                   {

@@ -58,10 +58,10 @@ test("computeVirtualRange returns null below threshold or without viewport heigh
   assert.equal(winTop.start, 0);
   assert.ok(winTop.end > 20 && winTop.end < 50, `expected small window at top, got end=${winTop.end}`);
 
-  const midHost = makeHost(48 * 500, 600);
+  const midHost = makeHost(44 * 500, 600);
   const winMid = computeVirtualRange(midHost, midHost, 1500)!;
   assert.ok(winMid);
-  assert.equal(winMid.rowHeight, 48);
+  assert.equal(winMid.rowHeight, 44);
   assert.equal(winMid.start, 488);
   assert.ok(winMid.end > 510 && winMid.end < 550);
 });

@@ -26,7 +26,8 @@ function renderSettingsSnapshot(state:SettingsSnapshot,previous:SettingsSnapshot
     const scheme = theme === "image" ? dom.root.dataset.imageScheme : theme;
     const { accent, ink } = accentValues(state.accentColor, scheme);
     dom.root.style.setProperty("--ds-accent", accent);
-    dom.root.style.setProperty("--ds-ink", ink);
+    // 深色方案的 ink 由令牌按 accent 提亮，只有浅色方案写入预设值。
+    dom.root.style.setProperty("--ds-ink", scheme === "light" ? ink : "");
     dom.root.style.setProperty("--ds-ink-light", accentValues(state.accentColor, "light").ink);
     accentChannels(state.accentColor, scheme).forEach((channel, index) =>
       dom.root.style.setProperty("--accent-" + ["r", "g", "b"][index], String(channel)));

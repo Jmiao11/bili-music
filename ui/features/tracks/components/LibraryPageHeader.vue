@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DsButton from "../../../shared/DsButton.vue";
 import Icon from "../../../app/components/Icon.vue";
 import LibraryCover from "../../library/components/LibraryCover.vue";
 import type { CoverTone } from "../../library/cover-art.ts";
@@ -19,29 +20,30 @@ defineProps<{
   coverRows: readonly TrackRowModel[];
   coverLocalArtwork?: boolean;
   coverTone: CoverTone;
+  /** 三张封面叠放，只有「我喜欢的」用。 */
   statusId?: string;
   statusText?: string;
   statusHidden?: boolean;
 }>();
 </script>
 <template>
-  <header class="list-head library-hero" :class="headClass">
+  <header class="library-hero" :class="headClass">
     <LibraryCover :shown="coverShown" :rows="coverRows" :local-artwork="coverLocalArtwork" :tone="coverTone" />
     <div class="library-hero-copy">
-      <p class="library-hero-source">{{ source }}</p>
-      <component :is="titleTag ?? 'h1'" :id="titleId">{{ title }}</component>
-      <p v-if="countText" :id="countId" class="queue-count library-hero-count">{{ countText }}</p>
+      <p class="library-hero-source ds-caption">{{ source }}</p>
+      <component :is="titleTag ?? 'h1'" :id="titleId" class="ds-list-title" :title="title">{{ title }}</component>
+      <p v-if="countText" :id="countId" class="library-hero-meta ds-body">{{ countText }}</p>
       <slot name="meta" />
+      <p v-if="statusText !== undefined || statusId" :id="statusId" class="library-hero-status ds-caption" role="status" :hidden="statusHidden">{{ statusText }}</p>
       <div class="library-hero-actions">
-        <button type="button" class="ds-btn ds-btn--primary ds-label" :disabled="!canPlay" @click="onPlayAll">
-          <Icon name="play" :size="14" /><span>播放全部</span>
-        </button>
-        <button type="button" class="ds-btn ds-body" :disabled="!canPlay" @click="onShufflePlay">
+        <DsButton variant="solid" :disabled="!canPlay" @click="onPlayAll">
+          <Icon name="play" class="is-solid" :size="14" /><span>播放</span>
+        </DsButton>
+        <DsButton class="library-shuffle" title="随机播放" :disabled="!canPlay" @click="onShufflePlay">
           <Icon name="shuffle" :size="14" /><span>随机播放</span>
-        </button>
+        </DsButton>
         <slot name="extra-actions" />
       </div>
-      <p v-if="statusText !== undefined || statusId" :id="statusId" class="search-status" role="status" :hidden="statusHidden">{{ statusText }}</p>
     </div>
   </header>
 </template>

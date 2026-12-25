@@ -8,7 +8,7 @@ const SEARCH_RESTRICTION_ERROR = "SEARCH_TEMPORARILY_RESTRICTED";
 const SEARCH_LOGIN_ERROR = "ACCOUNT_SEARCH_LOGIN_REQUIRED";
 const SEARCH_FAILURE_MESSAGE = "搜索失败，请稍后重试";
 const LOAD_MORE_FAILURE_MESSAGE = "加载更多失败，请稍后重试";
-const ACCOUNT_SEARCH_LOGIN_MESSAGE = "账号登录已失效，请重新登录或改用游客搜索";
+const ACCOUNT_SEARCH_LOGIN_MESSAGE = "账号登录已失效，请重新登录";
 
 type SearchState = {
   results: ReturnType<typeof normalizeTrack>[];
@@ -16,6 +16,7 @@ type SearchState = {
   rerank: boolean; sortMode: string; page: number; isLoadingMore: boolean; hasMore: boolean; requestVersion: number;
   searchBusy: boolean; playbackBusy: boolean;
   loadMoreFailed: boolean; cooldownRemaining: number;
+  /** 当前结果是用账号搜到的，翻页沿用；每次新搜索都从游客开始。 */
   account: boolean; restricted: boolean;
   history: CommandContract.SearchStateHistoryItem[];
   historyOpen: boolean; historyQuery: string; historyIndex: number;
@@ -171,11 +172,12 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     return unique;
   }
 
-  async function searchNow({ userKeyword, recordHistory = false, saveKeyword, saveResult }: { userKeyword: string; recordHistory?: boolean; saveKeyword?: (keyword: string) => void; saveResult?: SaveSearchPage }): Promise<void> {
+  /** loggedIn：游客没搜到时可以用账号补搜一次；account：用户点了「用账号搜索」。 */
+  async function searchNow({ userKeyword, recordHistory = false, account = false, loggedIn = false, saveKeyword, saveResult }: { userKeyword: string; recordHistory?: boolean; account?: boolean; loggedIn?: boolean; saveKeyword?: (keyword: string) => void; saveResult?: SaveSearchPage }): Promise<void> {
     const trimmed = userKeyword.trim();
-    const limit = cooldown();
+    const limit = account ? undefined : adapter.cooldown;
     const version = read().requestVersion + 1;
-    updateSearch({ userKeyword: trimmed, requestKeyword: trimmed || MUSIC_HOT_KEYWORD, order: trimmed ? null : "click", rerank: !!trimmed,
+    updateSearch({ account, ...(account ? { cooldownRemaining: 0 } : {}), userKeyword: trimmed, requestKeyword: trimmed || MUSIC_HOT_KEYWORD, order: trimmed ? null : "click", rerank: !!trimmed,
       ...closedHistory, restoredAt: null, loadMoreFailed: false, restricted: false,
       page: 1, hasMore: false, isLoadingMore: false, requestVersion: version, searchBusy: true }, {
       buttonDisabled: true, buttonSource: "search", status: trimmed ? "正在搜索…" : "正在加载该分区热门…", alert: null,
@@ -187,16 +189,28 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       if (state.order) payload.order = state.order;
       if (state.rerank) payload.sortMode = state.sortMode;
       if (state.account) payload.account = true;
-      const videos = await adapter.invoke("search_videos", payload);
+      let videos = await adapter.invoke("search_videos", payload), withAccount = state.account, accountError = "";
       if (version !== read().requestVersion) return;
       const activeCooldown = limit ? limit.clear(startedEpoch) : 0;
       if (activeCooldown > 0) countdownEpoch = limit?.epoch() ?? countdownEpoch;
+      if (!videos.length && trimmed && loggedIn && !withAccount) {
+        updateSearch({ account: true }, { status: "游客没有搜到，正在用账号再搜一次…" });
+        try {
+          videos = await adapter.invoke("search_videos", { ...payload, account: true });
+          withAccount = videos.length > 0;
+        } catch (error) {
+          // 账号这次失败就停下，不重试；保留游客「没有找到」的结论。
+          adapter.report("warn", "account search failed:", error);
+          accountError = searchFailureMessage(error, searchRestrictionSeconds(error), SEARCH_FAILURE_MESSAGE);
+        }
+        if (version !== read().requestVersion) return;
+      }
       if (recordHistory && state.userKeyword) adapter.invoke("record_search_history", { keyword: state.userKeyword }).catch(error => adapter.report("warn", "record_search_history failed:", error));
       const hasMore = videos.length >= SEARCH_PAGE_SIZE;
       if (read().userKeyword) saveKeyword?.(read().userKeyword);
       const modeLabel = read().userKeyword ? "" : "（分区热门）";
-      const found = videos.length ? `找到 ${videos.length} 个普通视频${modeLabel}。${hasMore ? "" : "没有更多了"}` : "没有找到普通视频。";
-      updateSearch({ results: videos.map(normalizeTrack), hasMore, searchBusy: false, loadMoreFailed: false, cooldownRemaining: activeCooldown }, {
+      const found = videos.length ? `找到 ${videos.length} 个普通视频${modeLabel}。${hasMore ? "" : "没有更多了"}` : accountError ? `没有找到普通视频。用账号再搜时：${accountError}` : "没有找到普通视频。";
+      updateSearch({ account: withAccount, results: videos.map(normalizeTrack), hasMore, searchBusy: false, loadMoreFailed: false, cooldownRemaining: activeCooldown }, {
         rowsVersion: rows(), resultVisible: true, buttonDisabled: false, buttonSource: "search",
         status: found, alert: null,
       });
@@ -334,16 +348,13 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     }
   }
 
-  function chooseAccount(account: boolean): void {
-    updateSearch({ account, hasMore: false, loadMoreFailed: false, restricted: false, cooldownRemaining: 0 }, { alert: null });
-  }
-  // 账号身份变化时丢弃在途的账号搜索并回到游客，由调用方随账号状态一并提交。
+  // 账号身份变化时丢弃在途的账号搜索，由调用方随账号状态一并提交。
   function resetAccount(): SearchSnapshot {
     const state = read();
     if (!state.account) return state;
     return { ...state, account: false, requestVersion: state.requestVersion + 1, hasMore: false, isLoadingMore: false, searchBusy: false,
       loadMoreFailed: false, restricted: false, cooldownRemaining: 0,
-      view: { ...state.view, status: "账号已变更，已切回游客搜索", alert: null, buttonDisabled: state.playbackBusy, buttonSource: "search" } };
+      view: { ...state.view, status: "账号已变更", alert: null, buttonDisabled: state.playbackBusy, buttonSource: "search" } };
   }
 
   function resetForBv(): number {
@@ -363,7 +374,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   function refreshSort(): void { updateSearch({}, { sortVersion: (read().view.sortVersion ?? 0) + 1 }); }
   function chooseDivision(tids: number): void { updateSearch({ tids, loadMoreFailed: false }, { musicVersion: (read().view.musicVersion ?? 0) + 1, alert: null }); }
   function chooseSort(sortMode: string): void { updateSearch({ sortMode: read().sortMode === sortMode ? "all" : sortMode, loadMoreFailed: false }, { sortVersion: (read().view.sortVersion ?? 0) + 1, alert: null }); }
-  return { appendResults, chooseAccount, chooseDivision, chooseSort, closeHistory, loadMoreSearchResults: loadNextPage, moveHistory, recognizeBv, refreshDivision, refreshResults, refreshSort, resetAccount, resetForBv, restoreResult, runSearch: searchNow, setHistory, setPlaybackBusy: playbackButtonBusy, showHistory, showRestrictionNotice, syncSharedCooldown, tickCooldown, updateMetadata };
+  return { appendResults, chooseDivision, chooseSort, closeHistory, loadMoreSearchResults: loadNextPage, moveHistory, recognizeBv, refreshDivision, refreshResults, refreshSort, resetAccount, resetForBv, restoreResult, runSearch: searchNow, setHistory, setPlaybackBusy: playbackButtonBusy, showHistory, showRestrictionNotice, syncSharedCooldown, tickCooldown, updateMetadata };
 }
 
 export { DEFAULT_MUSIC_TIDS, createSearchActions, createSearchCooldown, initialSearchState, matchingSearchHistory, searchRestrictionMessage, searchRestrictionSeconds };

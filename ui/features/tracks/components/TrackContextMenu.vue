@@ -46,79 +46,80 @@ function dialog(event: Event, kind: "coin" | "save"): void {
     <template v-if="menu.payload.kind === 'batch'">
       <div class="track-menu-header ds-micro">已选 {{ menu.payload.count }} 项</div>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onAddToPlaylist)">
-        <Icon name="plus" :size="15" /><span>批量加入歌单</span>
+        <Icon name="plus" :size="16" /><span>批量加入歌单</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onAddToQueue" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onAddToQueue)">
-        <Icon name="queueNext" :size="15" /><span>批量加入队列</span>
+        <Icon name="queueNext" :size="16" /><span>批量加入队列</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onUnfavorite" type="button" class="track-menu-item track-menu-item--danger ds-body" @select="run(menu.payload.onUnfavorite)">
-        <Icon name="heart" :size="15" /><span>取消喜欢</span>
+        <Icon name="heart" :size="16" /><span>取消喜欢</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onRemoveFromPlaylist" type="button" class="track-menu-item track-menu-item--danger ds-body" @select="run(menu.payload.onRemoveFromPlaylist)">
-        <Icon name="minus" :size="15" /><span>移出歌单</span>
+        <Icon name="minus" :size="16" /><span>移出歌单</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onRemoveFromQueue" type="button" class="track-menu-item track-menu-item--danger ds-body" @select="run(menu.payload.onRemoveFromQueue)">
-        <Icon name="x" :size="15" /><span>移出队列</span>
+        <Icon name="x" :size="16" /><span>移出队列</span>
       </DropdownMenuItem>
       <div class="track-menu-sep" role="separator"></div>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onClearSelection)">
-        <Icon name="x" :size="15" /><span>取消选择</span>
+        <Icon name="x" :size="16" /><span>取消选择</span>
       </DropdownMenuItem>
     </template>
     <template v-else-if="menu.payload.kind === 'row'">
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onPlay)">
-        <Icon name="play" :size="15" /><span>立即播放</span>
+        <Icon name="play" :size="16" /><span>立即播放</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onQueueNext && !menu.payload.collection" type="button" class="track-menu-item ds-body" :disabled="Boolean(menu.payload.unavailableReason)" @select="run(menu.payload.onQueueNext)">
-        <Icon name="queueNext" :size="15" /><span>下一首播放</span>
+        <Icon name="queueNext" :size="16" /><span>下一首播放</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onFavorite)">
-        <Icon name="heart" :size="15" /><span>{{ menu.payload.collection ? (menu.payload.favorited ? '取消喜欢合集' : '喜欢合集') : (menu.payload.favorited ? '取消喜欢' : '喜欢') }}</span>
+        <Icon name="heart" :size="16" /><span>{{ menu.payload.collection ? (menu.payload.favorited ? '取消喜欢合集' : '喜欢合集') : (menu.payload.favorited ? '取消喜欢' : '喜欢') }}</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onAddToPlaylist)">
-        <Icon name="plus" :size="15" /><span>加入歌单</span>
+        <Icon name="plus" :size="16" /><span>加入歌单</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onRemoveFromPlaylist" type="button" class="track-menu-item track-menu-item--danger ds-body" @select="run(menu.payload.onRemoveFromPlaylist)">
-        <Icon name="minus" :size="15" /><span>从歌单移除</span>
+        <Icon name="minus" :size="16" /><span>从歌单移除</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onRemoveFromQueue" type="button" class="track-menu-item track-menu-item--danger ds-body" @select="run(menu.payload.onRemoveFromQueue)">
-        <Icon name="x" :size="15" /><span>移出队列</span>
+        <Icon name="x" :size="16" /><span>移出队列</span>
       </DropdownMenuItem>
       <div class="track-menu-sep" role="separator"></div>
       <DropdownMenuItem as="button" v-if="menu.payload.collection && menu.payload.onOpenCollection" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onOpenCollection)">
-        <Icon name="listMusic" :size="15" /><span>展开合集 ({{ menu.payload.collection.videoCount }})</span>
+        <Icon name="listMusic" :size="16" /><span>展开合集 ({{ menu.payload.collection.videoCount }})</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-else-if="menu.payload.onOpenPages" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onOpenPages)">
-        <Icon name="listMusic" :size="15" /><span>{{ menu.payload.pageCount > 1 ? `查看分P (${menu.payload.pageCount}P)` : '查看分P' }}</span>
+        <Icon name="listMusic" :size="16" /><span>{{ menu.payload.pageCount > 1 ? `查看分P (${menu.payload.pageCount}P)` : '查看分P' }}</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onShare" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onShare)">
-        <Icon name="share" :size="15" /><span>复制链接</span>
+        <Icon name="share" :size="16" /><span>复制链接</span>
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.onOpenVideo" type="button" class="track-menu-item ds-body" @select="run(menu.payload.onOpenVideo)">
-        <Icon name="external" :size="15" /><span>在 B 站打开</span>
+        <Icon name="external" :size="16" /><span>在 B 站打开</span>
       </DropdownMenuItem>
     </template>
     <template v-if="bvid">
+      <div v-if="menu.payload.kind === 'player' && menu.payload.videoTitle && menu.payload.videoTitle !== menu.payload.title" class="track-menu-source" :title="menu.payload.videoTitle"><small class="ds-micro">原视频</small><span class="ds-caption">{{ menu.payload.videoTitle }}</span></div>
       <div v-if="menu.payload.kind === 'row'" class="track-menu-sep" role="separator"></div>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" :disabled="blocked"
         @select.prevent="onInteract.write(bvid, {kind:'like', active: !entry?.status?.liked})">
-        <Icon name="thumbsUp" :size="15" />{{ entry?.status?.liked ? '取消点赞' : '点赞' }}
+        <Icon name="thumbsUp" :size="16" />{{ entry?.status?.liked ? '取消点赞' : '点赞' }}
       </DropdownMenuItem>
       <DropdownMenuItem as="button" v-if="menu.payload.kind === 'player'" type="button" class="track-menu-item ds-body" :disabled="blocked || entry?.video?.uid === String(mid) || !!(entry?.status && entry.video && entry.status.coins >= entry.video.limit)"
         @select="dialog($event, 'coin')">
-        <Icon name="coins" :size="15" />投币{{ entry?.status?.coins ? ' · 已投 ' + entry.status.coins : '' }}
+        <Icon name="coins" :size="16" />投币{{ entry?.status?.coins ? ' · 已投 ' + entry.status.coins : '' }}
       </DropdownMenuItem>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" :disabled="blocked"
         @select="dialog($event, 'save')">
-        <Icon name="star" :size="15" />{{ entry?.status?.saved ? '已收藏到 B 站' : '收藏到 B 站' }}
+        <Icon name="star" :size="16" />{{ entry?.status?.saved ? '已收藏到 B 站' : '收藏到 B 站' }}
       </DropdownMenuItem>
       <template v-if="menu.payload.kind === 'player'">
         <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" :disabled="currentBvid !== bvid"
           @select="run(() => { callbacks.openImmersive(); onInteract.comments(bvid, true) })">
-          <Icon name="message" :size="15" />评论
+          <Icon name="message" :size="16" />评论
         </DropdownMenuItem>
         <DropdownMenuItem as="button" id="bar-open-video" type="button" class="track-menu-item ds-body" @select="run(() => callbacks.openVideo(bvid))">
-          <Icon name="external" :size="15" />在 B 站打开
+          <Icon name="external" :size="16" />在 B 站打开
         </DropdownMenuItem>
       </template>
       <div v-if="entry?.error" role="status" class="track-menu-header ds-caption">{{ entry.error }}</div>

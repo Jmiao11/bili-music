@@ -132,7 +132,7 @@ test("appearance theme previews and conditional settings rows follow state", asy
 
   const appearancePanel = h.node("settings-panel-appearance");
   const cards = [...appearancePanel.querySelectorAll<HTMLButtonElement>(".theme-card[data-theme-option]")];
-  assert.deepEqual(cards.map(card => card.dataset.themeOption), ["dark", "light", "image", "dynamic"]);
+  assert.deepEqual(cards.map(card => card.dataset.themeOption), ["light", "dynamic", "dark", "image"]);
   for (const card of cards) assert.ok(card.querySelector(".theme-preview"), "Theme preview missing: " + card.dataset.themeOption);
   const card = (theme: string): HTMLButtonElement => {
     const found = appearancePanel.querySelector<HTMLButtonElement>(`.theme-card[data-theme-option="${theme}"]`);
@@ -143,15 +143,16 @@ test("appearance theme previews and conditional settings rows follow state", asy
   assert.equal(card("dark").classList.contains("is-selected"), true);
 
   await nextDomEventTurn();
-  card("dark").focus();
-  await h.fire(card("dark"), "keydown", { key: "ArrowRight" });
+  // 方向键按卡片的排列循环：背景图往右回到浅色，动态往右是深色。
+  card("image").focus();
+  await h.fire(card("image"), "keydown", { key: "ArrowRight" });
   assert.equal(h.doc.activeElement, card("light"));
   assert.equal(h.store.getState().settings.theme, "light");
   assert.equal(card("light").getAttribute("aria-pressed"), "true");
   assert.equal(card("dark").getAttribute("aria-pressed"), "false");
   await nextDomEventTurn();
-  card("light").focus();
-  await h.fire(card("light"), "keydown", { key: "ArrowLeft" });
+  card("dynamic").focus();
+  await h.fire(card("dynamic"), "keydown", { key: "ArrowRight" });
   assert.equal(h.doc.activeElement, card("dark"));
   assert.equal(h.store.getState().settings.theme, "dark");
 

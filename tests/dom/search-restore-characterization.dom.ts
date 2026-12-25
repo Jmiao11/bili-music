@@ -116,7 +116,8 @@ test("search history filters the focused draft and supports keyboard, delete, cl
   const displayed = () => [...h.doc.querySelectorAll(".search-history-keyword")].map(button => button.textContent);
   const focus = async () => { await nextDomEventTurn(); draft.focus(); await h.microtasks(); };
   await focus();
-  assert.deepEqual(displayed(), ["夜曲", "海风", "夜航"]);
+  assert.deepEqual([...h.doc.querySelectorAll(".search-idle .search-chip .ds-btn")].map(button => button.textContent), ["夜曲", "海风", "夜航"], "没搜索时页面直接列出历史");
+  assert.deepEqual(displayed(), [], "输入框下面不再重复列");
   draft.value = "夜"; await h.fire(draft, "input");
   assert.deepEqual(displayed(), ["夜曲", "夜航"]);
   await h.fire(draft, "keydown", { key: "ArrowDown" });
@@ -161,7 +162,7 @@ test("search restart renders cached filters and rows with zero requests, then re
   assert.equal(list.querySelector(".track-title")?.textContent, "曲目1");
   assert.equal(h.doc.querySelector('[data-tids="31"]')?.getAttribute("aria-selected"), "true");
   assert.equal(h.doc.querySelector('[data-sort-mode="single"]')?.getAttribute("aria-selected"), "true");
-  assert.match(h.doc.querySelector(".search-restored")?.textContent ?? "", /^上次搜索 · 今天 \d\d:\d\d$/);
+  assert.match(h.doc.querySelector(".search-restored")?.textContent ?? "", /上次搜索 · 今天 \d\d:\d\d$/);
   list.scrollTop = 690; await h.fire(list, "scroll");
   assert.deepEqual(searchCalls(h)[0].args, { keyword: "合成前次", tids: 31, sortMode: "single", page: 4, rerank: true, order: null });
   assert.deepEqual([...list.querySelectorAll(".track-title")].map(row => row.textContent), ["曲目1", "曲目2"]);

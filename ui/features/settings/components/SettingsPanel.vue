@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { DynamicBackgroundPresentation } from "../dynamic-background.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { HomeSnapshot } from "../../../store/app-state.ts";
 import type { SettingsControls } from "../settings-controls.ts";
@@ -20,8 +19,6 @@ import SettingsAboutSection from "./SettingsAboutSection.vue";
 const props = defineProps<{
   draftBindings: typeof draftBindings;
   surfaceVisible?: boolean;
-  background?: DynamicBackgroundPresentation;
-  onGeometry?: (element: HTMLElement) => () => void;
   appearanceStatus: string;
   purgeBusy: boolean;
   state: SettingsSnapshot;
@@ -202,8 +199,6 @@ function onCategoryNavKey(event: KeyboardEvent): void {
             :callbacks="callbacks"
             :draft-bindings="draftBindings"
             :surface-visible="isSurfaceVisible()"
-            :background="background"
-            :on-geometry="onGeometry"
           />
         </section>
 

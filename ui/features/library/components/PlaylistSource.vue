@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import DsButton from "../../../shared/DsButton.vue";
 import type { PageCallbacks } from "../../../app/root-controls.ts";
 
-import { formatLocalDateTime } from "../../../shared/timestamp.ts";
-import type { LibrarySnapshot } from "../library-state.ts";
-const labels = { "bili-fav": "B 站收藏夹", "bili-season": "UP 主合集", "bili-series": "UP 主系列", "bili-toview": "稍后再看" };
+import { formatLocalDateTime, formatLocalTime, formatRelativeDate } from "../../../shared/timestamp.ts";
+import { sourceLabel, type LibrarySnapshot } from "../library-state.ts";
 const props = defineProps<{
   source: CommandContract.PlaylistSource | CommandContract.LinkedSource;
   paused: boolean;
@@ -27,21 +27,23 @@ function onFallbackMounted(vnode: { el?: unknown }): void {
   input.focus();
   input.select();
 }
+// 插槽里的文字要跟父组件同步更新。
+const vSync = {};
 </script>
 <template>
-  <div id="playlist-source" class="playlist-source">
+  <div id="playlist-source" class="playlist-source ds-caption">
     <template v-if="'linkId' in source">
-      <span class="playlist-source-label">来源：{{ source.isPrivate && source.kind === 'bili-fav' ? 'B 站私密收藏夹' : labels[source.kind] }}</span>
-      <span>{{ source.lastRefreshedAt ? '上次更新 ' + formatLocalDateTime(source.lastRefreshedAt) : '尚未更新' }}</span>
-      <button id="refresh-linked-playlist" class="ds-btn ds-btn--sm ds-caption" type="button" :disabled="paused || refresh?.busy" @click="callbacks.refreshLink()">{{ refresh?.retry ? '重试' : '立即刷新' }}</button>
-      <button id="unlink-playlist" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" @click="callbacks.unlink()">解除关联</button>
+      <span class="playlist-source-label">来源：{{ sourceLabel(source) }}</span>
+      <span :title="formatLocalDateTime(source.lastRefreshedAt)">{{ source.lastRefreshedAt ? `${formatRelativeDate(source.lastRefreshedAt)} ${formatLocalTime(source.lastRefreshedAt)} 更新` : '尚未更新' }}</span>
+      <DsButton v-sync id="refresh-linked-playlist" class="ds-btn--strong" variant="quiet" size="sm" :disabled="paused || refresh?.busy" @click="callbacks.refreshLink()">{{ refresh?.retry ? '重试' : '立即更新' }}</DsButton>
+      <DsButton id="unlink-playlist" variant="quiet" size="sm" @click="callbacks.unlink()">解除关联</DsButton>
       <span v-if="paused" role="status">需要登录，已暂停更新</span>
-      <button v-if="paused" id="linked-login" class="ds-btn ds-btn--sm ds-caption" type="button" @click="onLogin()">去登录</button>
+      <DsButton v-if="paused" id="linked-login" class="ds-btn--strong" variant="quiet" size="sm" @click="onLogin()">去登录</DsButton>
       <span v-else-if="refresh?.text" role="status">{{ refresh.text }}</span>
     </template>
     <span v-else class="playlist-source-label">来源：B 站收藏夹</span>
-    <button v-if="source.url" id="copy-playlist-source-button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" @click="callbacks.copyPlaylistSource()">复制链接</button>
-    <button v-if="source.url" id="open-playlist-source-button" class="ds-btn ds-btn--sm ds-btn--quiet ds-caption" type="button" @click="callbacks.openPlaylistSource()">在 B 站打开</button>
+    <DsButton v-if="source.url" id="copy-playlist-source-button" variant="quiet" size="sm" @click="callbacks.copyPlaylistSource()">复制链接</DsButton>
+    <DsButton v-if="source.url" id="open-playlist-source-button" variant="quiet" size="sm" @click="callbacks.openPlaylistSource()">在 B 站打开</DsButton>
     <span v-if="feedback?.text" id="playlist-source-feedback" class="playlist-source-feedback" role="status" aria-live="polite">{{ feedback.text }}</span>
     <input v-if="source.url && feedback?.fallback" id="playlist-source-fallback" class="ds-input ds-body is-readonly" type="text" readonly :value="source.url" :aria-label="'linkId' in source ? '关联来源链接' : 'B 站收藏夹链接'" @vue:mounted="onFallbackMounted" @vue:updated="onFallbackMounted" @focus="selectFallback">
   </div>

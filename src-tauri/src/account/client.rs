@@ -341,6 +341,11 @@ fn profile(data: &Value) -> Option<AccountProfile> {
             .unwrap_or_default()
             .try_into()
             .ok()?,
+        level_exp: data["level_info"]["current_exp"].as_u64(),
+        level_min_exp: data["level_info"]["current_min"].as_u64(),
+        // 6 级时这里是字符串 "--"。
+        level_next_exp: data["level_info"]["next_exp"].as_u64(),
+        coins: data["money"].as_f64(),
         senior_member: data["is_senior_member"] == 1,
         vip_active: data["vipStatus"]
             .as_i64()

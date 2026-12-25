@@ -31,7 +31,7 @@ const transfer = (): Transfer => ({ effectAllowed: "", dropEffect: "", setData()
 
 test("library reads favorites playlists and indexes without writing back after read failures", async () => {
   const h = await fixture(); try {
-    await seed(h); assert.equal(h.state().favoriteBvids.has(track(1).bvid.toLowerCase()), true); assert.equal(h.state().selectedPlaylistId, "a"); assert.equal(h.nodes.favoritesCount.textContent, "2 首");
+    await seed(h); assert.equal(h.state().favoriteBvids.has(track(1).bvid.toLowerCase()), true); assert.equal(h.state().selectedPlaylistId, "a"); assert.equal(h.nodes.favoritesCount.textContent, "2 首 · 2 分钟");
     h.reply(async command => { if (command === "list_favorites") throw Error("坏文件"); return command === "list_disabled_pages" ? {} : []; });
     await h.library.loadLibrary(); assert.match(h.state().loadError, /坏文件/); assert.equal(h.state().favorites.length, 0); assert.equal(h.state().playlists.length, 0);
     assert.deepEqual(h.calls.map(c => c.command).sort(), ["list_disabled_pages", "list_favorites", "list_playlists", "list_unavailable_tracks"].sort());
