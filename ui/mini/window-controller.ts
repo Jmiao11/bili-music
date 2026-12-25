@@ -1,7 +1,7 @@
 import { ACCENT_COLORS } from "../features/settings/settings-state.ts";
 import { createMiniRenderer } from "./root-mount.ts";
 import { installErrorLog } from "../platform/error-log.ts";
-import { MINI_LYRICS_KEY } from "./view-model.ts";
+import { MINI_LYRICS_KEY, lyricText } from "./view-model.ts";
 import type { MiniView, MiniCallbacks } from "./view-model.ts";
 import { activeLineIndexAt } from "../features/immersive/lyric-timeline.ts";
 import { seekTimeForLyricLine } from "../features/immersive/lyric-clock.ts";
@@ -162,9 +162,9 @@ function createMiniPlayerController({
     lyric = null;
     if (lyrics && lyricsOn && now) {
       const { lines, timeScale, offsetMs, ai } = lyrics;
-      const index = activeLineIndexAt(lines, now.position, timeScale, offsetMs), text = lines[index]?.text.trim();
-      if (text) lyric = before?.index === index && before.text === text ? before : { index, text, ai };
-      const next = lines[index + 1];
+      const index = activeLineIndexAt(lines, now.position, timeScale, offsetMs), text = lyricText(lines[index]?.text ?? ""), next = lines[index + 1];
+      const seconds = next && lines[index] ? (next.time - lines[index].time) * timeScale / now.playbackRate : 4;
+      if (text) lyric = before?.index === index && before.text === text ? before : { index, text, ai, seconds };
       if (next && now.advancing && !document.hidden) {
         const wait = (seekTimeForLyricLine(next.time, timeScale, offsetMs) - now.position) / now.playbackRate;
         lyricTimer = window.setTimeout(() => { lyricTimer = null; updateLyric(); renderRoot(); }, Math.max(0, wait) * 1000 + 10);

@@ -494,7 +494,7 @@ test("lyrics lead the window line by line, step aside for notices and can be swi
   const at = (positionSeconds: number, extra = {}, advancing = false) => app.fire("mini-player-state", { title: "歌名", uploader: "UP 主", hasCurrent: true, isPlaying: true, notice: "", ...extra,
     progress: { seq: ++seq, positionSeconds, durationSeconds: 100, advancing, playbackRate: 1, sentAtMs: Date.now() } });
   at(0);
-  app.fire("mini-player-lyrics", { lines: [{ time: 2, text: "第一句" }, { time: 4, text: "第二句" }, { time: 6, text: "" }], timeScale: 1, offsetMs: 500, ai: true });
+  app.fire("mini-player-lyrics", { lines: [{ time: 2, text: "第一句" }, { time: 4, text: "♪ 第二句 ♪" }, { time: 6, text: "♪♪" }], timeScale: 1, offsetMs: 500, ai: true });
   const songShown = () => !page.querySelector(".mini-song")!.classList.contains("is-away");
   // 刚换歌先显示歌名；第一句之前和空行时也是歌名和 UP 主。
   at(2.6); assert.equal(text(), null); assert.equal(songShown(), true);

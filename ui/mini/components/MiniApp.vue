@@ -7,8 +7,32 @@ import type { MiniCallbacks, MiniView } from "../view-model.ts";
 defineProps<{ view: MiniView; callbacks: MiniCallbacks }>();
 /** 平时只有一样东西：刚换歌时是歌名和歌手，之后是当前这句歌词。 */
 const shown = (view: MiniView) => view.introducing ? null : view.lyric;
-/** 大字两行放不下的长句换小一号，最多三行。 */
-const isLong = (text: string) => [...text].reduce((width, char) => width + (char > "\u2e80" ? 1 : .55), 0) > 16;
+/** 歌词始终一行：先缩小，缩到最小仍放不下就平移到句尾。窗口变大变小时重新算。 */
+const MIN_FIT = .74;
+function fitLine(line: HTMLElement): void {
+  const text = line.firstElementChild as HTMLElement, room = line.clientWidth;
+  line.classList.remove("is-panning");
+  line.style.setProperty("--fit", "1");
+  const width = text.offsetWidth;
+  if (!room || !width) return;
+  const fit = Math.max(MIN_FIT, Math.min(1, room / width)), rest = width * fit - room;
+  line.style.setProperty("--fit", String(fit));
+  line.classList.toggle("is-panning", rest > 1);
+  line.style.setProperty("--pan", `${-Math.ceil(Math.max(0, rest))}px`);
+}
+/** 平移要在这句唱完之前走到头。 */
+const panSeconds = (seconds: number) => Math.max(1, Math.min(6, seconds * .6));
+const observers = new WeakMap<HTMLElement, ResizeObserver>();
+const vFit = {
+  mounted(line: HTMLElement) {
+    fitLine(line);
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => fitLine(line));
+    observer.observe(line);
+    observers.set(line, observer);
+  },
+  unmounted(line: HTMLElement) { observers.get(line)?.disconnect(); },
+};
 // 插槽里的内容要跟这一层同步更新。
 const vSync = {};
 </script>
@@ -16,9 +40,9 @@ const vSync = {};
   <main id="mini-drag-region" class="mini-shell" :class="{ 'is-quiet': view.autoHide && view.snapshot.isPlaying && !view.snapshot.notice, 'is-hovered': view.hovering }" aria-label="迷你播放器" @pointerdown="callbacks.drag">
     <CoverStrip v-sync :url="view.snapshot.thumbnailUrl || ''" tone="cover">
       <Icon v-if="!view.snapshot.thumbnailUrl" class="mini-cover-empty" name="note" :size="28" />
-      <Transition v-sync name="cover-strip"><img v-if="view.snapshot.thumbnailUrl" id="mini-cover" :key="view.snapshot.thumbnailUrl" class="mini-cover cover-strip-art" alt="" draggable="false" :src="view.snapshot.thumbnailUrl" referrerpolicy="no-referrer" /></Transition>
+      <template #art><img id="mini-cover" class="mini-cover" alt="" draggable="false" :src="view.snapshot.thumbnailUrl" referrerpolicy="no-referrer" /></template>
       <div class="mini-now">
-        <Transition v-sync name="mini-swap"><p v-if="shown(view)" :key="shown(view)!.index" class="mini-lyric" :class="{ 'is-long': isLong(shown(view)!.text) }"><span>{{ shown(view)!.text }}</span></p></Transition>
+        <Transition v-sync name="mini-swap"><p v-if="shown(view)" :key="shown(view)!.index" v-fit class="mini-lyric" :style="{ '--pan-time': `${panSeconds(shown(view)!.seconds)}s` }"><span>{{ shown(view)!.text }}</span></p></Transition>
         <div class="mini-song" :class="{ 'is-away': shown(view) }" :aria-hidden="shown(view) ? 'true' : undefined">
           <div id="mini-title-viewport" class="mini-title-viewport" :class="{ 'has-scrolling-title': view.scrolling }">
             <strong id="mini-title" class="mini-title" :class="{ 'is-scrolling': view.scrolling }" :title="view.hasSnapshot ? view.snapshot.title || '尚未播放' : undefined" :style="{ '--mini-title-distance': view.distance || undefined, '--mini-title-duration': view.duration || undefined }">{{ view.snapshot.title || "尚未播放" }}</strong>

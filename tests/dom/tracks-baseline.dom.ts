@@ -74,7 +74,7 @@ test("track DOM home loading displays eight skeleton rows", () => run(async h =>
   const pending = deferred();
   h.reply(async command => command === "get_ai_config" ? { hasKey: false } : pending.promise);
   const load = h.home.refreshAiKeyState(); await h.microtasks();
-  assert.equal(h.doc.querySelectorAll("#home-explore-panel .is-loading, .home-spotlight.is-loading").length, 2);
+  assert.equal(h.doc.querySelectorAll("#home-explore-panel .is-loading, .home-spotlight.is-loading").length, 3);
   h.store.actions.openHomeSection("ranking");
   const list = h.doc.querySelector("#home-ranking-list")!;
   assert.equal(list.children.length, 8); assert.equal(list.querySelectorAll("li.skeleton-row").length, 8);

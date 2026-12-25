@@ -5,6 +5,7 @@ import { createApplicationStore } from "../ui/store/app-state.ts";
 // lyrics.ts 等模块在加载时读取浏览器环境；这里只用到其中的纯函数。
 Object.assign(globalThis, { window: Object.assign(new EventTarget(), { __TAURI__: { core: { invoke: async () => null } } }), document: { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, documentElement: { dataset: {}, style: { setProperty() {} } } } });
 const { findMiniLyrics, startMiniLyrics } = await import("../ui/mini/mini-lyrics.ts");
+import { lyricText } from "../ui/mini/view-model.ts";
 
 const bvid = "BV1234567890", cid = 11;
 const line = (time: number, text: string) => ({ time, text });
@@ -69,6 +70,10 @@ test("手动选过的来源排在最前；纯音乐不用 AI 字幕", async () =
   const music = { ...outcome("skip"), lyrics: null };
   assert.equal(await setup({ music, choices: [ai] }).find(), null);
   assert.equal((await setup({ music, choices: [human] }).find())?.ai, false);
+});
+
+test("小窗歌词去掉首尾音符，只有符号的当空行", () => {
+  for (const [text, expected] of [["♪ 发如雪 ♪", "发如雪"], ["♫～ La la ～♫", "La la"], ["♪♪♪", ""], ["……", ""], ["(Oh) 你好 #1", "(Oh) 你好 #1"], ["", ""]]) assert.equal(lyricText(text), expected);
 });
 
 test("字幕受限后立即停止，换账号之前不再自动请求", async () => {

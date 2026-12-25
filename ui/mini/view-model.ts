@@ -1,10 +1,15 @@
 import type { DeepReadonly } from "../store/state-store.ts";
 type MiniProgressView = Readonly<{ seq: number; sample: number; start: number; duration: number }>;
 /** 当前这句歌词；ai 表示来自 B 站 AI 字幕。 */
-type MiniLyricView = Readonly<{ index: number; text: string; ai: boolean }>;
+type MiniLyricView = Readonly<{ index: number; text: string; ai: boolean; /** 这句唱多久。 */ seconds: number }>;
 /** 小窗歌词开关，两个窗口共用这一项；没存过就是打开。 */
 const MINI_LYRICS_KEY = "bilibili-music.mini-lyrics";
 type MiniView = Readonly<{progress?:MiniProgressView;lyric:MiniLyricView|null;/** 刚换歌，先显示歌名和歌手。 */introducing:boolean;lyricsOn:boolean;snapshot:DeepReadonly<Partial<MiniPlayerStatePayload>>;hasSnapshot:boolean;expanded:boolean;/** 平时收起按钮，指针移入再出现。 */autoHide:boolean;/** 原生报告的指针在窗口里，只有 macOS 有。 */hovering:boolean;distance:string|null;duration:string|null;scrolling:boolean}>;
 type MiniCallbacks = Readonly<{command(action:TauriAppEventMap["mini-player-command"]["action"]):void;restore():void;lyrics():void;more():void;noticeKey(event:KeyboardEvent):void;drag(event:PointerEvent):void}>;
-export {MINI_LYRICS_KEY};
+/** 去掉歌词首尾的音符等装饰；只剩符号的句子当空行。 */
+function lyricText(text: string): string {
+  const bare = text.replace(/^[\s♩-♯𝄞🎵🎶🎼🎤〜～~*＊•·]+|[\s♩-♯𝄞🎵🎶🎼🎤〜～~*＊•·]+$/gu, "");
+  return /[\p{L}\p{N}]/u.test(bare) ? bare : "";
+}
+export {MINI_LYRICS_KEY, lyricText};
 export type {MiniView,MiniCallbacks};

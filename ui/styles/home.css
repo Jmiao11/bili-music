@@ -18,36 +18,24 @@
 .home-update-button:hover { background: var(--ds-hover); color: var(--ds-text); }
 
 /* ---- 今日精选 ---- */
-/* 四种主题都是压深的封面色，不留大片浅色。 */
-.home-spotlight { --art: 256px; height: 160px; border-radius: var(--ds-radius-xl); }
+/* 两张并排，质感和迷你窗一致；四种主题都是压深的封面色。 */
+.home-spotlights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-4); }
+.home-spotlight { --art: 218px; height: 136px; border-radius: var(--ds-radius-xl); transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+.home-spotlight:has(> .home-spotlight-hit:active) { transform: scale(.985); }
 .home-spotlight.is-loading { background: var(--ds-hover); }
-.home-spotlight-cover { position: absolute; inset: 0 auto 0 0; width: var(--art); display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; color: var(--ds-text-2); }
-.home-spotlight-cover img { width: 100%; height: 100%; object-fit: cover; transform-origin: 0 50%; transition: transform var(--ds-t-hero) var(--ds-ease-emph); }
-.home-spotlight:has(> .home-spotlight-hit:is(:hover, :focus-visible)) .home-spotlight-cover img { transform: scale(1.04); }
-.home-spotlight > .home-spotlight-hit { inset: 0 auto 0 0; width: var(--art); }
-.home-spotlight-copy { position: absolute; inset: 0 116px 0 calc(var(--art) + var(--ds-space-1)); display: grid; align-content: center; }
-/* 换歌时文字从右边依次进来，和小封面的方向一致。 */
+.home-spotlight-cover { display: grid; grid-template: 100% / 100%; place-items: center; color: var(--ds-text-2); }
+.home-spotlight-cover img { width: 100%; height: 100%; object-fit: cover; }
+.home-spotlight-copy { position: absolute; inset: 0 var(--ds-space-3) 0 calc(var(--art) + var(--ds-space-4)); display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; pointer-events: none; }
+/* 换一组时文字从右边依次进来，右边那张晚半拍。 */
 .home-spotlight-copy > * { animation: home-rise var(--ds-spring-smooth-t) var(--ds-spring-smooth) backwards, ds-fade-in var(--ds-t-slow) var(--ds-ease) backwards; }
-.home-spotlight-copy > :nth-child(2) { --late: calc(var(--ds-t-press) / 3); animation-delay: var(--late); }
-.home-spotlight-copy > :nth-child(3) { --late: calc(var(--ds-t-press) / 1.5); animation-delay: var(--late); }
-.home-spotlight-copy > :nth-child(4) { animation-delay: var(--ds-t-press); }
+.home-spotlight:nth-child(2) .home-spotlight-copy > * { animation-delay: var(--ds-t-press); }
 @keyframes home-rise { from { transform: translateX(14px); } }
-.home-spotlight :is(h2, p) { margin: 0; }
-.home-spotlight-copy > p { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
-.home-spotlight b { color: var(--ds-text); font-weight: var(--ds-weight-600); }
-.home-spotlight h2 { overflow: hidden; margin-block: var(--ds-space-1) 2px; color: var(--ds-text); font-size: var(--ds-font-hero-title); font-weight: var(--ds-weight-700); line-height: 30px; text-overflow: ellipsis; white-space: nowrap; }
-.home-spotlight-facts > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-spotlight-actions { display: flex; align-items: center; gap: 2px; margin-top: var(--ds-space-3); }
-.home-spotlight-actions > .ds-btn--solid { margin-inline-end: var(--ds-space-2); }
-.home-spotlight-more { position: absolute; z-index: var(--ds-z-content); inset-block: 0; right: var(--ds-space-4); display: flex; flex-direction: column; justify-content: center; gap: var(--ds-space-2); }
-.home-spotlight-thumb { position: relative; display: block; flex: none; width: 60px; aspect-ratio: 16 / 10; border-radius: var(--ds-radius-sm); transition: transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
-.home-spotlight-thumb > span { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; border-radius: inherit; background: var(--ds-hover); color: var(--ds-text-2); }
-.home-spotlight-thumb img { width: 100%; height: 100%; object-fit: cover; opacity: .82; transition: opacity var(--ds-t-fast) var(--ds-ease); }
-.home-spotlight-thumb:is(:hover, :has(:focus-visible)) { transform: scale(1.08); }
-.home-spotlight-thumb:is(:hover, :has(:focus-visible)) img { opacity: 1; }
-.home-spotlight-thumb:active { transform: scale(.96); }
-/* 「换一首」在小封面左下，平时淡一点。 */
-.home-spotlight-next { position: absolute; right: calc(100% + var(--ds-space-1)); bottom: 18px; color: var(--ds-text-2); }
+.home-spotlight :is(h3, p) { margin: 0; }
+.home-spotlight-source, .home-spotlight-facts { overflow: hidden; color: var(--ds-text-2); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-spotlight-title { display: -webkit-box; overflow: hidden; color: var(--ds-text); font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-700); line-height: 21px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.home-spotlight .home-tag { margin-inline-start: 6px; }
+.home-spotlight-actions { display: flex; align-items: center; gap: 2px; margin-top: 6px; pointer-events: auto; }
+.home-spotlight-actions > .ds-btn--solid { margin-inline-end: var(--ds-space-1); }
 .home-tag { flex: none; padding-inline: 5px; border-radius: var(--ds-space-1); background: var(--ds-hover); color: var(--ds-text-2); line-height: 16px; }
 
 /* ---- 分区标题 ---- */
@@ -158,13 +146,12 @@
   .home-shelf { --n: 4; }
   .home-shelf.is-wide { --n: 3; }
 }
-/* 开着队列时：仍然左右排，小封面让位，「换一首」在右上角。 */
-@container page (width <= 640px) {
-  .home-spotlight { --art: 208px; height: 148px; }
-  .home-spotlight-thumb { display: none; }
-  .home-spotlight-more { inset: var(--ds-space-2) var(--ds-space-2) auto auto; }
-  .home-spotlight-next { position: static; }
-  .home-spotlight-copy { right: var(--ds-space-4); }
+/* 窄了就上下排，压矮一点、省掉来源；触屏改成一排左右滑，露出第二张的一截。 */
+@container page (width <= 700px) {
+  .home-spotlights { grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-3); }
+  .home-spotlight { --art: 166px; height: 104px; }
+  .home-spotlight-source { display: none; }
+  .home-spotlight-title { -webkit-line-clamp: 1; line-clamp: 1; }
 }
 @container page (width <= 560px) {
   .home-songs { grid-template-columns: minmax(0, 1fr); }
@@ -177,18 +164,13 @@
   /* 手机上露出下一张的一截，提示可以左右滑。 */
   .home-shelf { --n: 2.4; }
   .home-shelf.is-wide { --n: 1.8; }
-  /* 上下排：封面往下化开，小封面排在封面右上角。 */
-  .home-spotlight { --art: 100%; height: auto; }
-  .home-spotlight .cover-strip-field > span { background-position: 100% 0; background-size: 240% 100%; }
-  .home-spotlight-cover, .home-spotlight > .home-spotlight-hit { inset: 0 0 auto; aspect-ratio: 2; }
-  .home-spotlight .cover-strip-art { --fade: linear-gradient(var(--ds-thumb) 30%, transparent 98%), linear-gradient(var(--ds-thumb) 46%, transparent 98%); }
-  .home-spotlight-copy { position: relative; inset: auto; padding: 38cqi var(--ds-space-4) var(--ds-space-4); pointer-events: none; }
-  .home-spotlight-actions { pointer-events: auto; }
-  .home-spotlight-more { inset: var(--ds-space-3) var(--ds-space-3) auto auto; flex-direction: row; }
-  .home-spotlight-thumb { display: block; width: 48px; box-shadow: 0 0 0 1px var(--ds-on-cover-light-hover); }
-  .home-spotlight-next { position: static; background: var(--ds-scrim); color: var(--ds-thumb); }
 }
 @media (pointer: coarse) {
+  @container page (width <= 700px) {
+    .home-spotlights { grid-template-columns: repeat(2, 88%); margin-inline: calc(-1 * var(--ds-space-1)); padding-inline: var(--ds-space-1); overflow: auto hidden; scroll-padding-inline: var(--ds-space-1); scroll-snap-type: x mandatory; scrollbar-width: none; }
+    .home-spotlight { height: 120px; scroll-snap-align: start; }
+    .home-spotlight-add { display: none; }
+  }
   .home-song > time { display: none; }
   .home-song-actions { display: flex; }
   .home-song-actions > :not(:last-child) { display: none; }
@@ -197,5 +179,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .home-spotlight-copy > * { animation-name: none, ds-fade-in; }
-  .home-spotlight-cover img, .home-card .home-cover, .home-ai-art .home-cover, .home-section-open svg { transition: none; }
+  .home-card .home-cover, .home-ai-art .home-cover, .home-section-open svg { transition: none; }
 }

@@ -27,8 +27,8 @@ function renderCoverStrip(grid: Uint8ClampedArray, tone: StripTone, output: Uint
     return sum / count;
   });
   const light = tone === "cover" && edge[0] > .78;
-  const level = light ? Math.max(.86, Math.min(.93, edge[0])) : Math.min(.37, Math.max(.26, edge[0] * .72));
-  const cap = light ? .045 : .078;
+  const level = light ? Math.max(.86, Math.min(.93, edge[0])) : Math.min(.41, Math.max(.3, edge[0] * .74));
+  const cap = light ? .045 : .088;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = y * width + x, ramp = Math.max(0, Math.min(1, (x / width - .3) / .45)), far = ramp * ramp * (3 - 2 * ramp);
     const [l, a0, b0] = near.map((channel, index) => channel[i] * (1 - far) + wide[index][i] * far);
@@ -36,7 +36,7 @@ function renderCoverStrip(grid: Uint8ClampedArray, tone: StripTone, output: Uint
     const hue = Math.atan2(b, a), chroma = Math.min(cap, Math.hypot(a, b));
     // 黄色压暗会发绿，往橙色转一点。
     const turned = !light && hue > .95 && hue < 2.2 ? hue - (hue - .95) * .85 : hue;
-    lab[0][i] = level + Math.max(-.045, Math.min(.045, (l - edge[0]) * .3));
+    lab[0][i] = level + Math.max(-.06, Math.min(.06, (l - edge[0]) * .42));
     lab[1][i] = Math.cos(turned) * chroma;
     lab[2][i] = Math.sin(turned) * chroma;
   }

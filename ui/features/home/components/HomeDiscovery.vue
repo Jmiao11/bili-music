@@ -175,8 +175,15 @@ const vSync = {};
   </section>
 
   <div v-else id="discover-featured" class="home-discovery" tabindex="-1">
-    <HomeSpotlight v-if="content.spotlight" :entry="content.spotlight" :choices="content.spotlights" :next="content.nextSpotlight" :favorite="favorites.has(content.spotlight.track.bvid.toLowerCase())" :callbacks="callbacks" :on-play="() => playEntry(content.spotlight!)" :on-menu="openMenu" />
-    <div v-else-if="home.feed.ranking.busy || home.feed.newSongs.busy" class="home-spotlight is-loading" role="status"><span class="sr-only">正在加载今日精选…</span></div>
+    <HomeSection v-sync v-if="content.spotlights.length" title="今日精选">
+      <template #tools><DsButton v-if="content.nextSpotlight" size="sm" variant="quiet" class="home-spotlight-next" @click="callbacks.nextSpotlight(content.nextSpotlight.track.bvid)"><Icon name="refresh" :size="14" />换一组</DsButton></template>
+      <div class="home-spotlights">
+        <HomeSpotlight v-for="(entry, index) in content.spotlights" :key="index" :entry="entry" :favorite="favorites.has(entry.track.bvid.toLowerCase())" :callbacks="callbacks" :on-play="() => playEntry(entry)" :on-menu="openMenu" />
+      </div>
+    </HomeSection>
+    <HomeSection v-sync v-else-if="home.feed.ranking.busy || home.feed.newSongs.busy" title="今日精选">
+      <div class="home-spotlights" role="status"><i class="home-spotlight is-loading"></i><i class="home-spotlight is-loading"></i><span class="sr-only">正在加载今日精选…</span></div>
+    </HomeSection>
 
     <HomeShelf v-sync v-if="items.length" id="home-recent" title="最近播放" open-label="查看全部最近播放" :on-open="callbacks.openRecent" :tracks="items.slice(0, RECENT)"
       :detail="(_, index) => formatPlayedAt(items[index].lastPlayedAt, new Date())" :current-bvid="currentBvid" :playing="playing" :on-play="callbacks.playRecent" :on-menu="openMenu" />

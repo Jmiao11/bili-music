@@ -7,18 +7,18 @@ body { font-family: var(--ds-font-sans); }
 
 .mini-shell { width: 100%; height: 100%; overflow: hidden; border-radius: var(--ds-radius-md); user-select: none; }
 .mini-shell > .cover-strip { width: 100%; height: 100%; background: var(--ds-on-cover-dark); }
-.mini-cover, .mini-cover-empty { position: absolute; left: 0; top: 0; width: 147px; height: 92px; }
-.mini-cover { object-fit: cover; }
-.mini-cover-empty { padding: 32px 59px; color: var(--ds-text-2); }
+.mini-shell > .cover-strip { --art: 147px; }
+.mini-cover-empty { position: absolute; left: 0; top: 0; width: 147px; height: 92px; padding: 32px 59px; color: var(--ds-text-2); }
 
 /* ---- 平时：一句歌词，或者刚换歌时的歌名和歌手 ---- */
-.mini-now, .mini-panel { position: absolute; inset: 0 var(--ds-space-4) 0 140px; }
+.mini-now, .mini-panel { position: absolute; inset: 0 var(--ds-space-4) 0 157px; }
 .mini-now { pointer-events: none; }
 .mini-lyric, .mini-song { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; margin: 0; }
-.mini-lyric { font-size: var(--ds-font-section); font-weight: var(--ds-weight-700); line-height: 25px; text-wrap: balance; }
-.mini-lyric span { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-.mini-lyric.is-long { text-wrap: wrap; font-size: var(--ds-font-title-sm); line-height: 21px; }
-.mini-lyric.is-long span { -webkit-line-clamp: 3; line-clamp: 3; }
+.mini-lyric { --fit: 1; overflow: hidden; --size: calc(var(--ds-font-section) * var(--fit)); font-size: var(--size); font-weight: var(--ds-weight-700); line-height: 1.5; white-space: nowrap; }
+.mini-lyric span { justify-self: start; }
+.mini-lyric.is-panning { margin-inline-start: -6px; padding-inline-start: 6px; -webkit-mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 6px, var(--ds-thumb) calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 6px, var(--ds-thumb) calc(100% - 14px), transparent); }
+.mini-lyric.is-panning span { padding-inline-end: 14px; animation: mini-pan var(--pan-time) var(--ds-t-hero) var(--ds-ease-emph) both; }
+@keyframes mini-pan { to { transform: translateX(calc(var(--pan) - 14px)); } }
 .mini-title-viewport { overflow: hidden; white-space: nowrap; }
 .mini-title-viewport.has-scrolling-title { -webkit-mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 6px, var(--ds-thumb) calc(100% - 6px), transparent); mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 6px, var(--ds-thumb) calc(100% - 6px), transparent); }
 .mini-title { display: inline-block; min-width: 100%; padding-inline-end: 14px; font-size: var(--ds-font-section); font-weight: var(--ds-weight-700); line-height: 26px; }
@@ -70,7 +70,7 @@ body { font-family: var(--ds-font-sans); }
 @keyframes mini-progress-advance { to { transform: scaleX(1); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .mini-title.is-scrolling, .mini-progress-fill.is-advancing { animation: none; }
+  .mini-title.is-scrolling, .mini-lyric.is-panning span, .mini-progress-fill.is-advancing { animation: none; }
   .mini-icon-button { transition: none; }
   :is(.mini-now, .mini-line, .mini-controls, .mini-song, .mini-swap-enter-from, .mini-swap-leave-to) { transform: none !important; }
   .mini-progress-fill { transform: scaleX(var(--mini-progress-sample)); }
