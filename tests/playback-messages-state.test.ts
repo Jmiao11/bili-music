@@ -76,6 +76,10 @@ test("undo stays through a track change, outranks the resume hint and gives a co
   assert.equal(notice().text, "播放已中断"); assert.equal(notice().kind, "error");
   offer("已移出 1 首"); h.clear(); h.expire();
   assert.equal(notice().visible, false);
+  // 盖住的错误已经被新的错误取代，之后不再翻出来。
+  h.show("旧错误", { persistent: true }); offer("已移出 1 首"); h.show("新错误"); h.expire();
+  offer("已移出 1 首"); h.expire();
+  assert.equal(notice().visible, false);
   h.context.offerUndo("已清空", async () => { throw Error("磁盘已满"); });
   await h.context.runUndo();
   assert.match(notice().text, /撤销失败.*磁盘已满/);

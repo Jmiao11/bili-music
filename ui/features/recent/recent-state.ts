@@ -63,8 +63,10 @@ function createRecentActions(read: () => RecentSnapshot, commit: (next: RecentSn
     }
   }
   async function change(request: () => Promise<CommandContract.PlayHistoryItem[]>): Promise<void> {
-    const version = ++loadVersion, items = recentItems(await request());
-    if (version === loadVersion) update({ items, loading: false });
+    const items = recentItems(await request());
+    // 成功后才作废在途的读取，失败时读取照常完成。
+    ++loadVersion;
+    update({ items, loading: false });
   }
   const remove = (bvids: string[]) => change(() => adapter.invoke("delete_play_history", { bvids }));
   const restore = (items: CommandContract.PlayHistoryItem[]) => change(() => adapter.invoke("restore_play_history", { items }));

@@ -54,7 +54,7 @@ function showPlaybackNotice(message: string, { persistent = false, kind = "error
 /** 移除之后给一次撤销的机会：资料库、播放记录、搜索历史和队列都用这一个。 */
 function offerUndo(message: string, undo: () => Promise<unknown> | void): void {
   const { notice } = getPlaybackMessages();
-  if (notice.visible && notice.kind === "error") coveredError = playbackNoticeTimer === null ? notice.text : "";
+  if (!notice.visible || notice.action !== "undo") coveredError = notice.visible && notice.kind === "error" && playbackNoticeTimer === null ? notice.text : "";
   hidePlaybackNotice();
   undoAction = undo;
   showPlaybackNotice(message, { persistent: true, kind: "info", action: "undo" });

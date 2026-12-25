@@ -645,6 +645,10 @@ svg {
 
 .playback-notice.has-action { pointer-events: auto; border-radius: var(--ds-radius-lg); }
 .playback-notice.has-action button { margin-left: 8px; }
+/* 播放键靠右时，提示改为和播放栏右边对齐，不会伸出窗口。 */
+@media (max-width: 980px) {
+  .playback-notice { right: var(--shell-inset); left: auto; translate: none; }
+}
 
 :root:has(#immersive-player.is-open) .playback-notice {
   top: 48px;
