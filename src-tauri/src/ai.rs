@@ -12,7 +12,7 @@ use protocol::{
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-#[cfg(not(debug_assertions))]
+#[cfg(all(desktop, not(debug_assertions)))]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -27,7 +27,7 @@ const VERSION: u32 = 1;
 const AI_CONFIG_FILE: &str = "ai-config.json";
 const RECOMMENDATIONS_FILE: &str = "recommendations.json";
 const RECOMMENDATIONS_VERSION: u32 = 1;
-#[cfg(not(debug_assertions))]
+#[cfg(all(desktop, not(debug_assertions)))]
 const DATA_SUBDIR: &str = "data";
 const AI_TIMEOUT_SHORT_SECS: u64 = 15;
 const AI_RECOMMENDATION_TIMEOUT_SECS: u64 = 20;
@@ -409,7 +409,7 @@ async fn chat_completion_with_purpose(
     }
 
     let built = build_request_for_purpose(config, &messages, max_tokens, purpose);
-    let mut client_builder = reqwest::Client::builder()
+    let mut client_builder = crate::http::client_builder()
         .connect_timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECS))
         .timeout(Duration::from_secs(timeout_secs));
     if purpose == RequestPurpose::Lyrics {
@@ -807,7 +807,7 @@ fn migrate_legacy_ai_config(
     guard: &crate::storage::StorageGuard,
     target: &Path,
 ) -> Result<(), String> {
-    #[cfg(not(debug_assertions))]
+    #[cfg(all(desktop, not(debug_assertions)))]
     {
         if target.exists() {
             return Ok(());
@@ -824,7 +824,7 @@ fn migrate_legacy_ai_config(
     Ok(())
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(all(desktop, not(debug_assertions)))]
 fn migrate_legacy_ai_config_at(
     guard: &crate::storage::StorageGuard,
     target: &Path,

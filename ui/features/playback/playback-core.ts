@@ -10,7 +10,7 @@ import { invoke } from "../../platform/runtime-api.ts";
 import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLAYBACK_STATE_SAVE_INTERVAL_MS } from "../../shared/controller-runtime.ts";
 import { HIRES_AUDIO_ID, audioFailure, createProgressRecorder, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio, sourceUnloadable } from "./playback-policy.ts";
-import { clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
+import { notReady, clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
 import type { PageSelection } from "../tracks/track-list-model.ts";
 import { activeQueueTrack, sameQueue } from "./playback-queue-state.ts";
 import type { QueueInput } from "./playback-queue-state.ts";
@@ -903,6 +903,7 @@ async function loadCurrentTrack({
   sourceRetried = false,
   onRequestStarted,
 }: { sourceRetried?: boolean; onRequestStarted?: (version: number) => void; keepPage?: boolean; startPage?: PlaybackStartPage | null; resumePosition?: number | null; randomStartPage?: boolean } = {}) {
+  if (notReady("play")) return;
   let owner = getQueueSnapshot().queue[getQueueSnapshot().currentIndex];
   let video = getQueueActions().activeTrack();
   if (!video) {
@@ -1281,6 +1282,7 @@ async function resumePendingPlayback() {
 }
 
 function playBvId(bvId: string) {
+  if (notReady("play")) return;
   const queueIndex = getQueueSnapshot().queue.findIndex(
     (video) => !video.collection && video.bvid.toLowerCase() === bvId.toLowerCase(),
   );
@@ -1318,7 +1320,7 @@ function playListItem(
   index: number,
   { searchVersion = null, playlistId = null, startPage = null, pages = [] }: { searchVersion?: number | null; playlistId?: string | null; startPage?: PlaybackStartPage | null; pages?: CommandContract.VideoPage[] } = {},
 ) {
-  if (index < 0 || index >= videos.length) {
+  if (index < 0 || index >= videos.length || notReady("play")) {
     return;
   }
 
@@ -1448,6 +1450,7 @@ function dropQueueEntry(index: number): void {
 }
 
 function queueVideoNext(video: QueueInput): void {
+  if (notReady("play")) return;
   const state = getQueueSnapshot();
   if (!state.queue.length) {
     playListItem("direct", [video], 0);
@@ -1465,7 +1468,7 @@ function queueVideoNext(video: QueueInput): void {
 }
 
 function appendVideosToQueue(videos: readonly QueueInput[]): void {
-  if (!videos.length) return;
+  if (!videos.length || notReady("play")) return;
   const state = getQueueSnapshot();
   if (!state.queue.length || state.currentIndex < 0) {
     playListItem("direct", videos, 0);
@@ -1623,6 +1626,7 @@ installPageCallbacks({submit: async event => {
   }
 
   if (isBvId(query)) {
+    if (notReady("play")) return;
     getApplicationStore().actions.collection.setPrompt(query, null);
     getSessionActions().setPendingPastedPages(null);
     const pasteVersion = resetSearchForBv();

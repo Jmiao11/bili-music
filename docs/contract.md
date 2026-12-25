@@ -181,6 +181,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `read_public_favorite_page` | `ImportPage` | DTO；`import-page.json`；不需要额外 fixture |
 | `create_imported_playlist` | `Playlist` | DTO；`playlist.json`；不需要额外 fixture |
 | `set_taskbar_playback_state` | `null` | null；不需要额外 fixture |
+| `set_system_bars` | `null` | 状态栏和手势条图标的深浅，只有安卓会调用；不需要额外 fixture |
 | `open_mini_player` | `null` | null；不需要额外 fixture |
 | `mini_player_ready` | `null` | null；不需要额外 fixture |
 | `exit_mini_player` | `null` | null；不需要额外 fixture |

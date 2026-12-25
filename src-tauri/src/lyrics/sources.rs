@@ -143,7 +143,7 @@ async fn request(
     static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
     let client = CLIENT
         .get_or_try_init(|| async {
-            reqwest::Client::builder()
+            crate::http::client_builder()
                 .user_agent(AGENT)
                 .timeout(TIMEOUT)
                 // 一首歌往往超过默认的 90 秒，连接留久一点，下一首不用重新握手。

@@ -1,0 +1,112 @@
+//! 手机和电脑的分界。公共业务不进这里，只放系统能力和「还没做完」的说明。
+
+pub(crate) const PLAY_LATER: &str = "手机版还不能播放，正在开发";
+pub(crate) const LOGIN_LATER: &str = "手机版还不能登录，正在开发";
+pub(crate) const SYNC_LATER: &str = "手机版还不能云同步，正在开发";
+pub(crate) const FILE_LATER: &str = "手机版还不能导入导出文件，正在开发";
+
+/// 手机上还没做完的命令。前端点到时已经先提示，这里兜底，漏掉的入口也不会静默失败。
+fn unready(command: &str) -> Option<&'static str> {
+    Some(match command {
+        "prepare_audio" | "cache_track_audio" | "analyze_track_loudness" => PLAY_LATER,
+        "account_qr_generate" | "account_qr_poll" => LOGIN_LATER,
+        "save_sync_config" | "set_sync_auto_settings" | "test_sync_connection" | "sync_now" => {
+            SYNC_LATER
+        }
+        "export_data" | "import_data" | "export_diagnostics" | "choose_background_image" => {
+            FILE_LATER
+        }
+        "open_mini_player" => "手机上没有小窗",
+        _ => return None,
+    })
+}
+
+pub(crate) fn restrict_unready<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| match unready(invoke.message.command()) {
+        Some(reason) if cfg!(mobile) => {
+            invoke.resolver.reject(reason);
+            true
+        }
+        _ => handler(invoke),
+    }
+}
+
+/// 状态栏和手势条的图标跟着界面深浅走，电脑上没有。
+#[tauri::command]
+pub(crate) fn set_system_bars(light: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return android::call("setBars", serde_json::json!({ "light": light }));
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = light;
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "android")]
+pub(crate) mod android {
+    use jni::objects::{JObject, JString};
+    use jni::JNIEnv;
+    use std::sync::OnceLock;
+    use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
+    use tauri::Wry;
+
+    static SYSTEM: OnceLock<PluginHandle<Wry>> = OnceLock::new();
+
+    /// 系统能力都在 Kotlin 的 SystemPlugin 里。
+    pub(crate) fn plugin() -> TauriPlugin<Wry> {
+        Builder::new("system")
+            .setup(|_, api| {
+                let _ = SYSTEM.set(api.register_android_plugin("com.bili.music", "SystemPlugin")?);
+                Ok(())
+            })
+            .build()
+    }
+
+    pub(crate) fn call(command: &str, payload: impl serde::Serialize) -> Result<(), String> {
+        SYSTEM
+            .get()
+            .ok_or("系统组件还没有就绪")?
+            .run_mobile_plugin(command, payload)
+            .map_err(|error| error.to_string())
+    }
+
+    /// MainActivity 在 Tauri 启动前调用，交出应用私有目录。
+    #[no_mangle]
+    pub extern "system" fn Java_com_bili_music_MainActivity_setDataDir(
+        mut env: JNIEnv,
+        _activity: JObject,
+        path: JString,
+    ) {
+        if let Ok(path) = env.get_string(&path) {
+            bilibili_music_core::set_user_data_base(String::from(path).into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unready;
+
+    #[test]
+    fn unfinished_commands_have_a_reason_and_browsing_stays_available() {
+        for command in [
+            "prepare_audio",
+            "account_qr_generate",
+            "sync_now",
+            "export_data",
+        ] {
+            assert!(unready(command).is_some(), "{command}");
+        }
+        for command in [
+            "search_videos",
+            "list_favorites",
+            "create_playlist",
+            "get_sync_status",
+        ] {
+            assert_eq!(unready(command), None, "{command}");
+        }
+    }
+}

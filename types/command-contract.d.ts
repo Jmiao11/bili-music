@@ -235,6 +235,7 @@ interface CommandMap {
   read_public_favorite_page: { args: { link: string; page: number; existing: string[] }; result: CommandContract.ImportPage };
   create_imported_playlist: { args: { name: string; tracks: CommandContract.TrackSnapshotInput[]; sourceUrl?: string | null }; result: CommandContract.Playlist };
   set_taskbar_playback_state: { args: { isPlaying: boolean }; result: null };
+  set_system_bars: { args: { light: boolean }; result: null };
   open_mini_player: { args: undefined; result: null };
   mini_player_ready: { args: undefined; result: null };
   exit_mini_player: { args: undefined; result: null };

@@ -494,7 +494,7 @@ fn write_lyrics_cache(song_id: &str, lyrics: &Lyrics) -> Result<(), String> {
 }
 
 fn video_detail_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::http::client_builder()
         .timeout(Duration::from_secs(8))
         .build()
         .map_err(|error| format!("无法创建视频元数据请求客户端：{error}"))

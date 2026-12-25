@@ -528,7 +528,7 @@ impl FailedProbeHosts {
 }
 
 fn stream_diag_allowed_host(host: &str) -> bool {
-    // 用于候选排序与诊断输出；修改 main.rs 的白名单时此处必须同步。
+    // 用于候选排序与诊断输出；修改 lib.rs 的白名单时此处必须同步。
     let host = host.to_ascii_lowercase();
     ["bilivideo.com", "bilivideo.cn"]
         .iter()
@@ -600,7 +600,7 @@ fn stream_diag_candidates(audio: &AudioStream, ordered: &[&str]) {
 }
 
 fn build_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::http::client_builder()
         // 健康连接实测 33–819ms，3 秒未建立连接时换下一个候选的期望收益高于继续等待。
         .connect_timeout(Duration::from_secs(3))
         .timeout(Duration::from_secs(30))

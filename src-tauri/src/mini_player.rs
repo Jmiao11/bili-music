@@ -1,4 +1,9 @@
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+//! 桌面小窗。手机上没有，创建窗口的代码不参与编译。
+#![cfg_attr(mobile, allow(dead_code))]
+
+use tauri::{AppHandle, Manager, WebviewWindow};
+#[cfg(desktop)]
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 pub const MINI_WINDOW_LABEL: &str = "mini";
 const MAIN_WINDOW_LABEL: &str = "main";
@@ -55,6 +60,17 @@ fn initial_mini_position(main: &WebviewWindow) -> Option<(f64, f64)> {
 
 #[tauri::command]
 pub async fn open_mini_player(app: AppHandle) -> Result<(), String> {
+    #[cfg(desktop)]
+    return create_mini_window(app);
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err("手机上没有小窗".to_owned())
+    }
+}
+
+#[cfg(desktop)]
+fn create_mini_window(app: AppHandle) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window(MINI_WINDOW_LABEL) {
         existing.show().map_err(|error| error.to_string())?;
         existing.set_focus().map_err(|error| error.to_string())?;
@@ -110,6 +126,7 @@ pub fn mini_player_ready(app: AppHandle) -> Result<(), String> {
 
 pub fn restore_main_window(app: &AppHandle) -> Result<(), String> {
     let main = main_window(app)?;
+    #[cfg(desktop)]
     let _ = main.unminimize();
     main.show().map_err(|error| error.to_string())?;
     main.set_focus().map_err(|error| error.to_string())?;

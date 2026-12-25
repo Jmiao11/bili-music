@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- 和界面默认的深色底一致，启动时不闪。 -->
+    <color name="launch_background">#1B1C20</color>
+    <color name="page_light">#F6F6F5</color>
+    <color name="launch_text">#E8E8EA</color>
+</resources>

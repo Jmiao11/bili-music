@@ -326,7 +326,8 @@ html:root {
 #view-search:has(.header-discover-search--open) :is(.search-idle, .search-results-panel, .ds-page-head-copy) { display: none; }
 #app #header-search-panel {
   position: absolute;
-  inset: calc(var(--page-top) + 46px + var(--ds-space-2)) 0 0;
+  /* 只到播放条上沿，键盘收起后底部标签照样能点。 */
+  inset: calc(var(--page-top) + 46px + var(--ds-space-2)) 0 var(--player-height);
   width: auto;
   max-height: none;
   align-content: start;

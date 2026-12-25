@@ -1,3 +1,4 @@
+import { isAndroid } from "../platform/viewport.ts";
 import { readDynamicArtwork, readDynamicPalette, readImageScheme, subscribeDynamicBackground } from "../features/settings/dynamic-background.ts";
 import { setMainWindowHidden } from "../app/window-controls.ts";
 import { getApplicationStore } from "../features/home/home.ts";
@@ -291,6 +292,7 @@ function createMiniPlayerHost({
 
 function startMiniPlayerHost() {
   const tauri = window.__TAURI__;
+  if (isAndroid()) return;
   if (!tauri?.event || !tauri?.core?.invoke) {
     return;
   }

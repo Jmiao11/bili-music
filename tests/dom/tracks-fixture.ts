@@ -27,6 +27,7 @@ type RootRenderProbe = { depth: number; maxDepth: number; calls: number; before?
 type Modules = {
   presentation?: typeof import("../../ui/app/presentation-refresh.ts");
   stages?: typeof import("../../ui/app/shell-stages.ts");
+  initializeDiscoveryHeader(): void;
   rootLists?: typeof import("../../ui/features/tracks/root-lists.ts");
   home: { getApplicationStore(): Store; getHomeSnapshot(): Snapshot["home"]; refreshAiKeyState(): Promise<void>; loadHomeRanking(options?: { forceRefresh?: boolean }): Promise<void>; loadRecommendationHome(): Promise<void>; loadRecommendations(options?: { forceRefresh?: boolean }): Promise<void> };
   search: { getSearchSnapshot(): Snapshot["search"]; readLastSearchKeyword(): string; runSearch(options?: { userKeyword?: string; recordHistory?: boolean }): Promise<void>; loadMoreSearchResults(): Promise<void>; fillSearchMetadata(index: number, version: number, metadata: Pick<CommandContract.AudioResponse, "title" | "uploader" | "thumbnailUrl" | "durationSeconds">): void; renderSearchResults(): void };
@@ -35,7 +36,7 @@ type Modules = {
   nodes: import("./application-nodes.ts").ApplicationNodes & { status: HTMLParagraphElement }; store: Store; appearance: { setNormalizationGain(gain: unknown): void };
 };
 
-async function fixture(options: { /** 窗口宽度，不传就是桌面。 */ innerWidth?: number; coverCounters?: boolean; queueLifecycle?: boolean; queueCounters?: boolean; updateReply?: Promise<unknown>; trackColumns?: string; nativeWrites?: boolean; homeSpy?: boolean; saved?: string; searchState?: CommandContract.SavedSearchState; draft?: string; legacySortTabs?: boolean; playback?: boolean; lyrics?: boolean; settingsPrivacy?: boolean; displayCounters?: boolean; shortcutReply?: Promise<unknown>; normalizationFailure?: boolean; rootRenderProbe?: RootRenderProbe; initialSync?: CommandContract.SyncConfigView } = {}) {
+async function fixture(options: { /** 按安卓系统启动，和宽度无关。 */ android?: boolean; /** 窗口宽度，不传就是桌面。 */ innerWidth?: number; coverCounters?: boolean; queueLifecycle?: boolean; queueCounters?: boolean; updateReply?: Promise<unknown>; trackColumns?: string; nativeWrites?: boolean; homeSpy?: boolean; saved?: string; searchState?: CommandContract.SavedSearchState; draft?: string; legacySortTabs?: boolean; playback?: boolean; lyrics?: boolean; settingsPrivacy?: boolean; displayCounters?: boolean; shortcutReply?: Promise<unknown>; normalizationFailure?: boolean; rootRenderProbe?: RootRenderProbe; initialSync?: CommandContract.SyncConfigView } = {}) {
   const project = path.resolve(import.meta.dirname, "../.."), source = path.join(project, "ui");
   const tracked = execFileSync("git", ["ls-files", "-z", "--", "ui"], { cwd: project, encoding: "utf8" }).split("\0").filter(Boolean);
   const renderCounts: Record<string, number> = { TrackList: 0, TrackRow: 0, PlaylistList: 0 };
@@ -70,6 +71,7 @@ async function fixture(options: { /** 窗口宽度，不传就是桌面。 */ in
   for (const name of [".local-data", "cookies.txt", "tools"]) if (fs.existsSync(path.join(root, name))) throw Error("Runtime data in library fixture: " + name);
   const dom = new JSDOM(fs.readFileSync(path.join(source, "index.html"), "utf8"), { url: "http://127.0.0.1/" });
   const window = dom.window as typeof dom.window & { CompositionEvent: typeof CompositionEvent; InputEvent: typeof InputEvent; CustomEvent: typeof CustomEvent; MutationObserver: typeof MutationObserver };
+  if (options.android) Object.defineProperty(window.navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (Linux; Android 14; wv) Chrome/113.0" });
   if (options.innerWidth) Object.defineProperty(window, "innerWidth", { configurable: true, value: options.innerWidth });
   if (options.playback) Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   if (options.trackColumns !== undefined) window.localStorage.setItem("bilibili-music.track-columns", options.trackColumns);
@@ -107,7 +109,7 @@ async function fixture(options: { /** 窗口宽度，不传就是桌面。 */ in
     if (command === "get_yt_dlp_availability") return { available: true };
     if (command === "get_stream_source") return "auto";
     if (command === "get_account_status") return { status: "guest", profile: null, health: "idle", notice: null, activePlaybackSource: "guest", cookiesFileState: "missing", generation: 0, checkedAt: null };
-    if (command === "set_taskbar_playback_state") return null;
+    if (command === "set_taskbar_playback_state" || command === "set_system_bars") return null;
     throw Error("Unconfigured fixture IPC: " + command);
   };
   let reply = startup;
@@ -163,7 +165,7 @@ async function fixture(options: { /** 窗口宽度，不传就是桌面。 */ in
   try {
     fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
     fs.copyFileSync(path.join(project,"tests/dom/application-nodes.ts"),path.join(root,"application-nodes.fixture.ts"));
-    fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'import "./app/root-mount.ts";' + (options.homeSpy ? 'import { initializeRootLists } from "./features/tracks/track-list-ui.ts"; initializeRootLists();' : 'import "./app/main.ts";') + 'export * as home from "./features/home/home.ts"; export * as search from "./features/search/search.ts"; export * as core from "./features/playback/playback-core.ts"; export * as pages from "./features/pages/video-pages.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();' + 'export * as appearance from "./features/settings/appearance.ts"; export * as notice from "./features/playback/playback-notice.ts";' + (options.playback ? 'import { startAppearance } from "./features/settings/appearance.ts"; startAppearance();' : '') + (options.nativeWrites ? 'import {initializeDynamicBackground} from "./features/settings/dynamic-background.ts";initializeDynamicBackground();' : '') + (options.lyrics ? 'import { initializeLyrics } from "./features/immersive/lyrics.ts"; initializeLyrics();' : '') + (options.settingsPrivacy ? 'import {startMiniPlayerHost} from "./mini/mini-player-host.ts"; startMiniPlayerHost(); import {initializeMainWindowReady} from "./app/main-window-ready.ts"; initializeMainWindowReady();' : ''));
+    fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'import "./app/root-mount.ts";' + (options.homeSpy ? 'import { initializeRootLists } from "./features/tracks/track-list-ui.ts"; initializeRootLists();' : 'import "./app/main.ts";') + 'export { initializeDiscoveryHeader } from "./app/header-discovery.ts"; export * as home from "./features/home/home.ts"; export * as search from "./features/search/search.ts"; export * as core from "./features/playback/playback-core.ts"; export * as pages from "./features/pages/video-pages.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();' + 'export * as appearance from "./features/settings/appearance.ts"; export * as notice from "./features/playback/playback-notice.ts";' + (options.playback ? 'import { startAppearance } from "./features/settings/appearance.ts"; startAppearance();' : '') + (options.nativeWrites ? 'import {initializeDynamicBackground} from "./features/settings/dynamic-background.ts";initializeDynamicBackground();' : '') + (options.lyrics ? 'import { initializeLyrics } from "./features/immersive/lyrics.ts"; initializeLyrics();' : '') + (options.android ? 'import { initializeAndroid } from "./app/android.ts"; initializeAndroid();' : '') + (options.settingsPrivacy ? 'import {startMiniPlayerHost} from "./mini/mini-player-host.ts"; startMiniPlayerHost(); import {initializeMainWindowReady} from "./app/main-window-ready.ts"; initializeMainWindowReady();' : ''));
     if (options.rootRenderProbe) fs.appendFileSync(path.join(root, "fixture-entry.ts"), 'export * as presentation from "./app/presentation-refresh.ts"; export * as stages from "./app/shell-stages.ts"; export * as rootLists from "./features/tracks/root-lists.ts";');
     await build({ configFile: false, root, logLevel: "silent", plugins: [vue(), { name: "region-call-recorder", transform(code, id) {
       const file = id.replaceAll("\\", "/");

@@ -131,7 +131,7 @@ const NETWORK_NOTICE: &str = "网络异常，暂未能刷新账号状态";
 
 impl AccountClient {
     pub(super) fn new(passport_base: &str, api_base: &str) -> Result<Self, String> {
-        let http = reqwest::Client::builder()
+        let http = crate::http::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(15))

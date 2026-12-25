@@ -7,6 +7,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -18,8 +19,22 @@ const YT_DLP_TIMEOUT: Duration = Duration::from_secs(90);
 const RESULT_PREFIX: &str = "__BILIBILI_AUDIO_RESULT__=";
 const STREAM_RESULT_PREFIX: &str = "__BILIBILI_AUDIO_STREAM__=";
 
+/// 手机没有固定的用户目录，启动时由系统告诉应用自己的私有目录。
+static APP_DATA_BASE: OnceLock<PathBuf> = OnceLock::new();
+const IS_MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+pub fn set_user_data_base(path: PathBuf) {
+    let _ = APP_DATA_BASE.set(path);
+}
+
 /// 返回应用数据根目录（不含应用子目录名）。
 pub fn user_data_base() -> Result<PathBuf, String> {
+    if IS_MOBILE {
+        return APP_DATA_BASE
+            .get()
+            .cloned()
+            .ok_or_else(|| "还没有拿到应用数据目录。".to_owned());
+    }
     platform_user_data_base(
         env::var_os("APPDATA"),
         env::var_os("HOME"),
@@ -52,6 +67,9 @@ fn platform_user_data_base(
 }
 
 pub fn bilibili_cookie_path() -> PathBuf {
+    if IS_MOBILE {
+        return user_data_base().unwrap_or_default().join("cookies.txt");
+    }
     if cfg!(debug_assertions) {
         return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cookies.txt");
     }
@@ -70,6 +88,10 @@ pub fn yt_dlp_path() -> PathBuf {
         "yt-dlp"
     };
 
+    if IS_MOBILE {
+        // 手机上没有 yt-dlp，这个文件不会存在。
+        return user_data_base().unwrap_or_default().join(executable_name);
+    }
     if cfg!(debug_assertions) {
         return PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tools")

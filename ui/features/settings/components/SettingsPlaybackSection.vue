@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isAndroid } from "../../../platform/viewport.ts";
 import DsSettingRow from "../../../shared/DsSettingRow.vue";
 import DsSelect from "../../../shared/DsSelect.vue";
 import DsSwitch from "../../../shared/DsSwitch.vue";
@@ -24,6 +25,8 @@ const props = defineProps<{
 const empty: SettingsControl = {};
 const field = (name: string) => props.model[name] ?? empty;
 const vSync = {};
+/** 安卓上没有 yt-dlp 和 cookies.txt。 */
+const android = isAndroid();
 const qualityOptions = Object.entries(audioQualityOptions).map(([value, option]) => ({ value, label: option.label, title: option.description }));
 const progressOptions = [
   { value: "long_or_multipart", label: "仅长视频和多 P" },
@@ -92,7 +95,7 @@ const shuffleLimitOptions = [
           </template>
           <DsSelect id="audio-quality-select" :value="state.audioQuality" :options="qualityOptions" :onChange="surfaceVisible ? callbacks.quality : undefined" aria-describedby="audio-quality-description audio-quality-note" />
         </DsSettingRow>
-        <DsSettingRow v-sync title="音频获取方式" label-for="stream-source-select" description="游客直连免登录、开箱即用；自动模式在获取失败时用 yt-dlp 兜底，需自备 yt-dlp.exe。">
+        <DsSettingRow v-if="!android" v-sync title="音频获取方式" label-for="stream-source-select" description="游客直连免登录、开箱即用；自动模式在获取失败时用 yt-dlp 兜底，需自备 yt-dlp.exe。">
           <template #meta>
             <small id="stream-source-status" class="settings-inline-status ds-caption">{{ field('streamSourceStatus').text ?? "" }}</small>
           </template>
@@ -106,7 +109,7 @@ const shuffleLimitOptions = [
         >
           <template #meta>
             <small id="account-auth-source-status" class="settings-inline-status ds-caption">{{ activeAuthSourceText() }}</small>
-            <small id="account-cookies-file-status" class="settings-inline-status ds-caption">{{ cookiesFileStatusText() }}</small>
+            <small v-if="!android" id="account-cookies-file-status" class="settings-inline-status ds-caption">{{ cookiesFileStatusText() }}</small>
           </template>
           <DsButton id="settings-account-action-button" variant="quiet" size="sm" @click="callbacks.openAccount()">{{ accountActionLabel() }}</DsButton>
         </DsSettingRow>

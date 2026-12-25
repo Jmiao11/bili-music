@@ -30,7 +30,7 @@ function startup({ failure = "", platform = "Windows" } = {}) {
   context.initializeSidebar = () => {};
   vm.runInContext(inline, context);
   vm.runInContext(readFileSync(path.join(ui, "app/main-window-ready.ts"), "utf8"), context);
-  for (const name of ["initializeWindowControls", "initializeDynamicBackground", "startAppearance", "initializeLyrics", "startMiniPlayerHost"]) {
+  for (const name of ["initializeWindowControls", "initializeDynamicBackground", "startAppearance", "initializeLyrics", "startMiniPlayerHost", "initializeAndroid"]) {
     context[name] = () => { phases.push(name); if (failure === name) throw Error("startup failed"); };
   }
   const run = () => {
@@ -43,7 +43,7 @@ function startup({ failure = "", platform = "Windows" } = {}) {
 test("main window readiness waits for startup and DOMContentLoaded then invokes once", () => {
   const h = startup(); h.run();
   assert.deepEqual(h.calls, []);
-  assert.deepEqual(h.phases, ["initializeWindowControls", "initializeDynamicBackground", "startAppearance", "initializeLyrics", "startMiniPlayerHost"]);
+  assert.deepEqual(h.phases, ["initializeWindowControls", "initializeDynamicBackground", "startAppearance", "initializeLyrics", "startMiniPlayerHost", "initializeAndroid"]);
   h.fire("DOMContentLoaded");
   assert.deepEqual(h.calls, ["main_window_ready"]);
   assert.equal(h.root.dataset.startupComplete, "true");
@@ -52,7 +52,7 @@ test("main window readiness waits for startup and DOMContentLoaded then invokes 
 });
 
 test("any synchronous startup initializer failure prevents readiness", () => {
-  for (const failure of ["initializeWindowControls", "initializeDynamicBackground", "startAppearance", "initializeLyrics", "startMiniPlayerHost"]) {
+  for (const failure of ["initializeWindowControls", "initializeDynamicBackground", "startAppearance", "initializeLyrics", "startMiniPlayerHost", "initializeAndroid"]) {
     const h = startup({ failure });
     assert.throws(h.run, /startup failed/);
     h.fire("DOMContentLoaded");
@@ -89,14 +89,15 @@ test("head startup errors retain only a failure flag without reading or forwardi
   assert.deepEqual(h.errors, []);
 });
 
-test("existing platform selection remains Windows or macOS with the startup latch", () => {
+test("platform selection covers Windows, macOS and Android by system, not by width", () => {
   assert.equal(startup().root.dataset.platform, "windows");
   assert.equal(startup({ platform: "Macintosh" }).root.dataset.platform, "macos");
+  assert.equal(startup({ platform: "Mozilla/5.0 (Linux; Android 14; Pixel Build/UQ1A; wv) Chrome/113.0" }).root.dataset.platform, "android");
 });
 
 test("readiness contract and registry expose unit without window show capability", () => {
   const root = path.join(ui, "..");
-  const main = fs.readFileSync(path.join(root, "src-tauri/src/main.rs"), "utf8");
+  const main = fs.readFileSync(path.join(root, "src-tauri/src/lib.rs"), "utf8");
   const contract = fs.readFileSync(path.join(root, "types/command-contract.d.ts"), "utf8");
   const capabilities = JSON.parse(fs.readFileSync(path.join(root, "src-tauri/capabilities/default.json"), "utf8"));
   assert.match(main, /main_window::main_window_ready,/);

@@ -106,6 +106,7 @@
     "../../ui/mini/mini-player-host.ts",
     "../../ui/mini/mini-player-projection.ts",
     "../../ui/mini/mini-lyrics.ts",
-    "../../ui/mini/view-model.ts"
+    "../../ui/mini/view-model.ts",
+    "../../ui/app/android.ts"
   ]
 }

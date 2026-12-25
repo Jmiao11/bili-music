@@ -1,0 +1,9 @@
+.gradle
+.kotlin
+.idea
+*.iml
+build
+local.properties
+key.properties
+keystore.properties
+/tauri.settings.gradle

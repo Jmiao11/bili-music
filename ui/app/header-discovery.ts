@@ -118,9 +118,10 @@ function initializeDiscoveryHeader(): void {
     current?.kind === next?.kind && current?.text === next?.text && current?.action === next?.action;
   const signals = (state: ApplicationSnapshot) => {
     const view = state.settings.session.panelOpen ? "settings" : state.collection.active ? "collection" : state.settings.session.currentView ?? "home";
-    const enteredSearch = view === "search" && lastView !== "search";
+    // 手机的即时搜索只在搜索页里，换到别的页还开着就会留一层看不见的遮罩。
+    const switched = view !== lastView && (view === "search" || isMobile());
     lastView = view;
-    if (state.header.open && (blocked(state) || enteredSearch)) { close(); return; }
+    if (state.header.open && (blocked(state) || switched)) { close(); return; }
     const resume = state.playbackSession.pendingResume;
     const newResume = resume && resume !== lastResume;
     lastResume = resume;

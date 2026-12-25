@@ -25,6 +25,12 @@ impl ReadyGate {
     }
 }
 
+#[cfg(target_os = "android")]
+fn show_main_window(_app: &AppHandle) -> Result<(), String> {
+    crate::mobile::android::call("ready", ())
+}
+
+#[cfg(not(target_os = "android"))]
 fn show_main_window(app: &AppHandle) -> Result<(), String> {
     let main = app
         .get_webview_window("main")
@@ -76,11 +82,11 @@ fn startup_error_message(context: &str, detail: Option<&str>) -> String {
 }
 
 fn startup_log_root() -> Result<std::path::PathBuf, String> {
-    #[cfg(debug_assertions)]
+    #[cfg(any(mobile, debug_assertions))]
     {
         crate::library::library_root()
     }
-    #[cfg(not(debug_assertions))]
+    #[cfg(all(desktop, not(debug_assertions)))]
     {
         std::env::current_exe()
             .map_err(|error| error.to_string())?

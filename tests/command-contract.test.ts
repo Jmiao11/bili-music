@@ -54,7 +54,7 @@ function invokedCommands(source: string, file: string) {
 }
 
 test("UI command literals are registered in release and debug-only registrations are explicit", () => {
-  const { debug, release } = registrations(fs.readFileSync(path.join(root, "src-tauri/src/main.rs"), "utf8"));
+  const { debug, release } = registrations(fs.readFileSync(path.join(root, "src-tauri/src/lib.rs"), "utf8"));
   assert.ok(debug.size > 0);
   assert.deepEqual([...debug].filter((name) => !release.has(name)), [...DEBUG_ONLY_COMMANDS]);
   const used = new Set<string>();
@@ -84,7 +84,7 @@ test("playbackTrackSnapshot rounds fractional durations before saving playback s
 });
 
 test("CommandMap covers debug and release registrations without exposing debug calls to UI", () => {
-  const { debug, release } = registrations(fs.readFileSync(path.join(root, "src-tauri/src/main.rs"), "utf8"));
+  const { debug, release } = registrations(fs.readFileSync(path.join(root, "src-tauri/src/lib.rs"), "utf8"));
   const source = fs.readFileSync(path.join(root, "types/command-contract.d.ts"), "utf8").replace(/\r\n/g, "\n");
   const start = source.indexOf("interface CommandMap {");
   assert.notEqual(start, -1);

@@ -311,6 +311,11 @@ select {
   padding-left: 96px;
 }
 
+/* 安卓没有窗口：最小化、最大化、关闭、小窗和拖边都不出现，和屏幕宽度无关。 */
+:root[data-platform="android"] :is(.window-utility-controls, .window-resize-layer) {
+  display: none;
+}
+
 .window-resize-layer {
   position: fixed;
   z-index: var(--z-resize);

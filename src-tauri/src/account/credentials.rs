@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+#[cfg(desktop)]
 pub(crate) const ACCOUNT_KEYRING_SERVICE: &str = "bili-music-account";
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -70,11 +71,13 @@ pub(crate) trait AccountCredentialStore: Send + Sync {
 
 pub(crate) struct KeyringAccountCredentialStore;
 
+#[cfg(desktop)]
 fn entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new(ACCOUNT_KEYRING_SERVICE, "bilibili-session")
         .map_err(|_| "无法打开系统凭据存储。".into())
 }
 
+#[cfg(desktop)]
 impl AccountCredentialStore for KeyringAccountCredentialStore {
     fn load(&self) -> Result<Option<AccountCredentials>, String> {
         match entry()?.get_password() {
@@ -101,6 +104,22 @@ impl AccountCredentialStore for KeyringAccountCredentialStore {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err("无法清除登录凭据。".into()),
         }
+    }
+}
+
+/// 手机还没接系统密钥库：一直是游客，也不会明文落盘。
+#[cfg(mobile)]
+impl AccountCredentialStore for KeyringAccountCredentialStore {
+    fn load(&self) -> Result<Option<AccountCredentials>, String> {
+        Ok(None)
+    }
+
+    fn save(&self, _creds: &AccountCredentials) -> Result<(), String> {
+        Err(crate::mobile::LOGIN_LATER.to_owned())
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        Ok(())
     }
 }
 

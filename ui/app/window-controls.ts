@@ -1,4 +1,5 @@
 import {setMaximizedPresentation} from "./shell-stages.ts";
+import { isAndroid } from "../platform/viewport.ts";
 let playbackCloseFlush: (() => Promise<void> | undefined) | undefined;
 function installPlaybackCloseFlush(flush: () => Promise<void> | undefined): void { playbackCloseFlush = flush; }
 let maximizeCurrentWindow: (() => Promise<void>) | undefined;
@@ -13,6 +14,7 @@ function toggleMainWindowMaximize(): void {
 }
 
 function initializeWindowControls() {
+if (isAndroid()) return;
 const tauriWindowApi = window.__TAURI__?.window;
 const appWindow = tauriWindowApi?.getCurrentWindow?.();
 

@@ -1,6 +1,7 @@
 use crate::{AppState, StreamSource};
 use bilibili_music_core::yt_dlp_path;
 use serde::Serialize;
+#[cfg(desktop)]
 use std::process::Command;
 
 #[tauri::command]
@@ -83,6 +84,12 @@ fn is_valid_bvid(value: &str) -> bool {
         && value[2..].bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
+#[cfg(target_os = "android")]
+pub(super) fn open_url_in_system_browser(url: &str) -> Result<(), String> {
+    crate::mobile::android::call("openUrl", serde_json::json!({ "url": url }))
+}
+
+#[cfg(desktop)]
 pub(super) fn open_url_in_system_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let mut command = {

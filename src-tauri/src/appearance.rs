@@ -24,6 +24,7 @@ pub struct BackgroundImage {
 
 #[tauri::command]
 pub async fn choose_background_image() -> Result<Option<BackgroundImage>, String> {
+    #[cfg(desktop)]
     let path = tauri::async_runtime::spawn_blocking(|| {
         rfd::FileDialog::new()
             .set_title("选择背景图片")
@@ -32,6 +33,8 @@ pub async fn choose_background_image() -> Result<Option<BackgroundImage>, String
     })
     .await
     .map_err(|error| format!("背景选择器启动失败：{error}"))?;
+    #[cfg(mobile)]
+    let path: Option<PathBuf> = None;
 
     match path {
         Some(path) => tauri::async_runtime::spawn_blocking(move || {

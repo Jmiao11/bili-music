@@ -105,7 +105,7 @@ const allowedWrites:Readonly<Record<string,string>>={
   "ui/app/sidebar.ts:root.dataset.sidebarCollapsed = String(state.collapsed)": "documentElement 平台、主题与启动属性",
   "ui/app/sidebar.ts:delete root.dataset.sidebarDragging": "documentElement 平台、主题与启动属性",
   "ui/app/sidebar.ts:root.dataset.sidebarDragging = \"true\"": "documentElement 平台、主题与启动属性",
-  "ui/app/startup-platform.ts:document.documentElement.dataset.platform = /Macintosh|Mac OS X/i.test(navigator.userAgent) ? \"macos\" : \"windows\"": "documentElement 平台、主题与启动属性",
+  "ui/app/startup-platform.ts:document.documentElement.dataset.platform = /Android/i.test(navigator.userAgent) ? \"android\" : /Macintosh|Mac OS X/i.test(navigator.userAgent) ? \"macos\" : \"windows\"": "documentElement 平台、主题与启动属性",
   "ui/app/startup-platform.ts:document.documentElement.dataset.startupFailed = \"true\"": "documentElement 平台、主题与启动属性",
   "ui/app/window-controls.ts:document.documentElement.dataset.windowHidden = String(hidden)": "documentElement 平台、主题与启动属性",
   "ui/app/window-controls.ts:document.documentElement.dataset.windowMaximized = String(isMaximized)": "documentElement 平台、主题与启动属性",

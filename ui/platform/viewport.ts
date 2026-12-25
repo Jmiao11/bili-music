@@ -12,6 +12,9 @@ function isMobile(): boolean {
   return phoneWidth;
 }
 
+/** 按系统判断，不看屏幕宽度；由 startup-platform.ts 在挂载前写好。 */
+const isAndroid = (): boolean => typeof document !== "undefined" && document.documentElement.dataset.platform === "android";
+
 /** 只在跨过分界时通知；桌面端没有监听尺寸变化。 */
 function watchMobile(change: () => void): void {
   window.matchMedia?.(`(max-width: ${MOBILE_WIDTH}px)`).addEventListener?.("change", change);
@@ -25,4 +28,4 @@ function watchResize(change: () => void): () => void {
 
 const reducedMotion = (): boolean => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
-export { isMobile, reducedMotion, watchMobile, watchResize };
+export { isAndroid, isMobile, reducedMotion, watchMobile, watchResize };

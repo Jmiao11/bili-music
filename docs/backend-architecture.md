@@ -10,9 +10,25 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 
 应用命令默认对所有窗口开放，`mini_player::restrict_mini_commands` 在统一入口只放行迷你窗自己调用的命令；窗口 API 权限见 `capabilities/mini.json`，大小范围在 `mini_player.rs` 和 `ui/mini/view-model.ts` 各写一份，由测试保证一致。
 
+## 安卓
+
+安卓和电脑用同一个 crate、同一份前端。系统差异只放在三处：
+
+| 位置 | 内容 |
+| --- | --- |
+| `src-tauri/src/mobile.rs` | 还没做完的命令统一拒绝并给出原因；外链、状态栏深浅和启动画面交给 Kotlin；接收私有目录 |
+| `src-tauri/gen/android/app/src/main/java/com/bili/music/` | `MainActivity` 管安全区、键盘、竖屏和启动画面，`SystemPlugin` 供 Rust 调用，`UpdateWebViewActivity` 是 WebView 太旧时的原生提示页。不写业务 |
+| `#[cfg(desktop)]` / `#[cfg(mobile)]` | 系统钥匙串、文件选择、全局快捷键、小窗、任务栏、退出前补同步、旧数据迁移和本机音频代理只在电脑上编译或启动 |
+
+- **数据目录**：`MainActivity` 在 Tauri 启动前把 `filesDir` 交给核心库的 `set_user_data_base`，资料在其下的 `bili-music/`，文件格式和电脑相同。不参与系统云备份。
+- **播放**：电脑仍是网页播放器加本机代理。安卓不启动代理，`prepare_audio` 直接拒绝；以后由系统播放器接手，队列决策放在 Rust。
+- **WebView**：最低 Chromium 113。`AppFactory` 在创建主界面之前检查，太旧就换成提示页，这时 Rust 和网页都不启动。华为等厂商的组件版本号和内核不同，看着偏低时以内核自报的版本为准。
+- **对外请求**：客户端都用 `http::client_builder()` 创建，不直接用 `reqwest::Client::builder()`。安卓在这里换成系统自带的根证书；默认的校验方式在安卓上没有初始化，直接用会崩溃。
+- **打包**：`npm run build:android` 出 arm64 包，加 `-- --emulator` 出模拟器包，加 `-- --debuggable` 可以调试。需要 `ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`，SDK 37、JDK 17 以上。
+
 ## 组合与依赖
 
-`src-tauri/src/main.rs` 是组合根：声明模块、创建共享客户端与 AppState、绑定本机回环代理、setup 和注册 Tauri commands。播放命令按 `resolve::prepare_audio` / `resolve::cancel_prepare_audio` 等子模块路径注册；debug 本地流命令仍仅在 `debug_assertions` 下注册。main 保留去注释扫描器、错误契约测试及契约测试模块声明。
+`src-tauri/src/lib.rs` 的 `run` 是组合根，`main.rs` 只调用它，安卓由系统加载动态库后进入同一个 `run`：声明模块、创建共享客户端与 AppState、绑定本机回环代理、setup 和注册 Tauri commands。播放命令按 `resolve::prepare_audio` / `resolve::cancel_prepare_audio` 等子模块路径注册；debug 本地流命令仍仅在 `debug_assertions` 下注册。main 保留去注释扫描器、错误契约测试及契约测试模块声明。
 
 | 模块 | 职责与直接依赖 |
 | --- | --- |

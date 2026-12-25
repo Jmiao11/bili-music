@@ -10,6 +10,7 @@ pub(crate) mod playback_progress;
 pub(crate) mod playback_state;
 pub(crate) mod playlists;
 pub(crate) mod shortcut_config;
+#[cfg_attr(mobile, allow(dead_code))] // 退出前补同步只有电脑版会调用
 pub(crate) mod sync;
 pub(crate) mod unavailable;
 #[cfg(test)]
@@ -17,12 +18,14 @@ mod upgrade_tests;
 
 pub(crate) use favorites::list_favorites;
 pub(crate) use playlists::list_playlists;
+#[cfg(desktop)]
 pub(crate) use shortcut_config::get_shortcuts;
 
 pub(crate) use history::{get_play_history, get_search_history};
 pub(crate) use loudness_store::{get_track_loudness, save_track_loudness};
 
 use serde::{Deserialize, Serialize};
+#[cfg(desktop)]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -39,11 +42,11 @@ const DISABLED_PAGES_FILE: &str = "disabled-pages.json";
 const SHORTCUTS_FILE: &str = "shortcuts.json";
 const LOUDNESS_FILE: &str = "loudness.json";
 pub(crate) const SYNC_META_FILE: &str = "sync-meta.json";
-#[cfg(not(debug_assertions))]
+#[cfg(all(desktop, not(debug_assertions)))]
 const DATA_SUBDIR: &str = "data";
-#[cfg(not(debug_assertions))]
+#[cfg(any(mobile, not(debug_assertions)))]
 const APP_DATA_DIR: &str = "bili-music";
-#[cfg(debug_assertions)]
+#[cfg(all(desktop, debug_assertions))]
 const DEV_LIBRARY_DIR: &str = ".local-data";
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -223,7 +226,7 @@ pub(crate) fn library_root() -> Result<PathBuf, String> {
     if let Some(root) = crate::storage::test_root() {
         return Ok(root);
     }
-    #[cfg(debug_assertions)]
+    #[cfg(all(desktop, debug_assertions))]
     {
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let project_root = manifest_dir
@@ -233,7 +236,7 @@ pub(crate) fn library_root() -> Result<PathBuf, String> {
         return Ok(project_root.join(DEV_LIBRARY_DIR));
     }
 
-    #[cfg(not(debug_assertions))]
+    #[cfg(any(mobile, not(debug_assertions)))]
     {
         Ok(bilibili_music_core::user_data_base()?.join(APP_DATA_DIR))
     }
@@ -244,7 +247,8 @@ fn migrate_legacy_file(
     file_name: &str,
     target: &Path,
 ) -> Result<(), String> {
-    #[cfg(debug_assertions)]
+    // 旧版把资料放在程序旁边，只有电脑版有这种历史。
+    #[cfg(all(desktop, debug_assertions))]
     {
         if target.exists() {
             return Ok(());
@@ -270,7 +274,7 @@ fn migrate_legacy_file(
             )
         })?;
     }
-    #[cfg(not(debug_assertions))]
+    #[cfg(all(desktop, not(debug_assertions)))]
     {
         if target.exists() {
             return Ok(());
@@ -283,11 +287,11 @@ fn migrate_legacy_file(
             .ok_or_else(|| "无法定位 exe 所在目录。".to_owned())?;
         migrate_legacy_file_at(guard, file_name, target, &exe_parent)?;
     }
-    let _ = (file_name, target);
+    let _ = (guard, file_name, target);
     Ok(())
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(all(desktop, not(debug_assertions)))]
 fn migrate_legacy_file_at(
     guard: &crate::storage::StorageGuard,
     file_name: &str,

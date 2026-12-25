@@ -218,11 +218,14 @@ pub async fn export_diagnostics(
         state.search.stats_report(),
     );
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(path) = rfd::FileDialog::new()
+        #[cfg(desktop)]
+        let chosen = rfd::FileDialog::new()
             .set_file_name("bili-music-diagnostics.txt")
             .add_filter("文本", &["txt"])
-            .save_file()
-        else {
+            .save_file();
+        #[cfg(mobile)]
+        let chosen: Option<std::path::PathBuf> = None;
+        let Some(path) = chosen else {
             return Ok(None);
         };
         let mut report = report_at(&crate::library::library_root()?, &summary);

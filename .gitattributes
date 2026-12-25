@@ -3,3 +3,4 @@ ui/styles/ds-tokens.runtime.css text eol=lf
 src-tauri/Cargo.toml text eol=lf
 src-tauri/gen/schemas/*.json text eol=lf
 ui/styles/ds-tokens.mobile.css text eol=lf
+src-tauri/gen/android/gradlew text eol=lf

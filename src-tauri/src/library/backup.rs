@@ -64,11 +64,14 @@ pub async fn import_data() -> Result<Option<String>, String> {
 }
 
 fn export_data_blocking() -> Result<Option<String>, String> {
-    let Some(path) = rfd::FileDialog::new()
+    #[cfg(desktop)]
+    let chosen = rfd::FileDialog::new()
         .set_file_name("bili-music-backup.zip")
         .add_filter("Zip", &["zip"])
-        .save_file()
-    else {
+        .save_file();
+    #[cfg(mobile)]
+    let chosen: Option<std::path::PathBuf> = None;
+    let Some(path) = chosen else {
         return Ok(None);
     };
 
@@ -157,10 +160,13 @@ fn export_snapshot(
 }
 
 fn import_data_blocking() -> Result<Option<String>, String> {
-    let Some(path) = rfd::FileDialog::new()
+    #[cfg(desktop)]
+    let chosen = rfd::FileDialog::new()
         .add_filter("Zip", &["zip"])
-        .pick_file()
-    else {
+        .pick_file();
+    #[cfg(mobile)]
+    let chosen: Option<std::path::PathBuf> = None;
+    let Some(path) = chosen else {
         return Ok(None);
     };
 

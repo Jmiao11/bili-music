@@ -395,6 +395,7 @@ dependencies = [
  "ebur128",
  "html-escape",
  "image",
+ "jni 0.21.1",
  "keyring",
  "md5",
  "objc2",

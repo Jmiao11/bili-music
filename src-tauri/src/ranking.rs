@@ -46,7 +46,7 @@ pub struct RankingClient {
 
 impl RankingClient {
     pub fn new(guest: Arc<GuestPlayurlClient>) -> Result<Self, String> {
-        let client = reqwest::Client::builder()
+        let client = crate::http::client_builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(30))
             .build()

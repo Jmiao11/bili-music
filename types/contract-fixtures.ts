@@ -229,6 +229,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   read_public_favorite_page: fixtureImportPage,
   create_imported_playlist: fixturePlaylist,
   set_taskbar_playback_state: null,
+  set_system_bars: null,
   open_mini_player: null,
   mini_player_ready: null,
   exit_mini_player: null,

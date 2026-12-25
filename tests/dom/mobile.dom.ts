@@ -6,8 +6,8 @@ import { deferred, fixture, track } from "./tracks-fixture.ts";
 import { collection, collectionEntry, videoEntry } from "../helpers/collections.ts";
 
 const songs = Array.from({ length: 5 }, (_, i) => track(i + 1));
-async function phone(t: import("node:test").TestContext) {
-  const h = await fixture({ playback: true, innerWidth: 390 });
+async function phone(t: import("node:test").TestContext, android = false) {
+  const h = await fixture({ playback: true, innerWidth: 390, android });
   t.after(h.dispose);
   const playlists = [{ id: "a", name: "自建", createdAt: "1", items: songs.map(videoEntry) }, { id: "b", name: "另一个", createdAt: "1", items: [collectionEntry(collection(2))] }];
   h.reply(async (command, args) => command === "list_favorites" ? songs.map(videoEntry) : command === "list_playlists" ? playlists : settingsReply(command, args));
@@ -205,6 +205,17 @@ test("排序拖到一半被系统取消，顺序不变", async t => {
   assert.deepEqual(drags, ["dragstart", "dragover", "drop", "dragend"], "正常松手照常排序");
 });
 
+test("搜索面板开着时切到别的格，面板跟着关掉", async t => {
+  const h = await phone(t);
+  h.initializeDiscoveryHeader();
+  await h.tap('[data-tab="search"]');
+  h.store.actions.header.open(); await h.microtasks();
+  assert.equal(h.store.getState().header.open, true);
+  await h.tap('[data-tab="me"]');
+  assert.equal(h.store.getState().header.open, false);
+  assert.equal(h.find('[aria-label="关闭即时搜索"]'), null, "不留遮罩挡住新页面");
+});
+
 test("手机上直接播放 BV 号也会提示展开合集", async t => {
   const h = await phone(t);
   h.reply(async (command, args) => command === "get_video_meta" ? { title: "", desc: "", duration: 1, videos: 1, bgm_name: null, pages: [], collection: { id: 9, title: "合集", total: 3 } } : settingsReply(command, args));
@@ -242,4 +253,35 @@ test("桌面宽度不渲染任何手机部分", async t => {
   const h = await fixture({ playback: true });
   t.after(h.dispose);
   assert.equal(h.doc.querySelector(".mobile-tabs, .mobile-nav, .page-copies, .row-swipe, .immersive-brief, .immersive-dock, .player-neighbor"), null);
+});
+
+test("安卓上没做完的功能点到时说明，不改队列、不发命令", async t => {
+  const h = await phone(t, true), notice = () => h.store.getState().playbackMessages.notice.text;
+  const sent = () => h.calls.map(call => call.command).filter(command => /prepare_audio|account_qr|sync_now|save_sync|test_sync|set_sync|export_|import_|choose_background|save_playback_state|check_for_update/.test(command));
+  const says = async (selector: string, text: RegExp) => { h.notice.clearPlaybackNotice(); await h.tap(selector); assert.match(notice(), text, selector); };
+  await h.tap('[data-tab="library"]');
+  await h.tap(".liked-card > .ds-hit");
+  await says("#favorites-list .track-row:nth-child(2) .track", /还不能播放/);
+  await h.tap("#favorites-list .track-more-button");
+  h.core.queueVideoNext(songs[0]);
+  assert.match(notice(), /还不能播放/);
+  assert.equal(h.store.getState().playbackQueue.queue.length, 0, "队列不变，界面不会显示成正在播放");
+  await says("#play-pause-button", /还不能播放/);
+  await h.tap('[data-tab="me"]');
+  await says(".me-account .ds-hit", /还不能登录/);
+  assert.equal(h.store.getState().account.dialogOpen, false);
+  await h.tap('.me-settings [data-settings-category="sync"]');
+  await says("#save-sync-config-button", /还不能云同步/);
+  await h.tap(".mobile-back");
+  await h.tap('.me-settings [data-settings-category="data"]');
+  await says("#export-data-button", /还不能导入导出/);
+  await h.tap(".mobile-back");
+  await h.tap('.me-settings [data-settings-category="playback"]');
+  assert.equal(h.find("#stream-source-select"), null, "没有 yt-dlp 可选");
+  assert.deepEqual(sent(), []);
+  // 状态栏图标跟着界面深浅，只在变化时通知一次。
+  const bars = () => h.calls.filter(call => call.command === "set_system_bars").map(call => call.args.light);
+  const before = bars().length;
+  h.store.actions.settings.setTheme("light"); await h.microtasks();
+  assert.deepEqual(bars().slice(before), [true]);
 });
