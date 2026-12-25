@@ -21,7 +21,7 @@ import { finishSettingsPanelTransition, prepareSettingsPanel, renderSettingsSnap
 import { renderPlaybackSettingsSnapshot } from "../playback/playback-settings-view.ts";
 import { renderPlaybackMediaSession } from "../playback/playback-display-view.ts";
 import { setPlaybackStatus } from "../playback/playback-messages.ts";
-import { playingSongTitle } from "../../shared/track-utils.ts";
+import { playingIdentity } from "../../shared/track-utils.ts";
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
 type Unlisten = Awaited<ReturnType<TauriEventApi["listen"]>>;
 
@@ -277,8 +277,8 @@ function withMediaSession(callback: (mediaSession: MediaSession) => void) {
 }
 
 function syncMediaSessionTrack(track: CurrentTrackDetail) {
-  const { playbackDisplay, playbackSession } = getApplicationStore().getState();
-  const title = playingSongTitle({ ...track, actionTrack: playbackDisplay.currentTrack.actionTrack }, playbackSession.currentPages.length > 1);
+  const { lyricsDisplay, playbackDisplay, playbackSession } = getApplicationStore().getState();
+  const { title } = playingIdentity({ ...track, actionTrack: playbackDisplay.currentTrack.actionTrack }, playbackSession.currentPages.length > 1, lyricsDisplay.resolvedTrack);
   getPlaybackDisplayActions().setTrack({ ...track, title });
 }
 

@@ -203,9 +203,29 @@ function parseLocalTrackIdentity(input: LocalTrackIdentityInput): LocalTrackIden
   return isPlausibleArtist(artist) ? { title: displaySongTitle(title), artist, source: "parsed" } : unsplit;
 }
 
-// 沉浸页、播放栏、迷你窗和系统媒体卡共用，保证同一首歌显示同一个歌名。
-function playingSongTitle(track: { title: string; uploader: string; actionTrack?: Pick<CommandContract.TrackSnapshotInput, "musicMetadata"> | null }, isMultiPage: boolean): string {
-  return parseLocalTrackIdentity({ title: track.title, uploader: track.uploader, musicMetadata: track.actionTrack?.musicMetadata, isMultiPage }).title;
+/** 歌手已经单独显示时，去掉标题里重复的歌手和序号。只认「歌手-歌名」「歌名-歌手」两段，其余保留原标题。 */
+function withoutArtist(title: string, artist: string): string {
+  const names = (value: string) => value.split(/[、,，/／&＆]/u).map(normalizeMatchKey).filter(Boolean);
+  const known = new Set(names(artist));
+  const parts = title.replace(LEADING_SEQ_RE, "").split(/\s*[-—–_|｜丨]\s*/u).map(trimEdgeMarkers).filter(Boolean);
+  if (!known.size || parts.length !== 2) return title;
+  const [left, right] = parts.map(part => names(part).length > 0 && names(part).every(name => name.length > 1 && known.has(name)));
+  const song = parts[left ? 1 : 0];
+  return left !== right && /[\p{L}\p{N}]/u.test(song) ? song : title;
+}
+
+/**
+ * 沉浸页、播放栏、迷你窗和系统媒体卡共用，保证同一首歌显示同一个歌名和歌手。
+ * matched 是歌词匹配的结果，确认过、标题里也写着这个歌手时才用。
+ */
+function playingIdentity(track: { title: string; uploader: string; actionTrack?: Pick<CommandContract.TrackSnapshotInput, "musicMetadata"> | null }, isMultiPage: boolean, matched?: { readonly singer: string; readonly confirmed: boolean } | null): { title: string; artist: string } {
+  const { musicMetadata } = track.actionTrack ?? {};
+  const { title, artist } = parseLocalTrackIdentity({ title: track.title, uploader: track.uploader, musicMetadata, isMultiPage });
+  for (const known of [artist, matched?.confirmed ? matched.singer : "", musicMetadata?.artist, track.uploader]) {
+    const song = known ? withoutArtist(title, known) : title;
+    if (known && song !== title) return { title: song, artist: known };
+  }
+  return { title, artist: artist || musicMetadata?.artist || track.uploader };
 }
 
 function playbackFailureMessage(error: unknown, isPage: boolean = false): string {
@@ -314,8 +334,11 @@ function homeTrackThumbnail(url: string): string {
   return displayThumbnailUrl(url).replace(/^(https?:\/\/i\d+\.hdslb\.com\/[^?#]+)(?=[?#]|$)/i, "$1@64w_64h_1c.webp");
 }
 
-function songTitle(track: Pick<CommandContract.TrackSnapshot, "title" | "musicMetadata">) {
-  return track.musicMetadata?.title || track.title;
+function songTitle(track: Pick<CommandContract.TrackSnapshot, "title" | "musicMetadata"> & { uploader?: string }) {
+  const full = track.musicMetadata?.title || track.title;
+  const shown = displaySongTitle(full), song = withoutArtist(shown, track.musicMetadata?.artist || track.uploader || "");
+  // 首尾的音画标签留着，首页还要拿它显示角标。
+  return song === shown ? full : full.includes(shown) ? full.replace(shown, () => song) : song;
 }
 
 function songArtist(track: Pick<CommandContract.TrackSnapshot, "uploader" | "musicMetadata">) {
@@ -437,4 +460,4 @@ function formatPubdate(value: unknown): string {
   ).padStart(2, "0")}`;
 }
 
-export { buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingSongTitle, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };
+export { buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingIdentity, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };

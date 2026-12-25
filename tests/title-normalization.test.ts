@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { displaySongTitle, normalizeDisplayTitle, parseLocalTrackIdentity } from "../ui/shared/track-utils.ts";
+import { displaySongTitle, normalizeDisplayTitle, parseLocalTrackIdentity, playingIdentity, songTitle } from "../ui/shared/track-utils.ts";
 import { libraryFilterTerms, libraryTitleParts, matchesLibraryTerms } from "../ui/features/library/library-entry.ts";
 import { parseDisplayTitle } from "../ui/features/home/discover-content.ts";
 import { computeVirtualRange } from "../ui/features/tracks/virtual-window.ts";
@@ -129,4 +129,20 @@ test("playing titles split only with evidence and otherwise equal the full list 
     assert.equal(identity.title, list, title);
     assert.equal(identity.artist, "", title);
   }
+});
+
+test("歌手已经显示时，歌名里不再重复写歌手和序号；没把握就保留原标题", () => {
+  const song = (title: string, artist: string) => songTitle({ title: "视频标题", uploader: "某音乐搬运", musicMetadata: { title, artist } as CommandContract.TrackSnapshot["musicMetadata"] });
+  assert.equal(song("031.周杰伦-不能说的秘密", "周杰伦"), "不能说的秘密");
+  assert.equal(song("不能说的秘密 - 周杰伦", "周杰伦"), "不能说的秘密");
+  assert.equal(song("【4K】周杰伦、杨瑞代-等你下课", "杨瑞代/周杰伦"), "【4K】等你下课");
+  for (const [title, artist] of [["031.周杰伦-不能说的秘密", "群星"], ["周杰伦-夜曲-现场", "周杰伦"], ["周杰伦 - 周杰伦", "周杰伦"], ["周杰伦 - ♪", "周杰伦"], ["不能说的秘密", "周杰伦"], ["A - B", "A"]]) {
+    assert.equal(song(title, artist), title, title);
+  }
+  assert.equal(songTitle({ title: "周杰伦-晴天", uploader: "周杰伦" }), "晴天");
+
+  const part = { title: "031.周杰伦-不能说的秘密", uploader: "某音乐搬运" };
+  assert.deepEqual(playingIdentity(part, true), { title: part.title, artist: part.uploader });
+  assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: false }), { title: part.title, artist: part.uploader });
+  assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: true }), { title: "不能说的秘密", artist: "周杰伦" });
 });
