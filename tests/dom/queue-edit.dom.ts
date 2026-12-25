@@ -449,3 +449,18 @@ test("移出别的歌后撤销不影响播放，移出当前这首后撤销回�
   assert.deepEqual(order(),original);assert.equal(h.core.getQueueSnapshot().currentIndex,1);
   assert.equal(prepared().at(-1),track(2).bvid);assert.equal(audio.currentTime,42);
 });
+
+test("移出当前这首后又换了歌，队列没变，撤销也只放回条目", async t => {
+  const {h,audio,prepared}=await playing(t);
+  Object.defineProperty(audio,"paused",{configurable:true,get:()=>false});
+  const original=h.core.getQueueSnapshot().queue.map(x=>x.bvid);
+  h.core.removeQueueEntry(1);await h.microtasks();
+  h.core.playQueueIndex(2);await h.microtasks();
+  assert.equal(prepared().at(-1),track(4).bvid);
+  const count=prepared().length;
+  await h.fire(undoButton(h),"click");await h.microtasks();
+  const state=h.core.getQueueSnapshot();
+  assert.deepEqual(state.queue.map(x=>x.bvid),original);
+  assert.equal(state.queue[state.currentIndex].bvid,track(4).bvid);
+  assert.equal(prepared().length,count);
+});

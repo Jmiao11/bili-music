@@ -12,7 +12,7 @@ import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLA
 import { HIRES_AUDIO_ID, audioFailure, createProgressRecorder, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio, sourceUnloadable } from "./playback-policy.ts";
 import { clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
 import type { PageSelection } from "../tracks/track-list-model.ts";
-import { sameQueue } from "./playback-queue-state.ts";
+import { activeQueueTrack, sameQueue } from "./playback-queue-state.ts";
 import type { QueueInput } from "./playback-queue-state.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { clearLibraryUnavailable, getLibrarySnapshot, markLibraryUnavailable, openLoudnessModal, renderLibraryViews } from "../library/library-ui.ts";
@@ -1380,8 +1380,9 @@ function prepareQueueUndo(indexes: readonly number[]): (message: string) => void
   return message => {
     const after = getQueueSnapshot();
     offerUndo(message, () => {
-      // 正在播放的没动过，或者之后又换了队列，就只把条目放回，不打断现在的播放。
-      if (!indexes.includes(before.currentIndex) || !sameQueue(getQueueSnapshot(), after)) {
+      const now = getQueueSnapshot(), sameSong = now.currentIndex === after.currentIndex && activeQueueTrack(now)?.bvid === activeQueueTrack(after)?.bvid;
+      // 正在播放的没动过，或者之后换了歌、换了队列，就只把条目放回，不打断现在的播放。
+      if (!indexes.includes(before.currentIndex) || !sameSong || !sameQueue(now, after)) {
         getQueueActions().reinsert(before, indexes);
         savePlaybackState();
         return;
