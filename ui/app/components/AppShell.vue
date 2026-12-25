@@ -39,6 +39,7 @@ import QueueDrawer from "../../features/playback/components/QueueDrawer.vue";
 import PlaybackBar from "../../features/playback/components/PlaybackBar.vue";
 import AudioQualityMenu from "../../features/playback/components/AudioQualityMenu.vue";
 import ImmersivePlayer from "../../features/immersive/components/ImmersivePlayer.vue";
+import { videoCallbacks } from "../../features/video/video-port.ts";
 import PlaybackNotice from "../../features/playback/components/PlaybackNotice.vue";
 import type { HomeControls, PageCallbacks } from "../root-controls.ts";
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
@@ -505,7 +506,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
 
     <InteractionDialog v-if="snapshot.interactions.dialog" :dialog="snapshot.interactions.dialog" :state="snapshot.interactions"
       :on-interact="accountCallbacks.interactions" />
-    <ImmersivePlayer :mobile="!!mobile" :on-queue="drawerCallbacks.toggle" :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" />
+    <ImmersivePlayer :mobile="!!mobile" :on-queue="drawerCallbacks.toggle" :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" :video-mode="snapshot.video" :video-callbacks="videoCallbacks" />
     <PlaybackNotice :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" :on-undo="callbacks.undo" />
     <div v-if="mobile && !drawer.stage.hidden" class="sheet-scrim" :class="{ 'is-open': drawer.stage.open }" @click="drawerCallbacks.close"></div>
     <QueueDrawer :playback="mobile ? playback : undefined" :modes="callbacks" :model="drawer" :cached="snapshot.recent.cached" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />

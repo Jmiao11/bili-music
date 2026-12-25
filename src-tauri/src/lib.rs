@@ -27,6 +27,7 @@ mod shortcuts;
 mod state;
 mod storage;
 mod taskbar;
+mod video;
 mod wbi;
 mod ytdlp_adapter;
 
@@ -73,6 +74,10 @@ pub fn run() {
         streams: Arc::new(RwLock::new(HashMap::new())),
     };
     let server_proxy = proxy.clone();
+    let video_proxy = ProxyState {
+        client: proxy.client.clone(),
+        streams: Default::default(),
+    };
     let cookie_path = bilibili_cookie_path();
     let yt_dlp = yt_dlp_path();
     eprintln!(
@@ -120,6 +125,7 @@ pub fn run() {
     });
     builder
         .manage(std::sync::Mutex::new(main_window::ReadyGate::default()))
+        .manage(video::VideoState::new(video_proxy.clone()))
         .manage(AppState {
             account,
             loudness_busy: Arc::new(AtomicBool::new(false)),
@@ -150,7 +156,11 @@ pub fn run() {
                     .expect("failed to start the local audio proxy listener");
                 let router = Router::new()
                     .route("/audio/{token}", get(proxy_audio).head(proxy_audio))
-                    .with_state(server_proxy);
+                    .with_state(server_proxy)
+                    .route(
+                        "/video/{token}",
+                        get(proxy::proxy_video).with_state(video_proxy),
+                    );
                 if let Err(error) = axum::serve(listener, router).await {
                     log_failure!("local audio proxy stopped: {error}");
                 }
@@ -189,6 +199,8 @@ pub fn run() {
                 account::interactions::interaction_write,
                 commands::runtime::open_comment_link,
                 resolve::prepare_audio,
+                video::prepare_video,
+                video::release_video,
                 analyze_track_loudness,
                 audio_cache::cache_track_audio,
                 audio_cache::get_audio_cache_settings,

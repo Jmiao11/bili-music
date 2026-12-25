@@ -24,6 +24,8 @@ const vueImports: Record<string, string[]> = {
   "ui/features/playback/components/QueueDrawerRow.vue": ["vue"],
   "ui/app/track-columns.ts": ["vue"],
   "ui/features/immersive/components/ImmersivePlayer.vue": ["vue"],
+  "ui/features/video/components/VideoLayer.vue": ["vue"],
+  "ui/features/video/components/VideoStage.vue": ["vue"],
   "ui/features/immersive/components/LyricsDisplay.vue": ["vue"],
   "ui/features/immersive/components/LyricsMatchPanel.vue": ["vue"],
   "ui/features/immersive/components/LyricsEmpty.vue": ["vue"],

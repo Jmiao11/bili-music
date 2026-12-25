@@ -11,6 +11,7 @@ import fixtureAiConnectionTestResult from "../tests/fixtures/contract/ai-connect
 import fixtureAudioCacheSettings from "../tests/fixtures/contract/audio-cache-settings.json";
 import fixtureAudioCacheUsage from "../tests/fixtures/contract/audio-cache-usage.json";
 import fixtureAudioResponse from "../tests/fixtures/contract/audio-response.json";
+import fixtureVideoResponse from "../tests/fixtures/contract/video-response.json";
 import fixtureBackgroundImage from "../tests/fixtures/contract/background-image.json";
 import fixtureCachedVideoPages from "../tests/fixtures/contract/cached-video-pages.json";
 import fixtureCandidate from "../tests/fixtures/contract/candidate.json";
@@ -234,6 +235,8 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   mini_player_ready: null,
   exit_mini_player: null,
   prepare_audio: fixtureAudioResponse,
+  prepare_video: fixtureVideoResponse,
+  release_video: null,
   analyze_track_loudness: 1,
   cache_track_audio: "sample",
   get_audio_cache_settings: fixtureAudioCacheSettings,
@@ -373,6 +376,10 @@ invoke("remove_collection_entry", { entryId: "reference", playlistId: "p" });
 // @ts-expect-error A summary cannot replace a complete collection snapshot.
 invoke("toggle_collection_favorite", { collection: { collectionId: 31, title: "summary only" } });
 invoke("get_ai_config");
+invoke("prepare_video", { bvId: "BV1234567890", cid: null, quality: 80, codecs: ["avc", "hevc", "av1"] });
+invoke("release_video");
+// @ts-expect-error 只允许播放器能探测的三种视频编码
+invoke("prepare_video", { bvId: "BV1234567890", codecs: ["vp9"] });
 invoke("record_play", trackInput);
 invoke("save_playback_state", playbackSomeInput);
 invoke("set_shortcuts", bindingsSomeInput);

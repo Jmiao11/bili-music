@@ -172,6 +172,12 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 - Node 的契约守卫不依赖安装 TypeScript；编译期用例由 npm run typecheck 检查。
 - 第三方事件及 Rust String 的业务枚举不在本批自动生成范围内。
 
+## 播放页视频
+
+桌面主窗调用 `prepare_video({ bvId, cid?, quality?, codecs })`。省略或传空的 `cid` 取默认分 P。`codecs` 列出设备支持的编码（`avc`、`hevc`、`av1`）。`quality` 省略、为空或为 0 时优先选不超过 1080P 的最高 H.264 档。手选档位不可用时向下取最近的可用档。
+
+`VideoResponse` 中的 `videoUrl` 是本机代理地址，`qualityId` 是实际档位。`qualities` 从高到低列出 `{ id, label, available, reason }`，仅不可用时给出原因。`muxed` 为真时只有当前混合流一档，画面仍须静音。新请求取代未完成的请求，`release_video()` 取消请求并撤销视频地址。两条命令都不改变音频播放。
+
 ## 命令的结果覆盖
 
 数组和 Record 使用元素 DTO 的 fixture；基本类型、null 不另造重复 JSON。下表与 CommandMap 一致。
@@ -186,6 +192,8 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `mini_player_ready` | `null` | null；不需要额外 fixture |
 | `exit_mini_player` | `null` | null；不需要额外 fixture |
 | `prepare_audio` | `AudioResponse` | DTO；`audio-response.json`；不需要额外 fixture |
+| `prepare_video` | `VideoResponse` | `video-response.json` |
+| `release_video` | `null` | 无需额外 fixture |
 | `analyze_track_loudness` | `number 或 null` | 基本类型或 null；不需要额外 fixture |
 | `cache_track_audio` | `string` | 基本类型；不需要额外 fixture |
 | `get_audio_cache_settings` | `AudioCacheSettings` | DTO；`audio-cache-settings.json`；不需要额外 fixture |

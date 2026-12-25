@@ -241,6 +241,70 @@ impl GuestPlayurlClient {
         })
     }
 
+    pub(crate) async fn video_data(
+        &self,
+        bvid: &str,
+        cid: Option<u64>,
+        auth: Option<&str>,
+    ) -> Result<crate::video::VideoData, String> {
+        let cancellation = AtomicBool::new(false);
+        let cookie = self.guest_cookie_header().await?;
+        let key = self.wbi_key(&cookie, &cancellation, false).await?;
+        let refresh = || self.wbi_key(&cookie, &cancellation, true);
+        let cid = match cid {
+            Some(cid) => cid,
+            None => {
+                fetch_view_with_http(
+                    &self.client,
+                    bvid,
+                    &cookie,
+                    &key,
+                    None,
+                    VIEW_URL,
+                    true,
+                    |request| send_with_guest_retry(request, "view", None),
+                    refresh,
+                )
+                .await?
+                .cid
+            }
+        };
+        let result = fetch_playurl_with_http(
+            &self.client,
+            bvid,
+            cid,
+            &cookie,
+            auth,
+            &key,
+            None,
+            PLAYURL_URL,
+            |request| send_with_guest_retry(request, "playurl", None),
+            refresh,
+        )
+        .await?;
+        result.data.ok_or_else(|| "视频没有可用的播放信息".into())
+    }
+
+    pub(crate) async fn probe_video(&self, stream: &DurlStream) -> Result<reqwest::Url, String> {
+        let mut hosts = FailedProbeHosts::default();
+        for candidate in ordered_candidates(stream.url_candidates()) {
+            let Ok(url) = reqwest::Url::parse(&normalize_url(candidate)) else {
+                continue;
+            };
+            let (host, skip) = hosts.candidate(url.as_str());
+            if skip || crate::proxy::validate_cdn_url(&url).is_err() {
+                continue;
+            }
+            match probe_media_url(&self.client, url.as_str(), true).await {
+                Ok(probe) if probe.looks_mp4() => return Ok(url),
+                Ok(_) => continue,
+                Err(error) if error == PLAYURL_RESTRICTED => return Err(error),
+                Err(_) => hosts.record_failure(host),
+            }
+        }
+        Err("视频线路不可用或不是 MP4".into())
+    }
+
     pub async fn pages(&self, bvid: &str) -> Result<Vec<VideoPage>, String> {
         let bvid = bvid.trim();
         if !is_valid_bvid(bvid) {
@@ -395,7 +459,7 @@ async fn first_working_audio_url<'a>(
             );
             continue;
         }
-        match probe_audio_url(client, candidate).await {
+        match probe_media_url(client, candidate, false).await {
             Ok(_probe) => {
                 #[cfg(debug_assertions)]
                 eprintln!(
@@ -452,7 +516,7 @@ async fn first_working_muxed_url(
             );
             continue;
         }
-        match probe_audio_url(client, candidate).await {
+        match probe_media_url(client, candidate, false).await {
             Ok(probe) => {
                 #[cfg(debug_assertions)]
                 eprintln!(
@@ -669,7 +733,10 @@ pub(crate) async fn send_with_guest_retry(
             }
             check_cancellation(cancellation)?;
             #[cfg(debug_assertions)]
-            eprintln!("[guest-retry] {name} attempt=2 reason={error}");
+            eprintln!(
+                "[guest-retry] {name} attempt=2 reason={}",
+                error.without_url()
+            );
             #[cfg(not(debug_assertions))]
             let _ = name;
             tokio::time::sleep(Duration::from_millis(300)).await;
@@ -876,6 +943,7 @@ where
         mixin_key,
         cancellation,
         VIEW_URL,
+        false,
         |request| send_with_guest_retry(request, "view", cancellation),
         refresh,
     )
@@ -889,6 +957,7 @@ async fn fetch_view_with_http<S, SF, R, RF>(
     mixin_key: &str,
     cancellation: Option<&AtomicBool>,
     request_url: &str,
+    video: bool,
     send: S,
     refresh: R,
 ) -> Result<ViewData, String>
@@ -899,9 +968,15 @@ where
     RF: std::future::Future<Output = Result<String, String>>,
 {
     let send = &send;
-    with_wbi_refresh(mixin_key, |key| async move {
-        fetch_view_once(client, bvid, cookie_header, &key, request_url, send).await
-    }, refresh, cancellation).await
+    with_wbi_refresh(
+        mixin_key,
+        |key| async move {
+            fetch_view_once(client, bvid, cookie_header, &key, request_url, video, send).await
+        },
+        refresh,
+        cancellation,
+    )
+    .await
 }
 
 async fn fetch_view_once<S, SF>(
@@ -910,6 +985,7 @@ async fn fetch_view_once<S, SF>(
     cookie_header: &str,
     mixin_key: &str,
     request_url: &str,
+    video: bool,
     send: &S,
 ) -> Result<ViewData, WbiAttemptError>
 where
@@ -947,6 +1023,9 @@ where
         WbiAttemptError::Fatal(format!("invalid Bilibili view response: {error}"))
     })?;
     if let Ok(value) = serde_json::from_slice(&body) {
+        if video && restricted_response(&value) {
+            return Err(WbiAttemptError::Fatal(PLAYURL_RESTRICTED.into()));
+        }
         if guest_voucher(&value) {
             return Err(WbiAttemptError::Fatal(GUEST_VOUCHER.into()));
         }
@@ -1083,7 +1162,7 @@ where
     .await
 }
 
-async fn fetch_playurl_with_http<S, SF, R, RF>(
+async fn fetch_playurl_with_http<T: serde::de::DeserializeOwned, S, SF, R, RF>(
     client: &reqwest::Client,
     bvid: &str,
     cid: u64,
@@ -1094,7 +1173,7 @@ async fn fetch_playurl_with_http<S, SF, R, RF>(
     request_url: &str,
     send: S,
     refresh: R,
-) -> Result<PlayurlEnvelope, String>
+) -> Result<PlayurlEnvelope<T>, String>
 where
     S: Fn(reqwest::RequestBuilder) -> SF,
     SF: std::future::Future<Output = Result<reqwest::Response, SendError>>,
@@ -1123,7 +1202,7 @@ where
     .await
 }
 
-async fn fetch_playurl_once<S, SF>(
+async fn fetch_playurl_once<T: serde::de::DeserializeOwned, S, SF>(
     client: &reqwest::Client,
     bvid: &str,
     cid: u64,
@@ -1132,7 +1211,7 @@ async fn fetch_playurl_once<S, SF>(
     mixin_key: &str,
     request_url: &str,
     send: &S,
-) -> Result<PlayurlEnvelope, WbiAttemptError>
+) -> Result<PlayurlEnvelope<T>, WbiAttemptError>
 where
     S: Fn(reqwest::RequestBuilder) -> SF,
     SF: std::future::Future<Output = Result<reqwest::Response, SendError>>,
@@ -1206,7 +1285,7 @@ where
         }
     }
     let parsed = async {
-        let envelope: PlayurlEnvelope = serde_json::from_slice(&body).map_err(|error| {
+        let envelope: PlayurlEnvelope<T> = serde_json::from_slice(&body).map_err(|error| {
             if auth_cookie.is_some() {
                 return "invalid Bilibili playurl response".to_owned();
             }
@@ -1332,18 +1411,26 @@ fn ordered_candidates(mut candidates: Vec<&str>) -> Vec<&str> {
     candidates
 }
 
-async fn probe_audio_url(client: &reqwest::Client, audio_url: &str) -> Result<ProbeResult, String> {
+async fn probe_media_url(
+    client: &reqwest::Client,
+    audio_url: &str,
+    video: bool,
+) -> Result<ProbeResult, String> {
     #[cfg(debug_assertions)]
     let started = Instant::now();
-    let response = client
+    let request = client
         .get(audio_url)
         .header(ACCEPT_ENCODING, "identity")
         .header(USER_AGENT, DESKTOP_USER_AGENT)
         .header(REFERER, BILIBILI_REFERER)
-        .header(RANGE, AUDIO_PROBE_RANGE)
-        .send()
-        .await
+        .header(RANGE, AUDIO_PROBE_RANGE);
+    let mut response = if video {
+        send_with_guest_retry(request, "video probe", None).await
+    } else {
+        request.send().await.map_err(SendError::Request)
+    }
         .map_err(|error| {
+            let SendError::Request(error) = error else { return "probe cancelled".to_owned() };
             let error = error.without_url();
             #[cfg(debug_assertions)]
             eprintln!("[stream-diag] probe host={} elapsed_ms={} bytes=0 Content-Length=<none> Content-Range=<none> error=audio URL probe request failed: {error}", stream_diag_host(audio_url), started.elapsed().as_millis());
@@ -1363,20 +1450,41 @@ async fn probe_audio_url(client: &reqwest::Client, audio_url: &str) -> Result<Pr
             .unwrap_or_else(|| "<none>".to_owned()),
     );
     let status = response.status();
+    if video && status.as_u16() == 412 {
+        return Err(PLAYURL_RESTRICTED.into());
+    }
     if status.as_u16() != 200 && status.as_u16() != 206 {
         #[cfg(debug_assertions)]
         eprintln!("[stream-diag] probe host={} elapsed_ms={} bytes=0 Content-Length={} Content-Range={} error=audio URL probe returned HTTP {status}", stream_diag_host(audio_url), started.elapsed().as_millis(), content_length, content_range);
         return Err(format!("audio URL probe returned HTTP {status}"));
     }
-    let bytes = response
-        .bytes()
+    // 部分线路忽略 Range 并返回整个视频，只取探测所需的前缀。
+    let bytes = if video {
+        let mut prefix = Vec::new();
+        while prefix.len() < 4096 {
+            let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|error| error.without_url().to_string())?
+            else {
+                break;
+            };
+            prefix.extend_from_slice(&chunk[..chunk.len().min(4096 - prefix.len())]);
+        }
+        if serde_json::from_slice(&prefix).is_ok_and(|body| restricted_response(&body)) {
+            return Err(PLAYURL_RESTRICTED.into());
+        }
+        prefix.into()
+    } else {
+        response.bytes()
         .await
         .map_err(|error| {
             let error = error.without_url();
             #[cfg(debug_assertions)]
             eprintln!("[stream-diag] probe host={} elapsed_ms={} bytes=<unknown> Content-Length={} Content-Range={} error=failed to read audio probe bytes: {error}", stream_diag_host(audio_url), started.elapsed().as_millis(), content_length, content_range);
             format!("failed to read audio probe bytes: {error}")
-        })?;
+        })?
+    };
     #[cfg(debug_assertions)]
     eprintln!("[stream-diag] probe host={} HTTP={} elapsed_ms={} bytes={} Content-Length={} Content-Range={}", stream_diag_host(audio_url), status.as_u16(), started.elapsed().as_millis(), bytes.len(), content_length, content_range);
     if bytes.is_empty() {
@@ -1428,7 +1536,7 @@ fn normalize_url(value: &str) -> String {
     }
 }
 
-fn is_valid_bvid(value: &str) -> bool {
+pub(crate) fn is_valid_bvid(value: &str) -> bool {
     value.len() == 12
         && value.starts_with("BV")
         && value[2..].bytes().all(|byte| byte.is_ascii_alphanumeric())
@@ -1511,10 +1619,10 @@ struct ViewPage {
 }
 
 #[derive(Deserialize)]
-struct PlayurlEnvelope {
+struct PlayurlEnvelope<T = PlayurlData> {
     code: i64,
     message: String,
-    data: Option<PlayurlData>,
+    data: Option<T>,
 }
 
 #[derive(Deserialize)]
@@ -1526,7 +1634,7 @@ struct PlayurlData {
 }
 
 #[derive(Debug, Deserialize)]
-struct DurlStream {
+pub(crate) struct DurlStream {
     #[serde(default, rename = "baseUrl")]
     base_url_camel: Option<String>,
     #[serde(default, rename = "base_url")]
@@ -1548,7 +1656,7 @@ struct DurlStream {
 }
 
 impl DurlStream {
-    fn url_candidates(&self) -> Vec<&str> {
+    pub(crate) fn url_candidates(&self) -> Vec<&str> {
         let mut candidates = Vec::new();
         if let Some(url) = self
             .base_url_camel
@@ -1725,6 +1833,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn video_restrictions_stop_before_signature_refresh() {
+        use serde_json::json;
+        for body in [
+            json!({"code":-352,"message":"wbi"}),
+            json!({"code":-412,"message":"wbi"}),
+            json!({"code":0,"data":{"v_voucher":"verify"}}),
+            json!({"code":0,"data":{"captcha":"verify"}}),
+        ] {
+            let send = |_: reqwest::RequestBuilder| async {
+                Ok(reqwest::Response::from(axum::http::Response::new(
+                    body.to_string(),
+                )))
+            };
+            let refresh = || async { panic!("must stop on restriction") };
+            let client = reqwest::Client::new();
+            let view = super::fetch_view_with_http(
+                &client,
+                "BV0000000001",
+                "",
+                "key",
+                None,
+                super::VIEW_URL,
+                true,
+                send,
+                refresh,
+            )
+            .await;
+            assert_eq!(view.err().as_deref(), Some(super::PLAYURL_RESTRICTED));
+            let result = super::fetch_playurl_with_http::<crate::video::VideoData, _, _, _, _>(
+                &client,
+                "BV0000000001",
+                1,
+                "",
+                None,
+                "key",
+                None,
+                super::PLAYURL_URL,
+                send,
+                refresh,
+            )
+            .await;
+            assert!(matches!(
+                result.err().as_deref(),
+                Some(super::PLAYURL_RESTRICTED | super::GUEST_VOUCHER)
+            ));
+        }
+    }
+
+    #[tokio::test]
     async fn account_playurl_merges_cookie_signs_fourk_and_stops_on_risk() {
         use serde_json::json;
         for body in [
@@ -1735,7 +1892,7 @@ mod tests {
             json!({"code":0,"geetest":{"challenge":"test"}}),
             json!({"code":0,"data":{"ga_data":"test"}}),
         ] {
-            let result = super::fetch_playurl_with_http(
+            let result = super::fetch_playurl_with_http::<super::PlayurlData, _, _, _, _>(
                 &reqwest::Client::new(),
                 "BV0000000001",
                 11,
@@ -1886,6 +2043,7 @@ mod tests {
                 "old-key",
                 Some(&cancellation),
                 "http://127.0.0.1/view",
+                false,
                 send,
                 refresh,
             )
@@ -1894,7 +2052,7 @@ mod tests {
                 assert_eq!(data.cid, 11);
             })
         } else {
-            super::fetch_playurl_with_http(
+            super::fetch_playurl_with_http::<super::PlayurlData, _, _, _, _>(
                 &client,
                 "BV0000000001",
                 11,

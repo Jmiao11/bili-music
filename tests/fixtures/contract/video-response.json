@@ -1,0 +1,1 @@
+{"videoUrl":"http://127.0.0.1:1234/video/sample","qualityId":80,"qualities":[{"id":112,"label":"1080P 高码率","available":false,"reason":"需要大会员"},{"id":80,"label":"1080P","available":true,"reason":""}],"muxed":false}

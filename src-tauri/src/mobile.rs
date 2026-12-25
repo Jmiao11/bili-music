@@ -8,7 +8,9 @@ pub(crate) const FILE_LATER: &str = "手机版还不能导入导出文件，正�
 /// 手机上还没做完的命令。前端点到时已经先提示，这里兜底，漏掉的入口也不会静默失败。
 fn unready(command: &str) -> Option<&'static str> {
     Some(match command {
-        "prepare_audio" | "cache_track_audio" | "analyze_track_loudness" => PLAY_LATER,
+        "prepare_audio" | "prepare_video" | "cache_track_audio" | "analyze_track_loudness" => {
+            PLAY_LATER
+        }
         "account_qr_generate" | "account_qr_poll" => LOGIN_LATER,
         "save_sync_config" | "set_sync_auto_settings" | "test_sync_connection" | "sync_now" => {
             SYNC_LATER
@@ -94,6 +96,7 @@ mod tests {
     fn unfinished_commands_have_a_reason_and_browsing_stays_available() {
         for command in [
             "prepare_audio",
+            "prepare_video",
             "account_qr_generate",
             "sync_now",
             "export_data",

@@ -32,6 +32,7 @@
     "../../ui/shared/timestamp.ts",
     "../../ui/features/pages/pages-state.ts",
     "../../ui/features/recent/recent-state.ts",
+    "../../ui/features/video/video-state.ts",
     "../../ui/store/state-store.ts",
     "../../ui/features/search/search-state.ts",
     "../../ui/features/search/header-search-state.ts",
@@ -91,6 +92,7 @@
     "../../ui/platform/media-adapter.ts",
     "../../ui/features/settings/settings-view.ts",
     "../../ui/features/playback/playback-settings-view.ts",
+    "../../ui/features/video/video-port.ts",
     "../../ui/features/recent/recent-controller.ts",
     "../../ui/app/mobile-routes.ts",
     "../../ui/shared/sheet.ts",
@@ -107,6 +109,7 @@
     "../../ui/mini/mini-player-projection.ts",
     "../../ui/mini/mini-lyrics.ts",
     "../../ui/mini/view-model.ts",
-    "../../ui/app/android.ts"
+    "../../ui/app/android.ts",
+    "../../ui/features/video/video-controller.ts"
   ]
 }

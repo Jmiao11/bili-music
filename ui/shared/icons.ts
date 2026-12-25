@@ -45,6 +45,7 @@ const PLUS = "M5 12h14M12 5v14";
 const MINUS = "M5 12h14";
 const TARGET = "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z";
 const EXTERNAL = "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6";
+const CAMERA = "m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z";
 const LEFT = "m15 18-6-6 6-6";
 const RIGHT = "m9 18 6-6-6-6";
 const DOWN = "m6 9 6 6 6-6";
@@ -93,6 +94,9 @@ const icons = {
   queueNext: line("M16 5H3M11 12H3M11 19H3M15 12v7l6-3.5z"),
   volume: line(SPEAKER),
   quality: line(SPEAKER),
+  // 视频。全屏选中是退出全屏
+  video: { off: line(CAMERA), on: filled(CAMERA) },
+  videoFull: { off: line("M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"), on: line("M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3") },
   // 歌词
   lyrics: line("M17 6H3M21 12H8M21 18H8M3 12v6"),
   currentLine: line(TARGET),

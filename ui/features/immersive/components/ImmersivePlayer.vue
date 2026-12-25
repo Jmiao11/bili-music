@@ -24,6 +24,10 @@ import { compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackProg
 import { markBackwards, trackDirection } from "../../playback/track-direction.ts";
 import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
+import VideoQualityMenu from "../../video/components/VideoQualityMenu.vue";
+import VideoStage from "../../video/components/VideoStage.vue";
+import type { VideoCallbacks } from "../../video/video-port.ts";
+import { videoQualityLabel, type VideoSnapshot } from "../../video/video-state.ts";
 
 const props = defineProps<{
   /** 手机版式：从播放条长成整屏，手势见下面「手机」一节。 */
@@ -42,6 +46,8 @@ const props = defineProps<{
   controls: PlaybackControls;
   lyrics: ApplicationSnapshot["lyricsDisplay"];
   callbacks: PlaybackCallbacks;
+  videoMode: VideoSnapshot;
+  videoCallbacks: VideoCallbacks;
 }>();
 
 const bv = computed(() => props.display.currentTrack.bvid);
@@ -157,6 +163,16 @@ watch(() => props.display.presentation.immersiveOpen, open => {
 watch(() => props.lyrics.matchPanelOpen, open => {
   if (open) { comments(false); setWords(true); }
 });
+
+/* 视频：默认关闭，没有网络时按钮说明原因。清晰度菜单从哪个按钮打开就挂在哪个按钮上。 */
+const videoOffline = computed(() => !props.videoMode.enabled && !props.videoMode.online);
+const videoLabel = computed(() => videoOffline.value ? "没有网络，看不了视频" : props.videoMode.enabled ? "关闭视频" : "视频");
+const lyricLine = computed(() => props.lyrics.lines[props.lyrics.activeIndex]?.text ?? "");
+const qualityAnchor = shallowRef<HTMLElement | null>(null);
+function chooseVideoQuality(anchor: EventTarget | null): void {
+  qualityAnchor.value = anchor as HTMLElement;
+  props.videoCallbacks.menu(!props.videoMode.menu);
+}
 
 function toggleOriginInfo(): void {
   originOpen.value = !originOpen.value;
@@ -335,7 +351,7 @@ function bindPhone(host: HTMLElement): void {
   stopDrag = bindDrag(host, {
     axis: "xy",
     start(axis, delta, target) {
-      if (target.closest(".bili-comments, .sheet-scrim, .lyrics-match, .lyrics-toolbar-row, .lyrics-calibration-tray")) return false;
+      if (props.videoMode.full || target.closest(".bili-comments, .sheet-scrim, .lyrics-match, .lyrics-toolbar-row, .lyrics-calibration-tray")) return false;
       if (axis === "x") {
         if (wordsOpen.value || !target.closest(".immersive-art-box, .immersive-track-copy")) return false;
         measurePhone();
@@ -399,6 +415,7 @@ const vSync = {};
       'is-moving': moving,
       'is-flying': flying,
       'is-long': primaryTitle.length > 17,
+      'is-video-full': videoMode.full,
     }"
     :style="{ '--dir': trackDirection(queue) }"
     :aria-hidden="!display.presentation.immersiveOpen"
@@ -411,7 +428,7 @@ const vSync = {};
       <div class="immersive-dim"></div>
     </div>
 
-    <div class="immersive-sheet" role="dialog" aria-modal="true" aria-labelledby="immersive-title" tabindex="-1">
+    <div class="immersive-sheet" role="dialog" aria-modal="true" aria-labelledby="immersive-title" tabindex="-1" :inert="videoMode.full || undefined">
       <header class="immersive-header">
         <DsButton id="close-immersive-button" class="immersive-close" aria-label="收起沉浸播放页" @click="callbacks.closeImmersive()">
           <Icon name="collapse" />收起
@@ -420,7 +437,7 @@ const vSync = {};
 
       <div class="immersive-content" :class="{ 'is-centered': isCenteredMode }">
         <div class="immersive-stage">
-          <div class="immersive-art-box" :onClick="mobile ? toggleWords : undefined">
+          <div class="immersive-art-box" :onClick="mobile ? toggleWords : undefined" :onDblclick="!mobile && videoMode.enabled ? () => videoCallbacks.full(true) : undefined">
             <div v-if="mobile" class="immersive-shade" aria-hidden="true"></div>
             <div v-for="{ side, track } in neighbors" :key="side" class="immersive-ghost" :class="side < 0 ? 'is-previous' : 'is-next'" aria-hidden="true"><CoverImage v-if="track" :src="track.thumbnailUrl" /></div>
             <div ref="art" class="immersive-art" :class="{ 'is-empty': !covers.length }">
@@ -440,6 +457,8 @@ const vSync = {};
               <div v-if="!covers.length" class="immersive-cover-fallback" aria-hidden="true">
                 <Icon name="music" />
               </div>
+              <VideoStage v-if="visible && videoMode.enabled" :video="videoMode" :callbacks="videoCallbacks" :playback="callbacks" :display="display" :title="primaryTitle" :artist="primaryArtist"
+                :poster="display.currentTrack.thumbnailUrl" :line="lyricLine" :suspended="!!mobile && wordsOpen && !videoMode.full" @quality="chooseVideoQuality" />
             </div>
           </div>
 
@@ -476,6 +495,7 @@ const vSync = {};
               @click="callbacks.favorite(display.currentTrack.actionTrack)"
             ><Icon :key="String(controls.immersiveFavorited)" name="playerFavorite" class="ds-icon-swap" :active="controls.immersiveFavorited" size="xl" /></DsIconButton>
             <DsIconButton id="immersive-add-playlist-button" label="加入歌单" :disabled="!display.currentTrack.actionTrack" @click="callbacks.addPlaylistImmersive(display.currentTrack.actionTrack)"><Icon name="add" size="xl" /></DsIconButton>
+            <DsIconButton v-if="visible && !mobile" id="immersive-video-button" :label="videoLabel" :class="{ 'is-active': videoMode.enabled }" :aria-pressed="videoMode.enabled" :aria-disabled="videoOffline || undefined" :disabled="!display.currentTrack.hasCurrent" @click="videoCallbacks.toggle()"><Icon name="video" :active="videoMode.enabled" size="xl" /></DsIconButton>
             <DsIconButton id="immersive-more-button" label="更多操作" aria-haspopup="menu" :disabled="!display.currentTrack.actionTrack" @click="openTrackContextMenu({ kind: 'player', title: primaryTitle, videoTitle: rawVideoTitle }, $event.currentTarget as HTMLElement)"><Icon name="more" size="xl" /></DsIconButton>
 
             <div v-if="visible && originOpen && (hasOriginDiff || video)" class="immersive-origin-card" role="region" aria-label="原始视频信息">
@@ -524,6 +544,7 @@ const vSync = {};
               <div class="immersive-time-row">
                 <span id="immersive-current-time">{{ timeline.currentTime }}</span>
                 <button v-if="visible" :ref="element => refs.immersiveQualityButton(element as HTMLButtonElement | null)" class="player-quality-button ds-micro" type="button" :aria-label="`音质：${qualityLabel}`" :title="display.audioQuality.isFallback ? compatibilityQualityHint : '当前音质'" aria-haspopup="menu" :aria-expanded="display.audioQualityMenu" :disabled="!display.currentTrack.hasCurrent" @click="callbacks.qualityToggle()" @keydown="callbacks.qualityKeydown($event)">{{ qualityLabel }}</button>
+                <DsButton v-if="visible && videoMode.enabled && videoMode.source" size="sm" variant="quiet" class="player-quality-button video-quality-button" :aria-label="`清晰度：${videoQualityLabel(videoMode)}`" title="当前清晰度" aria-haspopup="menu" :aria-expanded="videoMode.menu" @click="chooseVideoQuality($event.currentTarget)">{{ videoQualityLabel(videoMode) }}</DsButton>
                 <span id="immersive-duration">{{ timeline.duration }}</span>
               </div>
             </div>
@@ -551,8 +572,9 @@ const vSync = {};
               </button>
               <button type="button" v-bind="spoken('评论', replies)" :aria-pressed="showing" @click="comments(!showing)"><Icon name="comment" :active="showing" />{{ big(replies) || '评论' }}</button>
             </div>
-            <div v-if="mobile" class="immersive-dock" role="group" aria-label="歌词、评论和队列">
+            <div v-if="mobile" class="immersive-dock" role="group" aria-label="歌词、视频、评论和队列">
               <DsIconButton :class="{ 'is-on': wordsOpen }" :aria-pressed="wordsOpen" label="歌词" @click="setWords(!wordsOpen)"><Icon name="lyrics" :active="wordsOpen" /></DsIconButton>
+              <DsIconButton :class="{ 'is-on': videoMode.enabled }" :label="videoLabel" :aria-pressed="videoMode.enabled" :aria-disabled="videoOffline || undefined" :disabled="!bv" @click="videoCallbacks.toggle()"><Icon name="video" :active="videoMode.enabled" /></DsIconButton>
               <DsIconButton :label="spoken('评论', replies)['aria-label']" :disabled="!bv" @click="comments(true)"><Icon name="comment" /><small v-if="replies" class="ds-micro">{{ big(replies) }}</small></DsIconButton>
               <DsIconButton label="播放队列" @click="onQueue?.()"><Icon name="queue" /><i v-if="controls.shuffle || controls.loopMode === 'single'" class="immersive-mode-mark"><Icon :name="controls.shuffle ? 'shuffleMark' : 'loopOneMark'" /></i></DsIconButton>
             </div>
@@ -583,5 +605,6 @@ const vSync = {};
       <div class="immersive-hero-shadow"></div>
       <img class="immersive-hero-cover" referrerpolicy="no-referrer" :src="covers.at(-1)?.url" alt="" />
     </div>
+    <VideoQualityMenu v-if="videoMode.menu && qualityAnchor?.isConnected" :key="String(videoMode.full)" :anchor="qualityAnchor" :video="videoMode" :callbacks="videoCallbacks" />
   </section>
 </template>

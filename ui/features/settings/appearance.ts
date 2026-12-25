@@ -22,6 +22,7 @@ import { renderPlaybackSettingsSnapshot } from "../playback/playback-settings-vi
 import { renderPlaybackMediaSession } from "../playback/playback-display-view.ts";
 import { setPlaybackStatus } from "../playback/playback-messages.ts";
 import { playingIdentity } from "../../shared/track-utils.ts";
+import { videoCallbacks } from "../video/video-port.ts";
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
 type Unlisten = Awaited<ReturnType<TauriEventApi["listen"]>>;
 
@@ -934,7 +935,8 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.defaultPrevented) {
     if (event.target instanceof Element && event.target.closest('.ds-listbox, button[role="combobox"][aria-expanded="true"]')) return;
     if (immersivePlayer.classList.contains("is-open")) {
-      closeImmersive();
+      if (getApplicationStore().getState().video.full) videoCallbacks.full(false);
+      else closeImmersive();
       return;
     }
     const state = getApplicationStore().getState();

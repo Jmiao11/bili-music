@@ -187,6 +187,7 @@ async function checkDevelopment() {
           ["href", "./styles.css", "/styles.css"],
           ["href", "./styles/tracks.css", "/styles/tracks.css"],
           ["href", "./styles/immersive.css", "/styles/immersive.css"],
+          ["href", "./styles/video.css", "/styles/video.css"],
           ["href", "./styles/cover-strip.css", "/styles/cover-strip.css"],
           ["href", "./styles/home.css", "/styles/home.css"],
           ["href", "./styles/search.css", "/styles/search.css"],

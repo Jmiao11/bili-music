@@ -102,6 +102,21 @@ fn registered_for_ms(now: Instant, expires_at: Instant, ttl: Duration) -> u128 {
         .unwrap_or(0)
 }
 
+pub(crate) async fn proxy_video(
+    state: State<ProxyState>,
+    token: Path<String>,
+    request: Request<Body>,
+) -> Response<Body> {
+    let mut response = proxy_audio(state, token, request).await;
+    if response.status().is_success() {
+        response.headers_mut().insert(
+            CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("video/mp4"),
+        );
+    }
+    response
+}
+
 pub(crate) async fn proxy_audio(
     State(state): State<ProxyState>,
     Path(token): Path<String>,
@@ -1031,6 +1046,36 @@ mod tests {
             assert!(body.is_empty());
             assert!(state.streams.read().await.is_empty());
         });
+    }
+
+    #[test]
+    fn video_proxy_keeps_partial_content_and_cors() {
+        let (url, request, upstream) = test_upstream(b"HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Length: 2\r\nContent-Range: bytes 1-2/4\r\nConnection: close\r\n\r\nbc".to_vec());
+        tauri::async_runtime::block_on(async {
+            let response = super::proxy_video(
+                axum::extract::State(test_proxy_state(&url, false)),
+                axum::extract::Path("test-token".into()),
+                axum::http::Request::builder()
+                    .header(header::RANGE, "bytes=1-2")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "video/mp4");
+            assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes 1-2/4");
+            assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+            assert_eq!(
+                axum::body::to_bytes(response.into_body(), 2).await.unwrap(),
+                "bc"
+            );
+        });
+        assert!(request
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("\r\nrange: bytes=1-2\r\n"));
+        upstream.join().unwrap();
     }
 
     #[test]

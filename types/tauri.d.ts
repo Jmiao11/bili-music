@@ -14,6 +14,8 @@ interface TauriWindowHandle {
   isMinimized(): Promise<boolean>;
   minimize(): Promise<void>;
   toggleMaximize(): Promise<void>;
+  isFullscreen(): Promise<boolean>;
+  setFullscreen(fullscreen: boolean): Promise<void>;
   close(): Promise<void>;
   startDragging(): Promise<void>;
   startResizeDragging(direction: string): Promise<void>;

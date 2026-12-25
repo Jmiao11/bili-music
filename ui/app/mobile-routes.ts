@@ -5,6 +5,7 @@ import { closeLibraryModal } from "../features/library/library-ui.ts";
 import { closePagesModal } from "../features/pages/video-pages.ts";
 import { queueDrawerCallbacks, readQueueDrawerStage } from "../features/playback/queue-drawer.ts";
 import { playbackCallbacks } from "../features/playback/root-playback.ts";
+import { videoCallbacks } from "../features/video/video-port.ts";
 import { openSettings, setActiveView } from "../features/settings/appearance.ts";
 import type { SettingsCategory } from "../features/settings/settings-state.ts";
 import { closeTrackContextMenu, readTrackContextMenu } from "../features/tracks/track-context-menu.ts";
@@ -49,6 +50,8 @@ function closeTopLayer(run = true): boolean {
     [Boolean(readTrackContextMenu()), closeTrackContextMenu],
     [state.header.open, headerCallbacks.close],
     [audioQualityMenu, playbackCallbacks.qualityClose],
+    [state.video.menu, () => videoCallbacks.menu(false)],
+    [state.video.full, () => videoCallbacks.full(false)],
     [modalStages.pages.open, closePagesModal],
     [modalStages.library.open, closeLibraryModal],
     [Boolean(state.interactions.dialog), () => state.interactions.dialog && accountCallbacks.interactions.closeDialog()],
