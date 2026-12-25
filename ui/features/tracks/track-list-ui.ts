@@ -9,7 +9,7 @@ import type { LibraryDragHandlers, LibraryDragVisual, PageSelection, TrackRowMod
 import { getHomeSnapshot } from "../home/home.ts";
 import { homeFeeds, type HomeFeed } from "../home/home-view.ts";
 import { sortedChannel } from "../home/discover-content.ts";
-import { deletePlays, batchRemovePlaylistEntries, batchUnfavoriteEntries, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, playPlaylistEntry, projectLibraryLists, removeCollectionFromPlaylist, removeTrackFromPlaylist, toggleFavorite, toggleFavoriteCollection } from "../library/library-ui.ts";
+import { confirmLinkedRemoval, deletePlays, batchRemovePlaylistEntries, batchUnfavoriteEntries, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, playPlaylistEntry, projectLibraryLists, removeCollectionFromPlaylist, removeTrackFromPlaylist, toggleFavorite, toggleFavoriteCollection } from "../library/library-ui.ts";
 import type { BatchLibraryItem, BatchRemoveItem } from "../library/library-state.ts";
 import { createTrackActivationSession, observeTrackRow, suspendTrackRowLookup, unobserveTrackRow } from "../pages/video-pages.ts";
 import { libraryEntryMatch, libraryFilterTerms, libraryTitleParts, matchesLibraryTerms } from "../library/library-entry.ts";
@@ -49,7 +49,7 @@ type RowSession = {
   longPressTimer: number | null;
   longPressOrigin: { x: number; y: number } | null;
   suppressClick: boolean;
-  callbacks: Pick<TrackRowModel, "onBadgeNode" | "onNodes" | "onClick" | "onDoubleClick" | "onPlayNow" | "onMore" | "onContextMenu" | "onPointerDown" | "onPointerMove" | "onPointerEnd" | "onBadge" | "onQueueNext" | "onFavorite" | "onAdd" | "onRemove" | "onCapture" | "onDragStart" | "onDragOver" | "onDragLeave" | "onDrop" | "onDragEnd">;
+  callbacks: Pick<TrackRowModel, "onBadgeNode" | "onNodes" | "onClick" | "onDoubleClick" | "onPlayNow" | "onMore" | "onContextMenu" | "onPointerDown" | "onPointerMove" | "onPointerEnd" | "onBadge" | "onQueueNext" | "onSwipe" | "onFavorite" | "onAdd" | "onRemove" | "onCapture" | "onDragStart" | "onDragOver" | "onDragLeave" | "onDrop" | "onDragEnd">;
 };
 type Projection = {
   recent?: Snapshot["recent"];
@@ -69,6 +69,11 @@ type Projection = {
   rowsByKey: Map<string, { video: Readonly<CommandContract.TrackSnapshotInput>; entry?: Entry; playlistId: string }>;
 };
 
+/** 关联歌单要先说明后果，不能一滑到底直接移出。 */
+const swipeActions = {
+  favorites: { label: "取消喜欢", icon: "heart", full: true }, playlist: { label: "移除", icon: "minus", full: true },
+  linked: { label: "移除", icon: "minus", full: false }, recent: { label: "删除", icon: "trash", full: true },
+} as const;
 const noTerms: readonly string[] = [];
 const filteredLists = new Map<TrackListTarget, Projection>();
 const discoveryProjections: Partial<Record<Exclude<FeedTarget, "home">, Projection>> = {};
@@ -210,9 +215,10 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     : projection.source === "recent" ? queue.queueSource === "recent" ? queue.currentIndex : -1
     : queue.queueSource === projection.source ? queue.currentIndex : -1;
   const activeBvid = queue.queue[queueIndex]?.bvid.toLowerCase();
+  // 开始播放后榜单可能换了顺序，位置对不上时按 BV 找。
   const currentIndex = projection.library
     ? activeLibraryIndex(queue, projection.source, state.library.selectedPlaylistId, projection.library.entries)
-    : projection.source === "recent" ? projection.videos.findIndex(video => video.bvid.toLowerCase() === activeBvid) : queueIndex;
+    : projection.videos[queueIndex]?.bvid.toLowerCase() === activeBvid ? queueIndex : projection.videos.findIndex(video => video.bvid.toLowerCase() === activeBvid);
   const activeIndex = filterable && filter.terms.length ? projection.lastActiveIndex ?? currentIndex : currentIndex;
   projection.lastActiveIndex = activeIndex;
   const homeFeed = state.home.aiHasKey !== null && (Object.hasOwn(homeFeeds, projection.source) || projection.source === "recommendation" || projection.source === "channel");
@@ -394,6 +400,12 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
           onQueueNext: () => queueVideoNext(current.entry?.kind === "collection" ? libraryQueueEntries([current.entry])[0] : current.video),
           onFavorite: () => { void (current.entry?.kind === "collection" ? toggleFavoriteCollection(current.entry) : toggleFavorite(current.video)); },
           onAdd: () => current.entry?.kind === "collection" ? choosePlaylistAndAddCollection(current.entry) : choosePlaylistAndAdd(current.video),
+          onSwipe: () => {
+            const { entry, video, playlistId } = current;
+            if (current.scope === "recent") void deletePlays([video.bvid]);
+            else if (!playlistId) current.model?.onFavorite();
+            else confirmLinkedRemoval(playlistId, displaySongTitle(songTitle(video)), () => { void (entry?.kind === "collection" ? removeCollectionFromPlaylist(playlistId, entry.entryId) : removeTrackFromPlaylist(playlistId, video.bvid)); });
+          },
           onRemove: () => { void (current.entry?.kind === "collection" ? removeCollectionFromPlaylist(current.playlistId, current.entry.entryId) : removeTrackFromPlaylist(current.playlistId, current.video.bvid)); },
           onCapture: event => current.drag?.capture(event),
           onDragStart: event => current.drag?.start(event, current.index, key),
@@ -458,6 +470,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
       showPlayCount: !projection.library && !hit && projection.source !== "collection",
       showPubdate,
       playlistId: projection.library?.playlistId,
+      swipe: projection.recent ? swipeActions.recent : !projection.library ? undefined : !projection.library.playlistId ? swipeActions.favorites : linkedSource ? swipeActions.linked : swipeActions.playlist,
       dragClass, active, playing, batch, selected, selectionMode,
       titleParts, collectionHits, fromPlaylist: hit?.playlist.name, filterDragDisabled: Boolean(terms.length), localArtwork: !lookup,
       durationText, thumbnailSrc, playCountText, pubdateText,

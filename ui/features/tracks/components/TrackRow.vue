@@ -1,6 +1,9 @@
 <script lang="ts">
 import { defineComponent, h, onBeforeUnmount, withModifiers } from "vue";
 import Icon from "../../../app/components/Icon.vue";
+import { isMobile } from "../../../platform/viewport.ts";
+import { setFullSwipe } from "../../../shared/row-gestures.ts";
+import { swipeButton } from "../row-swipe.ts";
 import type { PropType } from "vue";
 import type { TrackRowModel } from "../track-list-model.ts";
 import { displayThumbnailUrl, formatDuration, displaySongTitle, songArtist, songTitle } from "../../../shared/track-utils.ts";
@@ -142,6 +145,12 @@ export default defineComponent({
         ...(pubdateCell ? [pubdateCell] : []),
         durationCell,
         h("span", { class: "track-actions" }, controls),
+        ...(isMobile() ? inMobileSelect
+          ? row.draggable ? [h("span", { class: "row-grip", "data-grip": "", "aria-hidden": "true" }, [h(Icon, { name: "grip", size: 20 })])] : []
+          : [h("span", { ref: (node: unknown) => setFullSwipe(node, row.swipe?.full ? () => row.onSwipe?.() : undefined), class: "row-swipe", "data-full": String(Boolean(row.swipe?.full)), "aria-hidden": "true" }, [
+            swipeButton("queueNext", "下一首播放", row.onQueueNext, Boolean(row.unavailableReason)),
+            ...(row.swipe ? [swipeButton(row.swipe.icon, row.swipe.label, () => row.onSwipe?.())] : []),
+          ])] : []),
       ]);
     };
   },

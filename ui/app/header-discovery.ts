@@ -5,6 +5,8 @@ import type { PillEvent, SearchTab } from "../features/search/header-search-stat
 import { clearSavedSearchHistory } from "../features/search/search.ts";
 import { playBvId, queueVideoNext } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, openSettings } from "../features/settings/appearance.ts";
+import { isMobile } from "../platform/viewport.ts";
+import { writeSearchDraft } from "../platform/draft-ports.ts";
 import { isBvId } from "../shared/track-utils.ts";
 import { pageCallbacks } from "./root-controls.ts";
 import { toggleSidebarPanel } from "./sidebar.ts";
@@ -35,7 +37,10 @@ function playBv(): void {
   const bvid = store().getState().header.query.trim();
   if (!isBvId(bvid)) return;
   close();
-  playBvId(bvid);
+  if (!isMobile()) { playBvId(bvid); return; }
+  // 手机没有单独的搜索表单，走它的提交流程，才有分 P 和合集的提示。
+  writeSearchDraft(bvid);
+  pageCallbacks.submit(new Event("submit", { cancelable: true }) as SubmitEvent);
 }
 
 function play(tracks: readonly CommandContract.SearchVideo[], index: number): void {
@@ -67,7 +72,9 @@ function inputKey(event: KeyboardEvent): void {
       else if (isBvId(header.query.trim())) playBv();
       else {
         const rows = visibleHeaderTracks(header);
-        if (rows.length) play(rows, Math.max(0, header.selected));
+        // 手机键盘上的「搜索」看完整结果，不直接播放第一首。
+        if (isMobile()) keywordSearch();
+        else if (rows.length) play(rows, Math.max(0, header.selected));
       }
       break;
     }

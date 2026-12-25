@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
-import { watch } from "vue";
+import { computed, onUnmounted, useTemplateRef, watch } from "vue";
+import { playerSheet } from "../../immersive/player-sheet.ts";
+import { bindDrag, flung } from "../../../shared/drag.ts";
+import { createSpring } from "../../../shared/spring.ts";
+import { songArtist, songTitle as trackTitle } from "../../../shared/track-utils.ts";
+import { neighborTrack } from "../neighbors.ts";
+import DsHit from "../../../shared/DsHit.vue";
 import DsIconButton from "../../../shared/DsIconButton.vue";
 import Icon from "../../../app/components/Icon.vue";
 import { showCoverColors } from "../cover-colors.ts";
@@ -12,7 +18,7 @@ import type { PlaybackCallbacks, PlaybackControls } from "../root-playback.ts";
 import { compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackProgress } from "../playback-display-view.ts";
 import type { QueueDrawerView } from "../queue-drawer-view.ts";
 import type { queueDrawerCallbacks } from "../queue-drawer.ts";
-const props = defineProps<{drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks;mainWindowRefs:typeof mainWindowRefs; display: ApplicationSnapshot["playbackDisplay"]; settings: ApplicationSnapshot["playbackSettings"]; queue: ApplicationSnapshot["playbackQueue"]; controls: PlaybackControls; callbacks: PlaybackCallbacks; status: string; matched: ApplicationSnapshot["lyricsDisplay"]["resolvedTrack"] }>();
+const props = defineProps<{ /** 手机：上滑展开播放页，左右滑切歌。 */ mobile?: boolean; drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks;mainWindowRefs:typeof mainWindowRefs; display: ApplicationSnapshot["playbackDisplay"]; settings: ApplicationSnapshot["playbackSettings"]; queue: ApplicationSnapshot["playbackQueue"]; controls: PlaybackControls; callbacks: PlaybackCallbacks; status: string; matched: ApplicationSnapshot["lyricsDisplay"]["resolvedTrack"] }>();
 const timeline = () => projectPlaybackProgress(props.display);
 const entry = () => props.queue.queue[props.queue.currentIndex];
 const group = () => entry()?.collection;
@@ -27,12 +33,59 @@ const qualityAriaLabel = () => {
   const label = qualityLabel();
   return label === "音质" ? label : `音质：${label}`;
 };
+
+/* ---- 手机：整条可以拖 ---- */
+const strip = useTemplateRef<HTMLElement>("strip");
+const neighbors = computed(() => props.mobile ? ([-1, 1] as const).map(side => ({ side, track: neighborTrack(props.queue, !props.controls.pagesHidden, side) })) : []);
+const slide = createSpring(value => { if (strip.value) strip.value.style.transform = value ? `translateX(${(value * 100).toFixed(2)}%)` : ""; }, () => {});
+function flick(velocity: number, width: number): void {
+  const at = slide.value, side = Math.abs(velocity) > 320 ? velocity < 0 ? 1 : -1 : at < -.3 ? 1 : at > .3 ? -1 : 0;
+  if (side && Math.sign(at) !== side) {
+    const known = neighbors.value.find(item => item.side === side)?.track, before = props.queue.currentIndex;
+    if (side < 0) { markBackwards(); props.callbacks.previous(); } else props.callbacks.next();
+    if (known && props.queue.currentIndex !== before) slide.drag(at + side);
+  }
+  slide.to(0, velocity / width);
+}
+let stopDrag: (() => void) | undefined;
+watch(() => props.mobile, on => {
+  stopDrag?.();
+  const host = document.getElementById("result");
+  if (!on || !host) return;
+  let from = 0;
+  stopDrag = bindDrag(host, {
+    axis: "xy",
+    start(axis, delta) {
+      if (axis === "x") { from = slide.value; return; }
+      if (delta > 0 || !props.queue.queue.length) return false;
+      from = playerSheet.grab();
+      props.callbacks.openImmersive();
+    },
+    move(delta, axis) {
+      if (axis === "x") slide.drag(from + delta / (strip.value?.offsetWidth || 1));
+      else playerSheet.drag(from - delta / host.offsetTop);
+    },
+    end(_delta, velocity, axis) {
+      if (axis === "x") { flick(velocity, strip.value?.offsetWidth || 1); return; }
+      const open = flung(playerSheet.value, -velocity, .3);
+      if (!open) props.callbacks.closeImmersive();
+      playerSheet.release(open ? 1 : 0, -velocity / host.offsetTop);
+    },
+    cancel(axis) {
+      if (axis === "x") { slide.to(0, 0); return; }
+      props.callbacks.closeImmersive();
+      playerSheet.release(0, 0);
+    },
+  });
+}, { flush: "post" });
+onUnmounted(() => { stopDrag?.(); slide.set(0); });
 </script>
 <template>
 <footer id="result" :ref="element => mainWindowRefs.result(element as HTMLElement|null)" class="player-bar panel" :style="{ '--dir': trackDirection(queue) }" aria-label="当前播放">
       <div class="now-playing">
-        <button id="open-immersive-cover-button" class="player-cover-button" type="button" aria-label="打开沉浸页与歌词" @click="callbacks.openImmersive()"><img id="thumbnail" alt="视频封面" width="40" height="40" referrerpolicy="no-referrer" :src="coverUrl()" /><Icon name="lyrics" class="player-cover-hint" :size="16" /></button>
-        <div class="track-copy">
+        <button id="open-immersive-cover-button" :inert="mobile || undefined" class="player-cover-button" type="button" aria-label="打开沉浸页与歌词" @click="callbacks.openImmersive()"><img id="thumbnail" alt="视频封面" width="40" height="40" referrerpolicy="no-referrer" :src="coverUrl()" /><Icon name="lyrics" class="player-cover-hint" :size="16" /></button>
+        <div ref="strip" class="track-copy">
+          <span v-for="{ side, track } in neighbors" :key="side" class="player-neighbor" :class="side < 0 ? 'is-previous' : 'is-next'" aria-hidden="true"><template v-if="track"><strong>{{ normalizeDisplayTitle(trackTitle(track)) }}</strong><small>{{ songArtist(track) }}</small></template></span>
           <strong id="title" :title="songTitle()"><span :key="songTitle()" class="ds-slide-in">{{ songTitle() }}</span></strong>
           <span class="player-subtitle">
             <span class="player-byline"><span :key="artist()" class="ds-slide-in"><span id="uploader">{{ artist() }}</span></span></span>
@@ -45,6 +98,7 @@ const qualityAriaLabel = () => {
             </span>
           </span>
         </div>
+        <DsHit v-if="mobile" label="打开播放页" @click="callbacks.openImmersive()" />
       </div>
 
       <div class="transport-area">

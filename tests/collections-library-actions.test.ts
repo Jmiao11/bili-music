@@ -25,6 +25,28 @@ test("collection open refreshes explicitly, coalesces concurrent id requests and
   assert.equal(h.store.getState().collection.hasMore, false); assert.equal(h.calls.length, 1);
 });
 
+test("切回合集时上一页还在路上：只认一次，后面的页照常加载", async () => {
+  const h = fixture(), all = collection(60), { collection: actions } = h.store.actions, now = () => h.store.getState().collection;
+  // 没有本地快照的合集，每页都要请求。
+  const page = (n: number) => ({ items: all.snapshot.items.slice((n - 1) * 20, n * 20).map(item => ({ ...item, playCount: null, pubdate: null })), total: 60, hasMore: n < 3, snapshot: null });
+  const asked = () => h.calls.map(call => (call.args as { page: number }).page), queued: number[] = [];
+  const extend = (items: readonly unknown[]) => { queued.push(items.length); };
+  let gate = deferred();
+  h.reply(async (_command, args) => (args as { page: number }).page === 1 ? page(1) : gate.promise);
+  actions.open({ kind: "collection", bvid: all.anchorBvid, id: 31 }, "测试合集", 60, "search", 0); await flush();
+  const leave = () => { const saved = now(); actions.close(); return saved; };
+  // 离开又切回，响应才到。
+  void actions.loadNextPage(extend); actions.resume(leave(), extend);
+  assert.equal(now().loading, true); assert.deepEqual(asked(), [1, 2], "同一页还在路上就等它");
+  gate.resolve(page(2)); await flush();
+  assert.equal(now().items.length, 40); assert.equal(now().hasMore, true, "后面还有一页"); assert.equal(now().loading, false); assert.deepEqual(queued, [20], "只接进队列一次");
+  // 离开期间响应就到了：那次作废，切回后重新请求。
+  gate = deferred(); void actions.loadNextPage(extend); const saved = leave();
+  gate.resolve(page(3)); await flush(); assert.equal(now().active, false);
+  actions.resume(saved, extend); await flush();
+  assert.deepEqual(asked(), [1, 2, 3, 3]); assert.equal(now().items.length, 60); assert.equal(now().hasMore, false); assert.deepEqual(queued, [20, 20]);
+});
+
 test("risk failure uses the local snapshot without automatic retry or probing another member", async () => {
   const h = fixture(); h.reply(async () => { throw Error("HTTP 412"); }); h.open(); await flush();
   const state = h.store.getState().collection;

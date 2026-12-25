@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 236,
+  "firstTrackchange": 237,
   "sequence": [
     {
       "action": "listen",
@@ -1428,6 +1428,12 @@
       "options": {
         "once": true
       }
+    },
+    {
+      "action": "listen",
+      "target": "matchMedia:(max-width: 760px)",
+      "type": "change",
+      "options": null
     },
     {
       "action": "dispatch",

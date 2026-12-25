@@ -10,11 +10,8 @@
   --accent-b: 153;
   --accent-rgb: var(--accent-r), var(--accent-g), var(--accent-b);
   --accent: rgb(var(--accent-rgb));
-  --accent-dim: rgba(var(--accent-rgb), 0.14);
   /* 保留原 hover 的 RGB 色差，默认精确得到 rgb(252, 138, 171)。 */
-  --accent-hover: rgb(calc(var(--accent-r) + 1), calc(var(--accent-g) + 24), calc(var(--accent-b) + 18));
   --radius: 14px;
-  --radius-sm: 11px;
   --glass-blur: 40px;
   --panel-alpha: 0;
   --background-dim: 0.9;
@@ -23,16 +20,10 @@
   --text-1: var(--text);
   --text-2: var(--text2);
   --text-3: var(--text3);
-  --play-btn-bg: var(--play-bg);
-  --play-btn-fg: var(--play-fg);
   --panel: var(--root);
-  --search-bg: rgba(0, 0, 0, 0.3);
-  --input-focus-border: color-mix(in srgb, var(--accent) 60%, transparent);
   --track-hover: rgba(255, 255, 255, 0.05);
   --nav-hover: rgba(255, 255, 255, 0.045);
   --track-line: rgba(255, 255, 255, 0.13);
-  --panel-raised: rgba(255, 255, 255, 0.035);
-  --line-strong: rgba(255, 255, 255, 0.12);
   --shadow: 0 18px 44px rgba(0, 0, 0, 0.22);
   --titlebar-height: 34px;
   --sidebar-width: 220px;
@@ -53,13 +44,10 @@
   /* 次要 / 辅助文字保留层级；在 2.5% 列表底色再叠 6% hover 时仍至少 4.5:1。 */
   --panel: var(--root);
   /* 普通边界加强至 12%，仍弱于 line-strong 的 14%。 */
-  --search-bg: rgba(0, 0, 0, 0.04);
   --track-hover: rgba(0, 0, 0, 0.035);
   --nav-hover: rgba(0, 0, 0, 0.04);
   --track-line: rgba(0, 0, 0, 0.1);
   /* 内层表面用 4% 灰，与灰白面板区分；保留既有 hover / 选中规则。 */
-  --panel-raised: rgba(0, 0, 0, 0.04);
-  --line-strong: rgba(0, 0, 0, 0.14);
   /* 阴影仅加强透明度至 16%，不改变原有偏移与模糊范围。 */
   --shadow: 0 18px 44px rgba(0, 0, 0, 0.16);
 }
@@ -69,12 +57,9 @@
   /* 内容区统一透明；不再读取用户保存的浓度，保留覆盖以免回落到深色底。 */
   --content-panel-alpha: 0;
   --panel: rgba(24, 24, 24, var(--panel-alpha));
-  --search-bg: var(--input);
   --track-hover: rgba(255, 255, 255, 0.045);
   --nav-hover: rgba(255, 255, 255, 0.04);
   --track-line: rgba(255, 255, 255, 0.12);
-  --panel-raised: rgba(255, 255, 255, 0.04);
-  --line-strong: rgba(255, 255, 255, 0.12);
   --shadow: 0 20px 54px rgba(0, 0, 0, 0.26);
 }
 
@@ -639,7 +624,7 @@ svg {
 .playback-notice.has-action { pointer-events: auto; border-radius: var(--ds-radius-lg); }
 .playback-notice.has-action button { margin-left: 8px; }
 /* 播放键靠右时，提示改为和播放栏右边对齐，不会伸出窗口。 */
-@media (max-width: 980px) {
+@media (min-width: 761px) and (max-width: 980px) {
   .playback-notice { right: var(--shell-inset); left: auto; translate: none; }
 }
 
@@ -761,12 +746,8 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
 :root[data-theme="image"] body::after { background: transparent; }
 
 /* The clip keeps an opaque viewport replica behind the sticky controls without sampling scrolling rows. */
-:root:not([data-theme="light"], [data-theme="image"]) { --sticky-divider: rgba(255, 255, 255, .08); }
-:root[data-theme="light"] { --sticky-divider: rgba(0, 0, 0, .06); }
 
 /* UI-2b: shared columns. */
-:root #app {
-}
 
 /* Independent floating surfaces. */
 /* Keep native window controls and the drag region above the full-window player. */
@@ -798,24 +779,23 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   --image-mask: var(--image-mask-base); --image-mask-color: 12,12,12;
 }
 :root[data-theme="image"][data-image-scheme="light"],
-:root[data-theme="image"] [data-image-region-scheme="light"] { color-scheme: light; --root: transparent; --bar: transparent;
+:root[data-theme="image"] [data-image-region-scheme="light"] { color-scheme: light; --root: transparent; 
   --text: #000; --text2: #080808; --text3: #101010; --line: rgba(0,0,0,.06); --line2: rgba(0,0,0,.06);
-  --input: rgba(0,0,0,.05); --hover: rgba(0,0,0,.05); --active: rgba(0,0,0,.08); --nav-active: rgba(0,0,0,.08);
-  --play-bg: #17181b; --play-fg: #fff; --danger: #260808; --on-danger: #fff;
+  --input: rgba(0,0,0,.05); --hover: rgba(0,0,0,.05); --active: rgba(0,0,0,.08); 
+  --danger: #260808; 
   --accent-text: color-mix(in srgb, var(--accent) 8%, #000); --primary-bg: color-mix(in srgb, var(--accent) 60%, #000); --on-accent: #fff; }
 :root[data-theme="image"][data-image-scheme="dark"],
-:root[data-theme="image"] [data-image-region-scheme="dark"] { color-scheme: dark; --root: transparent; --bar: transparent;
+:root[data-theme="image"] [data-image-region-scheme="dark"] { color-scheme: dark; --root: transparent; 
   --text: #fff; --text2: #fafafa; --text3: #f4f4f4; --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.14);
-  --input: rgba(255,255,255,.10); --hover: rgba(255,255,255,.06); --active: rgba(255,255,255,.09); --nav-active: rgba(255,255,255,.09);
-  --play-bg: #ecedef; --play-fg: #111214; --danger: #fff4f4; --on-danger: #111214;
+  --input: rgba(255,255,255,.10); --hover: rgba(255,255,255,.06); --active: rgba(255,255,255,.09); 
+  --danger: #fff4f4; 
   --accent-text: color-mix(in srgb, var(--accent) 4%, #fff); --primary-bg: var(--accent); --on-accent: #111214; }
 :root[data-theme="image"][data-image-scheme="light"] { --image-mask-color: 250,250,250; }
 :root[data-theme="image"][data-image-scheme="dark"][data-image-mode="uniform"] { --image-mask: max(.65,var(--image-mask-base)); }
 :root[data-theme="image"], :root[data-theme="image"] [data-image-region-scheme] {
-  --text-1: var(--text); --text-2: var(--text2); --text-3: var(--text3); --icon-color: var(--text2);
-  --play-btn-bg: var(--play-bg); --play-btn-fg: var(--play-fg); --badge-bg: var(--input); --badge-border: var(--line2);
-  --button-bg: var(--input); --button-border: var(--line2); --input-border: var(--line2);
-  --track-line: var(--line); --line-strong: var(--line2); --panel-raised: var(--hover); --search-bg: var(--input);
+  --text-1: var(--text); --text-2: var(--text2); --text-3: var(--text3);  
+  --input-border: var(--line2);
+  --track-line: var(--line); 
   --track-hover: var(--hover); --nav-hover: var(--hover); color: var(--text);
 }
 :root[data-theme="image"] #app, :root[data-theme="image"] #app * { text-shadow: none !important; }
@@ -860,7 +840,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 /* Playback positions follow the byline. Only the byline yields space to them. */
 /* Filled outline of Icon.vue's chevronDown at 12px, including its round caps. */
 #open-bilibili-bar-button:disabled { opacity: .4; cursor: default; }
-@media (max-width: 980px) {
+@media (min-width: 761px) and (max-width: 980px) {
   :root #app #result {
     --player-cover-size: var(--ds-touch);
     --play-size: var(--ds-touch);
@@ -1005,12 +985,8 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 :root[data-theme="dynamic"] #app {
   --hover: var(--dyn-tile-bg);
   --active: var(--dyn-tile-hover);
-  --nav-active: var(--dyn-tile-hover);
   --line: var(--dyn-border);
   --line2: var(--dyn-border-strong);
-  --home-tile-bg: var(--dyn-tile-bg);
-  --home-tile-hover: var(--dyn-tile-hover);
-  --home-hairline: var(--dyn-border);
 }
 
 /* Floating sidebar rail & translucent frosted playback dock over continuous content. */
@@ -1023,86 +999,13 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 }
 /* Ensure every scrollable view can scroll its final item cleanly above the floating player bar. */
 :root #app:has(.app-shell.immersive-open) .window-titlebar { margin-left: 0; }
-@media (max-width: 980px) {
+@media (min-width: 761px) and (max-width: 980px) {
   html:root { --player-bar-height: var(--ds-player-mobile); }
   :root #app .player-bar { grid-template-columns: minmax(0, 1fr) auto auto; padding-inline: 10px; gap: var(--ds-space-2); }
 }
 
-@media (max-width: 760px) {
-  html:root {
-    --nav-height: calc(var(--ds-player-mobile) + env(safe-area-inset-bottom));
-    --player-bottom: calc(var(--nav-height) + var(--ds-space-2));
-  }
-  #app:has(.window-titlebar--discover) { --titlebar-height: calc(var(--ds-player-mobile) + env(safe-area-inset-top)); }
-  :root #app .app-shell { grid-template-columns: minmax(0, 1fr); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
-  :root #app #sidebar {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: var(--ds-z-sidebar);
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    margin: 0;
-    height: var(--nav-height);
-    padding: var(--ds-space-1) env(safe-area-inset-right) calc(var(--ds-space-1) + env(safe-area-inset-bottom)) env(safe-area-inset-left);
-    border: 0;
-    border-top: 1px solid var(--ds-line);
-    border-radius: 0;
-    background: var(--ds-glass-tint);
-    -webkit-backdrop-filter: blur(var(--ds-glass-blur)) saturate(var(--ds-glass-saturate));
-    backdrop-filter: blur(var(--ds-glass-blur)) saturate(var(--ds-glass-saturate));
-    box-shadow: none;
-  }
-  :root #app #sidebar :is(.side-nav, .sidebar-foot) { display: contents; }
-  :root #app #sidebar :is(.brand, .nav-group-label, .sidebar-playlists, #sidebar-resize, #sidebar-toggle, #sidebar-sync-status, #sidebar-account-button) { display: none; }
-  :root #app #sidebar .nav-item { width: 100%; height: 100%; min-height: var(--ds-touch); padding: 0; flex-direction: column; justify-content: center; gap: 2px; border-radius: var(--ds-radius-sm); }
-  :root #app #sidebar .nav-item > span { display: block; font-size: var(--fs-xs); }
-  :root #app #sidebar .nav-item svg { width: var(--ds-space-5); height: var(--ds-space-5); }
-  :root #app #result { left: max(var(--shell-inset), env(safe-area-inset-left)); right: max(var(--shell-inset), env(safe-area-inset-right)); border-radius: var(--ds-radius-lg); }
-  :root #app .window-titlebar--discover {
-    display: flex;
-    gap: var(--ds-space-2);
-    margin: 0;
-    padding: env(safe-area-inset-top) var(--shell-inset) 0;
-  }
-  :root #app .window-titlebar--discover .window-titlebar-brand {
-    position: fixed;
-    top: auto;
-    bottom: calc(var(--player-height) + var(--ds-space-2));
-    left: 50%;
-    z-index: var(--ds-z-toast);
-    max-width: calc(100vw - var(--ds-space-6));
-    transform: translateX(-50%) scale(1);
-  }
-  :root #app .window-titlebar--discover .window-titlebar-brand:not([data-pill-kind]) {
-    transform: translateX(-50%) scale(.86);
-  }
-  :root #app .window-titlebar--discover .titlebar-status-slot--active {
-    max-width: calc(100vw - var(--ds-space-10));
-  }
-  :root #app .window-titlebar--discover :is(.window-titlebar-spacer, .window-utility-controls),
-  :root #app:has(.app-shell.immersive-open) .window-titlebar { display: none; }
-  #app .window-titlebar--discover .window-titlebar-trailing { flex: 1; min-width: 0; }
-
-  :root #app #sidebar .nav-item.is-playlist-detail { color: var(--text); background: var(--nav-active); }
-  :root #app #sidebar .nav-item.is-playlist-detail svg { color: var(--accent-text); }
-
-  :root #app .playback-notice { max-width: calc(100vw - var(--ds-space-6)); }
-
-  #app:has(#view-search.is-active) { --titlebar-height: env(safe-area-inset-top); }
-}
-
-@media (max-width: 760px) and (max-height: 520px) {
-  :root #app:has(input:focus) { --player-height: 0px; }
-  :root #app:has(input:focus) .main-panel { -webkit-mask-image: none; mask-image: none; }
-  :root #app:has(input:focus) :is(#sidebar, #result) { display: none; }
-}
-
 /* 账号入口与扫码登录弹窗 */
 
-@media (max-width: 760px) {
-  :root #app #sidebar #sidebar-bili-favorites { display: none; }
-
-}
 @media (pointer: coarse) {
   :root #app :is(#sidebar-bili-favorites, #import-playlist-button) { min-height: var(--ds-touch); min-width: var(--ds-touch); }
 

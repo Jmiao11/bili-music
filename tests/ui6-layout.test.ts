@@ -165,11 +165,11 @@ test("悬浮播放栏优先保证歌曲信息宽度，主滚动区末项可完�
   assert.match(page, /padding: 0 var\(--page-inset\) calc\(var\(--player-height\) \+ var\(--ds-space-8\)\)/);
 });
 
-test("mobile folders reuse the six-slot navigation, responsive grid and following track layout", () => {
-  const css = readFileSync(new URL("../ui/styles.css", import.meta.url), "utf8");
-  const mobile = css.slice(css.indexOf("@media (max-width: 760px)"));
-  assert.match(mobile, /#sidebar\s*\{[^}]*grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\)/);
-  assert.match(mobile, /#sidebar #sidebar-bili-favorites\s*\{\s*display: none/);
+test("phone layout uses four tabs, one stylesheet and tokens for touch sizes", () => {
+  const mobile = readFileSync(new URL("../ui/styles/mobile.css", import.meta.url), "utf8");
+  assert.match(mobile, /\.mobile-tabs \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
+  assert.match(mobile, /--safe-top: env\(safe-area-inset-top, 0px\);\s*--safe-bottom: env\(safe-area-inset-bottom, 0px\);/);
+  assert.match(readFileSync(new URL("../ui/index.html", import.meta.url), "utf8"), /mobile\.css" media="\(max-width: 760px\)"/);
   assert.match(readFileSync(new URL("../ui/styles/library.css", import.meta.url), "utf8"), /\.folder-cards \{ grid-template-columns: repeat\(auto-fill, minmax\(312px, 1fr\)\);/);
   const tracks = readFileSync(new URL("../ui/styles/tracks.css", import.meta.url), "utf8");
   assert.match(tracks, /\n\.track-row \{[^}]*height: var\(--ds-row-mobile\);/);

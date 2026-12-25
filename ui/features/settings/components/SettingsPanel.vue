@@ -2,6 +2,7 @@
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { HomeSnapshot } from "../../../store/app-state.ts";
 import type { SettingsControls } from "../settings-controls.ts";
+import { settingsCategories as categories } from "../settings-categories.ts";
 import type { SettingsCategory, SettingsSnapshot } from "../settings-state.ts";
 import type { SettingsCallbacks } from "../root-settings.ts";
 import type { AccountSnapshot } from "../../account/account-state.ts";
@@ -30,21 +31,6 @@ const props = defineProps<{
   aiConfigured?: boolean;
   account?: AccountSnapshot;
 }>();
-
-const categories: readonly Readonly<{
-  id: SettingsCategory;
-  label: string;
-  subtitle: string;
-  icon: "palette" | "volume" | "sparkles" | "keyboard" | "cloud" | "shield" | "info";
-}>[] = [
-  { id: "appearance", label: "外观", subtitle: "主题风格、强调色与背景图", icon: "palette" },
-  { id: "playback", label: "播放与音频", subtitle: "音质、响度、进度与音频缓存", icon: "volume" },
-  { id: "ai", label: "AI 推荐", subtitle: "大模型接口与 API Key 配置", icon: "sparkles" },
-  { id: "shortcuts", label: "快捷键", subtitle: "后台全局播放与音量控制", icon: "keyboard" },
-  { id: "sync", label: "云同步", subtitle: "WebDAV 资料库与自动同步", icon: "cloud" },
-  { id: "data", label: "数据与隐私", subtitle: "数据备份与本地记录清理", icon: "shield" },
-  { id: "about", label: "关于", subtitle: "版本信息、检查更新与开源许可", icon: "info" },
-];
 
 function currentCategory(): SettingsCategory {
   return props.state.session.activeCategory ?? "appearance";
@@ -80,6 +66,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
 </script>
 <template>
   <div class="settings-page" :class="{ 'is-mobile-detail': state.session.mobileDetailOpen }">
+    <slot v-if="!state.session.mobileDetailOpen" name="mobile" />
     <header class="settings-page-head">
       <div class="settings-page-head-start">
         <DsIconButton

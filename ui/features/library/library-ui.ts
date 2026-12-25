@@ -134,7 +134,7 @@ function playlistMeta({ items, linkedSource }: Readonly<{ items: LibrarySnapshot
 
 function libraryBindings(): LibraryBindings {
   const actions = getApplicationStore().actions.library;
-  return { choosePlaylist: actions.choosePlaylist, closeModal: actions.closeModal, submitName: actions.submitName, submitDelete: actions.submitDelete, submitChoose: actions.submitChoose, createAndAdd: actions.createAndAdd, submitImport: actions.submitImport, submitPurge: () => actions.submitPurge(), setModalName: actions.setModalName, setModalLink: actions.setModalLink };
+  return { choosePlaylist: actions.choosePlaylist, closeModal: actions.closeModal, submitName: actions.submitName, submitDelete: () => { if (getLibrarySnapshot().session.data.mode !== "exclude") return actions.submitDelete(); actions.closeModal(); confirmedRemoval?.(); return Promise.resolve(); }, submitChoose: actions.submitChoose, createAndAdd: actions.createAndAdd, submitImport: actions.submitImport, submitPurge: () => actions.submitPurge(), setModalName: actions.setModalName, setModalLink: actions.setModalLink };
 }
 function getLibraryActions() {
   getPlaybackMessagesActions();
@@ -205,6 +205,14 @@ function batchUnfavoriteEntries(items: readonly BatchLibraryItem[]): Promise<num
 function batchRemovePlaylistEntries(id: string, items: readonly BatchRemoveItem[]): Promise<number> { return removeWithUndo(id, () => getLibraryActions().batchRemoveFromPlaylist(id, items)); }
 function importFavoritePlaylist(): void { getLibraryActions().showImport(); }
 function openPurgeUnavailableTracksModal(): Promise<void> { return getLibraryActions().showPurge(); }
+let confirmedRemoval: (() => void) | null = null;
+/** 从关联歌单移出前先说明后果；自建歌单直接移出，靠撤销兜底。 */
+function confirmLinkedRemoval(id: string, title: string, remove: () => void): void {
+  const playlist = getLibrarySnapshot().playlists.find(item => item.id === id);
+  if (!playlist?.linkedSource) { remove(); return; }
+  confirmedRemoval = remove;
+  getLibraryActions().openModal("delete", "移出歌单", `以后自动更新时，「${title}」也不会再加回来。`, { playlist, mode: "exclude", primaryLabel: "移出" });
+}
 function removeTrackFromPlaylist(id: string, bvid: string): Promise<void> { return removeWithUndo(id, () => getLibraryActions().removeTrack(id, bvid)); }
 function toggleFavoriteCollection(entry: DeepReadonly<CommandContract.LibraryCollection>): Promise<void> { return removeWithUndo(null, () => getLibraryActions().toggleCollectionFavorite(entry)); }
 function choosePlaylistAndAddCollection(entry: DeepReadonly<CommandContract.LibraryCollection>): void { getLibraryActions().showCollectionChoose(entry); }
@@ -227,4 +235,4 @@ function copySelectedPlaylistSource(): void {
 }
 function openSelectedPlaylistSource(): void { void getLibraryActions().openPlaylistSource(); }
 
-export { deletePlays, batchRemovePlaylistEntries, batchUnfavoriteEntries, cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, choosePlaylistAndAddBatch, clearLibraryUnavailable, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };
+export { confirmLinkedRemoval, deletePlays, batchRemovePlaylistEntries, batchUnfavoriteEntries, cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, choosePlaylistAndAddBatch, clearLibraryUnavailable, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };

@@ -3,6 +3,7 @@ import { computed, ref, useTemplateRef, watch, onMounted, shallowRef } from "vue
 import DsButton from "../../shared/DsButton.vue";
 import DsIconButton from "../../shared/DsIconButton.vue";
 import Icon from "../../app/components/Icon.vue";
+import { vSheet } from "../../shared/sheet.ts";
 import CommentItem from "./CommentItem.vue";
 import type { Comment, InteractionCallbacks, InteractionSnapshot } from "./interaction-state.ts";
 
@@ -59,7 +60,7 @@ onMounted(focusDrawer);
 watch(() => props.state.open, focusDrawer, { flush: "post" });
 </script>
 <template>
-  <section class="bili-comments" aria-label="视频评论" @keydown.esc.stop.prevent="picker ? picker = false : close()">
+  <section class="bili-comments" v-sheet="{ close }" aria-label="视频评论" @keydown.esc.stop.prevent="picker ? picker = false : close()">
     <header>
       <strong class="ds-label">评论 <span v-if="page">{{ page.total }}</span></strong>
       <div class="ds-seg" role="group" aria-label="评论排序">

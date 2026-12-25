@@ -162,3 +162,15 @@ test("collection list failure shows a manual retry without advancing the page", 
   assert.equal(h.store.getState().collection.page, 1);
   assert.equal(h.doc.querySelectorAll("#collection-results li").length, 1);
 }));
+
+test("榜单换了顺序，高亮仍跟着正在播放的歌", () => run(async h => {
+  const items = [1, 2, 3].map(track), list = await seed(h, "ranking", items);
+  await h.fire(list.children[1].querySelector(".track")!, "click", { detail: 1 }); await h.microtasks();
+  const lit = () => [...h.doc.querySelectorAll('#home-ranking-list .track[aria-current="true"]')].map(node => (node as HTMLElement).dataset.bvid);
+  assert.deepEqual(lit(), [items[1].bvid]);
+  h.reply(command => command === "get_ai_config" ? Promise.resolve({ hasKey: false }) : responses([items[2], items[0], items[1]])(command));
+  await h.advance(60000); // 手动刷新有一分钟冷却
+  await h.home.loadHomeRanking({ forceRefresh: true }); await h.microtasks();
+  assert.equal(h.doc.querySelector<HTMLElement>("#home-ranking-list .track")?.dataset.bvid, items[2].bvid, "榜单确实换了顺序");
+  assert.deepEqual(lit(), [items[1].bvid]);
+}));

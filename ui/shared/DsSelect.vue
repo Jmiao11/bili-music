@@ -1,5 +1,6 @@
 <script lang="ts">
-import { defineComponent, h, mergeProps, type PropType } from "vue";
+import { defineComponent, h, mergeProps, onBeforeUnmount, type PropType } from "vue";
+import { registerSheet } from "./sheet.ts";
 import { SelectContent, SelectItem, SelectItemText, SelectPortal, SelectRoot, SelectTrigger, SelectValue, SelectViewport, type AcceptableValue } from "reka-ui";
 
 type Option = Readonly<{ value: string; label: string; title?: string; disabled?: boolean }>;
@@ -22,8 +23,15 @@ export default defineComponent({
     function change(value: AcceptableValue | AcceptableValue[]) {
       if (typeof value === "string" && value !== props.value) emit("change", value);
     }
+    let unregister: (() => void) | null = null;
+    // 系统返回键关掉展开的列表，和按 Esc 走同一条路。
+    function opened(open: boolean): void {
+      unregister?.();
+      unregister = open ? registerSheet(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))) : null;
+    }
+    onBeforeUnmount(() => unregister?.());
     return () => h(SelectRoot, {
-      modelValue: props.value, disabled: props.disabled, "onUpdate:modelValue": change,
+      modelValue: props.value, disabled: props.disabled, "onUpdate:modelValue": change, "onUpdate:open": opened,
     }, {
       default: () => [
         h(SelectTrigger, mergeProps(attrs, { class: props.menu ? "ds-menu-trigger" : "ds-select ds-body", value: props.value, disabled: props.disabled }), {

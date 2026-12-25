@@ -4,9 +4,10 @@ import { pathToFileURL } from "node:url";
 
 type Theme = "dark" | "light" | "dynamic";
 type TokenValue = string | Record<Theme, string>;
-type Token = { name: string; value: TokenValue; usage: string; fallback?: string };
+type Token = { name: string; value: TokenValue; usage: string; fallback?: string; /** 手机上换成的值。 */ mobile?: string };
 type TypeStyle = {
   name: string; fontSize: string; lineHeight: string; fontWeight: number; usage: string;
+  mobile?: { fontSize: string; lineHeight: string };
 };
 
 const sharedFamilies = ["spacing", "radius", "size", "material", "zIndex", "duration", "easing"] as const;
@@ -22,6 +23,7 @@ type Design = Record<typeof sharedFamilies[number] | "shadow", { tokens: Token[]
 const jsonFile = new URL("../../docs/design/system/tokens.json", import.meta.url);
 const cssFile = new URL("../../ui/styles/ds-tokens.css", import.meta.url);
 const runtimeFile = new URL("../../ui/styles/ds-tokens.runtime.css", import.meta.url);
+const mobileFile = new URL("../../ui/styles/ds-tokens.mobile.css", import.meta.url);
 const settingsFile = new URL("../../ui/features/settings/settings-state.ts", import.meta.url);
 
 function renderAccentPresets({ color }: Design, newline: string) {
@@ -84,6 +86,17 @@ export function renderDesignTokens(design: Design) {
   ].join("\n\n") + "\n";
 }
 
+/** 手机的字号和尺寸。主窗按宽度加载，迷你窗不用。 */
+export function renderMobileTokens(design: Design) {
+  const sizes = sharedFamilies.flatMap(family => design[family].tokens).flatMap(({ name, mobile }) => mobile ? [[name, mobile] as const] : []);
+  const styles = design.type.groups.flatMap(group => group.styles).flatMap(({ name, mobile }) => mobile ? [[name, mobile] as const] : []);
+  return [
+    "/* 由 docs/design/system/tokens.json 生成，勿手改 */",
+    ":root {\n" + [...sizes, ...styles.map(([name, { fontSize }]) => ["font-" + name, fontSize] as const)].map(([name, value]) => "  --ds-" + name + ": " + value + ";").join("\n") + "\n}",
+    ...styles.map(([name, { fontSize, lineHeight }]) => ".ds-" + name + " { font-size: " + fontSize + "; line-height: " + lineHeight + "; }"),
+  ].join("\n") + "\n";
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   assert.ok(args.length === 0 || (args.length === 1 && args[0] === "--check"),
@@ -98,6 +111,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const outputs = [
     [cssFile, css],
     [runtimeFile, runtime],
+    [mobileFile, renderMobileTokens(design)],
     [settingsFile, settings.replace(presetBlock, () => renderAccentPresets(design, newline))],
   ] as const;
   for (const [file, content] of outputs) {

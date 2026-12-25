@@ -8,6 +8,7 @@ import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/roo
 import { clearTrackSelection, installTrackSelection, readTrackSelection } from "../features/tracks/track-selection.ts";
 import { readApplicationStore } from "../store/application-store.ts";
 import {finishPagesTransition} from "../features/pages/pages-view.ts";
+import { initializeMobileRoutes } from "./mobile-routes.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
 import { installSettingsCallbacks, installSyncCompletedCallback } from "../features/settings/root-settings.ts";
 import { readHomeHintDraft, readSearchDraft, writeSearchDraft } from "../platform/draft-ports.ts";
@@ -579,6 +580,7 @@ function installSyncEvents(): void {
 }
 
 queueMicrotask(installSyncEvents);
+initializeMobileRoutes();
 emitCurrentTrackChanged();
 
 export {};

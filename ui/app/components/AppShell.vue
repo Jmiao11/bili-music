@@ -6,6 +6,7 @@ import { playerQualityRefs, type mainWindowRefs } from "../../platform/main-wind
 import type { draftBindings } from "../../platform/draft-ports.ts";
 import type { QueueDrawerView } from "../../features/playback/queue-drawer-view.ts";
 import type { queueDrawerCallbacks } from "../../features/playback/queue-drawer.ts";
+import { mobileBack, showMobileTab, type MobilePresentation } from "../mobile-nav.ts";
 import type { ShellProjection } from "../shell-projection.ts";
 import type { ShellStages, SidebarPresentation } from "../shell-stages.ts";
 import type { DynamicBackgroundPresentation, ImageForegroundPresentation } from "../../features/settings/dynamic-background.ts";
@@ -57,14 +58,20 @@ import { closeTrackContextMenu, type TrackContextMenuState } from "../../feature
 import CollectionSource from "../../features/collections/components/CollectionSource.vue";
 import CollectionToolbar from "../../features/collections/components/CollectionToolbar.vue";
 import DynamicBackground from "../../features/settings/components/DynamicBackground.vue";
+import HeaderSearchPopover from "../../features/search/components/HeaderSearchPopover.vue";
 import WindowTitlebar from "./WindowTitlebar.vue";
 import { headerCallbacks } from "../header-discovery-port.ts";
 import DsDialog from "../../shared/DsDialog.vue";
 import DsIconButton from "../../shared/DsIconButton.vue";
 import DsPageHead from "../../shared/DsPageHead.vue";
+import MobileMe from "../../features/account/components/MobileMe.vue";
+import MobileLibrary from "../../features/library/components/MobileLibrary.vue";
+import MobileNavBar from "./MobileNavBar.vue";
+import MobileTabs from "./MobileTabs.vue";
 import ResizeHotspots from "./ResizeHotspots.vue";
 import Icon from "./Icon.vue";
 import Sidebar from "./Sidebar.vue";
+import { projectAudioQualityLabel } from "../../features/playback/playback-display-view.ts";
 import { formatLocalDate } from "../../shared/timestamp.ts";
 import { displaySongTitle, normalizeDisplayTitle, songTitle } from "../../shared/track-utils.ts";
 
@@ -80,6 +87,8 @@ const libraryColumns = ["uploader", "added", "duration"] as const;
 const collectionColumns = ["duration"] as const;
 
 const props = defineProps<{
+  /** 手机宽度下才有；桌面端为空，下面的手机部分都不渲染。 */
+  mobile?: MobilePresentation | null;
   drawer: QueueDrawerView;
   drawerCallbacks: typeof queueDrawerCallbacks;
   contextMenu: TrackContextMenuState | null;
@@ -129,7 +138,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
     <link rel="stylesheet" :href="tokensHref" />
     <DynamicBackground :model="background" />
     <div class="window-background-overlay" aria-hidden="true"></div>
-    <WindowTitlebar :data-image-region-scheme="snapshot.playbackDisplay.presentation.immersiveOpen ? undefined : foreground?.regions.titlebar"
+    <WindowTitlebar :mobile="!!mobile" :data-image-region-scheme="snapshot.playbackDisplay.presentation.immersiveOpen ? undefined : foreground?.regions.titlebar"
       :maximized="maximized" :status="snapshot.playbackMessages.status" :error="snapshot.playbackMessages.notice.kind === 'error' && snapshot.playbackMessages.notice.visible"
       :model="snapshot.header" :history="snapshot.search.history" :library="snapshot.library" :hot="snapshot.home.ranking" :callbacks="headerCallbacks" :immersive="snapshot.playbackDisplay.presentation.immersiveOpen" :current-view="shell.currentView" />
     <div v-if="snapshot.settings.sync.exitSyncing" id="sync-exit-notice" role="status">正在同步，最多 10 秒…</div>
@@ -139,7 +148,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
     <div class="app-shell" :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
       <Sidebar :data-image-region-scheme="foreground?.regions.sidebar" :model="sidebar" :current-view="shell.currentView" :playlists="snapshot.library.playlists" :selected-playlist-id="snapshot.library.selectedPlaylistId" :playlist-detail="snapshot.library.view.playlistDetail" :on-playlist="pageCallbacks.playlist" :on-folders="pageCallbacks.browseFolders" :folders-open="snapshot.library.view.biliFavoritesOpen" :sync="shell.sync" :on-sync="settingsCallbacks.syncNow" :account="snapshot.account" :on-account="accountCallbacks.open" />
 
-      <main :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'queue-drawer-sliding': !drawer.stage.hidden, 'queue-drawer-open': drawer.stage.open, 'queue-drawer-reserved': drawer.stage.opening || drawer.stage.open }" aria-labelledby="queue-heading">
+      <main :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'is-pushed': mobile && mobile.depth > 1, 'is-scrolled': mobile?.scrolled, 'queue-drawer-sliding': !drawer.stage.hidden, 'queue-drawer-open': drawer.stage.open, 'queue-drawer-reserved': drawer.stage.opening || drawer.stage.open }" aria-labelledby="queue-heading">
         <section id="view-home" :ref="node => mainWindowRefs.homeViewport(node as HTMLElement | null)" class="view" :class="{ 'is-active': shell.currentView === 'home', 'library-view library-search-view': feed }" :hidden="shell.currentView !== 'home'" :data-home-mode="shell.homeMode" :onScroll="shell.libraryFilter.scope.startsWith('home:') && shell.libraryFilter.terms.length ? libraryFilterCallbacks.scroll : undefined">
           <div class="home-stage">
             <DsPageHead v-sync id="home-head" title-id="home-title" :title="shell.homeTitle" :meta="snapshot.home.aiHasKey !== null ? shell.homeGuestUpdated : shell.homeSubtitle" :hidden="snapshot.home.view.section !== null || snapshot.home.channelDetail">
@@ -209,6 +218,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
 
         <section id="view-search" class="view" :class="{'is-active':shell.currentView === 'search'}" :hidden="shell.currentView !== 'search'">
           <DsPageHead v-sync title="搜索" class="search-head">
+            <HeaderSearchPopover v-if="mobile && snapshot.header.ready && headerCallbacks" :keyword="snapshot.search.requestKeyword" :model="snapshot.header" :history="snapshot.search.history" :hot="snapshot.home.ranking" :library="snapshot.library" :callbacks="headerCallbacks" />
             <SearchForm :ranking="snapshot.home.ranking" :draft-bindings="draftBindings" :disabled="snapshot.search.view.buttonDisabled" :active="shell.currentView === 'search'" :idle="searchIdle" :search="snapshot.search" :callbacks="pageCallbacks" />
           </DsPageHead>
           <SearchIdle v-if="searchIdle && shell.currentView === 'search'" :history="snapshot.search.history" :ranking="snapshot.home.ranking" :fetched-at="snapshot.home.feed.ranking.fetchedAt" :day="shell.homeDay" :current-bvid="currentBvid" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :favorites="snapshot.library.favoriteBvids" :callbacks="pageCallbacks" />
@@ -456,10 +466,21 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
         </section>
 
         <section id="view-settings" class="view settings-view" :class="{'is-active':shell.currentView === 'settings'}" :hidden="shell.currentView !== 'settings'">
-          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" :account="snapshot.account" />
+          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" :account="snapshot.account">
+            <template v-if="mobile" #mobile><MobileMe :snapshot="snapshot" :sync="shell.sync" :callbacks="pageCallbacks" :settings="settingsCallbacks" :on-account="accountCallbacks.open" /></template>
+          </SettingsPanel>
         </section>
+
+        <template v-if="mobile">
+          <section id="view-library" class="view mobile-page" :class="{ 'is-active': shell.currentView === 'library' }" :hidden="shell.currentView !== 'library'">
+            <MobileLibrary :library="snapshot.library" :recent="snapshot.recent" :lists="lists" :shown="shell.currentView === 'library'" :logged-in="!!accountMid(snapshot.account)" :light="snapshot.settings.theme === 'light'" :current-bvid="currentBvid" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :callbacks="pageCallbacks" />
+          </section>
+          <div class="page-copies" aria-hidden="true"></div>
+        </template>
       </main>
+      <MobileNavBar v-if="mobile" :nav="mobile" :on-back="() => { mobileBack(); }" />
     </div>
+    <MobileTabs v-if="mobile" :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :tab="mobile.tab" :on-tab="showMobileTab" />
 
     <Teleport v-if="batchBar" to="#app">
       <TrackBatchBar
@@ -478,15 +499,17 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
       :menu="contextMenu"
       :current-bvid="snapshot.playbackDisplay.currentTrack.bvid" :bar-bvid="snapshot.playbackDisplay.renderedTrack.actionTrack?.bvid ?? ''"
       :interactions="snapshot.interactions" :on-interact="accountCallbacks.interactions" :callbacks="callbacks" :mid="accountMid(snapshot.account)"
+      :phone="mobile ? { quality: projectAudioQualityLabel(snapshot.playbackDisplay.audioQuality), track: snapshot.playbackDisplay.currentTrack.actionTrack, share: () => pageCallbacks.shareTrack(snapshot.playbackDisplay.currentTrack.bvid) } : undefined"
       :on-close="closeTrackContextMenu"
     />
 
     <InteractionDialog v-if="snapshot.interactions.dialog" :dialog="snapshot.interactions.dialog" :state="snapshot.interactions"
       :on-interact="accountCallbacks.interactions" />
-    <ImmersivePlayer :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" />
+    <ImmersivePlayer :mobile="!!mobile" :on-queue="drawerCallbacks.toggle" :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" />
     <PlaybackNotice :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" :on-undo="callbacks.undo" />
-    <QueueDrawer :model="drawer" :cached="snapshot.recent.cached" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />
-    <PlaybackBar :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" :matched="snapshot.lyricsDisplay.resolvedTrack" />
+    <div v-if="mobile && !drawer.stage.hidden" class="sheet-scrim" :class="{ 'is-open': drawer.stage.open }" @click="drawerCallbacks.close"></div>
+    <QueueDrawer :playback="mobile ? playback : undefined" :modes="callbacks" :model="drawer" :cached="snapshot.recent.cached" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />
+    <PlaybackBar :mobile="!!mobile" :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" :matched="snapshot.lyricsDisplay.resolvedTrack" />
     <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu && playerQualityRefs.button" :anchor="snapshot.playbackDisplay.presentation.immersiveOpen && playerQualityRefs.immersive || playerQualityRefs.button" :preference="snapshot.settings.audioQuality" :available-audio-ids="snapshot.playbackDisplay.audioQuality.availableAudioIds" :on-choose="callbacks.qualityChoose" :on-close="callbacks.qualityClose" />
 
     <AccountDialog

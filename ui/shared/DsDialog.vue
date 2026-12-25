@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from "vue";
 import DsIconButton from "./DsIconButton.vue";
+import { vSheet } from "./sheet.ts";
 
 const props = withDefaults(defineProps<{
   id: string;
@@ -23,13 +24,17 @@ const props = withDefaults(defineProps<{
   status?: string;
 }>(), { showHeader: true });
 
+/** 下拉收起等于点关闭按钮，关闭流程和焦点归还只有一份。 */
+function dismiss(): void {
+  document.getElementById(props.id)?.querySelector<HTMLButtonElement>(".settings-header > .ds-ib")?.click();
+}
 function bindMask(value: Element | ComponentPublicInstance | null): void {
   props.maskRef?.(value as HTMLDivElement | null);
 }
 </script>
 <template>
   <div :id="id" :ref="bindMask" :class="[maskClass ?? 'settings-mask', { 'is-open': open }]" :aria-hidden="!open" :hidden="hidden">
-    <div :class="panelClass ?? 'settings-panel panel'" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-describedby="describedBy">
+    <div v-sheet="{ close: dismiss, root: '.settings-mask' }" :class="panelClass ?? 'settings-panel panel'" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-describedby="describedBy">
       <header v-if="showHeader !== false" class="settings-header">
         <div>
           <h2 :id="titleId">{{ title }}</h2>

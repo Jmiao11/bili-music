@@ -7,6 +7,7 @@ import { applySettingsField } from "../../../shared/field-directive.ts";
 import type { SettingsControl, SettingsControls } from "../settings-controls.ts";
 import { ACCENT_COLORS, type SettingsSnapshot } from "../settings-state.ts";
 import type { SettingsCallbacks } from "../root-settings.ts";
+import { settingsThemes } from "../settings-categories.ts";
 
 const props = defineProps<{
   state: SettingsSnapshot;
@@ -22,13 +23,6 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
   mounted: (element, binding) => applySettingsField(element, binding.value),
   updated: (element, binding) => applySettingsField(element, binding.value, binding.oldValue ?? undefined),
 };
-
-const themeItems = [
-  { id: "light", label: "浅色", caption: "清爽明亮" },
-  { id: "dynamic", label: "动态", caption: "跟着封面变色" },
-  { id: "dark", label: "深色", caption: "静谧深灰" },
-  { id: "image", label: "背景图", caption: "用自己的壁纸" },
-] as const;
 </script>
 <template>
   <div class="settings-section-stack">
@@ -37,7 +31,7 @@ const themeItems = [
       <div class="settings-card">
         <div class="theme-cards" role="group" aria-label="主题" @keydown="callbacks.themeKey">
           <button
-            v-for="item in themeItems"
+            v-for="item in settingsThemes"
             :key="item.id"
             type="button"
             class="theme-card"

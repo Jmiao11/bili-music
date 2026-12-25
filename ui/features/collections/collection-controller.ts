@@ -4,6 +4,7 @@ import { playbackCallbacks } from "../playback/root-playback.ts";
 import { installCollectionCallbacks } from "./collection-port.ts";
 import { LOAD_MORE_THRESHOLD_PX } from "../../shared/controller-runtime.ts";
 import type { CollectionEntry } from "../library/library-entry.ts";
+import type { BeforeCommit, CollectionSnapshot } from "./collection-state.ts";
 
 function collectionBackScroll(view: string): HTMLElement | null {
   const page = document.getElementById("view-" + view);
@@ -42,13 +43,14 @@ function addCollection(split = false): void {
   if (snapshot) readApplicationStore().actions.library.showCollectionChoose(snapshot, split);
 }
 
-function loadMoreCollection(): Promise<void> {
-  return readApplicationStore().actions.collection.loadNextPage((items, version) => {
-    if (readApplicationStore().actions.playbackQueue.appendSearchQueue(items, version, Math.random, "collection")) {
-      savePlaybackState(); updateQueueUi();
-    }
-  });
-}
+const extendQueue: BeforeCommit = (items, version) => {
+  if (readApplicationStore().actions.playbackQueue.appendSearchQueue(items, version, Math.random, "collection")) {
+    savePlaybackState(); updateQueueUi();
+  }
+};
+function loadMoreCollection(): Promise<void> { return readApplicationStore().actions.collection.loadNextPage(extendQueue); }
+/** 手机切回这一格时用；离开时没加载完的那一页照样接进队列。 */
+function resumeCollection(saved: CollectionSnapshot): void { readApplicationStore().actions.collection.resume(saved, extendQueue); }
 
 function playCollectionItem(index: number): void {
   const state = readApplicationStore().getState().collection;
@@ -72,4 +74,4 @@ const collectionCallbacks = { open: openCollection, close: closeCollection, retr
   add: () => addCollection(), addAll: () => addCollection(true), chooseAnchor: (bvid: string) => readApplicationStore().actions.collection.chooseAnchor(bvid), scroll: onCollectionScroll,
   playAll: () => playCollectionAll(false), shufflePlay: () => playCollectionAll(true) };
 installCollectionCallbacks(collectionCallbacks);
-export { collectionCallbacks, loadMoreCollection, playCollectionItem, openLibraryCollection };
+export { collectionCallbacks, loadMoreCollection, playCollectionItem, openLibraryCollection, resumeCollection };

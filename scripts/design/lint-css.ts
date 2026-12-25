@@ -88,7 +88,7 @@ type Counts = Record<string, Record<string, number>>;
 const bareButtons = (source: string) => source.match(/<button(?=[\s>])|\bh\("button"/g)?.length ?? 0;
 export async function readCounts(): Promise<Counts> {
   const { results } = await stylelint.lint({
-    cwd: root, files: ["ui/**/*.css", "!ui/styles/tokens.css", "!ui/styles/ds-tokens.css", "!ui/styles/ds-tokens.runtime.css"],
+    cwd: root, files: ["ui/**/*.css", "!ui/styles/tokens.css", "!ui/styles/ds-tokens.css", "!ui/styles/ds-tokens.runtime.css", "!ui/styles/ds-tokens.mobile.css"],
     config: { plugins, rules: configuredRules },
   });
   const counts: Counts = Object.create(null);

@@ -602,16 +602,6 @@ button.ds-chip:active { transform: scale(.92); }
   background: var(--ds-accent);
 }
 
-@media (max-width: 760px) {
-  .track-batch-bar:not(.track-batch-bar--compact) {
-    left: var(--ds-space-3);
-    right: var(--ds-space-3);
-    transform: none;
-    max-width: none;
-    flex-wrap: wrap;
-  }
-}
-
 @media (pointer: coarse) {
   :is(.ds-btn, .ds-ib, .ds-select, .ds-menu-trigger, .player-quality-button, .ds-option, .ds-seg button, .ds-swatch, .ds-range, .ds-switch) {
     min-width: var(--ds-touch);

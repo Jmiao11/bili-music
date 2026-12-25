@@ -93,6 +93,30 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 文件夹封面的尺寸端口在 `ui/platform/cover-size.ts`。组件指令在挂载及更新后读取占位盒宽度和设备像素比，按档位请求缩略图。隐藏视图使用布局标称宽度，打开时复测。该端口只读，不注册尺寸监听。
 
 
+## 手机端
+
+手机端不是另一套前端。宽度不超过 760px 时，`app/mobile-nav.ts` 开始工作，桌面端它什么都不做，`mobile` 为空，手机专用的组件也不渲染。
+
+- **当前在哪一页仍由 store 决定。** 导航从快照推出一个「页面键」（`home:ranking`、`playlist:<id>`、`settings:playback`……），再按键的变化维护每一格的页面栈。所以桌面已有的入口（点歌单、去设置、从首页去搜索）不用改，手机上自然变成推入一页。打开某一页也只走已有的入口，见 `app/mobile-routes.ts`。
+- **渲染前留副本。** 几个页面共用同一个 section，动画需要旧页面，所以 `root-mount.ts` 在渲染前调用 `beforeMobileRender`，键要变时复制旧页面。一次操作可能连着提交几次，等这一轮提交完再比较。副本放在 `.page-copies`，不能操作，动画结束就移除。
+- **合集**切走时会关闭，切回来用 `collection.resume` 恢复成离开时的样子，连同原来的版本号（正在播放的高亮靠它认出是同一次打开），不重新请求。版本号会重复出现，所以每次加载另有序号，只认最新一次；离开时没加载完的那一页，请求还在路上就接着等，照样接进播放队列。
+- **动画期间少惊动页面。** 每帧都变的 CSS 变量要注册成不继承，否则整页元素跟着重算；底图这类很长的行内样式用 `v-memo` 或字符串，Vue 每次更新都会重写对象写法的样式。
+- **系统返回键**：还有能关的一层时，在浏览历史里垫一条记录；收到 `popstate` 先关一层再补上。没有可关的就不垫，交给系统退出。关闭顺序在 `closeTopLayer`。
+
+| 文件 | 内容 |
+| --- | --- |
+| `platform/viewport.ts` | 手机宽度的唯一判断 |
+| `shared/drag.ts` | 跟手拖动：认准方向再接管，松手给出速度；被系统取消时走 `cancel`，和松手分开 |
+| `shared/spring.ts` | 弹簧值，`drag` 跟手，`to(目标, 速度)` 接着惯性走 |
+| `shared/sheet.ts` | 底部抽屉：`v-sheet` 处理下拉收起和立即卸载时的退场 |
+| `shared/row-gestures.ts` | 列表左滑和把手排序；排序松手后走列表原有的拖放流程 |
+| `features/immersive/player-sheet.ts` | 播放页展开进度，播放条和播放页推的是同一个值 |
+| `features/playback/neighbors.ts` | 只读队列，给出说得准的相邻歌曲 |
+
+手势每帧只写 `transform`、`opacity` 和 `clip-path`，几何在手势开始时量一次。
+
+`npm run preview:mobile` 用合成数据打开手机预览，代码在 `scripts/preview/`，不进构建产物。新增命令时，预览里没有准备的命令会报「预览里用不了这个功能」，需要时在 `mock.ts` 里补一条。
+
 ## 测试结构与守卫
 
 安装前用 Node 自带runner，依赖限内置/本地模块；安装后用精确登记的 `.dom.ts`，Vite编译实际App/SFC并由jsdom执行。`.test.ts`不能重复登记到DOM组。类型项目为主窗vue-tsc、mini vue-tsc / node tsc及SFC fixture，均零诊断；依赖精确锁定。
@@ -112,7 +136,7 @@ C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collec
 | G0、HTML精确比较、平台产物一致、开发入口 | verify:dist及其内置错误脚本/标签反例，real-module-startup来源与覆盖探针 |
 | 安全隐私与固化边界 | settings-privacy、备份/Rust日志隐私、media-volume-ownership、播放控制/请求/会话/mini宿主守卫 |
 
-G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 509 条、首个 `trackchange` 的零基索引 236，Git/LF SHA256 为 `5b7fc34b61ff9a07d9bfe38ab4482fc44e0ee9adc7f11f63d16fef0237ef3bc3`（相对上一版：新增四个无 id 按钮和沉浸页「更多」按钮的 `click` 监听，以及三组判断表头是否停住的 IntersectionObserver；去掉沉浸页「在 B 站打开」的 `click` 监听；播放栏与沉浸页按钮的安装先后随模板顺序变化；播放、请求、媒体、`trackchange` 和跨窗监听的相对顺序不变）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
+G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 510 条、首个 `trackchange` 的零基索引 237，Git/LF SHA256 为 `a9a720374f2e855731ef770583d95f4151c9da854cfd6ffa6846274b1b3a77cb`（相对上一版：只新增一条 `matchMedia` 宽度监听，用来判断是否换成手机版式；原有 509 条按原顺序全部保留）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
 
 列宽展示和设置初始化见[列宽规格](design/track-columns.md)。表头 ARIA 由 Vue 管理，拖动只投影文档根变量并刷新表头。
 

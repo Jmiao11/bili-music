@@ -230,9 +230,6 @@
   animation: titlebar-island-spin calc(var(--ds-t-hero) * 2) var(--ds-ease) infinite;
 }
 
-@media (max-width: 760px) {
-  .settings-mask { padding: var(--ds-space-3); }
-}
 @media (pointer: coarse) {
   .pages-row { height: var(--ds-touch); }
   .pages-row > time { display: none; }

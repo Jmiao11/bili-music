@@ -365,6 +365,8 @@ test("immediate local track recognition, clean search prefill and match panel pr
 
 test("word lyrics stop requesting frames while the main window is hidden", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
+  // 展开动画直接到位，下面只数歌词自己的动画帧。
+  Object.defineProperty(h.window, "matchMedia", { configurable: true, value: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) });
   h.reply(async command => command === "resolve_lyrics" ? {
     status: "auto", song_id: "1", song_name: "歌", singer: "人", offset_ms: 0,
     matchInfo: { identity: { state: "confirmed" }, recording: "sameRecording", sync: "word", timeScale: 1, userCalibrated: false, versionTags: [], source: "vkeys", evidence: [] },

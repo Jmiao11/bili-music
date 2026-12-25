@@ -82,6 +82,7 @@
   --ds-radius-md: 12px;
   --ds-radius-lg: 14px;
   --ds-radius-xl: 16px;
+  --ds-radius-sheet: 28px;
   --ds-radius-pill: 999px;
   --ds-control-sm: 28px;
   --ds-control-md: 36px;
@@ -90,7 +91,7 @@
   --ds-touch: 44px;
   --ds-icon: 16px;
   --ds-row: 44px;
-  --ds-row-mobile: 52px;
+  --ds-row-mobile: 62px;
   --ds-row-head: 28px;
   --ds-cover-w: 51px;
   --ds-cover-h: 32px;
@@ -98,8 +99,8 @@
   --ds-player: 62px;
   --ds-player-cover: 40px;
   --ds-player-play: 34px;
-  --ds-player-mobile: 56px;
-  --ds-tabbar: 60px;
+  --ds-player-mobile: 58px;
+  --ds-tabbar: 54px;
   --ds-sidebar: 220px;
   --ds-sidebar-collapsed: 72px;
   --ds-drag-strip: 44px;
@@ -107,6 +108,7 @@
   --ds-switch-w: 38px;
   --ds-switch-h: 22px;
   --ds-listbox-max: 296px;
+  --ds-nav-mobile: 44px;
   --ds-glass-blur: 22px;
   --ds-glass-saturate: 1.9;
   --ds-glass-brightness: 1.04;
@@ -149,7 +151,6 @@
   --ds-font-label: 12px;
   --ds-font-micro: 11px;
   --ds-font-lyric: 26px;
-  --ds-font-lyric-mobile: 20px;
   --ds-weight-800: 800;
   --ds-weight-700: 700;
   --ds-weight-600: 600;
@@ -536,13 +537,6 @@
 .ds-lyric {
   font-size: 26px;
   line-height: 56px;
-  font-weight: 700;
-  font-family: var(--ds-font-sans);
-}
-
-.ds-lyric-mobile {
-  font-size: 20px;
-  line-height: 44px;
   font-weight: 700;
   font-family: var(--ds-font-sans);
 }

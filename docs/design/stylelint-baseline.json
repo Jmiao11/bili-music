@@ -15,7 +15,7 @@
     "ds/bare-button": 1
   },
   "ui/features/immersive/components/ImmersivePlayer.vue": {
-    "ds/bare-button": 12
+    "ds/bare-button": 8
   },
   "ui/features/immersive/components/LyricsMatchPanel.vue": {
     "ds/bare-button": 3
@@ -66,7 +66,7 @@
     "ds/bare-button": 6
   },
   "ui/styles.css": {
-    "ds/color": 72,
+    "ds/color": 51,
     "ds/font-size": 6,
     "ds/font-weight": 2,
     "ds/motion-easing": 5,

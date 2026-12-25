@@ -80,7 +80,7 @@ const vSync = {};
 
 <template>
   <template v-if="kind === 'delete'">
-    <p class="library-confirm-copy">{{ data.mode === 'unlink' ? '保留当前歌单、曲目和排序，之后不再自动更新。' : '这个操作会移除歌单和其中的条目，之后需要重新创建。' }}</p>
+    <p class="library-confirm-copy">{{ data.mode === 'unlink' ? '保留当前歌单、曲目和排序，之后不再自动更新。' : data.mode === 'exclude' ? '只影响这个歌单，不会改动 B 站上的收藏夹。' : '这个操作会移除歌单和其中的条目，之后需要重新创建。' }}</p>
     <div class="library-modal-actions"><DsButton variant="quiet" size="sm" @click="close">取消</DsButton><DsButton v-sync variant="danger" data-library-primary :disabled="busy" @click="submit">{{ primaryLabel || '删除' }}</DsButton></div>
   </template>
   <template v-else-if="kind === 'loudness'">

@@ -51,9 +51,6 @@
 .is-loading > .folder-row::after { content: ""; width: 45%; height: 12px; border-radius: var(--ds-space-1); background: var(--ds-hover); }
 
 @container page (width <= 640px) { .folder-rows { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) {
-  #playlists-list { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: var(--ds-space-4) var(--ds-space-3); }
-}
 @media (pointer: coarse) {
   .folder-row { height: auto; min-height: 56px; }
   .folder-row > .ds-btn, :is(.folder-card-play, .folder-card-unlink).ds-ib { min-height: var(--ds-touch); opacity: 1; }

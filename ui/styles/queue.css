@@ -69,14 +69,6 @@
 @media (pointer: coarse) {
   #queue-drawer :is(.queue-more, .queue-remove, .queue-expand) { min-width: var(--ds-touch); min-height: var(--ds-touch); }
 }
-@media (max-width: 760px) {
-  #app { --queue-drawer-width: 100vw; --queue-drawer-gap: 0px; }
-  .queue-parent { height: auto; min-height: var(--track-height-mobile); }
-  .queue-drawer-list > li:not(.queue-group) { contain-intrinsic-block-size: var(--track-height-mobile); }
-  #queue-drawer .queue-parent > .queue-remove { display: none; }
-  #queue-drawer .queue-parent > .queue-more { display: inline-grid; width: var(--ds-touch); height: var(--ds-touch); }
-  #queue-drawer .queue-duration { display: block; }
-}
 @media (prefers-reduced-motion: reduce) {
   #queue-drawer, .main-panel.queue-drawer-sliding, .queue-expand { transition: none; }
   .main-panel > .view { transition-property: none; }

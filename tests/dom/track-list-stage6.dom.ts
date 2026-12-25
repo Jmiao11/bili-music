@@ -349,7 +349,7 @@ test("Stage 6 quick fixes: search hides header box, Ctrl+K redirects, accent set
   // CSS rules: sidebar user-select none, mobile <=760px 2-line & coarse 44px touch target
   const styles = fs.readFileSync(path.resolve(import.meta.dirname, "../../ui/styles.css"), "utf8");
   const dsStyles = fs.readFileSync(path.resolve(import.meta.dirname, "../../ui/styles/ds-components.css"), "utf8");
-  assert.match(styles, /\.sidebar[\s\S]*?user-select:\s*none/);
-  assert.match(styles, /@media\s*\(max-width:\s*760px\)/);
+  assert.match(fs.readFileSync(path.resolve(import.meta.dirname, "../../ui/styles/shell.css"), "utf8"), /#sidebar \{[^}]*user-select: none/);
+  assert.match(fs.readFileSync(path.resolve(import.meta.dirname, "../../ui/styles/mobile.css"), "utf8"), /\.track-row \{ grid-template-columns: var\(--ds-cover-w\)/);
   assert.match(dsStyles + styles, /@media\s*\(pointer:\s*coarse\)/);
 });

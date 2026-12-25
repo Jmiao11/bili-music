@@ -9,7 +9,8 @@
 }
 /* 完全展开后底层不再绘制；窗口按钮和拖动区留在最上面。 */
 body:has(#immersive-player.is-open:not(.is-moving)) #app :is(.app-shell, #result) { opacity: 0; }
-body:has(#immersive-player.is-open:not(.is-moving)) #app #queue-drawer { visibility: hidden; }
+/* 手机上队列抽屉可以从播放页打开，盖在它上面。 */
+@media (min-width: 761px) { body:has(#immersive-player.is-open:not(.is-moving)) #app #queue-drawer { visibility: hidden; } }
 body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
 #app:has(.app-shell.immersive-open) .window-titlebar { background: transparent; }
 
@@ -81,13 +82,12 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   /* ---- 页面骨架 ---- */
   & .immersive-sheet { position: absolute; z-index: var(--ds-z-content); inset: 0; outline: none; }
   & .immersive-header, & :is(.lyrics-pane, .bili-comments) { opacity: var(--imm-in); }
-  & :is(.immersive-track, .immersive-controls, .immersive-mobile-lyric-preview) {
+  & :is(.immersive-track, .immersive-controls) {
     opacity: var(--imm-in-late);
     transform: translateY(calc((1 - var(--imm-v)) * 22px));
   }
   & :is(.lyrics-pane, .bili-comments) { transform: translateY(calc((1 - var(--imm-v)) * 22px)); }
   & .immersive-close { color: var(--ds-text-2); }
-  & :is(.immersive-mobile-tabs, .immersive-mobile-lyric-preview) { display: none; }
 
   /* ---- 封面 ---- */
   & .immersive-art-box { flex: none; width: 100%; aspect-ratio: 16 / 10; transition: transform var(--ds-spring-bouncy-t) var(--ds-spring-bouncy); }
@@ -398,63 +398,132 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     & .is-centered .immersive-stage { transform: translateY(-34px) scale(.86); }
   }
 
-  /* ---- 手机：沿用现有的上下布局和「歌曲 / 歌词 / 评论」切换 ---- */
-  @media (max-width: 980px) {
+  /* ---- 窄窗：上下排，歌词在封面下面 ---- */
+  @media (min-width: 761px) and (max-width: 980px) {
     --lyric-size: 22px;
     & .immersive-sheet { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--ds-space-2); padding: 48px var(--ds-space-6) var(--ds-space-5); }
     & .immersive-content { display: grid; grid-template-rows: auto minmax(200px, 1fr); justify-items: center; row-gap: var(--ds-space-4); min-height: 0; overflow-y: auto; }
     & .immersive-content.is-centered { grid-template-rows: minmax(0, 1fr); align-items: center; }
-    &:not(.is-mobile-lyrics) .is-centered .lyrics-pane { display: none; }
     & .immersive-stage { display: flex; flex-direction: column; gap: var(--ds-space-4); width: min(100%, 440px); min-width: 0; }
     & .immersive-art-box { width: min(100%, 352px); align-self: center; }
     & :is(.lyrics-pane, .bili-comments) { width: min(100%, 560px); min-height: 0; }
     & .bili-comments { min-height: 55dvh; }
   }
+
+  /* ---- 手机：一张封面、两句歌词，下面四行越往下越轻。
+     展开、收起和歌词展开由 ImmersivePlayer 直接写 transform、opacity 和 clip-path，这里只写停稳后的位置 ---- */
   @media (max-width: 760px) {
+    --lyric-size: var(--ds-font-lyric);
+    --keys: 100px;
+    --imm-v: 1;
+    /* 标题、进度、按键、底部一排和留白以外的高度都给封面和歌词。 */
+    --foot: calc(var(--safe-bottom) + var(--ds-space-2) + 44px + var(--keys) + 62px);
+    --art-w: min(100vw - 2 * var(--ds-space-6), (100dvh - var(--safe-top) - var(--foot) - 28px - 60px - 96px) * 1.6, 460px);
+    touch-action: none;
+    /* 相邻封面在屏幕外，不能让焦点把页面滚过去。 */
+    overflow: clip;
+    &.is-open { pointer-events: auto; }
+    & .immersive-backdrop { opacity: 1; }
     & .immersive-sheet {
-      padding: max(var(--ds-space-2), env(safe-area-inset-top)) max(var(--ds-space-4), env(safe-area-inset-right))
-        max(var(--ds-space-3), env(safe-area-inset-bottom)) max(var(--ds-space-4), env(safe-area-inset-left));
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 28px minmax(0, 1fr) auto 86px minmax(0, 1fr) 60px auto;
+      padding: var(--safe-top) var(--ds-space-6) calc(var(--safe-bottom) + var(--ds-space-2));
     }
-    & .immersive-header { display: flex; align-items: center; justify-content: space-between; }
-    & .immersive-close { min-width: var(--ds-touch); min-height: var(--ds-touch); }
-    & .immersive-mobile-tabs { display: inline-flex; align-items: center; padding: 3px; border-radius: var(--ds-radius-pill); background: var(--ds-hover); }
-    & .immersive-mobile-tab { min-height: var(--ds-touch); padding-inline: var(--ds-space-3); border: 0; border-radius: var(--ds-radius-pill); background: none; color: var(--ds-text-2); font: inherit; font-size: var(--ds-font-body); }
-    & .immersive-mobile-tab.is-active { background: var(--ds-sel); color: var(--ds-text); }
-    & .immersive-content { position: relative; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
-    &:not(.is-mobile-lyrics) .lyrics-pane { display: none; }
-    &:not(.is-mobile-lyrics) .immersive-stage { justify-content: safe center; height: 100%; overflow-y: auto; }
-    &:not(.is-mobile-lyrics) .immersive-mobile-lyric-preview { display: block; flex: none; min-height: var(--ds-touch); padding-inline: var(--ds-space-4); overflow: hidden; border: 0; border-radius: var(--ds-radius-pill); background: var(--ds-hover); color: var(--ds-text-2); font: inherit; text-overflow: ellipsis; white-space: nowrap; }
-    & .bili-actions { margin-inline: 0; }
-    & .bili-actions button { padding-inline: var(--ds-space-1); }
-    & #immersive-progress-slider { height: var(--ds-touch); }
-    & #immersive-progress-slider::-webkit-slider-thumb { opacity: 1; }
-    &.is-mobile-lyrics .immersive-content { grid-template-rows: auto minmax(0, 1fr); row-gap: var(--ds-space-2); }
-    &.is-mobile-lyrics .immersive-stage { flex-direction: row; align-items: center; gap: var(--ds-space-3); width: 100%; }
-    &.is-mobile-lyrics .immersive-art-box { width: 70px; transform: none; }
-    &.is-mobile-lyrics .immersive-art { border-radius: var(--ds-radius-sm); box-shadow: none; }
-    &.is-mobile-lyrics .immersive-track { flex: 1; }
-    &.is-mobile-lyrics #immersive-title { font-size: var(--ds-font-title-sm); line-height: 20px; }
-    &.is-mobile-lyrics #immersive-title > span { -webkit-line-clamp: 1; }
-    &.is-mobile-lyrics :is(.immersive-timeline, .immersive-mode, .immersive-step, .bili-actions, .immersive-centered-footer, .immersive-track > .ds-ib, .immersive-byline .ds-chip) { display: none; }
-    &.is-mobile-lyrics .immersive-play { width: var(--ds-touch); height: var(--ds-touch); }
-    &.is-mobile-lyrics .immersive-play svg { width: 28px; height: 28px; }
-    &.is-mobile-lyrics .immersive-keys { margin: 0; }
+    & :is(.immersive-content, .immersive-stage) { display: contents; }
+    & .immersive-header { grid-row: 1; justify-self: center; }
+    & .immersive-close.ds-btn { position: relative; width: 120px; min-height: 28px; padding: 0; background: none; font-size: 0; }
+    & .immersive-close.ds-btn::before { content: ""; position: absolute; top: 11px; left: calc(50% - 19px); width: 38px; height: 5px; border-radius: var(--ds-radius-pill); background: var(--ds-text-3); opacity: .55; }
+    & .immersive-close.ds-btn::after { content: ""; position: absolute; inset: -14px 0 -8px; }
+    & .immersive-close > svg { display: none; }
+
+    & .immersive-art-box { grid-row: 3; justify-self: center; position: relative; z-index: var(--ds-z-content); width: var(--art-w); transition: scale var(--ds-spring-bouncy-t) var(--ds-spring-bouncy); }
+    &:not(.is-playing) .immersive-art-box { transform: none; }
+    &:not(.is-playing, .is-mobile-lyrics, .is-moving) .immersive-art-box { scale: .94; }
+    & .immersive-art { border-radius: 0; box-shadow: none; }
+    & .immersive-shade { position: absolute; inset: 0; border-radius: var(--ds-radius-lg); box-shadow: var(--ds-shadow-cover); }
+    & .immersive-ghost { visibility: hidden; position: absolute; top: 0; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: var(--ds-radius-lg); background: var(--ds-sel); color: var(--ds-text-3); }
+    & .immersive-ghost:empty { background: none; }
+    & .immersive-ghost.is-previous { left: -100vw; }
+    & .immersive-ghost.is-next { left: 100vw; }
+    & .immersive-ghost img { width: 100%; height: 100%; object-fit: cover; }
+
+    & .immersive-brief { grid-row: 4; position: relative; display: grid; align-content: end; justify-items: center; text-align: center; }
+    & .immersive-brief > p { max-width: 100%; margin: 0; padding-block: 3px; overflow: hidden; color: var(--ds-text-2); font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-500); line-height: 24px; text-overflow: ellipsis; white-space: nowrap; animation: ds-fade-in var(--ds-t-slow) var(--ds-ease); }
+    & .immersive-brief > p.is-active { color: var(--ds-text); font-weight: var(--ds-weight-600); }
+
+    & .immersive-track { grid-row: 6; gap: 0; transition: none; }
+    & .immersive-track-copy { padding-inline-end: var(--ds-space-3); transform-origin: 0 50%; }
+    & #immersive-title { font-size: var(--ds-font-hero-title); line-height: 31px; }
+    & #immersive-title > span { -webkit-line-clamp: 1; line-clamp: 1; }
+    & #immersive-uploader { font-size: var(--ds-font-title-sm); line-height: 24px; }
+    & .immersive-byline { flex-wrap: nowrap; height: 24px; }
+    & .immersive-byline .ds-chip { position: relative; min-height: 0; height: 22px; overflow: visible; }
+    & .immersive-byline button.ds-chip::after { content: ""; position: absolute; inset: -11px 0; }
+    &.is-mobile-lyrics .immersive-byline .ds-chip { visibility: hidden; }
+    & .immersive-track > .ds-ib { width: var(--ds-touch); height: var(--ds-touch); color: var(--ds-text); }
+    & .immersive-track > .ds-ib.is-favorited { color: var(--ds-ink); }
+    & .immersive-track > .ds-ib svg { width: 24px; height: 24px; }
+    & .immersive-track > .ds-ib:last-of-type { margin-inline-end: -10px; }
+    & #immersive-add-playlist-button { display: none; }
+
+    & .immersive-controls { grid-row: 7; }
+    & #immersive-progress-slider { --track: 6px; height: 30px; margin-top: var(--ds-space-3); }
+    & #immersive-progress-slider:is(:hover, :focus-visible) { --track: 6px; }
+    & #immersive-progress-slider:active { --track: 11px; }
+    & #immersive-progress-slider::-webkit-slider-thumb { opacity: 0; }
+    & .immersive-time-row { height: 20px; margin-top: -4px; line-height: 20px; }
+    & .immersive-time-row .player-quality-button { position: relative; min-width: 0; height: 20px; line-height: 20px; }
+    & .immersive-time-row .player-quality-button::after { content: ""; position: absolute; inset: -12px 0; }
+    & .immersive-keys { justify-content: space-between; height: var(--keys); margin: 0; padding-inline: var(--ds-space-6); }
+    & .immersive-mode { display: none; }
+    & :is(.immersive-step, .immersive-play) { width: 72px; height: 72px; }
+    & :is(.immersive-step, .immersive-play):active { background: var(--ds-hover); }
+    & .immersive-step svg { width: 38px; height: 38px; }
+    & .immersive-play svg { width: 54px; height: 54px; }
+    & .immersive-dock { display: flex; align-items: center; justify-content: space-between; height: 44px; padding-inline: 38px; }
+    & .immersive-dock > .ds-ib { position: relative; width: var(--ds-touch); height: var(--ds-touch); color: var(--ds-text-2); }
+    & .immersive-dock > .ds-ib svg { width: 23px; height: 23px; }
+    & .immersive-dock > .ds-ib.is-on { background: var(--ds-sel); color: var(--ds-text); }
+    & .immersive-dock small { position: absolute; top: 3px; left: calc(50% + 14px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    & .immersive-mode-mark { position: absolute; top: 2px; right: 0; display: grid; place-items: center; width: 17px; height: 17px; border-radius: var(--ds-radius-pill); background: var(--ds-text); color: var(--ds-floating-base); }
+    & .immersive-dock .immersive-mode-mark svg { width: 11px; height: 11px; stroke-width: 2.6; }
+
+    /* 歌词展开后占满标题和进度条之间。 */
+    & .lyrics-pane { position: absolute; inset: calc(var(--safe-top) + 28px + 6px + 56px + var(--ds-space-3)) var(--ds-space-6) var(--foot); gap: 0; visibility: hidden; }
+    & .lyrics-lines { --edge: linear-gradient(transparent, var(--ds-thumb) 9%, var(--ds-thumb) 84%, transparent); padding: 30cqh 0 60cqh; touch-action: pan-y; overscroll-behavior: contain; }
+    & .lyrics-line { padding-block: 10px; line-height: 1.3; transform: scale(.94); }
+    & .lyrics-resume-follow { right: 0; }
+    & .lyrics-controls { margin: 0; padding: 0; }
+    & .lyrics-toolbar-row { gap: var(--ds-space-1); overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; }
+    & .lyrics-toolbar-pills { flex-wrap: nowrap; }
+    & .lyrics-toolbar-row > *, & .lyrics-toolbar-pills > * { flex: none; }
+    & .lyrics-calibration-tray.is-open { inset-inline: 0; max-width: none; }
+
     & .bili-comments {
       position: absolute;
-      z-index: var(--ds-z-content);
+      z-index: var(--ds-z-catcher);
       inset: auto 0 0;
-      width: auto;
-      height: 86dvh;
-      padding: var(--ds-space-4) var(--ds-space-4) max(var(--ds-space-3), env(safe-area-inset-bottom));
-      border-radius: var(--ds-radius-xl) var(--ds-radius-xl) 0 0;
+      height: 80dvh;
+      padding: 26px var(--ds-space-5) calc(var(--safe-bottom) + var(--ds-space-2));
+      border-radius: var(--ds-radius-sheet) var(--ds-radius-sheet) 0 0;
       background: var(--ds-floating-base);
-      box-shadow: var(--ds-shadow-float);
+      touch-action: pan-y;
     }
+    & .bili-comments:not([hidden], .is-leaving) { animation: sheet-in var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+    & .sheet-scrim { z-index: var(--ds-z-catcher); animation: ds-fade-in var(--ds-t-slow) var(--ds-ease); }
+    & .bili-comments > header strong { font-size: var(--ds-font-section); }
+    & .bili-comments > header > .ds-ib:last-child { display: none; }
+    & .comment-scroll { scrollbar-width: none; }
+    & .comment-item footer button { min-width: var(--ds-touch); min-height: var(--ds-touch); }
+    & .comment-item footer { margin-block: -6px -8px; }
+    & .comment-message button { position: relative; }
+    & .comment-message button::after { content: ""; position: absolute; inset: -10px -6px; }
   }
-  @media (pointer: coarse) {
+  @media (max-width: 760px) and (max-height: 720px) { --keys: 76px; }
+  @media (min-width: 761px) and (pointer: coarse) {
     & :is(.ds-btn, .ds-ib, .bili-actions button, .ds-seg button, .comment-item footer button, .immersive-byline button.ds-chip, .lyrics-candidate-row) { min-height: var(--ds-touch); }
     & .ds-ib { min-width: var(--ds-touch); }
-    & .immersive-byline { height: auto; flex-wrap: wrap; }
   }
 }
 

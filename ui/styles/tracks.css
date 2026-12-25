@@ -550,15 +550,6 @@
     #app .library-filter-bar .ds-input:is(:focus-within, :has(.ds-input-clear)):not(#_) { background: var(--ds-floating-base); }
   }
 }
-@media (max-width: 760px) {
-  .view { --page-inset: var(--ds-space-3); }
-  .library-hero { gap: var(--ds-space-3); }
-  .library-hero > .stacked-cover { width: clamp(96px, 30vw, 160px); }
-  .library-hero-copy :is(h1, h2) { font-size: var(--ds-font-hero-title); line-height: 30px; }
-  .library-hero:has(.playlist-source) { flex-wrap: wrap; }
-  .library-hero:has(.playlist-source) .library-hero-copy { flex: 1 1 16rem; }
-  .library-hero-actions { flex-wrap: wrap; }
-}
 @media (pointer: coarse) {
   .track-row .track-action, .track-surface .page-count-badge { min-width: var(--ds-touch); min-height: var(--ds-touch); }
 }

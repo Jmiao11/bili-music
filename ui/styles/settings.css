@@ -104,24 +104,6 @@
 
 /* ---- 窄窗和手机：先选分类，再进设置 ---- */
 @media (max-width: 1080px) { .settings-layout { gap: var(--ds-space-6); } }
-@media (max-width: 760px) {
-  .settings-layout { display: block; margin-inline-start: -4px; padding-inline-start: 4px; overflow-y: auto; }
-  .settings-page:not(.is-mobile-detail) .settings-body { display: none; }
-  .settings-page.is-mobile-detail :is(.settings-page-head, .settings-nav, .settings-category-head) { display: none; }
-  .settings-page.is-mobile-detail .settings-mobile-bar { display: flex; align-items: center; gap: var(--ds-space-2); padding-block: var(--ds-space-2); }
-  .settings-nav { margin: 0 var(--page-inset) 0 0; }
-  .settings-nav-item { height: auto; min-height: var(--ds-setting-row); }
-  .settings-nav-item.is-active { background: none; }
-  .settings-nav-sub { display: block; color: var(--ds-text-2); }
-  .settings-nav-chevron { display: grid; color: var(--ds-text-3); }
-  .settings-body { overflow: visible; }
-  .theme-cards, .ds-settings-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ds-settings-fields { grid-template-columns: minmax(0, 1fr); }
-  .ds-setting-row:not(:has(.ds-switch)) > .ds-setting-row-main { flex-direction: column; align-items: stretch; gap: var(--ds-space-2); }
-  .ds-range-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .ds-range-row input { grid-area: 2 / 1 / 3 / 3; }
-  .ds-range-row output { grid-area: 1 / 2; }
-}
 @media (prefers-reduced-motion: reduce) {
   .settings-body > .appearance-status { animation: none; }
   .theme-preview { transition: none; }

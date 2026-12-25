@@ -84,7 +84,7 @@
 ### Git
 
 - 开工先核对分支、基线和工作区，不符就停。
-- 分支用 `feat/`、`fix/`、`style/`、`refactor/`、`chore/`、`test/` 加英文短名。每批 1～3 个中文 Conventional Commits，只暂存本任务的文件，Agent 不加 AI 署名。
+- 分支用 `feat/`、`fix/`、`style/`、`refactor/`、`chore/`、`test/` 加英文短名。每批 1～3 个中文 Conventional Commits，只暂存本任务的文件。
 - 不提交 `src-tauri/Cargo.toml` 的换行差异和 `src-tauri/gen/schemas/` 的本地生成差异。
 - 推送前先 fetch。出现分叉或意外改动就停，不用 rebase、`reset --hard`、强制推送绕过，也不改 remote、凭证和 Git 配置。
 - 合并、推送 master、删除分支、打 tag 和发布都由用户操作，Agent 不得代劳。GitHub 只读。

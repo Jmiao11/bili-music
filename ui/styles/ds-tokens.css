@@ -167,6 +167,8 @@
   --ds-radius-lg: 14px;
   /* 播放栏、弹窗、沉浸页大封面。 */
   --ds-radius-xl: 16px;
+  /* 手机底部抽屉的上边两角。 */
+  --ds-radius-sheet: 28px;
   /* 按钮、输入框、分段选择、胶囊。 */
   --ds-radius-pill: 999px;
   /* 分段选择器按钮、音质标签（26px）。 */
@@ -183,8 +185,8 @@
   --ds-icon: 16px;
   /* 桌面曲目行高。 */
   --ds-row: 44px;
-  /* 手机曲目行高（第 3 批调整）。 */
-  --ds-row-mobile: 52px;
+  /* 手机曲目行高，两行。 */
+  --ds-row-mobile: 62px;
   /* 曲目表头高。 */
   --ds-row-head: 28px;
   /* 列表封面宽，16:10。 */
@@ -200,9 +202,9 @@
   /* 播放栏播放键的点击区，只有图形，没有圆盘。 */
   --ds-player-play: 34px;
   /* 手机迷你播放条高度。 */
-  --ds-player-mobile: 56px;
-  /* 手机底部标签栏与圆形搜索按钮高度。 */
-  --ds-tabbar: 60px;
+  --ds-player-mobile: 58px;
+  /* 手机底部标签栏高度，不含手势区。 */
+  --ds-tabbar: 54px;
   /* 侧栏默认宽度，可拖动。 */
   --ds-sidebar: 220px;
   /* 侧栏收起宽度。 */
@@ -217,6 +219,8 @@
   --ds-switch-h: 22px;
   /* 下拉框展开列表的最大高度，超出滚动（约 7 项）。 */
   --ds-listbox-max: 296px;
+  /* 手机逐层页面顶部的返回栏高度，不含状态栏。 */
+  --ds-nav-mobile: 44px;
   /* 磨砂模式的模糊半径。不要再加大：半径越大越费 GPU。 */
   --ds-glass-blur: 22px;
   /* 磨砂模式的饱和度增强，让背后的封面色透出来。 */
@@ -301,8 +305,6 @@
   --ds-font-micro: 11px;
   /* 沉浸页歌词。当前行用 transform 放大，不改字号。 */
   --ds-font-lyric: 26px;
-  /* 手机全屏播放页歌词。 */
-  --ds-font-lyric-mobile: 20px;
   /* 字体字重。 */
   --ds-weight-800: 800;
   /* 字体字重。 */
@@ -986,14 +988,6 @@
 .ds-lyric {
   font-size: 26px;
   line-height: 56px;
-  font-weight: 700;
-  font-family: var(--ds-font-sans);
-}
-
-/* 手机全屏播放页歌词。 */
-.ds-lyric-mobile {
-  font-size: 20px;
-  line-height: 44px;
   font-weight: 700;
   font-family: var(--ds-font-sans);
 }

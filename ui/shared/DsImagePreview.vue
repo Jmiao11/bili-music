@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import Viewer from "viewerjs";
 import DsIconButton from "./DsIconButton.vue";
+import { registerSheet } from "./sheet.ts";
 
 const props = defineProps<{ pictures: readonly string[]; start: number }>();
 const emit = defineEmits<{ close: [] }>();
@@ -20,7 +21,9 @@ function toggleZoom() {
   if (active.width > fittedWidth) viewer.reset();
   else viewer.zoom(1);
 }
+let unregister: (() => void) | undefined;
 onMounted(() => {
+  unregister = registerSheet(close);
   const host = dialog.value!;
   host.showModal();
   viewer = new Viewer(gallery.value!, {
@@ -48,6 +51,7 @@ onMounted(() => {
   viewer.show();
 });
 onBeforeUnmount(() => {
+  unregister?.();
   viewer.destroy();
   dialog.value?.close();
 });

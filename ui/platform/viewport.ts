@@ -1,0 +1,28 @@
+/** 手机布局的分界，和样式里的 760px 一致。 */
+const MOBILE_WIDTH = 760;
+
+let phoneWidth: boolean | null = null;
+/** 列表每一行渲染时都会问一次，而读视口会逼浏览器立刻排版，所以同一轮里只读一次。 */
+function isMobile(): boolean {
+  if (typeof window === "undefined") return false;
+  if (phoneWidth === null) {
+    phoneWidth = window.innerWidth > 0 && window.innerWidth <= MOBILE_WIDTH;
+    queueMicrotask(() => { phoneWidth = null; });
+  }
+  return phoneWidth;
+}
+
+/** 只在跨过分界时通知；桌面端没有监听尺寸变化。 */
+function watchMobile(change: () => void): void {
+  window.matchMedia?.(`(max-width: ${MOBILE_WIDTH}px)`).addEventListener?.("change", change);
+}
+
+/** 返回解除函数。 */
+function watchResize(change: () => void): () => void {
+  window.addEventListener("resize", change);
+  return () => window.removeEventListener("resize", change);
+}
+
+const reducedMotion = (): boolean => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+
+export { isMobile, reducedMotion, watchMobile, watchResize };

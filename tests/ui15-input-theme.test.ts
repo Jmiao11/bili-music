@@ -91,8 +91,7 @@ test("image and dynamic surface tokens use neutral channels with explicit accent
       selector + " " + name + ": " + value);
     if (name === "--option-bg") assert.match(value, /^#[0-9a-f]{6}$/i);
   }
-  for (const token of ["root", "line", "line2", "input", "search-bg", "segments-bg",
-    "track-badge-bg", "track-badge-hover", "track-row-hover", "track-row-active"]) {
+  for (const token of ["root", "line", "line2", "input", "track-row-active"]) {
     assert.ok(names.has("--" + token), token);
   }
   assert.doesNotMatch(tokens + css, /#(?:303640|2b3840|1b252b|1d232c)|rgba?\(\s*(?:20,\s*26,\s*35|23,\s*28,\s*45|22,\s*24,\s*28)\b/i);

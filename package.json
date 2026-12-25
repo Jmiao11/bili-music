@@ -5,6 +5,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "preview:mobile": "node scripts/preview/mobile.ts",
     "build": "vite build",
     "check:ui-syntax": "node scripts/check-ui-syntax.ts",
     "verify:dist": "node scripts/vite/verify-dist.ts",

@@ -17,6 +17,7 @@
     "../../tests/recent-plays.test.ts",
     "../../tests/dom/recent-plays.dom.ts",
     "../../scripts/tests/groups.ts",
+    "../../scripts/preview/mobile.ts",
     "../../scripts/tests/dom.ts",
     "../../scripts/vue/check.ts",
     "../../scripts/vite/javascript-guard.ts",
@@ -183,6 +184,8 @@
     "../../tests/controller-context.test.ts",
     "../../tests/queue-drawer-view.test.ts",
     "../../tests/dom/queue-drawer.dom.ts",
-    "../../tests/dom/queue-edit.dom.ts"
+    "../../tests/dom/queue-edit.dom.ts",
+    "../../tests/dom/mobile.dom.ts",
+    "../../tests/mobile-gestures.test.ts"
   ]
 }

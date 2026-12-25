@@ -32,6 +32,9 @@ export type TrackRowModel = Readonly<{
   onPointerDown?(event: PointerEvent): void;
   onPointerMove?(event: PointerEvent): void;
   onPointerEnd?(): void;
+  /** 手机左滑的第二个按钮；full 表示可以一直滑到底直接执行。 */
+  swipe?: Readonly<{ label: string; icon: "heart" | "minus" | "trash"; full: boolean }>;
+  onSwipe?(): void;
   onQueueNext(): void; onBadge(): void; onFavorite(): void; onAdd(): void;
 }>;
 

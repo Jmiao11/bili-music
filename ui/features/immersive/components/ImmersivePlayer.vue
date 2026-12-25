@@ -8,7 +8,13 @@ import { interactionCounts, type InteractionSnapshot } from "../../interactions/
 import type { AccountCallbacks } from "../../account/account-port.ts";
 import LyricsDisplay from "./LyricsDisplay.vue";
 import LyricsEmpty from "./LyricsEmpty.vue";
+import DsHit from "../../../shared/DsHit.vue";
+import { reducedMotion as reduced, watchResize } from "../../../platform/viewport.ts";
+import { bindDrag, flung } from "../../../shared/drag.ts";
 import { createSpring } from "../../../shared/spring.ts";
+import CoverImage from "../../library/components/CoverImage.vue";
+import { neighborTrack } from "../../playback/neighbors.ts";
+import { playerSheet } from "../player-sheet.ts";
 import { formatPlayCount, formatPubdate, normalizeDisplayTitle, parseLocalTrackIdentity, playingIdentity } from "../../../shared/track-utils.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
@@ -20,6 +26,9 @@ import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 
 const props = defineProps<{
+  /** 手机版式：从播放条长成整屏，手势见下面「手机」一节。 */
+  mobile?: boolean;
+  onQueue?: () => void;
   interactions: InteractionSnapshot;
   account: AccountCallbacks;
   mid?: number;
@@ -59,7 +68,8 @@ function comments(open: boolean) {
 function seek(time: number) {
   if (props.audioReady && time >= 0 && time < props.display.duration) props.callbacks.seek(String(time));
 }
-const mobileTab = shallowRef<"player" | "lyrics">("player");
+/** 手机上歌词展开到整屏。 */
+const wordsOpen = shallowRef(false);
 const originOpen = shallowRef(false);
 
 const visible = computed(() => !props.display.presentation.immersiveHidden);
@@ -125,17 +135,16 @@ const layout = computed<Readonly<{ bvid: string; centered: boolean }>>(old => ({
 }));
 const isCenteredMode = computed(() => layout.value.centered);
 
-const mobilePreviewLyric = computed(() => {
-  if (props.lyrics.lines.length > 0) {
-    const active = props.lyrics.activeIndex >= 0 ? props.lyrics.lines[props.lyrics.activeIndex] : props.lyrics.lines[0];
-    return active?.text ?? "";
-  }
-  if (props.lyrics.plainLines.length > 0) return props.lyrics.plainLines[0];
-  return props.lyrics.placeholder || "暂无歌词";
+/** 手机播放页平时露出的两句：当前这句和下一句。 */
+const briefLines = computed(() => {
+  const { lines, plainLines, activeIndex } = props.lyrics, at = Math.max(0, activeIndex);
+  return lines.length ? lines.slice(at, at + 2).map((line, index) => ({ key: at + index, text: line.text, active: index === 0 && activeIndex >= 0 }))
+    : plainLines.slice(0, 2).map((text, index) => ({ key: index, text, active: false }));
 });
 
-watch([() => props.display.presentation.immersiveOpen, showing, mobileTab], ([open, commentsOpen, tab]) => {
-  props.callbacks.lyricsSurface(open && !commentsOpen, tab === "lyrics");
+watch([() => props.display.presentation.immersiveOpen, showing], ([open, commentsOpen]) => {
+  // 手机打开播放页就能看到两句歌词，和桌面一样马上开始找字幕。
+  props.callbacks.lyricsSurface(open && !commentsOpen, true);
 });
 watch(() => props.display.currentTrack.bvid, () => {
   originOpen.value = false;
@@ -143,11 +152,10 @@ watch(() => props.display.currentTrack.bvid, () => {
 watch(() => props.display.presentation.immersiveOpen, open => {
   if (!open) {
     originOpen.value = false;
-    mobileTab.value = "player";
   }
 });
 watch(() => props.lyrics.matchPanelOpen, open => {
-  if (open) { comments(false); mobileTab.value = "lyrics"; }
+  if (open) { comments(false); setWords(true); }
 });
 
 function toggleOriginInfo(): void {
@@ -162,9 +170,12 @@ const root = useTemplateRef<HTMLElement>("root");
 const art = useTemplateRef<HTMLElement>("art");
 let layer = 0;
 
+/** 手机左右滑：相邻封面已经跟着手指进来了，换歌时直接替上，不再播一次进场。 */
+let swiped = false;
 /* 封面：新图读完再盖上去，旧图留在下面垫着；连续切歌只留最后一首。 */
 const covers = shallowRef<readonly Layer[]>([]);
 watch(() => props.display.currentTrack.thumbnailUrl, url => {
+  if (swiped && url) { covers.value = [{ id: ++layer, url, entering: false }]; return; }
   covers.value = url ? [...covers.value.slice(-1), { id: ++layer, url, entering: false }] : [];
 }, { immediate: true });
 function coverReady(id: number): void {
@@ -204,8 +215,8 @@ function settleField(id: number): void {
 
 /* 展开和收起：--imm-v 由弹簧推动，中途反向保留速度。封面每帧重新量起点和落点，左栏移动时跟着转向，不会跳。 */
 const moving = shallowRef(false);
-const flying = computed(() => moving.value && covers.value.length > 0);
-const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** 桌面的封面放在独立图层里飞；手机上封面自己就是那一层。 */
+const flying = computed(() => !props.mobile && moving.value && covers.value.length > 0);
 function drawFlight(value: number): void {
   const host = root.value, from = document.getElementById("thumbnail")?.getBoundingClientRect(), to = art.value?.getBoundingClientRect();
   if (!host) return;
@@ -223,22 +234,153 @@ function settleFlight(): void {
   root.value?.style.removeProperty("--imm-v");
   props.callbacks.immersiveSettled();
 }
-const flight = createSpring(drawFlight, settleFlight);
+const unbind = playerSheet.bind(value => props.mobile ? paintPhone() : drawFlight(value), settleFlight);
 watch(() => props.display.presentation.immersiveOpen, open => {
-  const target = Number(open);
+  if (playerSheet.held) { moving.value = true; return; }
+  const target = open ? 1 : 0;
+  if (props.mobile) measurePhone();
   if (reduced()) {
-    flight.set(target);
+    playerSheet.set(target);
+    if (props.mobile) paintPhone();
     moving.value = false;
     root.value?.style.removeProperty("--imm-v");
     return;
   }
   moving.value = true;
-  flight.to(target);
+  playerSheet.to(target);
 });
-onUnmounted(() => flight.set(0));
+onUnmounted(unbind);
 watch(() => props.display.presentation.immersiveOpen, open => {
   if (open && !root.value?.contains(document.activeElement)) root.value?.querySelector<HTMLElement>(".immersive-sheet")?.focus({ preventScroll: true });
 }, { flush: "post" });
+
+/* ---- 手机 ----
+   播放页只有一张封面，位置由两个进度决定：展开了多少（playerSheet）和歌词展开了多少（words）。
+   手指和点击都只改这两个值；几何只在开始时量一次，每帧只写 transform、opacity 和 clip-path。 */
+type Rect = Readonly<{ x: number; y: number; w: number; h: number; r: number }>;
+let geometry: Readonly<{ width: number; height: number; bar: Rect; slot: Rect; art: Rect; small: Rect; metaUp: number }> | null = null;
+const words = createSpring(paintPhone, paintPhone), slide = createSpring(paintPhone, paintPhone);
+const clamp = (value: number) => Math.min(1, Math.max(0, value));
+const mix = (from: number, to: number, value: number) => from + (to - from) * value;
+const between = (a: Rect, b: Rect, value: number): Rect => ({ x: mix(a.x, b.x, value), y: mix(a.y, b.y, value), w: mix(a.w, b.w, value), h: mix(a.h, b.h, value), r: Math.max(0, mix(a.r, b.r, value)) });
+const part = (selector: string) => root.value?.querySelector<HTMLElement>(selector) ?? null;
+
+const neighbors = computed(() => props.mobile && visible.value ? ([-1, 1] as const).map(side => ({ side, track: neighborTrack(props.queue, !props.controls.pagesHidden, side) })) : []);
+
+function measurePhone(): void {
+  const host = root.value, box = part(".immersive-art-box"), track = part(".immersive-track"), header = part(".immersive-header");
+  const bar = document.getElementById("result")?.getBoundingClientRect(), thumb = document.getElementById("thumbnail")?.parentElement?.getBoundingClientRect();
+  if (!host?.offsetWidth || !box?.offsetWidth || !track || !header || !bar?.width || !thumb) return;
+  const small = { x: track.offsetLeft, y: header.offsetTop + header.offsetHeight + 6, w: 56, h: 56, r: 10 };
+  geometry = {
+    width: host.offsetWidth, height: host.offsetHeight, small,
+    bar: { x: bar.x, y: bar.y, w: bar.width, h: bar.height, r: 18 }, slot: { x: thumb.x, y: thumb.y, w: thumb.width, h: thumb.height, r: 10 },
+    art: { x: box.offsetLeft, y: box.offsetTop, w: box.offsetWidth, h: box.offsetHeight, r: 16 },
+    metaUp: small.y + small.h / 2 - track.offsetTop - track.offsetHeight / 2,
+  };
+}
+function paintPhone(): void {
+  const host = root.value, g = geometry, box = part(".immersive-art-box");
+  if (!props.mobile || !host || !g || !box) return;
+  const open = playerSheet.value, p = clamp(open), q = words.value, wide = clamp(q), rise = Math.max(0, mix(g.bar.y, 0, open)), fade = clamp((p - .3) / .45);
+  // 面板从播放条的位置长成整屏，内容跟着面板的上边走。
+  host.style.clipPath = open === 1 ? "" : `inset(${mix(g.bar.y, 0, open).toFixed(1)}px ${mix(g.bar.x, 0, open).toFixed(1)}px ${mix(g.height - g.bar.y - g.bar.h, 0, open).toFixed(1)}px round ${mix(g.bar.r, 0, p).toFixed(1)}px)`;
+  host.style.opacity = String(clamp(p / .12));
+  const place = (selector: string, y: number, opacity: number, extra = "") => {
+    const element = part(selector);
+    if (!element) return;
+    element.style.transform = `translateY(${(rise + y).toFixed(1)}px)${extra}`;
+    element.style.opacity = opacity.toFixed(3);
+    element.style.visibility = opacity > .01 ? "visible" : "hidden";
+  };
+  place(".immersive-header", 0, fade);
+  place(".immersive-controls", 0, fade);
+  place(".immersive-track", g.metaUp * q, fade);
+  place(".immersive-brief", -28 * wide, fade * clamp(1 - wide * 2.4));
+  place(".lyrics-pane", (1 - wide) * 44, fade * clamp((wide - .3) / .55));
+  const copy = part(".immersive-track-copy");
+  if (copy) copy.style.transform = wide ? `translateX(${((g.small.w + 12) * q).toFixed(1)}px) scale(${mix(1, .74, wide).toFixed(4)})` : "";
+  // 封面始终是大图的尺寸，只缩放和裁剪，图片不拉伸。
+  const to = between(g.slot, between(g.art, g.small, q), open), scale = Math.max(to.h / g.art.h, to.w / g.art.w);
+  const inset = `${((g.art.h - to.h / scale) / 2).toFixed(2)}px ${((g.art.w - to.w / scale) / 2).toFixed(2)}px`, round = `${(to.r / scale).toFixed(2)}px`;
+  box.style.transform = `translate(${(to.x + to.w / 2 - g.art.x - g.art.w / 2 + slide.value * g.width * p).toFixed(2)}px, ${(to.y + to.h / 2 - g.art.y - g.art.h / 2).toFixed(2)}px) scale(${scale.toFixed(4)})`;
+  if (art.value) art.value.style.clipPath = `inset(${inset} round ${round})`;
+  for (const ghost of host.querySelectorAll<HTMLElement>(".immersive-ghost")) ghost.style.visibility = slide.value ? "visible" : "hidden";
+  const shade = part(".immersive-shade");
+  if (shade) Object.assign(shade.style, { inset, borderRadius: round, opacity: String(p * mix(1, .35, wide)) });
+}
+function setWords(open: boolean): void {
+  wordsOpen.value = open;
+  if (!props.mobile) return;
+  measurePhone();
+  if (reduced()) words.drag(Number(open)); else words.to(Number(open));
+}
+function toggleWords(): void { if (!props.lyrics.matchPanelOpen) setWords(!wordsOpen.value); }
+/** 松手后切歌：歌立刻切，封面从手指松开的位置接着滑完。 */
+function flick(velocity: number): void {
+  if (!geometry) return;
+  const at = slide.value, speed = velocity / geometry.width;
+  const side = Math.abs(velocity) > 320 ? velocity < 0 ? 1 : -1 : at < -.28 ? 1 : at > .28 ? -1 : 0;
+  if (!side || Math.sign(at) === side) { slide.to(0, speed); return; }
+  const known = neighbors.value.find(item => item.side === side)?.track, before = bv.value;
+  swiped = Boolean(known);
+  if (side < 0) { markBackwards(); props.callbacks.previousImmersive(); } else props.callbacks.nextImmersive();
+  if (known && bv.value !== before) slide.drag(at + side);
+  swiped = false;
+  slide.to(0, speed);
+}
+let stopDrag: (() => void) | null = null, stopResize: (() => void) | null = null;
+function bindPhone(host: HTMLElement): void {
+  let from = 0;
+  stopDrag = bindDrag(host, {
+    axis: "xy",
+    start(axis, delta, target) {
+      if (target.closest(".bili-comments, .sheet-scrim, .lyrics-match, .lyrics-toolbar-row, .lyrics-calibration-tray")) return false;
+      if (axis === "x") {
+        if (wordsOpen.value || !target.closest(".immersive-art-box, .immersive-track-copy")) return false;
+        measurePhone();
+        from = slide.value;
+        return;
+      }
+      if (delta < 0 || target.closest(".immersive-lyrics")) return false;
+      measurePhone();
+      moving.value = true;
+      from = playerSheet.grab();
+    },
+    move(delta, axis) {
+      if (!geometry) return;
+      if (axis === "y") playerSheet.drag(from - delta / geometry.bar.y);
+      else {
+        const next = from + delta / geometry.width, known = neighbors.value.find(item => item.side === (next < 0 ? 1 : -1))?.track;
+        slide.drag(known ? next : next * .3);
+      }
+    },
+    end(_delta, velocity, axis) {
+      if (axis === "x") { flick(velocity); return; }
+      if (!geometry) return;
+      const speed = -velocity / geometry.bar.y, open = !flung(1 - playerSheet.value, velocity, .4);
+      if (!open) props.callbacks.closeImmersive();
+      playerSheet.release(open ? 1 : 0, speed);
+    },
+    cancel(axis) {
+      if (axis === "x") slide.to(0, 0);
+      else playerSheet.release(props.display.presentation.immersiveOpen ? 1 : 0, 0);
+    },
+  });
+  stopResize = watchResize(resized);
+}
+function unbindPhone(): void {
+  stopDrag?.();
+  stopDrag = null;
+  stopResize?.();
+  stopResize = null;
+}
+// 根组件先按桌面挂载，手机导航接上以后才有 mobile。
+watch(() => props.mobile, on => { unbindPhone(); if (on && root.value) bindPhone(root.value); }, { flush: "post" });
+function resized(): void { if (visible.value) { measurePhone(); paintPhone(); } }
+onUnmounted(() => { unbindPhone(); words.set(0); slide.set(0); });
+watch(visible, shown => { if (shown) { measurePhone(); paintPhone(); } else { wordsOpen.value = false; words.set(0); } }, { flush: "post" });
+
 // 插槽里的文字要跟父组件同步更新。
 const vSync = {};
 </script>
@@ -253,7 +395,7 @@ const vSync = {};
       'is-open': display.presentation.immersiveOpen,
       'is-playing': display.buttonPlaying,
       'is-centered-mode': isCenteredMode,
-      'is-mobile-lyrics': mobileTab === 'lyrics',
+      'is-mobile-lyrics': wordsOpen,
       'is-moving': moving,
       'is-flying': flying,
       'is-long': primaryTitle.length > 17,
@@ -264,7 +406,8 @@ const vSync = {};
     @click="callbacks.immersiveBackdrop($event)"
   >
     <div class="immersive-backdrop" data-close-immersive="true" aria-hidden="true">
-      <div v-for="field in fields" :key="field.id" class="immersive-field" :class="{ 'is-spreading': field.entering }" :style="field.style" @animationend="settleField(field.id)"></div>
+      <!-- 底图有十几万字符，Vue 每次更新都会重写行内样式，没换图就跳过。 -->
+      <div v-for="field in fields" :key="field.id" v-memo="[field]" class="immersive-field" :class="{ 'is-spreading': field.entering }" :style="field.style" @animationend="settleField(field.id)"></div>
       <div class="immersive-dim"></div>
     </div>
 
@@ -273,32 +416,13 @@ const vSync = {};
         <DsButton id="close-immersive-button" class="immersive-close" aria-label="收起沉浸播放页" @click="callbacks.closeImmersive()">
           <Icon name="chevronDown" :size="16" />收起
         </DsButton>
-
-        <div v-if="visible" class="immersive-mobile-tabs" role="tablist" aria-label="视图切换">
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="!showing && mobileTab === 'player'"
-            class="immersive-mobile-tab"
-            :class="{ 'is-active': !showing && mobileTab === 'player' }"
-            @click="comments(false); mobileTab = 'player'"
-          >歌曲</button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="!showing && mobileTab === 'lyrics'"
-            class="immersive-mobile-tab"
-            :class="{ 'is-active': !showing && mobileTab === 'lyrics' }"
-            @click="comments(false); mobileTab = 'lyrics'"
-          >歌词</button>
-          <button v-if="bv" type="button" role="tab" :aria-selected="showing" class="immersive-mobile-tab" :class="{ 'is-active': showing }" @click="comments(true)">评论</button>
-        </div>
-
       </header>
 
       <div class="immersive-content" :class="{ 'is-centered': isCenteredMode }">
         <div class="immersive-stage">
-          <div class="immersive-art-box">
+          <div class="immersive-art-box" :onClick="mobile ? toggleWords : undefined">
+            <div v-if="mobile" class="immersive-shade" aria-hidden="true"></div>
+            <div v-for="{ side, track } in neighbors" :key="side" class="immersive-ghost" :class="side < 0 ? 'is-previous' : 'is-next'" aria-hidden="true"><CoverImage v-if="track" :src="track.thumbnailUrl" :icon-size="56" /></div>
             <div ref="art" class="immersive-art" :class="{ 'is-empty': !covers.length }">
               <img
                 v-for="(cover, index) in covers"
@@ -370,15 +494,13 @@ const vSync = {};
             </div>
           </div>
 
-          <button
-            v-if="visible"
-            type="button"
-            class="immersive-mobile-lyric-preview"
-            aria-label="展开全屏歌词"
-            @click="comments(false); mobileTab = 'lyrics'"
-          >
-            <span>{{ mobilePreviewLyric }}</span>
-          </button>
+          <div v-if="mobile" class="immersive-brief">
+            <template v-if="briefLines.length">
+              <p v-for="line in briefLines" :key="line.key" :class="{ 'is-active': line.active }">{{ line.text }}</p>
+              <DsHit label="展开歌词" @click="setWords(true)" />
+            </template>
+            <LyricsEmpty v-else-if="visible" :model="lyrics" :callbacks="callbacks" visible />
+          </div>
 
           <div class="immersive-controls">
             <div class="immersive-timeline">
@@ -414,7 +536,7 @@ const vSync = {};
               <DsIconButton v-if="visible" class="immersive-mode" :class="{ 'is-active': controls.loopActive }" :label="controls.loopLabel ?? '循环方式'" @click="callbacks.loop()"><Icon :key="controls.loopMode" :name="controls.loopMode === 'single' ? 'repeatOne' : 'repeat'" class="ds-icon-swap" :size="16" /></DsIconButton>
             </div>
 
-            <div v-if="visible && bv" class="bili-actions" role="group" aria-label="B 站互动">
+            <div v-if="visible && bv && !mobile" class="bili-actions" role="group" aria-label="B 站互动">
               <button type="button" v-bind="spoken(status?.liked ? '已点赞' : '点赞', counts.likes)" :aria-pressed="status?.liked" :disabled="blocked"
                 @click="account.interactions.write(bv, { kind: 'like', active: !status?.liked })">
                 <Icon :key="String(status?.liked)" name="thumbsUp" class="ds-icon-swap" :class="{ 'is-solid': status?.liked }" :size="18" />{{ big(counts.likes) || (status?.liked ? '已点赞' : '点赞') }}
@@ -429,15 +551,21 @@ const vSync = {};
               </button>
               <button type="button" v-bind="spoken('评论', replies)" :aria-pressed="showing" @click="comments(!showing)"><Icon name="message" :class="{ 'is-solid': showing }" :size="18" />{{ big(replies) || '评论' }}</button>
             </div>
-            <div v-if="visible && entry?.error && !showing" class="ds-caption" role="status">
+            <div v-if="mobile" class="immersive-dock" role="group" aria-label="歌词、评论和队列">
+              <DsIconButton :class="{ 'is-on': wordsOpen }" :aria-pressed="wordsOpen" label="歌词" @click="setWords(!wordsOpen)"><Icon name="lyrics" :size="23" /></DsIconButton>
+              <DsIconButton :label="spoken('评论', replies)['aria-label']" :disabled="!bv" @click="comments(true)"><Icon name="message" :size="23" /><small v-if="replies" class="ds-micro">{{ big(replies) }}</small></DsIconButton>
+              <DsIconButton label="播放队列" @click="onQueue?.()"><Icon name="queue" :size="23" /><i v-if="controls.shuffle || controls.loopMode === 'single'" class="immersive-mode-mark"><Icon :name="controls.shuffle ? 'shuffle' : 'repeatOne'" :size="11" /></i></DsIconButton>
+            </div>
+            <div v-if="visible && entry?.error && !showing && !mobile" class="ds-caption" role="status">
               {{ entry.error }}
               <DsButton v-if="mid || !video" variant="quiet" @click="account.interactions.inspect(bv, true)">刷新状态</DsButton>
             </div>
-            <LyricsEmpty v-if="visible && isCenteredMode" class="immersive-centered-footer" :model="lyrics" :callbacks="callbacks" visible />
+            <LyricsEmpty v-if="visible && isCenteredMode && !mobile" class="immersive-centered-footer" :model="lyrics" :callbacks="callbacks" visible />
           </div>
 
         </div>
 
+        <div v-if="mobile && showing" class="sheet-scrim is-open" @click="comments(false)"></div>
         <CommentPanel v-if="visible && bv && interactions.bvid === bv && (showing || interactions.pages[''])"
           :key="bv" :hidden="!showing" :state="interactions" :on-interact="account.interactions" :mid="mid"
           :duration="audioReady ? display.duration : 0" :page-number="pageNumber" :seek="seek" />

@@ -17,11 +17,13 @@
 | 按钮、开关、分段等基础控件 | [components/](components/) 和 `ui/shared/Ds*.vue`、`ui/styles/ds-components.css` |
 | 页面骨架、列表、播放栏、沉浸页、浮层 | [现行界面规则](../../ui-spec.md) |
 | 动画 | [动效原则](motion.md) |
+| 手机端版式、手势和抽屉 | [手机端](../../ui-spec.md#手机端) |
 | 背景滤镜和色场的限制 | [材质与浏览器约束](materials.md) |
 | 提示、确认、错误的措辞和时长 | [用户操作反馈规范](../../notification-guidelines.md) |
 
 ## 用法约定
 
+- 手机的字号和尺寸写在令牌的 `mobile` 字段里，生成到 `ds-tokens.mobile.css`，所有页面一起换挡；不在页面样式里另写手机字号。
 - `accent` 用于强调色面；`ink` 是它的文字版，用于文字、图标、焦点环和细指示。
 - 文字分三档：`text` 主文字，`text-2` 次要，`text-3` 辅助（只用于 11px 以上）。四种主题下三档都要达到 4.5:1，由 `tests/cover-colors.test.ts` 计算。
 - 按钮用 `DsButton`、`DsIconButton`，不手写 `<button class="ds-btn">`；`lint:css` 会统计裸按钮，只减不增。列表行、卡片这类本身不是按钮外观的点击区除外。

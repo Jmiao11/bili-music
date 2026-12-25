@@ -1,0 +1,36 @@
+/* 由 docs/design/system/tokens.json 生成，勿手改 */
+:root {
+  --ds-radius-xs: 8px;
+  --ds-radius-sm: 10px;
+  --ds-radius-lg: 18px;
+  --ds-radius-xl: 20px;
+  --ds-control-sm: 34px;
+  --ds-control-md: 44px;
+  --ds-hit: 44px;
+  --ds-icon: 20px;
+  --ds-cover-w: 64px;
+  --ds-cover-h: 40px;
+  --ds-setting-row: 60px;
+  --ds-player-cover: 42px;
+  --ds-player-play: 46px;
+  --ds-font-list-title: 26px;
+  --ds-font-page-title: 34px;
+  --ds-font-hero-title: 24px;
+  --ds-font-section: 22px;
+  --ds-font-title-sm: 17px;
+  --ds-font-body-strong: 16px;
+  --ds-font-body: 15px;
+  --ds-font-caption: 13px;
+  --ds-font-label: 13px;
+  --ds-font-lyric: 27px;
+}
+.ds-list-title { font-size: 26px; line-height: 32px; }
+.ds-page-title { font-size: 34px; line-height: 41px; }
+.ds-hero-title { font-size: 24px; line-height: 31px; }
+.ds-section { font-size: 22px; line-height: 28px; }
+.ds-title-sm { font-size: 17px; line-height: 24px; }
+.ds-body-strong { font-size: 16px; line-height: 22px; }
+.ds-body { font-size: 15px; line-height: 21px; }
+.ds-caption { font-size: 13px; line-height: 18px; }
+.ds-label { font-size: 13px; line-height: 18px; }
+.ds-lyric { font-size: 27px; line-height: 36px; }

@@ -4,7 +4,8 @@
     "../../types/tauri.d.ts",
     "../../types/main-window.d.ts",
     "../../ui/features/interactions/comment-text.ts",
-    "../../types/contract-fixtures.ts"
+    "../../types/contract-fixtures.ts",
+    "../../scripts/preview/mock.ts"
   ],
   "files": [
     "../../ui/app.ts",
@@ -37,6 +38,11 @@
     "../../ui/features/library/library-state.ts",
     "../../ui/features/collections/collection-state.ts",
     "../../ui/features/home/home-view.ts",
+    "../../ui/app/mobile-nav.ts",
+    "../../ui/platform/viewport.ts",
+    "../../ui/shared/drag.ts",
+    "../../ui/shared/spring.ts",
+    "../../ui/features/settings/settings-categories.ts",
     "../../ui/features/settings/dynamic-background.ts",
     "../../ui/features/library/cover-art.ts",
     "../../ui/app/root-controls.ts",
@@ -86,8 +92,10 @@
     "../../ui/features/settings/settings-view.ts",
     "../../ui/features/playback/playback-settings-view.ts",
     "../../ui/features/recent/recent-controller.ts",
-    "../../ui/app/main-window-ready.ts",
+    "../../ui/app/mobile-routes.ts",
+    "../../ui/shared/sheet.ts",
     "../../ui/app/header-discovery.ts",
+    "../../ui/app/main-window-ready.ts",
     "../../ui/app/header-discovery-port.ts",
     "../../ui/features/playback/playback-diagnostics.ts",
     "../../ui/features/immersive/lyrics.ts",

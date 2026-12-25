@@ -6,6 +6,7 @@ import PlaylistList from "../../library/components/PlaylistList.vue";
 import type { PlaylistListModel, TrackListModel } from "../root-lists.ts";
 import { GROUP_HEAD_HEIGHT, VIRTUAL_THRESHOLD, bindVirtualWindow, estimatedRowHeightPx } from "../virtual-window.ts";
 import type { VirtualWindowRange } from "../virtual-window.ts";
+import { bindRowGestures } from "../../../shared/row-gestures.ts";
 
 export default defineComponent({
   inheritAttrs: false,
@@ -20,6 +21,7 @@ export default defineComponent({
     const virtualRange = shallowRef<VirtualWindowRange | null>(null);
     let hostNode: HTMLUListElement | null = null;
     let disposeVirtual: (() => void) | null = null;
+    let stopGestures: (() => void) | null = null;
 
     const totalRows = () => (props.model.kind === "tracks" && !props.model.skeleton ? props.model.rows.length : 0);
 
@@ -35,7 +37,7 @@ export default defineComponent({
       });
     };
 
-    watch(() => [props.firstRow, props.virtualize, totalRows()] as const, syncVirtual);
+    watch([() => props.firstRow, () => props.virtualize, totalRows], syncVirtual);
 
     onBeforeUnmount(() => {
       disposeVirtual?.();
@@ -74,7 +76,9 @@ export default defineComponent({
         ref: (node: unknown) => {
           const next = node as HTMLUListElement | null;
           if (hostNode !== next) {
+            stopGestures?.();
             hostNode = next;
+            stopGestures = next && bindRowGestures(next, ".track-row");
             syncVirtual();
           }
           props.onHost?.(next);

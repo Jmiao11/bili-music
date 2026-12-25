@@ -116,13 +116,6 @@
 .header-preview-chips button:hover { background: var(--ds-hover); color: var(--ds-text); }
 .header-preview-keys { flex: none; margin-inline-start: auto; }
 
-@media (max-width: 760px) {
-  .search-head > .ds-page-head-copy { display: none; }
-  .search-summary { width: 100%; }
-  #header-search-panel { position: fixed; inset: var(--titlebar-height) 0 auto; width: 100%; }
-  .header-preview-results--split, .header-preview-matches, .header-preview-hot { grid-template-columns: minmax(0, 1fr); }
-  .header-preview-keys { display: none; }
-}
 @media (pointer: coarse) {
   :is(.search-chip, .header-preview-hot button, .header-song-main, .header-related-playlist) { min-height: var(--ds-touch); }
   .header-song-actions { display: flex; }
