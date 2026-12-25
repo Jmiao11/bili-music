@@ -84,7 +84,7 @@ function setup({ manual = [] }: { manual?: string[] } = {}) {
     cacheRequestedForCurrentTrack: false, cacheRequestPromise: null,
     clearPlaybackNotice() {}, showPlaybackNotice: (message: string) => notices.push(message),
     updateQueueUi() {}, renderLibraryViews() {}, renderSearchResults() {}, refreshTrackLoudness() {},
-    advancePageWithinCurrentBv: () => false, saveLastSearchKeyword() {}, recordSearchHistoryFireAndForget() {},
+    advancePageWithinCurrentBv: () => false, accountMid: () => undefined, saveLastSearchKeyword() {}, recordSearchHistoryFireAndForget() {},
     invoke(command: string, args: Record<string, unknown>) {
       const gate = deferred();
       const call = { command, args, ...gate };

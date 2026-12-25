@@ -6,11 +6,15 @@ import Icon from "../../../app/components/Icon.vue";
 import type { AccountSnapshot } from "../account-state.ts";
 import { resolveVipBadge } from "../account-state.ts";
 import type { AccountCallbacks } from "../account-port.ts";
+import { formatLocalTime } from "../../../shared/timestamp.ts";
 
 const props = defineProps<{
   account: AccountSnapshot;
   callbacks: AccountCallbacks;
   maskRef?: (element: HTMLDivElement | null) => void;
+  /** 本机资料库的数量，可以点进去。 */
+  counts: { readonly favorites: number; readonly playlists: number; readonly linked: number };
+  onOpen: (target: "favorites" | "playlists" | "folders") => void;
 }>();
 
 const avatarFailed = ref(false);
@@ -20,10 +24,10 @@ watch(() => props.account.profile?.avatarUrl, () => {
 
 const isAuthenticated = computed(() => props.account.status === "authenticated" && props.account.profile !== null);
 const vipBadge = computed(() => resolveVipBadge(props.account.profile));
-const dialogTitle = computed(() => (isAuthenticated.value ? "B 站账号" : "扫码登录 B 站"));
+const dialogTitle = computed(() => (isAuthenticated.value ? "个人中心" : "扫码登录 B 站"));
 const dialogSubtitle = computed(() =>
   isAuthenticated.value
-    ? "登录后可使用高音质、收藏夹和视频互动，搜索保持游客身份"
+    ? undefined
     : "使用哔哩哔哩手机 App 扫码登录以获取更高音质",
 );
 const qrViewBox = computed(() => {
@@ -40,6 +44,25 @@ function formatDueDate(timestampMs: number | null | undefined): string {
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
+/** 当前等级内的进度；满级或缺数据时不画进度条。 */
+const level = computed(() => {
+  const { levelExp: exp, levelMinExp: min, levelNextExp: next } = props.account.profile ?? {};
+  if (exp == null) return null;
+  if (next == null || next <= exp) return { exp, text: "已满级", ratio: 1 };
+  return { exp, text: `还差 ${(next - exp).toLocaleString("zh-CN")} 升到 LV${props.account.profile!.level + 1}`, ratio: Math.max(0, Math.min(1, (exp - (min ?? 0)) / (next - (min ?? 0)))) };
+});
+const vipDays = computed(() => {
+  const due = props.account.profile?.vipDueDate;
+  return vipBadge.value && due ? Math.max(0, Math.ceil((due - Date.now()) / 86_400_000)) : null;
+});
+const health = computed(() => {
+  const { health: state, checkedAt } = props.account;
+  const label = { ok: "正常", idle: "正常", network_error: "网络不通", restricted: "暂时受限" }[state];
+  return { warning: state === "network_error" || state === "restricted", text: checkedAt ? `${label} · ${formatLocalTime(checkedAt)} 检查` : label };
+});
+// 插槽里的内容要跟父组件同步更新。
+const vSync = {};
 
 function onMaskClick(event: MouseEvent): void {
   if (event.target === event.currentTarget) {
@@ -66,81 +89,59 @@ function onMaskClick(event: MouseEvent): void {
     @click="onMaskClick"
   >
     <div v-if="isAuthenticated && account.profile" class="account-dialog-body">
-      <div class="account-profile-card">
+      <div class="account-head">
         <span class="account-avatar" aria-hidden="true">
           <img
             v-if="account.profile.avatarUrl && !avatarFailed"
             :src="account.profile.avatarUrl"
             alt=""
-            width="56"
-            height="56"
+            width="64"
+            height="64"
             referrerpolicy="no-referrer"
             @error="avatarFailed = true"
           />
-          <Icon v-else name="user" :size="24" />
+          <Icon v-else name="user" :size="26" />
         </span>
         <div class="account-profile-meta">
-          <strong id="account-dialog-nickname" class="ds-body-strong account-profile-name">{{ account.profile.uname }}</strong>
+          <strong id="account-dialog-nickname" class="ds-section account-profile-name">{{ account.profile.uname }}</strong>
           <span class="ds-caption account-profile-uid">UID {{ account.profile.mid }}</span>
           <div class="account-badge-row">
-            <span class="account-pill ds-micro">LV{{ account.profile.level }}</span>
             <span v-if="account.profile.seniorMember" class="account-pill ds-micro">硬核会员</span>
-            <span
-              v-if="vipBadge"
-              id="account-vip-badge"
-              class="account-pill account-pill--vip ds-micro"
-              :data-vip-tier="vipBadge.tier"
-            >
-              <Icon name="crown" :size="12" />
-              <span>{{ vipBadge.label }}</span>
+            <span id="account-vip-badge" class="account-pill ds-micro" :class="{ 'account-pill--vip': vipBadge }" :data-vip-tier="vipBadge?.tier">
+              <Icon v-if="vipBadge" name="crown" :size="12" />{{ vipBadge?.label ?? "普通会员" }}
             </span>
-            <span v-else id="account-vip-badge" class="account-pill ds-micro">普通会员</span>
           </div>
-          <span
-            v-if="vipBadge && formatDueDate(account.profile.vipDueDate)"
-            class="ds-caption account-profile-due"
-          >
-            大会员有效期至 {{ formatDueDate(account.profile.vipDueDate) }}
-          </span>
         </div>
       </div>
 
-      <p
-        v-if="account.notice"
-        id="account-health-notice"
-        class="account-dialog-notice ds-caption"
-        :class="{ 'is-warning': account.health === 'restricted' || account.health === 'network_error' }"
-        role="status"
-        aria-live="polite"
-      >
-        {{ account.notice }}
-      </p>
+      <div class="account-level" role="group" aria-label="等级">
+        <strong class="ds-body-strong">LV{{ account.profile.level }}</strong>
+        <template v-if="level">
+          <span class="ds-caption">{{ level.exp.toLocaleString("zh-CN") }}{{ account.profile.levelNextExp ? ` / ${account.profile.levelNextExp.toLocaleString("zh-CN")}` : "" }} 经验</span>
+          <span class="ds-caption">{{ level.text }}</span>
+          <i class="account-level-bar" aria-hidden="true"><i :style="{ transform: `scaleX(${level.ratio})` }"></i></i>
+        </template>
+      </div>
 
-      <p class="account-dialog-hint ds-caption">
-        凭据仅保存在当前设备的系统钥匙串中，不参与导出备份与云同步。退出登录不会打断当前播放。
-      </p>
+      <dl class="account-facts">
+        <div v-if="account.profile.coins !== null"><dt class="ds-caption">硬币</dt><dd class="ds-body-strong">{{ account.profile.coins }}</dd></div>
+        <div><dt class="ds-caption">大会员</dt><dd class="ds-body-strong">{{ vipDays === null ? "未开通" : `还剩 ${vipDays} 天` }}</dd><small v-if="vipDays !== null" class="ds-micro account-profile-due">{{ formatDueDate(account.profile.vipDueDate) }} 到期</small></div>
+        <div><dt class="ds-caption">可用最高音质</dt><dd class="ds-body-strong">{{ vipBadge ? "Hi-Res 无损" : "高品质" }}</dd><small class="ds-micro">{{ vipBadge ? "视频提供时可用" : "192 kbps" }}</small></div>
+      </dl>
+
+      <div class="account-library">
+        <DsButton v-sync variant="quiet" @click="onOpen('favorites')"><Icon name="heart" :size="16" /><span>我喜欢的</span><b>{{ counts.favorites }}</b></DsButton>
+        <DsButton v-sync variant="quiet" @click="onOpen('playlists')"><Icon name="listMusic" :size="16" /><span>我的歌单</span><b>{{ counts.playlists }}</b></DsButton>
+        <DsButton v-sync variant="quiet" @click="onOpen('folders')"><Icon name="link" :size="16" /><span>已关联</span><b>{{ counts.linked }}</b></DsButton>
+      </div>
+
+      <p v-if="account.notice" id="account-health-notice" class="account-dialog-notice ds-caption" :class="{ 'is-warning': health.warning }" role="status" aria-live="polite">{{ account.notice }}</p>
+      <p class="account-dialog-hint ds-caption"><span class="account-status" :class="{ 'is-warning': health.warning }">登录状态：{{ health.text }}</span>凭据只存在这台设备的系统钥匙串里，不进备份和云同步。退出登录不会打断当前播放。</p>
 
       <div class="account-dialog-actions">
-        <DsButton
-          id="account-refresh-button"
-          variant="quiet"
-          size="sm"
-          :disabled="account.refreshing || account.loggingOut"
-          @click="callbacks.refreshProfile()"
-        >
-          <Icon name="refresh" :size="14" />
-          <span>{{ account.refreshing ? "正在刷新…" : "刷新状态" }}</span>
-        </DsButton>
-        <DsButton
-          id="account-logout-button"
-          variant="quiet-danger"
-          size="sm"
-          :disabled="account.loggingOut"
-          @click="callbacks.logout()"
-        >
-          <Icon name="logOut" :size="14" />
-          <span>{{ account.loggingOut ? "正在退出…" : "退出登录" }}</span>
-        </DsButton>
+        <DsButton v-sync id="account-logout-button" variant="quiet-danger" size="sm" :disabled="account.loggingOut" @click="callbacks.logout()"><Icon name="logOut" :size="14" />{{ account.loggingOut ? "正在退出…" : "退出登录" }}</DsButton>
+        <DsButton v-sync id="account-refresh-button" variant="quiet" size="sm" :disabled="account.refreshing || account.loggingOut" @click="callbacks.refreshProfile()"><Icon name="refresh" :size="14" />{{ account.refreshing ? "正在刷新…" : "刷新" }}</DsButton>
+        <DsButton id="account-open-space" size="sm" @click="callbacks.interactions.link(`https://space.bilibili.com/${account.profile.mid}`)"><Icon name="external" :size="14" />我的 B 站主页</DsButton>
       </div>
     </div>
 

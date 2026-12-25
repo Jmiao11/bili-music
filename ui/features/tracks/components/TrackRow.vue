@@ -82,7 +82,8 @@ export default defineComponent({
         h("span", { class: "track-sub-line" }, [
           ...(row.unavailableReason ? [h("span", { class: "track-unavailable", title: row.unavailableReason, "aria-label": row.unavailableReason }, "已失效")] : []),
           ...(row.removedFromSource ? [h("small", { class: "source-removed" }, "来源已移除")] : []),
-          h("span", { class: "track-up-line" }, [
+          ...(row.partText ? [h("span", { class: "track-part", title: row.partText }, row.partText)] : []),
+          h("span", { class: "track-up-line" + (row.showUploader && !row.collection && !row.fromPlaylist && uploaderText === video.uploader ? " is-uploader" : "") }, [
             h("span", { class: "track-up", title: uploaderTitle }, uploaderText),
             ...(row.fromPlaylist ? [h("small", { class: "library-match-detail track-playlist-origin", title: row.fromPlaylist }, " · " + row.fromPlaylist)] : []),
           ]),

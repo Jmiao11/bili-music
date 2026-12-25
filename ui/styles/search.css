@@ -1,7 +1,7 @@
 /* 搜索页和顶栏即时搜索。 */
 
 /* ---- 搜索页 ---- */
-#view-search { --page-inset: var(--ds-space-8); padding: 0 var(--page-inset); container: page / inline-size; }
+#view-search { padding: 0 var(--page-inset); container: page / inline-size; }
 .search-head { flex: none; }
 .search-head > .ds-page-head-copy { flex: none; }
 .search-head > .ds-page-head-tools { flex: 1; min-width: 0; }
@@ -117,7 +117,6 @@
 .header-preview-keys { flex: none; margin-inline-start: auto; }
 
 @media (max-width: 760px) {
-  #view-search { --page-inset: var(--ds-space-3); }
   .search-head > .ds-page-head-copy { display: none; }
   .search-summary { width: 100%; }
   #header-search-panel { position: fixed; inset: var(--titlebar-height) 0 auto; width: 100%; }

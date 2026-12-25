@@ -33,7 +33,11 @@ const sections = computed(() => {
   const folders = props.library.view.folders;
   if (!folders) return [];
   return [{ title: "我创建的", own: true, folders: folders.created }, { title: "我订阅的", own: false, folders: folders.collected }]
-    .map(group => ({ ...group, total: group.folders.length, rows: group.folders.filter(folder => !isLinked(folder)) }))
+    .map(group => {
+      const rows = group.folders.filter(folder => !isLinked(folder));
+      // 标题上的数字就是下面列出的行数，已关联的在上面那一段。
+      return { ...group, rows, total: rows.length + (group.own && !isLinked() ? 1 : 0) };
+    })
     .filter(group => group.own || group.rows.length);
 });
 // 插槽里的内容要跟父组件同步更新。
@@ -54,7 +58,8 @@ const vSync = {};
         <li v-for="{ row, label, cover } in linked" :key="row.key" class="folder-card">
           <DsHit :label="`打开歌单 ${row.name}`" @click="callbacks.playlist(row.key)" />
           <span class="folder-card-cover"><CoverImage :src="cover" bucket="wide" :icon-size="20" /></span>
-          <span class="pick-copy"><strong :title="row.name">{{ row.name }}</strong><small>{{ label }}</small><small>{{ row.meta }}</small></span>
+          <span class="pick-copy"><strong :title="row.name">{{ row.name }}</strong><small v-if="label !== row.name">{{ label }}</small><small>{{ row.meta }}</small></span>
+          <DsIconButton class="folder-card-unlink" size="sm" icon="unlink" :label="`解除关联 ${row.name}`" title="解除关联，歌单和里面的歌会留下" @click="callbacks.unlink(row.key)" />
           <DsIconButton v-if="row.count" class="folder-card-play" icon="play" :label="`播放歌单 ${row.name}`" @click="row.onPlay()" />
         </li>
       </ul>
@@ -76,7 +81,7 @@ const vSync = {};
           <DsButton size="sm" variant="quiet" :aria-label="`关联${folder.title}`" :disabled="busy" @click="callbacks.createLinked(folder)"><Icon name="link" :size="14" />关联</DsButton>
         </li>
       </ul>
-      <p v-if="group.own && !group.total" class="ds-caption folder-empty">还没有创建收藏夹</p>
+      <p v-if="group.own && !group.folders.length" class="ds-caption folder-empty">还没有创建收藏夹</p>
       <p v-else-if="!group.rows.length && isLinked()" class="ds-caption folder-empty">都已经关联了</p>
     </section>
   </section>

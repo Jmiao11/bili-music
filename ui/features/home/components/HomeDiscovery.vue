@@ -154,7 +154,6 @@ const vSync = {};
       :cover-shown="active"
       :cover-rows="list?.rows ?? []"
       cover-tone="purple"
-      cover-stacked
     >
       <template #meta>
         <p v-if="home.view.section === 'ai' && home.description" class="library-hero-status ds-caption" :title="home.description">描述：{{ home.description }}</p>

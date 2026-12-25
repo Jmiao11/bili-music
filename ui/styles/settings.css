@@ -1,6 +1,6 @@
 /* 设置页：左边分类，右边一组组设置行。组和组靠标题和留白分开，不套框。 */
 
-.settings-view { --page-inset: var(--ds-space-8); padding: 0 0 0 var(--page-inset); }
+.settings-view { padding: 0 0 0 var(--page-inset); }
 .settings-page { flex: 1; display: flex; flex-direction: column; width: 100%; min-height: 0; }
 .settings-page-head { flex: none; padding-block: var(--ds-space-3) var(--ds-space-4); }
 .settings-page-head-start { display: flex; align-items: center; gap: var(--ds-space-1); margin-inline-start: calc(-1 * var(--ds-space-2)); }
@@ -105,7 +105,6 @@
 /* ---- 窄窗和手机：先选分类，再进设置 ---- */
 @media (max-width: 1080px) { .settings-layout { gap: var(--ds-space-6); } }
 @media (max-width: 760px) {
-  .settings-view { --page-inset: var(--ds-space-3); }
   .settings-layout { display: block; margin-inline-start: -4px; padding-inline-start: 4px; overflow-y: auto; }
   .settings-page:not(.is-mobile-detail) .settings-body { display: none; }
   .settings-page.is-mobile-detail :is(.settings-page-head, .settings-nav, .settings-category-head) { display: none; }

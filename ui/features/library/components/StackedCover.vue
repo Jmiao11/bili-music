@@ -5,12 +5,12 @@ import Icon from "../../../app/components/Icon.vue";
 import { measureCoverTier } from "../../../platform/cover-size.ts";
 import { coverCandidates, coverSlots, isCoverFailed, isCoverLoaded, markCoverFailed, markCoverLoaded, type CoverTone, type CoverTrack } from "../cover-art.ts";
 
-const props = defineProps<{ tracks: readonly CoverTrack[]; tone: CoverTone; shown: boolean; localArtwork?: boolean; nominalSide: number; limit?: number; wide?: boolean; wash?: boolean }>();
+const props = defineProps<{ tracks: readonly CoverTrack[]; tone: CoverTone; shown: boolean; localArtwork?: boolean; nominalSide: number; wash?: boolean }>();
 const tier = ref(0);
 function measure(box: HTMLElement) { tier.value = measureCoverTier(box, props.nominalSide); }
 const vArtworkSize = { mounted: measure, updated: measure };
 const candidates = computed(() => {
-  const tracks = tier.value ? coverCandidates(props.tracks, tier.value, props.wide) : [];
+  const tracks = tier.value ? coverCandidates(props.tracks, tier.value, true) : [];
   return props.localArtwork ? tracks.filter(({ url }) => localLibraryArtwork(url) || isCoverLoaded(url)) : tracks;
 });
 const failed = reactive(new Set<string>());
@@ -23,7 +23,7 @@ watch(candidates, tracks => {
     if (isCoverFailed(url)) failed.add(url);
   }
 }, { immediate: true });
-const slots = computed(() => coverSlots(candidates.value, failed).slice(0, props.limit ?? 3));
+const slots = computed(() => coverSlots(candidates.value, failed));
 const visible = computed(() => slots.value.filter(track => loaded.has(track.url)));
 function onTileLoad(url: string) {
   markCoverLoaded(url);

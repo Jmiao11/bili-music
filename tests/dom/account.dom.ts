@@ -26,7 +26,7 @@ function vipView(generation = 1, cookiesFileState: CommandContract.CookiesFileSt
       mid: 98765432,
       uname: "无损听众",
       avatarUrl: "https://i0.hdslb.com/bfs/face/synthetic-avatar.jpg",
-      level: 6,
+      level: 5, levelExp: 15000, levelMinExp: 10800, levelNextExp: 28800, coins: 123.5,
       seniorMember: true,
       vipActive: true,
       vipType: 2,
@@ -89,6 +89,10 @@ test("sidebar account entry runs QR login lifecycle, polls only while open, and 
   assert.equal(pollStep, 3);
   assert.equal(h.doc.getElementById("account-dialog-nickname")?.textContent, "无损听众");
   assert.match(h.doc.getElementById("account-vip-badge")?.textContent ?? "", /年度大会员/);
+  assert.match(h.doc.querySelector(".account-level")!.textContent!, /LV5.*15,000 \/ 28,800 经验.*还差 13,800 升到 LV6/);
+  assert.match(h.doc.querySelector(".account-facts")!.textContent!, /硬币123\.5.*大会员还剩 \d+ 天.*Hi-Res 无损/);
+  await h.fire(h.doc.getElementById("account-open-space")!, "click");
+  assert.deepEqual(h.calls.at(-1), { command: "open_comment_link", args: { url: "https://space.bilibili.com/98765432" } });
   assert.match(entry.textContent ?? "", /无损听众/);
   assert.equal(entry.querySelector<HTMLImageElement>(".sidebar-account-avatar")?.src, "https://i0.hdslb.com/bfs/face/synthetic-avatar.jpg");
 
@@ -351,7 +355,6 @@ test("account search stays opt-in, answers a guest restriction only on request, 
     await h.fire(h.doc.querySelector("#search-form")!, "submit"); await h.microtasks();
   };
   await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
-  assert.equal(h.doc.getElementById("search-identity"), null, "guest has no identity switch");
   view = vipView(1); await h.store.actions.account.hydrateStatus();
   await submit();
   assert.equal(searches().at(-1)!.args.account ?? false, false, "login keeps searching as guest");
@@ -365,12 +368,12 @@ test("account search stays opt-in, answers a guest restriction only on request, 
   await h.fire(h.doc.getElementById("search-use-account")!, "click"); await h.microtasks();
   assert.equal(searches().length, guestCalls + 1);
   assert.equal(searches().at(-1)!.args.account, true);
-  assert.equal(h.doc.querySelector('#search-identity [data-identity="account"]')?.getAttribute("aria-selected"), "true");
+  assert.match(h.doc.querySelector(".search-summary")!.textContent!, /用账号搜到/);
   assert.equal(h.store.getState().search.results[0].bvid, track(2).bvid);
 
   await h.store.actions.account.logout(); await h.microtasks();
   assert.equal(h.store.getState().search.account, false);
-  assert.equal(h.doc.getElementById("search-identity"), null);
+  assert.doesNotMatch(h.doc.querySelector(".search-summary")!.textContent!, /用账号搜到/);
   assert.equal(searches().length, guestCalls + 1, "logout does not replay the search as guest");
 });
 
@@ -546,6 +549,10 @@ test("folder, watch later, season and series link actions dispatch their specifi
   await h.clickSelector("#sidebar-bili-favorites");
   assert.match(h.button("#bili-favorites section").textContent!, /已关联.*已关联的歌单/s);
   assert.equal(h.doc.querySelectorAll("#bili-favorites [aria-label='关联私人收藏']").length, 1, "已关联的不在下面重复列出");
+  assert.equal(h.doc.querySelector("#bili-favorites section:nth-of-type(2) h2 small")!.textContent, "1", "数字是下面列出的行数");
+  await h.clickSelector("#bili-favorites .folder-card-unlink");
+  assert.match(h.doc.querySelector("#library-modal")!.textContent!, /解除“已关联的歌单”的关联/);
+  h.store.actions.library.closeModal();
   await h.clickSelector("#bili-favorites [aria-label='关联稍后再看']");
   assert.deepEqual(h.calls.filter(c => c.command === "create_linked_playlist").at(-1)?.args, { kind: "bili-toview" });
 });

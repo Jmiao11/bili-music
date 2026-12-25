@@ -42,9 +42,11 @@ test("playlist tones are stable by id and span all four hues", () => {
   for (const id of [...ids].reverse()) assert.equal(playlistTone(id), tones.get(id));
 });
 
-test("a single cover fills its square", () => {
+test("stacked covers keep the front whole and peek upright behind it", () => {
   const css = readFileSync(new URL("../ui/styles.css", import.meta.url), "utf8");
-  assert.match(css, /\.stacked-cover\[data-count="1"\] \.stacked-tile\s*\{[^}]*\bwidth:\s*100%\s*;/);
+  const layer = (n: number) => new RegExp(`\\.stacked-tile\\[data-layer="${n}"\\] \\{([^}]*)\\}`).exec(css)![1];
+  assert.doesNotMatch(layer(0), /transform|filter/);
+  for (const n of [1, 2]) { assert.match(layer(n), /translateY\(.*scale\(/); assert.doesNotMatch(layer(n), /rotate/); }
 });
 
 test("cover window starts at the highlight, wraps once and examines at most ten tracks", () => {

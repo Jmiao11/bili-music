@@ -247,7 +247,7 @@ function createPlaybackQueueActions(read: () => PlaybackQueueSnapshot, commit: (
     if (previous < 0) return false; selectPage(previous); return true;
   }
   function setDisplayTrack(track: PlaybackQueueSnapshot["currentDisplayTrack"]): void { update({ currentDisplayTrack: track ? { ...track } : null }); }
-  function fillTrackMetadata(index: number, metadata: Pick<CommandContract.TrackSnapshotInput, "title" | "uploader" | "thumbnailUrl" | "durationSeconds">): void {
+  function fillTrackMetadata(index: number, metadata: Partial<Pick<CommandContract.TrackSnapshotInput, "title" | "uploader" | "thumbnailUrl" | "durationSeconds">>): void {
     update({ queue: read().queue.map((track, position) => position !== index ? track : track.collection ? { ...track, collection: { ...track.collection, ...(track.collection.historyTrack ? { historyTrack: { ...track.collection.historyTrack, ...metadata } } : { data: { ...track.collection.data, snapshot: { ...track.collection.data.snapshot, items: track.collection.data.snapshot.items.map((member, memberIndex) => memberIndex === track.collection?.memberIndex ? { ...member, ...metadata } : member) } } }) } } : { ...track, ...metadata }) });
   }
   const moveParent = (from: number, to: number) => !read().shuffle && commitEdit(moveQueueParent(read(), from, to));

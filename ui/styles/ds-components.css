@@ -631,3 +631,5 @@ button.ds-chip:active { transform: scale(.92); }
   .ds-btn.is-recording::before { animation: none; }
   :is(.ds-btn, .ds-ib, .ds-swatch-color) { transform: none !important; }
 }
+.track-menu-source { display: grid; gap: 1px; max-width: 260px; padding: var(--ds-space-1) var(--ds-space-3) var(--ds-space-2); color: var(--ds-text-2); }
+.track-menu-source > span { display: -webkit-box; overflow: hidden; color: var(--ds-text); -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }

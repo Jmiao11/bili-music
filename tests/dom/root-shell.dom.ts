@@ -58,7 +58,7 @@ import { nextDomEventTurn } from "./event-turn.ts";
 import { deferred, fixture as rootFixture, track as rootTrack, responses } from "./tracks-fixture.ts";
 import type { RootRenderProbe } from "./tracks-fixture.ts";
 
-test("only favorites stack three covers; every header replaces failed thumbnails", async t => {
+test("every header stacks up to three covers and replaces failed thumbnails", async t => {
   const h = await rootFixture(); t.after(h.dispose);
   for (const size of [0, 1, 2, 5]) {
     const items = Array.from({ length: size }, (_, index) => ({ ...rootTrack(index + 1), thumbnailUrl: `http://127.0.0.1/cover-${index}.png` }));
@@ -79,7 +79,7 @@ test("only favorites stack three covers; every header replaces failed thumbnails
       const tiles = () => [...cover.querySelectorAll<HTMLImageElement>(".stacked-tile")];
       await nextDomEventTurn();
       for (const image of tiles()) await h.fire(image, "load");
-      const layers = selector === "#view-favorites" ? 3 : 1;
+      const layers = 3;
       assert.equal(cover.getAttribute("data-count"), String(Math.min(size, layers)));
       assert.deepEqual(tiles().map(img => img.src), items.slice(0, layers).map(item => item.thumbnailUrl));
       if (size === 5) {
@@ -212,7 +212,8 @@ test("playing the second song switches its playlist cover without repainting unr
   await nextDomEventTurn();
   for (const cover of [hero, card, other]) for (const image of tiles(cover)) await h.fire(image, "load");
   const sources = (cover: Element) => tiles(cover).map(img => img.src);
-    const heroCover = (index: number) => [items[index].thumbnailUrl + "@320w_200h_1c.webp"];
+  /* 从正在播放的那首开始往后叠三张。 */
+  const heroCover = (index: number) => [0, 1, 2].map(step => items[(index + step) % 3].thumbnailUrl + "@320w_200h_1c.webp");
   assert.deepEqual(sources(card), heroCover(0));
   assert.equal(h.doc.querySelector<HTMLImageElement>("#playlist-tracks .track-cover img")?.src, items[0].thumbnailUrl);
   const reset = () => { h.cardRenders.length = 0; h.renderCounts.PlaylistCard = 0; h.renderCounts.StackedCover = 0; };
@@ -242,7 +243,7 @@ test("playing the second song switches its playlist cover without repainting unr
   assert.deepEqual([...new Set(h.cardRenders)].sort(), ["0", "1"]);
   lists[1] = { ...lists[1], name: "重命名", items: [items[2]] };
   await h.store.actions.library.loadLibrary(); await h.microtasks();
-  assert.deepEqual(sources(other), heroCover(2));
+  assert.deepEqual(sources(other), [items[2].thumbnailUrl + "@320w_200h_1c.webp"]);
   assert.equal(other.closest("button")?.getAttribute("aria-label"), "打开歌单 重命名");
 });
 
@@ -263,7 +264,7 @@ test("favorites and recent headers follow their own highlighted identity after r
     const section = h.doc.querySelector("#view-" + view)!;
     assert.equal(section.querySelector('.track[aria-current="true"]')?.getAttribute("data-bvid"), items[0].bvid);
     assert.deepEqual([...section.querySelectorAll<HTMLImageElement>(".stacked-tile")].map(img => img.src),
-      (view === "favorites" ? [items[0], items[2], items[1]] : [items[0]]).map(item => item.thumbnailUrl));
+      [items[0], items[2], items[1]].map(item => item.thumbnailUrl));
   }
 });
 

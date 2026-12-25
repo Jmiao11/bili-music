@@ -51,12 +51,12 @@ function createPagesActions(read: () => PagesSnapshot, commit: (next: PagesSnaps
     const requestVersion = read().requestVersion + 1;
     update({ requestVersion, statusBeforeLoad: read().statusBeforeLoad === null ? capturedStatus : read().statusBeforeLoad }, { status: { text: "正在获取分P信息…" } }); return requestVersion;
   }
-  function finishModalQuery(version: number, video: CommandContract.TrackSnapshotInput, value: Pick<CommandContract.VideoMeta, "videos" | "pages"> | null): void {
+  function finishModalQuery(version: number, video: CommandContract.TrackSnapshotInput, value: Pick<CommandContract.VideoMeta, "videos" | "pages"> & { title?: string } | null): void {
     if (version !== read().requestVersion) return;
     if (!value) { update({ statusBeforeLoad: null }, { status: { text: "获取分P信息失败" } }); return; }
     const data = metadata(video.bvid, value);
     update({ videoPageCounts: data.videoPageCounts, videoPagesByBvid: data.videoPagesByBvid, statusBeforeLoad: null,
-      ...(data.videos > 1 ? { modal: { video: { ...video }, videos: data.videos, pages: data.pages, error: "", version: (read().modal?.version ?? 0) + 1 } } : {}),
+      ...(data.videos > 1 ? { modal: { video: { ...video, title: value.title || video.title }, videos: data.videos, pages: data.pages, error: "", version: (read().modal?.version ?? 0) + 1 } } : {}),
     }, { badges: { bvid: video.bvid }, status: { text: data.videos <= 1 ? "该视频只有一个分P" : read().statusBeforeLoad } });
   }
   function showSinglePage(): void { update({}, { status: { text: "该视频只有一个分P" } }); }

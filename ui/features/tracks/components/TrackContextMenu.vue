@@ -99,6 +99,7 @@ function dialog(event: Event, kind: "coin" | "save"): void {
       </DropdownMenuItem>
     </template>
     <template v-if="bvid">
+      <div v-if="menu.payload.kind === 'player' && menu.payload.videoTitle && menu.payload.videoTitle !== menu.payload.title" class="track-menu-source" :title="menu.payload.videoTitle"><small class="ds-micro">原视频</small><span class="ds-caption">{{ menu.payload.videoTitle }}</span></div>
       <div v-if="menu.payload.kind === 'row'" class="track-menu-sep" role="separator"></div>
       <DropdownMenuItem as="button" type="button" class="track-menu-item ds-body" :disabled="blocked"
         @select.prevent="onInteract.write(bvid, {kind:'like', active: !entry?.status?.liked})">

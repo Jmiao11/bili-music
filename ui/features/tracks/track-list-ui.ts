@@ -419,6 +419,8 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     const { recent } = projection;
     const groupAt = (at: number) => recent ? playedGroup(recent.items[at].lastPlayedAt, recent.now) : undefined;
     const group = !terms.length && (!index || groupAt(index) !== groupAt(index - 1)) ? groupAt(index) : undefined;
+    const heard = recent?.items[index], part = heard?.lastPartName?.trim();
+    const partText = part && part !== video.title && (pageCount > 1 || (heard?.lastPage ?? 0) > 1) ? `听到 ${part}` : undefined;
     const durationText = homeFeed ? formatHomeTrackDuration(video.durationSeconds) : undefined;
     const thumbnailSrc = homeFeed ? homeTrackThumbnail(video.thumbnailUrl) : undefined;
     const selected = selection.keys.has(key);
@@ -434,14 +436,14 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     const oldParts = previous?.titleParts;
     const sameParts = titleParts === oldParts || Boolean(titleParts && oldParts && titleParts.length === oldParts.length && titleParts.every((part, idx) => part.match === oldParts[idx].match && part.text === oldParts[idx].text));
     const addedAt = projection.library || hit ? entry?.kind === "video" ? entry.video.addedAt : entry?.addedAt : undefined;
-    if (previous && previous.group === group && previous.addedAt === addedAt && previous.cached === cached && previous.needsNetwork === needsNetwork && previous.playCountText === playCountText && previous.durationText === durationText && previous.thumbnailSrc === thumbnailSrc && previous.collection === collection && sameVideo && previous.index === originalIndex && previous.active === active && previous.playing === playing && previous.selected === selected && previous.batch === batch && previous.selectionMode === selectionMode && previous.pageCount === pageCount && previous.favorited === favorited && previous.removedFromSource === removedFromSource && previous.unavailableReason === unavailableReason && previous.playlistId === projection.library?.playlistId && previous.dragClass === dragClass && previous.playPagesVersion === playPagesVersion && previous.badgePagesVersion === badgePagesVersion && previous.pageCountBvid === pageCountBvid && sameParts && previous.filterDragDisabled === Boolean(terms.length) && previous.collectionHits === collectionHits && previous.fromPlaylist === hit?.playlist.name && previous.localArtwork === !lookup) {
+    if (previous && previous.group === group && previous.partText === partText && previous.addedAt === addedAt && previous.cached === cached && previous.needsNetwork === needsNetwork && previous.playCountText === playCountText && previous.durationText === durationText && previous.thumbnailSrc === thumbnailSrc && previous.collection === collection && sameVideo && previous.index === originalIndex && previous.active === active && previous.playing === playing && previous.selected === selected && previous.batch === batch && previous.selectionMode === selectionMode && previous.pageCount === pageCount && previous.favorited === favorited && previous.removedFromSource === removedFromSource && previous.unavailableReason === unavailableReason && previous.playlistId === projection.library?.playlistId && previous.dragClass === dragClass && previous.playPagesVersion === playPagesVersion && previous.badgePagesVersion === badgePagesVersion && previous.pageCountBvid === pageCountBvid && sameParts && previous.filterDragDisabled === Boolean(terms.length) && previous.collectionHits === collectionHits && previous.fromPlaylist === hit?.playlist.name && previous.localArtwork === !lookup) {
       rows.push(previous);
       continue;
     }
     const pubdateText = formatPubdate((video as Readonly<CommandContract.TrackSnapshotInput & { pubdate?: number | null }>).pubdate);
     const showPubdate = target === "search";
     rows.push(session.model = {
-      key, group, index: originalIndex, search, video, cached, needsNetwork, collection,
+      key, group, partText, index: originalIndex, search, video, cached, needsNetwork, collection,
       draggable: projection.library ? !terms.length : undefined,
       showPlayCount: !projection.library && !hit && projection.source !== "collection",
       showPubdate,

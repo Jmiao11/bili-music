@@ -5,7 +5,6 @@
 
 /* ---- 页面 ---- */
 #view-home:not(.library-search-view) {
-  --page-inset: var(--ds-space-8);
   container: page / inline-size;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -176,9 +175,6 @@
 @container page (400px < width <= 560px) {
   .home-spotlight .home-spotlight-cover { aspect-ratio: 2; }
   .home-spotlight-copy { margin-top: 34cqi; }
-}
-@media (max-width: 760px) {
-  #view-home:not(.library-search-view) { --page-inset: var(--ds-space-3); }
 }
 @media (pointer: coarse) {
   .home-song > time { display: none; }

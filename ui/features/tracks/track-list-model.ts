@@ -6,6 +6,8 @@ export type TrackRowModel = Readonly<{
   creatorTitle?: string;
   /** 这一行前面的分段标题，只有最近播放用。 */
   group?: string;
+  /** 最近播放里分 P 视频听到哪一 P。 */
+  partText?: string;
   titleParts?: readonly import("../library/library-entry.ts").TitlePart[];
   collectionHits?: number;
   fromPlaylist?: string;

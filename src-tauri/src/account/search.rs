@@ -48,7 +48,7 @@ impl SearchIdentity for AccountIdentity<'_> {
 }
 
 impl AccountService {
-    /// 仅供用户主动选择的账号搜索及其分页。缓存与受限状态随账号会话一同失效。
+    /// 仅供搜索页的手动搜索：用户点「用账号搜索」，或游客没搜到时补搜一次，以及它们的分页。缓存与受限状态随账号会话一同失效。
     pub(crate) async fn search(
         &self,
         client: &SearchClient,

@@ -5,9 +5,8 @@ const MAIN_WINDOW_LABEL: &str = "main";
 const MINI_WINDOW_WIDTH: f64 = 320.0;
 const MINI_WINDOW_HEIGHT: f64 = 92.0;
 // 应用命令默认对所有窗口开放；迷你窗只放行自己调用的这几个。
-const MINI_COMMANDS: [&str; 4] = [
+const MINI_COMMANDS: [&str; 3] = [
     "exit_mini_player",
-    "load_background_image",
     "mini_player_ready",
     "record_frontend_error",
 ];

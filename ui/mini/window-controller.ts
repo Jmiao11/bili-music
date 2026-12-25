@@ -72,6 +72,8 @@ function createMiniPlayerController({
   let snapshot: MiniView["snapshot"] = {}, hasSnapshot = false, expanded = false;
   let distance: string | null = null, duration: string | null = null, scrolling = false;
   let controlsBound = false;
+  // macOS 的窗口不在最前面时，网页收不到指针移入，按钮一直显示。
+  const autoHide = !/Mac/i.test(window.navigator.userAgent);
   let progress: MiniPlayerProgress = { seq: -1 };
   let progressView: MiniView["progress"];
   let receivedAt = 0, compensatedSeconds = 0;
@@ -83,7 +85,7 @@ function createMiniPlayerController({
     noticeKey: event => { if(!controlsBound || event.key !== "Escape") return; expanded=false; renderRoot(); noticeMoreButton.focus?.(); },
     drag: event => { if(controlsBound) dragWindow(event); },
   };
-  function renderRoot() { renderView({snapshot,progress:progressView,hasSnapshot,expanded,distance,duration,scrolling},callbacks); }
+  function renderRoot() { renderView({snapshot,progress:progressView,hasSnapshot,expanded,distance,duration,scrolling,autoHide},callbacks); }
   renderRoot();
   const {title,titleViewport,restoreButton,noticeMoreButton,noticeFull,root}=readMiniPorts(document);
   const unlisteners: (() => void)[] = [];

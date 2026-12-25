@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type {PageCallbacks} from '../../../app/root-controls.ts';
-defineProps<{tids:number;sort:string;active:boolean;loggedIn:boolean;account:boolean;callbacks:PageCallbacks}>();
+defineProps<{tids:number;sort:string;active:boolean;callbacks:PageCallbacks}>();
 </script>
 <template>
               <div class="search-tabs-row">
@@ -17,13 +17,6 @@ defineProps<{tids:number;sort:string;active:boolean;loggedIn:boolean;account:boo
                     <button type="button" role="tab" data-sort-mode="single" :tabindex="sort === 'single' ? 0 : -1" :aria-selected="sort === 'single'" :class="{ 'is-active': sort === 'single' }" @click="callbacks.sort('single')">单曲</button>
                     <button type="button" role="tab" data-sort-mode="collection" :tabindex="sort === 'collection' ? 0 : -1" :aria-selected="sort === 'collection'" :class="{ 'is-active': sort === 'collection' }" @click="callbacks.sort('collection')">合集</button>
                   </div>
-                  <template v-if="loggedIn">
-                    <span class="search-filter-label" aria-hidden="true">身份</span>
-                    <div id="search-identity" class="ds-seg search-tab-group" role="tablist" aria-label="搜索身份">
-                      <button type="button" role="tab" data-identity="guest" :tabindex="account ? -1 : 0" :aria-selected="!account" :class="{ 'is-active': !account }" @click="callbacks.searchAccount(false)">游客</button>
-                      <button type="button" role="tab" data-identity="account" title="仅用于搜索页的搜索和翻页" :tabindex="account ? 0 : -1" :aria-selected="account" :class="{ 'is-active': account }" @click="callbacks.searchAccount(true)">账号</button>
-                    </div>
-                  </template>
                 </div>
               </div>
 

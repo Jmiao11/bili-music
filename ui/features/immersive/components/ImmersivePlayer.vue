@@ -353,7 +353,7 @@ const vSync = {};
               @click="callbacks.favorite(display.currentTrack.actionTrack)"
             ><Icon :key="String(controls.immersiveFavorited)" name="heart" class="ds-icon-swap" :class="{ 'is-solid': controls.immersiveFavorited }" :size="20" /></DsIconButton>
             <DsIconButton id="immersive-add-playlist-button" label="加入歌单" :disabled="!display.currentTrack.actionTrack" @click="callbacks.addPlaylistImmersive(display.currentTrack.actionTrack)"><Icon name="plus" :size="20" /></DsIconButton>
-            <DsIconButton id="immersive-more-button" label="更多操作" aria-haspopup="menu" :disabled="!display.currentTrack.actionTrack" @click="openTrackContextMenu({ kind: 'player', title: primaryTitle }, $event.currentTarget as HTMLElement)"><Icon name="ellipsis" :size="20" /></DsIconButton>
+            <DsIconButton id="immersive-more-button" label="更多操作" aria-haspopup="menu" :disabled="!display.currentTrack.actionTrack" @click="openTrackContextMenu({ kind: 'player', title: primaryTitle, videoTitle: rawVideoTitle }, $event.currentTarget as HTMLElement)"><Icon name="ellipsis" :size="20" /></DsIconButton>
 
             <div v-if="visible && originOpen && (hasOriginDiff || video)" class="immersive-origin-card" role="region" aria-label="原始视频信息">
               <p class="immersive-origin-title">{{ rawVideoTitle }}</p>

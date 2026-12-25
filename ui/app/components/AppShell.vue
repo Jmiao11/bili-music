@@ -120,6 +120,10 @@ const collectionMeta = computed(() => {
 const feed = computed(() => openFeed(props.snapshot));
 // 插槽里的文字要跟父组件同步更新。
 const vSync = {};
+function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
+  props.accountCallbacks.close();
+  ({ favorites: props.pageCallbacks.openFavorites, playlists: props.pageCallbacks.openPlaylists, folders: props.pageCallbacks.browseFolders })[target]();
+}
 </script>
 <template>
     <link rel="stylesheet" :href="tokensHref" />
@@ -188,7 +192,7 @@ const vSync = {};
                     filter-active
                     :filter-draft="shell.libraryFilter.draft"
                     :filter-query="shell.libraryFilter.query"
-                    filter-placeholder="在这一页里搜索"
+                    filter-placeholder="搜索这一页"
                     :filter-first-row="shell.libraryFilter.firstRow"
                     :filter-callbacks="libraryFilterCallbacks"
                     sticky
@@ -210,14 +214,14 @@ const vSync = {};
           <SearchIdle v-if="searchIdle && shell.currentView === 'search'" :history="snapshot.search.history" :ranking="snapshot.home.ranking" :fetched-at="snapshot.home.feed.ranking.fetchedAt" :day="shell.homeDay" :current-bvid="currentBvid" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :favorites="snapshot.library.favoriteBvids" :callbacks="pageCallbacks" />
           <section class="search-results-panel" aria-label="搜索结果" :hidden="searchIdle">
               <div class="search-tools">
-                <SearchTabs :tids="snapshot.search.tids" :sort="snapshot.search.sortMode" :active="shell.currentView === 'search'" :logged-in="!!accountMid(snapshot.account)" :account="snapshot.search.account" :callbacks="pageCallbacks" />
-                <p class="search-summary ds-caption"><span id="queue-count">{{ shell.queueCount }}</span><span v-if="shell.searchRestored" class="search-restored"> · {{ shell.searchRestored }}</span></p>
+                <SearchTabs :tids="snapshot.search.tids" :sort="snapshot.search.sortMode" :active="shell.currentView === 'search'" :callbacks="pageCallbacks" />
+                <p class="search-summary ds-caption"><span id="queue-count">{{ shell.queueCount }}</span><span v-if="shell.searchRestored" class="search-restored"> · {{ shell.searchRestored }}</span><span v-if="snapshot.search.account" title="游客没有搜到，或者被限制，这次用你的 B 站账号搜的"> · 用账号搜到</span></p>
               </div>
               <h2 id="queue-heading" class="sr-only">搜索结果</h2>
               <p id="search-status" class="sr-only" role="status">{{ shell.searchStatus }}</p>
               <div v-if="shell.searchAlert || snapshot.search.restricted && !snapshot.search.account && accountMid(snapshot.account)" class="search-notice ds-body">
                 <span v-if="shell.searchAlert" id="search-alert" role="status" aria-live="polite">{{ shell.searchAlert }}</span>
-                <DsButton v-if="snapshot.search.restricted && !snapshot.search.account && accountMid(snapshot.account)" id="search-use-account" size="sm" @click="pageCallbacks.searchAccount(true)">改用账号搜索</DsButton>
+                <DsButton v-if="snapshot.search.restricted && !snapshot.search.account && accountMid(snapshot.account)" id="search-use-account" size="sm" @click="pageCallbacks.searchWithAccount">用账号搜索</DsButton>
               </div>
               <TrackTable
                 list-id="search-results"
@@ -247,7 +251,6 @@ const vSync = {};
             :cover-rows="lists.favorites.rows"
             :cover-local-artwork="shell.libraryFilter.scope === 'favorites' && shell.libraryFilter.pauseLookups"
             cover-tone="pink"
-            cover-stacked
             status-id="favorites-status"
             :status-text="shell.favoritesStatus"
             :status-hidden="!snapshot.library.loadError"
@@ -268,7 +271,7 @@ const vSync = {};
             :filter-active="shell.currentView === 'favorites'"
             :filter-draft="shell.libraryFilter.draft"
             :filter-query="shell.libraryFilter.query"
-            filter-placeholder="在我喜欢的歌曲中搜索"
+            filter-placeholder="搜索我喜欢的"
             :filter-first-row="shell.libraryFilter.firstRow"
             :filter-callbacks="libraryFilterCallbacks"
             :sticky="true"
@@ -312,7 +315,7 @@ const vSync = {};
             :filter-active="shell.currentView === 'recent'"
             :filter-draft="shell.libraryFilter.draft"
             :filter-query="shell.libraryFilter.query"
-            filter-placeholder="在最近播放中搜索"
+            filter-placeholder="搜索最近播放"
             :filter-first-row="shell.libraryFilter.firstRow"
             :filter-callbacks="libraryFilterCallbacks"
             :sticky="shell.currentView === 'recent'"
@@ -392,7 +395,7 @@ const vSync = {};
                 :filter-active="shell.currentView === 'playlists' && snapshot.library.view.playlistDetail"
                 :filter-draft="shell.libraryFilter.draft"
                 :filter-query="shell.libraryFilter.query"
-                filter-placeholder="在歌单中搜索"
+                filter-placeholder="搜索这个歌单"
                 :filter-first-row="shell.libraryFilter.firstRow"
                 :filter-callbacks="libraryFilterCallbacks"
                 :sticky="true"
@@ -444,7 +447,7 @@ const vSync = {};
             :filter-active="shell.currentView === 'collection'"
             :filter-draft="shell.libraryFilter.draft"
             :filter-query="shell.libraryFilter.query"
-            filter-placeholder="在合集中搜索"
+            filter-placeholder="搜索这个合集"
             :filter-first-row="shell.libraryFilter.firstRow"
             :filter-callbacks="libraryFilterCallbacks"
             :sticky="true"
@@ -492,6 +495,8 @@ const vSync = {};
     <AccountDialog
       v-if="snapshot.account.dialogOpen"
       :account="snapshot.account"
+      :counts="{ favorites: snapshot.library.favorites.length, playlists: snapshot.library.playlists.length, linked: snapshot.library.playlists.filter(playlist => playlist.linkedSource).length }"
+      :on-open="openFromAccount"
       :callbacks="accountCallbacks"
       :mask-ref="bindAccountDialogRef"
     />

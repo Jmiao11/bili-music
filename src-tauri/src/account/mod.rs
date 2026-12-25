@@ -31,6 +31,11 @@ pub(crate) struct AccountProfile {
     pub uname: String,
     pub avatar_url: String,
     pub level: u32,
+    pub level_exp: Option<u64>,
+    /// 当前等级的起点；满级没有下一级。
+    pub level_min_exp: Option<u64>,
+    pub level_next_exp: Option<u64>,
+    pub coins: Option<f64>,
     pub senior_member: bool,
     pub vip_active: bool,
     pub vip_type: u32,
@@ -614,7 +619,7 @@ mod tests {
     fn nav() -> Response {
         Json(json!({"code":0, "data":{
             "isLogin":true,"mid":42,"uname":"示例","face":"http://example.invalid/face",
-            "level_info":{"current_level":6},"is_senior_member":1,
+            "level_info":{"current_level":5,"current_min":10800,"current_exp":15000,"next_exp":28800},"money":123.5,"is_senior_member":1,
             "vip":{"status":1,"type":2,"label":{"text":"会员","label_theme":"annual"}},
             "vipDueDate":1800000000000_u64,
             "wbi_img":{"img_url":"https://example.invalid/0123456789abcdef0123456789abcdef.png",
@@ -676,7 +681,7 @@ mod tests {
         assert_eq!(result.status, QrPollStatus::Authenticated);
         assert!(!serde_json::to_string(&result).unwrap().contains("private-"));
         let profile = result.account.unwrap().profile.unwrap();
-        assert_eq!((profile.mid, profile.level, profile.vip_type), (42, 6, 2));
+        assert_eq!((profile.mid, profile.level, profile.vip_type), (42, 5, 2));
         assert!(profile.senior_member && profile.vip_active);
         assert_eq!(profile.avatar_url, "https://example.invalid/face");
         assert_eq!(profile.vip_label.as_deref(), Some("会员"));

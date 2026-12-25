@@ -294,6 +294,17 @@ test("mini progress is a two-pixel noninteractive line and reduced motion uses t
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\) \{[^@]*\.mini-progress-fill\.is-advancing \{ animation: none; \}[^@]*\.mini-progress-fill \{ transform: scaleX\(var\(--mini-progress-sample\)\); \}/);
 });
 
+test("mini controls rest only while playing without a notice", async () => {
+  const app = await setup(); await app.controller.start();
+  const quiet = () => app.window.document.querySelector(".mini-shell")!.classList.contains("is-quiet");
+  for (const [state, expected] of [[{ isPlaying: true }, true], [{ isPlaying: false }, false], [{ isPlaying: true, notice: "解析失败" }, false]] as const) {
+    app.fire("mini-player-state", { title: "曲目", hasCurrent: true, ...state });
+    assert.equal(quiet(), expected);
+  }
+  const buttons = app.window.document.querySelectorAll<HTMLButtonElement>(".mini-controls button");
+  assert.equal(buttons.length, 5, "收起时按钮仍在，键盘能聚焦");
+});
+
 test("long titles scroll by their measured overflow", async () => {
   const app = await setup();
   await app.controller.start();

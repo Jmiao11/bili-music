@@ -172,8 +172,8 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
       if (active()) update({}, { linkFeedback: feedback({ busy: false, text: "刷新失败，请稍后重试", retry: true }) });
     }
   }
-  function showUnlink(): void {
-    const playlist = read().playlists.find(p => p.id === read().selectedPlaylistId);
+  function showUnlink(id = read().selectedPlaylistId): void {
+    const playlist = read().playlists.find(p => p.id === id);
     if (playlist?.linkedSource) open("delete", "解除关联", `解除“${playlist.name}”的关联？`, { playlist, mode: "unlink", primaryLabel: "解除关联" });
   }
   async function createLinked(folder?: DeepReadonly<CommandContract.AccountFavoriteFolder>): Promise<void> {

@@ -41,7 +41,7 @@ export type TrackContextMenuState = Readonly<{
   id: number;
   anchor: HTMLElement | Readonly<{ x: number; y: number }>;
   opener: HTMLElement | null;
-  payload: TrackRowContextPayload | TrackBatchContextPayload | { kind: "player"; title: string };
+  payload: TrackRowContextPayload | TrackBatchContextPayload | { kind: "player"; title: string; videoTitle: string };
 }>;
 
 let menuState: TrackContextMenuState | null = null;

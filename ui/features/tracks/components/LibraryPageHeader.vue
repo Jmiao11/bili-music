@@ -21,7 +21,6 @@ defineProps<{
   coverLocalArtwork?: boolean;
   coverTone: CoverTone;
   /** 三张封面叠放，只有「我喜欢的」用。 */
-  coverStacked?: boolean;
   statusId?: string;
   statusText?: string;
   statusHidden?: boolean;
@@ -29,7 +28,7 @@ defineProps<{
 </script>
 <template>
   <header class="library-hero" :class="headClass">
-    <LibraryCover :shown="coverShown" :rows="coverRows" :local-artwork="coverLocalArtwork" :tone="coverTone" :stacked="coverStacked" />
+    <LibraryCover :shown="coverShown" :rows="coverRows" :local-artwork="coverLocalArtwork" :tone="coverTone" />
     <div class="library-hero-copy">
       <p class="library-hero-source ds-caption">{{ source }}</p>
       <component :is="titleTag ?? 'h1'" :id="titleId" class="ds-list-title" :title="title">{{ title }}</component>

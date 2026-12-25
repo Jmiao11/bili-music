@@ -170,7 +170,7 @@ test("mobile folders reuse the six-slot navigation, responsive grid and followin
   const mobile = css.slice(css.indexOf("@media (max-width: 760px)"));
   assert.match(mobile, /#sidebar\s*\{[^}]*grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\)/);
   assert.match(mobile, /#sidebar #sidebar-bili-favorites\s*\{\s*display: none/);
-  assert.match(readFileSync(new URL("../ui/styles/library.css", import.meta.url), "utf8"), /\.folder-cards \{ grid-template-columns: repeat\(auto-fill, minmax\(264px, 1fr\)\);/);
+  assert.match(readFileSync(new URL("../ui/styles/library.css", import.meta.url), "utf8"), /\.folder-cards \{ grid-template-columns: repeat\(auto-fill, minmax\(312px, 1fr\)\);/);
   const tracks = readFileSync(new URL("../ui/styles/tracks.css", import.meta.url), "utf8");
   assert.match(tracks, /\n\.track-row \{[^}]*height: var\(--ds-row-mobile\);/);
   assert.match(readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8"), /@media \(pointer: coarse\) \{\s*:is\(\.ds-btn, \.ds-ib,[^{]*\{\s*min-width: var\(--ds-touch\);\s*min-height: var\(--ds-touch\);/);

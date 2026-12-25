@@ -48,7 +48,7 @@
     "ds/bare-button": 2
   },
   "ui/features/search/components/SearchTabs.vue": {
-    "ds/bare-button": 8
+    "ds/bare-button": 6
   },
   "ui/features/settings/components/SettingsAppearanceSection.vue": {
     "ds/bare-button": 1
@@ -71,7 +71,7 @@
     "ds/font-weight": 2,
     "ds/motion-easing": 5,
     "ds/motion-time": 6,
-    "ds/radius": 7,
+    "ds/radius": 5,
     "ds/z-index": 8
   }
 }

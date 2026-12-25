@@ -37,6 +37,16 @@ body { font-family: var(--ds-font-sans); }
 .mini-favorite.is-favorited svg { fill: currentColor; }
 .mini-shell :is(button, [tabindex]):focus-visible { outline: 2px solid var(--ds-text); outline-offset: -2px; }
 
+/* 正在播放时平时只留封面和文字；指针移入、键盘聚焦、暂停、加载或有提示时按钮才出现。 */
+.mini-copy { transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+.mini-controls { transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
+.mini-progress { transition: opacity var(--ds-t-fast) var(--ds-ease); }
+.mini-shell.is-quiet:not(:hover, :has(:focus-visible)) {
+  & .mini-copy { transform: translateY(17px); }
+  & .mini-controls { opacity: 0; transform: translateY(var(--ds-space-2)); }
+  & .mini-progress { opacity: .6; }
+}
+
 /* ---- 进度 ---- */
 .mini-progress { position: absolute; left: 146px; right: 16px; bottom: 6px; height: 2px; overflow: hidden; border-radius: var(--ds-radius-pill); background: var(--ds-hover); pointer-events: none; }
 .mini-progress-fill { height: 100%; border-radius: inherit; background: var(--ds-text); transform-origin: left center; transform: scaleX(var(--mini-progress-start)); }
@@ -45,6 +55,6 @@ body { font-family: var(--ds-font-sans); }
 
 @media (prefers-reduced-motion: reduce) {
   .mini-cover, .mini-title.is-scrolling, .mini-progress-fill.is-advancing { animation: none; }
-  .mini-icon-button { transition: none; }
+  .mini-icon-button, .mini-copy, .mini-controls { transition: none; }
   .mini-progress-fill { transform: scaleX(var(--mini-progress-sample)); }
 }

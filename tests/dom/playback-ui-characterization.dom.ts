@@ -227,7 +227,7 @@ test("both progress sliders commit on pointer release without requiring a native
 });
 
 function visibleTrackText(h: Awaited<ReturnType<typeof playbackFixture>>) {
-  return [h.node("title").textContent, h.node("uploader").textContent, h.doc.querySelector(".player-video-title")?.textContent?.trim() ?? null];
+  return [h.node("title").textContent, h.node("uploader").textContent, h.store.getState().playbackDisplay.renderedTrack.videoTitle];
 }
 
 const audioResult = (id: number) => ({
@@ -251,7 +251,7 @@ test("播放栏标题与所属视频在普通曲目、合集及合集成员切�
     return responses()(cmd);
   });
   h.core.playListItem("favorites", queue, 0); await h.microtasks();
-  let previous = ["分P 7-1", "UP7", "· 曲目7"];
+  let previous = ["分P 7-1", "UP7", "曲目7"];
   assert.deepEqual(visibleTrackText(h), previous);
   for (const [i, id] of [8, 1, 2].entries()) {
     if (i < 2) h.core.playQueueIndex(i + 1);
@@ -260,7 +260,7 @@ test("播放栏标题与所属视频在普通曲目、合集及合集成员切�
     assert.equal(h.calls.filter(c => c.command === "prepare_audio").at(-1)?.args.bvId, track(id).bvid);
     assert.deepEqual(visibleTrackText(h), previous);
     gates[i].resolve(audioResult(id)); await h.microtasks();
-    previous = [`分P ${id}-1`, `UP${id}`, `· 曲目${id}`];
+    previous = [`分P ${id}-1`, `UP${id}`, `曲目${id}`];
     assert.deepEqual(visibleTrackText(h), previous);
   }
 });
@@ -274,7 +274,7 @@ test("自动跳过解析失败项时保留上一首完整文字，下一首成�
     if (cmd === "prepare_audio") return id === 7 ? audioResult(id) : id === 8 ? failed.promise : next.promise;
     return responses()(cmd);
   });
-  const old = ["分P 7-1", "UP7", "· 曲目7"];
+  const old = ["分P 7-1", "UP7", "曲目7"];
   h.core.playListItem("direct", [track(7), track(8), track(9)], 0); await h.microtasks();
   h.core.playNext(); await h.microtasks(); assert.deepEqual(visibleTrackText(h), old);
   failed.reject(Error("synthetic audio failure")); await h.microtasks();
@@ -282,7 +282,7 @@ test("自动跳过解析失败项时保留上一首完整文字，下一首成�
   assert.equal(h.calls.filter(c => c.command === "prepare_audio").at(-1)?.args.bvId, track(9).bvid);
   assert.deepEqual(visibleTrackText(h), old);
   next.resolve(audioResult(9)); await h.microtasks();
-  assert.deepEqual(visibleTrackText(h), ["分P 9-1", "UP9", "· 曲目9"]);
+  assert.deepEqual(visibleTrackText(h), ["分P 9-1", "UP9", "曲目9"]);
 });
 
 test("恢复冻结合集时所属视频来自保存的成员位置，续播后仍与分P标题对应", async t => {
@@ -307,12 +307,12 @@ test("恢复冻结合集时所属视频来自保存的成员位置，续播后�
     return responses()(cmd);
   });
   await h.core.restorePlaybackState();
-  assert.deepEqual(visibleTrackText(h), ["历史成员标题", "历史作者", "· 曲目1"]);
+  assert.deepEqual(visibleTrackText(h), ["历史成员标题", "历史作者", "曲目1"]);
   await h.fire(h.node("play-pause-button"), "click"); await h.microtasks();
   assert.equal(h.calls.filter(c => c.command === "prepare_audio").at(-1)?.args.cid, 302);
-  assert.deepEqual(visibleTrackText(h), ["历史成员标题", "历史作者", "· 曲目1"]);
+  assert.deepEqual(visibleTrackText(h), ["历史成员标题", "历史作者", "曲目1"]);
   gate.resolve(audioResult(3)); await h.microtasks();
-  assert.deepEqual(visibleTrackText(h), ["分P 3-2", "UP3", "· 曲目1"]);
+  assert.deepEqual(visibleTrackText(h), ["分P 3-2", "UP3", "曲目1"]);
   assert.equal(h.calls.filter(c => c.command === "prepare_audio").length, 1);
   assert.equal(h.audio.currentTime, 12);
 });

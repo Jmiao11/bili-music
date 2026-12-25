@@ -12,7 +12,7 @@ function sampleProfile(overrides: Partial<CommandContract.AccountProfile> = {}):
     mid: 42001234,
     uname: "测试音乐人",
     avatarUrl: "https://i0.hdslb.com/bfs/face/synthetic.jpg",
-    level: 6,
+    level: 6, levelExp: null, levelMinExp: null, levelNextExp: null, coins: null,
     seniorMember: false,
     vipActive: true,
     vipType: 2,

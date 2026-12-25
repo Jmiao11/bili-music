@@ -7,7 +7,7 @@ declare namespace CommandContract {
   type AudioQuality = "highest" | "hires" | "192k" | "132k" | "64k";
   interface AvailableUpdate { version: string; }
   interface AudioResponse { audioUrl: string; audioId: number | null; isFallback: boolean; availableAudioIds: number[]; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
-  interface AccountProfile { mid: number; uname: string; avatarUrl: string; level: number; seniorMember: boolean; vipActive: boolean; vipType: number; vipLabel: string | null; vipTheme: string | null; vipDueDate: number | null; }
+  interface AccountProfile { mid: number; uname: string; avatarUrl: string; level: number; levelExp: number | null; levelMinExp: number | null; levelNextExp: number | null; coins: number | null; seniorMember: boolean; vipActive: boolean; vipType: number; vipLabel: string | null; vipTheme: string | null; vipDueDate: number | null; }
   type AccountAuthStatus = "guest" | "authenticated" | "expired";
   type AccountSyncHealth = "idle" | "ok" | "network_error" | "restricted";
   type CookiesFileState = "missing" | "valid" | "expired" | "invalid";
@@ -15,7 +15,7 @@ declare namespace CommandContract {
   interface QrLoginSession { key: string; qrSize: number; qrPath: string; }
   type QrPollStatus = "waiting" | "scanned" | "authenticated" | "expired" | "restricted" | "error";
   interface QrPollResult { status: QrPollStatus; message: string; account: AccountStatusView | null; }
-  interface VideoPage { page: number; cid: number; part: string; durationSeconds: number; }
+  interface VideoPage { page: number; cid: number; part: string; durationSeconds: number; videoTitle?: string; }
   interface SearchVideo { bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; playCount: number | null; pubdate: number | null; }
   interface SearchStatePage { keyword: string; tids: number; sortMode: string; items: SearchVideo[]; page: number; hasMore: boolean; }
   interface SearchStateHistoryItem { keyword: string; searchedAt: number; }
