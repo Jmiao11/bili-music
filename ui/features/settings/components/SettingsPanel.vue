@@ -72,8 +72,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
         <DsIconButton
           id="close-settings-button"
           class="settings-back-button"
-          icon="chevronLeft"
-          :icon-size="18"
+          icon="back"
           label="返回上一页"
           title="返回上一页 (Esc)"
           @click="callbacks.closeSettings()"
@@ -107,7 +106,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
           @click="callbacks.selectCategory(item.id, true)"
         >
           <span class="settings-nav-icon" aria-hidden="true">
-            <Icon :name="item.icon" :size="16" />
+            <Icon :name="item.icon" :active="currentCategory() === item.id" />
           </span>
           <span class="settings-nav-copy">
             <span class="settings-nav-label ds-body">{{ item.label }}</span>
@@ -125,7 +124,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
             aria-hidden="true"
           ></span>
           <span class="settings-nav-chevron" aria-hidden="true">
-            <Icon name="chevronRight" :size="15" />
+            <Icon name="enter" />
           </span>
         </button>
       </nav>
@@ -133,7 +132,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
       <div class="settings-body">
         <div class="settings-mobile-bar">
           <DsButton id="settings-mobile-back" variant="quiet" size="sm" @click="callbacks.mobileBack()">
-            <Icon name="chevronLeft" :size="15" />
+            <Icon name="back" />
             <span>设置</span>
           </DsButton>
           <span class="settings-mobile-title ds-body-strong">{{ currentMeta().label }}</span>

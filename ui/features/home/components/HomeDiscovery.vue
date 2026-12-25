@@ -142,7 +142,7 @@ const vSync = {};
 </script>
 <template>
   <section v-if="detail" class="home-feed-detail" :class="{ 'channel-detail': home.channelDetail }" :data-feed="home.view.section ?? 'channel'" aria-labelledby="home-feed-title">
-    <DsButton :button-ref="focusRefs.homeFeedBack" variant="quiet" size="sm" class="home-feed-back" @click="home.channelDetail ? callbacks.channelDetail(false) : callbacks.openFeed(null)"><Icon name="chevronLeft" :size="14" />发现音乐</DsButton>
+    <DsButton :button-ref="focusRefs.homeFeedBack" variant="quiet" size="sm" class="home-feed-back" @click="home.channelDetail ? callbacks.channelDetail(false) : callbacks.openFeed(null)"><Icon name="back" />发现音乐</DsButton>
     <LibraryPageHeader v-sync
       :source="detail.source"
       :title="detail.title"
@@ -177,7 +177,7 @@ const vSync = {};
 
   <div v-else id="discover-featured" class="home-discovery" tabindex="-1">
     <HomeSection v-sync v-if="content.spotlights.length" title="今日精选">
-      <template #tools><DsButton v-if="content.nextSpotlight" size="sm" variant="quiet" class="home-spotlight-next" @click="callbacks.nextSpotlight(content.nextSpotlight.track.bvid)"><Icon name="refresh" :size="14" />换一组</DsButton></template>
+      <template #tools><DsButton v-if="content.nextSpotlight" size="sm" variant="quiet" class="home-spotlight-next" @click="callbacks.nextSpotlight(content.nextSpotlight.track.bvid)"><Icon name="refresh" />换一组</DsButton></template>
       <div class="home-spotlights">
         <HomeSpotlight v-for="(entry, index) in content.spotlights" :key="index" :entry="entry" :favorite="favorites.has(entry.track.bvid.toLowerCase())" :current="currentBvid === entry.track.bvid" :playing="playing" :callbacks="callbacks" :on-play="() => currentBvid === entry.track.bvid ? callbacks.togglePlay() : playEntry(entry)" :on-menu="openMenu" />
       </div>
@@ -192,8 +192,8 @@ const vSync = {};
     <HomeSection v-sync id="home-for-you" title="为你推荐" :note="seedLabel()" open-label="查看全部为你推荐" data-feed="forYou"
       :on-open="home.forYouAvailable ? () => callbacks.openFeed('forYou') : undefined" :open-ref="node => focusRefs.homeFeedCardOpen('forYou', node)">
       <template #tools>
-        <DsButton size="sm" variant="quiet" :disabled="!content.recommended.rows.length" @click="callbacks.playDiscovery(content.recommended.rows, 0)"><Icon name="play" class="is-solid" :size="12" />播放全部</DsButton>
-        <DsButton size="sm" variant="quiet" :disabled="!content.recommended.canRotate" @click="callbacks.recommendationBatch(content.recommended.next)"><Icon name="refresh" :size="14" />换一批</DsButton>
+        <DsButton size="sm" variant="quiet" :disabled="!content.recommended.rows.length" @click="callbacks.playDiscovery(content.recommended.rows, 0)"><Icon name="play" />播放全部</DsButton>
+        <DsButton size="sm" variant="quiet" :disabled="!content.recommended.canRotate" @click="callbacks.recommendationBatch(content.recommended.next)"><Icon name="refresh" />换一批</DsButton>
       </template>
       <HomeSongList v-if="content.recommended.rows.length" :tracks="content.recommended.rows" :current-bvid="currentBvid" :playing="playing" :favorites="favorites" :callbacks="callbacks" :on-play="index => callbacks.playDiscovery(content.recommended.rows, index)" :on-menu="openMenu" />
       <div v-else-if="home.feed.forYou.busy || home.loading" class="home-songs is-loading" role="status"><i v-for="n in 9" :key="n" class="home-song"></i><span class="sr-only">正在加载推荐…</span></div>
@@ -230,19 +230,19 @@ const vSync = {};
         <p v-else class="home-empty ds-body" role="status">{{ explore.empty }}</p>
         <footer v-if="exploreTab === 'channel'" class="home-explore-foot">
           <span class="ds-caption" role="status">{{ content.channel.busy ? '正在更新…' : content.channel.error || (content.channel.fetchedAt ? formatHomeUpdatedAt(content.channel.fetchedAt, day) + ' 更新' : '') }}</span>
-          <DsButton variant="quiet" size="sm" :disabled="!content.sorted.length" @click="callbacks.playDiscovery(content.sorted, 0)"><Icon name="play" class="is-solid" :size="12" />播放全部</DsButton>
+          <DsButton variant="quiet" size="sm" :disabled="!content.sorted.length" @click="callbacks.playDiscovery(content.sorted, 0)"><Icon name="play" />播放全部</DsButton>
           <DsButton v-sync variant="quiet" size="sm" :disabled="content.channel.busy" @click="callbacks.loadChannel(content.channel.error ? content.channel.retry : 'refresh')">{{ content.channel.error ? '重试' : '刷新' }}</DsButton>
           <DsButton variant="quiet" size="sm" :disabled="content.channel.busy || (!content.batch.canRotate && !content.hasMore)" @click="nextBatch">换一批</DsButton>
-          <DsButton :button-ref="focusRefs.channelOpen" variant="quiet" size="sm" @click="callbacks.channelDetail(true)">查看全部<Icon name="chevronRight" :size="14" /></DsButton>
+          <DsButton :button-ref="focusRefs.channelOpen" variant="quiet" size="sm" @click="callbacks.channelDetail(true)">查看全部<Icon name="enter" /></DsButton>
         </footer>
         <footer v-else class="home-explore-foot">
           <span class="ds-caption">{{ updated(exploreTab) }}</span>
-          <DsButton variant="quiet" size="sm" :disabled="!home[exploreTab].length" @click="callbacks.playFeed(exploreTab)"><Icon name="play" class="is-solid" :size="12" />播放全部</DsButton>
+          <DsButton variant="quiet" size="sm" :disabled="!home[exploreTab].length" @click="callbacks.playFeed(exploreTab)"><Icon name="play" />播放全部</DsButton>
           <DsButton v-if="home.feed[exploreTab].notice" variant="quiet" size="sm" :disabled="home.feed[exploreTab].busy" @click="callbacks.retryFeed(exploreTab)">重试</DsButton>
-          <DsButton :button-ref="node => focusRefs.homeFeedCardOpen(exploreTab as 'ranking' | 'newSongs', node)" variant="quiet" size="sm" @click="callbacks.openFeed(exploreTab)">查看全部<Icon name="chevronRight" :size="14" /></DsButton>
+          <DsButton :button-ref="node => focusRefs.homeFeedCardOpen(exploreTab as 'ranking' | 'newSongs', node)" variant="quiet" size="sm" @click="callbacks.openFeed(exploreTab)">查看全部<Icon name="enter" /></DsButton>
         </footer>
       </div>
     </HomeSection>
-    <p v-if="!home.aiHasKey" id="home-setup-hint" class="home-setup-line ds-caption"><Icon name="sparkles" :size="14" />填好 API Key 后，这里还会有按你一句话生成的 AI 推荐<DsButton id="home-setup-settings" variant="quiet" size="sm" @click="callbacks.setup">去设置</DsButton></p>
+    <p v-if="!home.aiHasKey" id="home-setup-hint" class="home-setup-line ds-caption"><Icon name="ai" />填好 API Key 后，这里还会有按你一句话生成的 AI 推荐<DsButton id="home-setup-settings" variant="quiet" size="sm" @click="callbacks.setup">去设置</DsButton></p>
   </div>
 </template>

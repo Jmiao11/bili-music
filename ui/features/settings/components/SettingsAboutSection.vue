@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { shallowRef } from "vue";
 import { APP_LICENSE, APP_NAME, APP_TAGLINE, APP_VERSION, THIRD_PARTY_NOTICES } from "../../../shared/app-info.ts";
+import BrandMark from "../../../app/components/BrandMark.vue";
 import DsButton from "../../../shared/DsButton.vue";
 import DsSettingRow from "../../../shared/DsSettingRow.vue";
 import type { SettingsCallbacks } from "../root-settings.ts";
@@ -30,7 +31,7 @@ function updateDescription(): string {
       <div class="settings-card settings-about-hero">
         <div class="settings-about-brand">
           <span class="settings-about-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M3 9h2v6H3zm4-4h2v14H7zm4-3h2v20h-2zm4 4h2v12h-2zm4 3h2v6h-2z" /></svg>
+            <BrandMark />
           </span>
           <strong class="settings-about-title ds-section">{{ APP_NAME }}</strong>
           <span class="settings-about-tagline ds-body">{{ APP_TAGLINE }}</span>

@@ -29,8 +29,8 @@ const vSync = {};
       <template #tools><DsButton v-if="history.length" size="sm" variant="quiet" @click="callbacks.clearSearchHistory">清空</DsButton></template>
       <ul v-if="history.length" class="search-chips" aria-label="最近搜索">
         <li v-for="item in history" :key="item.keyword" class="search-chip">
-          <DsButton variant="quiet" :title="item.keyword" @click="callbacks.selectSearchHistory(item.keyword)"><Icon name="clock" :size="14" /><span>{{ item.keyword }}</span></DsButton>
-          <DsIconButton size="sm" icon="x" :icon-size="12" :label="`删除历史 ${item.keyword}`" @click="callbacks.deleteSearchHistory(item.keyword)" />
+          <DsButton variant="quiet" :title="item.keyword" @click="callbacks.selectSearchHistory(item.keyword)"><Icon name="history" /><span>{{ item.keyword }}</span></DsButton>
+          <DsIconButton size="sm" icon="clear" :label="`删除历史 ${item.keyword}`" @click="callbacks.deleteSearchHistory(item.keyword)" />
         </li>
       </ul>
       <p v-else class="home-empty ds-body">搜过的词会留在这里</p>

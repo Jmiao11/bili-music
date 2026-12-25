@@ -17,7 +17,7 @@ const options = () => projectQualityMenuOptions(props.availableAudioIds);
   <DsMenu id="player-quality-menu" label="音质" heading="音质" menu-class="player-quality-menu" :anchor="anchor" :on-close="onClose">
     <DropdownMenuRadioGroup :model-value="preference">
       <DropdownMenuRadioItem v-for="option in options()" :key="option.value" as="button" type="button" :value="option.value" :data-quality="option.value" @select="props.onChoose(option.value)">
-        <span class="quality-menu-check"><Icon v-if="preference === option.value" name="check" /></span>
+        <span class="quality-menu-check"><Icon v-if="preference === option.value" name="checked" /></span>
         <span class="quality-menu-copy"><span>{{ option.label }}</span><small>{{ option.description }}</small></span>
       </DropdownMenuRadioItem>
     </DropdownMenuRadioGroup>

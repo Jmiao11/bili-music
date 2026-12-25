@@ -42,10 +42,10 @@ function current(id: SettingsCategory): string {
     <DsHit :label="profile ? `个人中心，${profile.uname}` : '登录 B 站'" @click="onAccount" />
     <span class="me-avatar" aria-hidden="true">
       <img v-if="profile?.avatarUrl && !avatarFailed" :src="profile.avatarUrl" alt="" referrerpolicy="no-referrer" @error="avatarFailed = true" />
-      <Icon v-else :name="account.status === 'expired' ? 'alertCircle' : 'user'" :size="28" />
+      <Icon v-else :name="account.status === 'expired' ? 'warning' : 'account'" />
     </span>
     <span class="me-account-copy"><strong class="ds-section">{{ profile?.uname ?? "登录 B 站" }}</strong><small class="ds-caption">{{ accountNote }}</small></span>
-    <Icon name="chevronRight" :size="18" />
+    <Icon name="enter" />
   </section>
   <ul class="me-numbers">
     <li v-for="item in numbers" :key="item.label"><strong class="ds-section">{{ item.value }}</strong><small class="ds-caption">{{ item.label }}</small><DsHit :label="`${item.label}，${item.value}`" @click="item.open()" /></li>
@@ -53,11 +53,11 @@ function current(id: SettingsCategory): string {
   <h2 class="ds-section me-heading">设置</h2>
   <ul class="me-settings">
     <li v-for="item in categories" :key="item.id">
-      <Icon :name="item.icon" :size="22" />
+      <Icon :name="item.icon" />
       <span class="me-setting-copy"><strong class="ds-body-strong">{{ item.label }}</strong><small class="ds-caption">{{ item.subtitle }}</small></span>
       <i v-if="item.id === 'about' && snapshot.home.update.version" class="me-dot"></i>
       <small class="ds-caption">{{ current(item.id) }}</small>
-      <Icon name="chevronRight" :size="16" />
+      <Icon name="enter" />
       <DsHit :label="`${item.label}，${current(item.id)}`" :data-settings-category="item.id" @click="settings.selectCategory(item.id, true)" />
     </li>
   </ul>

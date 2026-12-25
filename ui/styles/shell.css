@@ -52,7 +52,7 @@
   background: var(--ds-accent);
   color: var(--ds-on-accent);
 }
-.brand-mark svg { width: 14px; height: 14px; }
+.brand-logo { display: block; width: 14px; height: 14px; }
 .side-nav {
   flex: 1;
   min-height: 0;
@@ -295,8 +295,6 @@
 .transport-area { grid-row: 1; width: 100%; max-width: 440px; justify-self: center; display: grid; gap: 2px; }
 .transport-controls { display: flex; align-items: center; justify-content: center; gap: clamp(var(--ds-space-1), 1cqi, var(--ds-space-2)); }
 .player-bar .player-play { width: var(--play-size); height: var(--play-size); color: var(--ds-text); }
-.player-bar .player-play svg { width: 24px; height: 24px; }
-.ds-ib svg.is-glyph { width: 18px; height: 18px; stroke: currentColor; }
 .shuffle-control { position: relative; display: grid; cursor: pointer; }
 .shuffle-control input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
 :root:not([data-pointer-focus]) .shuffle-control:has(input:focus-visible) span { outline: 2px solid var(--ds-ink); outline-offset: 2px; }

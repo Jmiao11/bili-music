@@ -52,7 +52,7 @@ function submit() {
         <p>剩余 {{ dialog.balance }} 枚硬币 · 已投 {{ entry.status?.coins }} 枚</p>
         <template v-if="limit">
           <div class="coin-options" role="group" aria-label="投几枚">
-            <DsButton v-for="n in limit" :key="n" :aria-pressed="amount === n" @click="amount = n"><Icon name="coins" :size="22" /><span>{{ n }} 枚</span></DsButton>
+            <DsButton v-for="n in limit" :key="n" :aria-pressed="amount === n" @click="amount = n"><Icon name="coin" /><span>{{ n }} 枚</span></DsButton>
           </div>
           <label class="coin-like"><span>同时点赞</span><DsSwitch :checked="liked" :on-change="v => liked = v" /></label>
         </template>

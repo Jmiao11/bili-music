@@ -42,7 +42,7 @@ function bindMask(value: Element | ComponentPublicInstance | null): void {
           <slot name="header-extra" />
         </div>
         <slot name="tools" />
-        <DsIconButton v-if="closeButtonId || onClose" :id="closeButtonId" :button-ref="closeButtonRef" icon="x" :icon-size="16" :label="closeLabel ?? '关闭'" :onClick="onClose" />
+        <DsIconButton v-if="closeButtonId || onClose" :id="closeButtonId" :button-ref="closeButtonRef" icon="close" :label="closeLabel ?? '关闭'" :onClick="onClose" />
       </header>
       <slot name="header" />
       <slot />

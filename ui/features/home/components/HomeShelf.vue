@@ -62,8 +62,8 @@ const vSync = {};
     <template #tools>
       <slot name="tools" />
       <template v-if="canLeft || canRight">
-        <DsIconButton size="sm" icon="chevronLeft" :label="`向左滚动${title}`" :disabled="!canLeft" @click="scroll(-1)" />
-        <DsIconButton size="sm" icon="chevronRight" :label="`向右滚动${title}`" :disabled="!canRight" @click="scroll(1)" />
+        <DsIconButton size="sm" icon="previousItem" :label="`向左滚动${title}`" :disabled="!canLeft" @click="scroll(-1)" />
+        <DsIconButton size="sm" icon="nextItem" :label="`向右滚动${title}`" :disabled="!canRight" @click="scroll(1)" />
       </template>
     </template>
     <slot name="notice" />
@@ -72,13 +72,13 @@ const vSync = {};
         @contextmenu.prevent="onMenu(track, () => onPlay(index), { x: $event.clientX, y: $event.clientY })">
         <DsHit :label="`播放${songTitle(track)}`" :title="songTitle(track)" :current="currentBvid === track.bvid" @click="onPlay(index)" />
         <span class="home-cover">
-          <CoverImage :src="track.thumbnailUrl" bucket="wide" :icon-size="20" />
+          <CoverImage :src="track.thumbnailUrl" bucket="wide" />
           <span v-if="currentBvid === track.bvid" class="eq" :class="{ 'is-paused': !playing }" aria-hidden="true"><span></span><span></span><span></span></span>
           <span v-if="track.durationSeconds" class="home-cover-length ds-micro">{{ formatHomeTrackDuration(track.durationSeconds) }}</span>
         </span>
         <strong class="ds-body">{{ parseDisplayTitle(songTitle(track)).title }}</strong>
         <small class="ds-caption">{{ artist(track, index) }}</small>
-        <DsIconButton size="sm" class="home-card-more" icon="ellipsis" label="更多操作" aria-haspopup="menu" @click="onMenu(track, () => onPlay(index), $event.currentTarget as HTMLElement)" />
+        <DsIconButton size="sm" class="home-card-more" icon="more" label="更多操作" aria-haspopup="menu" @click="onMenu(track, () => onPlay(index), $event.currentTarget as HTMLElement)" />
       </li>
     </ul>
   </HomeSection>

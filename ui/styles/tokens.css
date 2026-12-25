@@ -33,7 +33,6 @@
   --player-cover-size: var(--ds-player-cover);
   --play-size: var(--ds-player-play);
   --icon-size: var(--ds-icon);
-  --icon-stroke: 1.75;
 }
 
 :root[data-theme="light"] {

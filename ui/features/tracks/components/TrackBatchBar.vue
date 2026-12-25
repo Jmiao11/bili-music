@@ -19,22 +19,22 @@ defineProps<{
     <span class="track-batch-count ds-label">已选 {{ count }} 项</span>
     <div class="track-batch-controls">
       <DsButton @click="onAddToPlaylist">
-        <Icon name="plus" :size="16" /><span>加入歌单</span>
+        <Icon name="add" /><span>加入歌单</span>
       </DsButton>
       <DsButton v-if="onAddToQueue" @click="onAddToQueue">
-        <Icon name="queueNext" :size="16" /><span>加入队列</span>
+        <Icon name="queueNext" /><span>加入队列</span>
       </DsButton>
       <DsButton v-if="onUnfavorite" variant="danger" @click="onUnfavorite">
-        <Icon name="heart" :size="16" /><span>取消喜欢</span>
+        <Icon name="favorite" /><span>取消喜欢</span>
       </DsButton>
       <DsButton v-if="onRemoveFromPlaylist" variant="danger" @click="onRemoveFromPlaylist">
-        <Icon name="minus" :size="16" /><span>移出歌单</span>
+        <Icon name="remove" /><span>移出歌单</span>
       </DsButton>
       <DsButton v-if="onRemoveFromQueue" variant="danger" @click="onRemoveFromQueue">
-        <Icon name="x" :size="16" /><span>移出队列</span>
+        <Icon name="removeFromQueue" /><span>移出队列</span>
       </DsButton>
       <DsButton v-if="onRemoveFromHistory" variant="danger" @click="onRemoveFromHistory">
-        <Icon name="trash" :size="16" /><span>删除记录</span>
+        <Icon name="delete" /><span>删除记录</span>
       </DsButton>
     </div>
     <DsButton variant="quiet" class="track-batch-cancel" @click="onClear">取消</DsButton>

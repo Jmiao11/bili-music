@@ -115,7 +115,7 @@ const vSync = {};
         aria-label="返回歌词"
         @click="preview ? callbacks.closeLyricsPreview() : callbacks.closeLyricsMatchPanel()"
       >
-        <Icon :name="preview ? 'arrowLeft' : 'x'" :size="14" />
+        <Icon :name="preview ? 'previewBack' : 'close'" />
         <span>{{ preview ? '返回候选' : '返回歌词' }}</span>
       </DsButton>
     </div>
@@ -159,7 +159,7 @@ const vSync = {};
           :disabled="preview.status !== 'ready'"
           @click="callbacks.confirmLyricsPreview()"
         >
-          <Icon name="check" :size="14" />
+          <Icon name="checked" />
           <span>确认使用此歌词</span>
         </DsButton>
       </div>
@@ -168,7 +168,7 @@ const vSync = {};
     <div class="lyrics-match-body" :hidden="Boolean(preview)">
       <div id="lyrics-manual-row" class="lyrics-manual-row" :hidden="model.manualHidden && !panelOpen">
         <div class="lyrics-search-field">
-          <Icon name="search" :size="15" />
+          <Icon name="search" />
           <input id="lyrics-manual-input" :ref="draftRef" type="text" placeholder="搜索歌名或歌手，如：晴天 周杰伦" aria-label="搜索歌词关键词" />
         </div>
         <DsButton v-sync size="sm" variant="solid" id="lyrics-manual-search" class="lyrics-search-submit" :disabled="model.manualBusy">
@@ -179,11 +179,11 @@ const vSync = {};
       <div class="lyrics-match-actions">
         <DsButton size="sm" id="lyrics-match-manual">手动匹配</DsButton>
         <DsButton size="sm" id="lyrics-match-rematch">
-          <Icon name="refresh" :size="14" />
+          <Icon name="refresh" />
           <span>重新匹配</span>
         </DsButton>
         <DsButton size="sm" v-if="!model.aiRetryHidden" id="lyrics-match-ai-retry" @click="callbacks.retryLyricsAi()">
-          <Icon name="sparkles" :size="14" />
+          <Icon name="ai" />
           <span>用 AI 再试</span>
         </DsButton>
       </div>
@@ -206,7 +206,7 @@ const vSync = {};
               <span v-for="source in candidate.sourceLabels" :key="source" class="lyrics-source-chip">{{ source }}</span>
             </span>
           </button>
-          <DsIconButton size="sm" icon="eye" label="预览歌词"
+          <DsIconButton size="sm" icon="preview" label="预览歌词"
             v-if="visible"
             class="lyrics-preview-trigger"
             @click="callbacks.previewLyricsCandidate(candidate)"
@@ -234,7 +234,7 @@ const vSync = {};
               <span v-for="source in candidate.sourceLabels" :key="source" class="lyrics-source-chip">{{ source }}</span>
             </span>
           </button>
-          <DsIconButton size="sm" icon="eye" label="预览歌词"
+          <DsIconButton size="sm" icon="preview" label="预览歌词"
             v-if="visible"
             class="lyrics-preview-trigger"
             @click="callbacks.previewLyricsCandidate(candidate)"

@@ -338,6 +338,7 @@ cargo tauri build
 
 - [symphonia](https://github.com/pdeljanov/Symphonia) — MPL-2.0
 - [tauri-plugin-global-shortcut](https://github.com/tauri-apps/plugins-workspace) — Apache-2.0 OR MIT
+- [Lucide](https://github.com/lucide-icons/lucide) — ISC（界面图标，部分源自 [Feather](https://github.com/feathericons/feather)，MIT；图形写在 `ui/shared/icons.ts`，少数有改动）
 
 <div align="center">
   <br />

@@ -195,7 +195,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
                     :on-play-all="() => play(false)"
                     :on-shuffle-play="() => play(true)"
                     :model="list"
-                    :empty="empty ? { icon: 'note', title: empty } : undefined"
+                    :empty="empty ? { icon: 'music', title: empty } : undefined"
                     :filtered-model="lists.homeFiltered"
                     :filtering="shell.libraryFilter.scope.startsWith('home:') && Boolean(shell.libraryFilter.terms.length)"
                     filter-active
@@ -274,7 +274,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
             :on-play-all="() => pageCallbacks.playFavorites(false)"
             :on-shuffle-play="() => pageCallbacks.playFavorites(true)"
             :model="lists.favorites"
-            :empty="snapshot.library.loadError ? undefined : { icon: 'heart', title: '还没有喜欢的歌', text: '听到喜欢的，点一下心形就会出现在这里。' }"
+            :empty="snapshot.library.loadError ? undefined : { icon: 'favorite', title: '还没有喜欢的歌', text: '听到喜欢的，点一下心形就会出现在这里。' }"
             :filtered-model="lists.favoritesFiltered"
             :filtering="shell.libraryFilter.scope === 'favorites' && Boolean(shell.libraryFilter.terms.length)"
             :filter-active="shell.currentView === 'favorites'"
@@ -317,7 +317,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
             :on-shuffle-play="() => pageCallbacks.playRecentAll(true)"
             plays-label="播放时间"
             :model="lists.recent"
-            :empty="snapshot.recent.error || snapshot.recent.loading ? undefined : { icon: 'clock', title: '还没有播放记录', text: '听过的歌会按时间排在这里。' }"
+            :empty="snapshot.recent.error || snapshot.recent.loading ? undefined : { icon: 'history', title: '还没有播放记录', text: '听过的歌会按时间排在这里。' }"
             :filtered-model="lists.recentFiltered"
             :filtering="shell.libraryFilter.scope === 'recent' && Boolean(shell.libraryFilter.terms.length)"
             :filter-active="shell.currentView === 'recent'"
@@ -396,7 +396,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
                 :on-play-all="() => pageCallbacks.playPlaylist(false)"
                 :on-shuffle-play="() => pageCallbacks.playPlaylist(true)"
                 :model="lists.playlist"
-                :empty="snapshot.library.loadError ? undefined : { icon: 'note', title: '这个歌单还是空的', text: '在任何一首歌的「更多」里，点「加入歌单」。' }"
+                :empty="snapshot.library.loadError ? undefined : { icon: 'music', title: '这个歌单还是空的', text: '在任何一首歌的「更多」里，点「加入歌单」。' }"
                 :filtered-model="lists.playlistFiltered"
                 :filtering="shell.libraryFilter.scope.startsWith('playlist:') && Boolean(shell.libraryFilter.terms.length)"
                 :filter-active="shell.currentView === 'playlists' && snapshot.library.view.playlistDetail"
@@ -417,7 +417,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
         </section>
 
         <section v-if="snapshot.collection.active" id="view-collection" class="view library-view library-search-view is-active" :hidden="shell.currentView !== 'collection'" :onScroll="shell.libraryFilter.scope.startsWith('collection:') && shell.libraryFilter.terms.length ? libraryFilterCallbacks.scroll : undefined">
-          <DsButton variant="quiet" size="sm" class="home-feed-back" @click="collectionCallbacks.close"><Icon name="chevronLeft" :size="14" />返回</DsButton>
+          <DsButton variant="quiet" size="sm" class="home-feed-back" @click="collectionCallbacks.close"><Icon name="back" />返回</DsButton>
           <LibraryPageHeader v-sync
             head-class="collection-head"
             source="合集"
@@ -447,7 +447,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
             :on-play-all="collectionCallbacks.playAll"
             :on-shuffle-play="collectionCallbacks.shufflePlay"
             :model="lists.collection"
-            :empty="snapshot.collection.error || snapshot.collection.loading ? undefined : { icon: 'note', title: '这个合集里没有视频' }"
+            :empty="snapshot.collection.error || snapshot.collection.loading ? undefined : { icon: 'music', title: '这个合集里没有视频' }"
             :filtered-model="lists.collectionFiltered"
             :filtering="shell.libraryFilter.scope.startsWith('collection:') && Boolean(shell.libraryFilter.terms.length)"
             :filter-active="shell.currentView === 'collection'"

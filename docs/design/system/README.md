@@ -32,5 +32,7 @@
 - 封面延伸成底的卡片用 `CoverStrip`，里面照常用令牌，深浅由它决定。
 - 一组歌的封面用 `StackedCover`（文件夹封面），不另画叠放。
 - 空列表用 `DsEmpty`，加载中或出错时不要显示它。
+- 图标只写在 `ui/shared/icons.ts`，页面用 `<Icon name>` 或 `DsIconButton`，名字按用途起，不按形状起。换整套或单独定制都只改那一个文件，格式见文件开头；品牌标志在 `BrandMark.vue`。
+- 选中、播放中、已喜欢用图标的 `active` 表达，外部样式只改颜色，不写 `fill`、`stroke`。大小默认是 `--ds-icon`，要换档用 `size`（对应 `icon-*` 令牌），只在某处特殊时在外层改 `--icon-size`。`tests/icons.test.ts` 检查这几条。
 - 图标按钮要有名称，键盘焦点要看得见，触屏点击区不小于 `--ds-touch`。
 - 尚未迁移的页面仍有旧变量（`ui/styles/tokens.css` 把它们指向令牌）。改到哪里就换到哪里，不再新增旧变量的用法。

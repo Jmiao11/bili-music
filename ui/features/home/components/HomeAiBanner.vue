@@ -23,13 +23,13 @@ const vSync = {};
   <section class="home-ai" data-feed="ai" aria-labelledby="home-ai-title">
     <div class="home-ai-art" aria-hidden="true">
       <span v-for="(track, index) in covers" :key="track.bvid" class="home-cover" :style="{ '--back': covers.length - 1 - index }"><CoverImage :src="track.thumbnailUrl" bucket="wide" /></span>
-      <Icon v-if="!covers.length" name="sparkles" :size="22" />
+      <Icon v-if="!covers.length" name="ai" />
     </div>
     <div class="home-ai-copy">
       <h2 id="home-ai-title" class="home-ai-title" :title="home.description || undefined">{{ count ? home.description || '按你的听歌记录挑的' : '现在想听点什么？' }}</h2>
       <p class="home-ai-meta ds-caption">{{ count ? `AI 推荐 · ${count} 首 · ${formatAiGeneratedDate(home.generatedAt, day)}生成` : 'AI 推荐 · 用一句话说说心情或场景，AI 帮你挑歌' }}</p>
     </div>
     <DsButton v-sync class="home-ai-open" :button-ref="openRef" :variant="count ? 'quiet' : undefined" @click="onOpen">{{ count ? '换个说法' : '去生成' }}</DsButton>
-    <DsButton v-if="count" class="home-ai-play" @click="onPlay"><Icon name="play" class="is-solid" :size="14" />播放</DsButton>
+    <DsButton v-if="count" class="home-ai-play" @click="onPlay"><Icon name="play" />播放</DsButton>
   </section>
 </template>

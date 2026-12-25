@@ -1,13 +1,10 @@
 <script lang="ts">
 import { defineComponent, h, mergeProps, onBeforeUnmount, type PropType } from "vue";
+import Icon from "../app/components/Icon.vue";
 import { registerSheet } from "./sheet.ts";
 import { SelectContent, SelectItem, SelectItemText, SelectPortal, SelectRoot, SelectTrigger, SelectValue, SelectViewport, type AcceptableValue } from "reka-ui";
 
 type Option = Readonly<{ value: string; label: string; title?: string; disabled?: boolean }>;
-
-const icon = (path: string) => h("svg", {
-  viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": true,
-}, [h("path", { d: path })]);
 
 export default defineComponent({
   inheritAttrs: false,
@@ -38,7 +35,7 @@ export default defineComponent({
           default: () => [
             h(SelectValue, { class: "ds-select-value" }, { default: () => props.options.find(option => option.value === props.value)?.label ?? props.placeholder }),
             slots.badge?.(),
-            icon("m6 9 6 6 6-6"),
+            h(Icon, { name: "selectArrow", size: props.menu ? "xs" : "sm" }),
           ],
         }),
         h(SelectPortal, { to: "body" }, {
@@ -52,7 +49,7 @@ export default defineComponent({
                 }, {
                   default: () => [
                     h(SelectItemText, null, { default: () => option.label }),
-                    option.value === props.value ? icon("m5 12 4 4L19 6") : null,
+                    option.value === props.value ? h(Icon, { name: "selectCheck", size: "sm", class: "ds-option-check" }) : null,
                   ],
                 })),
               }),

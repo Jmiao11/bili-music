@@ -212,12 +212,15 @@ select {
   border: 0;
 }
 
-svg {
-  display: block;
-  width: 1.15em;
-  height: 1.15em;
-  fill: currentColor;
-}
+/* 图标只在这里定大小：--icon-size 默认是 --ds-icon，用组件的 size 换档，或在外层改这个变量。画法在 icons.ts。 */
+.ui-icon { display: block; flex: none; width: var(--icon-size); height: var(--icon-size); }
+.ui-icon--xs { --icon-size: var(--ds-icon-xs); }
+.ui-icon--sm { --icon-size: var(--ds-icon-sm); }
+.ui-icon--lg { --icon-size: var(--ds-icon-lg); }
+.ui-icon--xl { --icon-size: var(--ds-icon-xl); }
+.ui-icon--2xl { --icon-size: var(--ds-icon-2xl); }
+.ui-icon--3xl { --icon-size: var(--ds-icon-3xl); }
+.ui-icon--4xl { --icon-size: var(--ds-icon-4xl); }
 
 .window-titlebar {
   position: relative;
@@ -269,11 +272,6 @@ svg {
   transition:
     background 150ms ease,
     color 150ms ease;
-}
-
-.window-control-button svg {
-  width: 12px;
-  height: 12px;
 }
 
 .window-control-button:hover {
@@ -504,11 +502,6 @@ svg {
   cursor: default;
 }
 
-#add-playlist-current-button svg {
-  width: 18px;
-  height: 18px;
-}
-
 .danger-action:hover {
   color: var(--text-1);
   background: var(--track-hover);
@@ -711,16 +704,6 @@ input[type="range"]:not(:where(.ds-range))::-webkit-slider-thumb {
 :root[data-theme="dynamic"] .dynamic-background { opacity: 1; }
 :root[data-theme="image"] body::after { background: rgba(12, 12, 12, var(--background-dim)); }
 
-.ui-icon {
-  display: block;
-  flex: none;
-  width: var(--icon-size);
-  height: var(--icon-size);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: var(--icon-stroke);
-}
-
 #app :is(input[type="text"], input[type="search"], input[type="url"], input[type="password"], select, textarea) { font-size: var(--fs-md); border-radius: var(--r-md); }
 
 :root #app {
@@ -823,7 +806,7 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 .ds-listbox--menu .ds-option:is(:hover, [data-highlighted]) { background: var(--ds-sel); }
 .ds-listbox--menu .ds-option { justify-content: flex-start; }
 .ds-listbox--menu .ds-option[aria-selected="false"]::before { content: ""; }
-.quality-menu-check, .ds-listbox--menu .ds-option svg, .ds-listbox--menu .ds-option::before {
+.quality-menu-check, .ds-listbox--menu .ds-option-check, .ds-listbox--menu .ds-option::before {
   display: inline-flex;
   order: -1;
   flex: none;
@@ -888,7 +871,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   grid-column: 3; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--ds-space-2); min-width: 0; height: 100%;
 }
 #app .window-titlebar--discover .window-control-button { width: var(--ds-control-sm); min-height: var(--ds-control-sm); border-radius: var(--ds-radius-xs); }
-#app .window-titlebar--discover .window-control-button .ui-icon { width: var(--icon-size); height: var(--icon-size); }
 #app .window-titlebar--discover .window-discover-maximize { display: none; }
 :root[data-platform="macos"] #app .window-titlebar--discover .window-discover-maximize { display: grid; }
 #app .window-titlebar--discover .window-titlebar-brand {
@@ -922,7 +904,6 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 #app .titlebar-island-icon[data-kind="loading"] svg { animation: titlebar-island-spin calc(var(--ds-t-hero) * 2) linear infinite; }
 #app .titlebar-island-icon[data-kind="warning"] { color: var(--ds-danger); }
 #app .titlebar-island-icon[data-kind="resume"] { color: var(--ds-ink); }
-#app .titlebar-island-icon[data-kind="resume"] svg { fill: currentColor; }
 #app .titlebar-pill-message { margin: 0; overflow: hidden; color: var(--ds-text); font-size: var(--fs-sm); font-weight: var(--ds-weight-500); text-overflow: ellipsis; white-space: nowrap; }
 #app .titlebar-pill-message > span { display: inline; animation: titlebar-status-enter var(--ds-t-base) var(--ds-ease); }
 #app .titlebar-pill-message.is-error { color: var(--ds-danger); }
@@ -946,11 +927,10 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
   position: relative; isolation: isolate; display: block; width: 100%; aspect-ratio: 320 / 228; color: var(--ds-text-3); pointer-events: none;
 }
 .stacked-cover::before {
-  --folder: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 228'%3E%3Cpath d='M20 0H94c12 0 17 4 23 10s11 9 23 9H300a20 20 0 0 1 20 20V208a20 20 0 0 1-20 20H20a20 20 0 0 1-20-20V20A20 20 0 0 1 20 0Z'/%3E%3C/svg%3E");
   content: ""; position: absolute; inset: 0; background: var(--ds-folder);
   -webkit-mask: var(--folder) center / 100% 100% no-repeat; mask: var(--folder) center / 100% 100% no-repeat;
 }
-.stacked-note.ui-icon { position: absolute; left: 41%; top: 28%; width: 18%; height: auto; aspect-ratio: 1; }
+.stacked-cover > .stacked-note { position: absolute; left: 41%; top: 28%; width: 18%; height: auto; aspect-ratio: 1; }
 .stacked-tile {
   position: absolute; left: 8%; top: 13%; width: 84%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--ds-radius-sm); box-shadow: var(--ds-shadow-tile);
   transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth), opacity var(--ds-t-base) var(--ds-ease);

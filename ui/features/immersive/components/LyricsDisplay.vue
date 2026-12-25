@@ -130,18 +130,18 @@ const vSync = {};
 
     <div v-if="visible && !isEmpty && !model.matchPanelOpen && subtitles.message" class="lyrics-status-banner" role="status">{{ subtitles.message }}</div>
     <div v-if="showDeviationBanner" class="lyrics-status-banner" role="note">
-      <Icon name="info" :size="14" />
+      <Icon name="info" />
       <span>复用原曲歌词，时间轴可能存在偏差</span>
       <DsButton size="sm" variant="quiet" class="lyrics-banner-action" @click="callbacks.toggleLyricsTapCalibrate()">点句校准</DsButton>
     </div>
 
     <div v-if="visible && model.tapCalibrateMode && !model.matchPanelOpen" class="lyrics-status-banner lyrics-status-banner--accent" role="status">
-      <Icon name="target" :size="14" />
+      <Icon name="calibrate" />
       <span>点句校准中 · 点击此刻正在唱到的歌词</span>
       <DsButton size="sm" variant="quiet" class="lyrics-banner-action" @click="callbacks.toggleLyricsTapCalibrate()">退出</DsButton>
     </div>
     <div v-else-if="visible && model.calibrationNotice && !model.matchPanelOpen" class="lyrics-status-banner lyrics-status-banner--success" role="status">
-      <Icon name="check" :size="14" />
+      <Icon name="checked" />
       <span>{{ model.calibrationNotice }}</span>
     </div>
 
@@ -215,7 +215,7 @@ const vSync = {};
         class="lyrics-resume-follow"
         @click="callbacks.resumeLyricsAutoScroll()"
       >
-        <Icon name="target" :size="14" />
+        <Icon name="currentLine" />
         <span>回到当前句</span>
       </DsButton>
     </div>
@@ -252,7 +252,7 @@ const vSync = {};
           :class="{ 'is-active': model.tapCalibrateMode }"
           @click="callbacks.toggleLyricsTapCalibrate()"
         >
-          <Icon name="target" :size="14" />
+          <Icon name="calibrate" :active="model.tapCalibrateMode" />
           <span>点句</span>
         </DsButton>
         <DsButton size="sm" variant="quiet"
@@ -262,7 +262,7 @@ const vSync = {};
           title="保留版本倍率，停止自动校准"
           @click="callbacks.resetLyricsOffset()"
         >
-          <Icon name="rotateCcw" :size="14" />
+          <Icon name="reset" />
           <span>恢复原始时间轴</span>
         </DsButton>
         <template v-if="visible && model.calibrationOpen">
@@ -290,7 +290,7 @@ const vSync = {};
             :aria-expanded="model.calibrationOpen"
             @click="callbacks.toggleLyricsCalibration()"
           >
-            <Icon name="sliders" :size="14" />
+            <Icon name="lyricsTiming" :active="model.calibrationOpen || model.tapCalibrateMode || offsetActive" />
             <span>{{ offsetActive ? model.offset : '校准' }}</span>
           </DsButton>
 
@@ -311,21 +311,21 @@ const vSync = {};
             title="切换翻译歌词"
             @click="callbacks.toggleLyricsTranslation()"
           >
-            <Icon name="languages" :size="14" />
+            <Icon name="translation" :active="model.translationEnabled" />
             <span>翻译</span>
           </DsButton>
 
           <DsButton v-sync size="sm" variant="quiet"
             id="lyrics-mode-toggle"
             :class="{ 'is-active': model.full }"
-          ><Icon name="lyrics" :size="14" /><span>{{ model.full ? '同步' : '全文' }}</span></DsButton>
+          ><Icon name="lyrics" /><span>{{ model.full ? '同步' : '全文' }}</span></DsButton>
 
           <DsButton size="sm" variant="quiet"
             v-if="visible"
             :class="{ 'is-active': model.matchPanelOpen }"
             @click="model.matchPanelOpen ? callbacks.closeLyricsMatchPanel() : callbacks.openLyricsMatchPanel(false)"
           >
-            <Icon name="search" :size="14" />
+            <Icon name="search" />
             <span>匹配</span>
           </DsButton>
         </div>

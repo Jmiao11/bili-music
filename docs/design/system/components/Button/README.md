@@ -12,7 +12,7 @@
 - 尺寸：标准高使用 `control-md`，小号 `.ds-btn--sm` 使用 `control-sm`，用于工具栏、提示条、队列面板头部、设置行内操作。
 - 主按钮 `accent` 底、`on-accent` 字、600 字重、`shadow-button`；次级 `hover` 底，悬停 `sel`；安静无底，悬停 `hover`；危险 `danger` 字加 12% 的 `danger` 底。
 - 按下缩放到 .96（`t-fast` `ease`）；键盘焦点 2px `ink` 焦点环（浅色主题下 `accent` 不到 3:1，所以焦点环用 `ink`）。
-- 图标在文字左侧，标准 15px、小号 14px。
+- 图标在文字左侧，大小用默认的 `--ds-icon`。
 - 禁用：40% 不透明度，不换颜色，不响应悬停。
 - 录制快捷键：`.is-recording`，`ink` 描边与浅底，左侧小圆点慢闪，文字改为「按下新的组合键…」。Esc 取消。
 

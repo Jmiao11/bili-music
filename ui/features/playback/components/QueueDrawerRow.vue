@@ -8,18 +8,18 @@ defineProps<{ row: QueueDrawerRow; index: number; expanded: boolean; playing?: b
 </script>
 <template>
   <button type="button" class="queue-track" :data-queue-index="index" :aria-current="row.active ? 'true' : undefined" @click="choose(index, $event)">
-    <template v-if="row.entry.collection"><span v-if="row.selected && batchSelection" class="track-select-indicator is-checked queue-collection-check" aria-hidden="true"><Icon name="check" :size="12" /></span><span class="queue-title" :title="normalizeDisplayTitle(row.entry.title)">{{ normalizeDisplayTitle(row.entry.title) }}</span><span class="queue-meta">合集 {{ row.entry.collection.data.videoCount }}</span></template>
+    <template v-if="row.entry.collection"><span v-if="row.selected && batchSelection" class="track-select-indicator is-checked queue-collection-check" aria-hidden="true"><Icon name="checked" /></span><span class="queue-title" :title="normalizeDisplayTitle(row.entry.title)">{{ normalizeDisplayTitle(row.entry.title) }}</span><span class="queue-meta">合集 {{ row.entry.collection.data.videoCount }}</span></template>
     <template v-else>
       <span class="queue-index">
-        <span v-if="row.selected && batchSelection" class="track-select-indicator is-checked" aria-hidden="true"><Icon name="check" :size="12" /></span>
+        <span v-if="row.selected && batchSelection" class="track-select-indicator is-checked" aria-hidden="true"><Icon name="checked" /></span>
         <span v-else-if="row.active" class="eq queue-eq" :class="{ 'is-paused': !playing }" role="img" aria-label="正在播放"><span></span><span></span><span></span></span>
         <span v-else class="queue-number">{{ index + 1 }}</span>
       </span>
       <CoverImage :src="row.entry.thumbnailUrl" bucket="thumb" :draggable="false" placeholder-class="queue-cover" />
       <span class="queue-text"><span class="queue-title" :title="displaySongTitle(songTitle(row.entry))">{{ displaySongTitle(songTitle(row.entry)) }}</span><span class="queue-meta" :title="songArtist(row.entry)">{{ songArtist(row.entry) }}</span></span>
-      <span v-if="cached" class="track-cached" title="已缓存,可离线播放"><Icon name="bolt" :size="12" /></span>
+      <span v-if="cached" class="track-cached" title="已缓存,可离线播放"><Icon name="cached" /></span>
       <span class="queue-meta queue-duration">{{ formatDuration(row.entry.durationSeconds) }}</span>
     </template>
   </button>
-  <DsIconButton v-if="row.entry.collection" size="sm" class="queue-expand" icon="chevronDown" label="展开或收起合集" :aria-expanded="expanded" @click="toggle(row)" />
+  <DsIconButton v-if="row.entry.collection" size="sm" class="queue-expand" icon="expand" label="展开或收起合集" :aria-expanded="expanded" @click="toggle(row)" />
 </template>

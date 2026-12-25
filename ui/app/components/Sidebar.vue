@@ -4,10 +4,16 @@ import type { SidebarPresentation } from "../shell-stages.ts";
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
 import type { ShellProjection } from "../shell-projection.ts";
 import CoverImage from "../../features/library/components/CoverImage.vue";
+import BrandMark from "./BrandMark.vue";
 import Icon from "./Icon.vue";
 const props = defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;onFolders:()=>void;foldersOpen:boolean;sync:ShellProjection["sync"];onSync:()=>void;account:ApplicationSnapshot["account"];onAccount:()=>void}>();
 const avatarFailed = ref(false);
 watch(() => props.account.profile?.avatarUrl, () => { avatarFailed.value = false; });
+/** 收起时没有歌单和收藏夹两个子项，由「我的歌单」代表它们。 */
+function playlistsActive(): boolean {
+  const { currentView, foldersOpen, model, playlistDetail, playlists } = props;
+  return currentView === "playlists" && (!foldersOpen || model.collapsed) && (!playlistDetail || model.collapsed || !playlists.length);
+}
 function accountLabel(): string {
   if (props.account.status === "authenticated" && props.account.profile) return props.account.profile.uname;
   if (props.account.status === "expired") return "登录已失效";
@@ -27,35 +33,35 @@ function accountTitle(): string {
 <aside id="sidebar" class="sidebar panel" aria-label="侧边栏">
         <div class="brand" title="Bili Music">
           <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M3 9h2v6H3zm4-4h2v14H7zm4-3h2v20h-2zm4 4h2v12h-2zm4 3h2v6h-2z" /></svg>
+            <BrandMark />
           </span>
           <span>Bili Music</span>
         </div>
         <nav class="side-nav" aria-label="主要区域">
           <span class="nav-group-label">音乐</span>
           <button class="nav-item" :class="{active:currentView === 'home'}" :aria-current="currentView === 'home' ? 'page' : undefined" :aria-label="model.initialized ? '首页' : undefined" :title="model.initialized ? '首页' : undefined" type="button" data-view="home">
-            <Icon name="home" :size="16" />
+            <Icon name="navHome" :active="currentView === 'home'" />
             <span>首页</span>
           </button>
           <button class="nav-item" :class="{active:currentView === 'search'}" :aria-current="currentView === 'search' ? 'page' : undefined" :aria-label="model.initialized ? '搜索' : undefined" :title="model.initialized ? '搜索' : undefined" type="button" data-view="search">
-            <Icon name="searchOutline" :size="16" />
+            <Icon name="navSearch" :active="currentView === 'search'" />
             <span>搜索</span>
           </button>
           <span class="nav-group-label">资料库</span>
           <button class="nav-item" :class="{active:currentView === 'favorites'}" :aria-current="currentView === 'favorites' ? 'page' : undefined" :aria-label="model.initialized ? '我喜欢的' : undefined" :title="model.initialized ? '我喜欢的' : undefined" type="button" data-view="favorites">
-            <Icon name="heart" :size="16" />
+            <Icon name="navFavorites" :active="currentView === 'favorites'" />
             <span>我喜欢的</span>
           </button>
           <button class="nav-item" :class="{active:currentView === 'recent'}" :aria-current="currentView === 'recent' ? 'page' : undefined" :aria-label="model.initialized ? '最近播放' : undefined" :title="model.initialized ? '最近播放' : undefined" type="button" data-view="recent">
-            <Icon name="clock" :size="16" />
+            <Icon name="navRecent" :active="currentView === 'recent'" />
             <span>最近播放</span>
           </button>
-          <button class="nav-item" :class="{active:currentView === 'playlists' && (!foldersOpen || model.collapsed) && (!playlistDetail || model.collapsed || !playlists.length), 'is-playlist-detail': currentView === 'playlists' && playlistDetail}" :aria-current="currentView === 'playlists' && (!foldersOpen || model.collapsed) && (!playlistDetail || model.collapsed || !playlists.length) ? 'page' : undefined" :aria-label="model.initialized ? '我的歌单' : undefined" :title="model.initialized ? '我的歌单' : undefined" type="button" data-view="playlists">
-            <Icon name="listMusic" :size="16" />
+          <button class="nav-item" :class="{active:playlistsActive(), 'is-playlist-detail': currentView === 'playlists' && playlistDetail}" :aria-current="playlistsActive() ? 'page' : undefined" :aria-label="model.initialized ? '我的歌单' : undefined" :title="model.initialized ? '我的歌单' : undefined" type="button" data-view="playlists">
+            <Icon name="navPlaylists" :active="playlistsActive()" />
             <span>我的歌单</span>
           </button>
           <button v-if="!model.collapsed && account.status === 'authenticated' && account.profile && !account.loggingOut" id="sidebar-bili-favorites" class="nav-item" :class="{active: foldersOpen}" type="button" :aria-current="foldersOpen ? 'page' : undefined" @click="onFolders()">
-            <Icon name="star" :size="16" /><span>B 站收藏夹</span>
+            <Icon name="navBiliFavorites" :active="foldersOpen" /><span>B 站收藏夹</span>
           </button>
           <div v-if="!model.collapsed && playlists.length" class="sidebar-playlists">
             <button v-for="playlist in playlists" :key="playlist.id" class="sidebar-playlist" :title="playlist.name"
@@ -63,7 +69,7 @@ function accountTitle(): string {
               :aria-current="currentView === 'playlists' && playlistDetail && selectedPlaylistId === playlist.id ? 'page' : undefined"
               type="button" @click="onPlaylist(playlist.id)">
               <span class="sidebar-art" aria-hidden="true">
-                <CoverImage :src="playlist.items[0]?.kind === 'video' ? playlist.items[0].video.thumbnailUrl : playlist.items[0]?.thumbnailUrl" bucket="thumb" :icon-size="13" :draggable="false" />
+                <CoverImage :src="playlist.items[0]?.kind === 'video' ? playlist.items[0].video.thumbnailUrl : playlist.items[0]?.thumbnailUrl" bucket="thumb" :draggable="false" />
               </span>
               <span class="playlist-name">{{playlist.name}}</span><small>{{playlist.items.length}} 首</small>
             </button>
@@ -72,7 +78,7 @@ function accountTitle(): string {
 
         <div class="sidebar-foot">
           <button v-if="sync.configured" id="sidebar-sync-status" type="button" :disabled="sync.busy" :title="sync.text" :aria-label="sync.text" @click="onSync">
-            <Icon name="cloud" :size="13" /><span v-if="!model.collapsed">{{sync.text}}</span>
+            <Icon name="sync" /><span v-if="!model.collapsed">{{sync.text}}</span>
           </button>
           <button
             id="sidebar-account-button"
@@ -93,17 +99,17 @@ function accountTitle(): string {
               referrerpolicy="no-referrer"
               @error="avatarFailed = true"
             />
-            <Icon v-else-if="account.status === 'expired'" name="alertCircle" :size="16" />
-            <Icon v-else name="user" :size="16" />
+            <Icon v-else-if="account.status === 'expired'" name="warning" />
+            <Icon v-else name="account" />
             <span class="sidebar-account-name">{{ accountLabel() }}</span>
             <span v-if="!model.collapsed && account.status === 'authenticated' && account.profile?.vipActive" class="sidebar-account-vip-dot" aria-hidden="true"></span>
           </button>
           <button id="open-settings-button" :aria-label="model.initialized ? '设置' : undefined" :title="model.initialized ? '设置' : undefined" class="nav-item" :class="{ active: currentView === 'settings' }" :aria-current="currentView === 'settings' ? 'page' : undefined" type="button">
-            <Icon name="settings" :size="16" />
+            <Icon name="settings" :active="currentView === 'settings'" />
             <span>设置</span>
           </button>
           <button id="sidebar-toggle" class="nav-item" type="button" aria-controls="sidebar" :aria-expanded="!model.collapsed" :aria-label="model.collapsed ? '展开侧栏' : '收起侧栏'" :title="model.collapsed ? '展开侧栏' : '收起侧栏'">
-            <Icon name="panelLeft" :size="16" />
+            <Icon name="toggleSidebar" />
             <span>{{model.collapsed ? "展开侧栏" : "收起侧栏"}}</span>
           </button>
         </div>

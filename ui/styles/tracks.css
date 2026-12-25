@@ -21,7 +21,6 @@
 .collection-anchor > .ds-menu-trigger { max-width: min(260px, 100%); }
 .collection-anchor > .ds-caption { flex: none; }
 .library-hero-actions .is-active { color: var(--ds-ink); }
-.library-hero-actions .is-active svg { fill: currentColor; }
 
 /* ---- 带封面的页头 ---- */
 .library-hero {
@@ -307,7 +306,6 @@
   color: var(--ds-text);
   cursor: pointer;
 }
-.track-hover-play { fill: currentColor; stroke: none; }
 .track-index-cell > .track-hover-play, .track-drag-handle { display: none; }
 
 .track-cover {
@@ -409,7 +407,6 @@
 .track-row .track-action { position: relative; z-index: var(--ds-z-content); display: none; }
 .track-row .track-action.track-more-button { display: inline-grid; width: var(--ds-touch); height: var(--ds-touch); }
 .track-row .track-action.is-favorited { color: var(--ds-ink); }
-.track-action.is-favorited .ui-icon { fill: currentColor; }
 
 .track-row[draggable="true"] { cursor: default; }
 .track-row.is-dragging { opacity: .55; }
@@ -519,7 +516,7 @@
     .track-row .favorite-button { grid-column: 4; justify-self: start; }
     .track-row .track-action.track-more-button { grid-column: 11; width: var(--ds-control-sm); height: var(--ds-control-sm); }
     .track-row .favorite-button.is-favorited { opacity: 1; }
-    .track-row:not(:hover, :focus-within) .favorite-button.is-favorited .ui-icon { width: 13px; height: 13px; }
+    .track-row:not(:hover, :focus-within) .favorite-button.is-favorited { --icon-size: 13px; }
     #favorites-list .track-row:not(:hover, :focus-within) .favorite-button.is-favorited { opacity: 0; }
     .track-row:is(:hover, :focus-within) .track-action { opacity: 1; }
     .track-row:is(:hover, :focus-within) .track-title-cell { padding-inline-end: calc(2 * var(--ds-control-sm) + var(--ds-space-1)); }

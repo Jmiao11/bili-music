@@ -103,7 +103,6 @@
 .header-song-time { flex: none; color: var(--ds-text-2); font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; }
 .header-song-actions { display: none; flex: none; }
 .header-song-actions .is-active { color: var(--ds-ink); }
-.header-song-actions .is-active svg { fill: currentColor; }
 .header-song-row:is(:hover, :focus-within) > .header-song-actions { display: flex; }
 .header-song-row:is(:hover, :focus-within) > .header-song-time { display: none; }
 .header-preview-videos button { display: grid; gap: var(--ds-space-1); min-width: 0; padding: 0; border: 0; background: none; color: var(--ds-text); font: inherit; text-align: start; cursor: pointer; }

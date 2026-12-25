@@ -60,7 +60,7 @@ const vSync = {};
         <p class="ds-caption">{{ count }}<template v-if="length"> · <span class="liked-length">{{ length }}</span></template></p>
       </div>
       <LibraryCover :rows="lists.favorites.rows" :shown="shown" />
-      <DsButton v-if="library.favorites.length" v-sync variant="solid" class="liked-play" aria-label="播放我喜欢的" @click="callbacks.playFavorites(false)"><Icon name="play" class="is-solid" :size="16" />播放</DsButton>
+      <DsButton v-if="library.favorites.length" v-sync variant="solid" class="liked-play" aria-label="播放我喜欢的" @click="callbacks.playFavorites(false)"><Icon name="play" />播放</DsButton>
     </section>
 
     <HomeShelf title="最近播放" open-label="查看最近播放" :on-open="callbacks.openRecent" :tracks="recent" wide :detail="(_, index) => formatPlayedAt(props.recent.items[index].lastPlayedAt, new Date(props.recent.now))"
@@ -77,7 +77,7 @@ const vSync = {};
     </HomeSection>
 
     <HomeSection v-sync title="我的歌单" open-label="打开我的歌单" :on-open="callbacks.openPlaylists">
-      <template #tools><DsButton v-sync variant="quiet" size="sm" @click="callbacks.openPlaylists(); callbacks.createPlaylist()"><Icon name="plus" :size="18" />新建</DsButton></template>
+      <template #tools><DsButton v-sync variant="quiet" size="sm" @click="callbacks.openPlaylists(); callbacks.createPlaylist()"><Icon name="add" />新建</DsButton></template>
       <ul v-if="own.length" class="playlist-grid"><PlaylistList :rows="own" :shown="shown" /></ul>
       <p v-else class="home-empty ds-caption">还没有自建歌单。</p>
     </HomeSection>

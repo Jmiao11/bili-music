@@ -108,7 +108,6 @@
 .home-song:is(:hover, :focus-within, :has([aria-expanded="true"])) > .home-song-actions { display: flex; }
 .home-song:is(:hover, :focus-within, :has([aria-expanded="true"])) > time { display: none; }
 .home-song-actions .is-active, .home-spotlight .is-active { color: var(--ds-ink); }
-:is(.home-song-actions, .home-spotlight) .is-active svg { fill: currentColor; }
 
 /* ---- AI 推荐：一行，不和今日精选抢 ---- */
 .home-ai { display: flex; align-items: center; gap: var(--ds-space-1); min-height: 84px; padding: var(--ds-space-3) var(--ds-space-4); border-radius: var(--ds-radius-lg); background: var(--ds-paper); }

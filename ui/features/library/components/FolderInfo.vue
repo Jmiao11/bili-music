@@ -8,7 +8,7 @@ defineProps<{ folder: CommandContract.AccountFavoriteFolder }>();
 <template>
   <span class="folder-art">
     <CoverImage v-if="folder.coverUrl" :src="folder.coverUrl" bucket="square" />
-    <Icon v-else :name="folder.kind === 'bili-season' ? 'listMusic' : folder.isPrivate ? 'lock' : 'folder'" :size="16" />
+    <Icon v-else :name="folder.kind === 'bili-season' ? 'playlists' : folder.isPrivate ? 'privateFolder' : 'folder'" />
   </span>
   <span class="pick-copy">
     <strong :title="folder.title">{{ folder.title }}</strong>

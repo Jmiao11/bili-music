@@ -9,7 +9,6 @@
   --nav-end: calc(var(--safe-top) + var(--ds-nav-mobile));
   --tabs-height: calc(var(--ds-tabbar) + var(--safe-bottom));
   --shell-inset: var(--ds-space-3);
-  --icon-size: var(--ds-icon);
 }
 html:root {
   --sidebar-width: 0px;
@@ -63,7 +62,6 @@ html:root {
   user-select: none;
 }
 .mobile-tab { position: relative; display: grid; align-content: center; justify-items: center; gap: 3px; color: var(--ds-text-3); transition: color var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
-.mobile-tab svg { width: 24px; height: 24px; }
 .mobile-tab.is-active { color: var(--ds-ink); }
 .mobile-tab:active { transform: scale(.92); }
 
@@ -85,7 +83,6 @@ html:root {
 .mobile-nav.is-shown > .mobile-back { pointer-events: auto; }
 .mobile-back.ds-btn { justify-self: start; gap: 0; max-width: 100%; padding: 0 var(--ds-space-2) 0 0; background: none; color: var(--ds-text); font-size: var(--ds-font-body-strong); }
 .mobile-back.ds-btn:active { opacity: .5; }
-.mobile-back > svg { flex: none; width: 24px; height: 24px; }
 .mobile-back > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: ds-fade-in var(--ds-t-slow) var(--ds-ease); }
 .mobile-nav > strong { overflow: hidden; color: var(--ds-text); text-align: center; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transform: translateY(6px); transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
 .mobile-nav.is-stuck > strong { opacity: 1; transform: none; }
@@ -159,8 +156,6 @@ html:root {
 #app #result .transport-controls { gap: 0; }
 #app #result .transport-controls > :not(#play-pause-button, #next-button) { display: none; }
 #app #result .transport-controls > .ds-ib { width: var(--ds-player-play); height: var(--ds-player-play); color: var(--ds-text); background: none; }
-#app #result #play-pause-button svg { width: 26px; height: 26px; }
-#app #result #next-button svg { width: 24px; height: 24px; }
 
 /* 键盘弹出后高度变小：让出底部，输入框留在看得见的地方。 */
 #app:has(:is(input[type="text"], input[type="search"], input[type="url"], input[type="password"], textarea):focus) :is(.mobile-tabs, #result) { visibility: hidden; }
@@ -241,7 +236,7 @@ html:root {
 .me-settings { margin: 0; padding: 0; list-style: none; }
 .me-settings > li { position: relative; display: flex; align-items: center; gap: var(--ds-space-3); min-height: 66px; color: var(--ds-text-2); }
 .me-settings > li + li::before { content: ""; position: absolute; inset: 0 0 auto 34px; height: 1px; background: var(--ds-line); }
-.me-settings > li > svg:last-of-type { width: 16px; height: 16px; margin-inline-start: -4px; color: var(--ds-text-3); }
+.me-settings > li > svg:last-of-type { --icon-size: var(--ds-space-4); margin-inline-start: -4px; color: var(--ds-text-3); }
 .me-setting-copy { display: grid; flex: 1; min-width: 0; }
 .me-setting-copy strong { color: var(--ds-text); font-weight: var(--ds-weight-500); }
 .me-setting-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -258,8 +253,7 @@ html:root {
 .library-hero .playlist-source { justify-content: center; }
 .library-hero .playlist-source .ds-btn { min-width: 0; min-height: var(--ds-touch); margin-block: -10px; }
 .library-hero-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ds-space-3); margin-top: var(--ds-space-4); }
-.library-hero-actions > .ds-btn { min-height: 46px; padding-inline: var(--ds-space-2); font-size: var(--ds-font-body-strong); font-weight: var(--ds-weight-600); }
-.library-hero-actions > .ds-btn svg { width: 17px; height: 17px; }
+.library-hero-actions > .ds-btn { --icon-size: 17px; min-height: 46px; padding-inline: var(--ds-space-2); font-size: var(--ds-font-body-strong); font-weight: var(--ds-weight-600); }
 /* 改名、删除、刷新这类放在按钮下面一排，居中。 */
 .library-hero-actions > .playlist-actions { grid-column: 1 / -1; justify-content: center; gap: var(--ds-space-6); margin-block: -4px; }
 /* 栏目和频道的刷新也放到第二排中间。 */
@@ -430,13 +424,13 @@ html:root {
 }
 :is(.track-menu-item:not(.track-menu-tiles > *), .player-quality-menu button, .ds-listbox .ds-option):is(:hover, :focus-visible, [data-highlighted]) { background: none; }
 :is(.track-menu-item, .player-quality-menu button, .ds-listbox .ds-option):active { opacity: .5; }
-.track-menu-item > svg { width: 21px; height: 21px; }
+.track-menu-item { --icon-size: 21px; }
 .track-menu-source { max-width: none; padding-inline: 0; }
 /* 播放页的「更多」：点赞、投币、收藏带数量，排在最上面。 */
 .track-menu-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding-block: var(--ds-space-1) var(--ds-space-3); }
 .track-menu-tiles > .track-menu-item, .track-menu-tiles > .track-menu-item:is(:hover, :focus-visible) { display: grid; align-content: center; justify-items: center; gap: 2px; min-height: 84px; border-radius: var(--ds-radius-lg); background: var(--ds-hover); font-size: var(--ds-font-caption); font-weight: var(--ds-weight-600); }
 .track-menu-tiles > .track-menu-item.is-on:is(*, :hover, :focus-visible) { background: var(--ds-sel); }
-.track-menu-tiles > .track-menu-item.is-on > svg { color: var(--ds-ink); fill: currentColor; stroke: none; }
+.track-menu-tiles > .track-menu-item.is-on > svg { color: var(--ds-ink); }
 .track-menu-tiles small { color: var(--ds-text-2); font-size: var(--ds-font-micro); font-weight: var(--ds-weight-400); font-variant-numeric: tabular-nums; }
 .track-menu-item > .track-menu-value { margin-inline-start: auto; color: var(--ds-text-3); font-size: var(--ds-font-body); }
 .is-leaving { pointer-events: none; }
@@ -468,8 +462,7 @@ html:root {
 #app .track-batch-bar--compact { padding-bottom: calc(var(--safe-bottom) + var(--ds-space-2)); }
 .track-batch-count { padding-inline-start: var(--ds-space-2); font-size: var(--ds-font-title-sm); }
 .track-batch-controls { grid-row: 2; grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; }
-#app .track-batch-controls > .ds-btn { display: grid; justify-items: center; align-content: center; gap: var(--ds-space-1); min-height: 60px; padding: 0; background: none; font-size: var(--ds-font-caption); }
-.track-batch-controls > .ds-btn svg { width: 22px; height: 22px; }
+#app .track-batch-controls > .ds-btn { --icon-size: 22px; display: grid; justify-items: center; align-content: center; gap: var(--ds-space-1); min-height: 60px; padding: 0; background: none; font-size: var(--ds-font-caption); }
 #app:has(.track-batch-bar:not(.track-batch-bar--compact)) .window-titlebar { visibility: hidden; }
 
 /* ---- 队列 ---- */

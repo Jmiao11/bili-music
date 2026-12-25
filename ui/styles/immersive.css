@@ -96,8 +96,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .immersive-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   & .immersive-cover.is-waiting { opacity: 0; }
   & .immersive-cover.is-entering { animation: immersive-cover-in var(--ds-spring-smooth-t) var(--ds-spring-smooth), ds-fade-in var(--ds-t-base) var(--ds-ease); }
-  & .immersive-cover-fallback { display: grid; place-items: center; height: 100%; color: var(--ds-text-3); }
-  & .immersive-cover-fallback svg { width: 56px; height: 56px; }
+  & .immersive-cover-fallback { --icon-size: 56px; display: grid; place-items: center; height: 100%; color: var(--ds-text-3); }
 
   /* ---- 歌名、歌手、操作 ---- */
   & .immersive-track { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -109,7 +108,6 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .immersive-byline .ds-chip { flex: none; height: 20px; padding-inline: var(--ds-space-2); background: var(--ds-hover); color: var(--ds-text-2); }
   & .immersive-byline button.ds-chip:is(:hover, [aria-expanded="true"]) { background: var(--ds-sel); color: var(--ds-text); }
   & .immersive-track > .ds-ib { flex: none; color: var(--ds-text-2); }
-  & .immersive-track > .ds-ib svg { width: 20px; height: 20px; }
   & .immersive-track > .ds-ib:last-of-type { margin-inline-end: -8px; }
   & .ds-ib:is(.is-favorited, .is-active) { color: var(--ds-ink); }
   & .immersive-origin-card {
@@ -134,9 +132,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .immersive-time-row .player-quality-button:hover { color: var(--ds-text); }
   & .immersive-keys { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: var(--ds-space-2); }
   & .immersive-step { width: 42px; height: 42px; color: var(--ds-text); }
-  & .immersive-step svg { width: 28px; height: 28px; }
   & .immersive-play { width: 56px; height: 56px; color: var(--ds-text); }
-  & .immersive-play svg { width: 40px; height: 40px; }
   & .immersive-mode { color: var(--ds-text-3); }
   & .bili-actions { display: flex; justify-content: space-between; margin: 18px -8px 0; }
   & .bili-actions button {
@@ -354,7 +350,6 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .comment-item footer button { display: flex; align-items: center; gap: 5px; min-height: 24px; padding-inline: 6px; border-radius: var(--ds-radius-xs); color: var(--ds-text-3); font-size: var(--ds-font-caption); }
   & .comment-item footer button:is(:hover, [aria-pressed="true"]) { color: var(--ds-text); }
   & .comment-item footer button:hover { background: var(--ds-hover); }
-  & .comment-item footer button[aria-pressed="true"] svg { fill: currentColor; stroke: none; }
   & .comment-item button:disabled { opacity: .55; cursor: default; }
   & .comment-thread { margin-top: 6px; padding: 2px var(--ds-space-3); border-radius: var(--ds-radius-md); background: var(--ds-hover); }
   & .comment-thread .bili-avatar { width: var(--ds-space-6); height: var(--ds-space-6); }
@@ -463,7 +458,6 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     &.is-mobile-lyrics .immersive-byline .ds-chip { visibility: hidden; }
     & .immersive-track > .ds-ib { width: var(--ds-touch); height: var(--ds-touch); color: var(--ds-text); }
     & .immersive-track > .ds-ib.is-favorited { color: var(--ds-ink); }
-    & .immersive-track > .ds-ib svg { width: 24px; height: 24px; }
     & .immersive-track > .ds-ib:last-of-type { margin-inline-end: -10px; }
     & #immersive-add-playlist-button { display: none; }
 
@@ -479,15 +473,11 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     & .immersive-mode { display: none; }
     & :is(.immersive-step, .immersive-play) { width: 72px; height: 72px; }
     & :is(.immersive-step, .immersive-play):active { background: var(--ds-hover); }
-    & .immersive-step svg { width: 38px; height: 38px; }
-    & .immersive-play svg { width: 54px; height: 54px; }
-    & .immersive-dock { display: flex; align-items: center; justify-content: space-between; height: 44px; padding-inline: 38px; }
+    & .immersive-dock { --icon-size: 23px; display: flex; align-items: center; justify-content: space-between; height: 44px; padding-inline: 38px; }
     & .immersive-dock > .ds-ib { position: relative; width: var(--ds-touch); height: var(--ds-touch); color: var(--ds-text-2); }
-    & .immersive-dock > .ds-ib svg { width: 23px; height: 23px; }
     & .immersive-dock > .ds-ib.is-on { background: var(--ds-sel); color: var(--ds-text); }
     & .immersive-dock small { position: absolute; top: 3px; left: calc(50% + 14px); font-variant-numeric: tabular-nums; white-space: nowrap; }
-    & .immersive-mode-mark { position: absolute; top: 2px; right: 0; display: grid; place-items: center; width: 17px; height: 17px; border-radius: var(--ds-radius-pill); background: var(--ds-text); color: var(--ds-floating-base); }
-    & .immersive-dock .immersive-mode-mark svg { width: 11px; height: 11px; stroke-width: 2.6; }
+    & .immersive-mode-mark { --icon-size: 11px; position: absolute; top: 2px; right: 0; display: grid; place-items: center; width: 17px; height: 17px; border-radius: var(--ds-radius-pill); background: var(--ds-text); color: var(--ds-floating-base); }
 
     /* 歌词展开后占满标题和进度条之间。 */
     & .lyrics-pane { position: absolute; inset: calc(var(--safe-top) + 28px + 6px + 56px + var(--ds-space-3)) var(--ds-space-6) var(--foot); gap: 0; visibility: hidden; }

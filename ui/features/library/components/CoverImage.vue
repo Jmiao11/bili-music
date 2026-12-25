@@ -15,14 +15,12 @@ const props = withDefaults(defineProps<{
   src?: string;
   bucket?: CoverBucket;
   lazy?: boolean;
-  iconSize?: number;
   draggable?: boolean;
   placeholderClass?: string;
 }>(), {
   src: "",
   bucket: "original",
   lazy: true,
-  iconSize: 16,
   draggable: undefined,
   placeholderClass: "",
 });
@@ -121,5 +119,5 @@ function onError(): void {
     @error="onError"
   />
   <span v-else-if="placeholderClass" :class="placeholderClass" aria-hidden="true" />
-  <Icon v-else name="note" :size="iconSize" />
+  <Icon v-else name="music" />
 </template>

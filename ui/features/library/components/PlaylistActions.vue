@@ -5,7 +5,7 @@ defineProps<{visible:boolean;callbacks:PageCallbacks}>();
 </script>
 <template>
   <div id="playlist-actions" class="playlist-actions" :hidden="!visible">
-    <DsIconButton id="rename-playlist-button" label="改名" icon="pencil" @click="callbacks.renamePlaylist()" />
-    <DsIconButton id="delete-playlist-button" label="删除歌单" icon="trash" @click="callbacks.deletePlaylist()" />
+    <DsIconButton id="rename-playlist-button" label="改名" icon="rename" @click="callbacks.renamePlaylist()" />
+    <DsIconButton id="delete-playlist-button" label="删除歌单" icon="delete" @click="callbacks.deletePlaylist()" />
   </div>
 </template>

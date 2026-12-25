@@ -19,9 +19,9 @@ export default defineComponent({
         h("button", { type: "button", class: "playlist-card" + (row.selected ? " is-selected" : ""), "data-playlist-id": row.key, "aria-label": "打开歌单 " + row.name, onClick: row.onChoose }, [
           h(StackedCover, { tracks: tracks.value, localArtwork: row.localArtwork, nominalSide: 260, shown: props.shown }),
           h("span", { class: "playlist-name" }, row.name),
-          h("small", { title: row.linked ? "关联歌单，会自动更新" : undefined }, [...(row.linked ? [h(Icon, { name: "link", size: 12 })] : []), row.meta]),
+          h("small", { title: row.linked ? "关联歌单，会自动更新" : undefined }, [...(row.linked ? [h(Icon, { name: "linked" })] : []), row.meta]),
         ]),
-        row.count ? h("button", { type: "button", class: "playlist-card-play", "aria-label": "播放歌单 " + row.name, onClick: (event: MouseEvent) => { event.stopPropagation(); row.onPlay(); } }, [h(Icon, { name: "play", class: "is-solid", size: 18 })]) : null,
+        row.count ? h("button", { type: "button", class: "playlist-card-play", "aria-label": "播放歌单 " + row.name, onClick: (event: MouseEvent) => { event.stopPropagation(); row.onPlay(); } }, [h(Icon, { name: "play" })]) : null,
       ]);
     };
   },

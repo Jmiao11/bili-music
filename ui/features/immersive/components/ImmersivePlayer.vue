@@ -414,7 +414,7 @@ const vSync = {};
     <div class="immersive-sheet" role="dialog" aria-modal="true" aria-labelledby="immersive-title" tabindex="-1">
       <header class="immersive-header">
         <DsButton id="close-immersive-button" class="immersive-close" aria-label="收起沉浸播放页" @click="callbacks.closeImmersive()">
-          <Icon name="chevronDown" :size="16" />收起
+          <Icon name="collapse" />收起
         </DsButton>
       </header>
 
@@ -422,7 +422,7 @@ const vSync = {};
         <div class="immersive-stage">
           <div class="immersive-art-box" :onClick="mobile ? toggleWords : undefined">
             <div v-if="mobile" class="immersive-shade" aria-hidden="true"></div>
-            <div v-for="{ side, track } in neighbors" :key="side" class="immersive-ghost" :class="side < 0 ? 'is-previous' : 'is-next'" aria-hidden="true"><CoverImage v-if="track" :src="track.thumbnailUrl" :icon-size="56" /></div>
+            <div v-for="{ side, track } in neighbors" :key="side" class="immersive-ghost" :class="side < 0 ? 'is-previous' : 'is-next'" aria-hidden="true"><CoverImage v-if="track" :src="track.thumbnailUrl" /></div>
             <div ref="art" class="immersive-art" :class="{ 'is-empty': !covers.length }">
               <img
                 v-for="(cover, index) in covers"
@@ -438,7 +438,7 @@ const vSync = {};
                 @animationend="settleCover"
               />
               <div v-if="!covers.length" class="immersive-cover-fallback" aria-hidden="true">
-                <Icon name="note" :size="56" />
+                <Icon name="music" />
               </div>
             </div>
           </div>
@@ -451,7 +451,7 @@ const vSync = {};
                 <template v-if="visible">
                   <span v-if="group" class="ds-chip">合集 {{ group.memberIndex + 1 }}/{{ group.data.snapshot.items.length }}</span>
                   <button v-if="!controls.pagesHidden" type="button" class="ds-chip" title="查看分P" :aria-label="controls.pagesLabel" @click="callbacks.pages()">{{ controls.pagesText }}</button>
-                  <button v-if="group || !controls.pagesHidden" type="button" class="ds-chip" title="跳过剩下的，播放下一首" aria-label="跳过剩下的，播放下一首" @click="callbacks.skip()"><Icon name="skip" :size="12" /></button>
+                  <button v-if="group || !controls.pagesHidden" type="button" class="ds-chip" title="跳过剩下的，播放下一首" aria-label="跳过剩下的，播放下一首" @click="callbacks.skip()"><Icon name="skipVideo" /></button>
                   <button
                     v-if="hasOriginDiff || video"
                     type="button"
@@ -474,9 +474,9 @@ const vSync = {};
               :aria-pressed="controls.immersiveFavorited"
               :title="controls.immersiveFavorited ? '取消喜欢当前歌曲' : '喜欢当前歌曲'"
               @click="callbacks.favorite(display.currentTrack.actionTrack)"
-            ><Icon :key="String(controls.immersiveFavorited)" name="heart" class="ds-icon-swap" :class="{ 'is-solid': controls.immersiveFavorited }" :size="20" /></DsIconButton>
-            <DsIconButton id="immersive-add-playlist-button" label="加入歌单" :disabled="!display.currentTrack.actionTrack" @click="callbacks.addPlaylistImmersive(display.currentTrack.actionTrack)"><Icon name="plus" :size="20" /></DsIconButton>
-            <DsIconButton id="immersive-more-button" label="更多操作" aria-haspopup="menu" :disabled="!display.currentTrack.actionTrack" @click="openTrackContextMenu({ kind: 'player', title: primaryTitle, videoTitle: rawVideoTitle }, $event.currentTarget as HTMLElement)"><Icon name="ellipsis" :size="20" /></DsIconButton>
+            ><Icon :key="String(controls.immersiveFavorited)" name="playerFavorite" class="ds-icon-swap" :active="controls.immersiveFavorited" size="xl" /></DsIconButton>
+            <DsIconButton id="immersive-add-playlist-button" label="加入歌单" :disabled="!display.currentTrack.actionTrack" @click="callbacks.addPlaylistImmersive(display.currentTrack.actionTrack)"><Icon name="add" size="xl" /></DsIconButton>
+            <DsIconButton id="immersive-more-button" label="更多操作" aria-haspopup="menu" :disabled="!display.currentTrack.actionTrack" @click="openTrackContextMenu({ kind: 'player', title: primaryTitle, videoTitle: rawVideoTitle }, $event.currentTarget as HTMLElement)"><Icon name="more" size="xl" /></DsIconButton>
 
             <div v-if="visible && originOpen && (hasOriginDiff || video)" class="immersive-origin-card" role="region" aria-label="原始视频信息">
               <p class="immersive-origin-title">{{ rawVideoTitle }}</p>
@@ -489,7 +489,7 @@ const vSync = {};
                   :disabled="blocked" @click="account.interactions.write(bv, { kind: 'follow', uid: video.uid, active: !status?.following })">
                   {{ status?.following ? '已关注' : '+ 关注' }}
                 </DsButton>
-                <DsButton id="open-bilibili-button" size="sm" variant="quiet" title="在 B 站打开原视频" @click="callbacks.openVideo(display.currentTrack.bvid)"><Icon name="external" :size="14" />在 B 站打开</DsButton>
+                <DsButton id="open-bilibili-button" size="sm" variant="quiet" title="在 B 站打开原视频" @click="callbacks.openVideo(display.currentTrack.bvid)"><Icon name="openExternal" />在 B 站打开</DsButton>
               </p>
             </div>
           </div>
@@ -529,32 +529,32 @@ const vSync = {};
             </div>
 
             <div class="immersive-keys" role="group" aria-label="沉浸播放控制">
-              <DsIconButton v-if="visible" class="immersive-mode" :class="{ 'is-active': controls.shuffle }" :aria-pressed="controls.shuffle" label="随机播放" icon="shuffle" @click="callbacks.shuffle(!controls.shuffle)" />
-              <DsIconButton id="immersive-previous-button" class="immersive-step" label="上一首" @click="markBackwards(); callbacks.previousImmersive()"><Icon name="previous" class="is-solid is-glyph" :size="28" /></DsIconButton>
-              <DsIconButton id="immersive-play-pause-button" class="immersive-play" :data-playing="playingAttr" :label="display.buttonPlaying ? '暂停' : '播放'" @click="callbacks.toggleImmersive()"><Icon :key="String(display.buttonPlaying)" :name="display.buttonPlaying ? 'pause' : 'play'" class="is-solid ds-icon-swap" :size="40" /></DsIconButton>
-              <DsIconButton id="immersive-next-button" class="immersive-step" label="下一首" @click="callbacks.nextImmersive()"><Icon name="next" class="is-solid is-glyph" :size="28" /></DsIconButton>
-              <DsIconButton v-if="visible" class="immersive-mode" :class="{ 'is-active': controls.loopActive }" :label="controls.loopLabel ?? '循环方式'" @click="callbacks.loop()"><Icon :key="controls.loopMode" :name="controls.loopMode === 'single' ? 'repeatOne' : 'repeat'" class="ds-icon-swap" :size="16" /></DsIconButton>
+              <DsIconButton v-if="visible" class="immersive-mode" :class="{ 'is-active': controls.shuffle }" :aria-pressed="controls.shuffle" label="随机播放" icon="shuffle" :active="controls.shuffle" @click="callbacks.shuffle(!controls.shuffle)" />
+              <DsIconButton id="immersive-previous-button" class="immersive-step" label="上一首" @click="markBackwards(); callbacks.previousImmersive()"><Icon name="previous" size="3xl" /></DsIconButton>
+              <DsIconButton id="immersive-play-pause-button" class="immersive-play" :data-playing="playingAttr" :label="display.buttonPlaying ? '暂停' : '播放'" @click="callbacks.toggleImmersive()"><Icon :key="String(display.buttonPlaying)" name="play" :active="display.buttonPlaying" class="ds-icon-swap" size="4xl" /></DsIconButton>
+              <DsIconButton id="immersive-next-button" class="immersive-step" label="下一首" @click="callbacks.nextImmersive()"><Icon name="next" size="3xl" /></DsIconButton>
+              <DsIconButton v-if="visible" class="immersive-mode" :class="{ 'is-active': controls.loopActive }" :label="controls.loopLabel ?? '循环方式'" @click="callbacks.loop()"><Icon :key="controls.loopMode" name="loop" :active="controls.loopMode === 'single'" class="ds-icon-swap" /></DsIconButton>
             </div>
 
             <div v-if="visible && bv && !mobile" class="bili-actions" role="group" aria-label="B 站互动">
               <button type="button" v-bind="spoken(status?.liked ? '已点赞' : '点赞', counts.likes)" :aria-pressed="status?.liked" :disabled="blocked"
                 @click="account.interactions.write(bv, { kind: 'like', active: !status?.liked })">
-                <Icon :key="String(status?.liked)" name="thumbsUp" class="ds-icon-swap" :class="{ 'is-solid': status?.liked }" :size="18" />{{ big(counts.likes) || (status?.liked ? '已点赞' : '点赞') }}
+                <Icon :key="String(status?.liked)" name="like" class="ds-icon-swap" :active="status?.liked" />{{ big(counts.likes) || (status?.liked ? '已点赞' : '点赞') }}
               </button>
               <button type="button" v-bind="spoken(status?.coins ? `${video && status.coins >= video.limit ? '已投满' : '已投'} ${status.coins} 枚硬币` : '投币', counts.coins)" :disabled="blocked || video?.uid === String(mid)" :aria-pressed="!!status?.coins"
                 @click="account.interactions.dialog(bv, 'coin')">
-                <Icon name="coins" :size="18" />{{ big(counts.coins) || (status?.coins ? '已投 ' + status.coins : '投币') }}
+                <Icon name="coin" />{{ big(counts.coins) || (status?.coins ? '已投 ' + status.coins : '投币') }}
               </button>
               <button type="button" v-bind="spoken(status?.saved ? '已收藏到 B 站' : '收藏到 B 站', counts.favorites)" :aria-pressed="status?.saved" :disabled="blocked"
                 @click="account.interactions.dialog(bv, 'save')">
-                <Icon :key="String(status?.saved)" name="star" class="ds-icon-swap" :class="{ 'is-solid': status?.saved }" :size="18" />{{ big(counts.favorites) || (status?.saved ? '已收藏' : '收藏') }}
+                <Icon :key="String(status?.saved)" name="save" class="ds-icon-swap" :active="status?.saved" />{{ big(counts.favorites) || (status?.saved ? '已收藏' : '收藏') }}
               </button>
-              <button type="button" v-bind="spoken('评论', replies)" :aria-pressed="showing" @click="comments(!showing)"><Icon name="message" :class="{ 'is-solid': showing }" :size="18" />{{ big(replies) || '评论' }}</button>
+              <button type="button" v-bind="spoken('评论', replies)" :aria-pressed="showing" @click="comments(!showing)"><Icon name="comment" :active="showing" />{{ big(replies) || '评论' }}</button>
             </div>
             <div v-if="mobile" class="immersive-dock" role="group" aria-label="歌词、评论和队列">
-              <DsIconButton :class="{ 'is-on': wordsOpen }" :aria-pressed="wordsOpen" label="歌词" @click="setWords(!wordsOpen)"><Icon name="lyrics" :size="23" /></DsIconButton>
-              <DsIconButton :label="spoken('评论', replies)['aria-label']" :disabled="!bv" @click="comments(true)"><Icon name="message" :size="23" /><small v-if="replies" class="ds-micro">{{ big(replies) }}</small></DsIconButton>
-              <DsIconButton label="播放队列" @click="onQueue?.()"><Icon name="queue" :size="23" /><i v-if="controls.shuffle || controls.loopMode === 'single'" class="immersive-mode-mark"><Icon :name="controls.shuffle ? 'shuffle' : 'repeatOne'" :size="11" /></i></DsIconButton>
+              <DsIconButton :class="{ 'is-on': wordsOpen }" :aria-pressed="wordsOpen" label="歌词" @click="setWords(!wordsOpen)"><Icon name="lyrics" :active="wordsOpen" /></DsIconButton>
+              <DsIconButton :label="spoken('评论', replies)['aria-label']" :disabled="!bv" @click="comments(true)"><Icon name="comment" /><small v-if="replies" class="ds-micro">{{ big(replies) }}</small></DsIconButton>
+              <DsIconButton label="播放队列" @click="onQueue?.()"><Icon name="queue" /><i v-if="controls.shuffle || controls.loopMode === 'single'" class="immersive-mode-mark"><Icon :name="controls.shuffle ? 'shuffleMark' : 'loopOneMark'" /></i></DsIconButton>
             </div>
             <div v-if="visible && entry?.error && !showing && !mobile" class="ds-caption" role="status">
               {{ entry.error }}

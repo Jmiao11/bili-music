@@ -37,10 +37,10 @@ const textWidth = () => {
         <div v-if="model.ready" class="titlebar-status-slot" :class="{ 'titlebar-status-slot--active': Boolean(model.pill?.text) }"
           :style="{ '--titlebar-status-width': textWidth() }">
           <span v-if="model.pill" class="titlebar-island-icon" :data-kind="model.pill.kind" aria-hidden="true">
-            <Icon v-if="model.pill.kind === 'loading'" name="loader" :size="13" />
-            <Icon v-else-if="model.pill.kind === 'warning'" name="alertCircle" :size="13" />
-            <Icon v-else-if="model.pill.kind === 'resume'" name="play" :size="11" />
-            <Icon v-else name="checkCircle" :size="13" />
+            <Icon v-if="model.pill.kind === 'loading'" name="loading" />
+            <Icon v-else-if="model.pill.kind === 'warning'" name="warning" />
+            <Icon v-else-if="model.pill.kind === 'resume'" name="resume" />
+            <Icon v-else name="success" />
           </span>
           <p class="titlebar-pill-message" :class="{'is-error': model.pill?.kind === 'warning'}" role="status">
             <span v-if="model.pillText" :key="model.pillText" :aria-hidden="!model.pill">{{ model.pillText }}</span>
@@ -55,21 +55,21 @@ const textWidth = () => {
         <HeaderSearchPopover v-if="model.ready && !immersive && !mobile && callbacks" :hidden="currentView === 'search'" :model="model" :history="history" :hot="hot" :library="library" :callbacks="callbacks" />
         <div class="window-utility-controls">
           <button v-if="model.ready" class="window-control-button window-discover-maximize" type="button" :aria-label="maximized ? '还原' : '最大化'" @click="callbacks?.maximize()">
-            <Icon name="external" :size="14" />
+            <Icon name="windowZoom" />
           </button>
           <button id="mini-player-button" class="window-control-button" type="button" aria-label="迷你播放器" title="迷你播放器">
-            <Icon name="pictureInPicture" :size="14" />
+            <Icon name="miniPlayer" />
           </button>
           <div class="window-controls" aria-label="窗口控制">
             <button id="window-minimize-button" class="window-control-button" type="button" aria-label="最小化" title="最小化">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10v1.4H3Z" /></svg>
+              <Icon name="windowMinimize" size="xs" />
             </button>
             <button id="window-maximize-button" class="window-control-button" type="button" :aria-label="maximized ? '还原' : '最大化'" :title="maximized ? '还原' : '最大化'">
-              <svg class="window-icon-maximize" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4h8v8H4Zm1.4 1.4v5.2h5.2V5.4Z" /></svg>
-              <svg class="window-icon-restore" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5h7v7H11v-5H5.5Zm-2 3h7v6h-7Zm1.4 1.4v3.2h4.2V7.9Z" /></svg>
+              <Icon name="windowMaximize" class="window-icon-maximize" size="xs" />
+              <Icon name="windowRestore" class="window-icon-restore" size="xs" />
             </button>
             <button id="window-close-button" class="window-control-button window-control-close" type="button" aria-label="关闭" title="关闭">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.2 3.2 3.8 3.8 3.8-3.8 1 1L9 8l3.8 3.8-1 1L8 9 4.2 12.8l-1-1L7 8 3.2 4.2Z" /></svg>
+              <Icon name="windowClose" size="xs" />
             </button>
           </div>
         </div>

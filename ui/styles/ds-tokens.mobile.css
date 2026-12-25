@@ -8,6 +8,12 @@
   --ds-control-md: 44px;
   --ds-hit: 44px;
   --ds-icon: 20px;
+  --ds-icon-sm: 18px;
+  --ds-icon-lg: 24px;
+  --ds-icon-xl: 24px;
+  --ds-icon-2xl: 26px;
+  --ds-icon-3xl: 38px;
+  --ds-icon-4xl: 54px;
   --ds-cover-w: 64px;
   --ds-cover-h: 40px;
   --ds-setting-row: 60px;

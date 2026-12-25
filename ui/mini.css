@@ -9,7 +9,7 @@ body { font-family: var(--ds-font-sans); }
 .mini-shell { --u: min(100vh / 92, 100vw / 320); position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: var(--ds-radius-md); user-select: none; }
 .mini-shell > .cover-strip { width: 100%; height: 100%; background: var(--ds-on-cover-dark); }
 .mini-shell > .cover-strip { --art: min(160vh, 46vw); }
-.mini-cover-empty { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: var(--art); height: 100%; color: var(--ds-text-2); }
+.mini-cover-empty { --icon-size: calc(28 * var(--u)); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: var(--art); height: 100%; color: var(--ds-text-2); }
 
 /* ---- 平时：一句歌词，或者刚换歌时的歌名和歌手 ---- */
 .mini-now, .mini-panel { position: absolute; inset: 0 calc(16 * var(--u)) 0 calc(var(--art) + 10 * var(--u)); }
@@ -41,18 +41,13 @@ body { font-family: var(--ds-font-sans); }
 .mini-notice-more { flex: none; padding: 0 6px; border: 0; border-radius: var(--ds-radius-pill); background: var(--ds-hover); color: var(--ds-text); font: inherit; font-size: var(--ds-font-micro); cursor: pointer; }
 .mini-notice-full { position: absolute; z-index: var(--ds-z-menu); inset: 52% 6px 6px; padding: 3px 10px; border-radius: var(--ds-radius-sm); background: var(--ds-on-solid); color: var(--ds-text); font-size: var(--ds-font-caption); line-height: 16px; overflow: auto; overflow-wrap: anywhere; user-select: text; }
 .mini-controls { display: flex; align-items: center; justify-content: space-between; max-width: calc(236 * var(--u)); margin-inline: calc(-7 * var(--u)); }
-.mini-icon-button { position: relative; display: grid; flex: none; place-items: center; width: calc(30 * var(--u)); height: calc(30 * var(--u)); padding: 0; border: 0; border-radius: var(--ds-radius-pill); background: none; color: var(--ds-text); cursor: pointer; transition: background var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
+.ui-icon { display: block; flex: none; width: var(--icon-size); height: var(--icon-size); }
+.mini-icon-button { --icon-size: calc(16 * var(--u)); position: relative; display: grid; flex: none; place-items: center; width: calc(30 * var(--u)); height: calc(30 * var(--u)); padding: 0; border: 0; border-radius: var(--ds-radius-pill); background: none; color: var(--ds-text); cursor: pointer; transition: background var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
 .mini-icon-button:hover:not(:disabled) { background: var(--ds-hover); }
 .mini-icon-button:active:not(:disabled) { transform: scale(.86); }
 .mini-icon-button:disabled { opacity: .4; cursor: default; }
-.mini-play-button { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
-.mini-restore { width: calc(24 * var(--u)); height: calc(24 * var(--u)); margin-inline-end: calc(-5 * var(--u)); color: var(--ds-text-2); }
-.mini-icon-button svg { width: calc(16 * var(--u)); height: calc(16 * var(--u)); }
-.mini-play-button svg { width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
-.mini-restore svg { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
-.mini-cover-empty svg { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
-.mini-icon-button :is(.is-solid, .is-solid path) { fill: currentColor; }
-.mini-favorite.is-favorited svg { fill: currentColor; }
+.mini-play-button { --icon-size: calc(20 * var(--u)); width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
+.mini-restore { --icon-size: calc(14 * var(--u)); width: calc(24 * var(--u)); height: calc(24 * var(--u)); margin-inline-end: calc(-5 * var(--u)); color: var(--ds-text-2); }
 .mini-lyrics-button[aria-pressed="false"] { opacity: .5; }
 .mini-ai { position: absolute; top: 1px; right: -3px; color: var(--ds-text-2); font-size: var(--ds-font-micro); font-weight: var(--ds-weight-700); line-height: 10px; transform: scale(.8); }
 .mini-shell :is(button, [tabindex]):focus-visible { outline: 2px solid var(--ds-text); outline-offset: -2px; }

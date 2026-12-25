@@ -66,14 +66,14 @@ onBeforeUnmount(() => {
         <img v-for="(url, i) in pictures" :key="i" :data-full="url" :alt="'图片 ' + (i + 1)" referrerpolicy="no-referrer" />
       </div>
       <div class="preview-tools ds-caption">
-        <DsIconButton label="关闭图片预览" icon="x" autofocus @click="close" />
+        <DsIconButton label="关闭图片预览" icon="close" autofocus @click="close" />
         <template v-if="pictures.length > 1">
-          <DsIconButton label="上一张" icon="chevronLeft" @click="viewer.prev(true)" />
+          <DsIconButton label="上一张" icon="previousItem" @click="viewer.prev(true)" />
           <span aria-live="polite">{{ index + 1 }} / {{ pictures.length }}</span>
-          <DsIconButton label="下一张" icon="chevronRight" @click="viewer.next(true)" />
+          <DsIconButton label="下一张" icon="nextItem" @click="viewer.next(true)" />
         </template>
-        <DsIconButton label="缩小" icon="minus" :disabled="!!status" @click="viewer.zoom(-0.25)" />
-        <DsIconButton label="放大" icon="plus" :disabled="!!status" @click="viewer.zoom(0.25)" />
+        <DsIconButton label="缩小" icon="zoomOut" :disabled="!!status" @click="viewer.zoom(-0.25)" />
+        <DsIconButton label="放大" icon="zoomIn" :disabled="!!status" @click="viewer.zoom(0.25)" />
       </div>
       <span v-if="status" class="preview-status ds-body" role="status">{{ status }}</span>
     </dialog>

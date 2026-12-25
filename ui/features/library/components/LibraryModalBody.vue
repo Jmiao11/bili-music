@@ -112,7 +112,7 @@ const vSync = {};
       <ul class="pick-list">
         <li v-for="track in found" :key="track.bvid">
           <DsCheck :checked="!dropped.has(track.bvid)" :disabled="busy" :on-change="checked => pick(track.bvid, checked)">
-            <span class="pick-cover"><CoverImage :src="track.thumbnailUrl" bucket="wide" :icon-size="14" /></span>
+            <span class="pick-cover"><CoverImage :src="track.thumbnailUrl" bucket="wide" /></span>
             <span class="pick-copy"><strong>{{ displaySongTitle(songTitle(track)) }}</strong><small>{{ songArtist(track) }}</small></span>
             <time v-if="track.durationSeconds" class="ds-caption">{{ formatDuration(track.durationSeconds) }}</time>
           </DsCheck>
@@ -122,7 +122,7 @@ const vSync = {};
     <div class="library-modal-actions"><DsButton variant="quiet" size="sm" @click="close">取消</DsButton><DsButton v-sync :button-ref="bindPrimary" variant="solid" data-library-primary :disabled="busy || !!data.found && dropped.size === found.length" @click="submit">{{ data.found ? `导入 ${found.length - dropped.size} 首` : primaryLabel || '读取收藏夹' }}</DsButton></div>
   </template>
   <template v-else>
-    <div class="playlist-picker"><p v-if="!choices.length" class="library-empty-copy">还没有歌单。先在下方新建一个，再把这首歌放进去。</p><template v-else><button v-for="playlist in choices" :key="playlist.id" type="button" :class="['playlist-choice', { 'is-added': playlist.alreadyIn }]" :aria-disabled="playlist.alreadyIn ? 'true' : undefined" @click="choose(playlist.id)"><span class="pick-cover"><CoverImage :src="playlist.cover" bucket="wide" :icon-size="14" /></span><span class="pick-copy"><strong>{{ playlist.name }}</strong><small>{{ playlist.count }} 首</small></span><small v-if="playlist.alreadyIn">已添加</small></button></template></div>
+    <div class="playlist-picker"><p v-if="!choices.length" class="library-empty-copy">还没有歌单。先在下方新建一个，再把这首歌放进去。</p><template v-else><button v-for="playlist in choices" :key="playlist.id" type="button" :class="['playlist-choice', { 'is-added': playlist.alreadyIn }]" :aria-disabled="playlist.alreadyIn ? 'true' : undefined" @click="choose(playlist.id)"><span class="pick-cover"><CoverImage :src="playlist.cover" bucket="wide" /></span><span class="pick-copy"><strong>{{ playlist.name }}</strong><small>{{ playlist.count }} 首</small></span><small v-if="playlist.alreadyIn">已添加</small></button></template></div>
     <div class="library-divider">新建歌单</div>
     <label class="library-name-field ds-field"><span class="ds-label">歌单名称</span><span class="ds-input ds-body"><input ref="nameInput" type="text" maxlength="40" placeholder="输入歌单名称" @input="inputName" @keydown="enter"></span></label>
     <div class="library-modal-actions"><DsButton variant="quiet" size="sm" @click="close">取消</DsButton><DsButton v-sync :button-ref="bindPrimary" variant="solid" data-library-primary :disabled="busy" @click="submit">{{ primaryLabel || '新建并加入' }}</DsButton></div>

@@ -45,7 +45,7 @@ onBeforeUpdate(() => {
 });
 const phone = isMobile();
 const SwipeActions = ({ next, remove }: { next?: () => void; remove?: () => void }) => h("span", { ref: node => setFullSwipe(node, remove), class: "row-swipe", "data-full": String(Boolean(remove)), "aria-hidden": "true" }, [
-  ...(next ? [swipeButton("queueNext", "下一首播放", next)] : []), ...(remove ? [swipeButton("minus", "移除", remove)] : []),
+  ...(next ? [swipeButton("queueNext", "下一首播放", next)] : []), ...(remove ? [swipeButton("remove", "移除", remove)] : []),
 ]);
 SwipeActions.props = ["next", "remove"];
 /** 队列里的歌直接挪到正在播放的后面。 */
@@ -71,10 +71,10 @@ const vSync = {};
 </script>
 <template>
   <aside id="queue-drawer" v-sheet="{ close: callbacks.close }" :ref="element => refs.queueDrawer(element as HTMLElement | null)" role="dialog" aria-modal="false" aria-labelledby="queue-drawer-title" :hidden="model.stage.hidden" :aria-hidden="!model.stage.open" :inert="!model.stage.open" :class="{ 'is-open': model.stage.open }" :onTransitionend="model.stage.hidden ? undefined : callbacks.transition">
-    <header :inert="!!model.stage.confirming"><h2 id="queue-drawer-title">播放队列</h2><span>{{ model.count }}</span><DsButton :button-ref="refs.queueDrawerClear" variant="quiet" size="sm" class="queue-clear" :disabled="!model.count" :onClick="model.stage.open && model.count ? callbacks.openClear : undefined">清空</DsButton><DsIconButton :button-ref="refs.queueDrawerClose" icon="x" label="关闭" :onClick="model.stage.hidden ? undefined : callbacks.close" /></header>
+    <header :inert="!!model.stage.confirming"><h2 id="queue-drawer-title">播放队列</h2><span>{{ model.count }}</span><DsButton :button-ref="refs.queueDrawerClear" variant="quiet" size="sm" class="queue-clear" :disabled="!model.count" :onClick="model.stage.open && model.count ? callbacks.openClear : undefined">清空</DsButton><DsIconButton :button-ref="refs.queueDrawerClose" icon="close" label="关闭" :onClick="model.stage.hidden ? undefined : callbacks.close" /></header>
     <div v-if="playback && modes && !model.stage.hidden" class="queue-modes">
-      <DsButton v-sync :aria-pressed="playback.shuffle" @click="modes.shuffle(!playback.shuffle)"><Icon name="shuffle" :size="18" />随机播放</DsButton>
-      <DsButton v-sync :aria-pressed="playback.loopActive" @click="modes.loop()"><Icon :name="playback.loopMode === 'single' ? 'repeatOne' : 'repeat'" :size="18" />{{ playback.loopLabel === "关闭循环" ? "循环" : playback.loopLabel ?? "循环" }}</DsButton>
+      <DsButton v-sync :aria-pressed="playback.shuffle" @click="modes.shuffle(!playback.shuffle)"><Icon name="shuffle" :active="playback.shuffle" />随机播放</DsButton>
+      <DsButton v-sync :aria-pressed="playback.loopActive" @click="modes.loop()"><Icon name="loop" :active="playback.loopMode === 'single'" />{{ playback.loopLabel === "关闭循环" ? "循环" : playback.loopLabel ?? "循环" }}</DsButton>
     </div>
     <ul :ref="bindList" class="queue-drawer-list" :inert="!!model.stage.confirming">
       <template v-if="!model.stage.hidden">
@@ -90,12 +90,12 @@ const vSync = {};
             @pointermove="callbacks.pointerMove($event)"
             @pointerup="callbacks.pointerEnd()"
             @pointercancel="callbacks.pointerEnd()">
-            <Icon v-if="!model.shuffle && model.selectionMode !== 'mobile'" class="queue-drag-handle" name="grip" :size="14" />
+            <Icon v-if="!model.shuffle && model.selectionMode !== 'mobile'" class="queue-drag-handle" name="drag" />
             <QueueDrawerRow :row="row" :index="index" :expanded="!!row.entry.collection && isExpanded(row)" :playing="model.playing" :cached="!row.entry.collection && cached?.has(row.entry.bvid.toLowerCase())" :batch-selection="model.batchVisible" :choose="callbacks.choose" :toggle="toggle" />
-            <DsIconButton v-if="model.hasCurrent" size="sm" class="queue-remove" icon="minus" label="移出队列" :value="index" @click="remove" />
-            <span v-if="phone && model.selectionMode === 'mobile' && !model.shuffle" class="row-grip" data-grip aria-hidden="true"><Icon name="grip" :size="20" /></span>
+            <DsIconButton v-if="model.hasCurrent" size="sm" class="queue-remove" icon="remove" label="移出队列" :value="index" @click="remove" />
+            <span v-if="phone && model.selectionMode === 'mobile' && !model.shuffle" class="row-grip" data-grip aria-hidden="true"><Icon name="drag" /></span>
             <SwipeActions v-if="phone && model.selectionMode !== 'mobile'" :next="row.active || model.shuffle ? undefined : () => next(index)" :remove="model.hasCurrent ? () => callbacks.remove(index) : undefined" />
-            <DsIconButton size="sm" class="queue-more" icon="ellipsis" label="更多操作" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)" />
+            <DsIconButton size="sm" class="queue-more" icon="more" label="更多操作" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)" />
           </div>
           <ul v-if="row.entry.collection && isExpanded(row)" class="queue-members" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined">
             <li v-for="(member,i) in row.entry.collection.data.snapshot.items" :key="member.bvid" :class="{ 'is-current': row.active && i === row.memberIndex }"><span class="queue-title">{{ displaySongTitle(songTitle(member)) }}</span></li>

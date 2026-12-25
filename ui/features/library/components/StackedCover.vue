@@ -2,9 +2,11 @@
 import { computed, reactive, ref, watch } from "vue";
 import { localLibraryArtwork } from "../library-entry.ts";
 import Icon from "../../../app/components/Icon.vue";
+import { folderMask } from "../../../shared/icons.ts";
 import { measureCoverTier } from "../../../platform/cover-size.ts";
 import { coverCandidates, coverSlots, isCoverFailed, isCoverLoaded, markCoverFailed, markCoverLoaded, type CoverTrack } from "../cover-art.ts";
 
+const folder = { "--folder": folderMask };
 const props = defineProps<{ tracks: readonly CoverTrack[]; shown: boolean; localArtwork?: boolean; nominalSide: number; wash?: boolean }>();
 const tier = ref(0);
 function measure(box: HTMLElement) { tier.value = measureCoverTier(box, props.nominalSide); }
@@ -36,8 +38,8 @@ function onTileError(url: string) {
 </script>
 
 <template>
-  <span v-artwork-size="shown" class="stacked-cover" :data-count="visible.length" aria-hidden="true">
-    <Icon v-if="!visible.length" name="note" class="stacked-note" />
+  <span v-artwork-size="shown" class="stacked-cover" :style="folder" :data-count="visible.length" aria-hidden="true">
+    <Icon v-if="!visible.length" name="music" class="stacked-note" />
     <img v-for="track in slots" :key="track.key" class="stacked-tile" :data-layer="visible.indexOf(track)" :src="track.url"
       alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer" @load="onTileLoad(track.url)" @error="onTileError(track.url)" />
     <span class="stacked-front"></span>

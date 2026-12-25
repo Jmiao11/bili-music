@@ -100,7 +100,7 @@ function onMaskClick(event: MouseEvent): void {
             referrerpolicy="no-referrer"
             @error="avatarFailed = true"
           />
-          <Icon v-else name="user" :size="26" />
+          <Icon v-else name="account" />
         </span>
         <div class="account-profile-meta">
           <strong id="account-dialog-nickname" class="ds-section account-profile-name">{{ account.profile.uname }}</strong>
@@ -108,7 +108,7 @@ function onMaskClick(event: MouseEvent): void {
           <div class="account-badge-row">
             <span v-if="account.profile.seniorMember" class="account-pill ds-micro">硬核会员</span>
             <span id="account-vip-badge" class="account-pill ds-micro" :class="{ 'account-pill--vip': vipBadge }" :data-vip-tier="vipBadge?.tier">
-              <Icon v-if="vipBadge" name="crown" :size="12" />{{ vipBadge?.label ?? "普通会员" }}
+              <Icon v-if="vipBadge" name="vip" />{{ vipBadge?.label ?? "普通会员" }}
             </span>
           </div>
         </div>
@@ -130,18 +130,18 @@ function onMaskClick(event: MouseEvent): void {
       </dl>
 
       <div class="account-library">
-        <DsButton v-sync variant="quiet" @click="onOpen('favorites')"><Icon name="heart" :size="16" /><span>我喜欢的</span><b>{{ counts.favorites }}</b></DsButton>
-        <DsButton v-sync variant="quiet" @click="onOpen('playlists')"><Icon name="listMusic" :size="16" /><span>我的歌单</span><b>{{ counts.playlists }}</b></DsButton>
-        <DsButton v-sync variant="quiet" @click="onOpen('folders')"><Icon name="link" :size="16" /><span>已关联</span><b>{{ counts.linked }}</b></DsButton>
+        <DsButton v-sync variant="quiet" @click="onOpen('favorites')"><Icon name="favorite" /><span>我喜欢的</span><b>{{ counts.favorites }}</b></DsButton>
+        <DsButton v-sync variant="quiet" @click="onOpen('playlists')"><Icon name="playlists" /><span>我的歌单</span><b>{{ counts.playlists }}</b></DsButton>
+        <DsButton v-sync variant="quiet" @click="onOpen('folders')"><Icon name="linked" /><span>已关联</span><b>{{ counts.linked }}</b></DsButton>
       </div>
 
       <p v-if="account.notice" id="account-health-notice" class="account-dialog-notice ds-caption" :class="{ 'is-warning': health.warning }" role="status" aria-live="polite">{{ account.notice }}</p>
       <p class="account-dialog-hint ds-caption"><span class="account-status" :class="{ 'is-warning': health.warning }">登录状态：{{ health.text }}</span>凭据只存在这台设备的系统钥匙串里，不进备份和云同步。退出登录不会打断当前播放。</p>
 
       <div class="account-dialog-actions">
-        <DsButton v-sync id="account-logout-button" variant="quiet-danger" size="sm" :disabled="account.loggingOut" @click="callbacks.logout()"><Icon name="logOut" :size="14" />{{ account.loggingOut ? "正在退出…" : "退出登录" }}</DsButton>
-        <DsButton v-sync id="account-refresh-button" variant="quiet" size="sm" :disabled="account.refreshing || account.loggingOut" @click="callbacks.refreshProfile()"><Icon name="refresh" :size="14" />{{ account.refreshing ? "正在刷新…" : "刷新" }}</DsButton>
-        <DsButton id="account-open-space" size="sm" @click="callbacks.interactions.link(`https://space.bilibili.com/${account.profile.mid}`)"><Icon name="external" :size="14" />我的 B 站主页</DsButton>
+        <DsButton v-sync id="account-logout-button" variant="quiet-danger" size="sm" :disabled="account.loggingOut" @click="callbacks.logout()"><Icon name="logOut" />{{ account.loggingOut ? "正在退出…" : "退出登录" }}</DsButton>
+        <DsButton v-sync id="account-refresh-button" variant="quiet" size="sm" :disabled="account.refreshing || account.loggingOut" @click="callbacks.refreshProfile()"><Icon name="refresh" />{{ account.refreshing ? "正在刷新…" : "刷新" }}</DsButton>
+        <DsButton id="account-open-space" size="sm" @click="callbacks.interactions.link(`https://space.bilibili.com/${account.profile.mid}`)"><Icon name="openExternal" />我的 B 站主页</DsButton>
       </div>
     </div>
 
@@ -196,14 +196,14 @@ function onMaskClick(event: MouseEvent): void {
             <path :d="account.qr.qrPath" fill="currentColor" />
           </svg>
           <div v-else class="account-qr-placeholder" aria-hidden="true">
-            <Icon v-if="account.qr.state === 'loading'" name="loader" :size="28" class="account-spin" />
-            <Icon v-else-if="account.qr.state === 'authenticated'" name="checkCircle" :size="32" />
-            <Icon v-else-if="account.qr.state === 'restricted' || account.qr.state === 'error'" name="alertCircle" :size="28" />
-            <Icon v-else name="qrCode" :size="28" />
+            <Icon v-if="account.qr.state === 'loading'" name="loading" class="account-spin" />
+            <Icon v-else-if="account.qr.state === 'authenticated'" name="success" />
+            <Icon v-else-if="account.qr.state === 'restricted' || account.qr.state === 'error'" name="warning" />
+            <Icon v-else name="qrCode" />
           </div>
 
           <div v-if="account.qr.state === 'scanned'" class="account-qr-overlay">
-            <Icon name="checkCircle" :size="26" />
+            <Icon name="success" />
             <strong class="ds-body-strong">已扫码</strong>
             <span class="ds-caption">请在手机上确认</span>
           </div>
@@ -240,7 +240,7 @@ function onMaskClick(event: MouseEvent): void {
           class="account-qr-retry-row"
         >
           <DsButton id="account-qr-manual-refresh" variant="quiet" size="sm" @click="callbacks.retryQr()">
-            <Icon name="refresh" :size="14" />
+            <Icon name="refresh" />
             <span>刷新二维码</span>
           </DsButton>
         </div>

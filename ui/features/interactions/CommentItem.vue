@@ -41,11 +41,11 @@ const date = computed(() => new Date(props.item.time * 1000).toLocaleDateString(
       <DsImagePreview v-if="preview !== null" :pictures="item.pictures" :start="preview" @close="preview = null" />
       <footer class="ds-caption">
         <button type="button" :aria-pressed="item.liked" :aria-label="item.liked ? '取消评论点赞' : '给评论点赞'" :disabled="busy"
-          @click="onInteract.write(bvid, { kind: 'commentLike', rpid: item.id, active: !item.liked })"><Icon name="thumbsUp" :size="14" />{{ item.likes }}</button>
+          @click="onInteract.write(bvid, { kind: 'commentLike', rpid: item.id, active: !item.liked })"><Icon name="like" :active="item.liked" />{{ item.likes }}</button>
         <button type="button" :disabled="busy" @click="reply(item, root ?? item.id)">回复</button>
         <button v-if="item.mine" type="button" :disabled="busy" @click="onInteract.dialog(bvid, 'delete', item.id)">删除</button>
         <button v-if="!root && item.replies" type="button" :aria-expanded="expanded" @click="onInteract.toggleReplies(item.id)">
-          {{ expanded ? '收起回复' : '展开 ' + item.replies + ' 条回复' }}<Icon name="chevronDown" :size="13" />
+          {{ expanded ? '收起回复' : '展开 ' + item.replies + ' 条回复' }}<Icon name="expand" />
         </button>
       </footer>
       <slot />

@@ -42,13 +42,11 @@
                   "class": "ui-icon player-cover-hint",
                   "fill": "none",
                   "focusable": "false",
-                  "height": "16",
                   "stroke": "currentColor",
                   "stroke-linecap": "round",
                   "stroke-linejoin": "round",
                   "stroke-width": "1.75",
-                  "viewBox": "0 0 24 24",
-                  "width": "16"
+                  "viewBox": "0 0 24 24"
                 },
                 "children": [
                   {
@@ -153,13 +151,11 @@
                               "class": "ui-icon",
                               "fill": "none",
                               "focusable": "false",
-                              "height": "12",
                               "stroke": "currentColor",
                               "stroke-linecap": "round",
                               "stroke-linejoin": "round",
                               "stroke-width": "1.75",
-                              "viewBox": "0 0 24 24",
-                              "width": "12"
+                              "viewBox": "0 0 24 24"
                             },
                             "children": [
                               {
@@ -225,13 +221,11 @@
                           "class": "ui-icon",
                           "fill": "none",
                           "focusable": "false",
-                          "height": "16",
                           "stroke": "currentColor",
                           "stroke-linecap": "round",
                           "stroke-linejoin": "round",
                           "stroke-width": "1.75",
-                          "viewBox": "0 0 24 24",
-                          "width": "16"
+                          "viewBox": "0 0 24 24"
                         },
                         "children": [
                           {
@@ -261,16 +255,14 @@
                     "tag": "svg",
                     "attributes": {
                       "aria-hidden": "true",
-                      "class": "ui-icon is-solid is-glyph",
-                      "fill": "none",
+                      "class": "ui-icon ui-icon--lg",
+                      "fill": "currentColor",
                       "focusable": "false",
-                      "height": "18",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "18"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -299,16 +291,10 @@
                     "tag": "svg",
                     "attributes": {
                       "aria-hidden": "true",
-                      "class": "ui-icon is-solid ds-icon-swap",
-                      "fill": "none",
+                      "class": "ui-icon ui-icon--2xl ds-icon-swap",
+                      "fill": "currentColor",
                       "focusable": "false",
-                      "height": "24",
-                      "stroke": "currentColor",
-                      "stroke-linecap": "round",
-                      "stroke-linejoin": "round",
-                      "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "24"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -336,16 +322,14 @@
                     "tag": "svg",
                     "attributes": {
                       "aria-hidden": "true",
-                      "class": "ui-icon is-solid is-glyph",
-                      "fill": "none",
+                      "class": "ui-icon ui-icon--lg",
+                      "fill": "currentColor",
                       "focusable": "false",
-                      "height": "18",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "18"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -377,13 +361,11 @@
                       "class": "ui-icon ds-icon-swap",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -501,13 +483,11 @@
                       "class": "ui-icon ds-icon-swap",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -536,16 +516,14 @@
                     "tag": "svg",
                     "attributes": {
                       "aria-hidden": "true",
-                      "class": "ui-icon",
+                      "class": "ui-icon ui-icon--lg",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -578,13 +556,11 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -623,13 +599,11 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -663,13 +637,11 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -706,13 +678,11 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -818,13 +788,11 @@
                       "class": "ui-icon",
                       "fill": "none",
                       "focusable": "false",
-                      "height": "16",
                       "stroke": "currentColor",
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                       "stroke-width": "1.75",
-                      "viewBox": "0 0 24 24",
-                      "width": "16"
+                      "viewBox": "0 0 24 24"
                     },
                     "children": [
                       {
@@ -879,13 +847,11 @@
                                   "class": "ui-icon",
                                   "fill": "none",
                                   "focusable": "false",
-                                  "height": "56",
                                   "stroke": "currentColor",
                                   "stroke-linecap": "round",
                                   "stroke-linejoin": "round",
                                   "stroke-width": "1.75",
-                                  "viewBox": "0 0 24 24",
-                                  "width": "56"
+                                  "viewBox": "0 0 24 24"
                                 },
                                 "children": [
                                   {
@@ -977,16 +943,14 @@
                             "tag": "svg",
                             "attributes": {
                               "aria-hidden": "true",
-                              "class": "ui-icon ds-icon-swap",
+                              "class": "ui-icon ui-icon--xl ds-icon-swap",
                               "fill": "none",
                               "focusable": "false",
-                              "height": "20",
                               "stroke": "currentColor",
                               "stroke-linecap": "round",
                               "stroke-linejoin": "round",
                               "stroke-width": "1.75",
-                              "viewBox": "0 0 24 24",
-                              "width": "20"
+                              "viewBox": "0 0 24 24"
                             },
                             "children": [
                               {
@@ -1015,16 +979,14 @@
                             "tag": "svg",
                             "attributes": {
                               "aria-hidden": "true",
-                              "class": "ui-icon",
+                              "class": "ui-icon ui-icon--xl",
                               "fill": "none",
                               "focusable": "false",
-                              "height": "20",
                               "stroke": "currentColor",
                               "stroke-linecap": "round",
                               "stroke-linejoin": "round",
                               "stroke-width": "1.75",
-                              "viewBox": "0 0 24 24",
-                              "width": "20"
+                              "viewBox": "0 0 24 24"
                             },
                             "children": [
                               {
@@ -1054,16 +1016,14 @@
                             "tag": "svg",
                             "attributes": {
                               "aria-hidden": "true",
-                              "class": "ui-icon",
+                              "class": "ui-icon ui-icon--xl",
                               "fill": "none",
                               "focusable": "false",
-                              "height": "20",
                               "stroke": "currentColor",
                               "stroke-linecap": "round",
                               "stroke-linejoin": "round",
                               "stroke-width": "1.75",
-                              "viewBox": "0 0 24 24",
-                              "width": "20"
+                              "viewBox": "0 0 24 24"
                             },
                             "children": [
                               {
@@ -1157,16 +1117,14 @@
                                 "tag": "svg",
                                 "attributes": {
                                   "aria-hidden": "true",
-                                  "class": "ui-icon is-solid is-glyph",
-                                  "fill": "none",
+                                  "class": "ui-icon ui-icon--3xl",
+                                  "fill": "currentColor",
                                   "focusable": "false",
-                                  "height": "28",
                                   "stroke": "currentColor",
                                   "stroke-linecap": "round",
                                   "stroke-linejoin": "round",
                                   "stroke-width": "1.75",
-                                  "viewBox": "0 0 24 24",
-                                  "width": "28"
+                                  "viewBox": "0 0 24 24"
                                 },
                                 "children": [
                                   {
@@ -1195,16 +1153,10 @@
                                 "tag": "svg",
                                 "attributes": {
                                   "aria-hidden": "true",
-                                  "class": "ui-icon is-solid ds-icon-swap",
-                                  "fill": "none",
+                                  "class": "ui-icon ui-icon--4xl ds-icon-swap",
+                                  "fill": "currentColor",
                                   "focusable": "false",
-                                  "height": "40",
-                                  "stroke": "currentColor",
-                                  "stroke-linecap": "round",
-                                  "stroke-linejoin": "round",
-                                  "stroke-width": "1.75",
-                                  "viewBox": "0 0 24 24",
-                                  "width": "40"
+                                  "viewBox": "0 0 24 24"
                                 },
                                 "children": [
                                   {
@@ -1232,16 +1184,14 @@
                                 "tag": "svg",
                                 "attributes": {
                                   "aria-hidden": "true",
-                                  "class": "ui-icon is-solid is-glyph",
-                                  "fill": "none",
+                                  "class": "ui-icon ui-icon--3xl",
+                                  "fill": "currentColor",
                                   "focusable": "false",
-                                  "height": "28",
                                   "stroke": "currentColor",
                                   "stroke-linecap": "round",
                                   "stroke-linejoin": "round",
                                   "stroke-width": "1.75",
-                                  "viewBox": "0 0 24 24",
-                                  "width": "28"
+                                  "viewBox": "0 0 24 24"
                                 },
                                 "children": [
                                   {
@@ -1310,13 +1260,11 @@
                                       "class": "ui-icon",
                                       "fill": "none",
                                       "focusable": "false",
-                                      "height": "15",
                                       "stroke": "currentColor",
                                       "stroke-linecap": "round",
                                       "stroke-linejoin": "round",
                                       "stroke-width": "1.75",
-                                      "viewBox": "0 0 24 24",
-                                      "width": "15"
+                                      "viewBox": "0 0 24 24"
                                     },
                                     "children": [
                                       {
@@ -1387,13 +1335,11 @@
                                       "class": "ui-icon",
                                       "fill": "none",
                                       "focusable": "false",
-                                      "height": "14",
                                       "stroke": "currentColor",
                                       "stroke-linecap": "round",
                                       "stroke-linejoin": "round",
                                       "stroke-width": "1.75",
-                                      "viewBox": "0 0 24 24",
-                                      "width": "14"
+                                      "viewBox": "0 0 24 24"
                                     },
                                     "children": [
                                       {
@@ -1560,13 +1506,11 @@
                                       "class": "ui-icon",
                                       "fill": "none",
                                       "focusable": "false",
-                                      "height": "14",
                                       "stroke": "currentColor",
                                       "stroke-linecap": "round",
                                       "stroke-linejoin": "round",
                                       "stroke-width": "1.75",
-                                      "viewBox": "0 0 24 24",
-                                      "width": "14"
+                                      "viewBox": "0 0 24 24"
                                     },
                                     "children": [
                                       {

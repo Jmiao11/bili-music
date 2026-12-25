@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Icon from "../../../app/components/Icon.vue";
 import type { ObjectDirective } from "vue";
 import DsButton from "../../../shared/DsButton.vue";
 import DsSettingRow from "../../../shared/DsSettingRow.vue";
@@ -101,7 +102,7 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
             <label v-for="(preset, color) in ACCENT_COLORS" :key="color" class="ds-swatch ds-micro">
               <input class="sr-only" type="radio" name="accent-color" :value="color" data-accent-color v-field="field('accent:' + color)" :checked="color === 'pink'" @change="callbacks.accent(color)" />
               <span class="ds-swatch-color" aria-hidden="true" :style="{ '--ds-swatch-color': preset.accent }">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m6.5 12.5 3.5 3.5 7.5-8" /></svg>
+                <Icon name="swatchCheck" size="sm" />
               </span>
               <span>{{ preset.label }}</span>
             </label>

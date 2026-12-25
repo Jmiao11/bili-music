@@ -71,8 +71,8 @@ type Projection = {
 
 /** 关联歌单要先说明后果，不能一滑到底直接移出。 */
 const swipeActions = {
-  favorites: { label: "取消喜欢", icon: "heart", full: true }, playlist: { label: "移除", icon: "minus", full: true },
-  linked: { label: "移除", icon: "minus", full: false }, recent: { label: "删除", icon: "trash", full: true },
+  favorites: { label: "取消喜欢", icon: "favorite", full: true }, playlist: { label: "移除", icon: "remove", full: true },
+  linked: { label: "移除", icon: "remove", full: false }, recent: { label: "删除", icon: "delete", full: true },
 } as const;
 const noTerms: readonly string[] = [];
 const filteredLists = new Map<TrackListTarget, Projection>();

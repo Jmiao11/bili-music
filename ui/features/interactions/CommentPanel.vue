@@ -68,7 +68,7 @@ watch(() => props.state.open, focusDrawer, { flush: "post" });
         <button type="button" :aria-pressed="state.latest" @click="onInteract.comments(bv, true, true)">最新</button>
       </div>
       <DsIconButton icon="refresh" label="刷新评论" @click="onInteract.load('', true)" />
-      <DsIconButton :button-ref="element => { closeButton = element; }" icon="x" label="收起评论" @click="close" />
+      <DsIconButton :button-ref="element => { closeButton = element; }" icon="close" label="收起评论" @click="close" />
     </header>
     <div :key="String(state.latest)" class="comment-scroll" tabindex="0" @scroll="scroll">
       <CommentItem v-for="item in page?.items" :key="item.id" v-bind="shared" :item="item"
@@ -98,7 +98,7 @@ watch(() => props.state.open, focusDrawer, { flush: "post" });
         <DsButton v-for="item in emotes" :key="item" size="sm" variant="quiet" @click="insert(item)">{{ item }}</DsButton>
       </div>
       <footer>
-        <DsIconButton icon="smile" label="选择表情" :aria-expanded="picker" :disabled="entry?.busy" @click="picker = !picker" />
+        <DsIconButton icon="emoji" label="选择表情" :aria-expanded="picker" :disabled="entry?.busy" @click="picker = !picker" />
         <DsButton variant="primary" type="submit" size="sm" :disabled="entry?.busy || entry?.loading || !draft.message.trim()">发送</DsButton>
       </footer>
     </form>

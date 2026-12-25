@@ -29,7 +29,7 @@ function hotKeyword(title: string): string {
           :id="selected !== undefined ? 'search-history-option-' + index : undefined"
           :role="selected !== undefined ? 'option' : undefined" :aria-selected="selected !== undefined ? index === selected : undefined"
           @click="$emit('select', item.keyword)">{{ item.keyword }}</button>
-        <DsIconButton size="sm" class="search-history-delete" icon="x" :icon-size="12" :label="'删除历史 ' + item.keyword" @click="$emit('remove', item.keyword)" />
+        <DsIconButton size="sm" class="search-history-delete" icon="clear" :label="'删除历史 ' + item.keyword" @click="$emit('remove', item.keyword)" />
       </li>
     </ul>
     <p v-else class="header-preview-empty">暂无搜索记录</p>

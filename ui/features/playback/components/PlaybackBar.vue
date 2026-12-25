@@ -83,7 +83,7 @@ onUnmounted(() => { stopDrag?.(); slide.set(0); });
 <template>
 <footer id="result" :ref="element => mainWindowRefs.result(element as HTMLElement|null)" class="player-bar panel" :style="{ '--dir': trackDirection(queue) }" aria-label="当前播放">
       <div class="now-playing">
-        <button id="open-immersive-cover-button" :inert="mobile || undefined" class="player-cover-button" type="button" aria-label="打开沉浸页与歌词" @click="callbacks.openImmersive()"><img id="thumbnail" alt="视频封面" width="40" height="40" referrerpolicy="no-referrer" :src="coverUrl()" /><Icon name="lyrics" class="player-cover-hint" :size="16" /></button>
+        <button id="open-immersive-cover-button" :inert="mobile || undefined" class="player-cover-button" type="button" aria-label="打开沉浸页与歌词" @click="callbacks.openImmersive()"><img id="thumbnail" alt="视频封面" width="40" height="40" referrerpolicy="no-referrer" :src="coverUrl()" /><Icon name="lyrics" class="player-cover-hint" /></button>
         <div ref="strip" class="track-copy">
           <span v-for="{ side, track } in neighbors" :key="side" class="player-neighbor" :class="side < 0 ? 'is-previous' : 'is-next'" aria-hidden="true"><template v-if="track"><strong>{{ normalizeDisplayTitle(trackTitle(track)) }}</strong><small>{{ songArtist(track) }}</small></template></span>
           <strong id="title" :title="songTitle()"><span :key="songTitle()" class="ds-slide-in">{{ songTitle() }}</span></strong>
@@ -93,7 +93,7 @@ onUnmounted(() => { stopDrag?.(); slide.set(0); });
               <span v-if="group()" class="player-collection-position ds-chip">合集 {{ group()!.memberIndex + 1 }}/{{ group()!.data.snapshot.items.length }}</span>
               <button id="player-pages-button" :ref="element => mainWindowRefs.playerPagesButton(element as HTMLButtonElement|null)" class="player-pages-button ds-chip" type="button" title="查看分P" :hidden="controls.pagesHidden" :aria-label="controls.pagesLabel" @click="callbacks.pages()" >{{ controls.pagesText }}</button>
               <button id="skip-video-button" class="player-skip-video-button ds-chip" type="button" title="跳过剩下的，播放下一首" aria-label="跳过本次合集，播放下一首" @click="callbacks.skip()" >
-                <Icon name="skip" :size="12" />
+                <Icon name="skipVideo" />
               </button>
             </span>
           </span>
@@ -106,13 +106,13 @@ onUnmounted(() => { stopDrag?.(); slide.set(0); });
           <label class="shuffle-control" aria-label="随机播放">
             <input id="shuffle-toggle" type="checkbox"  :checked="controls.shuffle" @change="callbacks.shuffle(($event.target as HTMLInputElement).checked)" />
             <span class="ds-ib ds-ib--sm" title="随机播放">
-              <Icon name="shuffle" :size="16" />
+              <Icon name="shuffle" :active="controls.shuffle" />
             </span>
           </label>
-          <DsIconButton id="previous-button" size="sm" label="上一首" @click="markBackwards(); callbacks.previous()"><Icon name="previous" class="is-solid is-glyph" :size="18" /></DsIconButton>
-          <DsIconButton id="play-pause-button" :button-ref="mainWindowRefs.resumePlayPauseButton" class="player-play" :data-playing="playing()" :label="display.buttonPlaying ? '暂停' : '播放'" @click="callbacks.toggle()"><Icon :key="String(display.buttonPlaying)" :name="display.buttonPlaying ? 'pause' : 'play'" class="is-solid ds-icon-swap" :size="24" /></DsIconButton>
-          <DsIconButton id="next-button" size="sm" label="下一首" @click="callbacks.next()"><Icon name="next" class="is-solid is-glyph" :size="18" /></DsIconButton>
-          <DsIconButton id="loop-mode-button" size="sm" :data-loop-mode="controls.loopMode" :label="controls.loopLabel ?? '循环方式'" :class="{ 'is-active': controls.loopActive }" @click="callbacks.loop()"><Icon :key="controls.loopMode" :name="controls.loopMode === 'single' ? 'repeatOne' : 'repeat'" class="ds-icon-swap" :size="16" /></DsIconButton>
+          <DsIconButton id="previous-button" size="sm" label="上一首" @click="markBackwards(); callbacks.previous()"><Icon name="previous" size="lg" /></DsIconButton>
+          <DsIconButton id="play-pause-button" :button-ref="mainWindowRefs.resumePlayPauseButton" class="player-play" :data-playing="playing()" :label="display.buttonPlaying ? '暂停' : '播放'" @click="callbacks.toggle()"><Icon :key="String(display.buttonPlaying)" name="play" :active="display.buttonPlaying" class="ds-icon-swap" size="2xl" /></DsIconButton>
+          <DsIconButton id="next-button" size="sm" label="下一首" @click="callbacks.next()"><Icon name="next" size="lg" /></DsIconButton>
+          <DsIconButton id="loop-mode-button" size="sm" :data-loop-mode="controls.loopMode" :label="controls.loopLabel ?? '循环方式'" :class="{ 'is-active': controls.loopActive }" @click="callbacks.loop()"><Icon :key="controls.loopMode" name="loop" :active="controls.loopMode === 'single'" class="ds-icon-swap" /></DsIconButton>
         </div>
 
         <div class="timeline">
@@ -125,17 +125,17 @@ onUnmounted(() => { stopDrag?.(); slide.set(0); });
       <div class="right-tools">
         <div class="player-tool-group player-library-tools">
           <button id="player-audio-quality" :ref="element => mainWindowRefs.playerQualityButton(element as HTMLButtonElement|null)" class="player-quality-button ds-micro" type="button" :aria-label="qualityAriaLabel()" :title="display.audioQuality.isFallback ? compatibilityQualityHint : '当前音质'" aria-haspopup="menu" aria-controls="player-quality-menu" :aria-expanded="display.audioQualityMenu" :disabled="!display.currentTrack.hasCurrent" :onClick="display.currentTrack.hasCurrent ? callbacks.qualityToggle : undefined" :onKeydown="display.currentTrack.hasCurrent ? callbacks.qualityKeydown : undefined">{{ qualityLabel() }}</button>
-          <DsIconButton id="favorite-current-button" class="favorite-current-button" label="喜欢当前歌曲" :disabled="!display.renderedTrack.actionTrack" :data-favorite-bvid="display.renderedTrack.actionTrack?.bvid ?? ''" :class="{ 'is-favorited': controls.barFavorited }" :title="controls.barFavorited ? '取消喜欢当前歌曲' : '喜欢当前歌曲'" @click="callbacks.favorite(display.renderedTrack.actionTrack)"><span class="sr-only" aria-hidden="true">{{ controls.barFavorited ? '♥' : '♡' }}</span><Icon :key="String(controls.barFavorited)" name="heart" class="ds-icon-swap" :class="{ 'is-solid': controls.barFavorited }" :size="16" /></DsIconButton>
-          <DsIconButton id="add-playlist-current-button" icon="plus" label="加入歌单" :disabled="!display.renderedTrack.actionTrack" @click="callbacks.addPlaylist(display.renderedTrack.actionTrack)" />
-          <DsIconButton id="open-bilibili-bar-button" icon="ellipsis" label="更多操作" aria-haspopup="menu" :disabled="!display.renderedTrack.actionTrack" @click="openTrackContextMenu({kind: 'player', title: songTitle(), videoTitle: normalizeDisplayTitle(display.renderedTrack.videoTitle)}, $event.currentTarget as HTMLElement)" />
+          <DsIconButton id="favorite-current-button" class="favorite-current-button" label="喜欢当前歌曲" :disabled="!display.renderedTrack.actionTrack" :data-favorite-bvid="display.renderedTrack.actionTrack?.bvid ?? ''" :class="{ 'is-favorited': controls.barFavorited }" :title="controls.barFavorited ? '取消喜欢当前歌曲' : '喜欢当前歌曲'" @click="callbacks.favorite(display.renderedTrack.actionTrack)"><span class="sr-only" aria-hidden="true">{{ controls.barFavorited ? '♥' : '♡' }}</span><Icon :key="String(controls.barFavorited)" name="playerFavorite" class="ds-icon-swap" :active="controls.barFavorited" /></DsIconButton>
+          <DsIconButton id="add-playlist-current-button" icon="add" icon-size="lg" label="加入歌单" :disabled="!display.renderedTrack.actionTrack" @click="callbacks.addPlaylist(display.renderedTrack.actionTrack)" />
+          <DsIconButton id="open-bilibili-bar-button" icon="more" label="更多操作" aria-haspopup="menu" :disabled="!display.renderedTrack.actionTrack" @click="openTrackContextMenu({kind: 'player', title: songTitle(), videoTitle: normalizeDisplayTitle(display.renderedTrack.videoTitle)}, $event.currentTarget as HTMLElement)" />
         </div>
         <div class="player-tool-group player-navigation-tools">
           <DsIconButton id="open-immersive-button" class="player-immersive-button" icon="lyrics" label="打开沉浸播放页" title="歌词" @click="callbacks.openImmersive()" />
-          <button id="queue-position" :ref="element => mainWindowRefs.queueButton(element as HTMLButtonElement|null)" class="queue-position ds-micro" type="button" aria-label="播放队列" title="播放队列" aria-controls="queue-drawer" :aria-expanded="drawer.stage.open" :disabled="drawer.count === 0" @click="drawerCallbacks.toggle"><Icon name="queue" :size="16" />{{ controls.queuePosition }}</button>
+          <button id="queue-position" :ref="element => mainWindowRefs.queueButton(element as HTMLButtonElement|null)" class="queue-position ds-micro" type="button" aria-label="播放队列" title="播放队列" aria-controls="queue-drawer" :aria-expanded="drawer.stage.open" :disabled="drawer.count === 0" @click="drawerCallbacks.toggle"><Icon name="queue" />{{ controls.queuePosition }}</button>
         </div>
         <div class="player-tool-group player-sound-tools">
           <label class="volume-control" aria-label="音量">
-            <Icon name="volume" :size="16" />
+            <Icon name="volume" />
             <input id="volume-slider" class="ds-range ds-range--line" type="range" min="0" max="1" step="0.01"  :value="settings.userVolume" :style="settings.view.volumeVersion ? { '--progress': `${settings.userVolume * 100}%` } : undefined" @input="callbacks.volume(($event.target as HTMLInputElement).value)" />
           </label>
         </div>

@@ -93,7 +93,7 @@
 /* ---- 关于 ---- */
 .settings-about-brand { display: grid; justify-items: center; gap: 2px; padding-block: var(--ds-space-2) var(--ds-space-6); text-align: center; }
 .settings-about-mark { display: grid; place-items: center; width: 72px; height: 72px; margin-bottom: var(--ds-space-3); border-radius: var(--ds-radius-xl); background: var(--ds-accent); color: var(--ds-on-accent); }
-.settings-about-mark svg { width: 34px; height: 34px; fill: currentColor; }
+.settings-about-mark > .brand-logo { width: 34px; height: 34px; }
 .settings-about-title { color: var(--ds-text); }
 :is(.settings-about-tagline, .settings-version-badge) { color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
 .settings-license-text { max-height: 260px; margin: 0; padding: var(--ds-space-4); border-radius: var(--ds-radius-md); background: var(--ds-hover); color: var(--ds-text-2); font-family: var(--ds-font-sans); line-height: 1.6; overflow-y: auto; white-space: pre-wrap; user-select: text; }

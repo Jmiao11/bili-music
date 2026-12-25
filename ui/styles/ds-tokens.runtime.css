@@ -90,6 +90,13 @@
   --ds-hit: 32px;
   --ds-touch: 44px;
   --ds-icon: 16px;
+  --ds-icon-xs: 12px;
+  --ds-icon-sm: 14px;
+  --ds-icon-lg: 18px;
+  --ds-icon-xl: 20px;
+  --ds-icon-2xl: 24px;
+  --ds-icon-3xl: 28px;
+  --ds-icon-4xl: 40px;
   --ds-row: 44px;
   --ds-row-mobile: 62px;
   --ds-row-head: 28px;

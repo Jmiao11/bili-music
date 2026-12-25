@@ -11,7 +11,7 @@ const vSync = {};
   <section class="home-section">
     <header class="home-section-head">
       <h2 class="ds-section">
-        <DsButton v-if="onOpen" v-sync :button-ref="openRef" variant="quiet" class="home-section-open" :aria-label="openLabel" @click="onOpen">{{ title }}<Icon name="chevronRight" :size="16" /></DsButton>
+        <DsButton v-if="onOpen" v-sync :button-ref="openRef" variant="quiet" class="home-section-open" :aria-label="openLabel" @click="onOpen">{{ title }}<Icon name="enter" /></DsButton>
         <template v-else>{{ title }}</template>
       </h2>
       <small v-if="note" class="home-section-note ds-caption" :title="note">{{ note }}</small>

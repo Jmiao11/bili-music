@@ -23,7 +23,7 @@ function focusOut(event: FocusEvent): void { props.callbacks.closeSearchHistory(
               <form id="search-form" class="searchbar" role="search" @submit="callbacks.submit($event)" :onFocusout="active ? focusOut : undefined">
                 <label class="sr-only" for="search-keyword">搜索歌曲、歌手，或粘贴 BV 号直接播放</label>
                 <div class="search-field ds-input ds-input--pill ds-input--lg ds-body-strong">
-                  <Icon name="search" :size="16" />
+                  <Icon name="search" />
                   <input id="search-keyword" class="ds-input ds-input--pill ds-input--lg" :ref="draftRef" required placeholder="歌名、歌手、UP 主，或粘贴 BV 号" autocomplete="off"
                     :role="active && search.history.length ? 'combobox' : undefined" :aria-autocomplete="active && search.history.length ? 'list' : undefined"
                     :aria-expanded="active && search.history.length ? history.length > 0 : undefined"

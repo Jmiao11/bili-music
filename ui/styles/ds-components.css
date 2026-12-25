@@ -77,9 +77,6 @@
 }
 .ds-ib:is(:hover, [aria-expanded="true"]) { color: var(--ds-text); background: var(--ds-hover); }
 .ds-ib:active { transform: scale(.88); }
-.ds-ib svg { width: var(--ds-icon); height: var(--ds-icon); fill: currentColor; }
-.ds-ib svg.ui-icon:where(:not(.is-solid)) { fill: none; }
-.ui-icon.is-solid { fill: currentColor; stroke: none; }
 :is(.ds-btn, .ds-ib, .ds-select, .ds-menu-trigger):disabled { opacity: .4; cursor: default; pointer-events: none; }
 #app :is(.ds-btn, .ds-ib, .ds-select, .ds-seg button, .ds-range, .settings-nav-item, .theme-card):focus-visible,
 .ds-switch input:focus-visible + span,
@@ -248,18 +245,10 @@ button.ds-chip:active { transform: scale(.92); }
   text-align: start;
 }
 .search-field, .home-hint-controls > .ds-input { flex: 1; }
-#app .search-field > svg { width: var(--ds-space-4); height: var(--ds-space-4); }
+#app .search-field > svg { --icon-size: var(--ds-space-4); }
 #app .library-filter-bar > .ds-input { flex: 1; max-width: max-content; }
 .ds-select-value { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ds-select svg, .ds-menu-trigger svg, .ds-option svg, .ds-swatch svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.ds-select svg, .ds-option svg { width: var(--ds-radius-lg); height: var(--ds-radius-lg); flex: none; }
 .ds-select svg { color: var(--ds-text-3); }
-.ds-menu-trigger svg { flex: none; width: var(--ds-space-3); height: var(--ds-space-3); }
 :is(.ds-select, .ds-menu-trigger, .player-quality-button) svg { transition: transform var(--ds-t-base) var(--ds-ease-emph); }
 :is(.ds-select, .ds-menu-trigger, .player-quality-button)[aria-expanded="true"] svg { transform: rotate(180deg); }
 :root[data-theme="light"] .ds-select,
@@ -366,7 +355,7 @@ button.ds-chip:active { transform: scale(.92); }
 }
 .ds-swatch:hover .ds-swatch-color { transform: scale(1.08); }
 .ds-swatch input:checked + .ds-swatch-color { box-shadow: 0 0 0 2px var(--ds-paper), 0 0 0 4px var(--ds-text-2); }
-.ds-swatch svg { width: var(--ds-radius-lg); height: var(--ds-radius-lg); visibility: hidden; }
+.ds-swatch svg { visibility: hidden; }
 .ds-swatch input:checked + span svg { visibility: visible; }
 .ds-swatch input:checked ~ span:last-child { color: var(--ds-text); }
 

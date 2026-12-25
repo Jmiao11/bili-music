@@ -50,7 +50,7 @@
 .ds-check { position: relative; display: flex; align-items: center; gap: var(--ds-space-3); min-width: 0; cursor: pointer; }
 .ds-check > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .ds-check-mark { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: var(--ds-radius-pill); box-shadow: inset 0 0 0 1.5px var(--ds-text-3); color: transparent; transition: background var(--ds-t-fast) var(--ds-ease), box-shadow var(--ds-t-fast) var(--ds-ease); }
-.ds-check-mark svg { width: 12px; height: 12px; fill: none; transform: scale(.4); transition: transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
+.ds-check-mark svg { transform: scale(.4); transition: transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
 .ds-check > input:checked + .ds-check-mark { background: var(--ds-solid); box-shadow: none; color: var(--ds-on-solid); }
 .ds-check > input:checked + .ds-check-mark svg { transform: none; }
 :root:not([data-pointer-focus]) .ds-check > input:focus-visible + .ds-check-mark { outline: 2px solid var(--ds-ink); outline-offset: 2px; }

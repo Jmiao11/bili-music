@@ -8,8 +8,8 @@ import type { collectionCallbacks } from "../collection-port.ts";
 defineProps<{ state: ApplicationSnapshot["collection"]; favorited: boolean; callbacks: typeof collectionCallbacks }>();
 </script>
 <template>
-  <DsIconButton icon="heart" class="collection-favorite" :class="{ 'is-active': favorited }" :aria-pressed="favorited" :label="favorited ? '取消喜欢合集' : '喜欢合集'" :disabled="state.loading || !state.fullSnapshot" @click="callbacks.favorite" />
-  <DsIconButton icon="plus" label="整个合集加入歌单" :disabled="state.loading || !state.fullSnapshot" @click="callbacks.add" />
+  <DsIconButton icon="favorite" :active="favorited" class="collection-favorite" :class="{ 'is-active': favorited }" :aria-pressed="favorited" :label="favorited ? '取消喜欢合集' : '喜欢合集'" :disabled="state.loading || !state.fullSnapshot" @click="callbacks.favorite" />
+  <DsIconButton icon="add" label="整个合集加入歌单" :disabled="state.loading || !state.fullSnapshot" @click="callbacks.add" />
   <DsIconButton icon="refresh" label="刷新合集" :disabled="state.loading" @click="callbacks.refresh" />
   <DsButton variant="quiet" title="把里面的视频拆成单曲，全部加入歌单" :disabled="state.loading || !state.fullSnapshot" @click="callbacks.addAll">拆成单曲加入</DsButton>
 </template>

@@ -39,9 +39,9 @@ function plays(track: DiscoveryTrack): string {
       <time class="ds-caption">{{ formatHomeTrackDuration(track.durationSeconds) }}</time>
       <span class="home-song-actions">
         <DsIconButton size="sm" icon="queueNext" label="下一首播放" @click="callbacks.queueNext(track)" />
-        <DsIconButton size="sm" icon="plus" label="加入歌单" @click="callbacks.addToPlaylist(track)" />
-        <DsIconButton size="sm" icon="heart" :class="{ 'is-active': favorites.has(track.bvid.toLowerCase()) }" :aria-pressed="favorites.has(track.bvid.toLowerCase())" :label="favorites.has(track.bvid.toLowerCase()) ? '取消喜欢' : '喜欢'" @click="callbacks.favoriteTrack(track)" />
-        <DsIconButton size="sm" icon="ellipsis" label="更多操作" aria-haspopup="menu" @click="onMenu(track, () => onPlay(index), $event.currentTarget as HTMLElement)" />
+        <DsIconButton size="sm" icon="add" label="加入歌单" @click="callbacks.addToPlaylist(track)" />
+        <DsIconButton size="sm" icon="favorite" :active="favorites.has(track.bvid.toLowerCase())" :class="{ 'is-active': favorites.has(track.bvid.toLowerCase()) }" :aria-pressed="favorites.has(track.bvid.toLowerCase())" :label="favorites.has(track.bvid.toLowerCase()) ? '取消喜欢' : '喜欢'" @click="callbacks.favoriteTrack(track)" />
+        <DsIconButton size="sm" icon="more" label="更多操作" aria-haspopup="menu" @click="onMenu(track, () => onPlay(index), $event.currentTarget as HTMLElement)" />
       </span>
     </li>
   </ol>

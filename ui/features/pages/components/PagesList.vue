@@ -38,7 +38,7 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <li v-if="modal.pages.length > FIND_FROM" class="pages-find"><label class="ds-input ds-input--pill ds-body"><Icon name="search" :size="16" /><input v-model="query" type="text" aria-label="按名字或编号找" placeholder="按名字或编号找" /></label></li>
+  <li v-if="modal.pages.length > FIND_FROM" class="pages-find"><label class="ds-input ds-input--pill ds-body"><Icon name="search" /><input v-model="query" type="text" aria-label="按名字或编号找" placeholder="按名字或编号找" /></label></li>
   <li v-for="page in rows" :key="page.cid" class="pages-row" :class="{ 'is-disabled': disabled(page), 'is-current': current(page) }">
     <DsHit :label="`播放第 ${page.page} P ${page.part}`" :current="current(page)" @click="onPlay(page)" />
     <span class="pages-index">{{ page.page }}</span>
