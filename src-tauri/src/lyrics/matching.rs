@@ -927,7 +927,9 @@ fn split_title_artist(value: &str, known_singer: Option<&str>) -> (String, Strin
                 return (left.trim().into(), right.trim().into());
             }
         }
-        let (prefix, tail) = value.rsplit_once(inner).unwrap();
+        // 歌名可能在后面引用的歌词里再出现一次，按书名号里的位置切，不能搜文字。
+        let at = inner.as_ptr() as usize - value.as_ptr() as usize;
+        let (prefix, tail) = (&value[..at], &value[at + inner.len()..]);
         let before = prefix.trim_end_matches(['《', '「', '“', '『', '"']).trim();
         if let Some((work, series)) = before.split_once('》') {
             if let Some((series, _)) = series.split_once("EP") {
@@ -1791,6 +1793,11 @@ mod tests {
                 "周杰伦",
             ),
             ("【无损音乐4K MV】《晴天》—周杰伦", "晴天", "周杰伦"),
+            (
+                "《发如雪》-周杰伦 -‘你发如雪 纷飞了眼泪 我等待苍老了谁’",
+                "发如雪",
+                "周杰伦",
+            ),
             (
                 "【中英歌词/完整版/无限大】「Billie Jean」- Michael Jackson",
                 "Billie Jean",

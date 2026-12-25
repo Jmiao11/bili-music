@@ -139,7 +139,9 @@ function isPlausibleArtist(value: string): boolean {
   const clean = trimEdgeMarkers(value);
   if (!clean || clean.length > 26) return false;
   if (isNoiseSegment(clean) || GENERIC_ARTIST_RE.test(clean)) return false;
-  if (/[！!？?。；;《》【】\[\]]/u.test(clean)) return false;
+  if (/[！!？?。；;《》【】\[\]‘’“”「」『』]/u.test(clean)) return false;
+  // 一长句，或者空格隔开的几句，是歌词不是人名。
+  if (/\p{Script=Han}{10}/u.test(clean) || /\s/u.test(clean) && /\p{Script=Han}{5}/u.test(clean)) return false;
   if (BAD_ARTIST_TAIL_RE.test(clean)) return false;
   return true;
 }
@@ -166,7 +168,7 @@ function parseBookQuotedIdentity(normalized: string): { title: string; artist: s
   if (!title || VERSION_RE.test(before + " " + after)) return null;
   let artist = before.includes("》") ? "" : cleanArtistCredit(before);
   const credit = after && !artist
-    ? stripTrailingNoise(stripNoiseBrackets(after)).match(/^(?:[-—–/／]|by\s+)\s*([^|｜丨]+?)(?:\s+[-—–]\s+.*)?$/iu)
+    ? stripTrailingNoise(stripNoiseBrackets(after)).match(/^(?:[-—–/／]|by\s+)\s*([^|｜丨‘’“”「」『』]+?)(?:\s+[-—–].*|\s*[-—–]?\s*[‘“「『].*)?$/iu)
     : null;
   if (credit && isPlausibleArtist(credit[1])) artist = trimEdgeMarkers(credit[1]);
   return { title, artist };

@@ -146,3 +146,14 @@ test("歌手已经显示时，歌名里不再重复写歌手和序号；没把�
   assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: false }), { title: part.title, artist: part.uploader });
   assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: true }), { title: "不能说的秘密", artist: "周杰伦" });
 });
+
+test("标题里引用的歌词不当成歌手，拿不准时用 UP 主", () => {
+  const shown = (title: string) => playingIdentity({ title, uploader: "搬运工" }, false);
+  for (const title of ["《发如雪》-周杰伦 -‘你发如雪 纷飞了眼泪 我等待苍老了谁’", "《发如雪》- 周杰伦 ‘你发如雪’", "《发如雪》-周杰伦-“你发如雪 纷飞了眼泪”"]) {
+    assert.deepEqual(shown(title), { title: "发如雪", artist: "周杰伦" }, title);
+  }
+  for (const title of ["《发如雪》-‘你发如雪 纷飞了眼泪’", "《发如雪》- 你发如雪 纷飞了眼泪", "你发如雪 纷飞了眼泪《发如雪》", "‘你发如雪’《发如雪》"]) {
+    assert.deepEqual(shown(title), { title: "发如雪", artist: "搬运工" }, title);
+  }
+  assert.equal(shown("《千里之外》-周杰伦 费玉清").artist, "周杰伦 费玉清");
+});

@@ -278,8 +278,8 @@ function withMediaSession(callback: (mediaSession: MediaSession) => void) {
 
 function syncMediaSessionTrack(track: CurrentTrackDetail) {
   const { lyricsDisplay, playbackDisplay, playbackSession } = getApplicationStore().getState();
-  const { title } = playingIdentity({ ...track, actionTrack: playbackDisplay.currentTrack.actionTrack }, playbackSession.currentPages.length > 1, lyricsDisplay.resolvedTrack);
-  getPlaybackDisplayActions().setTrack({ ...track, title });
+  const { title, artist } = playingIdentity({ ...track, actionTrack: playbackDisplay.currentTrack.actionTrack }, playbackSession.currentPages.length > 1, lyricsDisplay.resolvedTrack);
+  getPlaybackDisplayActions().setTrack({ ...track, title, uploader: artist });
 }
 
 function syncMediaSessionPlaybackState(state: MediaSessionPlaybackState) {
