@@ -3,7 +3,6 @@ import fixtureStatus from "../tests/fixtures/contract/interaction-status.json";
 import fixtureAvatar from "../tests/fixtures/contract/interaction-video-avatar.json";
 import fixtureComments from "../tests/fixtures/contract/interaction-comments.json";
 import fixtureVideo from "../tests/fixtures/contract/interaction-video.json";
-import fixtureAudioCacheHits from "../tests/fixtures/contract/audio-cache-hits.json";
 // Compile-only checks; these JSON files are also checked by Rust tests.
 import fixtureAvailableUpdate from "../tests/fixtures/contract/available-update.json";
 import fixtureAiConfigViewNone from "../tests/fixtures/contract/ai-config-view-none.json";
@@ -240,7 +239,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   set_audio_cache_settings: fixtureAudioCacheSettings,
   get_audio_cache_usage: fixtureAudioCacheUsage,
   clear_audio_cache: 1,
-  check_audio_cache: fixtureAudioCacheHits,
+  list_cached_bvids: ["BV1234567890"],
   get_track_loudness: 1,
   get_video_pages: [fixtureVideoPage],
   get_video_meta: fixtureVideoMetaSome,
@@ -253,6 +252,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   write_search_state: [{ keyword: "合成关键词", searchedAt: 1700000000000 }],
   delete_search_state_history: [],
   clear_search_state_history: [],
+  restore_search_state_history: [{ keyword: "合成关键词", searchedAt: 1700000000000 }],
   get_music_ranking: { section: { date: "2026-11-23", fetchedAt: 1795392000000, items: [fixtureRankingTrackSome] }, newSongs: [], sequence: 1, restricted: false, error: null, requestAt: null },
   get_stream_source: "sample",
   get_yt_dlp_availability: fixtureYtDlpAvailability,
@@ -262,6 +262,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   choose_background_image: fixtureBackgroundImage,
   load_background_image: fixtureBackgroundImage,
   list_favorites: [fixtureLibraryVideo, fixtureLibraryCollectionEntry],
+  restore_favorites: [fixtureLibraryVideo, fixtureLibraryCollectionEntry],
   toggle_favorite: fixtureFavoriteToggleResult,
   reorder_favorite: [fixtureLibraryVideo],
   toggle_collection_favorite: fixtureFavoriteToggleResult,
@@ -274,15 +275,19 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   rename_playlist: [fixturePlaylist],
   delete_playlist: [fixturePlaylist],
   add_to_playlist: [fixturePlaylist],
+  restore_playlist_items: [fixturePlaylist],
   remove_from_playlist: [fixturePlaylist],
   reorder_playlist_item: [fixturePlaylist],
   reorder_playlist: [fixturePlaylist],
   record_search_history: null,
-  clear_search_history: null,
+  clear_search_history: [fixtureSearchHistoryItem],
+  restore_search_history: null,
   get_shortcuts: fixtureShortcutsSome,
   set_shortcuts: null,
   record_play: null,
   get_play_history: [fixturePlayHistoryItem],
+  delete_play_history: [fixturePlayHistoryItem],
+  restore_play_history: [fixturePlayHistoryItem],
   get_playback_progress: null,
   update_playback_progress: null,
   get_playback_state: fixturePlaybackStateSome,

@@ -20,6 +20,7 @@ type TrackRowContextPayload = Readonly<{
   onAddToPlaylist(): void;
   onRemoveFromPlaylist?(): void;
   onRemoveFromQueue?(): void;
+  onRemoveFromHistory?(): void;
   onOpenPages?(): void;
   onOpenCollection?(): void;
   onShare?(): void;
@@ -34,6 +35,7 @@ type TrackBatchContextPayload = Readonly<{
   onUnfavorite?(): void;
   onRemoveFromPlaylist?(): void;
   onRemoveFromQueue?(): void;
+  onRemoveFromHistory?(): void;
   onClearSelection(): void;
 }>;
 

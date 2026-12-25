@@ -34,6 +34,14 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 `library-entry-video`、`library-entry-collection`、`library-collection`、`collection-page` 由真实 DTO 生成；JSON 模块把枚举判别字段推宽为 string，因此类型样例用带运行时校验的字面量转换，另有 Node 回归检查真实 fixture 的判别值。资料库文件 v1/v2 与按需写出规则见 [存储](storage.md)。
 
+### 撤销、播放记录与缓存标记
+
+- `restore_favorites`、`restore_playlist_items` 接收 `RestoredEntry[]`：`{ index, entry }`，`entry` 是移除前的完整条目，`index` 是它原来的位置。Rust 重新校验条目，按位置从前往后插回，保留原来的添加时间，已经在里面的跳过；关联歌单同时取消「手动排除」。
+- `delete_play_history` 按 BV 删除并写同步墓碑，返回剩下的记录；`restore_play_history` 按原来的播放时间放回，期间又播放过的保留新记录。
+- `clear_search_history` 返回清掉的记录，配合 `restore_search_history` 撤销；下拉里的搜索历史用 `restore_search_state_history`。放回时和之后新搜的合并，仍按时间排序。
+- `list_cached_bvids` 返回本机有完整缓存文件的 BV 号，只读：不建目录、不清理索引、不更新访问时间；账号专属的缓存只对同一账号返回。
+- `RankingTrack` 可带 `pubdate`（秒），取自榜单、新歌、相关视频和关注动态的已有响应，没有就省略。
+
 ### 歌词匹配结果
 
 `resolve_lyrics` 的成功响应均携带 `matchInfo`，包括未命中、跳过和待确认的结果。Rust 的 `lyrics::match_info::MatchInfo` 对应 TS 的 `CommandContract.LyricMatchInfo`。旧响应仍可按 `ResolveOutcome` 读取。
@@ -76,7 +84,7 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 | 双向 | ShortcutBindings | some/none 输出金样复用为输入；输入允许省略绑定字段 |
 | 仅输出 | AudioResponse（含 availableAudioIds）、AccountProfile、AccountStatusView、QrLoginSession、QrPollResult、VideoPage、SearchVideo、RankingTrack、YtDlpAvailability、BackgroundImage、AudioCacheSettings、AudioCacheUsage、FavoriteToggleResult、Playlist、ImportPage、SearchHistoryItem、PlayHistoryItem、UnavailableTrack、PurgeResult、Shortcuts、AiConfigView、AiConnectionTestResult、Lyrics、PageMeta、CachedVideoPages、VideoMeta、LyricsBinding、ResolveOutcome、Candidate、ScoredCandidate | 各自序列化金样与 TS 输出赋值；有 Option 或嵌套 Option 的样例包括 Some/None |
 
-部分“仅输出”类型也实现 Deserialize 以读取数据文件；这不意味着它是前端命令的输入类型。SearchHistoryItem 与 LyricsBinding 当前没有命令返回，金样只用于锁定存储序列化。AiConfig 含 key、AccountCredentials 含扫码 cookie 与 refresh_token，均是内部存储类型，不生成契约 fixture 也不进入前端。
+部分“仅输出”类型也实现 Deserialize 以读取数据文件；这不意味着它是前端命令的输入类型。LyricsBinding 当前没有命令返回，金样只用于锁定存储序列化。AiConfig 含 key、AccountCredentials 含扫码 cookie 与 refresh_token，均是内部存储类型，不生成契约 fixture 也不进入前端。
 
 ### 账号与高音质命令（8a-1）
 
@@ -159,7 +167,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 - Node 的契约守卫不依赖安装 TypeScript；编译期用例由 npm run typecheck 检查。
 - 第三方事件及 Rust String 的业务枚举不在本批自动生成范围内。
 
-## 74 个命令的结果覆盖
+## 命令的结果覆盖
 
 数组和 Record 使用元素 DTO 的 fixture；基本类型、null 不另造重复 JSON。下表与 CommandMap 一致。
 
@@ -193,6 +201,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `choose_background_image` | `BackgroundImage 或 null` | DTO；`background-image.json`；不需要额外 fixture |
 | `load_background_image` | `BackgroundImage` | DTO；`background-image.json`；不需要额外 fixture |
 | `list_favorites` | `TrackSnapshot[]` | 数组元素；`track-snapshot.json`；不需要额外 fixture |
+| `restore_favorites` | `LibraryEntry[]` | 数组元素；`library-entry-video.json`；不需要额外 fixture |
 | `toggle_favorite` | `FavoriteToggleResult` | DTO；`favorite-toggle-result.json`；不需要额外 fixture |
 | `reorder_favorite` | `TrackSnapshot[]` | 数组元素；`track-snapshot.json`；不需要额外 fixture |
 | `list_playlists` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
@@ -200,15 +209,19 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `rename_playlist` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
 | `delete_playlist` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
 | `add_to_playlist` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
+| `restore_playlist_items` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
 | `remove_from_playlist` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
 | `reorder_playlist_item` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
 | `reorder_playlist` | `Playlist[]` | 数组元素；`playlist.json`；不需要额外 fixture |
 | `record_search_history` | `null` | null；不需要额外 fixture |
-| `clear_search_history` | `null` | null；不需要额外 fixture |
+| `clear_search_history` | `SearchHistoryItem[]` | 数组元素；`search-history-item.json`；不需要额外 fixture |
+| `restore_search_history` | `null` | null；不需要额外 fixture |
+| `restore_search_state_history` | `SearchStateHistoryItem[]` | 数组元素；不需要额外 fixture |
 | `get_shortcuts` | `Shortcuts` | DTO；`shortcuts-none.json`, `shortcuts-some.json`；不需要额外 fixture |
 | `set_shortcuts` | `null` | null；不需要额外 fixture |
 | `record_play` | `null` | null；不需要额外 fixture |
-| `get_play_history` | `PlayHistoryItem[]` | 数组元素；`play-history-item.json`；不需要额外 fixture |
+| `get_play_history`、`delete_play_history`、`restore_play_history` | `PlayHistoryItem[]` | 数组元素；`play-history-item.json`；不需要额外 fixture |
+| `list_cached_bvids` | `string[]` | 基本类型；不需要额外 fixture |
 | `get_playback_state` | `PlaybackState 或 null` | DTO；`playback-state-none.json`, `playback-state-some.json`；不需要额外 fixture |
 | `save_playback_state` | `null` | null；不需要额外 fixture |
 | `clear_playback_state` | `null` | null；不需要额外 fixture |

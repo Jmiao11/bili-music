@@ -173,7 +173,8 @@ async fn candidates(
                 details.insert(key, (Instant::now(), track.clone()));
                 track
             };
-            if let Some(track) = track {
+            if let Some(mut track) = track {
+                track.pubdate = track.pubdate.or((published > 0).then_some(published));
                 result.push(track);
             }
         }

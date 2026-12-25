@@ -20,6 +20,8 @@ function selectMiniPlayerSnapshot(state: ReturnType<ReturnType<typeof createAppl
   };
 }
 function selectMiniPlayerMessages(state: ReturnType<ReturnType<typeof createApplicationStore>["getState"]>) {
-  return { status: state.playbackMessages.status, notice: state.playbackMessages.notice.text };
+  const { status, notice } = state.playbackMessages;
+  // 撤销只能在主窗点，小窗不用显示。
+  return { status, notice: notice.action === "undo" ? "" : notice.text };
 }
 export { selectMiniPlayerMessages, selectMiniPlayerSnapshot };

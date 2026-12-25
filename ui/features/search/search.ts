@@ -1,3 +1,4 @@
+import { offerUndo } from "../playback/playback-notice.ts";
 import { readSearchDraft, writeSearchDraft } from "../../platform/draft-ports.ts";
 import type { SearchPageCommit } from "./search-state.ts";
 import { matchingSearchHistory } from "./search-state.ts";
@@ -146,8 +147,15 @@ function deleteSearchHistory(keyword: string): void {
   void persistHistoryChange(() => invoke("delete_search_state_history", { keyword }));
 }
 
-function clearSavedSearchHistory(): Promise<void> {
-  return persistHistoryChange(() => invoke("clear_search_state_history"));
+/** 清空后可以撤销。设置里的清空还会清掉另一份记录，由 restoreOthers 一起放回。 */
+async function clearSavedSearchHistory(restoreOthers?: () => Promise<unknown>): Promise<void> {
+  const items = getSearchSnapshot().history.map(item => ({ ...item }));
+  await persistHistoryChange(() => invoke("clear_search_state_history"));
+  if (!items.length && !restoreOthers) return;
+  offerUndo("已清空搜索历史", async () => {
+    await persistHistoryChange(() => invoke("restore_search_state_history", { items }));
+    await restoreOthers?.();
+  });
 }
 
 function refreshSearchFromSidebar(): void {

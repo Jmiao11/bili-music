@@ -9,7 +9,7 @@ import type { LibraryDragHandlers, LibraryDragVisual, PageSelection, TrackRowMod
 import { getHomeSnapshot } from "../home/home.ts";
 import { homeFeeds, type HomeFeed } from "../home/home-view.ts";
 import { sortedChannel } from "../home/discover-content.ts";
-import { batchRemovePlaylistEntries, batchUnfavoriteEntries, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, playPlaylistEntry, projectLibraryLists, removeCollectionFromPlaylist, removeTrackFromPlaylist, toggleFavorite, toggleFavoriteCollection } from "../library/library-ui.ts";
+import { deletePlays, batchRemovePlaylistEntries, batchUnfavoriteEntries, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, playPlaylistEntry, projectLibraryLists, removeCollectionFromPlaylist, removeTrackFromPlaylist, toggleFavorite, toggleFavoriteCollection } from "../library/library-ui.ts";
 import type { BatchLibraryItem, BatchRemoveItem } from "../library/library-state.ts";
 import { createTrackActivationSession, observeTrackRow, suspendTrackRowLookup, unobserveTrackRow } from "../pages/video-pages.ts";
 import { libraryEntryMatch, libraryFilterTerms, libraryTitleParts, matchesLibraryTerms } from "../library/library-entry.ts";
@@ -172,6 +172,13 @@ function buildBatchActions(scope: string): BatchBarModel | null {
         }
       },
     } : {}),
+    ...(scope === "recent" ? {
+      onRemoveFromHistory() {
+        const { batchLibrary } = selectedItemsForScope(scope);
+        clearTrackSelection();
+        void deletePlays(batchLibrary.flatMap(item => item.kind === "video" ? [item.track.bvid] : []));
+      },
+    } : {}),
     onClear: clearTrackSelection,
   };
 }
@@ -223,7 +230,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
   const inputs = [
     linkedSource, projection.videos, projection.source, projection.generation, projection.skeleton, projection.unavailable, activeIndex,
     state.pages.videoPageCounts, state.library.favoriteBvids, state.library.favorites, pagesUiVersion(),
-    projection.library?.playlistId, projection.library?.visual, projection.recent, homeFeed, terms, lookup,
+    projection.library?.playlistId, projection.library?.visual, projection.recent, state.recent.cached, homeFeed, terms, lookup,
     projection.cross, crossActive, crossActive && queue.playlistId, selection, state.playbackDisplay.sessionState,
   ];
   if (inputs.length === projection.inputs.length && inputs.every((value, index) => Object.is(value, projection.inputs[index]))) return;
@@ -231,6 +238,8 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
   const searchTerms = target === "search" && !isBvId(state.search.userKeyword.trim()) ? libraryFilterTerms(state.search.userKeyword) : noTerms;
   const duplicates = new Map<string, number>();
   const rows: TrackRowModel[] = [];
+  // 栏目的响应不一定带发布时间，整列都没有就不占位置。
+  const showPubdate = target === "search" || homeFeed && projection.videos.some(video => (video as TrackRowModel["video"]).pubdate);
   const visibleKeys: string[] = [];
   const rowsByKey = new Map<string, { video: Readonly<CommandContract.TrackSnapshotInput>; entry?: Entry; playlistId: string }>();
   for (const [index, video] of projection.videos.entries()) {
@@ -271,6 +280,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
               onAddToQueue: batch.onAddToQueue,
               onUnfavorite: batch.onUnfavorite,
               onRemoveFromPlaylist: batch.onRemoveFromPlaylist,
+              onRemoveFromHistory: batch.onRemoveFromHistory,
               onClearSelection: batch.onClear,
             }, anchor, opener);
             return;
@@ -293,6 +303,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
           onFavorite: () => { void (rowCollection ? toggleFavoriteCollection(rowCollection) : toggleFavorite(targetSession.video)); },
           onAddToPlaylist: () => rowCollection ? choosePlaylistAndAddCollection(rowCollection) : choosePlaylistAndAdd(targetSession.video),
           onRemoveFromPlaylist: targetSession.playlistId ? () => { void (rowCollection ? removeCollectionFromPlaylist(targetSession.playlistId, rowCollection.entryId) : removeTrackFromPlaylist(targetSession.playlistId, targetSession.video.bvid)); } : undefined,
+          onRemoveFromHistory: targetSession.scope === "recent" ? () => { void deletePlays([bvid]); } : undefined,
           onOpenPages: rowCollection ? undefined : () => { if (targetSession.button) targetSession.activation?.badge(targetSession.button); },
           onOpenCollection: rowCollection ? () => openLibraryCollection(rowCollection, targetSession.playlistId || null) : undefined,
           onShare: bvid && isBvId(bvid) ? () => pageCallbacks.shareTrack(bvid) : undefined,
@@ -413,7 +424,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     session.favorited = favorited; session.unavailableReason = unavailableReason; session.pageCount = pageCount;
     session.activation?.update(video, session.play);
     const playPagesVersion = pagesTriggerVersion(session.button), badgePagesVersion = pagesTriggerVersion(session.badge), pageCountBvid = observedPagesBvid(session.item);
-    const cached = projection.recent?.cached.has(video.bvid.toLowerCase());
+    const cached = !collection && state.recent.cached.has(video.bvid.toLowerCase());
     const needsNetwork = projection.recent ? !projection.recent.online && !cached : undefined;
     const playCountText = projection.recent ? formatPlayedAt(projection.recent.items[index].lastPlayedAt, new Date(projection.recent.now)) : formatPlayCount((video as TrackRowModel["video"]).playCount);
     const { recent } = projection;
@@ -436,12 +447,11 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     const oldParts = previous?.titleParts;
     const sameParts = titleParts === oldParts || Boolean(titleParts && oldParts && titleParts.length === oldParts.length && titleParts.every((part, idx) => part.match === oldParts[idx].match && part.text === oldParts[idx].text));
     const addedAt = projection.library || hit ? entry?.kind === "video" ? entry.video.addedAt : entry?.addedAt : undefined;
-    if (previous && previous.group === group && previous.partText === partText && previous.addedAt === addedAt && previous.cached === cached && previous.needsNetwork === needsNetwork && previous.playCountText === playCountText && previous.durationText === durationText && previous.thumbnailSrc === thumbnailSrc && previous.collection === collection && sameVideo && previous.index === originalIndex && previous.active === active && previous.playing === playing && previous.selected === selected && previous.batch === batch && previous.selectionMode === selectionMode && previous.pageCount === pageCount && previous.favorited === favorited && previous.removedFromSource === removedFromSource && previous.unavailableReason === unavailableReason && previous.playlistId === projection.library?.playlistId && previous.dragClass === dragClass && previous.playPagesVersion === playPagesVersion && previous.badgePagesVersion === badgePagesVersion && previous.pageCountBvid === pageCountBvid && sameParts && previous.filterDragDisabled === Boolean(terms.length) && previous.collectionHits === collectionHits && previous.fromPlaylist === hit?.playlist.name && previous.localArtwork === !lookup) {
+    if (previous && previous.group === group && previous.partText === partText && previous.addedAt === addedAt && previous.cached === cached && previous.needsNetwork === needsNetwork && previous.playCountText === playCountText && previous.showPubdate === showPubdate && previous.durationText === durationText && previous.thumbnailSrc === thumbnailSrc && previous.collection === collection && sameVideo && previous.index === originalIndex && previous.active === active && previous.playing === playing && previous.selected === selected && previous.batch === batch && previous.selectionMode === selectionMode && previous.pageCount === pageCount && previous.favorited === favorited && previous.removedFromSource === removedFromSource && previous.unavailableReason === unavailableReason && previous.playlistId === projection.library?.playlistId && previous.dragClass === dragClass && previous.playPagesVersion === playPagesVersion && previous.badgePagesVersion === badgePagesVersion && previous.pageCountBvid === pageCountBvid && sameParts && previous.filterDragDisabled === Boolean(terms.length) && previous.collectionHits === collectionHits && previous.fromPlaylist === hit?.playlist.name && previous.localArtwork === !lookup) {
       rows.push(previous);
       continue;
     }
     const pubdateText = formatPubdate((video as Readonly<CommandContract.TrackSnapshotInput & { pubdate?: number | null }>).pubdate);
-    const showPubdate = target === "search";
     rows.push(session.model = {
       key, group, partText, index: originalIndex, search, video, cached, needsNetwork, collection,
       draggable: projection.library ? !terms.length : undefined,

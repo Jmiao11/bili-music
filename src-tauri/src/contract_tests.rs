@@ -123,6 +123,7 @@ mod tests {
                             thumbnail_url: "https://example.com/cover.jpg".into(),
                             duration_seconds: 120,
                             play_count: Some(42),
+                            pubdate: Some(1700000000),
                         }]
                     } else {
                         vec![]
@@ -359,6 +360,7 @@ mod tests {
                     thumbnail_url: "https://example.com/cover.jpg".into(),
                     duration_seconds: 120,
                     play_count: some.then_some(42),
+                    pubdate: some.then_some(1700000000),
                 },
             );
             assert_fixture(

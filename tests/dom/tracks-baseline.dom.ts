@@ -15,7 +15,7 @@ for (const source of ["ranking", "recommendation", "search"] as const) {
     assert.equal(row.querySelector("img")?.referrerPolicy, "no-referrer");
     assert.equal(row.querySelector(".track-up")?.textContent, "作者"); assert.equal(row.querySelector(".track-play")?.textContent, "1");
     assert.equal(row.querySelector(".track-duration")?.textContent, "1:00"); assert.equal(row.querySelectorAll(".track-actions button").length, 4);
-    assert.equal(row.querySelectorAll(".track-pubdate").length, source === "search" ? 1 : 0);
+    assert.equal(row.querySelectorAll(".track-pubdate").length, 1);
   }));
   test(`track DOM ${source} highlight uses existing source and search version conditions`, () => run(async h => {
     const list = await seed(h, source, [track(1), track(2)]);

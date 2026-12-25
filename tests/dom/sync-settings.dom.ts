@@ -358,7 +358,7 @@ test("frontend timestamp normalization renders — for invalid timestamps and so
   assert.match(h.doc.querySelector("#view-collection")?.textContent ?? "", /更新于 —/);
 
   h.store.actions.settings.navigate("recent");
-  await h.store.actions.recent.load(() => "highest", Date.now());
+  await h.store.actions.recent.load(Date.now());
   await h.microtasks();
   const recentRows = [...h.doc.querySelectorAll("#recent-list li")];
   assert.equal(recentRows.length, 2);

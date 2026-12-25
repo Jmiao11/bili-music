@@ -55,3 +55,28 @@ test("message mini projection excludes private request identities", () => {
   store.actions.playbackMessages.setStatus("状态");
   assert.equal(JSON.stringify(selectMiniPlayerMessages(store.getState())).includes("private-request-sentinel"), false);
 });
+
+test("undo stays through a track change, outranks the resume hint and gives a covered error back", async () => {
+  const h = createMessagesFixture(), notice = () => h.store.getState().playbackMessages.notice;
+  let undone = 0;
+  const offer = (text: string) => h.context.offerUndo(text, () => { undone++; });
+  offer("已移出 1 首");
+  assert.equal(notice().action, "undo");
+  assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [8000]);
+  h.clear();
+  h.context.showPlaybackNotice("从 1:20 继续", { kind: "info", action: "restart" });
+  assert.equal(notice().text, "已移出 1 首");
+  await h.context.runUndo();
+  assert.equal(undone, 1); assert.equal(notice().visible, false); assert.equal(h.timers.size, 0);
+  await h.context.runUndo();
+  assert.equal(undone, 1);
+  h.show("播放已中断", { persistent: true });
+  offer("已移出 1 首"); assert.equal(notice().text, "已移出 1 首");
+  h.expire();
+  assert.equal(notice().text, "播放已中断"); assert.equal(notice().kind, "error");
+  offer("已移出 1 首"); h.clear(); h.expire();
+  assert.equal(notice().visible, false);
+  h.context.offerUndo("已清空", async () => { throw Error("磁盘已满"); });
+  await h.context.runUndo();
+  assert.match(notice().text, /撤销失败.*磁盘已满/);
+});

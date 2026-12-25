@@ -75,7 +75,7 @@ installTrackColumnInitialization(initializeTrackColumns);
 const searchColumns = ["uploader", "plays", "pubdate", "duration"] as const;
 const playsColumns = ["plays", "duration"] as const;
 const feedColumns = ["uploader", "plays", "duration"] as const;
-const channelColumns = ["uploader", "plays", "pubdate", "duration"] as const;
+const datedFeedColumns = ["uploader", "plays", "pubdate", "duration"] as const;
 const recentColumns = ["uploader", "plays", "duration"] as const;
 const libraryColumns = ["uploader", "added", "duration"] as const;
 const collectionColumns = ["duration"] as const;
@@ -116,6 +116,7 @@ const collectionMeta = computed(() => {
   const { total, items, fullSnapshot } = props.snapshot.collection;
   return [`${total} 个视频`, items.length >= total && longDuration(items.reduce((sum, item) => sum + item.durationSeconds, 0)), fullSnapshot && `更新于 ${formatLocalDate(fullSnapshot.snapshot.fetchedAt)}`].filter(Boolean).join(" · ");
 });
+const recentCached = computed(() => props.snapshot.recent.items.filter(item => props.snapshot.recent.cached.has(item.bvid.toLowerCase())).length);
 /** 首页里打开的栏目或频道。 */
 const feed = computed(() => openFeed(props.snapshot));
 // 插槽里的文字要跟父组件同步更新。
@@ -181,7 +182,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
                     :list-label="title"
                     list-class="library-list"
                     surface-class="library-search-surface"
-                    :columns="feed === 'channel' ? channelColumns : feedColumns"
+                    :columns="list.rows.some(row => row.showPubdate) ? datedFeedColumns : feedColumns"
                     :heading="title"
                     :on-play-all="() => play(false)"
                     :on-shuffle-play="() => play(true)"
@@ -288,7 +289,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
             head-class="recent-head"
             source="资料库"
             title="最近播放"
-            :count-text="[tracksSummary(snapshot.recent.items), snapshot.recent.cached.size && `已缓存 ${snapshot.recent.cached.size} 首`].filter(Boolean).join(' · ')"
+            :count-text="[tracksSummary(snapshot.recent.items), recentCached && `已缓存 ${recentCached} 首`].filter(Boolean).join(' · ')"
             :can-play="snapshot.recent.items.length > 0"
             :on-play-all="() => pageCallbacks.playRecentAll(false)"
             :on-shuffle-play="() => pageCallbacks.playRecentAll(true)"
@@ -472,6 +473,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
         :on-add-to-queue="batchBar.onAddToQueue"
         :on-unfavorite="batchBar.onUnfavorite"
         :on-remove-from-playlist="batchBar.onRemoveFromPlaylist"
+        :on-remove-from-history="batchBar.onRemoveFromHistory"
         :on-clear="batchBar.onClear"
       />
     </Teleport>
@@ -487,7 +489,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
     <InteractionDialog v-if="snapshot.interactions.dialog" :dialog="snapshot.interactions.dialog" :state="snapshot.interactions"
       :on-interact="accountCallbacks.interactions" />
     <ImmersivePlayer :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" />
-    <PlaybackNotice :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" />
+    <PlaybackNotice :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" :on-undo="callbacks.undo" />
     <QueueDrawer :model="drawer" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="foreground?.regions.queue" />
     <PlaybackBar :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :drawer="drawer" :drawer-callbacks="drawerCallbacks" :data-image-region-scheme="foreground?.regions.bar" :main-window-refs="mainWindowRefs" :hidden="shell.resultHidden" :display="snapshot.playbackDisplay" :settings="snapshot.playbackSettings" :queue="snapshot.playbackQueue" :controls="playback" :callbacks="callbacks" :status="snapshot.playbackMessages.status" />
     <AudioQualityMenu v-if="snapshot.playbackDisplay.audioQualityMenu && playerQualityRefs.button" :anchor="snapshot.playbackDisplay.presentation.immersiveOpen && playerQualityRefs.immersive || playerQualityRefs.button" :preference="snapshot.settings.audioQuality" :available-audio-ids="snapshot.playbackDisplay.audioQuality.availableAudioIds" :on-choose="callbacks.qualityChoose" :on-close="callbacks.qualityClose" />

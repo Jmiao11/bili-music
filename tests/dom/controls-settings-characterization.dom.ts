@@ -131,11 +131,16 @@ test("controls real DOM AI restore test save and format preserve draft and key c
 test("controls real DOM import cancel is confirmed while clearing search history is immediate", async t => {
   const h = await controlsSettingsFixture(); t.after(h.dispose);
   let confirms = 0; h.window.confirm = () => { confirms++; return false; };
+  const cleared = [{ keyword: "合成", searchedAt: "1700000000000", count: 2 }];
+  h.reply(async command => command === "clear_search_history" ? cleared : settingsReply(command));
   await h.fire(h.node("import-data-button"), "click"); assert.equal(confirms, 1);
   assert.equal(h.calls.filter(call => call.command === "import_data").length, 0);
   await h.fire(h.node("clear-search-history-button"), "click");
   assert.equal(confirms, 1); assert.equal(h.calls.filter(call => call.command === "clear_search_history").length, 1);
   assert.equal(h.node("appearance-status").textContent, "搜索历史已清空。");
+  await h.fire(h.doc.querySelector("#playback-notice button")!, "click"); await h.microtasks();
+  assert.deepEqual(h.calls.find(call => call.command === "restore_search_history")?.args.items, cleared);
+  assert.equal(h.node("appearance-status").textContent, "搜索历史已恢复。");
   h.reply(async command => command === "export_data" ? null : settingsReply(command));
   await h.fire(h.node("export-data-button"), "click"); assert.equal(h.node("appearance-status").textContent, "");
   assert.equal(h.node<HTMLButtonElement>("export-data-button").disabled, false);

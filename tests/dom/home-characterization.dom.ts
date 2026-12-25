@@ -436,7 +436,7 @@ test("legacy listening records show For You first and use an independent twenty-
   assert.deepEqual(sections(), ["最近播放", "为你推荐", "关注的 UP 主新作", "探索"]);
   assert.ok(h.doc.querySelector('.home-ai[data-feed="ai"]'));
   assert.equal(h.nodes.homeTitle.textContent,"发现音乐");
-  assert.deepEqual(h.calls.slice(at).map(call=>call.command),["get_ai_config","get_saved_recommendations","get_play_history"]);
+  assert.deepEqual(h.calls.slice(at).map(call=>call.command),["get_ai_config","get_saved_recommendations","get_play_history","list_cached_bvids"]);
 });
 
 test("For You failure hints preserve stale tracks and share the request-based cooldown", async t => {
@@ -505,7 +505,7 @@ test("discovery recent preview hides when empty and plays through the full histo
   const history=Array.from({length:12},(_,i)=>({...track,bvid:"BV"+String(i+40).padStart(10,"0"),title:`历史 ${i}`,lastPlayedAt:String(h.clock()-i*10000),count:1,lastCid:22,lastPage:2,lastPartName:"二"}));
   let items: typeof history = [];
   const base = responses();
-  h.reply(async cmd => cmd === "get_ai_config" ? { hasKey:false } : cmd === "get_play_history" ? items : cmd === "check_audio_cache" ? [] : base(cmd));
+  h.reply(async cmd => cmd === "get_ai_config" ? { hasKey:false } : cmd === "get_play_history" ? items : cmd === "list_cached_bvids" ? [] : base(cmd));
   await h.home.refreshAiKeyState();
   assert.equal(h.doc.querySelector("#home-recent"),null);
   items=history;

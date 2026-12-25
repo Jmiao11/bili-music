@@ -174,7 +174,7 @@ function markRandomIndexPlayed(index: number) { getQueueActions().markPlayed(ind
 function stopAudioElement() {
   window.recordPlaybackDiag("stopAudioElement", String(new Error().stack ?? "").split("\n").slice(1, 5).join(" | "));
   saveRememberedProgress("flush", undefined, true);
-  if (progressMedia && getApplicationStore().getState().playbackMessages.notice.restart) clearPlaybackNotice();
+  if (progressMedia && getApplicationStore().getState().playbackMessages.notice.action === "restart") clearPlaybackNotice();
   progressMedia = null;
   getRequestActions().invalidateAudio();
   audio.pause();
@@ -290,7 +290,7 @@ function clearRememberedProgress(): Promise<unknown> {
   progressRevision++;
   if (progressMedia && ownsProgressMedia(progressMedia.version)) {
     progressMedia.recorder.discardAt(audio.currentTime);
-    if (getApplicationStore().getState().playbackMessages.notice.restart) clearPlaybackNotice();
+    if (getApplicationStore().getState().playbackMessages.notice.action === "restart") clearPlaybackNotice();
   }
   return queueProgressChange({ kind: "clear" });
 }
@@ -1138,7 +1138,7 @@ async function loadCurrentTrack({
         if (resumedAt !== null && progressMode() !== "off") {
           const [seconds, minutes, hours] = [Math.floor(resumedAt) % 60, Math.floor(resumedAt / 60) % 60, Math.floor(resumedAt / 3600)];
           const position = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-          showPlaybackNotice(`从 ${hours > 0 ? `${hours}:${position}` : position} 继续`, { kind: "info", restart: true });
+          showPlaybackNotice(`从 ${hours > 0 ? `${hours}:${position}` : position} 继续`, { kind: "info", action: "restart" });
         }
       }
     } catch (error) {

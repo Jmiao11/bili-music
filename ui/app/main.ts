@@ -18,7 +18,7 @@ import { windowReady } from "./main-window-ready.ts";
 import { headerCallbacks, headerShortcut, initializeDiscoveryHeader } from "./header-discovery.ts";
 import { installHeaderDiscovery } from "./header-discovery-port.ts";
 import { audio, closeLibraryModalButton, homeFeedRefs, homeHintApply, installChannelPreviewWatcher, installHomeRankingRetry, libraryModal, pagesModal, pagesModalClose, pagesModalRestoreAll, refreshRankingButton, searchResults } from "../platform/main-window-refs.ts";
-import { clearPlaybackNotice, initPlaybackNotice } from "../features/playback/playback-notice.ts";
+import { clearPlaybackNotice, initPlaybackNotice, runUndo } from "../features/playback/playback-notice.ts";
 import { isBvId } from "../shared/track-utils.ts";
 import { initPlaybackDiagnostics } from "../features/playback/playback-diagnostics.ts";
 import { initializeRootLists, playFavoritesAll, playHomeTrack, playPlaylistAll, playRecentAll } from "../features/tracks/track-list-ui.ts";
@@ -78,7 +78,7 @@ initPastedBvPages();
 
 installPlaybackCallbacks({
   pages: () => openCurrentPagesModal(),
-  restart: () => restartRememberedPlayback(),
+  restart: () => restartRememberedPlayback(), undo: () => void runUndo(),
   skip: () => { if (playNext()) { clearPendingResume(); clearPlaybackNotice(); } },
   previous: () => { getPlaybackCommands().previous(); }, next: () => { getPlaybackCommands().next(); },
 });
@@ -484,7 +484,7 @@ installSyncCompletedCallback(() => {
   loadLibrary();
   const state = getApplicationStore().getState();
   if (state.settings.session.currentView === "recent") {
-    void getApplicationStore().actions.recent.load(() => state.settings.audioQuality, Date.now());
+    void getApplicationStore().actions.recent.load(Date.now());
   }
 });
 updateMusicTabs();
@@ -515,7 +515,7 @@ function installSyncEvents(): void {
       try {
         await Promise.all([
           loadLibrary(),
-          recent.load(() => store.getState().settings.audioQuality, Date.now(), store.getState().settings.session.currentView === "recent"),
+          recent.load(Date.now()),
         ]);
       } finally {
         refreshing = false;

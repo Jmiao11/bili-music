@@ -328,6 +328,14 @@ async fn private_folders_import_refresh_reorder_decisions_and_unlink() {
         LinkedTrackDecision::Manual
     );
     assert_eq!(m.refresh(&id, true).await.restored, 1);
+    let removed = serde_json::to_value(
+        m.file().playlists[0]
+            .items
+            .iter()
+            .find(|e| e.is_video("BV0000000001"))
+            .unwrap(),
+    )
+    .unwrap();
     playlists::remove_from_playlist(id.clone(), "BV0000000001".into()).unwrap();
     unavailable::mark_track_unavailable("BV0000000002".into(), "不可用".into()).unwrap();
     unavailable::purge_unavailable_tracks().unwrap();
@@ -336,6 +344,20 @@ async fn private_folders_import_refresh_reorder_decisions_and_unlink() {
     for k in ["video:bv0000000001", "video:bv0000000002"] {
         assert_eq!(link.track_decisions[k], LinkedTrackDecision::Excluded)
     }
+    // 撤销移出后不再算手动排除，再移出仍可重新加入。
+    playlists::restore_playlist_items(
+        id.clone(),
+        vec![entries::RestoredEntry {
+            index: 0,
+            entry: removed,
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        current(&m.file(), &id).unwrap().track_decisions["video:bv0000000001"],
+        LinkedTrackDecision::Manual
+    );
+    playlists::remove_from_playlist(id.clone(), "BV0000000001".into()).unwrap();
     let mut readd = manual();
     readd.bvid = "BV0000000001".into();
     playlists::add_to_playlist(id.clone(), readd).unwrap();

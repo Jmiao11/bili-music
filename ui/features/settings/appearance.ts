@@ -814,6 +814,7 @@ installSettingsCallbacks({
   collection: (kind,value) => getSettingsActions().saveCollection(kind,value), clearCache: async () => { await getSettingsActions().clearCache(); },
 });
 window.addEventListener("bilibili-music-audio-cache-updated", () => {
+  void getApplicationStore().actions.recent.refreshCache();
   if (getSettingsSnapshot().session.panelOpen) refreshAudioCacheUsage();
 });
 installSettingsCallbacks({ lyricsSource: (name, value) => getSettingsActions().setLyricsPreference(name, value) });
@@ -821,7 +822,7 @@ installSettingsCallbacks({ lyricsSource: (name, value) => getSettingsActions().s
 installSettingsCallbacks({
   playbackProgressMode: value => {
     getSettingsActions().setPlaybackProgressMode(value);
-    if (value === "off" && getApplicationStore().getState().playbackMessages.notice.restart) clearPlaybackNotice();
+    if (value === "off" && getApplicationStore().getState().playbackMessages.notice.action === "restart") clearPlaybackNotice();
   },
   playbackProgressClear: async action => {
     const state = getSettingsSnapshot();
@@ -857,8 +858,11 @@ installSettingsCallbacks({clearHistory: async () => {
   getSettingsActions().setDataBusy("history", true);
   getSettingsActions().setNotice("正在清空搜索历史…");
   try {
-    await invokeAppearance("clear_search_history");
-    await clearSavedSearchHistory();
+    const items = await invokeAppearance("clear_search_history");
+    await clearSavedSearchHistory(items.length ? async () => {
+      await invokeAppearance("restore_search_history", { items });
+      getSettingsActions().setNotice("搜索历史已恢复。");
+    } : undefined);
     getSettingsActions().setNotice("搜索历史已清空。");
   } catch (error) {
     getSettingsActions().setNotice(`清空搜索历史失败：${error}`);

@@ -1,6 +1,6 @@
 use super::entries::{
-    backup_before_v2, decode_entries, entries_json, entries_version, normalize_entry_timestamps,
-    LibraryEntry,
+    backup_before_v2, decode_entries, decode_restored, entries_json, entries_version,
+    normalize_entry_timestamps, LibraryEntry, RestoredEntry,
 };
 use super::sync::meta::{
     fav_entry_key, fav_pos_key, read_sync_meta_at, sync_meta_path_beside, write_sync_meta_at,
@@ -243,22 +243,61 @@ fn reorder_favorite_at(
     let ts = meta.tick();
     ensure_favorite_positions(&mut file);
     let item = file.items.remove(from_index);
-    let moved_key = item.key();
-    file.items.insert(to_index, item);
-    let before = (to_index > 0)
-        .then(|| file.positions.get(&file.items[to_index - 1].key()).cloned())
+    insert_favorite_at(&mut file, to_index, item, ts);
+    write_favorites(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
+    Ok(file.items)
+}
+
+/// 插到指定位置，并给它一个落在前后两项之间的位置键。
+fn insert_favorite_at(file: &mut FavoritesFile, index: usize, entry: LibraryEntry, ts: u64) {
+    let key = entry.key();
+    file.items.insert(index, entry);
+    let before = (index > 0)
+        .then(|| file.positions.get(&file.items[index - 1].key()).cloned())
         .flatten();
-    let after = (to_index + 1 < file.items.len())
-        .then(|| file.positions.get(&file.items[to_index + 1].key()).cloned())
+    let after = (index + 1 < file.items.len())
+        .then(|| file.positions.get(&file.items[index + 1].key()).cloned())
         .flatten();
     match pos_between(before.as_deref(), after.as_deref()) {
         Ok(new_pos) if !needs_rebalance(&new_pos) => {
-            file.positions.insert(moved_key.clone(), new_pos);
-            file.times.insert(fav_pos_key(&moved_key), ts);
+            file.positions.insert(key.clone(), new_pos);
+            file.times.insert(fav_pos_key(&key), ts);
         }
-        _ => rebalance_favorite_positions(&mut file, ts),
+        _ => rebalance_favorite_positions(file, ts),
     }
-    sort_favorites_by_pos(&mut file);
+    sort_favorites_by_pos(file);
+}
+
+/// 撤销取消喜欢：放回原来的位置，保留原来的喜欢时间。
+#[tauri::command]
+pub fn restore_favorites(items: Vec<RestoredEntry>) -> Result<Vec<LibraryEntry>, String> {
+    let storage_guard = crate::storage::lock_storage()?;
+    let guard = &storage_guard;
+    restore_favorites_at(guard, &favorites_path(guard)?, items)
+}
+
+fn restore_favorites_at(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    items: Vec<RestoredEntry>,
+) -> Result<Vec<LibraryEntry>, String> {
+    let restored = decode_restored(items)?;
+    let mut file: FavoritesFile = read_json_or_default(guard, path)?;
+    let meta_path = sync_meta_path_beside(path);
+    let mut meta = read_sync_meta_at(guard, &meta_path)?;
+    let ts = meta.tick();
+    ensure_favorite_positions(&mut file);
+    for (index, entry) in restored {
+        let key = entry.key();
+        if file.items.iter().any(|item| item.key() == key) {
+            continue;
+        }
+        let index = index.min(file.items.len());
+        insert_favorite_at(&mut file, index, entry, ts);
+        file.times.insert(fav_entry_key(&key), ts);
+        meta.remove_tombstone(&fav_entry_key(&key));
+    }
     write_favorites(guard, path, &file)?;
     write_sync_meta_at(guard, &meta_path, &meta)?;
     Ok(file.items)
@@ -366,6 +405,38 @@ mod tests {
             serde_json::to_value(persisted.items).unwrap(),
             serde_json::to_value(result).unwrap()
         );
+        cleanup_fixture(&path);
+    }
+
+    #[test]
+    fn restored_favorites_return_to_their_places_with_original_times() {
+        let (path, original) = favorite_fixture();
+        let guard = crate::storage::lock_storage().unwrap();
+        for index in [1, 2] {
+            toggle_favorite_at(
+                &guard,
+                &path,
+                favorite_input(original.items[index].video().unwrap().bvid.as_str()),
+            )
+            .unwrap();
+        }
+        let restored = |index: usize| super::RestoredEntry {
+            index,
+            entry: serde_json::to_value(&original.items[index]).unwrap(),
+        };
+        // 交回的顺序不影响结果；已经在里面的不重复。
+        let items =
+            super::restore_favorites_at(&guard, &path, vec![restored(2), restored(1), restored(0)])
+                .unwrap();
+        assert_eq!(items, original.items);
+        let meta = super::read_sync_meta_at(&guard, &super::sync_meta_path_beside(&path)).unwrap();
+        assert!(meta.tombstones.is_empty());
+        let mut broken = restored(0);
+        broken.entry["video"]["bvid"] = "av1".into();
+        let before = fs::read(&path).unwrap();
+        assert!(super::restore_favorites_at(&guard, &path, vec![broken]).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        drop(guard);
         cleanup_fixture(&path);
     }
 

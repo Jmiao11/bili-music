@@ -9,7 +9,7 @@ import { feedReply } from "./helpers/home-feed.ts";
 const item = (bvid: string, time = "1", cid: number | null = 22): CommandContract.PlayHistoryItem => ({ bvid, lastPlayedAt: time, title: "曲目", uploader: "作者", thumbnailUrl: "", durationSeconds: 90, count: 1, lastCid: cid, lastPage: 2, lastPartName: "第二P" });
 function fixture() {
   const calls: { command: string; args: unknown }[] = [];
-  let reply: (command: string) => Promise<unknown> = async command => command === "get_play_history" ? [item("BV1234567890")] : command === "check_audio_cache" ? [true] : null;
+  let reply: (command: string) => Promise<unknown> = async command => command === "get_play_history" ? [item("BV1234567890")] : command === "list_cached_bvids" ? ["BV1234567890"] : null;
   const now = 1700000000000;
   const adapter: HomeAdapter = { now: () => now, invoke: (async (command: string, args: Record<string, unknown>) => { calls.push({ command, args }); return feedReply(command, args, await reply(command), now); }) as HomeAdapter["invoke"], setTimeout: () => 0, clearTimeout() {}, report() {} };
   const store = createApplicationStore(adapter, { freeze: true });
@@ -34,17 +34,17 @@ test("recent time labels use local calendar days across year and DST boundaries"
 test("late cache and history results cannot overwrite a new query", async () => {
   const h = fixture();
   let resolve: (value: unknown) => void = () => {};
-  await h.store.actions.recent.load(() => "highest", 1);
+  await h.store.actions.recent.load(1);
   h.reply(() => new Promise(yes => { resolve = yes; }));
-  const old = h.store.actions.recent.refreshCache("highest");
-  h.reply(async () => [false]);
-  await h.store.actions.recent.refreshCache("64k");
-  resolve([true]); await old;
+  const old = h.store.actions.recent.refreshCache();
+  h.reply(async () => []);
+  await h.store.actions.recent.refreshCache();
+  resolve(["BV1234567890"]); await old;
   assert.equal(h.store.getState().recent.cached.size, 0);
   h.reply(() => new Promise(yes => { resolve = yes; }));
-  const oldLoad = h.store.actions.recent.load(() => "highest", 2);
+  const oldLoad = h.store.actions.recent.load(2);
   h.reply(async command => command === "get_play_history" ? [] : []);
-  await h.store.actions.recent.load(() => "64k", 3);
+  await h.store.actions.recent.load(3);
   resolve([item("BV9999999999")]); await oldLoad;
   assert.deepEqual(h.store.getState().recent.items, []);
 });
@@ -62,13 +62,19 @@ test("page controller owns online/offline listeners only while recent is visible
   assert.deepEqual(added, ["online", "offline"]);
   assert.equal(h.store.getState().recent.online, false);
   assert.equal(h.store.getState().recent.cached.size, 1);
+  const queries = () => h.calls.filter(call => call.command === "list_cached_bvids").length;
+  const before = queries(), cached = h.store.getState().recent.cached;
   h.store.actions.settings.setAudioQuality("64k");
   for (let i = 0; i < 10; i++) await Promise.resolve();
-  assert.deepEqual(h.calls.at(-1)?.args, { tracks: [{ bvid: "BV1234567890", cid: 22 }], quality: "64k" });
-  const before = h.calls.filter(call => call.command === "check_audio_cache").length;
+  assert.equal(queries(), before);
+  h.store.actions.settings.navigate("search");
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(queries(), before + 1);
+  assert.equal(h.store.getState().recent.cached, cached);
+  h.reply(async command => command === "list_cached_bvids" ? [] : null);
   await h.store.actions.settings.clearCache();
   for (let i = 0; i < 10; i++) await Promise.resolve();
-  assert.equal(h.calls.filter(call => call.command === "check_audio_cache").length, before + 1);
+  assert.equal(h.store.getState().recent.cached.size, 0);
   h.store.actions.settings.navigate("favorites");
   assert.deepEqual(removed, ["online", "offline"]);
   (target as unknown as { navigator: { onLine: boolean } }).navigator.onLine = true;
@@ -87,9 +93,20 @@ test("the home preview reads local history after AI configuration settles, inclu
   await h.store.actions.refreshAiKeyState();
   assert.equal(historyReads(), 1);
   assert.equal(h.store.getState().recent.items[0]?.bvid, "BV1234567890");
-  assert.equal(h.calls.some(call => call.command === "check_audio_cache"), false);
+  assert.equal(h.calls.filter(call => call.command === "list_cached_bvids").length, 1);
   hasKey = false;
   await h.store.actions.refreshAiKeyState();
   assert.equal(historyReads(), 1);
   stop();
+});
+
+test("deleting plays is written through and restoring puts the original records back", async () => {
+  const h = fixture(), rows = [item("BV1234567890", "1700000000030"), item("BV9999999999", "1700000000020")];
+  h.reply(async command => command === "get_play_history" || command === "restore_play_history" ? rows : command === "delete_play_history" ? [rows[0]] : null);
+  await h.store.actions.recent.load(1);
+  await h.store.actions.recent.remove(["BV9999999999"]);
+  assert.deepEqual(h.store.getState().recent.items, [rows[0]]);
+  await h.store.actions.recent.restore([rows[1]]);
+  assert.deepEqual(h.calls.at(-1), { command: "restore_play_history", args: { items: [rows[1]] } });
+  assert.deepEqual(h.store.getState().recent.items, rows);
 });

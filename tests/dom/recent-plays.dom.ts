@@ -9,7 +9,7 @@ const history = () => [
 async function setup() {
   const h = await fixture({ playback: true });
   const base = responses();
-  h.reply(async (command, args) => command === "get_play_history" ? history() : command === "check_audio_cache" ? [true] : base(command));
+  h.reply(async (command, args) => command === "get_play_history" ? history() : command === "list_cached_bvids" ? [track(1).bvid] : base(command));
   h.store.actions.settings.navigate("recent"); await h.microtasks();
   const list = h.doc.querySelector<HTMLUListElement>("#recent-list")!;
   return { ...h, list, base };
@@ -43,8 +43,8 @@ test("recent page reuses rows, shows cached/offline state and clicks the list in
     assert.equal(record?.lastPartName, "二");
     await h.fire(h.doc.querySelector("#previous-button")!, "click", { detail: 0 });
     assert.equal(h.calls.filter(call => call.command === "prepare_audio").at(-1)?.args.cacheCid, 11);
-    h.reply(async command => command === "get_play_history" ? history() : command === "check_audio_cache" ? [false] : h.base(command));
-    h.store.actions.settings.setAudioQuality("64k"); await h.microtasks();
+    h.reply(async command => command === "get_play_history" ? history() : command === "list_cached_bvids" ? [] : h.base(command));
+    await h.store.actions.recent.refreshCache(); await h.microtasks();
     assert.equal(h.list.querySelectorAll(".track-cached").length, 0);
     assert.equal(h.list.querySelectorAll(".needs-network").length, 2);
     h.store.actions.settings.navigate("favorites");
@@ -90,5 +90,24 @@ test("late disk fallback cannot overwrite pages or prepare audio for a new selec
     assert.deepEqual(h.calls.filter(call => call.command === "prepare_audio").map(call => call.args.bvId), [track(2).bvid]);
     assert.equal(h.store.getState().playbackQueue.queue[0].bvid, track(2).bvid);
     assert.equal(h.store.getState().playbackSession.currentPages[0].cid, 11);
+  } finally { h.dispose(); }
+});
+
+test("deleting a play from the row menu can be undone with the original record", async () => {
+  const h = await setup(), rows = history();
+  try {
+    h.reply(async (command, args) => command === "delete_play_history" ? rows.filter(row => !(args.bvids as string[]).includes(row.bvid))
+      : command === "restore_play_history" ? rows : h.base(command));
+    await h.fire(h.list.children[1].querySelector(".track-more-button")!, "click"); await h.microtasks();
+    const item = [...h.doc.querySelectorAll<HTMLButtonElement>("#track-context-menu .track-menu-item")].find(node => node.textContent?.includes("删除播放记录"));
+    assert.ok(item);
+    await h.fire(item, "click"); await h.microtasks();
+    assert.equal(h.list.children.length, 1);
+    const undo = h.doc.querySelector<HTMLButtonElement>("#playback-notice button");
+    assert.equal(undo?.textContent?.trim(), "撤销");
+    await h.fire(undo!, "click"); await h.microtasks();
+    assert.deepEqual(h.calls.find(call => call.command === "restore_play_history")?.args.items, [rows[1]]);
+    assert.equal(h.list.children.length, 2);
+    assert.equal(h.doc.querySelector("#playback-notice button"), null);
   } finally { h.dispose(); }
 });

@@ -18,7 +18,7 @@ function libraryReplies(h: App, playlists: CommandContract.Playlist[]) {
   h.reply(async (command,args) => {
     if (command === "list_favorites") return demoEntries;
     if (command === "list_playlists") return playlists;
-    if (command === "list_unavailable_tracks" || command === "check_audio_cache") return [];
+    if (command === "list_unavailable_tracks" || command === "list_cached_bvids") return [];
     if (command === "get_play_history") return demoTracks.map((video,index) => ({...video,lastPlayedAt:String(h.clock()-index*1000),count:1}));
     if (command === "get_collection_page") return null;
     return normal(command);
@@ -238,7 +238,7 @@ test("library search retains loaded artwork and resumes loading immediately on c
   const normal = responses();
   h.reply(async command => {
     if (command === "list_favorites") return entries;
-    if (["list_playlists", "list_unavailable_tracks", "check_audio_cache"].includes(command)) return [];
+    if (["list_playlists", "list_unavailable_tracks", "list_cached_bvids"].includes(command)) return [];
     return normal(command);
   });
   await navLibrary(h, "favorites");
@@ -267,7 +267,7 @@ for (const cached of [true, false]) {
     const normal = responses();
     h.reply(async (command, args) => {
       if (command === "list_favorites") return favorites;
-      if (["list_playlists", "list_unavailable_tracks", "check_audio_cache"].includes(command)) return [];
+      if (["list_playlists", "list_unavailable_tracks", "list_cached_bvids"].includes(command)) return [];
       if (command !== "get_cached_video_pages") return normal(command);
       const lookup = deferred();
       lookups.push(lookup); requested.push(args.bvids as string[]);

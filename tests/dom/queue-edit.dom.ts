@@ -57,7 +57,7 @@ test("资料库、最近播放与合集详情按父项类型提供入口", async
   const data = collection(2), entries = [videoEntry(track(1)), collectionEntry(data)];
   h.reply(async cmd => cmd === "list_unavailable_tracks" ? [{bvid:track(1).bvid,reason:"失效"}] : cmd === "list_favorites" ? entries : cmd === "list_playlists" ? [{id:"a",name:"歌单",createdAt:"1",items:entries}]
     : cmd === "get_play_history" ? [{...track(1),lastPlayedAt:"1",count:1}]
-    : cmd === "get_collection_page" ? collectionPage(data) : cmd === "check_audio_cache" ? [false] : []);
+    : cmd === "get_collection_page" ? collectionPage(data) : []);
   await h.library.loadLibrary();
   for (const list of [h.nodes.favoritesList,h.nodes.playlistTracks]) {
     assert.equal(list.children[0].querySelector<HTMLButtonElement>(selector)?.disabled, true);

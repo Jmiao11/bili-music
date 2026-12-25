@@ -15,6 +15,12 @@ function sameCollection(entry: Entry, id: number): boolean { return entry.kind =
 function collectionInput(collection: DeepReadonly<CommandContract.LibraryCollection>): CommandContract.LibraryCollection {
   return { ...collection, snapshot: { ...collection.snapshot, items: collection.snapshot.items.map(item => ({ ...item })) } };
 }
+/** 比对移除前后，留下被移除的条目和原来的位置，供撤销时放回。 */
+function removedEntries(before: readonly Entry[], after: readonly Entry[]): CommandContract.RestoredEntry[] {
+  const left = new Set(after.map(entry => entry.entryId));
+  return before.flatMap((entry, index) => left.has(entry.entryId) ? [] : [{ index, entry: entry.kind === "collection"
+    ? { ...collectionInput(entry), kind: entry.kind, entryId: entry.entryId } : { ...entry, video: { ...entry.video } } }]);
+}
 function completeCollection(collection: DeepReadonly<CommandContract.LibraryCollection>, id: number): boolean {
   return collection.collectionId === id && collection.videoCount > 0 && collection.videoCount === collection.snapshot.items.length
     && collection.snapshot.items.every(item => /^BV[a-z0-9]{10}$/i.test(item.bvid))
@@ -40,7 +46,7 @@ function tracksSummary(tracks: readonly { durationSeconds: number }[]): string {
   return [`${tracks.length} 首`, longDuration(tracks.reduce((sum, track) => sum + (track.durationSeconds || 0), 0))].filter(Boolean).join(" · ");
 }
 
-export { librarySummary, longDuration, tracksSummary, normalizeLibraryEntry, libraryVideos, libraryVideoBvids, sameCollection, collectionInput, completeCollection };
+export { librarySummary, longDuration, tracksSummary, normalizeLibraryEntry, libraryVideos, libraryVideoBvids, sameCollection, collectionInput, completeCollection, removedEntries };
 export type { CollectionEntry };
 
 type TitlePart = Readonly<{ text: string; match: boolean }>;

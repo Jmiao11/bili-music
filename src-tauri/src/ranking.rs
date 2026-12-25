@@ -32,6 +32,9 @@ pub struct RankingTrack {
     pub thumbnail_url: String,
     pub duration_seconds: u64,
     pub play_count: Option<u64>,
+    /// 响应里带的发布时间（秒）；没有就不写，旧的首页缓存也能读。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pubdate: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -214,6 +217,7 @@ fn new_track(row: NewSong) -> Option<RankingTrack> {
         owner_mid: None,
         bvid,
         music_metadata,
+        pubdate: archive.as_ref().and_then(RankingV2Item::published),
         title: clean_required(row.title)
             .or_else(|| {
                 archive
@@ -234,11 +238,13 @@ fn new_track(row: NewSong) -> Option<RankingTrack> {
 
 impl RankingTrack {
     fn from_v2(raw: RankingV2Item) -> Option<Self> {
+        let pubdate = raw.published();
         let bvid = clean_required(raw.bvid)?;
         Some(Self {
             owner_mid: raw.owner.as_ref().and_then(|o| o.mid),
             bvid,
             music_metadata: None,
+            pubdate,
             title: clean_required(raw.title).unwrap_or_else(|| "未命名视频".to_owned()),
             uploader: raw
                 .owner
@@ -290,6 +296,7 @@ struct RankingV2Item {
     pic: Option<String>,
     duration: Option<u64>,
     stat: Option<RankingStat>,
+    pubdate: Option<serde_json::Value>,
 }
 
 pub(crate) fn negative_title(title: &str) -> bool {
@@ -299,6 +306,10 @@ pub(crate) fn negative_title(title: &str) -> bool {
 }
 
 impl RankingV2Item {
+    // 只是展示用的附带信息，格式不对就当没有，不能让整份榜单失败。
+    fn published(&self) -> Option<u64> {
+        self.pubdate.as_ref()?.as_u64().filter(|at| *at > 0)
+    }
     fn is_song(&self) -> bool {
         ![self.tname.as_deref(), self.tnamev2.as_deref()]
             .into_iter()
@@ -491,6 +502,7 @@ mod tests {
                 "owner": { "name": "UP" },
                 "pic": "//i0.hdslb.com/bfs/archive/cover.jpg",
                 "duration": 187,
+                "pubdate": 1700000000,
                 "stat": { "view": 12345 }
             }"#,
         )
@@ -498,6 +510,7 @@ mod tests {
         let track = RankingTrack::from_v2(raw).unwrap();
 
         assert_eq!(track.play_count, Some(12_345));
+        assert_eq!(track.pubdate, Some(1_700_000_000));
     }
 
     #[test]
@@ -508,12 +521,15 @@ mod tests {
                 "title": "Song",
                 "owner": { "name": "UP" },
                 "pic": "//i0.hdslb.com/bfs/archive/cover.jpg",
-                "duration": 187
+                "duration": 187,
+                "pubdate": "未知"
             }"#,
         )
         .unwrap();
         let track = RankingTrack::from_v2(raw).unwrap();
 
         assert_eq!(track.play_count, None);
+        assert_eq!(track.pubdate, None);
+        assert!(!serde_json::to_string(&track).unwrap().contains("pubdate"));
     }
 }
