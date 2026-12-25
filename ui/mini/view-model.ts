@@ -13,5 +13,7 @@ function lyricText(text: string): string {
   const hasText = /[\p{L}\p{N}]/u;
   return hasText.test(bare) ? bare : "";
 }
-export {MINI_LYRICS_KEY, lyricText};
+/** 拖动调大小的范围（宽、高），和 src-tauri/src/mini_player.rs 一致。 */
+const MINI_SIZE_LIMITS = { min: [280, 76], max: [720, 150] } as const;
+export {MINI_LYRICS_KEY, MINI_SIZE_LIMITS, lyricText};
 export type {MiniView,MiniCallbacks};

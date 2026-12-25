@@ -1,13 +1,26 @@
 import { ACCENT_COLORS } from "../features/settings/settings-state.ts";
 import { createMiniRenderer } from "./root-mount.ts";
 import { installErrorLog } from "../platform/error-log.ts";
-import { MINI_LYRICS_KEY, lyricText } from "./view-model.ts";
+import { MINI_LYRICS_KEY, MINI_SIZE_LIMITS, lyricText } from "./view-model.ts";
 import type { MiniView, MiniCallbacks } from "./view-model.ts";
 import { activeLineIndexAt } from "../features/immersive/lyric-timeline.ts";
 import { seekTimeForLyricLine } from "../features/immersive/lyric-clock.ts";
 /** 换歌后歌名停留多久，再让给歌词。 */
 const INTRODUCE_MS = 3000;
 const MINI_POSITION_KEY = "bilibili-music.mini-player-position";
+const MINI_SIZE_KEY = "bilibili-music.mini-player-size";
+/** 上次拖出来的大小（逻辑像素），收进允许的范围；没存过或坏了就用默认大小。 */
+function readMiniSize(storage: Pick<Storage, "getItem">): TauriSize | null {
+  try {
+    const { width, height } = JSON.parse(storage.getItem(MINI_SIZE_KEY) ?? "null") ?? {};
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
+    const { min, max } = MINI_SIZE_LIMITS;
+    return { width: Math.round(Math.min(max[0], Math.max(min[0], width))), height: Math.round(Math.min(max[1], Math.max(min[1], height))) };
+  } catch {
+    return null;
+  }
+}
+
 function readMiniPosition(storage: Pick<Storage, "getItem">): TauriPosition | null {
   try {
     const parsed = JSON.parse(storage.getItem(MINI_POSITION_KEY) ?? "null");
@@ -73,12 +86,13 @@ function createMiniPlayerController({
   storage,
   window,
   console,
-}: { eventApi: TauriEventApi; invoke: CommandInvoke; windowApi: TauriWindowHandle; availableMonitors: () => Promise<TauriMonitor[]>; dpi: { PhysicalPosition: new (x: number, y: number) => TauriPosition }; document: Document; storage: Pick<Storage, "getItem" | "setItem">; window: Window; console: Console }) {
+}: { eventApi: TauriEventApi; invoke: CommandInvoke; windowApi: TauriWindowHandle; availableMonitors: () => Promise<TauriMonitor[]>; dpi: Window["__TAURI__"]["dpi"]; document: Document; storage: Pick<Storage, "getItem" | "setItem">; window: Window; console: Console }) {
   let snapshot: MiniView["snapshot"] = {}, hasSnapshot = false, expanded = false;
   let distance: string | null = null, duration: string | null = null, scrolling = false;
   let controlsBound = false;
   // macOS 的窗口不在最前面时，网页收不到指针移入，要靠原生事件；收到第一次之前按钮一直显示。
-  let hovering = false, autoHide = !/Mac/i.test(window.navigator.userAgent);
+  const mac = /Mac/i.test(window.navigator.userAgent);
+  let hovering = false, autoHide = !mac;
   let progress: MiniPlayerProgress = { seq: -1 };
   let progressView: MiniView["progress"];
   let receivedAt = 0, compensatedSeconds = 0;
@@ -277,8 +291,28 @@ function createMiniPlayerController({
     void saveCurrentPosition();
   }
 
-  async function restorePosition() {
-    const saved = readMiniPosition(storage);
+  async function restoreSize() {
+    const size = readMiniSize(storage);
+    if (!size) return false;
+    try { await windowApi.setSize(new dpi.LogicalSize(size.width, size.height)); return true; }
+    catch (error) { warn("mini player size restore failed:", error); return false; }
+  }
+
+  let sizeTimer: number | null = null;
+  function saveSize() {
+    sizeTimer = null;
+    try { storage.setItem(MINI_SIZE_KEY, JSON.stringify({ width: window.innerWidth, height: window.innerHeight })); }
+    catch (error) { warn("mini player size save failed:", error); }
+  }
+  /** 拖动时会连着触发，停下来再存，歌名也重新量宽度。 */
+  function handleResize() {
+    if (sizeTimer !== null) window.clearTimeout(sizeTimer);
+    sizeTimer = window.setTimeout(() => { saveSize(); updateTitleScroll(); }, 200);
+  }
+
+  async function restorePosition(resized: boolean) {
+    // 没存过位置、但大小变了，也要确认没有超出屏幕。
+    const saved = readMiniPosition(storage) ?? (resized ? await windowApi.outerPosition().catch(() => null) : null);
     if (!saved) {
       return;
     }
@@ -300,6 +334,14 @@ function createMiniPlayerController({
   }
   function dragWindow(event: PointerEvent) {
     if(event.button !== 0 || (event.target as Element | null)?.closest?.("button, #mini-notice-full")) return;
+    const edge = (event.target as HTMLElement | null)?.dataset?.resizeDirection;
+    if (edge) {
+      // macOS 由系统处理窗口边缘，没有这个接口。
+      if (mac) return;
+      event.preventDefault?.();
+      Promise.resolve(windowApi.startResizeDragging(edge)).catch(error => warn("mini player resize failed:", error));
+      return;
+    }
     event.preventDefault?.();
     Promise.resolve(windowApi.startDragging()).catch(error => warn("mini player drag failed:",error));
   }
@@ -314,6 +356,7 @@ function createMiniPlayerController({
     unlisteners.push(() => document.removeEventListener("visibilitychange", visibility));
     window?.addEventListener?.("beforeunload", () => {
       disposed = true;
+      if (sizeTimer !== null) { window.clearTimeout(sizeTimer); saveSize(); }
       if (lyricTimer !== null) window.clearTimeout(lyricTimer);
       if (introduceTimer !== null) window.clearTimeout(introduceTimer);
       if (titleScrollFrame != null) {
@@ -330,7 +373,8 @@ function createMiniPlayerController({
     await listen("mini-player-hover", ({ payload }) => { autoHide = true; hovering = payload; renderRoot(); });
     await listen("mini-player-lyrics", ({ payload }) => { lyrics = payload; updateLyric(); renderRoot(); });
     controlsBound = true;
-    await restorePosition();
+    await restorePosition(await restoreSize());
+    window.addEventListener("resize", handleResize);
     try {
       const unlisten = await windowApi.onMoved(handleMoved);
       unlisteners.push(unlisten);

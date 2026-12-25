@@ -8,7 +8,7 @@ F2a：main_window.rs 提供 main_window_ready 与 5000ms 一次性 watchdog。�
 
 CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite 直接提供。脚本只允许随包文件；图片允许 data URL 与 `hdslb.com`、`biliimg.com`；音频允许 127.0.0.1 任意端口的本地代理。Vue 与 reka-ui 使用内联样式，因此保留 `style-src` 的 `unsafe-inline`，并关闭 Tauri 对该项追加 nonce，否则 nonce 会使 `unsafe-inline` 失效。新增外部图片域名时须同步修改。
 
-应用命令默认对所有窗口开放，`mini_player::restrict_mini_commands` 在统一入口只放行迷你窗自己调用的命令；窗口 API 权限见 `capabilities/mini.json`。
+应用命令默认对所有窗口开放，`mini_player::restrict_mini_commands` 在统一入口只放行迷你窗自己调用的命令；窗口 API 权限见 `capabilities/mini.json`，大小范围在 `mini_player.rs` 和 `ui/mini/view-model.ts` 各写一份，由测试保证一致。
 
 ## 组合与依赖
 

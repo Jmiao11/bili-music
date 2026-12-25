@@ -2,8 +2,11 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder}
 
 pub const MINI_WINDOW_LABEL: &str = "mini";
 const MAIN_WINDOW_LABEL: &str = "main";
-const MINI_WINDOW_WIDTH: f64 = 320.0;
+const MINI_WINDOW_WIDTH: f64 = 360.0;
 const MINI_WINDOW_HEIGHT: f64 = 92.0;
+// 可以拖动调大小的范围，和 ui/mini/window-controller.ts 的 MINI_SIZE_LIMITS 一致。
+const MINI_MIN_SIZE: (f64, f64) = (280.0, 76.0);
+const MINI_MAX_SIZE: (f64, f64) = (720.0, 150.0);
 // 应用命令默认对所有窗口开放；迷你窗只放行自己调用的这几个。
 const MINI_COMMANDS: [&str; 3] = [
     "exit_mini_player",
@@ -62,7 +65,10 @@ pub async fn open_mini_player(app: AppHandle) -> Result<(), String> {
         WebviewWindowBuilder::new(&app, MINI_WINDOW_LABEL, WebviewUrl::App("mini.html".into()))
             .title("Bili Music Mini")
             .inner_size(MINI_WINDOW_WIDTH, MINI_WINDOW_HEIGHT)
-            .resizable(false)
+            .min_inner_size(MINI_MIN_SIZE.0, MINI_MIN_SIZE.1)
+            .max_inner_size(MINI_MAX_SIZE.0, MINI_MAX_SIZE.1)
+            .resizable(true)
+            .maximizable(false)
             .decorations(false)
             .always_on_top(true)
             .visible(false);

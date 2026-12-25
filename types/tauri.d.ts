@@ -22,6 +22,7 @@ interface TauriWindowHandle {
   outerPosition(): Promise<TauriPosition>;
   outerSize(): Promise<TauriSize>;
   setPosition(position: TauriPosition): Promise<void>;
+  setSize(size: TauriSize): Promise<void>;
 }
 
 interface TauriMonitor {
@@ -40,6 +41,6 @@ interface Window {
       availableMonitors(): Promise<TauriMonitor[]>;
     };
     // mini.js:233,329.
-    dpi: { PhysicalPosition: new (x: number, y: number) => TauriPosition; };
+    dpi: { PhysicalPosition: new (x: number, y: number) => TauriPosition; LogicalSize: new (width: number, height: number) => TauriSize; };
   };
 }

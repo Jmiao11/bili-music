@@ -24,7 +24,7 @@ const Event = eventDom.window.Event;
 eventDom.window.close();
 const closeWindows: (() => void)[] = [];
 afterEach(() => { for (const close of closeWindows.splice(0)) close(); });
-async function setup({ stored = null, failStorage = false, failSetPosition = false, initial, failReadyEvent=false, mac=false }: { mac?: boolean; stored?: string | null; failStorage?: boolean; failSetPosition?: boolean; initial?: Partial<MiniPlayerStatePayload>; failReadyEvent?:boolean } = {}) {
+async function setup({ stored = null, size = null, failStorage = false, failSetPosition = false, initial, failReadyEvent=false, mac=false }: { mac?: boolean; size?: string | null; stored?: string | null; failStorage?: boolean; failSetPosition?: boolean; initial?: Partial<MiniPlayerStatePayload>; failReadyEvent?:boolean } = {}) {
   const dom = new JSDOM(readFileSync(path.join(import.meta.dirname, "../../ui/mini.html"), "utf8"), {url:"http://localhost/mini.html"});
   closeWindows.push(() => dom.window.close());
   if (mac) Object.defineProperty(dom.window.navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
@@ -41,9 +41,9 @@ async function setup({ stored = null, failStorage = false, failSetPosition = fal
   const invoked: string[] = [];
   const writes: [string, string][] = [];
   const storage = {
-    getItem() {
+    getItem(name: string) {
       if (failStorage) throw new Error("blocked");
-      return stored;
+      return name === "bilibili-music.mini-player-size" ? size : stored;
     },
     setItem(name: string, value: string) {
       if (failStorage) throw new Error("blocked");
@@ -66,10 +66,12 @@ async function setup({ stored = null, failStorage = false, failSetPosition = fal
     },
   };
   type Position = { x: number; y: number };
-  type WindowApi = { startDragging(): Promise<void>; moved?: (event?: unknown) => unknown; position?: Position;
+  type WindowApi = { size?: { width: number; height: number }; resizing?: string; setSize(size: { width: number; height: number }): Promise<void>; startResizeDragging(direction: string): Promise<void>; startDragging(): Promise<void>; moved?: (event?: unknown) => unknown; position?: Position;
     onMoved(handler: (event?: unknown) => unknown): Promise<() => void>; outerPosition(): Promise<Position>; outerSize(): Promise<{ width: number; height: number }>; setPosition(position: Position): Promise<void> };
   const windowApi: WindowApi = {
     startDragging: () => Promise.resolve(),
+    startResizeDragging(direction) { this.resizing = direction; return Promise.resolve(); },
+    setSize(size) { this.size = size; return Promise.resolve(); },
     onMoved(handler: (event?: unknown) => unknown) { this.moved = handler; return Promise.resolve(() => {}); },
     outerPosition: () => Promise.resolve({ x: 410, y: 220 }),
     outerSize: () => Promise.resolve({ width: 320, height: 92 }),
@@ -80,7 +82,7 @@ async function setup({ stored = null, failStorage = false, failSetPosition = fal
     },
   };
   const availableMonitors = () => Promise.resolve([{ position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } }]);
-  const dpi = { PhysicalPosition: class PhysicalPosition { declare x: number; declare y: number; constructor(x: number, y: number) { this.x = x; this.y = y; } } };
+  const dpi = { PhysicalPosition: class PhysicalPosition { declare x: number; declare y: number; constructor(x: number, y: number) { this.x = x; this.y = y; } }, LogicalSize: class LogicalSize { declare width: number; declare height: number; constructor(width: number, height: number) { this.width = width; this.height = height; } } };
   const window = dom.window;
   const runtime = await loadMiniFactory(dom.window.document);
   closeWindows.push(runtime.restore);
@@ -532,4 +534,32 @@ test("on macOS the buttons stay until native hover reports arrive, then follow t
   assert.deepEqual([shell().contains("is-quiet"), shell().contains("is-hovered")], [true, true]);
   app.fire("mini-player-hover", false);
   assert.deepEqual([shell().contains("is-quiet"), shell().contains("is-hovered")], [true, false]);
+});
+
+test("小窗恢复上次的大小并收进范围，拖边缘调大小，停下来后记住", async () => {
+  const app = await setup({ size: JSON.stringify({ width: 5000, height: 20 }) });
+  await app.controller.start();
+  assert.deepEqual({ ...app.windowApi.size }, { width: 720, height: 76 });
+  const page = app.document as unknown as Document;
+  let drags = 0;
+  app.windowApi.startDragging = () => { drags++; return Promise.resolve(); };
+  const down = (node: Element) => { const event = new page.defaultView!.Event("pointerdown", { bubbles: true, cancelable: true }); Object.defineProperty(event, "button", { value: 0 }); node.dispatchEvent(event); };
+  down(page.querySelector(".mini-edge.is-southeast")!);
+  assert.equal(app.windowApi.resizing, "SouthEast");
+  assert.equal(drags, 0);
+  down(page.querySelector(".mini-now")!);
+  assert.equal(drags, 1);
+  down(page.querySelector("#mini-next")!);
+  assert.equal(drags, 1);
+  Object.assign(app.window, { innerWidth: 500, innerHeight: 120 });
+  for (let i = 0; i < 5; i++) app.window.dispatchEvent(new app.window.Event("resize"));
+  await new Promise(resolve => setTimeout(resolve, 260));
+  const saved = app.writes.filter(([name]) => name === "bilibili-music.mini-player-size");
+  assert.deepEqual(saved, [["bilibili-music.mini-player-size", JSON.stringify({ width: 500, height: 120 })]]);
+
+  for (const bad of [null, "{", JSON.stringify({ width: "宽" })]) {
+    const fresh = await setup({ size: bad });
+    await fresh.controller.start();
+    assert.equal(fresh.windowApi.size, undefined);
+  }
 });
