@@ -46,6 +46,8 @@ interface TauriAppEventMap {
   "mini-player-lyrics": { lines: readonly { time: number; text: string }[]; timeScale: number; offsetMs: number; ai: boolean } | null;
   /** 小窗里的歌词开关变了。 */
   "mini-player-lyrics-enabled": boolean;
+  /** 只有 macOS 发：指针进出小窗，窗口不在最前面时也有。 */
+  "mini-player-hover": boolean;
   // The event plugin receives Option<JsonValue> and emits None as JSON null.
   "mini-player-ready": null;
 }

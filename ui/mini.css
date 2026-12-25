@@ -48,7 +48,7 @@ body { font-family: var(--ds-font-sans); }
 .mini-copy { transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
 .mini-controls { transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
 .mini-progress { transition: opacity var(--ds-t-fast) var(--ds-ease); }
-.mini-shell.is-quiet:not(:hover, :has(:focus-visible)) {
+.mini-shell.is-quiet:not(:hover, .is-hovered, :has(:focus-visible)) {
   & .mini-copy { transform: translateY(17px); }
   & .mini-copy:has(.mini-lyric) { transform: translateY(3px); }
   & .mini-lyric { height: 52px; }

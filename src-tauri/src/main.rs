@@ -15,6 +15,8 @@ mod library;
 mod loudness;
 mod lyrics;
 mod main_window;
+#[cfg(target_os = "macos")]
+mod mini_hover;
 mod mini_player;
 mod proxy;
 mod ranking;

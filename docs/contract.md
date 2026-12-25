@@ -150,6 +150,7 @@ TrackSnapshotInput.durationSeconds 接受非负 JSON 整数，直接保留 u64 �
 | mini-player-command | `{ action: "previous" \| "toggle_play" \| "next" }`，或 `{ action: "toggle_favorite", bvid }` | `ui/mini/window-controller.ts` |
 | mini-player-lyrics | `{ lines: { time, text }[], timeScale, offsetMs, ai }`，没有可用歌词时为 null | `ui/mini/mini-lyrics.ts` 经 mini-player-host 发给 mini |
 | mini-player-lyrics-enabled | 布尔值，小窗歌词开关 | `ui/mini/window-controller.ts` |
+| mini-player-hover | 布尔值，指针是否在小窗里 | `mini_hover.rs`，仅 macOS |
 | mini-player-ready | 无载荷；Tauri event 插件把 None 序列化为 null | mini.js；Tauri 2.11.3 event/plugin.rs 的 Option<JsonValue> |
 
 状态快照仅在已有显示曲目时附 `favoriteBvid`，收藏状态也按该 BV 计算。迷你窗在点击时发送该 BV。主窗仅在它与当前已显示曲目一致时执行收藏，忽略缺失或过期的目标。

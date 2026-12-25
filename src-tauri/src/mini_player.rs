@@ -82,9 +82,13 @@ pub async fn open_mini_player(app: AppHandle) -> Result<(), String> {
         builder
     };
 
-    builder
+    let mini = builder
         .build()
         .map_err(|error| format!("failed to create mini player window: {error}"))?;
+    #[cfg(target_os = "macos")]
+    crate::mini_hover::watch(&mini);
+    #[cfg(not(target_os = "macos"))]
+    let _ = mini;
     Ok(())
 }
 

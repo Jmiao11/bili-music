@@ -24,9 +24,10 @@ const Event = eventDom.window.Event;
 eventDom.window.close();
 const closeWindows: (() => void)[] = [];
 afterEach(() => { for (const close of closeWindows.splice(0)) close(); });
-async function setup({ stored = null, failStorage = false, failSetPosition = false, initial, failReadyEvent=false }: { stored?: string | null; failStorage?: boolean; failSetPosition?: boolean; initial?: Partial<MiniPlayerStatePayload>; failReadyEvent?:boolean } = {}) {
+async function setup({ stored = null, failStorage = false, failSetPosition = false, initial, failReadyEvent=false, mac=false }: { mac?: boolean; stored?: string | null; failStorage?: boolean; failSetPosition?: boolean; initial?: Partial<MiniPlayerStatePayload>; failReadyEvent?:boolean } = {}) {
   const dom = new JSDOM(readFileSync(path.join(import.meta.dirname, "../../ui/mini.html"), "utf8"), {url:"http://localhost/mini.html"});
   closeWindows.push(() => dom.window.close());
+  if (mac) Object.defineProperty(dom.window.navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
   const controls = Object.fromEntries([...dom.window.document.querySelectorAll<HTMLElement>("[id]")].map(node => ["#"+node.id, node])) as unknown as Record<string, MiniElement>;
   const root = dom.window.document.documentElement as unknown as MiniElement;
   const document = dom.window.document as unknown as EventTarget & {documentElement:MiniElement;querySelector(selector:string):MiniElement|null;getElementById(id:string):MiniElement|null;activeElement?:MiniElement};
@@ -405,7 +406,7 @@ test("position restore failures do not block the mini window handshake", async (
 test("mini real DOM is ready before either handshake channel and early snapshots are synchronous", async () => {
   const app = await setup({initial:{title:"握手前快照",notice:"握手前提示",hasCurrent:true,canNext:true}});
   await app.controller.start();
-  assert.deepEqual(app.startupOrder,["listen:mini-player-state","listen:mini-player-lyrics","emit:mini-player-ready","invoke:mini_player_ready"]);
+  assert.deepEqual(app.startupOrder,["listen:mini-player-state","listen:mini-player-hover","listen:mini-player-lyrics","emit:mini-player-ready","invoke:mini_player_ready"]);
   assert.equal(app.readyNodes.length,2);
   for(const node of app.readyNodes) assert.equal(node,app.document.getElementById("mini-title"));
   assert.equal(app.controls["#mini-title"].textContent,"握手前快照");
@@ -514,4 +515,16 @@ test("lyrics lead the window line by line, step aside for notices and can be swi
   assert.deepEqual(app.emitted.at(-1), { name: "mini-player-lyrics-enabled", payload: false });
   button.click(); assert.equal(text(), "第二句");
   app.fire("mini-player-lyrics", null); assert.equal(text(), null);
+});
+
+test("on macOS the buttons stay until native hover reports arrive, then follow the pointer", async () => {
+  const app = await setup({ mac: true });
+  await app.controller.start();
+  const shell = () => (app.document as unknown as Document).querySelector(".mini-shell")!.classList;
+  app.fire("mini-player-state", { title: "曲目", hasCurrent: true, isPlaying: true });
+  assert.equal(shell().contains("is-quiet"), false);
+  app.fire("mini-player-hover", true);
+  assert.deepEqual([shell().contains("is-quiet"), shell().contains("is-hovered")], [true, true]);
+  app.fire("mini-player-hover", false);
+  assert.deepEqual([shell().contains("is-quiet"), shell().contains("is-hovered")], [true, false]);
 });

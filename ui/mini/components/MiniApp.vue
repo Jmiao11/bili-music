@@ -13,7 +13,7 @@ const isLong = (text: string) => [...text].reduce((width, char) => width + (char
 const vSync = {};
 </script>
 <template>
-  <main id="mini-drag-region" class="mini-shell" :class="{ 'is-quiet': view.autoHide && view.snapshot.isPlaying && !view.snapshot.notice }" aria-label="迷你播放器" @pointerdown="callbacks.drag">
+  <main id="mini-drag-region" class="mini-shell" :class="{ 'is-quiet': view.autoHide && view.snapshot.isPlaying && !view.snapshot.notice, 'is-hovered': view.hovering }" aria-label="迷你播放器" @pointerdown="callbacks.drag">
     <CoverStrip v-sync :url="view.snapshot.thumbnailUrl || ''" tone="cover">
       <Icon v-if="!view.snapshot.thumbnailUrl" class="mini-cover-empty" name="note" :size="28" />
       <img id="mini-cover" :key="view.snapshot.thumbnailUrl" class="mini-cover" alt="" draggable="false" :src="view.snapshot.thumbnailUrl || undefined" :hidden="!view.snapshot.thumbnailUrl" referrerpolicy="no-referrer" />
