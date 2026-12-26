@@ -106,7 +106,7 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 手机端不是另一套前端。触屏系统上和电脑的窄窗口里 `app/mobile-nav.ts` 开始工作；电脑的宽窗口它什么都不做，`mobile` 为空，手机专用的组件也不渲染。
 
 - **两个判断不要混用**，都在 `platform/viewport.ts`：`isMobile()` 是操作方式（页面栈、手势、抽屉），触屏系统一直为真；`isNarrow()` 是版式，只看窗口宽度。组件里要按版式分支的看 `mobile.wide`。
-- **样式只写电脑的分界**（760、980）。触屏系统启动时，`platform/touch-styles.ts` 把它们换成触屏的分界（外壳和播放页 899，`index.html` 里写了 `data-touch-narrow` 的样式表 599），并把 `:hover` 换成 `:active`，之后转屏全由浏览器的媒体查询处理。所以新样式不要用别的宽度分界，也不要在触屏的样式里依赖悬停。`tablet.css` 和 `touch.css` 只在触屏系统载入。
+- **样式只写电脑的分界**（760、980）。触屏系统启动时，`platform/touch-styles.ts` 把它们换成触屏的分界（外壳和播放页 899，`index.html` 里写了 `data-touch-narrow` 的样式表 599），并把 `:hover` 换成 `:active`，已加载的表直接修改 `sheet.media`，避免部分 WebView 在改 `link.media` 时静默替换整张表。迟到或重新加载的表在 `load` 时换算，转屏只用浏览器的媒体查询。所以新样式不要用别的宽度分界，也不要在触屏的样式里依赖悬停。`tablet.css` 和 `touch.css` 只在触屏系统载入。
 - **转屏不重建页面。** 横竖屏是同一批节点，只有版式变。滚动位置由 `app/page-anchor.ts` 记住读到的那一处，换完版式在同一帧里放回原来的高度；长列表按行号找，不按像素。
 
 - **当前在哪一页仍由 store 决定。** 导航从快照推出一个「页面键」（`home:ranking`、`playlist:<id>`、`settings:playback`……），再按键的变化维护每一格的页面栈。所以桌面已有的入口（点歌单、去设置、从首页去搜索）不用改，手机上自然变成推入一页。打开某一页也只走已有的入口，见 `app/mobile-routes.ts`。

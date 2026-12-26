@@ -21,16 +21,19 @@ function adapt(rules: CSSRuleList, narrow: number | undefined): void {
   }
 }
 
-/** 横屏启动时，媒体条件不匹配的样式表可能在挂载之后才到。 */
+/** 改 link.media 可能静默换掉已加载的表。直接改表自身的条件，迟到的表在 load 时换算。 */
 function adaptTouchStyles(): void {
   for (const link of document.querySelectorAll<HTMLLinkElement>("link[rel=stylesheet]")) {
     const { touchMedia: media, touchNarrow } = link.dataset;
     const apply = () => {
-      if (link.sheet) adapt(link.sheet.cssRules, touchNarrow ? Number(touchNarrow) : undefined);
+      const sheet = link.sheet;
+      if (!sheet) return;
+      adapt(sheet.cssRules, touchNarrow ? Number(touchNarrow) : undefined);
+      if (media && sheet.media.mediaText !== media) sheet.media.mediaText = media;
     };
+    link.addEventListener("load", apply);
     if (link.sheet) apply();
-    else link.addEventListener("load", apply, { once: true });
-    if (media) link.media = media;
+    else if (media) link.media = media;
   }
 }
 

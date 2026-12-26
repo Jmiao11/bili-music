@@ -16,7 +16,7 @@ function buffered(ranges: TimeRanges, target: number): boolean {
 }
 
 function startVideoSync(video: HTMLVideoElement, url: string, ports: VideoSyncPorts) {
-  let disposed = false, failed = false, visible = false, healthy = false;
+  let disposed = false, failed = false, visible = false, healthy = false, suspended = false;
   let frame: number | undefined;
   let lastCheck = performance.now(), advancedAt = lastCheck, alignedAt = lastCheck, stableSince = lastCheck;
   let lastAudio = ports.audio().currentTime, lastVideo = 0, lastSeek = -Infinity;
@@ -44,7 +44,7 @@ function startVideoSync(video: HTMLVideoElement, url: string, ports: VideoSyncPo
     if (visible || frame !== undefined || typeof video.requestVideoFrameCallback !== "function") return;
     frame = video.requestVideoFrameCallback((_, { mediaTime }) => {
       frame = undefined;
-      if (disposed || failed) return;
+      if (disposed || failed || suspended) return;
       const target = position(ports.audio().currentTime);
       if (!video.seeking && video.readyState >= 2 && Math.abs(mediaTime - target) <= .08) show(true);
       else waitForFrame();
@@ -52,7 +52,7 @@ function startVideoSync(video: HTMLVideoElement, url: string, ports: VideoSyncPo
   }
 
   function check(force = false): void {
-    if (disposed || failed) return;
+    if (disposed || failed || suspended) return;
     if (video.error) return fail();
     const now = performance.now(), audio = ports.audio();
     const { currentTime, playbackRate } = audio;
@@ -68,7 +68,7 @@ function startVideoSync(video: HTMLVideoElement, url: string, ports: VideoSyncPo
     const drift = target - video.currentTime, distance = Math.abs(drift);
     const aligned = !video.seeking && video.readyState >= 2 && distance <= .08;
     if (aligned) alignedAt = now;
-    else if (now - alignedAt >= 1500) show(false);
+    else if (force || now - alignedAt >= 1500) show(false);
     if (disposed) return;
 
     if (!playing) {
@@ -115,8 +115,25 @@ function startVideoSync(video: HTMLVideoElement, url: string, ports: VideoSyncPo
   video.muted = true;
   video.src = url;
   video.load();
-  const timer = window.setInterval(tick, 250);
+  let timer = window.setInterval(tick, 250);
   check();
+
+  function suspend(next: boolean): void {
+    if (disposed || next === suspended) return;
+    suspended = next;
+    if (suspended) {
+      window.clearInterval(timer);
+      if (frame !== undefined) video.cancelVideoFrameCallback(frame);
+      frame = undefined;
+      playRequested = false;
+      video.pause();
+    } else {
+      // 暂停时没有新帧回调。仍对齐就沿用上一帧，声音走远了才隐藏并重新同步。
+      stableSince = performance.now();
+      timer = window.setInterval(tick, 250);
+      check(true);
+    }
+  }
 
   function dispose(): void {
     if (disposed) return;
@@ -130,7 +147,7 @@ function startVideoSync(video: HTMLVideoElement, url: string, ports: VideoSyncPo
     video.load();
   }
 
-  return { check, dispose };
+  return { check, suspend, dispose };
 }
 
 export { startVideoSync };

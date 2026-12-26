@@ -221,3 +221,36 @@ test("安卓静音跟随远程播放，流量换曲等点击，锁屏和离场�
   assert.equal(h.store.getState().video.source, null);
   assert.equal(h.doc.querySelector("audio")?.paused, false);
 });
+
+test("安卓平板竖屏已出画面，反复展开歌词再还原后能收起播放页", async t => {
+  const h = await fixture({ playback: true, android: true, innerWidth: 800 });
+  t.after(h.dispose);
+  h.reply(responses(songs));
+  Object.defineProperty(h.doc, "hidden", { configurable: true, value: false });
+  const { playbackDisplay, video } = h.store.actions;
+  playbackDisplay.showImmersive();
+  playbackDisplay.setImmersiveOpen(true);
+  video.update({ enabled: true, source: source("tablet") });
+  const tap = async (selector: string) => {
+    const node = h.doc.querySelector(selector);
+    assert.ok(node, selector);
+    await h.fire(node, "click", { detail: 1 });
+  };
+  for (let i = 0; i < 3; i++) {
+    // jsdom 不解码视频，模拟每次恢复后第一帧已对齐声音。
+    video.update({ status: "shown" });
+    const layer = h.doc.querySelector(".video-stage.is-shown video");
+    assert.ok(layer);
+    await tap(".immersive-art-box");
+    assert.ok(h.doc.querySelector("#immersive-player.is-mobile-lyrics"));
+    assert.equal(h.doc.querySelector(".video-stage.is-shown"), null);
+    assert.equal(h.doc.querySelector("video"), layer);
+    await tap(".immersive-art-box");
+    assert.ok(h.doc.querySelector("#immersive-player:not(.is-mobile-lyrics) .immersive-picture-full"));
+    assert.equal(h.doc.querySelector("video"), layer);
+  }
+  await tap("#close-immersive-button");
+  assert.equal(h.doc.querySelector("video"), null);
+  assert.equal(h.doc.querySelector("#immersive-player.is-open, .app-shell.immersive-open"), null);
+  assert.ok(h.doc.querySelector("#view-home:not([hidden])"));
+});

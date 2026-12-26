@@ -109,6 +109,28 @@ test("only aligned frames reveal video, failure is reported once and never chang
   assert.deepEqual(audio, original);
 });
 
+test("展开歌词时暂停视频，恢复时保留已对齐的暂停帧或追到最新声音位置", t => {
+  const { video, audio, sync, frame, visible, seeks, reads } = setup(t, true);
+  frame()!(0, { mediaTime: 0 } as VideoFrameCallbackMetadata);
+  audio.paused = true;
+  sync.suspend(true);
+  const before = reads();
+  assert.equal(video.paused, true);
+  t.mock.timers.tick(2500);
+  sync.check();
+  assert.equal(reads(), before);
+  sync.suspend(false);
+  assert.deepEqual(visible, [true]);
+  sync.suspend(true);
+  audio.paused = false;
+  audio.currentTime = 8;
+  sync.suspend(false);
+  assert.deepEqual(visible, [true, false]);
+  assert.deepEqual(seeks, [8]);
+  assert.equal(video.paused, false);
+  assert.equal(video.load.mock.callCount(), 1);
+});
+
 test("dispose releases source, timer, events and even an already queued frame", t => {
   const { video, frame, sync, visible, errors, reads } = setup(t, true);
   const staleFrame = frame()!, before = reads();
