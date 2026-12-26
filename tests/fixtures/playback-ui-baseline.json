@@ -734,9 +734,11 @@
       "aria-hidden": "true",
       "aria-label": "沉浸播放页",
       "class": "immersive-player is-centered-mode",
+      "data-base": "normal",
+      "data-tier": "normal",
       "hidden": "",
       "id": "immersive-player",
-      "style": "--dir: 1;"
+      "style": "--dir: 1; --ratio: 1.6000; --sharp: 1560px;"
     },
     "children": [
       {
@@ -824,42 +826,50 @@
                   {
                     "tag": "div",
                     "attributes": {
-                      "class": "immersive-art-box"
+                      "class": "immersive-slot"
                     },
                     "children": [
                       {
                         "tag": "div",
                         "attributes": {
-                          "class": "immersive-art is-empty"
+                          "class": "immersive-art-box"
                         },
                         "children": [
                           {
                             "tag": "div",
                             "attributes": {
-                              "aria-hidden": "true",
-                              "class": "immersive-cover-fallback"
+                              "class": "immersive-art is-empty"
                             },
                             "children": [
                               {
-                                "tag": "svg",
+                                "tag": "div",
                                 "attributes": {
                                   "aria-hidden": "true",
-                                  "class": "ui-icon",
-                                  "fill": "none",
-                                  "focusable": "false",
-                                  "stroke": "currentColor",
-                                  "stroke-linecap": "round",
-                                  "stroke-linejoin": "round",
-                                  "stroke-width": "1.75",
-                                  "viewBox": "0 0 24 24"
+                                  "class": "immersive-cover-fallback"
                                 },
                                 "children": [
                                   {
-                                    "tag": "path",
+                                    "tag": "svg",
                                     "attributes": {
-                                      "d": "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+                                      "aria-hidden": "true",
+                                      "class": "ui-icon",
+                                      "fill": "none",
+                                      "focusable": "false",
+                                      "stroke": "currentColor",
+                                      "stroke-linecap": "round",
+                                      "stroke-linejoin": "round",
+                                      "stroke-width": "1.75",
+                                      "viewBox": "0 0 24 24"
                                     },
-                                    "children": []
+                                    "children": [
+                                      {
+                                        "tag": "path",
+                                        "attributes": {
+                                          "d": "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+                                        },
+                                        "children": []
+                                      }
+                                    ]
                                   }
                                 ]
                               }

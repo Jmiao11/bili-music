@@ -26,6 +26,9 @@ function watchResize(change: () => void): () => void {
   return () => window.removeEventListener("resize", change);
 }
 
+/** 窗口在屏幕上的位置；进出系统全屏时用它算出页面自己挪了多少。 */
+const screenOrigin = (): { x: number; y: number } => ({ x: window.screenX || 0, y: window.screenY || 0 });
+
 const reducedMotion = (): boolean => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
-export { isAndroid, isMobile, reducedMotion, watchMobile, watchResize };
+export { isAndroid, isMobile, reducedMotion, screenOrigin, watchMobile, watchResize };

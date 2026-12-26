@@ -9,12 +9,16 @@ import type { AccountCallbacks } from "../../account/account-port.ts";
 import LyricsDisplay from "./LyricsDisplay.vue";
 import LyricsEmpty from "./LyricsEmpty.vue";
 import DsHit from "../../../shared/DsHit.vue";
-import { reducedMotion as reduced, watchResize } from "../../../platform/viewport.ts";
+import { reducedMotion as reduced, screenOrigin, watchResize } from "../../../platform/viewport.ts";
 import { bindDrag, flung } from "../../../shared/drag.ts";
 import { createSpring } from "../../../shared/spring.ts";
 import CoverImage from "../../library/components/CoverImage.vue";
 import { neighborTrack } from "../../playback/neighbors.ts";
+import { createPictureClicks, createPictureFlight, fullBox, mix, mixBox as between, poseBox, type Box } from "../picture.ts";
 import { playerSheet } from "../player-sheet.ts";
+import type { StageCallbacks } from "../stage-port.ts";
+import type { StageSnapshot } from "../stage-state.ts";
+import StageOverlay from "./StageOverlay.vue";
 import { formatPlayCount, formatPubdate, normalizeDisplayTitle, parseLocalTrackIdentity, playingIdentity } from "../../../shared/track-utils.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
@@ -55,6 +59,8 @@ const props = defineProps<{
   videoCallbacks: VideoCallbacks;
   danmaku: DanmakuSnapshot;
   danmakuCallbacks: DanmakuCallbacks;
+  stage: StageSnapshot;
+  stageCallbacks: StageCallbacks;
 }>();
 
 const bv = computed(() => props.display.currentTrack.bvid);
@@ -174,7 +180,6 @@ watch(() => props.lyrics.matchPanelOpen, open => {
 /* 视频：默认关闭，没有网络时按钮说明原因。清晰度菜单从哪个按钮打开就挂在哪个按钮上。 */
 const videoOffline = computed(() => !props.videoMode.enabled && !props.videoMode.online);
 const videoLabel = computed(() => videoOffline.value ? "没有网络，看不了视频" : props.videoMode.enabled ? "关闭视频" : "视频");
-const lyricLine = computed(() => props.lyrics.lines[props.lyrics.activeIndex]?.text ?? "");
 const qualityAnchor = shallowRef<HTMLElement | null>(null);
 function chooseVideoQuality(anchor: EventTarget | null): void {
   qualityAnchor.value = anchor as HTMLElement;
@@ -189,14 +194,13 @@ function openDanmakuMenu(anchor: EventTarget | null): void {
   props.danmakuCallbacks.menu(!props.danmaku.menu);
 }
 const danmakuPlace = computed(() => {
-  const { enabled, full, source, status } = props.videoMode;
-  if (!props.danmaku.enabled || !props.display.presentation.immersiveOpen || !props.videoMode.windowShown || props.mobile && wordsOpen.value && !full) return "";
-  return enabled && (full || source) ? "video" : enabled && status === "loading" ? "" : "page";
+  const { enabled, source, status } = props.videoMode;
+  if (!props.danmaku.enabled || !props.display.presentation.immersiveOpen || !props.videoMode.windowShown || props.mobile && wordsOpen.value) return "";
+  return enabled && source ? "video" : enabled && status === "loading" ? "" : "page";
 });
 const danmakuItems = computed(() => props.danmaku.items), lyricLines = computed(() => props.lyrics.lines), hideLyrics = computed(() => props.danmaku.hideLyrics);
 const danmakuDrawn = computed(() => danmakuPlace.value !== "");
 const danmakuComments = computed(() => danmakuDrawn.value ? readableDanmaku(danmakuItems.value, lyricLines.value, hideLyrics.value) : []);
-const danmakuLayout = computed(() => [showing.value, props.lyrics.matchPanelOpen, props.lyrics.full, props.lyrics.generation, isCenteredMode.value, moving.value].join());
 
 function toggleOriginInfo(): void {
   originOpen.value = !originOpen.value;
@@ -218,9 +222,10 @@ watch(() => props.display.currentTrack.thumbnailUrl, url => {
   if (swiped && url) { covers.value = [{ id: ++layer, url, entering: false }]; return; }
   covers.value = url ? [...covers.value.slice(-1), { id: ++layer, url, entering: false }] : [];
 }, { immediate: true });
-function coverReady(id: number): void {
+function coverReady(id: number, image: HTMLImageElement): void {
   const top = covers.value.at(-1);
   if (top?.id !== id) return;
+  if (image.naturalHeight) { coverRatio.value = image.naturalWidth / image.naturalHeight; coverPixels.value = image.naturalWidth; }
   covers.value = visible.value && covers.value.length > 1 ? [...covers.value.slice(0, -1), { ...top, entering: true }] : [top];
 }
 function coverFailed(id: number): void {
@@ -231,8 +236,10 @@ function settleCover(): void { covers.value = covers.value.slice(-1).map(cover =
 /* 背景色场：每首歌的颜色从封面往外漫开，走完再撤掉下面几层。 */
 const fields = shallowRef<readonly Layer[]>([]);
 let fieldKey = "";
-watch([() => props.display.currentTrack.thumbnailUrl, visible, () => props.theme], async ([url, , theme]) => {
-  const light = theme === "light" || theme === "image" && document.documentElement.dataset.imageScheme === "light";
+/** 全屏看视频时四周总是深色，浅色主题也一样。 */
+const cinema = computed(() => props.stage.tier === "full" && props.videoMode.enabled);
+watch([() => props.display.currentTrack.thumbnailUrl, visible, () => props.theme, cinema], async ([url, , theme, dark]) => {
+  const light = !dark && (theme === "light" || theme === "image" && document.documentElement.dataset.imageScheme === "light");
   const key = `${light}:${url}`;
   if (key === fieldKey) return;
   fieldKey = key;
@@ -297,12 +304,11 @@ watch(() => props.display.presentation.immersiveOpen, open => {
 /* ---- 手机 ----
    播放页只有一张封面，位置由两个进度决定：展开了多少（playerSheet）和歌词展开了多少（words）。
    手指和点击都只改这两个值；几何只在开始时量一次，每帧只写 transform、opacity 和 clip-path。 */
-type Rect = Readonly<{ x: number; y: number; w: number; h: number; r: number }>;
-let geometry: Readonly<{ width: number; height: number; bar: Rect; slot: Rect; art: Rect; small: Rect; metaUp: number }> | null = null;
+let geometry: Readonly<{ width: number; height: number; bar: Box; slot: Box; art: Box; small: Box; metaUp: number }> | null = null;
+/** 手机上封面现在的位置；全屏从这里开始展开。 */
+let phoneBox: Box | null = null;
 const words = createSpring(paintPhone, paintPhone), slide = createSpring(paintPhone, paintPhone);
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
-const mix = (from: number, to: number, value: number) => from + (to - from) * value;
-const between = (a: Rect, b: Rect, value: number): Rect => ({ x: mix(a.x, b.x, value), y: mix(a.y, b.y, value), w: mix(a.w, b.w, value), h: mix(a.h, b.h, value), r: Math.max(0, mix(a.r, b.r, value)) });
 const part = (selector: string) => root.value?.querySelector<HTMLElement>(selector) ?? null;
 
 const neighbors = computed(() => props.mobile && visible.value ? ([-1, 1] as const).map(side => ({ side, track: neighborTrack(props.queue, !props.controls.pagesHidden, side) })) : []);
@@ -340,14 +346,14 @@ function paintPhone(): void {
   place(".lyrics-pane", (1 - wide) * 44, fade * clamp((wide - .3) / .55));
   const copy = part(".immersive-track-copy");
   if (copy) copy.style.transform = wide ? `translateX(${((g.small.w + 12) * q).toFixed(1)}px) scale(${mix(1, .74, wide).toFixed(4)})` : "";
-  // 封面始终是大图的尺寸，只缩放和裁剪，图片不拉伸。
-  const to = between(g.slot, between(g.art, g.small, q), open), scale = Math.max(to.h / g.art.h, to.w / g.art.w);
-  const inset = `${((g.art.h - to.h / scale) / 2).toFixed(2)}px ${((g.art.w - to.w / scale) / 2).toFixed(2)}px`, round = `${(to.r / scale).toFixed(2)}px`;
-  box.style.transform = `translate(${(to.x + to.w / 2 - g.art.x - g.art.w / 2 + slide.value * g.width * p).toFixed(2)}px, ${(to.y + to.h / 2 - g.art.y - g.art.h / 2).toFixed(2)}px) scale(${scale.toFixed(4)})`;
-  if (art.value) art.value.style.clipPath = `inset(${inset} round ${round})`;
+  // 全屏和进出全屏的途中，封面由 flight 决定。
+  if (tier.value === "full" || flight.moving) return;
+  const to = between(g.slot, between(g.art, g.small, q), open);
+  phoneBox = { ...to, x: to.x + slide.value * g.width * p };
+  posePicture(phoneBox, g.art);
   for (const ghost of host.querySelectorAll<HTMLElement>(".immersive-ghost")) ghost.style.visibility = slide.value ? "visible" : "hidden";
   const shade = part(".immersive-shade");
-  if (shade) Object.assign(shade.style, { inset, borderRadius: round, opacity: String(p * mix(1, .35, wide)) });
+  if (shade) shade.style.opacity = String(p * mix(1, .35, wide));
 }
 function setWords(open: boolean): void {
   wordsOpen.value = open;
@@ -369,13 +375,13 @@ function flick(velocity: number): void {
   swiped = false;
   slide.to(0, speed);
 }
-let stopDrag: (() => void) | null = null, stopResize: (() => void) | null = null;
+let stopDrag: (() => void) | null = null;
 function bindPhone(host: HTMLElement): void {
   let from = 0;
   stopDrag = bindDrag(host, {
     axis: "xy",
     start(axis, delta, target) {
-      if (props.videoMode.full || target.closest(".bili-comments, .sheet-scrim, .lyrics-match, .lyrics-toolbar-row, .lyrics-calibration-tray")) return false;
+      if (tier.value === "full" || target.closest(".bili-comments, .sheet-scrim, .lyrics-match, .lyrics-toolbar-row, .lyrics-calibration-tray")) return false;
       if (axis === "x") {
         if (wordsOpen.value || !target.closest(".immersive-art-box, .immersive-track-copy")) return false;
         measurePhone();
@@ -407,19 +413,147 @@ function bindPhone(host: HTMLElement): void {
       else playerSheet.release(props.display.presentation.immersiveOpen ? 1 : 0, 0);
     },
   });
-  stopResize = watchResize(resized);
 }
 function unbindPhone(): void {
   stopDrag?.();
   stopDrag = null;
-  stopResize?.();
-  stopResize = null;
 }
 // 根组件先按桌面挂载，手机导航接上以后才有 mobile。
 watch(() => props.mobile, on => { unbindPhone(); if (on && root.value) bindPhone(root.value); }, { flush: "post" });
-function resized(): void { if (visible.value) { measurePhone(); paintPhone(); } }
 onUnmounted(() => { unbindPhone(); words.set(0); slide.set(0); });
 watch(visible, shown => { if (shown) { measurePhone(); paintPhone(); } else { wordsOpen.value = false; words.set(0); } }, { flush: "post" });
+
+/* ---- 画面的三档 ----
+   换档时版式一步到位，画面从现在的位置用弹簧变过去，中途可以改道；歌词和按钮只在新位置淡入，不跟着反复换行。 */
+/** 手机没有大画面这一档。 */
+const tier = computed(() => props.mobile && props.stage.tier === "large" ? "normal" : props.stage.tier);
+/** 全屏时下面的版式停在来处那一档，退出时画面有地方可回。 */
+const base = computed(() => tier.value === "full" ? props.mobile ? "normal" : props.stage.back : tier.value);
+const coverRatio = shallowRef(1.6), coverPixels = shallowRef(1200), videoRatio = shallowRef(0);
+const videoShown = computed(() => props.videoMode.enabled && !!props.videoMode.source && props.videoMode.status === "shown");
+watch(() => props.videoMode.source, source => { if (!source) videoRatio.value = 0; });
+/** 框跟着画面的比例走，竖屏和超宽都不留大块空边。 */
+const ratio = computed(() => Math.min(2.6, Math.max(.5, videoShown.value && videoRatio.value || coverRatio.value)));
+/** 小封面不硬拉大：最多放到原图的 1.3 倍。视频不限。 */
+const sharp = computed(() => videoShown.value ? 9999 : Math.max(360, coverPixels.value * 1.3));
+const stageWords = computed(() => props.stage.captions && (props.lyrics.lines.length > 0 && !(props.videoMode.enabled && props.lyrics.full) || !props.videoMode.enabled && props.lyrics.plainLines.length > 0));
+const shifting = shallowRef(false);
+let changedAt = -Infinity, screenAt = { x: 0, y: 0 };
+
+function posePicture(box: Box, target: Box): void {
+  const host = part(".immersive-art-box"), shade = part(".immersive-shade"), pose = poseBox(target, box);
+  if (host) host.style.transform = pose.transform;
+  if (art.value) art.value.style.clipPath = `inset(${pose.inset} round ${pose.round})`;
+  if (shade) { shade.style.inset = pose.inset; shade.style.borderRadius = pose.round; }
+}
+const flight = createPictureFlight(posePicture, () => {
+  shifting.value = false;
+  if (props.mobile && tier.value !== "full") { measurePhone(); paintPhone(); return; }
+  part(".immersive-art-box")?.style.removeProperty("transform");
+  art.value?.style.removeProperty("clip-path");
+  const shade = part(".immersive-shade");
+  for (const property of ["inset", "border-radius", "opacity"]) shade?.style.removeProperty(property);
+}, followWindow);
+/** Windows 进出全屏时先挪窗口再改大小，两步之间没有事件，所以途中每帧都核对。 */
+function followWindow(): void {
+  const at = screenOrigin();
+  if (at.x === screenAt.x && at.y === screenAt.y) return;
+  flight.nudge({ x: screenAt.x - at.x, y: screenAt.y - at.y });
+  screenAt = at;
+}
+/** 画面排好版之后的位置，不算正在进行的变形。 */
+function pictureTarget(): Box | null {
+  const host = root.value, box = part(".immersive-art-box");
+  if (!host || !box) return null;
+  if (tier.value === "full") {
+    const next = fullBox(host.offsetWidth, host.offsetHeight, { ratio: ratio.value, words: stageWords.value, video: props.videoMode.enabled, shown: videoShown.value, sharp: sharp.value });
+    for (const [name, value] of [["x", next.x], ["y", next.y], ["w", next.w], ["h", next.h], ["r", next.r]] as const) box.style.setProperty(`--full-${name}`, `${value.toFixed(1)}px`);
+    return next;
+  }
+  if (props.mobile) { measurePhone(); return geometry?.art ?? null; }
+  let x = 0, y = 0;
+  for (let node: Element | null = box; node instanceof HTMLElement; node = node.offsetParent) { x += node.offsetLeft; y += node.offsetTop; }
+  host.style.setProperty("--picture-x", `${x}px`);
+  host.style.setProperty("--picture-y", `${y}px`);
+  return box.offsetWidth ? { x, y, w: box.offsetWidth, h: box.offsetHeight, r: Number.parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0 } : null;
+}
+function movePicture(animated: boolean, shift?: { x: number; y: number }): void {
+  if (!visible.value) return;
+  const from = props.mobile && !flight.moving && tier.value === "full" ? phoneBox : null, target = pictureTarget();
+  if (!target) return;
+  if (from && !flight.box) flight.set(from);
+  if (animated && !reduced() && !moving.value && props.display.presentation.immersiveOpen) flight.to(target, shift); else flight.set(target);
+}
+watch(tier, (now, before) => {
+  changedAt = performance.now();
+  screenAt = screenOrigin();
+  shifting.value = !reduced();
+  if (props.mobile && before !== "full" && phoneBox) flight.place(phoneBox);
+  if (now === "full") { comments(false); if (props.lyrics.matchPanelOpen) props.callbacks.closeLyricsMatchPanel(); }
+  clicks.cancel();
+  wake();
+}, { flush: "sync" });
+watch(() => [tier.value, base.value, ratio.value, sharp.value, isCenteredMode.value, stageWords.value, props.videoMode.enabled, videoShown.value], () => {
+  if (props.mobile && tier.value !== "full" && !flight.moving && performance.now() - changedAt > 50) return;
+  movePicture(true);
+}, { flush: "post" });
+watch(tier, (now, before) => {
+  props.callbacks.resumeLyricsAutoScroll();
+  if (before === "full" && now !== "full" && props.display.presentation.immersiveOpen) part(".immersive-picture-full")?.focus({ preventScroll: true });
+}, { flush: "post" });
+/** 进出系统全屏时窗口会突然变大并挪位置：画面在屏幕上的位置不变，从那里接着走。 */
+function resized(): void {
+  if (!visible.value) return;
+  const at = screenOrigin(), shift = { x: screenAt.x - at.x, y: screenAt.y - at.y }, changing = flight.moving || performance.now() - changedAt < 900;
+  screenAt = at;
+  if (props.mobile && tier.value !== "full" && !flight.moving) { measurePhone(); paintPhone(); return; }
+  movePicture(changing, changing ? shift : undefined);
+  props.callbacks.resumeLyricsAutoScroll();
+}
+let stopResize: (() => void) | null = null;
+watch(visible, shown => { stopResize?.(); stopResize = shown ? watchResize(resized) : null; if (shown) movePicture(false); else flight.stop(); }, { flush: "post" });
+onUnmounted(() => { stopResize?.(); flight.stop(); clicks.cancel(); clearTimeout(quietTimer); });
+
+const clicks = createPictureClicks(() => tier.value, (next, back) => props.stageCallbacks.go(next, back), () => { props.stageCallbacks.retreat(); });
+function pictureClicked(event: MouseEvent): void {
+  if ((event.target as HTMLElement).closest("button, input, a")) return;
+  if (props.mobile && tier.value !== "full") toggleWords(); else clicks.click(event.detail);
+}
+/** 双击画面时不选中旁边的歌词。 */
+function pressed(event: MouseEvent): void {
+  const target = event.target as HTMLElement;
+  if (event.detail > 1 && (tier.value === "full" || target.closest(".immersive-art-box")) && !target.closest("input, button")) event.preventDefault();
+}
+/** 全屏时画面以外的空白处也能双击退出。 */
+function rootClicked(event: MouseEvent): void {
+  props.callbacks.immersiveBackdrop(event);
+  if (tier.value === "full" && !(event.target as HTMLElement).closest("button, input, a, .stage-bar, .immersive-art-box")) clicks.click(event.detail);
+}
+
+/* 久未操作：全屏的按钮和大画面的次要按钮收起。暂停、菜单打开、键盘停在上面或正在拖进度时一直显示。 */
+const QUIET_MS = 2600;
+const idle = shallowRef(false), keyboard = shallowRef(false);
+let quietTimer: ReturnType<typeof setTimeout> | undefined;
+const quiet = computed(() => tier.value !== "normal" && idle.value && props.display.buttonPlaying && !keyboard.value && !props.display.isSeeking && !originOpen.value &&
+  !props.videoMode.menu && !props.danmaku.menu && !props.display.audioQualityMenu);
+function wake(): void {
+  idle.value = false;
+  clearTimeout(quietTimer);
+  if (tier.value !== "normal") quietTimer = setTimeout(() => { idle.value = true; }, QUIET_MS);
+}
+function pointed(event: PointerEvent): void { if (tier.value !== "normal" && event.pointerType !== "touch") wake(); }
+/** 触屏全屏：点一下显示，再点一下收起。 */
+function tapped(event: PointerEvent): void {
+  if (tier.value === "normal" || event.pointerType !== "touch" || (event.target as HTMLElement).closest(".stage-bar")) return;
+  if (tier.value === "large" || quiet.value) wake(); else { clearTimeout(quietTimer); idle.value = true; }
+}
+function focused(event: FocusEvent): void {
+  const target = event.target as HTMLElement;
+  keyboard.value = target.matches("button, input") && target.matches(":focus-visible");
+  wake();
+}
+const danmakuLayout = computed(() => [showing.value, props.lyrics.matchPanelOpen, isCenteredMode.value, moving.value, tier.value, stageWords.value, props.videoMode.enabled].join());
+const pictureNow = () => tier.value === "full" || flight.moving || !props.mobile ? flight.box : phoneBox;
 
 // 插槽里的文字要跟父组件同步更新。
 const vSync = {};
@@ -439,12 +573,22 @@ const vSync = {};
       'is-moving': moving,
       'is-flying': flying,
       'is-long': primaryTitle.length > 17,
-      'is-video-full': videoMode.full,
+      'has-video': videoMode.enabled,
+      'has-words': stageWords,
+      'is-quiet': quiet,
+      'is-shifting': shifting,
     }"
-    :style="{ '--dir': trackDirection(queue) }"
+    :data-tier="tier"
+    :data-base="base"
+    :style="{ '--dir': trackDirection(queue), '--ratio': ratio.toFixed(4), '--sharp': `${sharp.toFixed(0)}px` }"
     :aria-hidden="!display.presentation.immersiveOpen"
     @transitionend.self="callbacks.immersiveSettled()"
-    @click="callbacks.immersiveBackdrop($event)"
+    @mousedown="pressed"
+    @click="rootClicked"
+    @pointermove="pointed"
+    @pointerup="tapped"
+    @focusin="focused"
+    @focusout="keyboard = false"
   >
     <div class="immersive-backdrop" data-close-immersive="true" aria-hidden="true">
       <!-- 底图有十几万字符，Vue 每次更新都会重写行内样式，没换图就跳过。 -->
@@ -452,10 +596,8 @@ const vSync = {};
       <div class="immersive-dim"></div>
     </div>
 
-    <DanmakuPage v-if="danmakuPlace === 'page' && danmakuComments.length" :comments="danmakuComments" :density="danmaku.page.density" :mobile="!!mobile" :playing="display.buttonPlaying" :pulse="display.view.progressVersion" :audio="videoCallbacks.audio" :layout="danmakuLayout" />
-
-    <div class="immersive-sheet" role="dialog" aria-modal="true" aria-labelledby="immersive-title" tabindex="-1" :inert="videoMode.full || undefined">
-      <header class="immersive-header">
+    <div class="immersive-sheet" role="dialog" aria-modal="true" aria-labelledby="immersive-title" tabindex="-1">
+      <header class="immersive-header" :inert="tier === 'full' || undefined">
         <DsButton id="close-immersive-button" class="immersive-close" aria-label="收起沉浸播放页" @click="callbacks.closeImmersive()">
           <Icon name="collapse" />收起
         </DsButton>
@@ -463,8 +605,9 @@ const vSync = {};
 
       <div class="immersive-content" :class="{ 'is-centered': isCenteredMode }">
         <div class="immersive-stage">
-          <div class="immersive-art-box" :onClick="mobile ? toggleWords : undefined" :onDblclick="!mobile && videoMode.enabled ? () => videoCallbacks.full(true) : undefined">
-            <div v-if="mobile" class="immersive-shade" aria-hidden="true"></div>
+          <div class="immersive-slot">
+          <div class="immersive-art-box" @click="pictureClicked">
+            <div v-if="mobile || visible" class="immersive-shade" aria-hidden="true"></div>
             <div v-for="{ side, track } in neighbors" :key="side" class="immersive-ghost" :class="side < 0 ? 'is-previous' : 'is-next'" aria-hidden="true"><CoverImage v-if="track" :src="track.thumbnailUrl" /></div>
             <div ref="art" class="immersive-art" :class="{ 'is-empty': !covers.length }">
               <img
@@ -476,19 +619,24 @@ const vSync = {};
                 :alt="index === covers.length - 1 ? '当前歌曲封面' : ''"
                 referrerpolicy="no-referrer"
                 :src="cover.url"
-                @load="coverReady(cover.id)"
+                @load="coverReady(cover.id, $event.currentTarget as HTMLImageElement)"
                 @error="coverFailed(cover.id)"
                 @animationend="settleCover"
               />
               <div v-if="!covers.length" class="immersive-cover-fallback" aria-hidden="true">
                 <Icon name="music" />
               </div>
-              <VideoStage v-if="visible && videoMode.enabled" :video="videoMode" :callbacks="videoCallbacks" :playback="callbacks" :display="display" :title="primaryTitle" :artist="primaryArtist"
-                :poster="display.currentTrack.thumbnailUrl" :line="lyricLine" :suspended="!!mobile && wordsOpen && !videoMode.full" :danmaku="danmaku" :comments="danmakuPlace === 'video' ? danmakuComments : []" @quality="chooseVideoQuality" @danmaku="openDanmakuMenu" />
+              <VideoStage v-if="visible && videoMode.enabled" :video="videoMode" :callbacks="videoCallbacks" :display="display" :suspended="!!mobile && wordsOpen" :fixed="!!mobile && tier !== 'full'" :mobile="!!mobile"
+                :danmaku="danmaku" :comments="danmakuPlace === 'video' ? danmakuComments : []" :reserve="tier === 'full' && stageWords && !mobile ? .27 : 0" @ratio="videoRatio = $event" />
+            </div>
+            <div v-if="visible && !wordsOpen && tier !== 'full'" class="immersive-picture-tools">
+              <DsIconButton v-if="!mobile" :label="tier === 'large' ? '缩回标准大小' : '大画面'" icon="stageLarge" :active="tier === 'large'" :aria-pressed="tier === 'large'" @click="stageCallbacks.go(tier === 'large' ? 'normal' : 'large')" />
+              <DsIconButton class="immersive-picture-full" label="全屏" icon="stageFull" @click="stageCallbacks.go('full')" />
             </div>
           </div>
+          </div>
 
-          <div class="immersive-track">
+          <div class="immersive-track" :inert="tier === 'full' || undefined">
             <div class="immersive-track-copy">
               <h2 id="immersive-title" :title="primaryTitle"><span :key="primaryTitle" class="ds-slide-in">{{ primaryTitle }}</span></h2>
               <div class="immersive-byline">
@@ -549,7 +697,7 @@ const vSync = {};
             <LyricsEmpty v-else-if="visible" :model="lyrics" :callbacks="callbacks" visible />
           </div>
 
-          <div class="immersive-controls">
+          <div class="immersive-controls" :inert="tier === 'full' || undefined">
             <div class="immersive-timeline">
               <input
                 id="immersive-progress-slider"
@@ -616,6 +764,8 @@ const vSync = {};
 
         </div>
 
+        <DanmakuPage v-if="danmakuPlace === 'page' && danmakuComments.length" :comments="danmakuComments" :density="danmaku.page.density" :mobile="!!mobile" :playing="display.buttonPlaying" :pulse="display.view.progressVersion" :audio="videoCallbacks.audio" :picture="pictureNow" :full="tier === 'full'" :layout="danmakuLayout" />
+
         <div v-if="mobile && showing" class="sheet-scrim is-open" @click="comments(false)"></div>
         <CommentPanel v-if="visible && bv && interactions.bvid === bv && (showing || interactions.pages[''])"
           :key="bv" :hidden="!showing" :state="interactions" :on-interact="account.interactions" :mid="mid"
@@ -634,7 +784,9 @@ const vSync = {};
       <div class="immersive-hero-shadow"></div>
       <img class="immersive-hero-cover" referrerpolicy="no-referrer" :src="covers.at(-1)?.url" alt="" />
     </div>
+    <StageOverlay v-if="visible && tier === 'full'" :title="primaryTitle" :artist="primaryArtist" :track="`${bv}:${pageNumber}`" :quiet="quiet" :captions="stage.captions" :display="display" :playback="callbacks" :stage="stageCallbacks"
+      :video="videoMode" :video-callbacks="videoCallbacks" :video-label="videoLabel" :danmaku="danmaku" @quality="chooseVideoQuality" @danmaku="openDanmakuMenu" />
     <DanmakuMenu v-if="danmaku.menu && danmakuAnchor?.isConnected" :anchor="danmakuAnchor" :danmaku="danmaku" :video="videoMode.enabled" :callbacks="danmakuCallbacks" />
-    <VideoQualityMenu v-if="videoMode.menu && qualityAnchor?.isConnected" :key="String(videoMode.full)" :anchor="qualityAnchor" :video="videoMode" :callbacks="videoCallbacks" />
+    <VideoQualityMenu v-if="videoMode.menu && qualityAnchor?.isConnected" :anchor="qualityAnchor" :video="videoMode" :callbacks="videoCallbacks" />
   </section>
 </template>

@@ -15,14 +15,11 @@ type VideoState = {
   status: "idle" | "loading" | "shown" | "failed";
   error: string;
   menu: boolean;
-  full: boolean;
-  /** 全屏时底部显示当前这句歌词。 */
-  captions: boolean;
 };
 type VideoSnapshot = DeepReadonly<VideoState>;
 
 function initialVideoState(): VideoState {
-  return { enabled: false, online: true, windowShown: true, preference: 0, source: null, status: "idle", error: "", menu: false, full: false, captions: true };
+  return { enabled: false, online: true, windowShown: true, preference: 0, source: null, status: "idle", error: "", menu: false };
 }
 
 function createVideoActions(read: () => VideoSnapshot, commit: (state: VideoSnapshot) => void) {

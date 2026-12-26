@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { firstAfter, planPage, planVideo, positionAt, type PlacedDanmaku } from "../ui/features/danmaku/danmaku-layout.ts";
+import { firstAfter, leftAt, planPage, planVideo, textWidth, type PlacedDanmaku } from "../ui/features/danmaku/danmaku-layout.ts";
 import { readableDanmaku } from "../ui/features/danmaku/danmaku-list.ts";
 import { startDanmakuPainter } from "../ui/features/danmaku/danmaku-painter.ts";
 import { parseDanmakuPrefs } from "../ui/features/danmaku/danmaku-state.ts";
@@ -16,31 +16,38 @@ test("和歌词相同的不显示，短时间内重复的合成一条", () => {
   assert.equal(readableDanmaku(items, lines, false).length, 8, "关掉过滤后只合并");
 });
 
-/** 同一时刻的任意两条都不重叠。 */
-function assertApart(placed: readonly PlacedDanmaku[], width: number): void {
+/** 按某个画面大小画出来，同一时刻的任意两条都不重叠。 */
+function assertApart(placed: readonly PlacedDanmaku[], width: number, height: number, font: number): void {
   for (let time = 0; time < 40; time += .25) {
-    const live = placed.slice(0, firstAfter(placed, time)).filter(one => one.end > time);
-    for (const [index, one] of live.entries()) for (const other of live.slice(index + 1)) {
-      const a = positionAt(one, time), b = positionAt(other, time);
-      if (Math.abs(one.y - other.y) < Math.min(one.size, other.size) && a < width && b < width) assert.ok(a + one.width <= b + .01 || b + other.width <= a + .01, `${time}s ${one.text} / ${other.text}`);
+    const live = placed.slice(0, firstAfter(placed, time)).filter(one => one.end > time).map(one => { const own = textWidth(one.text, font * one.size); return { one, own, left: leftAt(one, time, width, own), top: (one.low ? 1 - one.y : one.y) * height }; });
+    for (const [index, a] of live.entries()) for (const b of live.slice(index + 1)) {
+      if (Math.abs(a.top - b.top) < font * .7 && a.left < width && b.left < width) assert.ok(a.left + a.own <= b.left + .5 || b.left + b.own <= a.left + .5, `${time}s ${a.one.text} / ${b.one.text}`);
     }
   }
 }
-test("弹幕很多时也不追尾不重叠，密度越高越多，位置只由时间决定", () => {
+test("弹幕很多时也不追尾不重叠；换档只是换大小，行不变", () => {
   const crowd = Array.from({ length: 900 }, (_, index) => comment(index * .04, "弹幕".repeat(1 + index % 9), { mode: index % 17 === 0 ? 5 : index % 19 === 0 ? 4 : index % 23 === 0 ? 6 : 1, weight: index % 11 }));
-  const video = (density: "low" | "mid" | "high", still = false) => planVideo(crowd, { width: 800, height: 450, scale: 1, area: .5, density, still });
-  const counts = (["low", "mid", "high"] as const).map(density => { const placed = video(density); assertApart(placed, 800); return placed.length; });
+  const video = (density: "low" | "mid" | "high", still = false) => planVideo(crowd, { aspect: 16 / 9, unit: .045, area: .5, density, still });
+  const counts = (["low", "mid", "high"] as const).map(density => {
+    const placed = video(density);
+    assertApart(placed, 640, 360, 360 * .045); assertApart(placed, 1920, 1080, 34);
+    return placed.length;
+  });
   assert.ok(counts[0] < counts[1] && counts[1] < counts[2], counts.join());
-  assert.ok(video("high", true).every(one => one.velocity === 0), "减少动态时不滚动");
-  assert.deepEqual(video("mid"), video("mid"));
+  assert.ok(video("high", true).every(one => one.move === "still"), "减少动态时不滚动");
 
-  const lanes = [{ y: 60, size: 16, speed: 46, alpha: .5, center: 400 }, { y: 110, size: 13, speed: 33, alpha: .3, center: 300 }];
-  const page = planPage(crowd, { width: 1200, lanes, density: "mid", still: false });
-  assertApart(page, 1200);
-  assert.ok(page.length > 0 && page.every(one => lanes.some(lane => lane.y === one.y)));
-  // 自己的时间到了，已经走进来一截。
-  const alone = planPage([comment(100, "你好呀")], { width: 1200, lanes, density: "low", still: false })[0];
-  assert.ok(alone.start < 100 && Math.abs(positionAt(alone, 100) - 1200 * .78) < 1);
+  const page = planPage(crowd, { density: "high", mobile: false, still: false });
+  assert.ok(page.length > 0);
+  assertApart(page, 560, 420, 17); assertApart(page, 1300, 700, 24);
+  // 自己的时间到了，已经整条走进来。
+  const alone = planPage([comment(100, "你好呀")], { density: "low", mobile: false, still: false })[0];
+  assert.ok(alone.start < 100 && leftAt(alone, 100, 600, textWidth("你好呀", 20)) + textWidth("你好呀", 20) < 600);
+});
+
+test("同一瞬间来一堆，错开进场，相邻两条不挨在一起", () => {
+  const burst = planVideo(Array.from({ length: 8 }, (_, index) => comment(10, `同时来的第${index}条`)), { aspect: 16 / 9, unit: .045, area: .5, density: "high", still: false });
+  assert.ok(burst.length >= 4);
+  burst.forEach((one, index) => { const before = burst[index - 1]; if (before) assert.ok(one.start - before.start >= .2 && Math.abs(one.y - before.y) > .08, `${one.y} ${before.y}`); });
 });
 
 /** 假画布：只记录画了什么，时钟和动画帧由测试推动。 */
@@ -59,19 +66,19 @@ function stage(t: TestContext) {
   t.after(() => { for (const name of Object.keys(globals)) Reflect.deleteProperty(globalThis, name); });
   t.mock.method(performance, "now", () => now);
   const audio = { currentTime: 0, paused: false, ended: false, playbackRate: 1 }, host = canvas();
-  const painter = startDanmakuPainter(host as unknown as HTMLCanvasElement, { audio: () => audio, original: true });
+  const painter = startDanmakuPainter(host as unknown as HTMLCanvasElement, { audio: () => audio, before: () => false, size: () => 20, spot: (one, time, own) => ({ x: leftAt(one, time, 800, own), y: 0, alpha: 1 }) });
   const step = (milliseconds: number, time: number) => { now += milliseconds; audio.currentTime = time; drawn.length = 0; const pending = [...frames.values()]; frames.clear(); for (const callback of pending) callback(now); return [...drawn]; };
   return { audio, painter, host, frames, canvases, step };
 }
-const placed = (text: string, start: number): PlacedDanmaku => ({ text, start, end: start + 8, x: 800, velocity: -100, y: 0, width: 100, size: 20, color: 0xffffff, alpha: 1 });
+const placed = (text: string, start: number): PlacedDanmaku => ({ text, start, end: start + 8, move: "left", y: 0, low: false, size: 1, speed: 0, color: 0xffffff, alpha: 1 });
 
 test("跟着声音画：暂停就停住，拖动后清屏从新位置接上，换地方接着飘", t => {
   const { audio, painter, step, frames } = stage(t), list = [placed("甲", 1), placed("乙", 5), placed("丙", 58), placed("丁", 61)];
-  painter.show({ placed: list, width: 800, height: 400, opacity: 1 });
+  painter.resize(800, 400); painter.show(list);
   assert.deepEqual(step(0, 0), []);
   for (let time = .5; time <= 6; time += .5) step(500, time);
   assert.deepEqual(step(250, 6.25), ["甲", "乙"]);
-  painter.show({ placed: list, width: 1600, height: 900, opacity: 1 });
+  painter.resize(1600, 900);
   assert.deepEqual(step(16, 6.27), ["甲", "乙"], "换大小不重新飘");
   audio.paused = true; painter.check();
   assert.deepEqual(step(16, 6.27), ["甲", "乙"]);
@@ -84,12 +91,12 @@ test("跟着声音画：暂停就停住，拖动后清屏从新位置接上，�
 
 test("关闭后停止绘制并放掉全部画布", t => {
   const { painter, step, frames, canvases } = stage(t);
-  painter.show({ placed: [placed("甲", 0)], width: 800, height: 400, opacity: 1, zones: [{ x: 0, y: 0, width: 80, height: 80, hide: 1 }] });
+  painter.resize(800, 400); painter.show([placed("甲", 0)]);
   step(250, 1);
   painter.dispose();
   assert.equal(frames.size, 0);
   assert.deepEqual(canvases.filter(one => one.width > 40), []);
-  painter.check(); painter.show({ placed: [placed("乙", 0)], width: 800, height: 400, opacity: 1 });
+  painter.check(); painter.show([placed("乙", 0)]);
   assert.equal(frames.size, 0, "关掉以后什么都不会再动");
 });
 

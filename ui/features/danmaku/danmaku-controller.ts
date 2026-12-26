@@ -12,7 +12,7 @@ const MAX_KEPT_ITEMS = 150_000;
 const update = (patch: Partial<DanmakuSnapshot>) => readApplicationStore().actions.danmaku.update(patch);
 /** 每个分 P 只取一次。null 是取过但没有结果，这次打开期间不再取。 */
 const fetched = new Map<number, DanmakuSnapshot["items"] | null>();
-let danmakuCid = 0, danmakuBusy = false, danmakuBlocked = false, danmakuFull = false;
+let danmakuCid = 0, danmakuBusy = false, danmakuBlocked = false;
 
 function currentCid({ playbackQueue, playbackSession }: ApplicationSnapshot): number {
   return activeQueueTrack(playbackQueue) ? playbackSession.currentPages[playbackQueue.currentPageIndex]?.cid ?? 0 : 0;
@@ -50,9 +50,7 @@ function reconcile(): void {
     danmakuCid = cid;
     if (danmaku.items.length) update({ items: [] });
   }
-  // 菜单挂在按钮上，按钮随播放页或全屏换了地方就收起。
-  if (danmaku.menu && (danmakuFull !== video.full || !playbackDisplay.presentation.immersiveOpen)) update({ menu: false });
-  danmakuFull = video.full;
+  if (danmaku.menu && !playbackDisplay.presentation.immersiveOpen) update({ menu: false });
   if (!danmaku.enabled || !cid || !playbackDisplay.presentation.immersiveOpen || !video.windowShown || !heard(state)) return;
   const known = fetched.get(cid);
   if (known) update({ items: known });
@@ -66,13 +64,13 @@ function save(): void {
 function initializeDanmaku(): void {
   installDanmakuCallbacks({
     toggle() {
-      const { danmaku: { enabled, menu }, video } = readApplicationStore().getState();
+      const { danmaku: { enabled, menu }, stage } = readApplicationStore().getState();
       if (!enabled) {
         danmakuBlocked = false;
         for (const [cid, items] of fetched) if (!items) fetched.delete(cid);
       }
       // 全屏时开关在菜单里，关了还能马上再打开。
-      update({ enabled: !enabled, menu: menu && video.full });
+      update({ enabled: !enabled, menu: menu && stage.tier === "full" });
       save();
     },
     menu: menu => update({ menu }),

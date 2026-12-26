@@ -35,8 +35,9 @@ test("打开才取，每个分 P 只取一次；开关视频和全屏共用一�
   await h.press("#immersive-video-button");
   assert.ok(h.find(".immersive-art .danmaku-video"));
   assert.equal(h.find(".danmaku-page"), null);
-  await h.press(".video-full-button");
-  assert.ok(h.find("#immersive-player > .video-stage .danmaku-video"));
+  const drawn = h.find(".danmaku-video");
+  await h.press(".immersive-picture-full");
+  assert.equal(h.find(".danmaku-video"), drawn, "全屏还是同一块画布");
   await h.fire(h.window, "keydown", { key: "Escape" });
   await h.press("#immersive-video-button");
   assert.ok(h.find(".danmaku-page"));

@@ -1,29 +1,14 @@
 /* 弹幕。规则见 docs/design/danmaku.md。 */
 :root #app #immersive-player {
-  /* 歌词页：在背景之上、内容之下；左右两边像从雾里进出。颜色取主题文字色。 */
-  & .danmaku-page {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    color: var(--ds-text);
-    opacity: var(--imm-in);
-    pointer-events: none;
-    -webkit-mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 9%, var(--ds-thumb) 91%, transparent);
-    mask-image: linear-gradient(90deg, transparent, var(--ds-thumb) 9%, var(--ds-thumb) 91%, transparent);
-    animation: ds-fade-in var(--ds-t-spread) var(--ds-ease);
-  }
-  /* 视频里：和画面同一个框，在按钮和提示下面。 */
+  /* 歌词页：从封面上和它周围飘过，在歌名、按钮和歌词下面一层。画布上的字自己带淡入淡出。 */
+  & .danmaku-page { position: fixed; z-index: var(--ds-z-content); inset: 0; width: 100%; height: 100%; color: var(--ds-text); opacity: var(--imm-in); pointer-events: none; animation: ds-fade-in var(--ds-t-spread) var(--ds-ease); }
+  /* 视频里：和画面同一个框，在提示和按钮下面。 */
   & .danmaku-video { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; animation: ds-fade-in var(--ds-t-slow) var(--ds-ease); }
-  /* 全屏：给底部歌词和控制栏留出位置，收起控制栏时也不下移。 */
-  & .is-full .danmaku-video { top: var(--safe-top, 0px); height: calc(100% - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 184px); }
 
   @media (max-width: 760px) {
     & .danmaku-page { transition: opacity var(--ds-t-base) var(--ds-ease); }
     &.is-moving .danmaku-page { opacity: 0; }
-    & .is-full .danmaku-video { height: calc(100% - var(--safe-top) - var(--safe-bottom) - 214px); }
     & .immersive-dock { padding-inline: var(--ds-space-5); }
-    & .video-stage .video-time { display: none; }
   }
 }
 

@@ -1,4 +1,4 @@
-/* 视频：盖在封面上的一层画面，和它的全屏。规则见 docs/design/video.md。
+/* 视频：盖在封面上的一层画面，提示和清晰度按钮。规则见 docs/design/video.md。
    颜色都压在画面上，用 --ds-on-cover-light-*，不随主题变。 */
 :root #app #immersive-player {
   & .video-stage {
@@ -14,8 +14,8 @@
   }
   /* 没对上声音之前看不见，露出下面的封面。出现时淡入，消失时立刻让开，不留上一首的画面。 */
   & .video-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; pointer-events: none; }
-  & .video-stage:not(.is-full) .video-layer { backdrop-filter: blur(24px) brightness(.55); }
-  & .video-stage:not(.is-full) .video-layer.is-filling { object-fit: cover; backdrop-filter: none; }
+  & .video-layer { backdrop-filter: blur(24px) brightness(.55); }
+  & .video-layer.is-filling { object-fit: cover; backdrop-filter: none; }
   & .video-stage.is-shown .video-layer { opacity: 1; transition: opacity var(--ds-t-slow) var(--ds-ease); }
 
   & .video-hint {
@@ -34,79 +34,12 @@
     animation: ds-fade-in var(--ds-t-slow) var(--ds-ease) var(--ds-t-hero) both;
   }
   & .video-hint .ds-btn { margin-inline-end: -8px; color: var(--ds-text); }
-  & .video-full-button { position: absolute; right: var(--ds-space-2); bottom: var(--ds-space-2); background: var(--ds-scrim-strong); color: var(--ds-text); transition: opacity var(--ds-t-base) var(--ds-ease); }
-  & .video-full-button:hover { background: var(--ds-scrim-strong); }
-  @media (hover: hover) {
-    & .immersive-art:not(:hover, :focus-within) .video-full-button { opacity: 0; }
-  }
-
   /* 清晰度和弹幕挨着音质，几个一起居中。 */
   & .immersive-time-row button:first-of-type { margin-inline-start: auto; }
   & .immersive-time-row button:last-of-type { margin-inline-end: auto; }
   & .immersive-time-row .video-quality-button.player-quality-button { background: none; font-size: var(--ds-font-micro); }
-
-  /* ---- 全屏 ---- */
-  & .video-stage.is-full { z-index: var(--ds-z-window); overflow: hidden; background: var(--ds-field-fallback); touch-action: manipulation; }
-  & .video-stage.is-idle { cursor: none; }
-  & .video-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-  & .is-shown .video-poster { opacity: 0; transition: opacity var(--ds-t-fast) var(--ds-ease) var(--ds-t-slow); }
-  & .is-full .video-hint { left: calc(var(--safe-left, 0px) + var(--ds-space-6)); top: calc(var(--safe-top, 0px) + var(--ds-space-6)); bottom: auto; }
-  & .video-caption {
-    position: absolute;
-    inset: auto var(--ds-space-6) calc(var(--safe-bottom, 0px) + 132px);
-    margin: 0;
-    font-size: var(--ds-font-lyric);
-    font-weight: var(--ds-weight-600);
-    line-height: 1.35;
-    text-align: center;
-    text-shadow: 0 1px 3px var(--ds-scrim-strong), 0 2px 14px var(--ds-scrim-strong);
-    pointer-events: none;
-    transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth);
-    animation: ds-fade-in var(--ds-t-base) var(--ds-ease);
-  }
-  & .is-idle .video-caption { transform: translateY(84px); }
-  & .video-bar {
-    position: absolute;
-    inset: auto 0 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: center;
-    gap: var(--ds-space-2) var(--ds-space-4);
-    padding: 72px var(--ds-space-8) calc(var(--safe-bottom, 0px) + var(--ds-space-4));
-    background: linear-gradient(transparent, var(--ds-scrim-strong));
-    transition: opacity var(--ds-t-slow) var(--ds-ease), transform var(--ds-spring-smooth-t) var(--ds-spring-smooth);
-  }
-  & .is-idle .video-bar { opacity: 0; transform: translateY(var(--ds-space-4)); pointer-events: none; }
-  & .video-title { display: grid; min-width: 0; }
-  & .video-title :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  & .video-title strong { font-size: var(--ds-font-body-strong); font-weight: var(--ds-weight-600); }
-  & .video-title small { color: var(--ds-text-2); font-size: var(--ds-font-caption); }
-  & .video-bar .ds-range { --track: 4px; --fill: var(--ds-text); grid-column: 1 / -1; width: 100%; }
-  & .video-bar .ds-range:is(:hover, :active, :focus-visible) { --track: 7px; }
-  & :is(.video-keys, .video-tools) { display: flex; align-items: center; gap: var(--ds-space-2); min-height: var(--ds-control-lg); }
-  & .video-tools { justify-content: flex-end; }
-  & .video-bar .ds-ib { color: var(--ds-text); }
-  & .video-tools .ds-ib:is([aria-pressed="false"], .is-off) { opacity: .55; }
-  & .video-time { font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  & .video-tools .ds-btn { color: var(--ds-text); }
-
-  @media (max-width: 760px) {
-    & .video-caption { inset-inline: var(--ds-space-4); font-size: var(--ds-font-section); bottom: calc(var(--safe-bottom, 0px) + 168px); }
-    & .is-idle .video-caption { transform: translateY(112px); }
-    & .video-bar { grid-template-columns: auto minmax(0, 1fr); padding-inline: var(--ds-space-4); }
-    & .video-title { grid-column: 1 / -1; order: -1; }
-    & :is(.video-keys, .video-tools) { gap: 0; }
-  }
-  @media (pointer: coarse) {
-    & .video-stage .ds-ib { width: var(--ds-touch); height: var(--ds-touch); }
-    & .video-tools .ds-btn { min-height: var(--ds-touch); }
-  }
 }
 /* 选不了的清晰度，下面一行写着原因。 */
 #app .player-quality-menu button[data-disabled] { background: none; opacity: .5; cursor: default; }
 /* 全屏时窗口按钮和拖动区都不该挡在画面上。 */
-body:has(#immersive-player.is-video-full) #app :is(.window-titlebar, .window-resize-layer) { visibility: hidden; }
-
-@media (prefers-reduced-motion: reduce) {
-  :root #app #immersive-player :is(.is-idle .video-bar, .is-idle .video-caption) { transform: none; }
-}
+body:has(#immersive-player[data-tier="full"]) #app :is(.window-titlebar, .window-resize-layer) { visibility: hidden; }

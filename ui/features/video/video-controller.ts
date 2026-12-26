@@ -1,7 +1,6 @@
 import { createMediaAdapter } from "../../platform/media-adapter.ts";
 import { audio } from "../../platform/main-window-refs.ts";
 import { invoke } from "../../platform/runtime-api.ts";
-import { isAndroid } from "../../platform/viewport.ts";
 import { readApplicationStore, type ApplicationSnapshot } from "../../store/application-store.ts";
 import { showPlaybackNotice } from "../playback/playback-notice.ts";
 import { installVideoCallbacks, type VideoCallbacks } from "./video-port.ts";
@@ -83,7 +82,6 @@ function reconcile(): void {
     videoKey = key;
     drop();
   }
-  if (!immersiveOpen && state.video.full) setFull(false);
   state = store.getState();
   const { enabled, online, windowShown, source, status } = state.video;
   if (!enabled || !online || !windowShown || !immersiveOpen || !heard(state)) return;
@@ -107,33 +105,10 @@ function watchWindow(): void {
   check();
 }
 
-let leaveSystemFull: (() => void) | null = null;
-/** 电脑上连同窗口一起全屏；手机只把页面铺满，方向跟着系统。 */
-function setFull(full: boolean): void {
-  if (video().full === full) return;
-  update({ full, menu: false });
-  if (isAndroid()) return;
-  const host = window.__TAURI__?.window?.getCurrentWindow?.();
-  if (!host?.setFullscreen) return;
-  leaveSystemFull?.();
-  void host.setFullscreen(full).catch(error => { console.warn("window fullscreen failed:", error); });
-  if (!full) return;
-  // 用系统的方式退出全屏（例如 macOS 的绿色按钮）时，页面跟着退出。
-  let entered = false;
-  const resized = async () => {
-    const now = await host.isFullscreen().catch(() => entered);
-    if (now) entered = true;
-    else if (entered && video().full) setFull(false);
-  };
-  window.addEventListener("resize", resized);
-  leaveSystemFull = () => { window.removeEventListener("resize", resized); leaveSystemFull = null; };
-}
-
 const callbacks: VideoCallbacks = {
   toggle(): void {
     const { enabled, online } = video();
     if (!enabled && !online) { showPlaybackNotice("没有网络，看不了视频", { kind: "info" }); return; }
-    if (enabled) setFull(false);
     update({ enabled: !enabled });
   },
   retry(): void { videoRecoveries = 0; drop(); },
@@ -143,8 +118,6 @@ const callbacks: VideoCallbacks = {
     update({ preference, menu: false });
     if (changed) drop();
   },
-  full: setFull,
-  captions(): void { update({ captions: !video().captions }); },
   audio: () => media.getObservation(),
   shown(shown: boolean): void { if (video().source) update({ status: shown ? "shown" : "loading" }); },
   healthy(): void { videoRecoveries = 0; },

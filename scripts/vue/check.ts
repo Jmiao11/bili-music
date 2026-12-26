@@ -28,6 +28,7 @@ const vueImports: Record<string, string[]> = {
   "ui/features/danmaku/components/DanmakuPage.vue": ["vue"],
   "ui/features/danmaku/components/DanmakuVideo.vue": ["vue"],
   "ui/features/video/components/VideoStage.vue": ["vue"],
+  "ui/features/immersive/components/StageOverlay.vue": ["vue"],
   "ui/features/immersive/components/LyricsDisplay.vue": ["vue"],
   "ui/features/immersive/components/LyricsMatchPanel.vue": ["vue"],
   "ui/features/immersive/components/LyricsEmpty.vue": ["vue"],

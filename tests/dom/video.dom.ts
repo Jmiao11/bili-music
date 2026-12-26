@@ -89,20 +89,30 @@ test("画面失败只露出封面，不碰声音，也不自己重试；断网�
   assert.match(h.store.getState().playbackMessages.notice.text, /没有网络/);
 });
 
-test("Esc 先退出全屏，再按才收起播放页；全屏时画面不重建", async t => {
+test("Esc 一层一层退：全屏、大画面、播放页；换档、关掉视频都不重建画面，也不重新取流", async t => {
   const h = await player(t, async () => source("full"));
   await h.hear();
   await h.press("#immersive-video-button"); await h.microtasks();
-  const layer = h.layer();
+  const layer = h.layer(), sound = h.soundCalls(), tier = () => h.node("immersive-player").dataset.tier, escape = () => h.fire(h.window, "keydown", { key: "Escape" });
   assert.ok(layer);
-  await h.press(".video-full-button");
-  assert.ok(h.doc.querySelector("#immersive-player > .video-stage.is-full"));
-  assert.equal(h.layer(), layer);
-  await h.fire(h.window, "keydown", { key: "Escape" });
-  assert.equal(h.store.getState().video.full, false);
-  assert.equal(h.store.getState().playbackDisplay.presentation.immersiveOpen, true);
-  assert.equal(h.layer(), layer);
-  await h.fire(h.window, "keydown", { key: "Escape" });
-  assert.equal(h.store.getState().playbackDisplay.presentation.immersiveOpen, false);
+  await h.press('.immersive-picture-tools [aria-label="大画面"]');
+  assert.equal(tier(), "large");
+  await h.press(".immersive-picture-full");
+  assert.equal(tier(), "full");
+  assert.ok(h.doc.querySelector(".stage-overlay"));
+  await h.press("#immersive-next-button"); await h.hear();
+  assert.equal(tier(), "full", "切歌不退出全屏");
+  const next = h.layer(), asked = h.count("prepare_video");
+  await escape(); assert.equal(tier(), "large");
+  await escape(); assert.equal(tier(), "normal");
+  assert.equal(h.layer(), next);
+  assert.equal(h.count("prepare_video"), asked);
+  assert.ok(h.soundCalls() >= sound);
+
+  await h.press(".immersive-picture-full");
+  await h.press('.stage-tools [aria-label="关闭视频"]');
+  assert.equal(tier(), "full", "关掉视频仍在全屏，换成封面和歌词");
   assert.equal(h.layer(), null);
+  await escape(); await escape();
+  assert.equal(h.store.getState().playbackDisplay.presentation.immersiveOpen, false);
 });

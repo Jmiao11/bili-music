@@ -5,8 +5,6 @@ type VideoCallbacks = {
   retry(): void;
   menu(open: boolean): void;
   choose(quality: number): void;
-  full(full: boolean): void;
-  captions(): void;
   /** 声音的时间和状态，只读。 */
   audio: VideoSyncPorts["audio"];
   shown(shown: boolean): void;
@@ -18,7 +16,7 @@ type VideoCallbacks = {
 const handlers: Partial<VideoCallbacks> = {};
 const videoCallbacks = Object.freeze<VideoCallbacks>({
   toggle: () => handlers.toggle?.(), retry: () => handlers.retry?.(), menu: open => handlers.menu?.(open),
-  choose: quality => handlers.choose?.(quality), full: full => handlers.full?.(full), captions: () => handlers.captions?.(),
+  choose: quality => handlers.choose?.(quality),
   audio: () => handlers.audio?.() ?? { currentTime: 0, paused: true, ended: false, playbackRate: 1 },
   shown: shown => handlers.shown?.(shown), healthy: () => handlers.healthy?.(), failed: code => handlers.failed?.(code),
 });

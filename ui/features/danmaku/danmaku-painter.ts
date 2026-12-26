@@ -1,29 +1,34 @@
 import { createLyricClock } from "../immersive/lyric-clock.ts";
-import { firstAfter, positionAt, type PlacedDanmaku } from "./danmaku-layout.ts";
+import type { Box } from "../immersive/picture.ts";
+import { firstAfter, type PlacedDanmaku } from "./danmaku-layout.ts";
 
-type Zone = Readonly<{ x: number; y: number; width: number; height: number; /** 擦掉多少，1 是完全不显示。 */ hide: number }>;
+/** 画法：original 是 B 站的颜色加描边；plain 用画布的文字颜色；shade 是压在封面上的白字加柔影。 */
+type Style = "original" | "plain" | "shade";
+type Spot = Readonly<{ x: number; y: number; alpha: number }>;
 type PainterPorts = {
   /** 声音的时间和状态，只读。 */
   audio(): { currentTime: number; paused: boolean; ended: boolean; playbackRate: number };
-  /** 用原来的颜色加描边；否则用画布的文字颜色，不描边。 */
-  original: boolean;
-  /** 一直在动、要让开的地方，例如正在滑动的当前句。 */
-  focus?(): Zone | null;
+  /** 每帧开始前调用一次，量现在的位置。返回 true 说明版式还在变，暂停时也要接着画。 */
+  before(): boolean;
+  /** 这条现在多大（像素）。 */
+  size(item: PlacedDanmaku): number;
+  /** 这条现在在哪里；width 是它的实际宽度。 */
+  spot(item: PlacedDanmaku, time: number, width: number): Spot;
+  /** 封面现在的位置：压在它上面的部分换成白字。不给就全部按原色画。 */
+  cover?(): Box | null;
 };
-type Plan = Readonly<{ placed: readonly PlacedDanmaku[]; width: number; height: number; opacity: number; zones?: readonly Zone[] }>;
+type Sprite = { image: HTMLCanvasElement; size: number; width: number };
 
 /** 时间一下子变了这么多，就是拖动过：清屏，从新位置接着来。 */
 const JUMP_SECONDS = 1;
 const FADE_SECONDS = .6;
 const MAX_PIXELS = 4_000_000;
-/** 遮罩画得很小再放大，边缘自然化开。 */
-const MASK_SCALE = 32;
 
 function startDanmakuPainter(canvas: HTMLCanvasElement, ports: PainterPorts) {
   const context = canvas.getContext("2d"), clock = createLyricClock();
-  const sprites = new Map<PlacedDanmaku, HTMLCanvasElement>();
-  let plan: Plan = { placed: [], width: 0, height: 0, opacity: 1 }, mask: HTMLCanvasElement | null = null;
-  let frame = 0, syncedAt = -Infinity, lastTime = NaN, since = -Infinity, ratio = 1, longest = 0, stopped = false;
+  const sprites = { original: new Map<PlacedDanmaku, Sprite>(), plain: new Map<PlacedDanmaku, Sprite>(), shade: new Map<PlacedDanmaku, Sprite>() };
+  let placed: readonly PlacedDanmaku[] = [], width = 0, height = 0, opacity = 1;
+  let changing = false, frame = 0, syncedAt = -Infinity, lastTime = NaN, since = -Infinity, ratio = 1, longest = 0, stopped = false;
 
   function sync(now: number): boolean {
     const { currentTime, paused, ended, playbackRate } = ports.audio(), playing = !paused && !ended;
@@ -33,76 +38,100 @@ function startDanmakuPainter(canvas: HTMLCanvasElement, ports: PainterPorts) {
     lastTime = currentTime;
     return playing;
   }
-  function sprite(item: PlacedDanmaku): HTMLCanvasElement {
-    const cached = sprites.get(item);
-    if (cached) return cached;
-    const image = document.createElement("canvas"), paint = image.getContext("2d"), pad = item.size * .2, style = getComputedStyle(canvas);
-    const font = `${ports.original ? 600 : 500} ${item.size}px ${style.fontFamily}`;
+  function forget(kind: Style, item: PlacedDanmaku, { image }: Sprite): void {
+    sprites[kind].delete(item);
+    image.width = image.height = 0;
+  }
+  function clear(live?: ReadonlySet<PlacedDanmaku>): void {
+    for (const kind of ["original", "plain", "shade"] as const) for (const [item, sprite] of sprites[kind]) if (!live?.has(item)) forget(kind, item, sprite);
+  }
+  /** 换档途中大小每帧在变，沿用画好的字缩放着画；停稳后按实际大小重画，保持清楚。 */
+  function sprite(kind: Style, item: PlacedDanmaku, size: number): Sprite {
+    const cached = sprites[kind].get(item);
+    if (cached && Math.abs(cached.size / size - 1) < (changing ? .3 : .01)) return cached;
+    if (cached) forget(kind, item, cached);
+    const image = document.createElement("canvas"), paint = image.getContext("2d"), pad = size * .35, look = getComputedStyle(canvas);
+    const font = `${kind === "plain" ? 500 : 600} ${size}px ${look.fontFamily}`, made = { image, size, width: 0 };
     if (paint) {
       paint.font = font;
-      image.width = Math.ceil((paint.measureText(item.text).width + pad * 2) * ratio);
-      image.height = Math.ceil(item.size * 1.5 * ratio);
+      made.width = paint.measureText(item.text).width + pad * 2;
+      image.width = Math.ceil(made.width * ratio);
+      image.height = Math.ceil(size * 1.7 * ratio);
       paint.scale(ratio, ratio);
       paint.font = font;
       paint.textBaseline = "middle";
-      const middle = item.size * .75;
-      if (ports.original) {
+      const middle = size * .85;
+      if (kind === "original") {
         const { color } = item, dark = ((color >> 16) * 299 + (color >> 8 & 255) * 587 + (color & 255) * 114) / 1000 < 48;
         paint.lineJoin = "round";
-        paint.lineWidth = Math.max(2, item.size * .13);
+        paint.lineWidth = Math.max(2, size * .13);
         paint.strokeStyle = dark ? "rgba(255,255,255,.7)" : "rgba(0,0,0,.6)";
         paint.strokeText(item.text, pad, middle);
         paint.fillStyle = `#${color.toString(16).padStart(6, "0")}`;
-      } else paint.fillStyle = style.color;
+      } else if (kind === "shade") {
+        paint.shadowColor = "rgba(0,0,0,.62)";
+        paint.shadowBlur = size * .3 * ratio;
+        paint.shadowOffsetY = ratio;
+        paint.fillStyle = "#fff";
+        paint.fillText(item.text, pad, middle);
+      } else paint.fillStyle = look.color;
       paint.fillText(item.text, pad, middle);
     }
-    sprites.set(item, image);
-    return image;
+    sprites[kind].set(item, made);
+    return made;
   }
-  function forget(item: PlacedDanmaku, image: HTMLCanvasElement): void {
-    sprites.delete(item);
-    image.width = image.height = 0;
+  function put(target: CanvasRenderingContext2D, kind: Style, item: PlacedDanmaku, size: number, { x, y, alpha }: Spot): void {
+    const { image, size: drawn, width: own } = sprite(kind, item, size), scale = size / drawn;
+    if (!image.width) return;
+    target.globalAlpha = alpha;
+    target.drawImage(image, x, changing ? y : Math.round(y * ratio) / ratio, own * scale, drawn * 1.7 * scale);
   }
   function draw(now: number): void {
     if (!context) return;
-    const { placed, width, height, opacity } = plan, time = clock.now(now);
+    const time = clock.now(now), cover = ports.cover?.(), over: [PlacedDanmaku, number, Spot][] = [], live = new Set<PlacedDanmaku>();
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
-    const end = firstAfter(placed, time), live = new Set<PlacedDanmaku>();
+    const end = firstAfter(placed, time);
     for (let index = firstAfter(placed, time - longest); index < end; index++) {
       const item = placed[index];
       if (item.end <= time || item.start < since) continue;
+      const size = ports.size(item), kind = ports.cover ? "plain" : "original", own = sprite(kind, item, size), wide = own.width * size / own.size, spot = ports.spot(item, time, wide);
       live.add(item);
-      const fade = item.velocity ? 1 : Math.min(1, (time - item.start) / FADE_SECONDS, (item.end - time) / FADE_SECONDS), image = sprite(item);
-      if (!image.width) continue;
-      context.globalAlpha = opacity * item.alpha * fade;
-      context.drawImage(image, positionAt(item, time), item.y, image.width / ratio, image.height / ratio);
+      const fade = item.move === "still" ? Math.min(1, (time - item.start) / FADE_SECONDS, (item.end - time) / FADE_SECONDS) : 1, shown = { ...spot, alpha: opacity * item.alpha * spot.alpha * fade };
+      if (shown.alpha <= .004) continue;
+      // 整行算在封面上或封面外，不把字横着切开；左右经过封面边缘时才一半一半。
+      const middle = spot.y + size * .85, covered = cover && middle > cover.y && middle < cover.y + cover.h && spot.x < cover.x + cover.w && spot.x + wide > cover.x;
+      if (!covered) { put(context, kind, item, size, shown); continue; }
+      over.push([item, size, shown]);
+      if (spot.x >= cover.x && spot.x + wide <= cover.x + cover.w) continue;
+      context.save();
+      context.beginPath();
+      context.rect(0, 0, cover.x, height);
+      context.rect(cover.x + cover.w, 0, width, height);
+      context.clip();
+      put(context, kind, item, size, shown);
+      context.restore();
     }
-    for (const [item, image] of sprites) if (!live.has(item)) forget(item, image);
+    if (cover && over.length) {
+      context.save();
+      context.beginPath();
+      context.rect(cover.x, 0, cover.w, height);
+      context.clip();
+      for (const [item, size, spot] of over) put(context, "shade", item, size, spot);
+      context.restore();
+    }
     context.globalAlpha = 1;
-    if (!live.size) return;
-    context.globalCompositeOperation = "destination-out";
-    if (mask) context.drawImage(mask, 0, 0, width, height);
-    const focus = ports.focus?.();
-    if (focus) erase(context, focus);
-    context.globalCompositeOperation = "source-over";
-  }
-  /** 上下两边化开，中间完全擦掉。 */
-  function erase(target: CanvasRenderingContext2D, { x, y, width, height, hide }: Zone): void {
-    const soft = Math.min(.45, 14 / Math.max(1, height)), fill = target.createLinearGradient(0, y, 0, y + height);
-    for (const [at, alpha] of [[0, 0], [soft, hide], [1 - soft, hide], [1, 0]] as const) fill.addColorStop(at, `rgba(0,0,0,${alpha})`);
-    target.fillStyle = fill;
-    target.fillRect(x, y, width, height);
+    clear(live);
   }
   function tick(now: number): void {
     frame = 0;
     if (stopped) return;
     const playing = now - syncedAt >= 250 ? sync(now) : !ports.audio().paused;
+    changing = ports.before();
     draw(now);
-    if (playing && plan.placed.length) frame = requestAnimationFrame(tick);
+    if ((playing || changing) && placed.length) frame = requestAnimationFrame(tick);
   }
-
-  /** 播放、暂停、拖动之后马上重画一次；播放中会接着画下去。 */
+  /** 播放、暂停、拖动、换档之后调用；播放中和版式还在变时会接着画下去。 */
   function check(): void {
     if (stopped) return;
     sync(performance.now());
@@ -111,37 +140,39 @@ function startDanmakuPainter(canvas: HTMLCanvasElement, ports: PainterPorts) {
 
   return {
     check,
-    /** 换一批，或换了大小、设置。正在飘的按同一时间接着画。 */
-    show(next: Plan): void {
+    /** 换一批。正在飘的按同一时间接着画。 */
+    show(next: readonly PlacedDanmaku[]): void {
       if (stopped) return;
-      const { width, height, zones = [] } = next;
-      for (const [item, image] of sprites) forget(item, image);
-      plan = next;
-      longest = next.placed.reduce((most, item) => Math.max(most, item.end - item.start), 0);
+      clear();
+      placed = next;
+      longest = next.reduce((most, item) => Math.max(most, item.end - item.start), 0);
+      check();
+    },
+    fade(next: number): void { opacity = next; check(); },
+    /** 画布换大小会被清空，马上补画，不闪。 */
+    resize(nextWidth: number, nextHeight: number): void {
+      if (stopped) return;
+      width = nextWidth;
+      height = nextHeight;
+      const before = ratio;
       ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / Math.max(1, width * height)));
+      if (ratio !== before) clear();
       const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
-      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) { canvas.width = pixelWidth; canvas.height = pixelHeight; }
-      mask = null;
-      if (zones.length && width && height) {
-        mask = document.createElement("canvas");
-        mask.width = Math.max(1, Math.round(width / MASK_SCALE));
-        mask.height = Math.max(1, Math.round(height / MASK_SCALE));
-        const paint = mask.getContext("2d");
-        paint?.scale(mask.width / width, mask.height / height);
-        for (const zone of zones) { if (paint) { paint.fillStyle = `rgba(0,0,0,${zone.hide})`; paint.fillRect(zone.x, zone.y, zone.width, zone.height); } }
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+        if (placed.length) { const now = performance.now(); sync(now); changing = ports.before(); draw(now); }
       }
       check();
     },
     dispose(): void {
       stopped = true;
       if (frame) cancelAnimationFrame(frame);
-      for (const [item, image] of sprites) forget(item, image);
-      plan = { placed: [], width: 0, height: 0, opacity: 1 };
-      mask = null;
+      clear();
+      placed = [];
       canvas.width = canvas.height = 0;
     },
   };
 }
 
 export { startDanmakuPainter };
-export type { Zone };

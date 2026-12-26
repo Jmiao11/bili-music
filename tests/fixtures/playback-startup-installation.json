@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 237,
+  "firstTrackchange": 243,
   "sequence": [
     {
       "action": "listen",
@@ -826,6 +826,12 @@
     },
     {
       "action": "listen",
+      "target": "div",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
       "target": "#immersive-favorite-button",
       "type": "click",
       "options": null
@@ -905,7 +911,37 @@
     {
       "action": "listen",
       "target": "#immersive-player",
+      "type": "mousedown",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#immersive-player",
       "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#immersive-player",
+      "type": "pointermove",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#immersive-player",
+      "type": "pointerup",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#immersive-player",
+      "type": "focusin",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#immersive-player",
+      "type": "focusout",
       "options": null
     },
     {

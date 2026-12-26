@@ -6,6 +6,7 @@ import { closePagesModal } from "../features/pages/video-pages.ts";
 import { queueDrawerCallbacks, readQueueDrawerStage } from "../features/playback/queue-drawer.ts";
 import { playbackCallbacks } from "../features/playback/root-playback.ts";
 import { danmakuCallbacks } from "../features/danmaku/danmaku-port.ts";
+import { stageCallbacks } from "../features/immersive/stage-port.ts";
 import { videoCallbacks } from "../features/video/video-port.ts";
 import { openSettings, setActiveView } from "../features/settings/appearance.ts";
 import type { SettingsCategory } from "../features/settings/settings-state.ts";
@@ -53,7 +54,7 @@ function closeTopLayer(run = true): boolean {
     [audioQualityMenu, playbackCallbacks.qualityClose],
     [state.danmaku.menu, () => danmakuCallbacks.menu(false)],
     [state.video.menu, () => videoCallbacks.menu(false)],
-    [state.video.full, () => videoCallbacks.full(false)],
+    [state.stage.tier === "full", stageCallbacks.retreat],
     [modalStages.pages.open, closePagesModal],
     [modalStages.library.open, closeLibraryModal],
     [Boolean(state.interactions.dialog), () => state.interactions.dialog && accountCallbacks.interactions.closeDialog()],
@@ -63,6 +64,7 @@ function closeTopLayer(run = true): boolean {
     [queue.open, queueDrawerCallbacks.close],
     [presentation.immersiveOpen && state.interactions.open, () => accountCallbacks.interactions.comments(state.interactions.bvid, false)],
     [presentation.immersiveOpen && state.lyricsDisplay.matchPanelOpen, playbackCallbacks.closeLyricsMatchPanel],
+    [presentation.immersiveOpen && state.stage.tier === "large", stageCallbacks.retreat],
     [presentation.immersiveOpen, playbackCallbacks.closeImmersive],
   ];
   if (closeTopSheet(run)) return true;
