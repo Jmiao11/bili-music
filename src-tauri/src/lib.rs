@@ -19,6 +19,7 @@ mod main_window;
 mod mini_hover;
 mod mini_player;
 mod mobile;
+mod playback_android;
 mod proxy;
 mod ranking;
 mod resolve;
@@ -109,7 +110,9 @@ pub fn run() {
 
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(mobile::android::plugin());
+    let builder = builder
+        .plugin(mobile::android::plugin())
+        .plugin(playback_android::android::plugin());
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -172,6 +175,10 @@ pub fn run() {
             mini_player::restrict_mini_commands(tauri::generate_handler![
                 main_window::main_window_ready,
                 mobile::set_system_bars,
+                playback_android::playback_remote,
+                playback_android::playback_snapshot,
+                playback_android::playback_watch,
+                playback_android::merge_playback_journal,
                 diagnostics::record_frontend_error,
                 diagnostics::export_diagnostics,
                 fav_import::read_public_favorite_page,
@@ -302,8 +309,15 @@ pub fn run() {
                 library::sync::clear_sync_credentials
             ]),
         ))
-        .run(tauri::generate_context!())
-        .expect("failed to run Tauri application");
+        .build(tauri::generate_context!())
+        .expect("failed to run Tauri application")
+        .run(|_app, _event| {
+            // 界面被划掉后 Tauri 会用 exit() 结束进程，图形驱动还有线程在用，析构时会崩溃。资料都是即时写盘的，直接结束即可。
+            #[cfg(target_os = "android")]
+            if matches!(_event, tauri::RunEvent::Exit) {
+                mobile::android::quit();
+            }
+        });
 }
 
 #[cfg(test)]

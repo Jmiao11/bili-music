@@ -3,7 +3,7 @@ import {draftBindings} from "../platform/draft-ports.ts";
 import {createShellProjection} from "./shell-projection.ts";
 import {readShellStages,readSidebarPresentation,readMaximizedPresentation} from "./shell-stages.ts";
 import { beforeMobileRender, readMobile } from "./mobile-nav.ts";
-import { installPresentationRender, presentationRendered } from "./presentation-refresh.ts";
+import { installPresentationRender } from "./presentation-refresh.ts";
 import { readDynamicBackgroundPresentation, readImageForegroundPresentation } from "../features/settings/dynamic-background.ts";
 import { pageCallbacks, projectHomeControls } from "./root-controls.ts";
 import { createModalProjection, libraryCallbacks, pagesCallbacks } from "./root-modals.ts";
@@ -61,7 +61,6 @@ function renderSnapshot(snapshot: ApplicationSnapshot): void {
   render(h(App, { mobile: readMobile(), drawer, drawerCallbacks:queueDrawerCallbacks, contextMenu, batchBar, mainWindowRefs,draftBindings,shell:projectShell(snapshot, window.Date.now(), readLibraryFilter(snapshot)), stages:readShellStages(),sidebar:readSidebarPresentation(),maximized:readMaximizedPresentation(),background:readDynamicBackgroundPresentation(),foreground:readImageForegroundPresentation(drawer.stage.open), modals, libraryCallbacks, pagesCallbacks, settingsCallbacks, settingsControls:projectSettingsControls(snapshot.settings,document.documentElement.dataset.platform),homeControls: projectHomeControls(snapshot.home), pageCallbacks, snapshot, callbacks: playbackCallbacks, collectionCallbacks, accountCallbacks, lists, playback: projectRootPlayback(snapshot) }), host);
   syncQueueDrawer(drawer);
   if (pageFocus) pagesModalClose?.focus({preventScroll:true});
-  presentationRendered();
 }
 const DISCOVERY_CHANNEL_CACHE_KEY = "bilibili-music.discovery-channels.v1";
 const UPDATE_CHECK_CACHE_KEY = "bilibili-music.update-check.v1";

@@ -591,11 +591,25 @@ button.ds-chip:active { transform: scale(.92); }
   background: var(--ds-accent);
 }
 
-@media (pointer: coarse) {
+/* 平板用桌面布局：外观和占位不变，只把能点到的范围扩到 44px。 */
+@media (min-width: 761px) and (pointer: coarse) {
+  :where(.ds-btn, .ds-ib, .ds-select, .ds-menu-trigger, .player-quality-button, .ds-seg button, .ds-swatch, .ds-switch) { position: relative; }
+  :is(.ds-btn, .ds-ib, .ds-select, .ds-menu-trigger, .player-quality-button, .ds-seg button, .ds-swatch, .ds-switch)::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc(50% - var(--ds-touch) / 2));
+  }
+  .ds-option { min-height: var(--ds-touch); }
+  /* 滑块画在轨道上，多出来的高度用负外边距抵掉。 */
+  .ds-range { height: var(--ds-touch); margin-block: calc((var(--ds-range-height, 16px) - var(--ds-touch)) / 2); }
+}
+@media (max-width: 760px) and (pointer: coarse) {
   :is(.ds-btn, .ds-ib, .ds-select, .ds-menu-trigger, .player-quality-button, .ds-option, .ds-seg button, .ds-swatch, .ds-range, .ds-switch) {
     min-width: var(--ds-touch);
     min-height: var(--ds-touch);
   }
+}
+@media (pointer: coarse) {
   #app .ds-input { min-width: var(--ds-touch); min-height: var(--ds-touch); }
   .track-menu-item { min-height: var(--ds-touch); }
   .track-batch-bar .ds-btn { min-height: var(--ds-touch); }

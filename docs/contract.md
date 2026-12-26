@@ -189,6 +189,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `read_public_favorite_page` | `ImportPage` | DTO；`import-page.json`；不需要额外 fixture |
 | `create_imported_playlist` | `Playlist` | DTO；`playlist.json`；不需要额外 fixture |
 | `set_taskbar_playback_state` | `null` | null；不需要额外 fixture |
+| `playback_remote`、`playback_snapshot`、`playback_watch`、`merge_playback_journal` | 见 `RemotePlaybackSnapshot` | 只有安卓会调用，电脑上返回错误；状态由事件 `playback-remote` 推送 |
 | `set_system_bars` | `null` | 状态栏和手势条图标的深浅，只有安卓会调用；不需要额外 fixture |
 | `open_mini_player` | `null` | null；不需要额外 fixture |
 | `mini_player_ready` | `null` | null；不需要额外 fixture |

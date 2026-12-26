@@ -93,6 +93,14 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 文件夹封面的尺寸端口在 `ui/platform/cover-size.ts`。组件指令在挂载及更新后读取占位盒宽度和设备像素比，按档位请求缩略图。隐藏视图使用布局标称宽度，打开时复测。该端口只读，不注册尺寸监听。
 
 
+## 安卓播放
+
+声音在播放服务里，页面上的 `#audio` 从不加载。`platform/remote-audio.ts` 把这个元素的 `currentTime`、`paused`、`play()` 等换成播放服务的状态，照常派发 `timeupdate`、`play`、`pause`，所以进度条、歌词和 `media-adapter` 不分平台。不派发 `ended` 和 `error`：切歌和出错由播放服务处理。
+
+- `features/playback/remote-playback.ts` 的 `remote(指令)` 在安卓上发给播放服务并返回 true，电脑上返回 false、照常往下走。`playback-core.ts` 的每个播放入口开头都先问它。
+- 队列只在 `queueRevision` 变化时整份取一次，换进 store 后走和电脑一样的换歌通知。界面不提前改队列。
+- 它不能被 `root-mount.ts` 挂载之前就加载的模块引用，否则启动顺序会变；队列抽屉通过 `installQueueDrawerPlayback` 的端口调用。
+
 ## 手机端
 
 手机端不是另一套前端。宽度不超过 760px 时，`app/mobile-nav.ts` 开始工作，桌面端它什么都不做，`mobile` 为空，手机专用的组件也不渲染。
@@ -101,7 +109,7 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 - **渲染前留副本。** 几个页面共用同一个 section，动画需要旧页面，所以 `root-mount.ts` 在渲染前调用 `beforeMobileRender`，键要变时复制旧页面。一次操作可能连着提交几次，等这一轮提交完再比较。副本放在 `.page-copies`，不能操作，动画结束就移除。
 - **合集**切走时会关闭，切回来用 `collection.resume` 恢复成离开时的样子，连同原来的版本号（正在播放的高亮靠它认出是同一次打开），不重新请求。版本号会重复出现，所以每次加载另有序号，只认最新一次；离开时没加载完的那一页，请求还在路上就接着等，照样接进播放队列。
 - **动画期间少惊动页面。** 每帧都变的 CSS 变量要注册成不继承，否则整页元素跟着重算；底图这类很长的行内样式用 `v-memo` 或字符串，Vue 每次更新都会重写对象写法的样式。
-- **系统返回键**：还有能关的一层时，在浏览历史里垫一条记录；收到 `popstate` 先关一层再补上。没有可关的就不垫，交给系统退出。关闭顺序在 `closeTopLayer`。
+- **系统返回键**：安卓的 `MainActivity` 每次发一个 `bili-back` 事件直接问网页，网页关掉了一层就拦下，没拦就退到后台。不靠浏览历史，因为 WebView 会跳过没有点击时加进去的记录。关闭顺序在 `closeTopLayer`；平板横屏没有页面栈，由 `closeWidePage` 回上一级和首页。
 
 | 文件 | 内容 |
 | --- | --- |

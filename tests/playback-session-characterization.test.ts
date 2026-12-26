@@ -167,7 +167,7 @@ async function fixture({ count = 3, pageCount = 1, normalization = false, cacheR
     console: { error() {}, warn() {}, debug() {} }, document: { querySelectorAll: () => [] }, localStorage: { getItem: () => null },
     getSearchSnapshot: () => ({ requestVersion: 0, results: [] }), getLibrarySnapshot: () => store.getState().library, clearLibraryUnavailable: () => false,
     markLibraryUnavailable() {}, renderLibraryViews() {}, renderSearchResults() {}, updateLibraryHighlights() {},
-    clearPlaybackNotice() {}, notReady: () => false, showPlaybackNotice: (text: string) => { notices.push(text); void windowNode.fire("bilibili-music-notice-change"); }, setSearchPlaybackBusy() {},
+    clearPlaybackNotice() {}, remote: () => false, isAndroid: () => false, showPlaybackNotice: (text: string) => { notices.push(text); void windowNode.fire("bilibili-music-notice-change"); }, setSearchPlaybackBusy() {},
     resetSearchForBv: () => 0, recognizeSearchBv() {}, runSearch() {}, openCurrentPagesModal: () => events.push("open-pages"),
     isLoudnessNormalizationEnabled: () => normalization, setNormalizationGain: (gain: number) => gains.push(gain) });
   for (const declaration of moduleDeclarations(source, "ui/features/playback/playback-core.ts")) if (declaration.kind === "import" && /(?:state|policy|selection|utils|view|projection)\.ts$/.test(declaration.specifier)) Object.assign(context, await import(pathToFileURL(path.join(ui, "features/playback", declaration.specifier)).href));

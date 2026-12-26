@@ -675,6 +675,7 @@ mod tests {
             ("diagnostics.rs", "report_at"), // Reading logs/ for a user-requested export.
             ("diagnostics.rs", "export_diagnostics"), // User-selected text output.
             ("http.rs", "read_roots"),       // Android system CA certificates, read-only.
+            ("playback_android.rs", "debug_port"), // 调试包只读回环测试端口。
             ("search.rs", "read_netscape_cookies"), // External cookie file, not stored application data.
             ("library/backup.rs", "export_to_path"), // User-selected ZIP output, outside snapshot lock.
             ("library/backup.rs", "import_data_blocking"), // User-selected ZIP input, decompressed outside lock.

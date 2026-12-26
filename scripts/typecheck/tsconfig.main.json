@@ -79,6 +79,8 @@
     "../../ui/features/playback/playback-notice.ts",
     "../../ui/features/playback/playback-messages.ts",
     "../../ui/features/home/home.ts",
+    "../../ui/features/playback/remote-playback.ts",
+    "../../ui/platform/remote-audio.ts",
     "../../ui/features/library/library-ui.ts",
     "../../ui/features/tracks/track-list-ui.ts",
     "../../ui/features/pages/pages-ui-state.ts",

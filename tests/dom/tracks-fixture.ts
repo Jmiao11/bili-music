@@ -71,9 +71,10 @@ async function fixture(options: { /** 按安卓系统启动，和宽度无关。
   for (const name of [".local-data", "cookies.txt", "tools"]) if (fs.existsSync(path.join(root, name))) throw Error("Runtime data in library fixture: " + name);
   const dom = new JSDOM(fs.readFileSync(path.join(source, "index.html"), "utf8"), { url: "http://127.0.0.1/" });
   const window = dom.window as typeof dom.window & { CompositionEvent: typeof CompositionEvent; InputEvent: typeof InputEvent; CustomEvent: typeof CustomEvent; MutationObserver: typeof MutationObserver };
+  const widthChanges: (() => void)[] = [];
   if (options.android) Object.defineProperty(window.navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (Linux; Android 14; wv) Chrome/113.0" });
   if (options.innerWidth) Object.defineProperty(window, "innerWidth", { configurable: true, value: options.innerWidth });
-  if (options.playback) Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+  if (options.playback) Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener: (_: string, change: () => void) => { widthChanges.push(change); }, removeEventListener() {} }) });
   if (options.trackColumns !== undefined) window.localStorage.setItem("bilibili-music.track-columns", options.trackColumns);
   if (options.saved) window.localStorage.setItem("bilibili-music.last-search", options.saved);
   const prepareRootInputs = () => {
@@ -136,7 +137,7 @@ async function fixture(options: { /** 按安卓系统启动，和宽度无关。
   }
   Object.defineProperty(window, "IntersectionObserver", { value: Observer, configurable: true });
   Object.defineProperty(window, "__TAURI__", { value: { core: { invoke(command: string, args: Record<string, unknown> = {}) { calls.push({ command, args }); const value=reply(command,args); return ["get_music_ranking","get_saved_recommendations","get_recommendations"].includes(command)?value.then(result=>feedReply(command,args,result,epoch+now)):value; } }, event: { async listen(name: string, callback: (event:{payload?:unknown})=>void) {
-    if (options.settingsPrivacy) ipcListeners.set(name,callback);
+    if (options.settingsPrivacy || options.android) ipcListeners.set(name,callback);
     platform.push({ operation: "tauri.listen", detail: name });
     return () => {
       if (ipcListeners.get(name) === callback) ipcListeners.delete(name);
@@ -201,6 +202,8 @@ async function fixture(options: { /** 按安卓系统启动，和宽度无关。
     await microtasks(); const searchStateReads = calls.filter(call => call.command === "get_search_state").length;
     calls.length = 0; platform.length = 0;
     return { ...modules, searchStateReads, clock:()=>epoch+now, renderCounts, rowRenders, cardRenders, ipcListeners, emissions, window, doc, calls, listeners, platform, regions, warnings, fire, raf, microtasks, dispose, timers, observed, played, queueUpdates: () => queueUpdates, reply(next: Reply) { reply = next; },
+      /** 转屏：换宽度并通知版式。 */
+      resize(innerWidth: number) { Object.defineProperty(window, "innerWidth", { configurable: true, value: innerWidth }); for (const change of widthChanges) change(); },
       visible(target: Element) { intersection([{ target, isIntersecting: true }]); },
       async advance(milliseconds: number) {
         const end = now + milliseconds;

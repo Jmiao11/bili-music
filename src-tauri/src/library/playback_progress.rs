@@ -50,9 +50,9 @@ pub(crate) struct VideoProgress {
 }
 
 #[derive(Deserialize, Serialize)]
-struct ProgressFile {
-    version: u64,
-    videos: BTreeMap<String, VideoProgress>,
+pub(crate) struct ProgressFile {
+    pub(crate) version: u64,
+    pub(crate) videos: BTreeMap<String, VideoProgress>,
 }
 
 impl Default for ProgressFile {
@@ -105,7 +105,7 @@ fn valid_position(position: f64, duration: f64) -> bool {
     position.is_finite() && duration.is_finite() && position >= 0.0 && duration >= position
 }
 
-fn read_at(guard: &StorageGuard, path: &Path) -> Result<ProgressFile, &'static str> {
+pub(crate) fn read_at(guard: &StorageGuard, path: &Path) -> Result<ProgressFile, &'static str> {
     let bytes = match storage::read(guard, path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(ProgressFile::default()),
@@ -193,7 +193,7 @@ impl ProgressFile {
         }
     }
 
-    fn apply(&mut self, change: ProgressChange, now: u64) -> Result<bool, &'static str> {
+    pub(crate) fn apply(&mut self, change: ProgressChange, now: u64) -> Result<bool, &'static str> {
         match change {
             ProgressChange::Checkpoint {
                 bvid,

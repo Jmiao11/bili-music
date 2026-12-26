@@ -403,7 +403,7 @@ function normalizeVideoPage(page: Partial<CommandContract.VideoPage & CommandCon
   };
 }
 
-function buildDisplayTrack(video: TrackInput | null | undefined, info: CommandContract.AudioResponse, page: CommandContract.VideoPage | null) {
+function buildDisplayTrack(video: TrackInput | null | undefined, info: Pick<CommandContract.AudioResponse, "title" | "uploader" | "thumbnailUrl" | "durationSeconds">, page: CommandContract.VideoPage | null) {
   const base = normalizeTrack(video);
   if (!page) {
     return null;

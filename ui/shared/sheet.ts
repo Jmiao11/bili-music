@@ -87,9 +87,10 @@ function registerSheet(close: () => void): () => void {
   openSheets.push(close);
   return () => { const index = openSheets.indexOf(close); if (index >= 0) openSheets.splice(index, 1); };
 }
-function closeTopSheet(run = true): boolean {
-  if (run) openSheets.at(-1)?.();
-  return openSheets.length > 0;
+function closeTopSheet(): boolean {
+  const close = openSheets.at(-1);
+  close?.();
+  return Boolean(close);
 }
 
 export { closeTopSheet, openSheet, registerSheet, vSheet };

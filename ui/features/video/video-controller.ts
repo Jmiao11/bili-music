@@ -1,8 +1,10 @@
 import { createMediaAdapter } from "../../platform/media-adapter.ts";
 import { audio } from "../../platform/main-window-refs.ts";
 import { invoke } from "../../platform/runtime-api.ts";
+import { isAndroid } from "../../platform/viewport.ts";
 import { readApplicationStore, type ApplicationSnapshot } from "../../store/application-store.ts";
 import { showPlaybackNotice } from "../playback/playback-notice.ts";
+import { remoteHeard } from "../playback/remote-playback.ts";
 import { installVideoCallbacks, type VideoCallbacks } from "./video-port.ts";
 import { activeQueueTrack } from "../playback/playback-queue-state.ts";
 
@@ -25,6 +27,7 @@ function trackKey({ playbackQueue, account }: ApplicationSnapshot): string {
 
 /** 这首歌的声音已经真正播出来过。 */
 function heard({ playbackSession, playbackRequest }: ApplicationSnapshot): boolean {
+  if (isAndroid()) return remoteHeard();
   const { activeAudioVersion, requestVersion } = playbackRequest;
   return activeAudioVersion >= 0 && activeAudioVersion === requestVersion && playbackSession.playingAudioVersion === activeAudioVersion;
 }

@@ -311,6 +311,12 @@ select {
   padding-left: 96px;
 }
 
+/* 音量用系统的按键调，页面上的滑条在安卓不起作用。 */
+:root[data-platform="android"] .volume-control { display: none; }
+
+/* 右边没有窗口按钮，搜索框离屏幕边留一点。 */
+:root[data-platform="android"] .window-titlebar-trailing { padding-right: var(--ds-space-4); }
+
 /* 安卓没有窗口：最小化、最大化、关闭、小窗和拖边都不出现，和屏幕宽度无关。 */
 :root[data-platform="android"] :is(.window-utility-controls, .window-resize-layer) {
   display: none;

@@ -418,8 +418,18 @@ function unbindPhone(): void {
   stopDrag?.();
   stopDrag = null;
 }
+/** 平板转到横屏后没人再写竖屏的行内样式，不清掉的话播放页停在收起时的透明，再打开是空白。 */
+function clearPhone(): void {
+  wordsOpen.value = false;
+  words.set(0);
+  slide.set(0);
+  phoneBox = null;
+  for (const element of [root.value, ...[".immersive-header", ".immersive-controls", ".immersive-track", ".immersive-track-copy", ".immersive-brief", ".lyrics-pane"].map(part)])
+    for (const property of ["clip-path", "opacity", "transform", "visibility"]) element?.style.removeProperty(property);
+  if (!flight.moving) restPicture();
+}
 // 根组件先按桌面挂载，手机导航接上以后才有 mobile。
-watch(() => props.mobile, on => { unbindPhone(); if (on && root.value) bindPhone(root.value); }, { flush: "post" });
+watch(() => props.mobile, (on, before) => { unbindPhone(); if (on && root.value) bindPhone(root.value); else if (before) clearPhone(); }, { flush: "post" });
 onUnmounted(() => { unbindPhone(); words.set(0); slide.set(0); });
 watch(visible, shown => { if (shown) { measurePhone(); paintPhone(); } else { wordsOpen.value = false; words.set(0); } }, { flush: "post" });
 
@@ -446,13 +456,16 @@ function posePicture(box: Box, target: Box): void {
   if (art.value) art.value.style.clipPath = `inset(${pose.inset} round ${pose.round})`;
   if (shade) { shade.style.inset = pose.inset; shade.style.borderRadius = pose.round; }
 }
-const flight = createPictureFlight(posePicture, () => {
-  shifting.value = false;
-  if (props.mobile && tier.value !== "full") { measurePhone(); paintPhone(); return; }
+function restPicture(): void {
   part(".immersive-art-box")?.style.removeProperty("transform");
   art.value?.style.removeProperty("clip-path");
   const shade = part(".immersive-shade");
   for (const property of ["inset", "border-radius", "opacity"]) shade?.style.removeProperty(property);
+}
+const flight = createPictureFlight(posePicture, () => {
+  shifting.value = false;
+  if (props.mobile && tier.value !== "full") { measurePhone(); paintPhone(); return; }
+  restPicture();
 }, followWindow);
 /** Windows 进出全屏时先挪窗口再改大小，两步之间没有事件，所以途中每帧都核对。 */
 function followWindow(): void {

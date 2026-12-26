@@ -32,13 +32,16 @@ private fun webViewReady(context: Context): Boolean =
 
 /** 系统创建主界面之前先看 WebView 版本，太旧就换成提示页，Rust 和网页都不会启动。 */
 class AppFactory : AppComponentFactory() {
-  private lateinit var application: Application
+  companion object {
+    // 刚开机或组件更新时，系统会中途换一个新的 AppFactory，但不再创建应用，所以不能只存在实例里。
+    private var application: Application? = null
+  }
 
   override fun instantiateApplicationCompat(cl: ClassLoader, className: String): Application =
     super.instantiateApplicationCompat(cl, className).also { application = it }
 
   override fun instantiateActivityCompat(cl: ClassLoader, className: String, intent: Intent?): Activity =
-    if (className == MainActivity::class.java.name && !webViewReady(application)) UpdateWebViewActivity()
+    if (className == MainActivity::class.java.name && application?.let(::webViewReady) == false) UpdateWebViewActivity()
     else super.instantiateActivityCompat(cl, className, intent)
 }
 

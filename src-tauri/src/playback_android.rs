@@ -1,0 +1,748 @@
+use serde_json::Value;
+
+#[cfg(any(target_os = "android", test))]
+fn playback_runtime() -> tokio::runtime::Runtime {
+    // JNI 返回后仍要处理服务端的断开通知，否则下一首会复用已经关闭的连接。
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+#[cfg(not(target_os = "android"))]
+const UNSUPPORTED: &str = "只有安卓支持系统播放服务";
+
+#[tauri::command]
+pub(crate) async fn playback_remote(command: Value) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return android::call("remote", command).await;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = command;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn playback_snapshot() -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    return android::call("snapshot", serde_json::json!({})).await;
+    #[cfg(not(target_os = "android"))]
+    Err(UNSUPPORTED.into())
+}
+
+#[tauri::command]
+pub(crate) async fn playback_watch(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::{ipc::Channel, Emitter};
+        static WATCH: std::sync::OnceLock<Channel<Value>> = std::sync::OnceLock::new();
+        let channel = WATCH.get_or_init(|| {
+            Channel::new(move |body| app.emit("playback-remote", body.deserialize::<Value>()?))
+        });
+        android::call("watch", serde_json::json!({"channel":channel})).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn merge_playback_journal() -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    return merge(&library::library_root()?).map(|merged| serde_json::json!({"merged":merged}));
+    #[cfg(not(target_os = "android"))]
+    Err(UNSUPPORTED.into())
+}
+
+#[cfg(any(target_os = "android", test))]
+use crate::{
+    library::{
+        self, history,
+        playback_progress::{self, ProgressChange, ProgressFile},
+        sync::meta,
+        unavailable,
+    },
+    storage,
+};
+#[cfg(any(target_os = "android", test))]
+use bili_playback::store::{self, Change};
+
+#[cfg(any(target_os = "android", test))]
+fn update_progress(progress: &mut ProgressFile, change: &Change, at: u64) -> Result<bool, String> {
+    let change = match change {
+        Change::Progress { change } => {
+            serde_json::from_value(change.clone()).map_err(|_| "播放进度记录无效")?
+        }
+        Change::ClearProgress => ProgressChange::Clear,
+        _ => return Ok(false),
+    };
+    progress.apply(change, at).map_err(str::to_owned)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn valid_change(change: &Change) -> bool {
+    match change {
+        Change::Played { track, .. } => {
+            library::normalize_bvid(&track.bvid).is_ok()
+                && serde_json::from_value::<library::TrackSnapshotInput>(serde_json::json!(track))
+                    .is_ok()
+        }
+        Change::Available { bvid } | Change::Unavailable { bvid, .. } => {
+            library::normalize_bvid(bvid).is_ok()
+        }
+        Change::Progress { .. } => update_progress(&mut ProgressFile::default(), change, 0).is_ok(),
+        Change::ClearProgress => true,
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn merge(root: &std::path::Path) -> Result<usize, String> {
+    let guard = &storage::lock_storage()?;
+    storage::recover_staged_commit(guard, root)?;
+    let records = store::unmerged(root, library::now_millis_u64(), valid_change)
+        .map_err(|_| "无法读取播放日志")?;
+    let Some(last) = records.last() else {
+        return Ok(0);
+    };
+    let mut files = Vec::new();
+    let mut history = None;
+    let mut progress = None;
+    let unavailable = root.join("unavailable-tracks.json");
+    let scratch = root.join(".playback-unavailable.tmp");
+    let mut marks = false;
+    let io = |_: std::io::Error| "无法暂存失效视频标记".to_owned();
+    for record in &records {
+        match &record.change {
+            Change::Played { track, page } => {
+                if history.is_none() {
+                    history = Some((
+                        history::read_play_history_at(guard, &root.join("play-history.json"))?,
+                        meta::read_sync_meta_at(guard, &root.join(library::SYNC_META_FILE))?,
+                    ));
+                }
+                let (history, clock) = history.as_mut().unwrap();
+                let input = serde_json::from_value(serde_json::json!(track))
+                    .map_err(|_| "无效的播放记录")?;
+                history::apply_play(
+                    history,
+                    library::normalize_bvid(&track.bvid)?,
+                    input,
+                    (Some(page.cid), Some(page.page), Some(page.part.clone())),
+                    clock.tick_at(record.at).to_string(),
+                );
+            }
+            Change::Progress { .. } | Change::ClearProgress => {
+                if progress.is_none() {
+                    progress = Some(playback_progress::read_at(
+                        guard,
+                        &root.join(store::PROGRESS),
+                    )?);
+                }
+                update_progress(progress.as_mut().unwrap(), &record.change, record.at)?;
+            }
+            Change::Available { bvid } | Change::Unavailable { bvid, .. } => {
+                // 既有函数按路径写入。只改临时副本，和计数、进度、游标一起提交。
+                if !marks {
+                    if scratch.try_exists().map_err(io)? {
+                        storage::remove_file(guard, &scratch).map_err(io)?;
+                    }
+                    if unavailable.try_exists().map_err(io)? {
+                        storage::copy(guard, &unavailable, &scratch).map_err(io)?;
+                    }
+                    marks = true;
+                }
+                if let Change::Unavailable { reason, .. } = &record.change {
+                    unavailable::mark_track_unavailable_at(
+                        guard,
+                        &scratch,
+                        bvid,
+                        reason.clone(),
+                        record.at.into(),
+                    )?;
+                } else {
+                    unavailable::clear_track_unavailable_at(guard, &scratch, bvid)?;
+                }
+            }
+        }
+    }
+    if marks && scratch.try_exists().map_err(io)? {
+        files.push((
+            "unavailable-tracks.json".into(),
+            storage::read(guard, &scratch).map_err(io)?,
+        ));
+        storage::remove_file(guard, &scratch).map_err(io)?;
+    }
+    let encode = |error: serde_json::Error| error.to_string();
+    if let Some(progress) = progress {
+        files.push((
+            store::PROGRESS.into(),
+            serde_json::to_vec(&progress).map_err(encode)?,
+        ));
+    }
+    let played = history.is_some();
+    if let Some((history, clock)) = history {
+        files.push((
+            library::SYNC_META_FILE.into(),
+            serde_json::to_vec(&clock).map_err(encode)?,
+        ));
+        files.push((
+            "play-history.json".into(),
+            serde_json::to_vec(&history).map_err(encode)?,
+        ));
+    }
+    files.push((
+        store::MERGED.into(),
+        serde_json::to_vec(&store::Cursor { seq: last.seq }).map_err(encode)?,
+    ));
+    storage::staged_commit(guard, root, &files)?;
+    if played {
+        meta::notify_library_dirty();
+    }
+    Ok(records.len())
+}
+
+#[cfg(target_os = "android")]
+pub(crate) mod android {
+    use bili_playback::{
+        engine::{Engine, Event, Input},
+        source::{self, Failure, Source},
+    };
+    use bilibili_music_core::{BILIBILI_REFERER, DESKTOP_USER_AGENT};
+    use jni::{
+        objects::{JByteArray, JObject, JString},
+        sys::jstring,
+        JNIEnv,
+    };
+    use serde_json::{json, Value};
+    use std::{
+        sync::{LazyLock, Mutex, OnceLock},
+        time::{Duration, SystemTime, UNIX_EPOCH},
+    };
+    use tauri::{
+        plugin::{Builder, PluginHandle, TauriPlugin},
+        Wry,
+    };
+
+    static PLUGIN: OnceLock<PluginHandle<Wry>> = OnceLock::new();
+
+    pub fn plugin() -> TauriPlugin<Wry> {
+        Builder::new("playback")
+            .setup(|_, api| {
+                let _ =
+                    PLUGIN.set(api.register_android_plugin("com.bili.music", "PlaybackPlugin")?);
+                Ok(())
+            })
+            .build()
+    }
+
+    pub async fn call<T: serde::de::DeserializeOwned>(
+        name: &str,
+        args: Value,
+    ) -> Result<T, String> {
+        PLUGIN
+            .get()
+            .ok_or("播放组件还没有就绪")?
+            .run_mobile_plugin_async(name, args)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    // 以下入口只在播放进程调用。网络任务不持有引擎锁，暂停和切歌无需等待取流。
+    static SERVICE: Mutex<Option<Playback>> = Mutex::new(None);
+    static CANCEL: LazyLock<tokio::sync::watch::Sender<u64>> =
+        LazyLock::new(|| tokio::sync::watch::channel(0).0);
+
+    use super::{storage, store, update_progress, ProgressFile};
+    use bili_playback::engine::Effect;
+    use std::path::PathBuf;
+
+    struct Playback {
+        service: store::Service,
+        root: PathBuf,
+        progress: ProgressFile,
+    }
+    impl Playback {
+        fn open(root: PathBuf) -> Result<Self, String> {
+            let (mut service, records) =
+                store::Service::open_checked(&root, now(), super::valid_change)
+                    .map_err(|e| e.to_string())?;
+            let guard = storage::lock_storage()?;
+            // 这里只读资料库，损坏文件由界面进程按原有规则隔离。
+            let mut progress = match storage::read(&guard, root.join(store::PROGRESS)) {
+                Ok(bytes) => match serde_json::from_slice::<ProgressFile>(&bytes) {
+                    Ok(file) if file.version == 1 => file,
+                    _ => {
+                        service
+                            .engine
+                            .message("播放进度文件无法读取，未使用旧进度", true);
+                        ProgressFile::default()
+                    }
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => ProgressFile::default(),
+                Err(e) => return Err(e.to_string()),
+            };
+            for record in records {
+                update_progress(&mut progress, &record.change, record.at)?;
+            }
+            CANCEL.send_replace(service.engine.token);
+            Ok(Self {
+                service,
+                root,
+                progress,
+            })
+        }
+
+        fn handle(&mut self, input: Input) -> String {
+            let engine = &mut self.service.engine;
+            let old = engine.token;
+            if matches!(
+                input,
+                Input::Command(_)
+                    | Input::Player {
+                        event: Event::Pages { .. } | Event::Ended | Event::Error { .. },
+                        ..
+                    }
+            ) {
+                engine.remembered = self
+                    .progress
+                    .videos
+                    .get(&engine.bvid().to_ascii_lowercase())
+                    .map(|v| {
+                        serde_json::from_value(serde_json::json!(v))
+                            .expect("进度字段须与资料库一致")
+                    });
+            }
+            let effects = engine.handle(input);
+            if old != engine.token {
+                CANCEL.send_replace(engine.token);
+            }
+            let mut player = Vec::new();
+            for effect in effects {
+                match effect {
+                    Effect::Journal { change } => {
+                        let at = now();
+                        if update_progress(&mut self.progress, &change, at).is_err() {
+                            self.service.engine.message("播放进度无效，无法保存", true);
+                        } else {
+                            self.service.record(change, at);
+                        }
+                    }
+                    Effect::Save => {
+                        if self.service.save(&self.root).is_err() {
+                            self.service
+                                .engine
+                                .message("无法保存播放队列和记录，请检查存储空间", true);
+                        }
+                    }
+                    other => player.push(other),
+                }
+            }
+            output(&self.service.engine, json!(player))
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    fn debug_port() -> Result<Option<u16>, Failure> {
+        let path = bilibili_music_core::user_data_base()
+            .map_err(|_| Failure::Other)?
+            .join("playback-port");
+        match std::fs::read_to_string(path) {
+            Ok(port) => port.trim().parse().map(Some).map_err(|_| Failure::Other),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(Failure::Other),
+        }
+    }
+
+    fn now() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
+    }
+
+    fn output(engine: &Engine, effects: Value) -> String {
+        let track = engine.queue.active_track();
+        let title = if engine.pages.len() > 1 {
+            engine
+                .page()
+                .map(|p| p.part.as_str())
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
+        json!({"token":engine.token,"state":engine.state(now()),"effects":effects,
+            "title":title.or_else(||track.map(|t|t.title.as_str())).unwrap_or_default(),
+            "artist":track.map(|t|t.uploader.as_str()).unwrap_or_default(),
+            "cover":track.map(|t|t.thumbnail_url.as_str()).unwrap_or_default()})
+        .to_string()
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_bili_music_PlaybackCore_start(
+        mut env: JNIEnv,
+        _: JObject,
+        dir: JString,
+    ) -> jstring {
+        let dir = String::from(env.get_string(&dir).unwrap());
+        bilibili_music_core::set_user_data_base(dir.into());
+        let mut service = SERVICE.lock().unwrap();
+        let mut result = match crate::library::library_root().and_then(Playback::open) {
+            Ok(playback) => {
+                let state = output(&playback.service.engine, json!([]));
+                *service = Some(playback);
+                serde_json::from_str::<Value>(&state).unwrap()
+            }
+            Err(_) => {
+                *service = None;
+                let mut engine = Engine::default();
+                engine.message("无法读取播放记录，已保留原文件，请检查存储空间。", true);
+                serde_json::from_str(&output(&engine, json!([]))).unwrap()
+            }
+        };
+        result["userAgent"] = DESKTOP_USER_AGENT.into();
+        result["referer"] = BILIBILI_REFERER.into();
+        env.new_string(result.to_string()).unwrap().into_raw()
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_bili_music_PlaybackCore_dispatch(
+        mut env: JNIEnv,
+        _: JObject,
+        data: JString,
+        token: i64,
+        position: i64,
+        duration: i64,
+    ) -> jstring {
+        let data = String::from(env.get_string(&data).unwrap());
+        let mut service = SERVICE.lock().unwrap();
+        let Some(playback) = service.as_mut() else {
+            return std::ptr::null_mut();
+        };
+        let engine = &mut playback.service.engine;
+        if data == "snapshot" {
+            return env
+                .new_string(engine.snapshot(now()).to_string())
+                .unwrap()
+                .into_raw();
+        }
+        let input = if token < 0 {
+            let Some(command) = engine.parse_command(&data) else {
+                return std::ptr::null_mut();
+            };
+            if position >= 0 {
+                engine.position = position as u64;
+            }
+            Input::Command(command)
+        } else {
+            let Ok(event) = serde_json::from_str(&data) else {
+                return std::ptr::null_mut();
+            };
+            Input::Player {
+                token: token as u64,
+                event,
+                position_ms: position.try_into().ok(),
+                duration_ms: duration.try_into().ok(),
+            }
+        };
+        env.new_string(playback.handle(input)).unwrap().into_raw()
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_bili_music_PlaybackCore_http(
+        env: JNIEnv,
+        _: JObject,
+        status: i32,
+        body: JByteArray,
+    ) -> jstring {
+        let class = source::http_failure(status as u16, &env.convert_byte_array(body).unwrap());
+        env.new_string(json!(Event::Error { class }).to_string())
+            .unwrap()
+            .into_raw()
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_bili_music_PlaybackCore_resolve(
+        mut env: JNIEnv,
+        _: JObject,
+        token: i64,
+        bvid: JString,
+        cid: i64,
+        collection_id: i64,
+        backup: jni::sys::jboolean,
+    ) -> jstring {
+        static IO: LazyLock<tokio::runtime::Runtime> = LazyLock::new(super::playback_runtime);
+        static SOURCE: LazyLock<Mutex<Option<Source>>> = LazyLock::new(Default::default);
+        let bvid = String::from(env.get_string(&bvid).unwrap());
+        let mut cancel = CANCEL.subscribe();
+        if *cancel.borrow_and_update() != token as u64 {
+            return std::ptr::null_mut();
+        }
+        let mut source = SOURCE.lock().unwrap();
+        let request = async {
+            if source.is_none() {
+                let client = crate::http::client_builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .connect_timeout(Duration::from_secs(3))
+                    .timeout(Duration::from_secs(12))
+                    .build()
+                    .map_err(|_| Failure::Other)?;
+                let guest = Source::new(client);
+                #[cfg(debug_assertions)]
+                let guest = {
+                    let mut guest = guest;
+                    if let Some(port) = debug_port()? {
+                        guest.loopback(port);
+                    }
+                    guest
+                };
+                *source = Some(guest);
+            }
+            let guest = source.as_mut().unwrap();
+            if backup != 0 {
+                guest
+                    .next_candidate()
+                    .await
+                    .map(|url| Event::Resolved { url })
+            } else if collection_id > 0 {
+                match guest.collection(&bvid, collection_id as u64).await {
+                    Ok(data) => Ok(Event::Collection { data: Some(data) }),
+                    Err(Failure::Restricted) => Err(Failure::Restricted),
+                    Err(_) => Ok(Event::Collection { data: None }),
+                }
+            } else if cid > 0 {
+                guest
+                    .audio(&bvid, cid as u64)
+                    .await
+                    .map(|url| Event::Resolved { url })
+            } else {
+                guest
+                    .pages(&bvid)
+                    .await
+                    .map(|(pages, metadata)| Event::Pages { pages, metadata })
+            }
+        };
+        let result = IO.block_on(async {
+            tokio::select! {
+                _=cancel.changed()=>None,
+                result=request=>Some(result.unwrap_or_else(|class|Event::Error{class})),
+            }
+        });
+        match result {
+            Some(event) => env.new_string(json!(event).to_string()).unwrap().into_raw(),
+            None => std::ptr::null_mut(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{merge, storage, store, Change};
+    use bili_playback::{pages::VideoPage, queue::Track};
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+        time::Duration,
+    };
+
+    #[test]
+    fn merge_skips_corrupt_rows_and_never_recounts_after_a_bad_cursor() {
+        use std::fs;
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let (mut service, _) = store::Service::open(&root, 1).unwrap();
+        let played = || Change::Played {
+            track: Track {
+                bvid: "BV1234567890".into(),
+                ..Default::default()
+            },
+            page: VideoPage {
+                page: 1,
+                cid: 1,
+                ..Default::default()
+            },
+        };
+        let count = || {
+            serde_json::from_slice::<serde_json::Value>(
+                &fs::read(root.join("play-history.json")).unwrap(),
+            )
+            .unwrap()["items"][0]["count"]
+                .as_u64()
+                .unwrap()
+        };
+        let at = 1_790_000_000_000;
+        service.record(played(), at);
+        service.record(
+            Change::Progress {
+                change: serde_json::json!({"kind":"bad"}),
+            },
+            at,
+        );
+        service.record(played(), at);
+        service.save(&root).unwrap();
+        let journal = root.join("playback-journal.jsonl");
+        let bytes = fs::read(&journal).unwrap();
+        fs::write(&journal, [b"bad\n".as_slice(), &bytes, &bytes].concat()).unwrap();
+        assert_eq!(merge(&root).unwrap(), 2);
+        assert_eq!(merge(&root).unwrap(), 0);
+        assert_eq!(count(), 2);
+        let cursor = root.join(store::MERGED);
+        fs::write(&cursor, b"corrupt").unwrap();
+        assert_eq!(merge(&root).unwrap(), 0);
+        assert!(fs::read_dir(&root).unwrap().flatten().any(|e| e
+            .file_name()
+            .to_string_lossy()
+            .starts_with("playback-journal-merged.json.corrupt-")
+            && fs::read(e.path()).unwrap() == b"corrupt"));
+        // 重现隔离后、新游标还没落盘时退出。
+        fs::remove_file(&cursor).unwrap();
+        assert_eq!(merge(&root).unwrap(), 0);
+        assert_eq!(count(), 2);
+        let (mut service, pending) =
+            store::Service::open_checked(&root, 2, super::valid_change).unwrap();
+        assert!(pending.is_empty());
+        assert!(fs::read(&journal).unwrap().is_empty());
+        service.record(played(), at + 1);
+        service.save(&root).unwrap();
+        assert_eq!(merge(&root).unwrap(), 1);
+        assert_eq!(merge(&root).unwrap(), 0);
+        assert_eq!(count(), 3);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_merge_does_not_lose_or_double_count_plays() {
+        use std::fs;
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let (mut service, _) = store::Service::open(&root, 123).unwrap();
+        let bvid = "BV1234567890";
+        let played = || Change::Played {
+            track: Track {
+                bvid: bvid.into(),
+                title: "合成".into(),
+                ..Default::default()
+            },
+            page: VideoPage {
+                page: 1,
+                cid: 2,
+                ..Default::default()
+            },
+        };
+        let json = |name: &str| {
+            serde_json::from_slice::<serde_json::Value>(&fs::read(root.join(name)).unwrap())
+                .unwrap()
+        };
+        let at = 1_790_000_000_000;
+        service.record(played(), at);
+        service.record(
+            Change::Unavailable {
+                bvid: bvid.into(),
+                reason: "已删除".into(),
+            },
+            at,
+        );
+        service.record(Change::Progress{change:serde_json::json!({"kind":"checkpoint","bvid":bvid,"page":{"page":1,"cid":2},"positionSeconds":32,"durationSeconds":100})},at);
+        service.save(&root).unwrap();
+        // 已有坏文件时不推进游标。用户修复后，重试仍能合并原来这一批。
+        let damaged = root.join("play-history.json");
+        fs::write(&damaged, b"").unwrap();
+        assert!(merge(&root).is_err());
+        assert!(!root.join(store::MERGED).exists());
+        assert!(fs::read(&damaged).unwrap().is_empty());
+        fs::remove_file(damaged).unwrap();
+        // 提交前进程退出，日志仍在。提交后进程退出，旧日志仍在但游标已推进。
+        assert_eq!(merge(&root).unwrap(), 3);
+        assert_eq!(merge(&root).unwrap(), 0);
+        assert_eq!(json("play-history.json")["items"][0]["count"], 1);
+        assert_eq!(json("unavailable-tracks.json")["items"][0]["bvid"], bvid);
+        assert_eq!(
+            json(store::PROGRESS)["videos"]["bv1234567890"]["pages"][0]["positionSeconds"],
+            32.0
+        );
+        service.record(played(), at + 1);
+        service.record(Change::Available { bvid: bvid.into() }, at + 1);
+        service.record(Change::ClearProgress, at + 1);
+        service.save(&root).unwrap();
+        assert_eq!(merge(&root).unwrap(), 3);
+        // 还原计数已替换、游标尚未替换的崩溃现场，启动恢复必须先补齐清单。
+        let mut entries = vec![];
+        for target in ["play-history.json", store::MERGED] {
+            let bytes = fs::read(root.join(target)).unwrap();
+            let temp = format!(".stage-{target}");
+            if target == store::MERGED {
+                fs::rename(root.join(target), root.join(&temp)).unwrap();
+                fs::write(root.join(target), br#"{"seq":3}"#).unwrap();
+            }
+            entries.push(storage::StagedFileEntry {
+                target: target.into(),
+                temp,
+                sha256: storage::sha256_hex(&bytes),
+            });
+        }
+        fs::write(
+            root.join(storage::STAGED_MANIFEST_FILE),
+            serde_json::to_vec(&storage::StagedManifest {
+                version: 1,
+                entries,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(merge(&root).unwrap(), 0);
+        assert_eq!(json("play-history.json")["items"][0]["count"], 2);
+        assert_eq!(json(store::MERGED)["seq"], 6);
+        assert_eq!(json(store::PROGRESS)["videos"], serde_json::json!({}));
+        assert_eq!(
+            json("unavailable-tracks.json")["items"],
+            serde_json::json!([])
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn closes_idle_http_connection_between_songs() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let serve = thread::spawn(move || {
+            for i in 0..2 {
+                let (mut socket, _) = server.accept().unwrap();
+                let mut request = [0; 1024];
+                assert!(socket.read(&mut request).unwrap() > 0);
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                    .unwrap();
+                if i == 0 {
+                    rx.recv().unwrap();
+                }
+            }
+        });
+        let runtime = super::playback_runtime();
+        let client = crate::http::client_builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap();
+        let fetch = || {
+            runtime.block_on(async {
+                client
+                    .get(format!("http://{address}"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .text()
+                    .await
+                    .unwrap()
+            })
+        };
+        assert_eq!(fetch(), "ok");
+        // 第一首已经在播，JNI 调用返回后，服务器主动关闭空闲连接。
+        tx.send(()).unwrap();
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(fetch(), "ok");
+        serve.join().unwrap();
+    }
+}

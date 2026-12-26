@@ -391,6 +391,7 @@ version = "1.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bili-playback",
  "bilibili-music-core",
  "ebur128",
  "flate2",
@@ -417,6 +418,19 @@ dependencies = [
  "uuid",
  "windows",
  "zip",
+]
+
+[[package]]
+name = "bili-playback"
+version = "0.1.0"
+dependencies = [
+ "bilibili-music-core",
+ "md5",
+ "percent-encoding",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

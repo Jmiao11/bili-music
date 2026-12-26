@@ -4,7 +4,7 @@ version = "1.1.0"
 edition = "2021"
 
 [workspace]
-members = ["src-tauri"]
+members = ["src-tauri", "playback"]
 resolver = "2"
 
 [dependencies]

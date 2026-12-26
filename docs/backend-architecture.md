@@ -21,10 +21,27 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 | `#[cfg(desktop)]` / `#[cfg(mobile)]` | 系统钥匙串、文件选择、全局快捷键、小窗、任务栏、退出前补同步、旧数据迁移和本机音频代理只在电脑上编译或启动 |
 
 - **数据目录**：`MainActivity` 在 Tauri 启动前把 `filesDir` 交给核心库的 `set_user_data_base`，资料在其下的 `bili-music/`，文件格式和电脑相同。不参与系统云备份。
-- **播放**：电脑仍是网页播放器加本机代理。安卓不启动代理，`prepare_audio` 直接拒绝；以后由系统播放器接手，队列决策放在 Rust。
+- **播放**：电脑仍是网页播放器加本机代理。安卓不启动代理，`prepare_audio` 等网页播放命令和视频命令继续拒绝，声音由播放服务负责，见下一节。弹幕照常可用，是否出过声以播放服务的状态为准。
 - **WebView**：最低 Chromium 113。`AppFactory` 在创建主界面之前检查，太旧就换成提示页，这时 Rust 和网页都不启动。华为等厂商的组件版本号和内核不同，看着偏低时以内核自报的版本为准。
 - **对外请求**：客户端都用 `http::client_builder()` 创建，不直接用 `reqwest::Client::builder()`。安卓在这里换成系统自带的根证书；默认的校验方式在安卓上没有初始化，直接用会崩溃。
 - **打包**：`npm run build:android` 出 arm64 包，加 `-- --emulator` 出模拟器包，加 `-- --debuggable` 可以调试。需要 `ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`，SDK 37、JDK 17 以上。
+
+### 安卓播放服务
+
+`PlaybackService` 在独立进程 `:playback`，加载同一个动态库，但不启动 Tauri。界面被划掉或被系统回收，声音不受影响。
+
+| 位置 | 负责什么 |
+| --- | --- |
+| `playback/`（crate `bili-playback`） | 队列规则、分 P 选择、状态机、游客取流、播放进程自己的文件。不依赖安卓、JNI 和进程模型，以后 iPhone 直接用 |
+| `src-tauri/src/playback_android.rs` | JNI 导出，以及界面进程的 `playback_*` 命令和日志合并 |
+| `PlaybackService.kt` | Media3 播放、通知、焦点、耳机和唤醒。只执行 Rust 给出的动作，不自己决定下一首，也不把音频地址交给系统 |
+| `PlaybackPlugin.kt` | 界面进程里连播放服务的一端，转发指令和状态 |
+
+- **谁说了算**：队列、下一首、取地址、失败处理都在 Rust。界面只发指令、显示推回来的状态。
+- **规则只有一套**：`playback/src/queue.rs` 从 `playback-queue-state.ts` 移植，`tests/fixtures/playback-queue-cases.json` 由前端实现生成，两边跑同一份。改队列规则要两边一起改，再重新生成用例。
+- **迟到的结果**：每次加载有递增的编号，旧编号的取流结果和播放器事件一律丢弃。
+- **失败**：逐个试候选地址，同一主机失败就跳过。全部返回 HTTP 错误才跳过这首歌，连续五首停止。断网停在当前位置；播放中断网最多恢复两次，稳定播放 30 秒后归还次数。风控立即停，不重试、不换身份。
+- **本机测试**：调试包里往应用私有目录写 `playback-port`，取流就改走本机这个端口的假服务。正式包没有这个开关。
 
 ## 组合与依赖
 

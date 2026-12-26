@@ -1,0 +1,86 @@
+import { invoke } from "../../platform/runtime-api.ts";
+import { attachRemoteAudio } from "../../platform/remote-audio.ts";
+import { audio } from "../../platform/main-window-refs.ts";
+import { isAndroid } from "../../platform/viewport.ts";
+import { readApplicationStore } from "../../store/application-store.ts";
+import { clearPlaybackNotice, showPlaybackNotice } from "./playback-notice.ts";
+
+let remoteOrder: Promise<unknown> = Promise.resolve();
+/** 安卓把播放指令交给播放服务并返回 true，下一首由它决定，界面等它推回状态；电脑上返回 false，照常往下走。 */
+function remote(command: CommandContract.RemotePlaybackCommand): boolean {
+  if (!isAndroid()) return false;
+  // 一条一条送，点得再快顺序也不乱。
+  remoteOrder = remoteOrder.then(() => invoke("playback_remote", { command })).catch(error => { showPlaybackNotice(`播放服务没有响应：${error}`); });
+  return true;
+}
+
+type RemoteHost = Readonly<{
+  /** 队列、分 P 或选中的歌变了。 */
+  show(snapshot: CommandContract.RemotePlaybackSnapshot): void;
+  phase(phase: CommandContract.RemotePlaybackPhase): void;
+  /** 播放服务的记录并进资料库以后。 */
+  merged(): void;
+}>;
+
+/** 停在这几种状态时，提示一直留着，离开时才收起。 */
+const stuck: ReadonlySet<CommandContract.RemotePlaybackPhase> = new Set(["offline", "restricted", "failed"]);
+
+let heardSource = "";
+/** 播放服务里现在这一首真正出过声。 */
+const remoteHeard = (): boolean => heardSource !== "" && heardSource === audio.currentSrc;
+
+/** 队列和播放状态以播放服务为准，这里只搬到 store 和 #audio 上。 */
+async function connectRemotePlayback(host: RemoteHost): Promise<void> {
+  const store = readApplicationStore(), applyAudio = attachRemoteAudio(audio, remote);
+  let revision = -1, pulling = false, outdated = false, noticeId = 0, journal = -1, sentPreferences = "", phase: CommandContract.RemotePlaybackPhase = "idle";
+
+  async function pull(): Promise<void> {
+    if (pulling) { outdated = true; return; }
+    pulling = true;
+    try {
+      const snapshot = await invoke("playback_snapshot");
+      if (!snapshot) return;
+      revision = snapshot.state.queueRevision;
+      host.show(snapshot);
+      receive(snapshot.state);
+    } catch (error) { console.warn("playback snapshot failed:", error); }
+    finally { pulling = false; }
+    // 取的时候又变过，手上这份可能已经旧了。
+    if (outdated) { outdated = false; await pull(); }
+  }
+  function receive(state: CommandContract.RemotePlaybackState): void {
+    // 换歌时先换队列和歌名，再动进度。
+    if (state.queueRevision !== revision) { void pull(); return; }
+    applyAudio(state);
+    if (state.phase === "playing") heardSource = audio.currentSrc;
+    if (state.phase !== phase) {
+      if (stuck.has(phase)) clearPlaybackNotice();
+      host.phase(phase = state.phase);
+    }
+    if (state.notice && state.notice.id !== noticeId) {
+      noticeId = state.notice.id;
+      showPlaybackNotice(state.notice.text, { kind: state.notice.kind, ...(state.notice.action ? { action: state.notice.action } : {}), persistent: stuck.has(state.phase) });
+    }
+    if (state.journalSeq !== journal) {
+      journal = state.journalSeq;
+      void invoke("merge_playback_journal").then(({ merged }) => { if (merged) host.merged(); }, error => { console.warn("merge playback journal failed:", error); });
+    }
+  }
+  function sendPreferences(): void {
+    const { settings, library } = store.getState();
+    const disabledPages = Object.fromEntries([...library.disabledPages].map(([bvid, cids]) => [bvid, [...cids]]));
+    const command = { kind: "configure" as const, disabledPages, order: settings.collection.order, limit: settings.collection.limit, progressMode: settings.playbackProgressMode };
+    const text = JSON.stringify(command);
+    if (text === sentPreferences) return;
+    sentPreferences = text;
+    remote(command);
+  }
+
+  await window.__TAURI__.event.listen("playback-remote", ({ payload }) => receive(payload));
+  await invoke("playback_watch");
+  await pull();
+  store.subscribe(sendPreferences);
+  sendPreferences();
+}
+
+export { connectRemotePlayback, remote, remoteHeard };

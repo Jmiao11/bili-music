@@ -24,7 +24,7 @@ let play: ((index: number) => void) | undefined;
 let removeEntry: ((index: number) => void) | undefined;
 let removeEntries: ((indexes: readonly number[]) => void) | undefined;
 let clearQueue: (() => void) | undefined;
-let saveOrder: (() => void) | undefined;
+let moveEntry: ((from: number, to: number) => void) | undefined;
 let libraryPort: QueueDrawerLibraryPort | undefined;
 let lastIdentity = "";
 let centerOnOpen = false;
@@ -167,7 +167,7 @@ function openRowMenu(row: QueueDrawerRow, index: number, anchor: { x: number; y:
 const queueDrawerCallbacks = Object.freeze({
   toggle, close, transition, dispose, openClear, dismissClear, confirmClear,
   move(from: number, to: number) {
-    if (readApplicationStore().actions.playbackQueue.moveParent(from, to)) saveOrder?.();
+    moveEntry?.(from, to);
   },
   remove(index: number) {
     const list = queueDrawerRefs.list;
@@ -245,6 +245,6 @@ const queueDrawerCallbacks = Object.freeze({
   batchRemoveFromQueue,
   clearSelection: clearTrackSelection,
 });
-function installQueueDrawerPlayback(handler: (index: number) => void, remove: (index: number) => void, clear: () => void, save: () => void, batchRemove?: (indexes: readonly number[]) => void, library?: QueueDrawerLibraryPort): void { saveOrder = save; play = handler; removeEntry = remove; clearQueue = clear; removeEntries = batchRemove; libraryPort = library; }
+function installQueueDrawerPlayback(handler: (index: number) => void, remove: (index: number) => void, clear: () => void, move: (from: number, to: number) => void, batchRemove?: (indexes: readonly number[]) => void, library?: QueueDrawerLibraryPort): void { moveEntry = move; play = handler; removeEntry = remove; clearQueue = clear; removeEntries = batchRemove; libraryPort = library; }
 function readQueueDrawerStage(): QueueDrawerStage { return stage; }
 export { queueDrawerCallbacks, installQueueDrawerPlayback, readQueueDrawerStage, syncQueueDrawer };

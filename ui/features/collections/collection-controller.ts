@@ -1,5 +1,5 @@
 import { readApplicationStore } from "../../store/application-store.ts";
-import { playListItem, savePlaybackState, updateQueueUi } from "../playback/playback-core.ts";
+import { extendRemoteQueue, playListItem, savePlaybackState, updateQueueUi } from "../playback/playback-core.ts";
 import { playbackCallbacks } from "../playback/root-playback.ts";
 import { installCollectionCallbacks } from "./collection-port.ts";
 import { LOAD_MORE_THRESHOLD_PX } from "../../shared/controller-runtime.ts";
@@ -44,6 +44,7 @@ function addCollection(split = false): void {
 }
 
 const extendQueue: BeforeCommit = (items, version) => {
+  if (extendRemoteQueue(items, version, "collection")) return;
   if (readApplicationStore().actions.playbackQueue.appendSearchQueue(items, version, Math.random, "collection")) {
     savePlaybackState(); updateQueueUi();
   }

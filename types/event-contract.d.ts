@@ -36,6 +36,8 @@ interface MiniPlayerStatePayload {
 }
 
 interface TauriAppEventMap {
+  /** 安卓播放服务的轻量状态；队列另外用 playback_snapshot 取。 */
+  "playback-remote": CommandContract.RemotePlaybackState;
   "taskbar-media-control": "previous" | "play_pause" | "next";
   "global-shortcut": "previous" | "play_pause" | "next" | "volume_up" | "volume_down";
   "sync-status-changed": CommandContract.SyncStatusEvent;

@@ -30,7 +30,7 @@ import { cancelLibraryFilterDrag, choosePlaylistAndAdd, choosePlaylistAndAddBatc
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
 import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
 import { installPlaybackCloseFlush } from "./window-controls.ts";
-import { flushPlaybackProgressOnClose, restartRememberedPlayback, saveRememberedProgress, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
+import { moveQueueEntry, flushPlaybackProgressOnClose, restartRememberedPlayback, saveRememberedProgress, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
 initializeRootLists();
 installAccountController();
@@ -140,7 +140,7 @@ installQueueDrawerPlayback(index => {
     return;
   }
   playQueueIndex(index);
-}, removeQueueEntry, clearPlaybackQueue, savePlaybackState, removeQueueEntries, {
+}, removeQueueEntry, clearPlaybackQueue, moveQueueEntry, removeQueueEntries, {
   toggleFavorite: track => toggleFavorite(track),
   toggleFavoriteCollection,
   addToPlaylist: track => choosePlaylistAndAdd(track),

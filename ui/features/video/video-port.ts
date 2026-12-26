@@ -20,7 +20,7 @@ const videoCallbacks = Object.freeze<VideoCallbacks>({
   audio: () => handlers.audio?.() ?? { currentTime: 0, paused: true, ended: false, playbackRate: 1 },
   shown: shown => handlers.shown?.(shown), healthy: () => handlers.healthy?.(), failed: code => handlers.failed?.(code),
 });
-function installVideoCallbacks(callbacks: VideoCallbacks): void { Object.assign(handlers, callbacks); }
+function installVideoCallbacks(callbacks: Partial<VideoCallbacks>): void { Object.assign(handlers, callbacks); }
 
 export { installVideoCallbacks, videoCallbacks };
 export type { VideoCallbacks };

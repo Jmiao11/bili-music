@@ -1,6 +1,33 @@
 // Output Option fields are nullable unless serde omits None. Input Option fields
 // may be omitted. Numbers describe JSON representation, not u64 validation.
 declare namespace CommandContract {
+  /* 安卓播放服务。队列用界面同一个形状，规则由 playback/src/queue.rs 移植，两边跑同一组用例。 */
+  type RemoteQueue = import("../ui/features/playback/playback-queue-state.ts").PlaybackQueueSnapshot;
+  type RemoteQueueEntry = import("../ui/features/playback/playback-queue-state.ts").QueueInput;
+  type RemotePlaybackPhase = "idle" | "loading" | "buffering" | "playing" | "paused" | "interrupted" | "offline" | "restricted" | "failed";
+  interface RemotePlaybackState {
+    queueRevision: number; journalSeq: number; phase: RemotePlaybackPhase; playWhenReady: boolean;
+    /** at 是取样时刻（毫秒时间戳），播放中界面据此推算进度。 */
+    positionMs: number; durationMs: number; at: number; speed: number;
+    bvid: string; cid: number | null; notice: { id: number; text: string; kind: "error" | "info"; action: "restart" | null } | null;
+  }
+  interface RemotePlaybackSnapshot { state: RemotePlaybackState; queue: RemoteQueue; pages: VideoPage[]; pagesBvid: string }
+  type RemotePlaybackCommand =
+    | { kind: "play" | "pause" | "next" | "previous" | "skipGroup" | "clear" | "clearProgress" | "restart" }
+    | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; progressMode: string }
+    | { kind: "playList"; entries: readonly RemoteQueueEntry[]; source: string; searchVersion: number | null; playlistId: string | null; index: number; startPage: { cid: number | null; page: number | null } | null;
+        /** 从最近播放点进来时，每首歌上次听到的分 P。 */ recentPages: Record<string, { cid: number | null; page: number | null }> | null }
+    | { kind: "playIndex"; index: number }
+    | { kind: "seek"; positionMs: number }
+    | { kind: "selectPage"; cid: number }
+    | { kind: "insertNext"; entry: RemoteQueueEntry }
+    | { kind: "append"; entries: readonly RemoteQueueEntry[] }
+    | { kind: "appendSearch"; entries: readonly TrackSnapshotInput[]; version: number; source: string }
+    | { kind: "remove"; indexes: readonly number[] }
+    | { kind: "move"; from: number; to: number }
+    | { kind: "restore"; before: RemoteQueue; indexes: readonly number[] }
+    | { kind: "setLoop"; mode: string }
+    | { kind: "setShuffle"; on: boolean };
   interface MusicMetadata { title: string; artist: string; }
   interface SavedRecommendations { version: number; items: SearchVideo[]; generated_at: number; description?: string }
 
@@ -239,6 +266,10 @@ interface CommandMap {
   create_imported_playlist: { args: { name: string; tracks: CommandContract.TrackSnapshotInput[]; sourceUrl?: string | null }; result: CommandContract.Playlist };
   set_taskbar_playback_state: { args: { isPlaying: boolean }; result: null };
   set_system_bars: { args: { light: boolean }; result: null };
+  playback_remote: { args: { command: CommandContract.RemotePlaybackCommand }; result: null };
+  playback_snapshot: { args: undefined; result: CommandContract.RemotePlaybackSnapshot | null };
+  playback_watch: { args: undefined; result: null };
+  merge_playback_journal: { args: undefined; result: { merged: number } };
   open_mini_player: { args: undefined; result: null };
   mini_player_ready: { args: undefined; result: null };
   exit_mini_player: { args: undefined; result: null };

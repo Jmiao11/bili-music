@@ -26,7 +26,6 @@ android {
     buildTypes {
         getByName("debug") {
             isJniDebuggable = true
-            packaging.jniLibs.keepDebugSymbols.add("**/*.so")
         }
         getByName("release") {
             // 只用于本机测试；正式签名等发版时再定。
@@ -56,6 +55,8 @@ kotlin {
 }
 
 dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-session:1.11.2")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")

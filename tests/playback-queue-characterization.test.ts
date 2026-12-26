@@ -43,7 +43,7 @@ async function fixture() {
     appendSearchDisplay(videos: ReturnType<typeof track>[], onAppend: (values: ReturnType<typeof track>[]) => void) { const unique = videos.filter(v => !search.results.some(old => old.bvid === v.bvid)); search.results.push(...unique); onAppend(unique); return unique; },
     document: { querySelectorAll: () => [] }, window: { dispatchEvent() {}, recordPlaybackDiag() {} }, CustomEvent: class { constructor(_type: string, _options: unknown) {} },
     Date: { now: () => 1700000000123 }, localStorage: { getItem: () => null }, console: { ...console, error: (...args: unknown[]) => fixtureErrors.push(args), warn: (...args: unknown[]) => fixtureErrors.push(args) },
-    clearPlaybackNotice() {}, notReady: () => false, showPlaybackNotice: (text: string) => notices.push(text), renderLibraryViews() {}, updateLibraryHighlights() {},
+    clearPlaybackNotice() {}, remote: () => false, isAndroid: () => false, showPlaybackNotice: (text: string) => notices.push(text), renderLibraryViews() {}, updateLibraryHighlights() {},
     isLoudnessNormalizationEnabled: () => false, setNormalizationGain() {},
   });
   wirePlaybackMessagesContext(context);

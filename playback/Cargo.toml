@@ -1,0 +1,15 @@
+[package]
+name = "bili-playback"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bilibili-music-core = { path = ".." }
+md5 = "0.8"
+percent-encoding = "2"
+reqwest = { version = "0.13", features = ["json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }

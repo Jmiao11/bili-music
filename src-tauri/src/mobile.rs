@@ -1,6 +1,6 @@
 //! 手机和电脑的分界。公共业务不进这里，只放系统能力和「还没做完」的说明。
 
-pub(crate) const PLAY_LATER: &str = "手机版还不能播放，正在开发";
+pub(crate) const PLAY_LATER: &str = "手机端由系统播放服务负责播放，暂不支持此操作";
 pub(crate) const LOGIN_LATER: &str = "手机版还不能登录，正在开发";
 pub(crate) const SYNC_LATER: &str = "手机版还不能云同步，正在开发";
 pub(crate) const FILE_LATER: &str = "手机版还不能导入导出文件，正在开发";
@@ -8,9 +8,11 @@ pub(crate) const FILE_LATER: &str = "手机版还不能导入导出文件，正�
 /// 手机上还没做完的命令。前端点到时已经先提示，这里兜底，漏掉的入口也不会静默失败。
 fn unready(command: &str) -> Option<&'static str> {
     Some(match command {
-        "prepare_audio" | "prepare_video" | "cache_track_audio" | "analyze_track_loudness" => {
-            PLAY_LATER
-        }
+        "prepare_audio"
+        | "prepare_video"
+        | "release_video"
+        | "cache_track_audio"
+        | "analyze_track_loudness" => PLAY_LATER,
         "account_qr_generate" | "account_qr_poll" => LOGIN_LATER,
         "save_sync_config" | "set_sync_auto_settings" | "test_sync_connection" | "sync_now" => {
             SYNC_LATER
@@ -67,6 +69,14 @@ pub(crate) mod android {
             .build()
     }
 
+    /// 不跑任何退出清理，立即结束界面进程；播放服务在另一个进程，不受影响。
+    pub(crate) fn quit() -> ! {
+        extern "C" {
+            fn _exit(code: i32) -> !;
+        }
+        unsafe { _exit(0) }
+    }
+
     pub(crate) fn call(command: &str, payload: impl serde::Serialize) -> Result<(), String> {
         SYSTEM
             .get()
@@ -91,6 +101,21 @@ pub(crate) mod android {
 #[cfg(test)]
 mod tests {
     use super::unready;
+
+    #[test]
+    fn android_only_accepts_remote_playback_commands() {
+        for name in ["prepare_video", "release_video", "prepare_audio"] {
+            assert!(unready(name).is_some());
+        }
+        for name in [
+            "playback_remote",
+            "playback_snapshot",
+            "playback_watch",
+            "merge_playback_journal",
+        ] {
+            assert_eq!(unready(name), None);
+        }
+    }
 
     #[test]
     fn unfinished_commands_have_a_reason_and_browsing_stays_available() {

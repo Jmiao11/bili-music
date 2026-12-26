@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -70,7 +71,7 @@ class MainActivity : TauriActivity() {
   private fun pushBars() {
     val density = resources.displayMetrics.density
     page?.evaluateJavascript(
-      "(s=>{s.setProperty('--safe-top','${bars.top / density}px');s.setProperty('--safe-bottom','${bars.bottom / density}px')})(document.documentElement.style)",
+      "document.documentElement&&(s=>{s.setProperty('--safe-top','${bars.top / density}px');s.setProperty('--safe-bottom','${bars.bottom / density}px')})(document.documentElement.style)",
       null,
     )
   }
@@ -79,6 +80,8 @@ class MainActivity : TauriActivity() {
   fun showPage() {
     if (shown) return
     pushBars()
+    // 后加的先处理，盖过 wry 和 Tauri 自带的那两个。
+    onBackPressedDispatcher.addCallback(this, back)
     val reveal = {
       shown = true
       window.decorView.invalidate()
@@ -89,7 +92,16 @@ class MainActivity : TauriActivity() {
     }) ?: reveal()
   }
 
-  /** 网页没有可以返回的了：退到后台，和系统桌面应用的习惯一致，再打开不用重新启动。 */
+  /** 直接问网页有没有关掉一层，没有才退到后台。自带的办法看网页历史，而 WebView 会跳过没有点击时加进去的记录。 */
+  private val back = object : OnBackPressedCallback(true) {
+    override fun handleOnBackPressed() {
+      page?.evaluateJavascript("dispatchEvent(new Event('bili-back',{cancelable:true}))") { ignored ->
+        if (ignored != "false") moveTaskToBack(true)
+      }
+    }
+  }
+
+  /** 网页还没准备好时按返回：退到后台，和系统桌面应用的习惯一致，再打开不用重新启动。 */
   @Deprecated("Tauri 的返回处理最后会调用这里")
   override fun onBackPressed() {
     @Suppress("DEPRECATION")

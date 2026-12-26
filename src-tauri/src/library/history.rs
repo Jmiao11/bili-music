@@ -232,8 +232,19 @@ fn record_play_with_page_at(
     let meta_path = sync_meta_path_beside(&read_path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
     let ts = meta.tick();
-    let now = ts.to_string();
+    apply_play(&mut file, bvid, track, position, ts.to_string());
+    let write_path = path()?;
+    write_json_atomic(guard, &write_path, &file)?;
+    write_sync_meta_at(guard, &sync_meta_path_beside(&write_path), &meta)
+}
 
+pub(crate) fn apply_play(
+    file: &mut PlayHistoryFile,
+    bvid: String,
+    track: TrackSnapshotInput,
+    position: (Option<u64>, Option<u32>, Option<String>),
+    now: String,
+) {
     if let Some(index) = file
         .items
         .iter()
@@ -274,9 +285,6 @@ fn record_play_with_page_at(
     if file.items.len() > MAX_PLAY_HISTORY_ITEMS {
         file.items.truncate(MAX_PLAY_HISTORY_ITEMS);
     }
-    let write_path = path()?;
-    write_json_atomic(guard, &write_path, &file)?;
-    write_sync_meta_at(guard, &sync_meta_path_beside(&write_path), &meta)
 }
 #[tauri::command]
 pub fn get_play_history() -> Result<Vec<PlayHistoryItem>, String> {
@@ -298,7 +306,7 @@ fn read_search_history_at(
     read_json_or_default(guard, path)
 }
 
-fn read_play_history_at(
+pub(crate) fn read_play_history_at(
     guard: &crate::storage::StorageGuard,
     path: &Path,
 ) -> Result<PlayHistoryFile, String> {

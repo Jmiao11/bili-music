@@ -6,8 +6,8 @@ import { deferred, fixture, track } from "./tracks-fixture.ts";
 import { collection, collectionEntry, videoEntry } from "../helpers/collections.ts";
 
 const songs = Array.from({ length: 5 }, (_, i) => track(i + 1));
-async function phone(t: import("node:test").TestContext, android = false) {
-  const h = await fixture({ playback: true, innerWidth: 390, android });
+async function phone(t: import("node:test").TestContext, android = false, innerWidth = 390) {
+  const h = await fixture({ playback: true, innerWidth, android });
   t.after(h.dispose);
   const playlists = [{ id: "a", name: "自建", createdAt: "1", items: songs.map(videoEntry) }, { id: "b", name: "另一个", createdAt: "1", items: [collectionEntry(collection(2))] }];
   h.reply(async (command, args) => command === "list_favorites" ? songs.map(videoEntry) : command === "list_playlists" ? playlists : settingsReply(command, args));
@@ -175,6 +175,12 @@ test("手势被系统取消时一律回到原位，正常松手才执行", async
   await check("播放条上滑展开", "#result .now-playing", 0, -500, open);
   await check("播放页左滑切歌", ".immersive-art-box", -300, 0, song);
   await check("播放页下拉收起", ".immersive-header", 0, 500, open);
+  // 收起后播放页停在透明；转到横屏后竖屏的样式没人再写，要清干净，否则再打开是空白。
+  const leftover = () => [...h.doc.querySelectorAll<HTMLElement>("#immersive-player, #immersive-player :is(.immersive-header, .immersive-controls, .immersive-track, .lyrics-pane)")].map(node => node.style.opacity + node.style.clipPath + node.style.transform + node.style.visibility).join("");
+  assert.notEqual(leftover(), "");
+  h.resize(1280); await h.microtasks(); await nextDomEventTurn();
+  assert.equal(leftover(), "");
+  h.resize(390); await h.microtasks(); await nextDomEventTurn();
   await h.tap("#queue-position"); h.raf(); await h.microtasks();
   const drawer = () => h.find("#queue-drawer")?.classList.contains("is-open");
   assert.equal(drawer(), true);
@@ -227,26 +233,56 @@ test("手机上直接播放 BV 号也会提示展开合集", async t => {
   assert.equal(h.store.getState().collection.prompt?.summary.id, 9);
 });
 
-test("系统返回键先关最上面一层，再退页面，最后不再拦截", async t => {
-  const h = await phone(t);
-  const back = async () => {
-    h.window.history.back();
-    // jsdom 用窗口的计时器推进历史，走两轮：一轮处理返回，一轮处理收回垫着的记录。
-    for (let i = 0; i < 2; i++) { await h.advance(0); await nextDomEventTurn(); }
-  };
-  assert.equal(h.window.history.state, null, "没有可退的就不占用历史");
+/** 和 MainActivity 问的一样：返回 true 表示网页关掉了一层，false 就退到后台。 */
+const backKey = (h: Awaited<ReturnType<typeof phone>>) => async () => {
+  const handled = !h.window.dispatchEvent(new h.window.Event("bili-back", { cancelable: true }));
+  await h.microtasks(); await nextDomEventTurn();
+  return handled;
+};
+
+test("竖屏返回键先关最上面一层，再退页面，最后退到后台", async t => {
+  const h = await phone(t, true), back = backKey(h), store = h.store;
+  assert.equal(await back(), false, "刚打开就按：直接退到后台");
   await h.tap('[data-tab="library"]');
   await h.tap(".liked-card > .ds-hit");
+  store.actions.playbackDisplay.showImmersive(); store.actions.playbackDisplay.setImmersiveOpen(true); await h.microtasks();
   await h.tap("#favorites-list .track-more-button");
   assert.ok(h.find("#track-context-menu"));
-  await back();
+  assert.equal(await back(), true);
   assert.equal(h.find("#track-context-menu"), null);
-  assert.equal(h.at().page, "view-favorites", "只关菜单，页面不动");
-  await back();
+  assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, true, "只关菜单，播放页不动");
+  store.actions.stage.go("full", "large"); await h.microtasks();
+  assert.equal(await back(), true);
+  assert.equal(store.getState().stage.tier, "large", "先退全屏");
+  assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, true, "竖屏没有大画面，下一次直接收播放页");
+  assert.equal(await back(), true);
+  assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, false);
+  assert.equal(h.at().page, "view-favorites", "只收播放页，页面不动");
+  assert.equal(await back(), true);
   assert.equal(h.at().page, "view-library");
-  await back();
+  assert.equal(await back(), true);
   assert.deepEqual(h.at(), { tab: "home", page: "view-home", back: "" });
-  assert.equal(h.window.history.state, null);
+  assert.equal(await back(), false);
+});
+
+test("平板横屏的返回键：收起播放页，回上一级，回首页，再退到后台", async t => {
+  const h = await phone(t, true, 1280), back = backKey(h), store = h.store;
+  const view = () => { const { settings: { session }, library } = store.getState(); return `${session.currentView}${library.view.playlistDetail ? ":歌单" : ""}${session.panelOpen ? ":设置" : ""}`; };
+  store.actions.settings.navigate("playlists"); await h.tap('[data-playlist-id="a"]');
+  store.actions.settings.openCategory(undefined, false);
+  store.actions.playbackDisplay.showImmersive(); store.actions.playbackDisplay.setImmersiveOpen(true); await h.microtasks();
+  assert.equal(view(), "playlists:歌单:设置");
+  store.actions.stage.go("full", "large"); await h.microtasks();
+  for (const tier of ["large", "normal"]) {
+    assert.equal(await back(), true);
+    assert.equal(store.getState().stage.tier, tier);
+    assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, true);
+  }
+  assert.equal(await back(), true);
+  assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, false);
+  const seen: string[] = [];
+  while (await back()) seen.push(view());
+  assert.deepEqual(seen, ["playlists:歌单", "playlists", "home"]);
 });
 
 test("桌面宽度不渲染任何手机部分", async t => {
@@ -255,18 +291,10 @@ test("桌面宽度不渲染任何手机部分", async t => {
   assert.equal(h.doc.querySelector(".mobile-tabs, .mobile-nav, .page-copies, .row-swipe, .immersive-brief, .immersive-dock, .player-neighbor"), null);
 });
 
-test("安卓上没做完的功能点到时说明，不改队列、不发命令", async t => {
+test("安卓上没做完的功能点到时说明，不发命令", async t => {
   const h = await phone(t, true), notice = () => h.store.getState().playbackMessages.notice.text;
-  const sent = () => h.calls.map(call => call.command).filter(command => /prepare_audio|account_qr|sync_now|save_sync|test_sync|set_sync|export_|import_|choose_background|save_playback_state|check_for_update/.test(command));
+  const sent = () => h.calls.map(call => call.command).filter(command => /prepare_audio|account_qr|sync_now|save_sync|test_sync|set_sync|export_|import_|choose_background|save_playback_state|check_for_update|cache_track|record_play/.test(command));
   const says = async (selector: string, text: RegExp) => { h.notice.clearPlaybackNotice(); await h.tap(selector); assert.match(notice(), text, selector); };
-  await h.tap('[data-tab="library"]');
-  await h.tap(".liked-card > .ds-hit");
-  await says("#favorites-list .track-row:nth-child(2) .track", /还不能播放/);
-  await h.tap("#favorites-list .track-more-button");
-  h.core.queueVideoNext(songs[0]);
-  assert.match(notice(), /还不能播放/);
-  assert.equal(h.store.getState().playbackQueue.queue.length, 0, "队列不变，界面不会显示成正在播放");
-  await says("#play-pause-button", /还不能播放/);
   await h.tap('[data-tab="me"]');
   await says(".me-account .ds-hit", /还不能登录/);
   assert.equal(h.store.getState().account.dialogOpen, false);
@@ -284,4 +312,95 @@ test("安卓上没做完的功能点到时说明，不改队列、不发命令",
   const before = bars().length;
   h.store.actions.settings.setTheme("light"); await h.microtasks();
   assert.deepEqual(bars().slice(before), [true]);
+});
+
+test("安卓上播放只发指令，队列、进度和歌名以播放服务推来的为准", async t => {
+  const h = await phone(t, true), audio = h.doc.querySelector("audio")!, events: string[] = [];
+  for (const type of ["emptied", "loadedmetadata", "play", "playing", "pause", "seeked", "ended", "error"]) audio.addEventListener(type, () => { events.push(type); });
+  const commands = () => h.calls.filter(call => call.command === "playback_remote").map(call => call.args.command as CommandContract.RemotePlaybackCommand);
+  let snapshot: CommandContract.RemotePlaybackSnapshot | null = null, merges = 0;
+  const lyrics: string[] = [];
+  h.window.addEventListener("bili-track-changed", event => { const { bvid, cid } = (event as CustomEvent<{ bvid: string; cid: number }>).detail; lyrics.push(`${bvid}:${cid}`); });
+  h.reply(async (command, args) => command === "playback_snapshot" ? snapshot : command === "merge_playback_journal" ? { merged: merges++ ? 1 : 0 } : command === "get_play_history" ? []
+    : /^playback_/.test(command) ? null : command === "list_favorites" ? songs.map(videoEntry) : settingsReply(command, args));
+  await h.core.restorePlaybackState();
+  assert.equal(commands()[0]?.kind, "configure", "一连上就把屏蔽的分 P 和随机设置交过去");
+  await h.tap('[data-tab="library"]');
+  await h.tap(".liked-card > .ds-hit");
+  await h.tap("#favorites-list .track-row:nth-child(2) .track");
+  const play = commands().at(-1);
+  assert.ok(play?.kind === "playList");
+  assert.deepEqual([play.source, play.index, play.entries.length], ["favorites", 1, 5]);
+  assert.equal(h.store.getState().playbackQueue.queue.length, 0, "播放服务还没答应之前不显示成正在播放");
+  // 播放服务开始播这一首。
+  const at = Date.now();
+  const state = { queueRevision: 1, journalSeq: 0, phase: "playing", playWhenReady: true, positionMs: 5000, durationMs: 200_000, at, speed: 1, bvid: songs[1].bvid, cid: 7, notice: null } as const;
+  const queue = { ...h.store.getState().playbackQueue, queue: songs, queueSource: "favorites", currentIndex: 1 } as CommandContract.RemoteQueue;
+  const push = async (next: CommandContract.RemotePlaybackState) => { h.ipcListeners.get("playback-remote")?.({ payload: next }); await h.microtasks(); await h.microtasks(); };
+  snapshot = { state, queue, pages: [{ page: 1, cid: 7, part: "", durationSeconds: 200 }], pagesBvid: songs[1].bvid };
+  await push(state);
+  assert.equal(h.store.getState().playbackQueue.currentIndex, 1);
+  assert.equal(h.find("#title")?.textContent, songs[1].title);
+  assert.equal(audio.paused, false);
+  assert.ok(audio.currentTime >= 5 && audio.currentTime < 7);
+  assert.equal(audio.duration, 200);
+  assert.deepEqual(events.splice(0), ["emptied", "loadedmetadata", "play", "playing"]);
+  // 拖进度：立刻显示，拖之前取的样不把进度拉回去。
+  audio.currentTime = 90; await h.microtasks();
+  assert.deepEqual(commands().at(-1), { kind: "seek", positionMs: 90_000 });
+  await push({ ...state, at: at - 1, positionMs: 6000 });
+  assert.ok(audio.currentTime >= 90);
+  events.length = 0;
+  await h.tap("#play-pause-button");
+  assert.deepEqual(commands().at(-1), { kind: "pause" });
+  await push({ ...state, at: Date.now() + 5, phase: "paused", playWhenReady: false, positionMs: 91_000 });
+  assert.equal(audio.paused, true);
+  assert.equal(audio.currentTime, 91);
+  await h.tap("#next-button");
+  assert.deepEqual(commands().at(-1), { kind: "next" });
+  h.core.removeQueueEntries([0, 3]); await h.microtasks();
+  assert.deepEqual(commands().at(-1), { kind: "remove", indexes: [0, 3] });
+  // 播放服务自己切到下一首；记录变了就并一次。
+  const third = { ...state, queueRevision: 2, journalSeq: 3, bvid: songs[2].bvid, at: Date.now() + 10, positionMs: 0 };
+  snapshot = { ...snapshot, state: { ...third, cid: null }, queue: { ...queue, currentIndex: 2 }, pages: [], pagesBvid: "" };
+  await push({ ...third, cid: null });
+  assert.equal(h.find("#title")?.textContent, songs[2].title);
+  assert.equal(merges, 2);
+  assert.deepEqual(lyrics, [`${songs[1].bvid}:7`], "分 P 编号还是上一首的时候不去找歌词");
+  const parts = [{ page: 1, cid: 31, part: "上半场", durationSeconds: 90 }, { page: 2, cid: 32, part: "下半场", durationSeconds: 95 }];
+  const second = { ...third, queueRevision: 3, cid: 32, at: Date.now() + 15 };
+  snapshot = { state: second, queue: { ...queue, currentIndex: 2, currentPageIndex: 1 }, pages: parts, pagesBvid: songs[2].bvid };
+  await push(second);
+  assert.equal(h.find("#title")?.textContent, "下半场", "多 P 显示这一 P 的名字");
+  assert.deepEqual(lyrics.splice(0), [`${songs[1].bvid}:7`, `${songs[2].bvid}:32`]);
+  assert.ok(!events.includes("ended") && !events.includes("error"), "自动切歌由播放服务决定，页面不再推进");
+  await push({ ...second, phase: "offline", playWhenReady: false, at: Date.now() + 20, notice: { id: 1, text: "网络断了，已停在当前位置", kind: "error", action: null } });
+  assert.match(h.store.getState().playbackMessages.notice.text, /网络断了/);
+  await push({ ...second, at: Date.now() + 25 });
+  assert.equal(h.store.getState().playbackMessages.notice.visible, false, "恢复播放后收起断网提示");
+  assert.equal(h.calls.some(call => /prepare_audio|save_playback_state|clear_playback_state|record_play|cache_track_audio|update_playback_progress/.test(call.command)), false, "电脑版的播放文件由播放服务另写，界面不碰");
+});
+
+test("取快照的时候队列又变了，取完再补取一次", async t => {
+  const h = await phone(t, true);
+  const state = { queueRevision: 0, journalSeq: 0, phase: "paused", playWhenReady: false, positionMs: 0, durationMs: 0, at: 1, speed: 1, bvid: songs[0].bvid, cid: null, notice: null } as const;
+  const empty = h.store.getState().playbackQueue, waiting: ReturnType<typeof deferred>[] = [];
+  const at = (queueRevision: number, count: number): CommandContract.RemotePlaybackSnapshot => ({ state: { ...state, queueRevision }, queue: { ...empty, queue: songs.slice(0, count), queueSource: "favorites", currentIndex: 0 } as CommandContract.RemoteQueue, pages: [], pagesBvid: "" });
+  h.reply(async (command, args) => {
+    if (command === "playback_snapshot") { const next = deferred(); waiting.push(next); return next.promise; }
+    return command === "merge_playback_journal" ? { merged: 0 } : settingsReply(command, args);
+  });
+  const settle = async () => { for (let i = 0; i < 6; i++) await h.microtasks(); };
+  const count = () => h.store.getState().playbackQueue.queue.length;
+  const connected = h.core.restorePlaybackState(); await settle();
+  waiting[0].resolve(at(1, 5)); await connected; await settle();
+  assert.equal(count(), 5);
+  const push = (revision: number) => h.ipcListeners.get("playback-remote")?.({ payload: at(revision, 0).state });
+  push(2); push(3); await settle();
+  assert.equal(waiting.length, 2, "同一时间只取一份");
+  waiting[1].resolve(at(2, 4)); await settle();
+  assert.equal(waiting.length, 3, "取的时候又变过，要补取");
+  waiting[2].resolve(at(3, 3)); await settle();
+  assert.equal(count(), 3);
+  assert.equal(waiting.length, 3, "没有新变化就不再取");
 });

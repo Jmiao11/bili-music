@@ -173,5 +173,6 @@ test("phone layout uses four tabs, one stylesheet and tokens for touch sizes", (
   assert.match(readFileSync(new URL("../ui/styles/library.css", import.meta.url), "utf8"), /\.folder-cards \{ grid-template-columns: repeat\(auto-fill, minmax\(312px, 1fr\)\);/);
   const tracks = readFileSync(new URL("../ui/styles/tracks.css", import.meta.url), "utf8");
   assert.match(tracks, /\n\.track-row \{[^}]*height: var\(--ds-row-mobile\);/);
-  assert.match(readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8"), /@media \(pointer: coarse\) \{\s*:is\(\.ds-btn, \.ds-ib,[^{]*\{\s*min-width: var\(--ds-touch\);\s*min-height: var\(--ds-touch\);/);
+  assert.match(readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8"), /@media \(max-width: 760px\) and \(pointer: coarse\) \{\s*:is\(\.ds-btn, \.ds-ib,[^{]*\{\s*min-width: var\(--ds-touch\);\s*min-height: var\(--ds-touch\);/);
+  assert.match(readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8"), /@media \(min-width: 761px\) and \(pointer: coarse\) \{[^@]*::after \{[^}]*inset: min\(0px, calc\(50% - var\(--ds-touch\) \/ 2\)\);/, "平板只扩大点按范围，不撑大控件");
 });

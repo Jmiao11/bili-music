@@ -10,7 +10,9 @@ import { invoke } from "../../platform/runtime-api.ts";
 import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLAYBACK_STATE_SAVE_INTERVAL_MS } from "../../shared/controller-runtime.ts";
 import { HIRES_AUDIO_ID, audioFailure, createProgressRecorder, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio, sourceUnloadable } from "./playback-policy.ts";
-import { notReady, clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
+import { clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
+import { connectRemotePlayback, remote } from "./remote-playback.ts";
+import { isAndroid } from "../../platform/viewport.ts";
 import type { PageSelection } from "../tracks/track-list-model.ts";
 import { activeQueueTrack, sameQueue } from "./playback-queue-state.ts";
 import type { QueueInput } from "./playback-queue-state.ts";
@@ -288,6 +290,7 @@ function flushPlaybackProgressOnClose(): Promise<void> | undefined {
 }
 
 function clearRememberedProgress(): Promise<unknown> {
+  remote({ kind: "clearProgress" });
   progressRevision++;
   if (progressMedia && ownsProgressMedia(progressMedia.version)) {
     progressMedia.recorder.discardAt(audio.currentTime);
@@ -297,6 +300,7 @@ function clearRememberedProgress(): Promise<unknown> {
 }
 
 function restartRememberedPlayback(): void {
+  if (remote({ kind: "restart" })) { clearPlaybackNotice(); return; }
   if (!progressMedia || !ownsProgressMedia(progressMedia.version) || getQualitySwitchIntent()) return;
   getPlaybackCommands().seekTo(0);
   void queueProgressChange(progressMedia.recorder.restart());
@@ -310,7 +314,8 @@ function holdPlaybackState(held: boolean) {
 }
 
 function persistPlaybackState(onUnload: boolean) {
-  if (playbackStateHeld) return;
+  // 安卓由播放服务保存自己的队列和进度。
+  if (playbackStateHeld || isAndroid()) return;
   getSessionActions().setLastSavedAt(Date.now());
   if (getQueueSnapshot().queue.length === 0) {
     pendingPlaybackClears++;
@@ -368,7 +373,51 @@ function renderRestoredPlaybackUi(track: CommandContract.TrackSnapshotInput, pos
   setPlaybackStatus(status);
 }
 
+/** 播放服务记下的播放次数、进度和失效曲目并进资料库以后，重读受影响的两份。 */
+function refreshAfterMerge(): void {
+  void getApplicationStore().actions.recent.load(Date.now());
+  void getApplicationStore().actions.library.loadLibrary();
+}
+
+let remoteIdentity = "", pastedBvid = "";
+/** 播放服务的队列变了：换上它的队列和分 P，再走和电脑一样的换歌通知。 */
+function showRemotePlayback({ queue, pages, state }: CommandContract.RemotePlaybackSnapshot): void {
+  getQueueActions().restoreQueue(queue);
+  getSessionActions().setCurrentPages(pages);
+  const video = getQueueActions().activeTrack(), page = currentVideoPage(), cid = currentAudioCacheCid();
+  getQueueActions().setDisplayTrack(video ? buildDisplayTrack(video, video, page) : null);
+  updateQueueUi();
+  renderLibraryViews();
+  const track = currentTrackSnapshot();
+  if (track.hasCurrent) {
+    revealPlaybackBar();
+    renderPlaybackTrack(track);
+    // 重新打开时声音还没加载，进度条先停在上次的位置。
+    if (!state.durationMs) getApplicationStore().actions.playbackDisplay.restoreProgress(state.positionMs / 1000, Math.max(track.durationSeconds, state.positionMs / 1000), formatDuration(track.durationSeconds));
+    else getApplicationStore().actions.playbackDisplay.setTrackDuration(formatDuration(track.durationSeconds));
+  } else getApplicationStore().actions.playbackDisplay.clearRenderedPlayback();
+  emitCurrentTrackChanged();
+  // 歌词等分 P 编号确定了再找。
+  const identity = track.hasCurrent ? cid ? `${track.bvid}:${cid}` : remoteIdentity : "";
+  if (identity !== remoteIdentity) {
+    remoteIdentity = identity;
+    window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: identity && cid ? { bvid: track.bvid, cid } : { bvid: "", cid: 0 } }));
+  }
+  if (pastedBvid && track.bvid.toLowerCase() !== pastedBvid.toLowerCase()) pastedBvid = "";
+  else if (pastedBvid && pages.length > 1) { pastedBvid = ""; openCurrentPagesModal(); }
+}
+const remoteStatus: Partial<Record<CommandContract.RemotePlaybackPhase, string>> = { loading: "正在解析音频…", playing: "在线播放中。", idle: "" };
+function showRemotePhase(phase: CommandContract.RemotePlaybackPhase): void {
+  setSearchPlaybackBusy(phase === "loading");
+  const status = remoteStatus[phase];
+  if (status !== undefined) setPlaybackStatus(status);
+}
+
 async function restorePlaybackState() {
+  if (isAndroid()) {
+    await connectRemotePlayback({ show: showRemotePlayback, phase: showRemotePhase, merged: refreshAfterMerge });
+    return;
+  }
   const version = getRequestSnapshot().requestVersion;
   try {
     const state = await invoke("get_playback_state");
@@ -422,8 +471,14 @@ function setQueue(videos: readonly QueueInput[], { save = true } = {}) {
   }
 }
 
+/** 新一页接进正在播放的列表；安卓交给播放服务，不是同一个列表时它会忽略。 */
+function extendRemoteQueue(entries: readonly CommandContract.TrackSnapshotInput[], version: number, source: "search" | "collection"): boolean {
+  return remote({ kind: "appendSearch", entries, version, source });
+}
+
 function appendSearchResults(videos: readonly CommandContract.SearchVideo[], page?: SearchPageCommit) {
   const uniqueVideos = appendSearchDisplay(videos, (unique) => {
+    if (extendRemoteQueue(unique, getSearchSnapshot().requestVersion, "search")) return;
     if (getQueueActions().appendSearchQueue(unique, getSearchSnapshot().requestVersion, Math.random)) {
       savePlaybackState();
     }
@@ -443,6 +498,7 @@ function updateQueueUi() {
 
 
 function playCurrentVideoPage(page: CommandContract.VideoPage) {
+  if (remote({ kind: "selectPage", cid: page.cid })) return;
   clearPendingResume();
   const pageIndex = getSessionSnapshot().currentPages.findIndex(
     (candidate) => candidate.cid === page.cid || candidate.page === page.page,
@@ -903,7 +959,7 @@ async function loadCurrentTrack({
   sourceRetried = false,
   onRequestStarted,
 }: { sourceRetried?: boolean; onRequestStarted?: (version: number) => void; keepPage?: boolean; startPage?: PlaybackStartPage | null; resumePosition?: number | null; randomStartPage?: boolean } = {}) {
-  if (notReady("play")) return;
+  if (isAndroid()) return;
   let owner = getQueueSnapshot().queue[getQueueSnapshot().currentIndex];
   let video = getQueueActions().activeTrack();
   if (!video) {
@@ -1253,6 +1309,7 @@ async function loadCurrentTrack({
 }
 
 async function resumePendingPlayback() {
+  if (remote({ kind: "play" })) return;
   if (!getSessionSnapshot().pendingResume || getSessionSnapshot().resumeInProgress || (audio.src && !audio.error)) {
     return;
   }
@@ -1282,7 +1339,6 @@ async function resumePendingPlayback() {
 }
 
 function playBvId(bvId: string) {
-  if (notReady("play")) return;
   const queueIndex = getQueueSnapshot().queue.findIndex(
     (video) => !video.collection && video.bvid.toLowerCase() === bvId.toLowerCase(),
   );
@@ -1320,10 +1376,15 @@ function playListItem(
   index: number,
   { searchVersion = null, playlistId = null, startPage = null, pages = [] }: { searchVersion?: number | null; playlistId?: string | null; startPage?: PlaybackStartPage | null; pages?: CommandContract.VideoPage[] } = {},
 ) {
-  if (index < 0 || index >= videos.length || notReady("play")) {
+  if (index < 0 || index >= videos.length) {
     return;
   }
 
+  if (remote({ kind: "playList", entries: videos, source, searchVersion, playlistId, index, startPage: startPage ? { cid: startPage.cid ?? null, page: startPage.page ?? null } : null,
+    recentPages: source === "recent" ? Object.fromEntries(getApplicationStore().getState().recent.items.flatMap(item => {
+      const page = recentPage(item);
+      return page ? [[item.bvid.toLowerCase(), { cid: page.cid ?? null, page: page.page ?? null }]] : [];
+    })) : null })) return;
   const currentVideo = getQueueSnapshot().queue[getQueueSnapshot().currentIndex];
   const targetBvid = String(videos[index]?.bvid ?? "").toLowerCase();
   const isCurrentQueueItem =
@@ -1406,7 +1467,16 @@ function prepareQueueUndo(indexes: readonly number[]): (message: string) => void
   };
 }
 
+/** 安卓的队列在播放服务里，撤销也由它放回。 */
+function removeRemotely(command: CommandContract.RemotePlaybackCommand, indexes: readonly number[], message: string): boolean {
+  const before = getQueueSnapshot();
+  if (!remote(command)) return false;
+  if (indexes.length) offerUndo(message, () => { remote({ kind: "restore", before, indexes }); });
+  return true;
+}
+
 function clearPlaybackQueue(): void {
+  if (removeRemotely({ kind: "clear" }, getQueueSnapshot().queue.map((_, index) => index), "已清空播放队列")) return;
   const { queue } = getQueueSnapshot(), offer = queue.length ? prepareQueueUndo(queue.map((_, index) => index)) : null;
   getQueueActions().clearQueue();
   resetEditedPlaybackSelection();
@@ -1450,14 +1520,13 @@ function dropQueueEntry(index: number): void {
 }
 
 function queueVideoNext(video: QueueInput): void {
-  if (notReady("play")) return;
   const state = getQueueSnapshot();
   if (!state.queue.length) {
     playListItem("direct", [video], 0);
     return;
   }
 
-  const inserted = getQueueActions().insertNextVideo(video);
+  const inserted = !remote({ kind: "insertNext", entry: video }) && getQueueActions().insertNextVideo(video);
   if (state.currentIndex < 0) playQueueIndex(0, { recordCurrent: false });
   if (inserted) savePlaybackState();
   if (state.currentIndex < 0) return;
@@ -1468,13 +1537,13 @@ function queueVideoNext(video: QueueInput): void {
 }
 
 function appendVideosToQueue(videos: readonly QueueInput[]): void {
-  if (!videos.length || notReady("play")) return;
+  if (!videos.length) return;
   const state = getQueueSnapshot();
   if (!state.queue.length || state.currentIndex < 0) {
     playListItem("direct", videos, 0);
     return;
   }
-  const added = getQueueActions().appendVideos(videos, Math.random);
+  const added = remote({ kind: "append", entries: videos }) ? videos.length : getQueueActions().appendVideos(videos, Math.random);
   if (!added) return;
   savePlaybackState();
   updateQueueUi();
@@ -1485,12 +1554,18 @@ function removeQueueEntries(indexes: readonly number[]): void {
   const { queue } = getQueueSnapshot();
   const removed = [...new Set(indexes)].filter(index => queue[index]).sort((a, b) => a - b);
   if (!removed.length) return;
+  const message = removed.length > 1 ? `已移出队列 ${removed.length} 首` : `已移出队列「${displaySongTitle(songTitle(queue[removed[0]]))}」`;
+  if (removeRemotely({ kind: "remove", indexes: removed }, removed, message)) return;
   const offer = prepareQueueUndo(removed);
   for (const index of [...removed].reverse()) dropQueueEntry(index);
-  offer(removed.length > 1 ? `已移出队列 ${removed.length} 首` : `已移出队列「${displaySongTitle(songTitle(queue[removed[0]]))}」`);
+  offer(message);
 }
 
 function removeQueueEntry(index: number): void { removeQueueEntries([index]); }
+
+function moveQueueEntry(from: number, to: number): void {
+  if (!remote({ kind: "move", from, to }) && getQueueActions().moveParent(from, to)) savePlaybackState();
+}
 
 function playQueueIndex(
   index: number,
@@ -1507,6 +1582,7 @@ function playQueueIndex(
   if (index < 0 || index >= getQueueSnapshot().queue.length) {
     return;
   }
+  if (remote({ kind: "playIndex", index })) return;
   getApplicationStore().actions.collection.setPrompt("", null);
   clearPendingResume();
 
@@ -1544,6 +1620,8 @@ function playQueueIndex(
 function takeRandomNext() { return getQueueActions().takeRandomNext(Math.random); }
 
 function advancePageWithinCurrentBv({ automatic = false, skipFailed = false } = {}) {
+  // 先换分 P 还是先换歌由播放服务决定，这里算已经处理。
+  if (remote({ kind: "next" })) return true;
   if (getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection) {
     if (automatic && getQueueSnapshot().loopMode === "single" && !skipFailed) {
       loadCurrentTrack({ keepPage: true }); return true;
@@ -1565,6 +1643,7 @@ function advancePageWithinCurrentBv({ automatic = false, skipFailed = false } = 
 }
 
 function retreatPageWithinCurrentBv() {
+  if (remote({ kind: "previous" })) return true;
   if (getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection) {
     if (!getQueueSnapshot().history.length) return false;
     playPrevious(); return true;
@@ -1576,6 +1655,7 @@ function retreatPageWithinCurrentBv() {
 }
 
 function playNext({ automatic = false, skipFailed = false } = {}) {
+  if (remote({ kind: "skipGroup" })) return true;
   if (getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection) {
     const recordCurrent = getRequestSnapshot().activeAudioVersion === getRequestSnapshot().requestVersion;
     if (getQueueActions().advanceCollection([], getLibrarySnapshot().disabledPages, Math.random, readShuffleCollectionPrefs(), getSessionSnapshot().currentPages[getQueueSnapshot().currentPageIndex]?.cid ?? null, recordCurrent)) {
@@ -1604,6 +1684,7 @@ function playNext({ automatic = false, skipFailed = false } = {}) {
 }
 
 function playPrevious() {
+  if (remote({ kind: "previous" })) return;
   const navigation = getQueueActions().previousNavigation(getSessionSnapshot().currentPages);
   if (navigation.kind === "empty") {
     showPlaybackNotice("暂无可播放的歌曲", { kind: "info" }); return;
@@ -1626,8 +1707,17 @@ installPageCallbacks({submit: async event => {
   }
 
   if (isBvId(query)) {
-    if (notReady("play")) return;
     getApplicationStore().actions.collection.setPrompt(query, null);
+    if (isAndroid()) {
+      resetSearchForBv();
+      pastedBvid = query;
+      playBvId(query);
+      recognizeSearchBv(query);
+      void invoke("get_video_meta", { bvid: query }).then(meta => {
+        if (currentPlayableTrack()?.bvid.toLowerCase() === query.toLowerCase()) getApplicationStore().actions.collection.setPrompt(query, meta.collection);
+      }).catch(() => {});
+      return;
+    }
     getSessionActions().setPendingPastedPages(null);
     const pasteVersion = resetSearchForBv();
     const cancellation = cancelCurrentPlayback();
@@ -1772,10 +1862,14 @@ audio.addEventListener("playing", () => {
 
 function initPlaybackModes() {
 installPlaybackCallbacks({
-  loop: () => { getQueueActions().cycleLoop(LOOP_MODES); updateQueueUi(); },
-  shuffle: checked => { getQueueActions().changeShuffle(checked, Math.random); updateQueueUi(); },
+  loop: () => {
+    const mode = LOOP_MODES[(LOOP_MODES.findIndex(({ id }) => id === getQueueSnapshot().loopMode) + 1) % LOOP_MODES.length].id;
+    if (!remote({ kind: "setLoop", mode })) getQueueActions().cycleLoop(LOOP_MODES);
+    updateQueueUi();
+  },
+  shuffle: checked => { if (!remote({ kind: "setShuffle", on: checked })) getQueueActions().changeShuffle(checked, Math.random); updateQueueUi(); },
 });
 }
 
 
-export { appendVideosToQueue, clearRememberedProgress, flushPlaybackProgressOnClose, removeQueueEntries, restartRememberedPlayback, saveRememberedProgress, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };
+export { moveQueueEntry, extendRemoteQueue, appendVideosToQueue, clearRememberedProgress, flushPlaybackProgressOnClose, removeQueueEntries, restartRememberedPlayback, saveRememberedProgress, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };

@@ -51,7 +51,7 @@ impl Versioned for UnavailableTracksFile {
     }
 }
 
-fn mark_track_unavailable_at(
+pub(crate) fn mark_track_unavailable_at(
     guard: &crate::storage::StorageGuard,
     path: &Path,
     bvid: &str,
@@ -86,7 +86,7 @@ pub fn mark_track_unavailable(bvid: String, reason: String) -> Result<(), String
     )
 }
 
-fn clear_track_unavailable_at(
+pub(crate) fn clear_track_unavailable_at(
     guard: &crate::storage::StorageGuard,
     path: &Path,
     bvid: &str,
