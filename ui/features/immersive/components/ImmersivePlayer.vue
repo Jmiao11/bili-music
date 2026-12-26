@@ -356,8 +356,8 @@ function paintPhone(): void {
   if (shade) shade.style.opacity = String(p * mix(1, .35, wide));
 }
 function setWords(open: boolean): void {
-  wordsOpen.value = open;
   if (!props.mobile) return;
+  wordsOpen.value = open;
   measurePhone();
   if (reduced()) words.drag(Number(open)); else words.to(Number(open));
 }
@@ -497,11 +497,17 @@ function movePicture(animated: boolean, shift?: { x: number; y: number }): void 
   if (from && !flight.box) flight.set(from);
   if (animated && !reduced() && !moving.value && props.display.presentation.immersiveOpen) flight.to(target, shift); else flight.set(target);
 }
+/** 停着的画面可能正被暂停、悬停或按下缩放着，换档要从看到的大小出发，不能跳一下。 */
+function seenBox(box: Box): Box {
+  const host = part(".immersive-art-box"), size = host ? Number.parseFloat(getComputedStyle(host).scale) || 1 : 1;
+  return { x: box.x + box.w * (1 - size) / 2, y: box.y + box.h * (1 - size) / 2, w: box.w * size, h: box.h * size, r: box.r * size };
+}
 watch(tier, (now, before) => {
   changedAt = performance.now();
   screenAt = screenOrigin();
+  const box = props.mobile && before !== "full" ? phoneBox : flight.box;
+  if (box && !flight.moving && !reduced()) flight.place(seenBox(box));
   shifting.value = !reduced();
-  if (props.mobile && before !== "full" && phoneBox) flight.place(phoneBox);
   if (now === "full") { comments(false); if (props.lyrics.matchPanelOpen) props.callbacks.closeLyricsMatchPanel(); }
   clicks.cancel();
   wake();
@@ -783,7 +789,8 @@ const vSync = {};
         <CommentPanel v-if="visible && bv && interactions.bvid === bv && (showing || interactions.pages[''])"
           :key="bv" :hidden="!showing" :state="interactions" :on-interact="account.interactions" :mid="mid"
           :duration="audioReady ? display.duration : 0" :page-number="pageNumber" :seek="seek" />
-        <LyricsDisplay v-show="!showing"
+        <LyricsDisplay
+          :covered="showing"
           :draft-bindings="draftBindings"
           :model="lyrics"
           :callbacks="callbacks"

@@ -5,7 +5,7 @@ type MergedLyricsCandidateValue = {
   versionTags: string[]; sources: string[]; sourceLabels: string[]; metadata: string;
 };
 type MergedLyricsCandidate = DeepReadonly<MergedLyricsCandidateValue>;
-type LyricsOutcomeStatus = "idle" | "loading" | "auto" | "bound" | "candidates" | "plain" | "skip" | "none" | "error" | "blocked";
+type LyricsOutcomeStatus = "idle" | "loading" | "auto" | "bound" | "candidates" | /** 是这首歌，时间没核对过，只显示全文。 */ "untimed" | "plain" | "skip" | "none" | "error" | "blocked";
 type ResolvedTrackIdentity = { songName: string; singer: string; confirmed: boolean };
 type LyricsPreviewState = {
   songId: string; candidate: MergedLyricsCandidate; status: "loading" | "ready" | "plain" | "empty" | "error";
@@ -29,7 +29,7 @@ function initialLyricsDisplayState() {
     timeScale: 1, offsetMs: 0, userCalibrated: false, hasTranslation: false, hasWords: false, wordSyncReliable: false,
     wordSyncEnabled: true, translationEnabled: true, resolvedTrack: null as ResolvedTrackIdentity | null,
     bestCandidate: null as MergedLyricsCandidate | null, mergedCandidates: [] as MergedLyricsCandidate[], mergedResults: [] as MergedLyricsCandidate[],
-    matchPanelOpen: false, calibrationOpen: false, tapCalibrateMode: false, calibrationNotice: "", userScrolling: false,
+    matchPanelOpen: false, calibrationOpen: false, tapCalibrateMode: false, calibrationNotice: "", userScrolling: false, /** 已经回到当前句，触控板的惯性还没停，先不让它滚。 */ momentumHeld: false,
     subtitles: initialSubtitles(), preview: null as LyricsPreviewState | null };
 }
 type LyricsDisplaySnapshot = DeepReadonly<ReturnType<typeof initialLyricsDisplayState>>;
@@ -45,6 +45,8 @@ function createLyricsDisplayActions(read: () => LyricsDisplaySnapshot, commit: (
       update({ lines, plainLines: [], generation: read().generation + 1, activeIndex: -1,
         hasTranslation: lines.some(line => line.translation?.trim()), hasWords: lines.some(line => line.words?.length) });
     },
+    /** 同一批句子补上翻译：不重建节点，也不动当前句。 */
+    amendLines(lines: readonly LyricsLine[]) { update({ lines, hasTranslation: lines.some(line => line.translation?.trim()) }); },
     clearLines() {
       const state = read();
       if (state.lines.length || state.plainLines.length || state.activeIndex !== -1) {
@@ -75,6 +77,7 @@ function createLyricsDisplayActions(read: () => LyricsDisplaySnapshot, commit: (
     setTapCalibrateMode(tapCalibrateMode: boolean) { update({ tapCalibrateMode }); },
     setCalibrationNotice(calibrationNotice: string) { update({ calibrationNotice }); },
     setUserScrolling(userScrolling: boolean) { update({ userScrolling }); },
+    setMomentumHeld(momentumHeld: boolean) { update({ momentumHeld }); },
     setPreview(preview: LyricsPreviewState | null) { update({ preview }); },
     setActive(activeIndex: number) { const state = read(); if (state.activeIndex !== activeIndex) commit({ ...state, activeIndex }); },
     setMode(full: boolean) { const state = read(); if (state.full !== full) commit({ ...state, full }); },

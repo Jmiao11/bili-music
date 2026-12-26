@@ -1489,6 +1489,8 @@ pub(super) enum Eligibility {
     Exact,
     PerformerSuffix,
     OriginalSong,
+    /// 歌名、歌手和版本都对得上，只有时长差得多：是这首歌，但不能相信它的时间。
+    SongOnly,
 }
 
 #[derive(Clone)]
@@ -1622,13 +1624,58 @@ impl Identity {
             )
     }
 
-    pub fn eligible(&self, row: &Candidate) -> Option<Eligibility> {
-        let difference = delta(self.seconds, row);
-        let tolerance = if self.credited {
+    fn tolerance(&self) -> u64 {
+        (if self.credited {
             25.max(self.seconds * 12 / 100)
         } else {
             15.max(self.seconds * 8 / 100)
-        };
+        }) as u64
+    }
+
+    /// 是不是同一首歌；时间准不准由 `timing_trusted` 单独判断。
+    pub(super) fn song(&self, row: &Candidate) -> Option<Eligibility> {
+        self.selection(row).or_else(|| {
+            let artist = credits(&row.singer);
+            // 只认标题或平台明确写出的歌手；裸曲名和词库猜的歌手不够确定。
+            (self.credited
+                && same_edition(self.tags, version_tags(&row.name))
+                && self.pairs.iter().any(|(song, singer)| {
+                    let title = primary_title(song);
+                    !title.is_empty()
+                        && title == primary_title(&row.name)
+                        && !performer_keys(singer).is_disjoint(&artist)
+                })
+                && delta(self.seconds, row) > self.tolerance())
+            .then_some(Eligibility::SongOnly)
+        })
+    }
+
+    /// 时长接近，或标题写明了倍速而且对得上，才相信歌词的时间。
+    pub(super) fn timing_trusted(&self, kind: Eligibility, row: &Candidate) -> bool {
+        match kind {
+            Eligibility::SongOnly => false,
+            Eligibility::OriginalSong => {
+                self.scale(row.duration) != 1.0 || delta(self.seconds, row) <= self.tolerance()
+            }
+            _ => true,
+        }
+    }
+
+    /// 裸曲名只查到一个来源时，够不够排除同名歌曲：同名的至少两条，而且都是同一位歌手。
+    pub(super) fn sole_singer(&self, rows: &[Candidate]) -> bool {
+        let title = primary_title(&self.pairs[0].0);
+        let mut singers = rows
+            .iter()
+            .filter(|row| primary_title(&row.name) == title)
+            .map(|row| credits(&row.singer));
+        singers.next().is_some_and(|first| {
+            let mut others = singers.peekable();
+            others.peek().is_some() && others.all(|other| !first.is_disjoint(&other))
+        })
+    }
+
+    pub fn eligible(&self, row: &Candidate) -> Option<Eligibility> {
+        let difference = delta(self.seconds, row);
         if !same_edition(self.tags, version_tags(&row.name))
             || self
                 .speed_ratio
@@ -1637,7 +1684,7 @@ impl Identity {
         {
             return None;
         }
-        if difference > tolerance as u64 {
+        if difference > self.tolerance() {
             return self.extended_mv_match(row);
         }
         let actual = credits(&row.singer);

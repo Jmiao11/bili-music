@@ -1098,14 +1098,17 @@ pub async fn clear_lyrics_binding(bvid: String, cid: i64) -> Result<(), String> 
     if bvid.trim().is_empty() || cid <= 0 {
         return Ok(());
     }
+    remove_binding(guard, &offset_key(&bvid, cid))
+}
+
+fn remove_binding(guard: &crate::storage::StorageGuard, key: &str) -> Result<(), String> {
     let path = bindings_path()?;
     let mut file = crate::library::read_json_or_default::<LyricsBindingsFile>(guard, &path)?;
-    let key = offset_key(&bvid, cid);
-    if file.bindings.remove(&key).is_none() {
+    if file.bindings.remove(key).is_none() {
         return Ok(());
     }
-    file.automatic.remove(&key);
-    file.revisions.remove(&key);
+    file.automatic.remove(key);
+    file.revisions.remove(key);
     crate::library::write_json_atomic(guard, &path, &file)
 }
 

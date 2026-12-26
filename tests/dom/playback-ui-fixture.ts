@@ -1,7 +1,7 @@
 import { fixture, responses, track } from "./tracks-fixture.ts";
 
-async function playbackFixture() {
-  const h = await fixture({ playback: true, lyrics: true });
+async function playbackFixture(options: { displayCounters?: boolean } = {}) {
+  const h = await fixture({ playback: true, lyrics: true, ...options });
   const audio = h.doc.querySelector<HTMLAudioElement>("#audio")!;
   const media = { currentTime: 0, duration: 100, paused: true, ended: false, playbackRate: 1 };
   for (const key of ["currentTime", "duration", "paused", "ended", "playbackRate"] as const) Object.defineProperty(audio, key, { configurable: true, get: () => media[key], ...(key === "currentTime" ? { set: (value: number) => { media.currentTime = value; } } : {}) });

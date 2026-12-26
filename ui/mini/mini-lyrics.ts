@@ -1,7 +1,7 @@
 import { getApplicationStore } from "../features/home/home.ts";
-import { identityCandidates, lyricsOptions, requestLyrics, setMiniLyricsOn } from "../features/immersive/lyrics.ts";
+import { identityCandidates, lyricsOptions, requestLyrics, setMiniLyricsOn, songHint } from "../features/immersive/lyrics.ts";
 import { resolveEffectiveMatchInfo } from "../features/immersive/lyric-timeline.ts";
-import { adoptByCaptions, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey, subtitlePreferenceKey } from "../features/immersive/subtitles.ts";
+import { adoptByCaptions, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey } from "../features/immersive/subtitles.ts";
 import { MINI_LYRICS_KEY } from "./view-model.ts";
 
 type MiniLyrics = TauriAppEventMap["mini-player-lyrics"];
@@ -21,8 +21,8 @@ function readStored(storage: Pick<Storage, "getItem">, key: string): string {
 async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, emit }: {
   invoke: CommandInvoke; storage: Pick<Storage, "getItem">; readStore: typeof getApplicationStore; bvid: string; cid: number; valid(): boolean; emit(lyrics: MiniLyrics): void;
 }): Promise<MiniLyrics> {
-  const saved = readStored(storage, lyricsSourceKey(bvid, cid)), preferred = readStored(storage, subtitlePreferenceKey);
-  const state = readStore().getState(), { account } = state, { duration } = lyricsOptions(state, bvid, cid, false);
+  const saved = readStored(storage, lyricsSourceKey(bvid, cid));
+  const state = readStore().getState(), { account } = state, { duration, title, part } = lyricsOptions(state, bvid, cid, false);
   let instrumental = false, blocked = false, more = false, songId = "", candidates: CommandContract.Candidate[] = [], captions: CommandContract.SubtitleCue[] = [], choices: Choice[] | null = null;
 
   async function music(further = false): Promise<MiniLyrics> {
@@ -68,7 +68,7 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
   if (chosen || !valid()) return chosen;
 
   let settled = false;
-  const captioning = subtitle(rows => automaticSubtitle(rows, preferred, true));
+  const captioning = subtitle(rows => automaticSubtitle(rows, true, songHint(part || title)));
   // 用户指定要正式歌词时，字幕不抢先显示。
   if (saved !== "music") void captioning.then(found => { if (found && !settled && valid()) emit(found); });
   let lyrics = await music();

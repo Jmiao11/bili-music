@@ -131,7 +131,7 @@ test("lyrics real DOM manual draft remains uncontrolled and candidate UI keeps e
   h.reply(async command => command === "resolve_lyrics" ? { status: "candidates", candidates: [{ song_id: "1", name: "候选", singer: "作者" }], usedKeyword: "测试" } : []);
   h.store.actions.playbackDisplay.showImmersive(); h.store.actions.playbackDisplay.setImmersiveOpen(true);
   h.window.dispatchEvent(new h.window.CustomEvent("bili-track-changed", { detail: { bvid: "BV0000000001", cid: 11 } })); await h.microtasks();
-  assert.equal(h.node("lyrics-placeholder").textContent, "未自动匹配到歌词"); assert.equal(h.node("lyrics-match-hint").textContent, "“测试”有多个可能结果");
+  assert.equal(h.node("lyrics-placeholder").textContent, "还不能确定是哪一首"); assert.equal(h.node("lyrics-match-hint").textContent, "“测试”有多个可能结果");
   assert.equal(h.node("lyrics-candidates").querySelector(".lyrics-candidate-title")?.textContent?.trim(), "候选");
   assert.equal(h.node("lyrics-candidates").querySelector(".lyrics-candidate-singer")?.textContent?.trim(), "作者");
   assert.equal(h.node("lyrics-candidates").querySelector(".lyrics-source-chip")?.textContent?.trim(), "vkeys");

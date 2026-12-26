@@ -233,7 +233,7 @@ test("pending best candidate, duplicate recording merge, preview-then-confirm an
   // 没把握又没字幕：只有一行入口，进「匹配」后预览 -> 确认绑定（仅 1 次 get_lyrics_by_id）
   assert.equal(detailCalls, 0, "没有字幕就不去取候选歌词");
   const empty = [...h.doc.querySelectorAll(".lyrics-empty")].find(node => node.querySelector(".lyrics-find"))!;
-  assert.equal(empty.textContent?.trim(), "未自动匹配到歌词看看 2 个可能的结果");
+  assert.equal(empty.textContent?.trim(), "还不能确定是哪一首可能是 晴天 · Live · 周杰伦 · 4:29看其他结果");
   await h.fire(empty.querySelector(".lyrics-find")!, "click");
   assert.equal(h.store.getState().lyricsDisplay.matchPanelOpen, true);
   const row = h.doc.querySelector("#lyrics-candidates .lyrics-candidate-row")!;
@@ -300,6 +300,60 @@ test("manual scroll pauses auto-follow, resume button restores it, and skip ente
   changeTrack(h, track(2).bvid, 22);
   await h.microtasks();
   assert.equal(h.doc.querySelector(".immersive-content")?.classList.contains("is-centered"), true);
+});
+
+test("回到当前句：按实际进度重新定位，第一句之前回到开头；惯性和版式变化不算用户在滚动", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async command => command === "resolve_lyrics" ? {
+    status: "auto", offset_ms: 0,
+    lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 10, text: "甲" }, { time: 20, text: "乙" }, { time: 30, text: "丙" }] },
+  } : responses()(command));
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  const list = h.node("lyrics-lines"), model = () => h.store.getState().lyricsDisplay;
+  const wheel = (deltaY: number) => { list.dispatchEvent(new h.window.WheelEvent("wheel", { deltaY })); };
+  const resume = async () => { await h.fire(h.doc.querySelector(".lyrics-resume-follow")!, "click"); };
+
+  // 换档、改窗口大小会触发 scroll，不能因此停止跟随。
+  h.dispatch(list, "scroll");
+  assert.equal(model().userScrolling, false);
+
+  wheel(100); list.scrollTop = 300; await h.microtasks();
+  assert.equal(model().activeIndex, -1);
+  await resume();
+  assert.equal(model().userScrolling, false);
+  assert.equal(h.scrolls.at(-1)?.top, 0);
+
+  // 触控板松手后越来越弱的滚轮事件：挡住，不再暂停跟随；重新用力才算。
+  assert.equal(list.classList.contains("is-momentum-held"), true);
+  for (const size of [80, 60, 60, 30]) { wheel(size); assert.equal(model().userScrolling, false, String(size)); }
+  wheel(120); await h.microtasks();
+  assert.equal(model().userScrolling, true);
+  assert.equal(list.classList.contains("is-momentum-held"), false);
+
+  // 还没有报时，也按声音现在的位置找当前句。
+  h.media.currentTime = 25;
+  await resume();
+  assert.equal(model().activeIndex, 1);
+  assert.equal(h.scrolls.at(-1)?.top, 80 - 200 * .42 + 20);
+
+  wheel(100); h.media.currentTime = 31; h.dispatch(h.audio, "seeked");
+  assert.deepEqual([model().userScrolling, model().activeIndex], [false, 2], "拖进度后马上跟过去");
+});
+
+test("逐字进度每帧只更新正在唱的那一句，不重新渲染整个列表", async t => {
+  const h = await playbackFixture({ displayCounters: true }); t.after(h.dispose);
+  h.reply(async command => command === "resolve_lyrics" ? {
+    status: "auto", song_id: "1", offset_ms: 0, matchInfo: { identity: { state: "confirmed" }, recording: "sameRecording", sync: "word", timeScale: 1, source: "vkeys" },
+    lyrics: { hasLyric: true, lrc: "", trans: "", lines: [{ time: 0, text: "逐字", words: [{ time: 0, text: "逐" }, { time: 4, text: "字" }] }, { time: 10, text: "下一句" }] },
+  } : responses()(command));
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  const progress = () => h.doc.querySelector<HTMLElement>(".lyric-word")!.style.getPropertyValue("--word-p");
+  const at = async (time: number) => { h.media.currentTime = time; h.dispatch(h.audio, "pause"); await h.microtasks(); return progress(); };
+  assert.equal(await at(1), "0.2500");
+  h.renderCounts.LyricsDisplay = 0;
+  assert.equal(await at(2), "0.5000");
+  assert.equal(await at(3), "0.7500");
+  assert.equal(h.renderCounts.LyricsDisplay, 0);
 });
 
 test("immediate local track recognition, clean search prefill and match panel previous candidates or empty guide", async t => {

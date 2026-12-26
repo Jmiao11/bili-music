@@ -13,11 +13,30 @@ const AGENT: &str = concat!(
 );
 const INTERVAL: Duration = Duration::from_millis(1100);
 const TIMEOUT: Duration = Duration::from_secs(8);
-/// 每个来源各自的下次可发时间。锁只管排队等间隔，发出请求就放开，慢请求不挡后面的。
-static NEXT: [tokio::sync::Mutex<Option<Instant>>; 2] = [
-    tokio::sync::Mutex::const_new(None),
-    tokio::sync::Mutex::const_new(None),
-];
+/// 闲了一阵之后可以连着发的请求数：一次搜索加两次取歌词。
+const BURST: u32 = 3;
+/// 每个来源各自的配额。先占名额再等，慢请求不挡后面的。
+static PACE: [Mutex<Pace>; 2] = [Mutex::new(Pace(None)), Mutex::new(Pace(None))];
+/// 按 INTERVAL 均匀发完已有请求的时刻。最多提前 BURST - 1 个间隔，所以长期平均频率不变。
+struct Pace(Option<Instant>);
+impl Pace {
+    /// 占一个名额，返回可以发出的时刻。
+    fn take(&mut self, now: Instant) -> Instant {
+        let due = self.0.map_or(now, |due| due.max(now));
+        self.0 = Some(due + INTERVAL);
+        due.checked_sub(INTERVAL * (BURST - 1))
+            .map_or(now, |at| at.max(now))
+    }
+    /// 占了名额却没有发出，退回去。
+    fn refund(&mut self) {
+        self.0 = self.0.and_then(|due| due.checked_sub(INTERVAL));
+    }
+    /// 来源说太频繁了：用掉全部名额，之后只能一个一个来。
+    fn exhaust(&mut self, now: Instant) {
+        let full = now + INTERVAL * BURST;
+        self.0 = Some(self.0.map_or(full, |due| due.max(full)));
+    }
+}
 type Flights = HashMap<String, Arc<tokio::sync::Mutex<()>>>;
 static FLIGHTS: LazyLock<Mutex<Flights>> = LazyLock::new(Default::default);
 /// 同一个查询正在进行时排在它后面，等它写好缓存直接用，不重复请求。
@@ -131,15 +150,22 @@ async fn request(
     if !params.is_empty() {
         url.query_pairs_mut().extend_pairs(params);
     }
-    {
-        let mut next = NEXT[source as usize].lock().await;
-        check_current(generation)?;
-        if let Some(at) = *next {
-            tokio::time::sleep_until(at).await;
-        }
-        check_current(generation)?;
-        *next = Some(Instant::now() + INTERVAL);
+    let pace = || PACE[source as usize].lock().map_err(|_| "歌词限速锁异常");
+    check_current(generation)?;
+    let at = pace()?.take(Instant::now());
+    tokio::time::sleep_until(at).await;
+    if let Err(expired) = check_current(generation) {
+        pace()?.refund();
+        return Err(expired);
     }
+    let result = send(url).await;
+    if result.as_ref().is_err_and(|error| is_blocked(error)) {
+        pace()?.exhaust(Instant::now());
+    }
+    result
+}
+
+async fn send(url: reqwest::Url) -> Result<Option<Value>, String> {
     static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
     let client = CLIENT
         .get_or_try_init(|| async {
@@ -465,6 +491,26 @@ mod tests {
         assert!(!blocked(
             &serde_json::json!({"code":200,"data":{"v_voucher":""}})
         ));
+    }
+
+    #[test]
+    fn short_bursts_keep_the_long_term_rate_and_stop_after_a_refusal() {
+        let start = Instant::now();
+        let mut pace = Pace(None);
+        let waits: Vec<_> = (0..6)
+            .map(|_| (pace.take(start) - start).as_millis())
+            .collect();
+        assert_eq!(waits, [0, 0, 0, 1100, 2200, 3300]);
+        // 闲得再久也只攒这么多。
+        let later = start + Duration::from_secs(600);
+        let burst = (0..4).filter(|_| pace.take(later) == later).count();
+        assert_eq!(burst, BURST as usize);
+        let mut pace = Pace(None);
+        pace.exhaust(start);
+        assert_eq!(pace.take(start), start + INTERVAL);
+        assert_eq!(pace.take(start), start + INTERVAL * 2);
+        pace.refund();
+        assert_eq!(pace.take(start), start + INTERVAL * 2);
     }
 
     #[test]
@@ -993,13 +1039,17 @@ mod tests {
             [Evidence::PlatformMetadata, Evidence::Lexicon]
         );
 
-        for status in ["auto", "bound"] {
+        // 是这首歌，但 MV 比录音长得多：给出歌词，不当成时间准确，也不保存绑定。
+        for _ in 0..2 {
             let mv = serde_json::from_value(serde_json::json!({
                 "title":"希林娜依·高《没有人会来》官方MV", "duration":293,"lrclib":false
             }))
             .unwrap();
             let result = resolve_lyrics(bv, 13, false, mv).await.unwrap();
-            assert_eq!(result.status, status);
+            assert_eq!(result.status, "untimed");
+            assert_eq!(result.lyrics.as_ref().unwrap().lines.len(), 1);
+            assert_eq!(result.candidates[0].candidate.song_id, "51");
+            assert!(get_lyrics_binding(bv.into(), 13).await.unwrap().is_none());
             assert_eq!(result.song_name, "没有人会来");
             assert!(!result.used_keyword.contains("MV"));
             let info = result.match_info.unwrap();
@@ -1095,15 +1145,93 @@ mod tests {
         assert_eq!(kept.song_id, "71");
         let log = seen.lock().unwrap().clone();
         assert_eq!(log.len(), before);
-        // 每个来源只各查一次，间隔也没有放宽。
+        // 每个来源只各查一次；搜索和取歌词可以连着发，不再固定隔 1.1 秒。
         let count = |path: &str| log.iter().filter(|(p, _)| p == path).count();
         assert_eq!(count("/v2/music/tencent/search/song"), 1);
         assert_eq!(count("/api/get"), 1);
-        let vkeys: Vec<_> = log
-            .iter()
-            .filter(|(p, _)| p.starts_with("/v2/music"))
-            .collect();
-        assert!(vkeys[1].1 - vkeys[0].1 >= Duration::from_millis(1050));
+        serve.abort();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bare_title_skips_the_slow_source_only_when_one_singer_is_certain() {
+        let _network = NETWORK.lock().await;
+        let root = std::env::temp_dir().join(format!("lyrics-bare-{}", uuid::Uuid::new_v4()));
+        crate::storage::set_test_root(root.clone());
+        PACE.iter()
+            .for_each(|pace| *pace.lock().unwrap() = Pace(None));
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        TEST_SERVER.with(|slot| *slot.borrow_mut() = Some(server.local_addr().unwrap()));
+        let serve = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = server.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let mut data = [0; 4096];
+                    let n = stream.read(&mut data).await.unwrap();
+                    let request = String::from_utf8_lossy(&data[..n]).into_owned();
+                    let path = request.split(['?', ' ']).nth(1).unwrap().to_owned();
+                    // 歌名 LONE 在快的来源里只有一条，另一首有两条。
+                    let lone = request.contains("LONE");
+                    let (delay, body) = match path.as_str() {
+                        "/v2/music/tencent/search/song" if lone => (
+                            900,
+                            r#"{"code":200,"data":[{"id":81,"song":"LONE","singer":"歌手甲","interval":"4分0秒"}]}"#,
+                        ),
+                        "/v2/music/tencent/search/song" => (
+                            900,
+                            r#"{"code":200,"data":[{"id":82,"song":"PAIR","singer":"歌手乙","interval":"4分0秒"}]}"#,
+                        ),
+                        "/v2/music/tencent/lyric" => {
+                            (0, r#"{"code":200,"data":{"lrc":"[00:01]line"}}"#)
+                        }
+                        "/api/v2/search" if lone => (
+                            0,
+                            r#"[{"id":83,"trackName":"LONE","artistName":"歌手甲","duration":240,"hasSyncedLyrics":true}]"#,
+                        ),
+                        "/api/v2/search" => (
+                            0,
+                            r#"[{"id":84,"trackName":"PAIR","artistName":"歌手甲","duration":240,"hasSyncedLyrics":true},{"id":85,"trackName":"PAIR","artistName":"歌手甲","duration":300,"hasSyncedLyrics":true}]"#,
+                        ),
+                        "/api/get/83" => (
+                            0,
+                            r#"{"id":83,"syncedLyrics":"[00:01]line","instrumental":false}"#,
+                        ),
+                        "/api/get/84" => (
+                            0,
+                            r#"{"id":84,"syncedLyrics":"[00:01]line","instrumental":false}"#,
+                        ),
+                        other => panic!("多余的请求：{other}"),
+                    };
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                    let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+        let options = |title: &str, more: bool| {
+            serde_json::from_value(serde_json::json!({"title":title,"duration":240,"more":more}))
+                .unwrap()
+        };
+        let bv = "BV0000000078";
+        let started = Instant::now();
+        let first = resolve_lyrics(bv, 1, false, options("《PAIR》", false))
+            .await
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_millis(850));
+        assert_eq!((first.song_id.as_str(), first.more), ("lrclib-84", true));
+        // 慢的来源查完发现另一位歌手也有同名歌曲：撤回，请用户确认。
+        let doubted = resolve_lyrics(bv, 1, false, options("《PAIR》", true))
+            .await
+            .unwrap();
+        assert_eq!(doubted.status, "candidates");
+        assert!(doubted.lyrics.is_none());
+        assert!(get_lyrics_binding(bv.into(), 1).await.unwrap().is_none());
+        // 只有一条同名的，不足以排除同名歌曲，等另一个来源。
+        let started = Instant::now();
+        let sure = resolve_lyrics(bv, 2, false, options("《LONE》", false))
+            .await
+            .unwrap();
+        assert_eq!((sure.status.as_str(), sure.more), ("auto", false));
+        assert!(started.elapsed() >= Duration::from_millis(850));
         serve.abort();
         fs::remove_dir_all(root).unwrap();
     }

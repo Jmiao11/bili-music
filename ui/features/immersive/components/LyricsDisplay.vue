@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import DsButton from "../../../shared/DsButton.vue";
-import { computed, onMounted, onUnmounted, shallowRef, watch } from "vue";
+import { computed, shallowRef, watch } from "vue";
 import DsSelect from "../../../shared/DsSelect.vue";
 import { lyricsSources } from "../subtitles.ts";
 import Icon from "../../../app/components/Icon.vue";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { LyricsDisplaySnapshot } from "../lyrics-display-state.ts";
-import { readLyricFrame, subscribeLyricFrame } from "../lyric-frame.ts";
 import type { PlaybackCallbacks } from "../../playback/root-playback.ts";
+import LyricWords from "./LyricWords.vue";
 import LyricsEmpty from "./LyricsEmpty.vue";
 import LyricsMatchPanel from "./LyricsMatchPanel.vue";
 
@@ -17,23 +17,9 @@ const props = defineProps<{
   callbacks: PlaybackCallbacks;
   visible: boolean;
   playing: boolean;
+  /** 评论盖在歌词的位置。写在里面而不是在外面用 v-show：带指令的组件每次报时都会整个重画。 */
+  covered: boolean;
 }>();
-
-const frameProgress = shallowRef<readonly number[]>(readLyricFrame().wordProgress);
-const frameActiveIndex = shallowRef<number>(readLyricFrame().activeIndex);
-
-let stopFrameSubscription: (() => void) | null = null;
-onMounted(() => {
-  stopFrameSubscription = subscribeLyricFrame(() => {
-    const next = readLyricFrame();
-    frameActiveIndex.value = next.activeIndex;
-    frameProgress.value = next.wordProgress;
-  });
-});
-onUnmounted(() => {
-  stopFrameSubscription?.();
-  stopFrameSubscription = null;
-});
 
 const hasSyncedLyrics = computed(() => props.model.lines.length > 0);
 const hasPlainLyrics = computed(() => !hasSyncedLyrics.value && props.model.plainLines.length > 0);
@@ -98,20 +84,6 @@ function distanceBand(index: number): string {
   return "far";
 }
 
-function wordProgressAt(lineIndex: number, wordIndex: number): number {
-  if (frameActiveIndex.value !== lineIndex) return 0;
-  return frameProgress.value[wordIndex] ?? 0;
-}
-
-function wordStyle(lineIndex: number, wordIndex: number): Record<string, string> {
-  const progress = wordProgressAt(lineIndex, wordIndex);
-  const lift = progress > 0 && progress < 1 ? Math.sin(progress * Math.PI) : 0;
-  return {
-    "--word-p": progress.toFixed(4),
-    "--word-lift": lift.toFixed(3),
-  };
-}
-
 function handleLineActivate(index: number): void {
   if (props.model.full && !props.model.tapCalibrateMode) return;
   props.callbacks.seekLyricLine(index);
@@ -120,7 +92,7 @@ function handleLineActivate(index: number): void {
 const vSync = {};
 </script>
 <template>
-  <div class="lyrics-pane" :class="{ 'is-panel-open': model.matchPanelOpen, 'has-plain': hasPlainLyrics }">
+  <div v-show="!covered" class="lyrics-pane" :class="{ 'is-panel-open': model.matchPanelOpen, 'has-plain': hasPlainLyrics }">
     <LyricsMatchPanel
       :draft-bindings="draftBindings"
       :model="model"
@@ -162,6 +134,7 @@ const vSync = {};
           'is-tap-calibrating': model.tapCalibrateMode,
           'is-word-sync': showWordSync,
           'is-user-scrolling': model.userScrolling,
+          'is-momentum-held': model.momentumHeld,
         }"
       >
         <p
@@ -181,18 +154,7 @@ const vSync = {};
           @keydown.enter.prevent="handleLineActivate(index)"
           @keydown.space.prevent="handleLineActivate(index)"
         >
-          <span v-if="showWordSync && model.activeIndex === index && line.words?.length" class="lyrics-line-text lyrics-line-words">
-            <span
-              v-for="(word, wordIndex) in line.words"
-              :key="wordIndex"
-              class="lyric-word"
-              :class="{
-                'is-sung': wordProgressAt(index, wordIndex) >= 1,
-                'is-singing': wordProgressAt(index, wordIndex) > 0 && wordProgressAt(index, wordIndex) < 1,
-              }"
-              :style="wordStyle(index, wordIndex)"
-            >{{ word.text }}</span>
-          </span>
+          <LyricWords v-if="showWordSync && model.activeIndex === index && line.words?.length" :words="line.words" :index="index" />
           <span v-else class="lyrics-line-text">{{ line.text }}</span>
           <span v-if="line.translation && model.translationEnabled" class="lyrics-line-translation">{{ line.translation }}</span>
         </p>
@@ -200,7 +162,7 @@ const vSync = {};
 
       <div v-if="hasPlainLyrics" class="lyrics-plain-view">
         <div class="lyrics-plain-header">
-          <span class="lyrics-plain-badge">纯文本歌词 · 仅支持阅读</span>
+          <span class="lyrics-plain-badge">{{ model.status === "untimed" ? "时间未核对 · 先显示全文" : "纯文本歌词 · 仅支持阅读" }}</span>
           <DsButton size="sm" variant="quiet" v-if="visible" class="lyrics-banner-action" @click="callbacks.openLyricsMatchPanel(false)">切换匹配</DsButton>
         </div>
         <div class="lyrics-plain-scroll">

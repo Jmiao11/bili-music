@@ -2,8 +2,6 @@ import type { createLyricsDisplayActions, LyricsDisplaySnapshot } from "./lyrics
 
 type Choice = CommandContract.SubtitleChoice;
 type Line = CommandContract.LyricLine;
-/** 上次手动选的字幕语言。 */
-const subtitlePreferenceKey = "bilibili-music.subtitle-language";
 /** 某个视频（分 P）手动选的歌词来源：music、human:语言 或 ai:语言。 */
 const lyricsSourceKey = (bvid: string, cid: number | string) => `bilibili-music.lyrics-source:${bvid}:${cid}`;
 
@@ -22,15 +20,79 @@ function captionOrigin(cues: readonly { time: number }[], duration: number): num
   return duration > 0 && duration < 3600 && cues[0].time >= 3600 && cues[cues.length - 1].time <= 3600 + duration ? 3600 : 0;
 }
 
-/** 没有把握的歌词时自动用哪条字幕：先人工，后 AI；同一类里先用选过的语言，再用中文。 */
-function automaticSubtitle(choices: readonly Choice[], preferred: string, allowAi: boolean): Choice | undefined {
+/** 一段文字主要是什么语言；拉丁字母的都算 en。 */
+function textLanguage(texts: readonly string[]): string {
+  const text = texts.join("\n"), count = (pattern: RegExp) => text.match(pattern)?.length ?? 0;
+  const kana = count(/[ぁ-ゖァ-ヺ]/gu), han = count(/\p{Script=Han}/gu), hangul = count(/\p{Script=Hangul}/gu), russian = count(/\p{Script=Cyrillic}/gu), words = count(/[a-z]+/giu);
+  const total = kana + han + hangul + russian + words;
+  if (!total) return "";
+  // 中文里偶尔夹一个「の」不算日语。
+  if (kana > 1 && kana * 10 > kana + han) return "ja";
+  if (hangul * 4 > total) return "ko";
+  if (han * 3 > total) return "zh";
+  return russian > words ? "ru" : "en";
+}
+
+/** 判断这首歌唱的是什么语言的依据：已找到的歌词最准，其次是歌名。 */
+type SongHint = Readonly<{ title: string; lyrics: readonly string[] }>;
+
+/** 同一类字幕里哪种语言是原文。拿不准就当中文歌，只显示中文。 */
+function sungLanguage(own: readonly Choice[], { title, lyrics }: SongHint): string {
+  const foreign = [...new Set(own.map(choice => languageKey(choice.language)).filter(key => key !== "zh"))];
+  const known = textLanguage(lyrics), named = textLanguage([title]);
+  if (known) return foreign.includes(known) ? known : known === "en" ? foreign.find(key => !["ja", "ko", "ru"].includes(key)) ?? "zh" : "zh";
+  if (["ja", "ko"].includes(named)) return foreign.includes(named) ? named : "zh";
+  // 平台会给中文歌配上几种 AI 译文，也有人给中文歌配英文字幕，都不能说明原文是外语。
+  if (foreign.length !== 1 || own.some(choice => choice.ai)) return "zh";
+  return foreign[0] === "en" && named !== "en" ? "zh" : foreign[0];
+}
+
+/** 没有把握的歌词时自动用哪条字幕：先人工，后 AI；同一类里先用原文，再用中文。 */
+function automaticSubtitle(choices: readonly Choice[], allowAi: boolean, hint: SongHint): Choice | undefined {
   for (const ai of allowAi ? [false, true] : [false]) {
-    const own = choices.filter(choice => choice.ai === ai);
-    const choice = own.find(choice => choiceId(choice) === preferred)
-      ?? own.find(choice => languageKey(choice.language) === languageKey(preferred.replace(/^(human|ai):/, "") || "zh"))
-      ?? own.find(choice => languageKey(choice.language) === "zh") ?? own[0];
+    const own = choices.filter(choice => choice.ai === ai), sung = sungLanguage(own, hint);
+    const choice = own.find(choice => languageKey(choice.language) === sung) ?? own.find(choice => languageKey(choice.language) === "zh") ?? own[0];
     if (choice) return choice;
   }
+}
+
+/** 可以当翻译用的中文字幕。只有一条 AI 中文、没有别的 AI 语言时，多半是把外语歌硬听成了中文，不用。 */
+function chineseSubtitle(choices: readonly Choice[], allowAi: boolean): Choice | undefined {
+  const chinese = (ai: boolean) => choices.find(choice => choice.ai === ai && languageKey(choice.language) === "zh");
+  return chinese(false) ?? (allowAi && choices.some(choice => choice.ai && languageKey(choice.language) !== "zh") ? chinese(true) : undefined);
+}
+
+type Cue = CommandContract.SubtitleCue;
+/** 两边的开头最多差这么多秒，才算同一句。 */
+const PAIR_SLACK = .6;
+/**
+ * 把中文字幕按时间配给每一句原文。整句落在原文这句的时间里才算，一句原文可以配连着的几句中文；
+ * 跨了两句、开头对不上或只盖住一小半的都不配，宁可只显示原文。没有 end 的行到下一行开始为止。
+ */
+function pairTranslations(rows: readonly { time: number; end?: number; text: string }[], cues: readonly Cue[]): string[] {
+  const found: Cue[][] = rows.map(() => []);
+  let at = 0;
+  for (const cue of cues) {
+    while (at + 1 < rows.length && rows[at + 1].time <= cue.time + PAIR_SLACK) at++;
+    const row = rows[at], own = found[at], last = own?.at(-1);
+    if (!row?.text.trim() || !/\p{Script=Han}/u.test(cue.text) || cue.text.trim() === row.text.trim()) continue;
+    const inside = Math.min(cue.end, row.end ?? rows[at + 1]?.time ?? Infinity) - Math.max(cue.time, row.time);
+    if (inside < 0 || inside < (cue.end - cue.time) * .7) continue;
+    if (Math.abs(cue.time - (last?.end ?? row.time)) > PAIR_SLACK) continue;
+    own.push(cue);
+  }
+  return found.map((own, index) => {
+    const { time, end } = rows[index], covered = own.length ? own[own.length - 1].end - own[0].time : 0;
+    return end !== undefined && covered < (end - time) / 2 ? "" : own.map(cue => cue.text.trim()).join(" ");
+  });
+}
+
+/** 给没有翻译的正式歌词补上中文字幕。至少五句、六成的句子对得上才补，返回 null 表示不够准。 */
+function translateLyrics(lines: readonly Line[], cues: readonly Cue[], shownAt: (time: number) => number): Line[] | null {
+  const texts = pairTranslations(lines.map(({ time, text }) => ({ time: shownAt(time), text })), cues);
+  const matched = texts.filter(Boolean).length;
+  if (matched < 5 || matched < lines.filter(line => line.text.trim()).length * .6) return null;
+  return lines.map((line, index) => texts[index] ? { ...line, translation: texts[index] } : line);
 }
 
 type Candidate = CommandContract.Candidate;
@@ -66,15 +128,6 @@ function adoptByCaptions({ invoke, bvid, cid, duration, candidates, captions, va
   return result;
 }
 
-function preferredScript(lines: Line[]) {
-  const text = lines.map(l => l.text).join("");
-  if (/[ぁ-ヿ]/u.test(text)) return "ja";
-  if (/\p{Script=Hangul}/u.test(text)) return "ko";
-  if (/\p{Script=Han}/u.test(text)) return "zh";
-  if (/\p{Script=Cyrillic}/u.test(text)) return "ru";
-  return "en";
-}
-
 const failures: Record<string, string> = {
   insufficient: "可用的匹配句或覆盖范围不足", ambiguous: "存在多个可信时间轴", inconsistent: "不同段落的偏移不一致",
   range: "漂移倍率超出范围", drift: "存在漂移，证据不足以缩放", nonlinear: "各段误差未同时改善，可能存在剪辑或变速",
@@ -83,6 +136,7 @@ const failures: Record<string, string> = {
 type MusicState = Readonly<{
   /** 正式歌词已经有结论。 */ ready: boolean; songId: string; source: string; versionScale: number; lines: Line[]; hasMusic: boolean;
   /** 没把握的候选；有字幕时用来核对。 */ candidates: readonly Candidate[]; /** 纯音乐不自动用 AI 字幕。 */ allowAi: boolean;
+  hint: SongHint; /** 某一句在视频里的时间；时间轴不可信时为 null。 */ shownAt: ((time: number) => number) | null;
 }>;
 
 function createSubtitleSession(options: {
@@ -91,27 +145,22 @@ function createSubtitleSession(options: {
   /** 正在显示的字幕。 */ shown(): string;
   enabled: boolean; valid(): boolean; canAlign(): boolean; show(choice: Choice | null, lines: Line[]): void;
   apply(result: CommandContract.LyricAlignment): void;
+  /** 同一批句子补上了翻译；captioned 表示补的是正在显示的字幕，否则是正式歌词。 */
+  translated(lines: Line[], captioned: boolean): void;
 }) {
   const { invoke, display, scope, duration, valid } = options;
   const key = lyricsSourceKey(scope.bvid, scope.cid);
-  let preferred = "";
   let saved = "";
   try {
-    const storage = window.localStorage;
-    preferred = storage.getItem(subtitlePreferenceKey) ?? "";
-    const legacy = storage.getItem(subtitlePreferenceKey + "-track")?.match(/^(BV[\da-z]{10}:\d+):/i);
-    if (legacy && preferred) {
-      const [bvid, cid] = legacy[1].split(":"), oldKey = lyricsSourceKey(bvid, cid);
-      if (storage.getItem(oldKey) === null) storage.setItem(oldKey, preferred);
-      storage.removeItem(subtitlePreferenceKey + "-track");
-    }
-    saved = storage.getItem(key) ?? "";
+    saved = window.localStorage.getItem(key) ?? "";
   } catch {
     display.setCalibrationNotice("歌词来源偏好存储不可用");
   }
   const requests = new Map<string, Promise<CommandContract.SubtitleCue[]>>();
   let choices: Choice[] = [];
   let selection = 0;
+  /** 正在显示的字幕。 */
+  let showing: { choice: Choice; rows: Cue[] } | null = null;
   let stopped = false;
   let manualChoice = false;
   let listed = false;
@@ -131,10 +180,10 @@ function createSubtitleSession(options: {
   }
 
   function automaticChoice() {
-    const { ready, lines, candidates, allowAi } = options.music();
+    const { ready, lines, candidates, allowAi, hint } = options.music();
     // 能跟唱的正式歌词直接用；纯文本没有时间轴，不如字幕。
     if (ready && lines.length && !candidates.length) return;
-    return automaticSubtitle(choices, preferred, !ready || allowAi);
+    return automaticSubtitle(choices, !ready || allowAi, hint);
   }
 
   /** 正在自动用字幕、又有没把握的候选时，拿字幕核对，对得上就换成正式歌词。 */
@@ -152,10 +201,6 @@ function createSubtitleSession(options: {
     try {
       if (value === "auto") window.localStorage.removeItem(key);
       else window.localStorage.setItem(key, value);
-      if (value !== "auto" && value !== "music") {
-        preferred = value;
-        window.localStorage.setItem(subtitlePreferenceKey, value);
-      }
     } catch {
       display.setCalibrationNotice("歌词来源偏好保存失败");
     }
@@ -169,8 +214,12 @@ function createSubtitleSession(options: {
     if (!choice) {
       if (manual && (value !== "music" || !hasMusic)) return;
       if (persist) remember(value);
+      showing = null;
       display.subtitles({ selected: hasMusic ? "music" : "", manual, active: null, message: "" });
-      if (persist) options.show(null, options.music().lines);
+      if (persist) {
+        options.show(null, options.music().lines);
+        void translate();
+      }
       return;
     }
     if (stopped) return;
@@ -180,10 +229,33 @@ function createSubtitleSession(options: {
       const origin = captionOrigin(lines, duration);
       if (persist) remember(value);
       display.subtitles({ selected: choiceId(choice), manual, active: choice, message: "" });
-      options.show(choice, lines.map(({ time, text }) => ({ time: time - origin, text })));
+      showing = { choice, rows: lines.map(({ time, end, text }) => ({ time: time - origin, end: end - origin, text })) };
+      options.show(choice, showing.rows.map(({ time, text }) => ({ time, text })));
+      void translate();
     } catch {
       if (valid() && current === selection) display.subtitles({ message: stopped ? "字幕请求受限" : "字幕加载失败" });
     }
+  }
+
+  /** 外语歌补中文：原文先显示，中文到了再加上，不重新渲染。只多取一条中文字幕，取不到就只有原文。 */
+  async function translate() {
+    const { ready, lines, allowAi, shownAt } = options.music(), own = showing, chosen = selection;
+    const chinese = chineseSubtitle(choices, !ready || allowAi);
+    if (!chinese || stopped || !valid()) return;
+    if (own ? languageKey(own.choice.language) === "zh"
+      : !shownAt || lines.some(line => line.translation?.trim()) || ["", "zh"].includes(textLanguage(lines.map(line => line.text)))) return;
+    try {
+      const found = await cues(chinese), origin = captionOrigin(found, duration);
+      if (!valid() || chosen !== selection || own !== showing) return;
+      const rows = found.map(cue => ({ ...cue, time: cue.time - origin, end: cue.end - origin }));
+      if (own) {
+        const texts = pairTranslations(own.rows, rows);
+        if (texts.some(Boolean)) options.translated(own.rows.map(({ time, text }, index) => ({ time, text, ...(texts[index] ? { translation: texts[index] } : {}) })), true);
+      } else if (options.music().lines === lines && shownAt) {
+        const translated = translateLyrics(lines, rows, shownAt);
+        if (translated) options.translated(translated, false);
+      }
+    } catch { /* 只是少了翻译，原文照常。 */ }
   }
 
   async function calibrate() {
@@ -194,7 +266,7 @@ function createSubtitleSession(options: {
       display.subtitles({ reason: "自动校准已在设置中关闭" });
       return;
     }
-    const script = preferredScript(music);
+    const script = textLanguage(music.map(line => line.text)) || "en";
     const rank = (c: Choice) => (languageKey(c.language) === script ? 0 : 2) + Number(c.ai);
     const ordered = [...choices].sort((a, b) => rank(a) - rank(b));
     const lyrics = music.map(line => ({ ...line, text: line.text.normalize("NFKC"), translation: line.translation?.normalize("NFKC") }));
@@ -258,7 +330,8 @@ function createSubtitleSession(options: {
       if (value !== "auto" || !choice || choiceId(choice) !== options.shown()) await select(value, false);
     }
     if (!valid()) return;
-    void calibrate();
+    // 校准之后歌词的时间才准，再配翻译。
+    void calibrate().then(() => { if (!showing) return translate(); });
     display.subtitles({ checked: true });
     if (!manualChoice) void verify();
   }
@@ -278,4 +351,5 @@ function lyricsSources({ choices, musicLabel, manual }: Subtitles) {
   ];
 }
 
-export { adoptByCaptions, automaticSubtitle, captionOrigin, choiceId, createSubtitleSession, languageKey, lyricsSourceKey, lyricsSources, subtitlePreferenceKey };
+export { adoptByCaptions, automaticSubtitle, captionOrigin, chineseSubtitle, choiceId, createSubtitleSession, languageKey, lyricsSourceKey, lyricsSources, pairTranslations, textLanguage, translateLyrics };
+export type { SongHint };

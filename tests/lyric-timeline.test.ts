@@ -5,6 +5,7 @@ import {
   formatCandidateDuration, formatLyricsSearchKeyword, isWordSyncReliable, lyricSourceLabel, mergeLyricsCandidates,
   resolveEffectiveMatchInfo, splitPlainLyrics,
 } from "../ui/features/immersive/lyric-timeline.ts";
+import { automaticSubtitle, chineseSubtitle, choiceId, pairTranslations, textLanguage, translateLyrics } from "../ui/features/immersive/subtitles.ts";
 import { parseLocalTrackIdentity } from "../ui/shared/track-utils.ts";
 import { publishLyricFrame, readLyricFrame, resetLyricFrame, subscribeLyricFrame } from "../ui/features/immersive/lyric-frame.ts";
 
@@ -148,4 +149,37 @@ test("local track identity recognizes metadata, book quotes, separators and stri
   assert.equal(formatLyricsSearchKeyword("晴天 - 周杰伦", ""), "晴天 周杰伦");
   const parsedPipe = parseLocalTrackIdentity({ title: "【4K】| 稻香" });
   assert.equal(formatLyricsSearchKeyword(parsedPipe.title, parsedPipe.artist), "稻香");
+});
+
+test("外语歌先用原文字幕；拿不准原文是什么语言时只用中文", () => {
+  const row = (id: string) => ({ language: id.split(":")[1], label: "", ai: id.startsWith("ai:") });
+  const pick = (ids: string[], title: string, lyrics: string[] = []) => {
+    const choice = automaticSubtitle(ids.map(row), true, { title, lyrics });
+    return choice && choiceId(choice);
+  };
+  assert.equal(pick(["human:zh-CN", "human:ja"], "紅蓮華"), "human:ja");
+  assert.equal(pick(["human:zh-CN", "human:en"], "Hello"), "human:en");
+  assert.equal(pick(["human:zh-CN", "human:en"], "晴天"), "human:zh-CN");
+  assert.equal(pick(["human:zh-CN", "human:en"], "晴天", ["故事的小黄花"]), "human:zh-CN");
+  // 平台给中文歌配的几种 AI 译文不算证据，找到的歌词才算。
+  assert.equal(pick(["ai:ai-zh", "ai:ai-en", "ai:ai-ja"], "Mojito"), "ai:ai-zh");
+  assert.equal(pick(["ai:ai-zh", "ai:ai-en", "ai:ai-ja"], "Lemon", ["夢ならばどれほどよかったでしょう"]), "ai:ai-ja");
+  assert.equal(pick(["human:en"], "晴天"), "human:en");
+  assert.equal(pick([], "晴天"), undefined);
+  assert.equal(chineseSubtitle([row("ai:ai-zh")], true), undefined, "只有 AI 中文时可能是硬听出来的");
+  assert.equal(chineseSubtitle([row("ai:ai-ja"), row("ai:ai-zh")], false), undefined);
+  assert.equal(textLanguage(["猫の歌", "月亮代表我的心"]), "zh");
+});
+
+test("中文按时间配给原文：可以两句配一句，跨句、错开、只盖住一小半的不配", () => {
+  const rows = [[0, 4], [5, 9], [10, 16], [17, 20], [21, 29]].map(([time, end], index) => ({ time, end, text: "line" + index }));
+  const cue = (time: number, end: number, text: string) => ({ time, end, text });
+  assert.deepEqual(pairTranslations(rows, [cue(.2, 4, "一"), cue(5, 13, "跨了两句"), cue(10, 13, "上半句"), cue(13.1, 16, "下半句"), cue(18.5, 20, "晚了一秒半"), cue(21, 23, "只有开头")]),
+    ["一", "", "上半句 下半句", "", ""]);
+  assert.deepEqual(pairTranslations([], [cue(0, 1, "空")]), []);
+  const lines = [0, 5, 10, 15, 20, 25].map(time => ({ time, text: "la " + time }));
+  const cues = lines.map(({ time }) => cue(time * 1.1 + 2, time * 1.1 + 5, "中" + time));
+  assert.equal(translateLyrics(lines, cues, time => time), null);
+  assert.equal(translateLyrics(lines, cues, time => time * 1.1 + 2)?.[3].translation, "中15");
+  assert.equal(translateLyrics(lines, cues.slice(0, 4), time => time * 1.1 + 2), null);
 });

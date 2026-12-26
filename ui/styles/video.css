@@ -15,7 +15,8 @@
   /* 没对上声音之前看不见，露出下面的封面。出现时淡入，消失时立刻让开，不留上一首的画面。 */
   & .video-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; pointer-events: none; }
   & .video-layer { backdrop-filter: blur(24px) brightness(.55); }
-  & .video-layer.is-filling { object-fit: cover; backdrop-filter: none; }
+  /* 四边各多出一像素：画面的边落在半个像素上时，不露出下面的封面。 */
+  & .video-layer.is-filling { inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); object-fit: cover; backdrop-filter: none; }
   & .video-stage.is-shown .video-layer { opacity: 1; transition: opacity var(--ds-t-slow) var(--ds-ease); }
 
   & .video-hint {
