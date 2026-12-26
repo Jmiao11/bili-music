@@ -61,7 +61,7 @@ const account: CommandContract.AccountStatusView = {
   generation: 1, status: guest ? "guest" : "authenticated", health: "ok", notice: null, activePlaybackSource: "guest", cookiesFileState: "missing", checkedAt: now,
   profile: guest ? null : { mid: 7, uname: "预览用户", avatarUrl: "", level: 5, levelExp: 21_460, levelMinExp: 10_800, levelNextExp: 28_800, coins: 1284.5, seniorMember: false, vipActive: true, vipType: 2, vipLabel: "年度大会员", vipTheme: "annual_vip", vipDueDate: now + 212 * DAY },
 };
-const ai: CommandContract.AiConfigView = { apiFormat: "openai", baseUrl: "https://api.example.com/v1", model: "demo", hasKey: !empty, keyHint: empty ? "" : "••••abcd" } as CommandContract.AiConfigView;
+const ai: CommandContract.AiConfigView = { apiFormat: "openai-chat-completions", baseUrl: "https://api.example.com/v1", model: "demo", hasKey: !empty, keyHint: empty ? "" : "••••abcd" } as CommandContract.AiConfigView;
 
 const words = ["把口袋里的海风留到最后一站", "灯一盏一盏慢下来", "我们沿着没有名字的路", "数着对岸忽明忽暗的船", "你说晚一点也没关系", "反正夏天还很长很长", "汽水的泡沫升起来又散开", "像一句没说完的话",
   "把窗户再开大一点", "让整条街的蝉鸣进来", "如果明天刚好下雨", "就把歌调到最小声", "慢慢走 慢慢走", "影子在身后跟了一路", "等潮水退到很远的地方", "再把名字写在沙滩上"];
@@ -218,7 +218,8 @@ window.__TAURI__ = {
   dpi: { PhysicalPosition: class { x: number; y: number; constructor(x: number, y: number) { this.x = x; this.y = y; } }, LogicalSize: class { width: number; height: number; constructor(width: number, height: number) { this.width = width; this.height = height; } } },
 } as unknown as Window["__TAURI__"];
 
-// 这个脚本先于应用运行；带上 touch 就按触屏系统的样子显示，不然是电脑的窄窗口。
+// 真机浏览器也用预览的静音音频，没有安卓壳的原生播放服务。
+document.documentElement.dataset.platform = "preview";
 if (options.has("touch")) document.documentElement.dataset.touch = "";
 const theme = options.get("theme");
 if (theme) localStorage.setItem("bilibili-music.theme", theme);

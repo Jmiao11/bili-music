@@ -110,7 +110,7 @@
   position: absolute;
   inset: -2px;
   opacity: 0;
-  background: var(--dynamic-artwork, none) center / cover no-repeat, #181818;
+  background: var(--dynamic-artwork, none) center / 100% 100% no-repeat, #181818;
   mix-blend-mode: plus-lighter;
   transition: opacity var(--motion-ambient) var(--ease-out);
 }

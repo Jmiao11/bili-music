@@ -186,6 +186,24 @@ test("触屏系统只有一个外壳分界，悬停换成按下；电脑的样�
   }
 });
 
+test("横屏启动时尚未加载的样式表也按各自的触屏分界换算", () => {
+  class CSSMediaRule { media = { mediaText: "(max-width: 760px) and (max-width: 980px)" }; }
+  class CSSStyleRule { selectorText = ".row:hover"; }
+  const late = Object.assign(new EventTarget(), { dataset: { touchMedia: "all", touchNarrow: "599" }, media: "not all" });
+  const ready = { dataset: {}, sheet: { cssRules: [new CSSMediaRule()] } };
+  const source = readFileSync(new URL("../ui/platform/touch-styles.ts", import.meta.url), "utf8");
+  vm.runInNewContext(source + "\nadaptTouchStyles();", {
+    document: { querySelectorAll: () => [late, ready] }, CSSMediaRule, CSSStyleRule, TOUCH_NARROW_WIDTH: 899,
+  });
+  assert.equal(ready.sheet.cssRules[0].media.mediaText, "(max-width: 899px) and (max-width: 899px)");
+  assert.equal(late.media, "all");
+  const media = new CSSMediaRule(), style = new CSSStyleRule();
+  Object.assign(late, { sheet: { cssRules: [media, style] } });
+  late.dispatchEvent(new Event("load"));
+  assert.equal(media.media.mediaText, "(max-width: 599px) and (max-width: 899px)");
+  assert.equal(style.selectorText, ".row:active");
+});
+
 test("phone layout uses four tabs, one stylesheet and tokens for touch sizes", () => {
   const mobile = readFileSync(new URL("../ui/styles/mobile.css", import.meta.url), "utf8");
   assert.match(mobile, /\.mobile-tabs \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);

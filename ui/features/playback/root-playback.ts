@@ -25,7 +25,7 @@ function projectRootPlayback(state: ApplicationSnapshot): PlaybackControls {
 type PlaybackCallbacks = {
   toggle(): void; toggleImmersive(): void; previous(): void; next(): void;
   previousImmersive(): void; nextImmersive(): void; loop(): void; shuffle(checked: boolean): void;
-  seekStart(): void; preview(value: string): void; seek(value: string): void; volume(value: string): void;
+  seekStart(): void; preview(value: string): void; seek(value: string): void; cancelSeek(event: PointerEvent): void; volume(value: string): void;
   favorite(track: CommandContract.TrackSnapshotInput | null): void; addPlaylist(track: CommandContract.TrackSnapshotInput | null): void; addPlaylistImmersive(track: CommandContract.TrackSnapshotInput | null): void; openVideo(bvid: string): void;
   restart(): void; undo(): void; frozenClose(): void; frozenSettings(): void; pages(): void; skip(): void; openImmersive(): void; closeImmersive(): void;
   qualityToggle(): void; qualityKeydown(event: KeyboardEvent): void; qualityChoose(quality: CommandContract.AudioQuality): void; qualityClose(): void;
@@ -59,7 +59,7 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   previousImmersive: () => playbackHandlers.previousImmersive?.(), nextImmersive: () => playbackHandlers.nextImmersive?.(),
   loop: () => playbackHandlers.loop?.(), shuffle: checked => playbackHandlers.shuffle?.(checked),
   seekStart: () => playbackHandlers.seekStart?.(), preview: value => playbackHandlers.preview?.(value),
-  seek: value => playbackHandlers.seek?.(value), volume: value => playbackHandlers.volume?.(value),
+  seek: value => playbackHandlers.seek?.(value), cancelSeek: event => playbackHandlers.cancelSeek?.(event), volume: value => playbackHandlers.volume?.(value),
   favorite: track => playbackHandlers.favorite?.(track), addPlaylist: track => playbackHandlers.addPlaylist?.(track),
   addPlaylistImmersive: track => playbackHandlers.addPlaylistImmersive?.(track), openVideo: bvid => playbackHandlers.openVideo?.(bvid),
   restart: () => playbackHandlers.restart?.(), undo: () => playbackHandlers.undo?.(),

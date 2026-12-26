@@ -8,10 +8,11 @@ import { readFileSync } from "./helpers/module-syntax.ts";
 const ui = path.resolve(import.meta.dirname, "../ui");
 const inline = readFileSync(path.join(ui, "app/startup-platform.ts"), "utf8") + "\ninitializeStartupPlatform();";
 
-function startup({ failure = "", platform = "Windows" } = {}) {
+function startup({ failure = "", platform = "Windows", preview = false } = {}) {
   type Handler = { callback: () => void; once: boolean };
   const handlers = new Map<string, Handler[]>(), phases: string[] = [], calls: string[] = [], errors: unknown[][] = [];
   const root = { dataset: {} as Record<string, string> };
+  if (preview) Object.assign(root.dataset, { platform: "preview", touch: "" });
   const window = { onerror: null as (() => void) | null, addEventListener(type: string, callback: () => void, options?: { once?: boolean }) {
     const list = handlers.get(type) ?? []; list.push({ callback, once: options?.once === true }); handlers.set(type, list);
   } };
@@ -98,6 +99,9 @@ test("platform selection covers Windows, macOS and Android by system, not by wid
   const tablet = startup({ platform: "Mozilla/5.0 (Linux; Android 14; wv) Chrome/113.0" });
   assert.equal(tablet.root.dataset.touch, "", "安卓是触屏系统，和屏幕大小无关");
   assert.deepEqual(tablet.phases, ["adaptTouchStyles"]);
+  const preview = startup({ platform: "Android", preview: true });
+  assert.equal(preview.root.dataset.platform, "preview", "平板浏览器预览没有原生播放服务");
+  assert.deepEqual(preview.phases, ["adaptTouchStyles"]);
   assert.equal(startup().root.dataset.touch, undefined, "电脑窗口再窄也不算触屏系统");
   assert.deepEqual(startup().phases, []);
 });

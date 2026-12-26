@@ -46,7 +46,8 @@ test("document lifecycle dependencies retain their current file inventory", () =
     if (/\.onload\s*=/.test(code) && !inventory.load.includes(file)) inventory.load.push(file);
   }
   assert.deepEqual(inventory, {
-    readyState: [], currentScript: [], DOMContentLoaded: ["app/main-window-ready.ts", "app/main.ts", "app/sidebar.ts"], load: ["features/settings/dynamic-background.ts"],
+    readyState: [], currentScript: [], DOMContentLoaded: ["app/main-window-ready.ts", "app/main.ts", "app/sidebar.ts"],
+    load: ["features/settings/dynamic-background.ts", "platform/touch-styles.ts"],
   });
 });
 

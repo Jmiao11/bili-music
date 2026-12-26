@@ -47,6 +47,7 @@ const allowedWrites:Readonly<Record<string,string>>={
   "ui/app/mobile-nav.ts:page.scrollTop = 0": "手机推入新页面从顶部开始",
   "ui/app/mobile-nav.ts:body.scrollTop = 0": "平板横屏换一个设置分类，右边从顶部开始",
   "ui/app/page-anchor.ts:scroller.scrollTop += top - lineOf(page)": "换版式后把读到的地方放回原来的高度",
+  "ui/app/page-anchor.ts:page.scrollTop = page.scrollHeight - page.clientHeight": "长列表已到底，转屏后贴住新的底部",
   "ui/platform/text-scale.ts:probe.textContent = \"字\"": "量系统字号用的临时节点，量完就移除",
   "ui/platform/text-scale.ts:Object.assign(probe.style, { position: \"fixed\", visibility: \"hidden\", fontSize: \"100px\", lineHeight: \"1\" })": "量系统字号用的临时节点，量完就移除",
   "ui/platform/text-scale.ts:document.body.append(probe)": "量系统字号用的临时节点，量完就移除",

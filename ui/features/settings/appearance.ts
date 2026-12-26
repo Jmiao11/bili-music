@@ -452,7 +452,9 @@ function syncImmersiveTrack() {
   updateProgress();
 }
 
+let immersiveFrame: number | null = null;
 function openImmersive() {
+  if (immersiveFrame !== null) return;
   const currentTrack = getApplicationStore().getState().playbackDisplay.currentTrack;
   if (!currentTrack.hasCurrent && !playerAudio.currentSrc) {
     setPlaybackStatus("请先从队列中选择一首歌曲。");
@@ -460,12 +462,14 @@ function openImmersive() {
   }
   syncImmersiveTrack();
   getPlaybackDisplayActions().showImmersive();
-  requestAnimationFrame(() => {
+  immersiveFrame = requestAnimationFrame(() => {
+    immersiveFrame = null;
     getPlaybackDisplayActions().setImmersiveOpen(true);
   });
 }
 
 function closeImmersive() {
+  if (immersiveFrame !== null) { cancelAnimationFrame(immersiveFrame); immersiveFrame = null; }
   const focused = immersivePlayer.contains(document.activeElement);
   getPlaybackDisplayActions().setImmersiveOpen(false);
   if (focused) openImmersiveButton.focus({ preventScroll: true });
@@ -976,6 +980,11 @@ installPlaybackCallbacks({
   seekStart: () => getPlaybackDisplayActions().setSeeking(true),
   preview: value => { getPlaybackDisplayActions().setSeeking(true); updateProgress(Number(value)); },
   seek: value => getPlaybackCommands().seekSlider(Number(value)),
+  cancelSeek: event => {
+    if (event.pointerType !== "touch") return getPlaybackCommands().seekSlider((event.target as HTMLInputElement).valueAsNumber);
+    getPlaybackDisplayActions().setSeeking(false);
+    updateProgress();
+  },
 });
 installSettingsCallbacks({normalization: enabled => {
   try {

@@ -229,10 +229,10 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
           <section class="search-results-panel" aria-label="搜索结果" :hidden="searchIdle">
               <div class="search-tools">
                 <SearchTabs :tids="snapshot.search.tids" :sort="snapshot.search.sortMode" :active="shell.currentView === 'search'" :callbacks="pageCallbacks" />
-                <p class="search-summary ds-caption"><span id="queue-count">{{ shell.queueCount }}</span><span v-if="shell.searchRestored" class="search-restored"> · {{ shell.searchRestored }}</span><span v-if="snapshot.search.account" title="游客没有搜到，或者被限制，这次用你的 B 站账号搜的"> · 用账号搜到</span></p>
+                <p class="search-summary ds-caption"><span id="queue-count" :hidden="!!mobile && snapshot.search.searchBusy">{{ shell.queueCount }}</span><span v-if="shell.searchRestored" class="search-restored"> · {{ shell.searchRestored }}</span><span v-if="snapshot.search.account" title="游客没有搜到，或者被限制，这次用你的 B 站账号搜的"> · 用账号搜到</span></p>
               </div>
               <h2 id="queue-heading" class="sr-only">搜索结果</h2>
-              <p id="search-status" class="sr-only" role="status">{{ shell.searchStatus }}</p>
+              <p id="search-status" :class="mobile && snapshot.search.searchBusy ? 'search-notice ds-body' : 'sr-only'" role="status">{{ shell.searchStatus }}</p>
               <div v-if="shell.searchAlert || snapshot.search.restricted && !snapshot.search.account && accountMid(snapshot.account)" class="search-notice ds-body">
                 <span v-if="shell.searchAlert" id="search-alert" role="status" aria-live="polite">{{ shell.searchAlert }}</span>
                 <DsButton v-if="snapshot.search.restricted && !snapshot.search.account && accountMid(snapshot.account)" id="search-use-account" size="sm" @click="pageCallbacks.searchWithAccount">用账号搜索</DsButton>

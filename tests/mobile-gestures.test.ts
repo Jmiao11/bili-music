@@ -4,6 +4,7 @@ import { neighborTrack } from "../ui/features/playback/neighbors.ts";
 import { initialPlaybackQueueState, type PlaybackQueueSnapshot } from "../ui/features/playback/playback-queue-state.ts";
 import { bindDrag, flung } from "../ui/shared/drag.ts";
 import { createSpring } from "../ui/shared/spring.ts";
+import { readPageAnchor, restorePageAnchor } from "../ui/app/page-anchor.ts";
 
 const queue = (fields: Partial<PlaybackQueueSnapshot>): PlaybackQueueSnapshot => ({ ...initialPlaybackQueueState(),
   queue: ["A", "B", "C"].map(bvid => ({ bvid, title: bvid, uploader: "", thumbnailUrl: "", durationSeconds: 1, addedAt: "", playCount: null, pubdate: null })), currentIndex: 0, ...fields });
@@ -18,6 +19,15 @@ test("相邻歌曲只在说得准时给出", () => {
   assert.equal(neighborTrack(queue({ shuffle: true }), false, 1), null, "随机一轮放完时说不准");
   assert.equal(neighborTrack(queue({ currentIndex: 1, history: [{ index: 2, cid: null }] }), false, -1)?.bvid, "C", "上一首以播放历史为准");
   assert.equal(neighborTrack(queue({}), true, 1), null, "多 P 先切分 P");
+});
+
+test("长列表已到底时，分屏后仍看得到末项", () => {
+  const page = Object.assign(new EventTarget(), { scrollTop: 9199.5, scrollHeight: 10000, clientHeight: 800 }) as HTMLElement;
+  const anchor = readPageAnchor(page);
+  assert.ok(anchor);
+  Object.defineProperty(page, "clientHeight", { value: 480 });
+  restorePageAnchor(page, anchor);
+  assert.equal(page.scrollTop, 9520);
 });
 
 test("松手先看速度，速度不明显再看位置", () => {
@@ -66,6 +76,12 @@ test("认准方向后才接管，拒绝的方向放给滚动，拖过不算点�
   assert.deepEqual(log.splice(0), ["start x", "move 0", "move 280", "cancel x"], "被系统取消不算松手，拖得再远也一样");
   gesture([[0, 0], [3, 2]], "pointercancel");
   assert.deepEqual(log.splice(0), [], "还没接管就没有可撤的");
+  element.dispatchEvent(fake("pointerdown", 0, 0));
+  page.dispatchEvent(fake("pointermove", 20, 1));
+  page.dispatchEvent(Object.assign(fake("pointerdown", 90, 120), { pointerId: 2, isPrimary: false }));
+  page.dispatchEvent(fake("pointermove", 300, 1));
+  page.dispatchEvent(fake("pointerup", 300, 1));
+  assert.deepEqual(log.splice(0), ["start x", "move 0", "cancel x"], "第二指在组件外落下也取消拖动，不等系统发 pointercancel");
   gesture([[0, 0], [20, 1], [50, 1]]);
   assert.deepEqual(log.splice(0), ["start x", "move 0", "move 30", "end 30"], "取消以后还能接着用");
   const click = new Event("click", { cancelable: true });

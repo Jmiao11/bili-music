@@ -86,8 +86,10 @@ test("the immersive field keeps its lightness range and text contrast whatever t
       for (let index = 0; index < pixels.length; index += 4 * 97) {
         const surface = [...pixels.slice(index, index + 3)], [lightness] = rgbToOklab(surface[0], surface[1], surface[2]);
         assert.ok(lightness > low - .015 && lightness < high + .015, `${scheme} ${lightness}`);
-        if (scheme === "main") assertReadable("dynamic", surface, "field main");
-        else assertReadable(scheme, surface, `field ${scheme}`, ["immersive-text-2", "immersive-text-3"]);
+        if (scheme === "main") {
+          assertReadable("dynamic", surface, "field main");
+          assertReadable("dynamic", over(raw("paper-2", "dynamic"), surface), "field main paper-2");
+        } else assertReadable(scheme, surface, `field ${scheme}`, ["immersive-text-2", "immersive-text-3"]);
       }
     }
   }

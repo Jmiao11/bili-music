@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { fixture, responses, track, videoMeta } from "./tracks-fixture.ts";
+import { fixture, responses, seed, track, videoMeta } from "./tracks-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 
 const videoEntry = (video: ReturnType<typeof track>): CommandContract.LibraryEntry => ({
@@ -166,6 +166,33 @@ test("Stage 6 single click selects and plays from any row area, keeps current hi
   // Blank click clears single selection.
   await h.fire(h.doc.querySelector("#view-favorites .library-hero")!, "click", { detail: 1 });
   assert.equal(row1.classList.contains("is-selected"), false);
+});
+
+test("离开首页栏目、频道或打开播放页时，触屏多选不留在后台", async t => {
+  const h = await fixture({ playback: true, android: true, innerWidth: 1280 }); t.after(h.dispose);
+  await seed(h, "ranking");
+  const batch = () => h.doc.querySelector(".track-batch-bar");
+  const select = async () => {
+    await nextDomEventTurn();
+    const row = h.doc.querySelector("#view-home .track-row")!;
+    row.dispatchEvent(Object.assign(new h.window.Event("pointerdown", { bubbles: true }), { button: 0, pointerType: "touch", clientX: 0, clientY: 0 }));
+    await h.advance(500);
+    assert.ok(batch());
+  };
+  const { openHomeSection, discovery, playbackDisplay } = h.store.actions;
+  await select();
+  openHomeSection(null);
+  assert.equal(batch(), null, "返回首页");
+  await discovery.load();
+  discovery.detail(true);
+  await select();
+  discovery.detail(false);
+  assert.equal(batch(), null, "离开频道");
+  openHomeSection("ranking");
+  await select();
+  playbackDisplay.showImmersive();
+  playbackDisplay.setImmersiveOpen(true);
+  assert.equal(batch(), null, "打开播放页");
 });
 
 test("Stage 6 Ctrl/Shift multi-select, batch actions, blank click/Esc clear, and mobile long-press selection", async t => {

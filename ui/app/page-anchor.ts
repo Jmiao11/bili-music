@@ -1,6 +1,6 @@
 /** 转屏、分屏和改窗口大小会换版式，行高和列数都变，滚动的像素值就不作数了。
     平时记住读到了哪一处，换完版式再把它放回同样的高度。 */
-type PageAnchor = Readonly<{ element: HTMLElement; list: HTMLElement | null; index: string | null; /** 落在这个元素的几分之几处。 */ part: number }>;
+type PageAnchor = "bottom" | Readonly<{ element: HTMLElement; list: HTMLElement | null; index: string | null; /** 落在这个元素的几分之几处。 */ part: number }>;
 
 /** 认准离顶上三成的那一处，不受返回栏、标题和停住的表头影响。 */
 const LINE = .3;
@@ -15,6 +15,7 @@ function scrollerOf(element: HTMLElement, page: HTMLElement): HTMLElement | null
 
 /** 停在最上面时不用记：换了版式仍然停在最上面。 */
 function readPageAnchor(page: HTMLElement): PageAnchor | null {
+  if (page.scrollTop > 0 && page.scrollHeight - page.clientHeight - page.scrollTop <= 1) return "bottom";
   const box = page.getBoundingClientRect(), y = lineOf(page);
   const hit = document.elementsFromPoint?.(box.left + box.width / 2, y).find((node): node is HTMLElement => node !== page && node instanceof HTMLElement && page.contains(node));
   if (!hit) return null;
@@ -23,7 +24,13 @@ function readPageAnchor(page: HTMLElement): PageAnchor | null {
   return { element, list: element.closest<HTMLElement>(".tracklist"), index: row?.dataset.libraryIndex ?? row?.dataset.resultIndex ?? null, part: size.height ? (y - size.top) / size.height : 0 };
 }
 
-function restorePageAnchor(page: HTMLElement, { element, list, index, part }: PageAnchor): void {
+function restorePageAnchor(page: HTMLElement, anchor: PageAnchor): void {
+  if (anchor === "bottom") {
+    page.scrollTop = page.scrollHeight - page.clientHeight;
+    page.dispatchEvent(new Event("scroll"));
+    return;
+  }
+  const { element, list, index, part } = anchor;
   const align = (top: number) => {
     const scroller = scrollerOf(list ?? element, page);
     if (!scroller) return;

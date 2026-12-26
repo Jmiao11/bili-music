@@ -2,6 +2,7 @@
 import DsSelect from "../../../shared/DsSelect.vue";
 import DsTextField from "../../../shared/DsTextField.vue";
 import DsButton from "../../../shared/DsButton.vue";
+import { isMobile } from "../../../platform/viewport.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { SettingsControl, SettingsControls } from "../settings-controls.ts";
 import type { SettingsSnapshot } from "../settings-state.ts";
@@ -24,6 +25,11 @@ const aiFormatOptions = [
   { value: "anthropic-messages", label: "Anthropic Messages" },
 ];
 
+function focusHelp(event: MouseEvent): void {
+  event.preventDefault();
+  (event.currentTarget as HTMLElement).focus();
+}
+
 function bindKeyInput(input: HTMLInputElement | null): void {
   props.draftBindings.key(input ? { read: () => input.value, write: value => { input.value = value; } } : null);
 }
@@ -44,6 +50,7 @@ function bindKeyInput(input: HTMLInputElement | null): void {
             <template #label-extra>
               <span
                 class="ai-help-trigger"
+                :onClick="isMobile() ? focusHelp : undefined"
                 tabindex="0"
                 role="button"
                 aria-label="Base URL 填写说明"
@@ -66,7 +73,7 @@ function bindKeyInput(input: HTMLInputElement | null): void {
             </template>
           </DsTextField>
         </div>
-        <small class="setting-note">鼠标悬浮或聚焦 Base URL 旁的“?”可查看填写说明。</small>
+        <small class="setting-note">{{ isMobile() ? "点按" : "鼠标悬浮或聚焦" }} Base URL 旁的“?”可查看填写说明。</small>
         <div class="settings-card-footer">
           <DsButton v-if="state.ai.hasKey" id="delete-ai-key-button" variant="quiet-danger" size="sm" :disabled="state.ai.request !== 'idle'" @click="callbacks.deleteAiKey()">删除 API Key</DsButton>
           <div class="settings-card-footer-end">

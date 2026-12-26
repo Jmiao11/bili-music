@@ -77,7 +77,9 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   }
   & .immersive-hero-cover { width: 100%; height: 100%; object-fit: cover; clip-path: inset(var(--crop) round var(--round)); }
   & .immersive-hero-shadow { position: absolute; inset: var(--crop); border-radius: var(--round); box-shadow: var(--ds-shadow-cover); opacity: clamp(0, var(--imm-v), 1); }
-  &.is-flying .immersive-art { visibility: hidden; }
+  /* 飞行封面自带阴影，原位不能再留一圈。没有封面时，原位的占位图也跟着按钮淡出。 */
+  &.is-flying :is(.immersive-art, .immersive-shade) { visibility: hidden; }
+  @media (min-width: 761px) { & .immersive-art-box { opacity: var(--imm-in-late); } }
 
   /* ---- 页面骨架 ---- */
   & .immersive-sheet { position: absolute; z-index: var(--ds-z-content); inset: 0; outline: none; }
@@ -605,6 +607,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     &:not([data-tier="full"]) .immersive-art-box { aspect-ratio: 1.6; }
     &:not([data-tier="full"]) .immersive-art { border-radius: 0; }
     & .immersive-picture-tools { right: var(--ds-space-2); bottom: var(--ds-space-2); }
+    &.is-moving .immersive-picture-tools { opacity: 0; pointer-events: none; transition-duration: var(--ds-t-fast); }
     & .immersive-ghost { visibility: hidden; position: absolute; top: 0; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: var(--ds-radius-lg); background: var(--ds-sel); color: var(--ds-text-3); }
     & .immersive-ghost:empty { background: none; }
     & .immersive-ghost.is-previous { left: -100vw; }

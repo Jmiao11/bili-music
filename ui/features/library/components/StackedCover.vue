@@ -9,7 +9,7 @@ import { coverCandidates, coverSlots, isCoverFailed, isCoverLoaded, markCoverFai
 const folder = { "--folder": folderMask };
 const props = defineProps<{ tracks: readonly CoverTrack[]; shown: boolean; localArtwork?: boolean; nominalSide: number; wash?: boolean }>();
 const tier = ref(0);
-function measure(box: HTMLElement) { tier.value = measureCoverTier(box, props.nominalSide); }
+function measure(box: HTMLElement) { tier.value = measureCoverTier(props.shown ? box : null, props.nominalSide); }
 const vArtworkSize = { mounted: measure, updated: measure };
 const candidates = computed(() => {
   const tracks = tier.value ? coverCandidates(props.tracks, tier.value, true) : [];

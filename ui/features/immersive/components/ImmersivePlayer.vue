@@ -9,8 +9,9 @@ import type { AccountCallbacks } from "../../account/account-port.ts";
 import LyricsDisplay from "./LyricsDisplay.vue";
 import LyricsEmpty from "./LyricsEmpty.vue";
 import DsHit from "../../../shared/DsHit.vue";
-import { isAndroid, reducedMotion as reduced, screenOrigin, watchResize } from "../../../platform/viewport.ts";
+import { reducedMotion as reduced, screenOrigin, watchResize } from "../../../platform/viewport.ts";
 import { bindDrag, flung } from "../../../shared/drag.ts";
+import { registerSheet } from "../../../shared/sheet.ts";
 import { createSpring } from "../../../shared/spring.ts";
 import CoverImage from "../../library/components/CoverImage.vue";
 import { neighborTrack } from "../../playback/neighbors.ts";
@@ -92,6 +93,9 @@ function seek(time: number) {
 /** 手机上歌词展开到整屏。 */
 const wordsOpen = shallowRef(false);
 const originOpen = shallowRef(false);
+watch(originOpen, (open, _, cleanup) => {
+  if (open && props.touch) cleanup(registerSheet(() => { originOpen.value = false; }));
+});
 
 const visible = computed(() => !props.display.presentation.immersiveHidden);
 const timeline = computed(() => projectPlaybackProgress(props.display));
@@ -268,7 +272,7 @@ const moving = shallowRef(false);
 const flying = computed(() => !props.mobile && moving.value && covers.value.length > 0);
 function drawFlight(value: number): void {
   // 平板横屏：动画变量只给飞行封面，避免每帧让整篇歌词重新计算样式。
-  const tablet = isAndroid() && !props.mobile;
+  const tablet = props.touch && !props.mobile;
   const host = tablet ? part(".immersive-hero") : root.value;
   const from = host && document.getElementById("thumbnail")?.getBoundingClientRect(), to = host && art.value?.getBoundingClientRect();
   if (tablet) paintTablet(value);
@@ -285,17 +289,17 @@ function drawFlight(value: number): void {
 function paintTablet(value: number | null): void {
   const v = value ?? 0;
   const fade = String(clamp((v - .48) / .52)), late = String(clamp((v - .66) / .34));
-  for (const selector of [".immersive-backdrop", ".immersive-header", ".lyrics-pane", ".bili-comments", ".immersive-track", ".immersive-controls"]) {
+  for (const selector of [".immersive-backdrop", ".immersive-header", ".lyrics-pane", ".bili-comments", ".immersive-track", ".immersive-controls", ".immersive-art-box"]) {
     const node = part(selector);
     if (!node) continue;
     const backdrop = selector === ".immersive-backdrop";
-    const delayed = selector === ".immersive-track" || selector === ".immersive-controls";
+    const delayed = selector === ".immersive-track" || selector === ".immersive-controls" || selector === ".immersive-art-box";
     node.style.opacity = value === null ? "" : backdrop ? String(clamp(v / .48)) : delayed ? late : fade;
-    if (!backdrop && selector !== ".immersive-header") node.style.transform = value === null ? "" : `translateY(${(1 - v) * 22}px)`;
+    if (!backdrop && selector !== ".immersive-header" && selector !== ".immersive-art-box") node.style.transform = value === null ? "" : `translateY(${(1 - v) * 22}px)`;
   }
 }
 function settleFlight(): void {
-  if (isAndroid() && !props.mobile) paintTablet(null);
+  if (props.touch && !props.mobile) paintTablet(null);
   moving.value = false;
   root.value?.style.removeProperty("--imm-v");
   props.callbacks.immersiveSettled();
@@ -308,7 +312,7 @@ watch(() => props.display.presentation.immersiveOpen, open => {
   if (reduced()) {
     playerSheet.set(target);
     if (props.mobile) paintPhone();
-    else if (isAndroid()) paintTablet(null);
+    else if (props.touch) paintTablet(null);
     moving.value = false;
     root.value?.style.removeProperty("--imm-v");
     return;
@@ -379,6 +383,7 @@ function paintPhone(): void {
 }
 function setWords(open: boolean): void {
   if (!props.mobile) return;
+  if (!open && props.lyrics.matchPanelOpen) props.callbacks.closeLyricsMatchPanel();
   wordsOpen.value = open;
   measurePhone();
   if (reduced()) words.drag(Number(open)); else words.to(Number(open));
@@ -453,9 +458,10 @@ function clearPhone(): void {
 watch(() => props.touch, on => { unbindTouch(); if (on && root.value) bindTouch(root.value); }, { flush: "post" });
 // 开着播放页转屏：换成另一种版式，直接到位，歌、进度、档位和歌词都不动。
 watch(() => props.mobile, (on, before) => {
-  if (on && isAndroid()) paintTablet(null);
+  if (on && props.touch) paintTablet(null);
   if (!on && before) clearPhone(); else if (on) part(".immersive-art-box")?.style.removeProperty("translate");
   if (!visible.value || on === undefined) return;
+  if (on && props.lyrics.matchPanelOpen) { wordsOpen.value = true; words.set(1); }
   if (on) { restPicture(); measurePhone(); paintPhone(); }
   movePicture(false);
 }, { flush: "post" });
@@ -575,6 +581,7 @@ function pressed(event: MouseEvent): void {
 }
 /** 全屏时画面以外的空白处也能双击退出。 */
 function rootClicked(event: MouseEvent): void {
+  if (props.touch && originOpen.value && !(event.target as Element).closest(".immersive-origin-trigger, .immersive-origin-card")) originOpen.value = false;
   props.callbacks.immersiveBackdrop(event);
   if (tier.value === "full" && !(event.target as HTMLElement).closest("button, input, a, .stage-bar, .immersive-art-box")) clicks.click(event.detail);
 }
@@ -764,7 +771,7 @@ const vSync = {};
                 @pointerdown="callbacks.seekStart()"
                 @input="callbacks.preview(($event.target as HTMLInputElement).value)"
                 @pointerup="display.isSeeking && callbacks.seek(($event.target as HTMLInputElement).value)"
-                @pointercancel="display.isSeeking && callbacks.seek(($event.target as HTMLInputElement).value)"
+                @pointercancel="display.isSeeking && callbacks.cancelSeek($event)"
                 @lostpointercapture="display.isSeeking && callbacks.seek(($event.target as HTMLInputElement).value)"
                 @change="display.isSeeking && callbacks.seek(($event.target as HTMLInputElement).value)"
               />
@@ -833,7 +840,7 @@ const vSync = {};
       </div>
     </div>
 
-    <div v-if="flying" class="immersive-hero" aria-hidden="true">
+    <div v-if="flying" class="immersive-hero" aria-hidden="true" @vue:mounted="touch && drawFlight(playerSheet.value)">
       <div class="immersive-hero-shadow"></div>
       <img class="immersive-hero-cover" referrerpolicy="no-referrer" :src="covers.at(-1)?.url" alt="" />
     </div>

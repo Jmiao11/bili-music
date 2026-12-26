@@ -14,6 +14,9 @@ test("native search scroll exception rejects other offsets", () => {
     fs.writeFileSync(path.join(config, "tsconfig.main.json"), JSON.stringify({ compilerOptions: { lib: ["ES2023", "DOM"] }, include: ["../../ui"] }));
     fs.writeFileSync(path.join(search, "search.ts"), 'declare const searchResults: HTMLUListElement; searchResults.scrollTop = 1;');
     assert.throws(() => checkNativeWrites(root), /Native UI write: ui\/features\/search\/search.ts:1: searchResults.scrollTop = 1/);
+    fs.mkdirSync(path.join(root, "ui/app"));
+    fs.writeFileSync(path.join(root, "ui/app/page-anchor.ts"), "declare const page: HTMLElement; page.scrollTop = 1;");
+    assert.throws(() => checkNativeWrites(root), /Native UI write: ui\/app\/page-anchor.ts:1: page.scrollTop = 1/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

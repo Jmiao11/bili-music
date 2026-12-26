@@ -45,7 +45,9 @@ test("每一格记住自己的滚动位置，新打开的页面从顶部开始",
   Object.defineProperty(h.window.HTMLElement.prototype, "scrollTo", { configurable: true, value(this: HTMLElement, options: ScrollToOptions) { this.scrollTop = options.top ?? 0; } });
   const top = (selector: string) => h.find(selector)?.scrollTop;
   h.find("#view-home")!.scrollTop = 300;
+  const cloneHome = t.mock.method(h.find("#view-home")!, "cloneNode");
   await h.tap('[data-tab="library"]');
+  assert.equal(cloneHome.mock.callCount(), 0, "切换标签只留滚动位置，不复制整页");
   assert.equal(top("#view-library"), 0, "不能带着首页的位置");
   h.find("#view-library")!.scrollTop = 120;
   await h.tap(".liked-card > .ds-hit");
@@ -139,12 +141,12 @@ test("手势被系统取消时一律回到原位，正常松手才执行", async
   Object.assign(globalThis, { DOMMatrixReadOnly: class { m42 = 0; }, DataTransfer: class { setData() {} getData() { return ""; } }, DragEvent: class { constructor(type: string, init: EventInit) { return Object.assign(new h.window.Event(type, init), init); } } });
   t.after(() => { for (const name of ["DOMMatrixReadOnly", "DataTransfer", "DragEvent"]) Reflect.deleteProperty(globalThis, name); });
   h.reply(async (command, args) => command === "list_favorites" ? songs.map(videoEntry) : command === "toggle_favorite" ? { favorited: false, items: songs.filter((_, index) => index !== 1).map(videoEntry) } : settingsReply(command, args));
-  const swipe = async (selector: string, dx: number, dy: number, last: "pointerup" | "pointercancel") => {
+  const swipe = async (selector: string, dx: number, dy: number, last: "pointerup" | "pointercancel", frames = 2) => {
     const target = h.find(selector); assert.ok(target, `缺少 ${selector}`);
     const send = (node: EventTarget, type: string, step: number) => node.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { pointerId: 1, isPrimary: true, button: 0, clientX: 200 + dx * step, clientY: 300 + dy * step }));
     send(target, "pointerdown", 0);
     for (const step of [.1, .5, 1]) send(target, "pointermove", step);
-    for (let i = 0; i < 2; i++) h.raf(16);
+    for (let i = 0; i < frames; i++) h.raf(16);
     send(target, last, 1);
     await h.advance(200); for (let i = 0; i < 80; i++) { await h.advance(16); h.raf(performance.now()); }
     await h.microtasks(); await nextDomEventTurn();
@@ -172,6 +174,8 @@ test("手势被系统取消时一律回到原位，正常松手才执行", async
   assert.deepEqual(song(), [0, 0]);
   await check("播放条左滑切歌", "#result .now-playing", -300, 0, song);
   const open = () => state().playbackDisplay.presentation.immersiveOpen;
+  await swipe("#result .now-playing", 0, -500, "pointercancel", 0);
+  assert.equal(open(), false, "首帧前手势被取消，不能再自动展开");
   await check("播放条上滑展开", "#result .now-playing", 0, -500, open);
   await check("播放页左滑切歌", ".immersive-art-box", -300, 0, song);
   await check("播放页下拉收起", ".immersive-header", 0, 500, open);
@@ -209,6 +213,26 @@ test("排序拖到一半被系统取消，顺序不变", async t => {
   assert.equal(h.doc.querySelector('[data-sorting], #playlist-tracks .track-row[style*="transform"]'), null, "行回到原位");
   await drag("pointerup");
   assert.deepEqual(drags, ["dragstart", "dragover", "drop", "dragend"], "正常松手照常排序");
+});
+
+test("触屏搜索在结果到达前显示进度，完成后才显示首数", async t => {
+  const h = await phone(t), pending = deferred();
+  await h.tap('[data-tab="search"]');
+  h.reply((command, args) => command === "search_videos" ? pending.promise : settingsReply(command, args));
+  const request = h.search.runSearch({ userKeyword: "夜" });
+  assert.equal(h.find("#queue-count")!.hidden, true);
+  assert.equal(h.find("#search-status:not(.sr-only)")!.textContent, "正在搜索…");
+  pending.resolve(songs);
+  await request;
+  assert.equal(h.find("#queue-count:not([hidden])")!.textContent, "5 首");
+});
+
+test("触屏点 Base URL 帮助时不把焦点交给输入框", async t => {
+  const h = await phone(t);
+  await h.tap('[data-tab="me"]');
+  await h.tap('.me-settings [data-settings-category="ai"]');
+  await h.tap(".ai-help-trigger");
+  assert.equal(h.doc.activeElement, h.find(".ai-help-trigger"));
 });
 
 test("搜索面板开着时切到别的格，面板跟着关掉", async t => {
@@ -251,6 +275,14 @@ test("竖屏返回键先关最上面一层，再退页面，最后退到后台",
   assert.equal(await back(), true);
   assert.equal(h.find("#track-context-menu"), null);
   assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, true, "只关菜单，播放页不动");
+  const song = { ...track(1), musicMetadata: { title: "原曲", artist: "歌手" } };
+  store.actions.playbackDisplay.setCurrentTrack({ ...song, hasCurrent: true }, song);
+  await h.microtasks(); await nextDomEventTurn();
+  await h.tap(".immersive-origin-trigger");
+  assert.ok(h.find(".immersive-origin-card"));
+  assert.equal(await back(), true);
+  assert.equal(h.find(".immersive-origin-card"), null);
+  assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, true, "只关原视频卡片，播放页不动");
   store.actions.stage.go("full", "large"); await h.microtasks();
   assert.equal(await back(), true);
   assert.equal(store.getState().stage.tier, "large", "先退全屏");
@@ -263,6 +295,22 @@ test("竖屏返回键先关最上面一层，再退页面，最后退到后台",
   assert.equal(await back(), true);
   assert.deepEqual(h.at(), { tab: "home", page: "view-home", back: "" });
   assert.equal(await back(), false);
+});
+
+test("平板的队列只挂载可用的操作，旋转和切歌保留左滑移除", async t => {
+  const h = await phone(t, true, 1280), queue = h.store.actions.playbackQueue;
+  queue.replaceQueue(songs);
+  queue.selectIndex(0, false, null);
+  await nextDomEventTurn();
+  await h.tap("#queue-position"); h.raf(); await h.microtasks();
+  for (const width of [1280, 800]) {
+    h.resize(width); await h.microtasks();
+    assert.equal(h.find(".queue-remove, .queue-drag-handle"), null);
+    assert.equal(h.doc.querySelectorAll(".queue-parent .queue-more").length, songs.length);
+    assert.equal(h.doc.querySelectorAll('.queue-parent .row-swipe[data-full="true"]').length, songs.length);
+    assert.equal(h.doc.querySelectorAll(".queue-parent.is-current .row-swipe button").length, 1);
+    queue.selectIndex(1, false, null);
+  }
 });
 
 test("平板横屏的返回键：收起播放页，回上一级，回首页，再退到后台", async t => {
@@ -304,8 +352,11 @@ test("平板转屏只换版式：同一套导航，页面、返回、播放页�
   assert.equal(h.find(".immersive-dock"), null);
   assert.ok(h.find("#immersive-queue-button"), "横版播放页也能打开队列");
   assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, true);
+  store.actions.lyricsDisplay.setMatchPanelOpen(true);
   await turn(800);
   assert.ok(h.find(".immersive-dock"));
+  assert.ok(h.find("#immersive-player.is-mobile-lyrics"), "横屏打开的匹配面板转到竖屏时要展开歌词");
+  store.actions.lyricsDisplay.setMatchPanelOpen(false);
   assert.equal(await back(), true);
   assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, false);
   assert.equal(h.at().page, "view-favorites");

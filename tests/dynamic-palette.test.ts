@@ -126,11 +126,37 @@ test("主界面底图保留封面左右的颜色，但不出现高饱和、亮�
   }
 });
 
+test("主界面底图保留占比小的两种点缀色，即使它们挨在同一块区域", () => {
+  const hues = [[225, 43, 71], [42, 202, 102], [48, 85, 228]];
+  const field = mainField((x, y) => y >= 7 && y < 16 && x >= 14 && x < 22 ? hues[x < 18 ? 1 : 2] : hues[0]);
+  for (const rgb of hues) {
+    const target = oklch(rgb).hue;
+    const area = field.filter(({ hue, chroma }) => chroma > .045 && colors.hueDistance(hue, target) < 15);
+    assert.ok(area.length > field.length * .08, `${rgb}: ${area.length} pixels`);
+  }
+});
+
+test("纯色和黑白封面也有明暗层次，四角不发黑，灰阶不染色", () => {
+  for (const neutral of [true, false]) {
+    const field = mainField(x => neutral ? (x < GRID_WIDTH / 2 ? [0, 0, 0] : [255, 255, 255]) : [80, 160, 205]);
+    const levels = field.map(p => p.lightness);
+    assert.ok(Math.max(...levels) - Math.min(...levels) > .05);
+    for (const i of [0, MAIN_FIELD.width - 1, field.length - MAIN_FIELD.width, field.length - 1]) assert.ok(levels[i] > .255);
+    if (neutral) assert.ok(field.every(({ rgb }) => rgb[0] === rgb[1] && rgb[1] === rgb[2]));
+  }
+});
+
 test("黄色封面压暗后偏橙棕，不发绿", () => {
   for (const { hue, chroma } of mainField(() => [250, 200, 40])) {
     assert.ok(hue > 40 && hue < 75, String(hue));
     assert.ok(chroma < .06, String(chroma));
   }
+});
+
+test("黄绿色封面不会被当成黄色转成橙棕", () => {
+  const green = [152, 218, 64], original = oklch(green).hue;
+  const field = mainField(() => green);
+  assert.ok(field.every(({ hue }) => colors.hueDistance(hue, original) < 10));
 });
 
 test("任何封面上正文对比度都不低于 7:1", () => {

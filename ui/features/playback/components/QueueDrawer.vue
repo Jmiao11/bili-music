@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { h, onBeforeUnmount, onBeforeUpdate, reactive, ref, type ComponentPublicInstance } from "vue";
-import { isMobile } from "../../../platform/viewport.ts";
+import { isMobile, isTouch } from "../../../platform/viewport.ts";
 import { bindRowGestures, setFullSwipe } from "../../../shared/row-gestures.ts";
 import { swipeButton } from "../../tracks/row-swipe.ts";
 import type { QueueDrawerView, QueueDrawerRow as Row } from "../queue-drawer-view.ts";
@@ -43,7 +43,7 @@ onBeforeUpdate(() => {
   if (props.model.stage.hidden) expanded.clear();
   if (!props.model.stage.open || props.model.shuffle) resetDrag();
 });
-const phone = isMobile();
+const phone = isMobile(), touch = isTouch();
 const SwipeActions = ({ next, remove }: { next?: () => void; remove?: () => void }) => h("span", { ref: node => setFullSwipe(node, remove), class: "row-swipe", "data-full": String(Boolean(remove)), "aria-hidden": "true" }, [
   ...(next ? [swipeButton("queueNext", "下一首播放", next)] : []), ...(remove ? [swipeButton("remove", "移除", remove)] : []),
 ]);
@@ -90,9 +90,9 @@ const vSync = {};
             @pointermove="callbacks.pointerMove($event)"
             @pointerup="callbacks.pointerEnd()"
             @pointercancel="callbacks.pointerEnd()">
-            <Icon v-if="!model.shuffle && model.selectionMode !== 'mobile'" class="queue-drag-handle" name="drag" />
+            <Icon v-if="!touch && !model.shuffle && model.selectionMode !== 'mobile'" class="queue-drag-handle" name="drag" />
             <QueueDrawerRow :row="row" :index="index" :expanded="!!row.entry.collection && isExpanded(row)" :playing="model.playing" :cached="!row.entry.collection && cached?.has(row.entry.bvid.toLowerCase())" :batch-selection="model.batchVisible" :choose="callbacks.choose" :toggle="toggle" />
-            <DsIconButton v-if="model.hasCurrent" size="sm" class="queue-remove" icon="remove" label="移出队列" :value="index" @click="remove" />
+            <DsIconButton v-if="!touch && model.hasCurrent" size="sm" class="queue-remove" icon="remove" label="移出队列" :value="index" @click="remove" />
             <span v-if="phone && model.selectionMode === 'mobile' && !model.shuffle" class="row-grip" data-grip aria-hidden="true"><Icon name="drag" /></span>
             <SwipeActions v-if="phone && model.selectionMode !== 'mobile'" :next="row.active || model.shuffle ? undefined : () => next(index)" :remove="model.hasCurrent ? () => callbacks.remove(index) : undefined" />
             <DsIconButton size="sm" class="queue-more" icon="more" label="更多操作" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)" />

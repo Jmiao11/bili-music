@@ -150,6 +150,10 @@ function activePageSignature(state: ApplicationSnapshot): string {
     : state.collection.active
       ? `collection:${state.collection.requestVersion}`
       : state.settings.session.currentView ?? "home";
+  if (current.mode === "mobile") {
+    if (state.playbackDisplay.presentation.immersiveOpen) return "immersive";
+    if (view === "home") return state.home.channelDetail ? `channel:${state.home.channel}` : `home:${state.home.view.section}`;
+  }
   if (view === "playlists") {
     return `playlists:${state.library.view.playlistDetail ? state.library.selectedPlaylistId : "overview"}`;
   }
@@ -160,16 +164,15 @@ function activePageSignature(state: ApplicationSnapshot): string {
 function installTrackSelection(store: ApplicationStore): void {
   if (listenersInstalled) return;
   listenersInstalled = true;
-  let lastSignature = activePageSignature(store.getState());
+  let previous = store.getState();
   store.subscribe(state => {
-    const signature = activePageSignature(state);
-    if (signature !== lastSignature) {
-      lastSignature = signature;
-      if (current.scope && current.scope !== "queue") {
-        current = emptySelection;
-        syncBlankClickListener();
-      }
-    }
+    const before = previous;
+    previous = state;
+    if (!current.scope || current.scope === "queue" || activePageSignature(state) === activePageSignature(before)) return;
+    // 根订阅已经渲染过这次导航，触屏的批量条还会挡住底部导航。
+    if (current.mode === "mobile") return clearTrackSelection();
+    current = emptySelection;
+    syncBlankClickListener();
   });
 }
 

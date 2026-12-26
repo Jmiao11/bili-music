@@ -31,12 +31,15 @@ function bindDrag(element: HTMLElement, handlers: DragHandlers): () => void {
     blockClick = false;
     if (session || event.button || !event.isPrimary || !(event.target instanceof Element) || event.target.closest("input, textarea, select")) return;
     session = { id: event.pointerId, x: event.clientX, y: event.clientY, target: event.target, axis: null, offset: 0, points: [] };
+    // 第二指可能落在组件外，浏览器也不一定取消第一指。
+    window.addEventListener("pointerdown", cancel, true);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
   }
   function release(): void {
     session = null;
+    window.removeEventListener("pointerdown", cancel, true);
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", cancel);
@@ -68,7 +71,8 @@ function bindDrag(element: HTMLElement, handlers: DragHandlers): () => void {
     handlers.end(last?.delta ?? 0, moving ? (last.delta - first.delta) / (last.at - first.at) * 1000 : 0, axis);
   }
   function cancel(event: PointerEvent): void {
-    if (!session || event.pointerId !== session.id) return;
+    if (!session) return;
+    if (event.type === "pointerdown" ? event.isPrimary : event.pointerId !== session.id) return;
     const { axis } = session;
     release();
     if (axis) handlers.cancel(axis);

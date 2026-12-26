@@ -226,6 +226,26 @@ test("both progress sliders commit on pointer release without requiring a native
   }
 });
 
+test("触屏拖进度被系统打断时撤回预览，不跳播放位置", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.store.actions.playbackDisplay.showImmersive();
+  h.store.actions.playbackDisplay.setImmersiveOpen(true);
+  h.store.actions.stage.go("full", "normal");
+  await h.microtasks(); await nextDomEventTurn();
+  for (const selector of ["#progress-slider", "#immersive-progress-slider", ".stage-progress input"]) {
+    h.media.currentTime = 15; h.dispatch(h.audio, "timeupdate");
+    const slider = h.doc.querySelector<HTMLInputElement>(selector)!;
+    await h.fire(slider, "pointerdown");
+    slider.value = "75"; await h.fire(slider, "input");
+    assert.equal(h.store.getState().playbackDisplay.progress.position, 75);
+    slider.dispatchEvent(Object.assign(new h.window.Event("pointercancel"), { pointerType: "touch" }));
+    await h.fire(slider, "lostpointercapture");
+    assert.equal(h.audio.currentTime, 15);
+    assert.equal(slider.value, "15");
+    assert.equal(h.store.getState().playbackDisplay.isSeeking, false);
+  }
+});
+
 function visibleTrackText(h: Awaited<ReturnType<typeof playbackFixture>>) {
   return [h.node("title").textContent, h.node("uploader").textContent, h.store.getState().playbackDisplay.renderedTrack.videoTitle];
 }

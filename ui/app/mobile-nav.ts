@@ -35,7 +35,7 @@ let stacks: Record<MobileTab, Page[]> = emptyStacks();
 /** 正显示着的那一页。换格和返回会先动页面栈，不能从栈顶推。 */
 let shownPage: Page | null = null;
 let shownKey = "", latestState: ApplicationSnapshot | null = null;
-let leavingPage: { page: Page; copy: HTMLElement; scroll: readonly Scroll[] } | null = null;
+let leavingPage: { page: Page; copy: HTMLElement | null; scroll: readonly Scroll[] } | null = null;
 let navIntent: Intent | null = null;
 let barStuck = false, barScrolled = false;
 let navView: MobilePresentation | null = null;
@@ -138,7 +138,7 @@ function beforeMobileRender(state: ApplicationSnapshot): void {
     const page = livePage(), top = shownPage ?? topOf(stacks[tab]);
     // 合集关掉以后内容就没了，留下离开那一刻的，不是刚打开时的。
     if (top.collection && before?.collection.active) top.collection = before.collection;
-    if (page) leavingPage = { page: top, copy: copyPage(page), scroll: readScroll(page) };
+    if (page) leavingPage = { page: top, copy: navIntent?.kind === "tab" ? null : copyPage(page), scroll: readScroll(page) };
     queueMicrotask(settle);
   }
   shownKey = key;
@@ -198,10 +198,10 @@ function settle(): void {
 }
 
 /** 离开的那页滑出去，真正的上一页已经在下面可以操作了。 */
-function animateBack(old: { copy: HTMLElement; scroll: readonly Scroll[] }, page: HTMLElement | null, from: number, speed: number): void {
+function animateBack(old: Pick<Page, "copy" | "scroll">, page: HTMLElement | null, from: number, speed: number): void {
   rest();
   const host = copyHost();
-  if (!page || !host || reducedMotion()) return;
+  if (!page || !host || !old.copy || reducedMotion()) return;
   old.copy.classList.add("is-top");
   host.append(old.copy);
   applyScroll(old.copy, old.scroll);
