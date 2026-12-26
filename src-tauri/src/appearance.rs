@@ -24,34 +24,52 @@ pub struct BackgroundImage {
 
 #[tauri::command]
 pub async fn choose_background_image() -> Result<Option<BackgroundImage>, String> {
-    #[cfg(desktop)]
-    let path = tauri::async_runtime::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .set_title("选择背景图片")
-            .add_filter("图片", &["jpg", "jpeg", "png", "webp", "bmp"])
-            .pick_file()
+    #[cfg(target_os = "android")]
+    return crate::mobile::android::open_document("image/*", MAX_SOURCE_BYTES, |path, name| {
+        let mut image = save_background(path)?;
+        image.display_name = name;
+        Ok(image)
     })
-    .await
-    .map_err(|error| format!("背景选择器启动失败：{error}"))?;
-    #[cfg(mobile)]
-    let path: Option<PathBuf> = None;
+    .await;
 
-    match path {
-        Some(path) => tauri::async_runtime::spawn_blocking(move || {
-            let mut image = prepare_background(&path)?;
-            let storage_guard = crate::storage::lock_storage()?;
-            let internal = store_background_copy(&storage_guard, &path)?;
-            image.path = internal.to_string_lossy().into_owned();
-            Ok(Some(image))
+    #[cfg(not(target_os = "android"))]
+    {
+        #[cfg(desktop)]
+        let path = tauri::async_runtime::spawn_blocking(|| {
+            rfd::FileDialog::new()
+                .set_title("选择背景图片")
+                .add_filter("图片", &["jpg", "jpeg", "png", "webp", "bmp"])
+                .pick_file()
         })
         .await
-        .map_err(|error| format!("背景处理任务失败：{error}"))?,
-        None => Ok(None),
+        .map_err(|error| format!("背景选择器启动失败：{error}"))?;
+        #[cfg(mobile)]
+        let path: Option<PathBuf> = None;
+
+        match path {
+            Some(path) => tauri::async_runtime::spawn_blocking(move || save_background(&path))
+                .await
+                .map_err(|error| format!("背景处理任务失败：{error}"))?
+                .map(Some),
+            None => Ok(None),
+        }
     }
+}
+
+fn save_background(path: &Path) -> Result<BackgroundImage, String> {
+    let mut image = prepare_background(path)?;
+    let storage_guard = crate::storage::lock_storage()?;
+    let internal = store_background_copy(&storage_guard, path)?;
+    image.path = internal.to_string_lossy().into_owned();
+    Ok(image)
 }
 
 #[tauri::command]
 pub async fn load_background_image(path: String) -> Result<BackgroundImage, String> {
+    #[cfg(target_os = "android")]
+    if Path::new(&path) != background_store_dir()?.join("background.img") {
+        return Err("无效的背景图片路径".to_owned());
+    }
     load_background_path(PathBuf::from(path)).await
 }
 
@@ -61,21 +79,32 @@ async fn load_background_path(path: PathBuf) -> Result<BackgroundImage, String> 
         .map_err(|error| format!("背景处理任务失败：{error}"))?
 }
 
-fn prepare_background(path: &Path) -> Result<BackgroundImage, String> {
-    let bytes = {
-        let guard = crate::storage::lock_storage()?;
-        read_background_snapshot(&guard, path)?
-    };
+pub(crate) fn decode_background(path: &Path, bytes: &[u8]) -> Result<image::DynamicImage, String> {
     let mut reader = ImageReader::new(std::io::Cursor::new(bytes));
+    #[cfg(target_os = "android")]
+    {
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(128 * 1024 * 1024);
+        reader.limits(limits);
+    }
     if let Ok(format) = image::ImageFormat::from_path(path) {
         reader.set_format(format);
     }
     let reader = reader
         .with_guessed_format()
         .map_err(|error| format!("无法识别背景图片格式：{error}"))?;
-    let image = reader
+    reader
         .decode()
-        .map_err(|error| format!("背景图片解码失败：{error}"))?;
+        .map_err(|error| format!("背景图片解码失败：{error}"))
+}
+
+fn prepare_background(path: &Path) -> Result<BackgroundImage, String> {
+    let bytes = {
+        let guard = crate::storage::lock_storage()?;
+        read_background_snapshot(&guard, path)?
+    };
+    let image = decode_background(path, &bytes)?;
+    drop(bytes);
     let image = if image.width() > MAX_IMAGE_EDGE || image.height() > MAX_IMAGE_EDGE {
         image.resize(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, FilterType::Triangle)
     } else {
@@ -140,7 +169,14 @@ fn store_background_copy(
                 internal.display()
             )
         })
-        .and_then(|_| remove_existing_background_copies(guard, &dir))
+        .and_then(|_| {
+            // 安卓始终写 background.img，直接原子替换即可。
+            if cfg!(target_os = "android") {
+                Ok(())
+            } else {
+                remove_existing_background_copies(guard, &dir)
+            }
+        })
         .and_then(|()| {
             crate::storage::rename(guard, &tmp, &internal)
                 .map_err(|error| format!("无法保存背景图片副本 {}：{error}", internal.display()))

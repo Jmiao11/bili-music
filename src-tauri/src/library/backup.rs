@@ -51,18 +51,64 @@ fn is_backup_file(name: &str) -> bool {
 
 #[tauri::command]
 pub async fn export_data() -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    return crate::mobile::android::save_document(
+        "application/zip",
+        "bili-music-backup.zip",
+        |path| {
+            let root = library_root()?;
+            crate::playback_android::merge(&root)?;
+            export_to_path(&root, path)
+        },
+    )
+    .await;
+
+    #[cfg(not(target_os = "android"))]
     tauri::async_runtime::spawn_blocking(export_data_blocking)
         .await
         .map_err(|error| format!("数据导出任务失败：{error}"))?
 }
 
-#[tauri::command]
-pub async fn import_data() -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(import_data_blocking)
-        .await
-        .map_err(|error| format!("数据导入任务失败：{error}"))?
+#[cfg(not(target_os = "android"))]
+type ImportResult = String;
+
+#[cfg(target_os = "android")]
+type ImportResult = AndroidImportResult;
+
+#[cfg(any(target_os = "android", test))]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidImportResult {
+    message: String,
+    background_path: Option<std::path::PathBuf>,
 }
 
+#[tauri::command]
+pub async fn import_data() -> Result<Option<ImportResult>, String> {
+    #[cfg(target_os = "android")]
+    return crate::mobile::android::open_document(
+        "application/zip",
+        // 允许 ZIP 头和不可压缩内容带来的少量开销。
+        MAX_IMPORT_TOTAL_BYTES + 1024 * 1024,
+        |path, _| import_data_blocking(path),
+    )
+    .await;
+
+    #[cfg(not(target_os = "android"))]
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(desktop)]
+        let chosen = rfd::FileDialog::new()
+            .add_filter("Zip", &["zip"])
+            .pick_file();
+        #[cfg(mobile)]
+        let chosen: Option<std::path::PathBuf> = None;
+        chosen.as_deref().map(import_data_blocking).transpose()
+    })
+    .await
+    .map_err(|error| format!("数据导入任务失败：{error}"))?
+}
+
+#[cfg(not(target_os = "android"))]
 fn export_data_blocking() -> Result<Option<String>, String> {
     #[cfg(desktop)]
     let chosen = rfd::FileDialog::new()
@@ -159,37 +205,29 @@ fn export_snapshot(
     Ok(files)
 }
 
-fn import_data_blocking() -> Result<Option<String>, String> {
-    #[cfg(desktop)]
-    let chosen = rfd::FileDialog::new()
-        .add_filter("Zip", &["zip"])
-        .pick_file();
-    #[cfg(mobile)]
-    let chosen: Option<std::path::PathBuf> = None;
-    let Some(path) = chosen else {
-        return Ok(None);
-    };
-
+fn import_data_blocking(path: &Path) -> Result<ImportResult, String> {
     let root = library_root().map_err(|error| format!("导入失败，现有数据未被修改：{error}"))?;
-    let file = File::open(&path).map_err(|error| {
+    let file = File::open(path).map_err(|error| {
         format!(
             "导入失败，现有数据未被修改：无法打开备份文件 {}：{error}",
             path.display()
         )
     })?;
-    let (imported, skipped) = import_data_at(&root, file, |guard, path, bytes| {
-        crate::storage::write_bytes_atomic(guard, path, bytes)
-    })
-    .map_err(|error| {
+    let describe = |error: String| {
         if error.starts_with("回滚未完成") || error.starts_with("文件已导入") {
             format!("导入失败：{error}")
         } else {
             format!("导入失败，现有数据未被修改：{error}")
         }
-    })?;
-    Ok(Some(format!(
-        "导入了 {imported} 个文件，跳过了 {skipped} 个不认识的条目。"
-    )))
+    };
+    #[cfg(target_os = "android")]
+    return import_android_data_at(&root, file).map_err(describe);
+    #[cfg(not(target_os = "android"))]
+    import_data_at(&root, file, crate::storage::write_bytes_atomic)
+        .map(|(imported, skipped)| {
+            format!("导入了 {imported} 个文件，跳过了 {skipped} 个不认识的条目。")
+        })
+        .map_err(describe)
 }
 
 fn read_import_files<R: Read + Seek>(input: R) -> Result<(Vec<(String, Vec<u8>)>, usize), String> {
@@ -265,12 +303,55 @@ fn read_import_files<R: Read + Seek>(input: R) -> Result<(Vec<(String, Vec<u8>)>
     Ok((files, skipped))
 }
 
+#[cfg(any(target_os = "android", test))]
+fn import_android_data_at<R: Read + Seek>(
+    root: &Path,
+    input: R,
+) -> Result<AndroidImportResult, String> {
+    let (mut files, mut skipped) = read_import_files(input)?;
+    // 安卓的队列归播放进程，桌面的播放状态不能代替它。
+    let count = files.len();
+    files.retain(|(name, _)| name != PLAYBACK_STATE_FILE);
+    skipped += count - files.len();
+    if files.is_empty() {
+        return Err("备份中没有可导入的资料。".to_owned());
+    }
+    let mut background = None;
+    for (name, bytes) in &mut files {
+        if BACKUP_BACKGROUND_FILES.contains(&name.as_str()) {
+            if background.is_some() {
+                return Err("备份中有多张背景图。".to_owned());
+            }
+            crate::appearance::decode_background(Path::new(name), bytes)?;
+            *name = "background.img".to_owned();
+            background = Some(root.join(name));
+        }
+    }
+    crate::playback_android::merge(root)?;
+    let (imported, skipped) =
+        commit_import(root, files, skipped, crate::storage::write_bytes_atomic)?;
+    Ok(AndroidImportResult {
+        message: format!("导入了 {imported} 个文件，跳过了 {skipped} 个不适用的条目。"),
+        background_path: background,
+    })
+}
+
+#[cfg(not(target_os = "android"))]
 pub(super) fn import_data_at<R: Read + Seek>(
     root: &Path,
     input: R,
     write_file: impl FnMut(&crate::storage::StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
 ) -> Result<(usize, usize), String> {
-    let (mut files, skipped) = read_import_files(input)?;
+    let (files, skipped) = read_import_files(input)?;
+    commit_import(root, files, skipped, write_file)
+}
+
+fn commit_import(
+    root: &Path,
+    mut files: Vec<(String, Vec<u8>)>,
+    skipped: usize,
+    write_file: impl FnMut(&crate::storage::StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(usize, usize), String> {
     let guard = crate::storage::lock_storage()?;
     complete_ai_key(&guard, root, &mut files)?;
     let imports_ai = files.iter().any(|(name, _)| name == AI_CONFIG_FILE);
@@ -577,7 +658,12 @@ fn import_files_at(
         for written_name in written {
             let target = root.join(&written_name);
             let restored = if existed.contains(&written_name) {
-                crate::storage::copy(guard, snapshot.join(&written_name), &target).map(|_| ())
+                // 安卓的快照就在同一文件系统，磁盘写满后也能原地恢复。
+                if cfg!(target_os = "android") {
+                    crate::storage::rename(guard, snapshot.join(&written_name), &target)
+                } else {
+                    crate::storage::copy(guard, snapshot.join(&written_name), &target).map(|_| ())
+                }
             } else {
                 crate::storage::remove_file(guard, &target).or_else(|remove_error| {
                     if remove_error.kind() == std::io::ErrorKind::NotFound {
@@ -609,12 +695,16 @@ fn import_files_at(
     if library_updated {
         notify_library_dirty();
     }
-    fs::remove_dir_all(&snapshot).map_err(|error| {
-        format!(
-            "文件已导入，但无法删除回滚快照 {}：{error}",
-            snapshot.display()
-        )
-    })?;
+    if let Err(error) = fs::remove_dir_all(&snapshot) {
+        if cfg!(target_os = "android") {
+            log_failure!("[backup] 文件已导入，但无法删除回滚快照：{error}");
+        } else {
+            return Err(format!(
+                "文件已导入，但无法删除回滚快照 {}：{error}",
+                snapshot.display()
+            ));
+        }
+    }
     Ok((imported_count, skipped))
 }
 
@@ -1495,6 +1585,53 @@ mod backup_tests {
         assert_eq!(disk_snapshot(&root), before, "{name}");
         fs::remove_dir_all(root).unwrap();
         assert_eq!(error, format!("备份条目 {name} 的数据结构或版本无效。"));
+    }
+
+    #[test]
+    fn android_import_preflights_background_and_leaves_service_state_alone() {
+        let root = temp_root();
+        fs::write(root.join("background.img"), b"original").unwrap();
+        fs::write(root.join("playback-service.json"), b"queue").unwrap();
+        fs::write(root.join(FAVORITES_FILE), br#"{"version":1,"items":[]}"#).unwrap();
+        let before = disk_snapshot(&root);
+        let empty = backup(&[("playback-service.json", b"ignored")]);
+        assert!(import_android_data_at(&root, empty).is_err());
+        let corrupt = backup(&[
+            (FAVORITES_FILE, br#"{"version":1,"items":[]}"#),
+            ("background.jpg", b"not a jpeg"),
+        ]);
+        assert!(import_android_data_at(&root, corrupt).is_err());
+        assert_eq!(disk_snapshot(&root), before);
+
+        let mut png = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(1, 1)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let state = serde_json::to_vec(&minimal_backup_json(PLAYBACK_STATE_FILE)).unwrap();
+        let valid = backup(&[
+            ("background.png", png.get_ref()),
+            (PLAYBACK_STATE_FILE, &state),
+            ("playback-service.json", b"ignored"),
+        ]);
+        let result = serde_json::to_value(import_android_data_at(&root, valid).unwrap()).unwrap();
+        assert_eq!(
+            result["backgroundPath"],
+            root.join("background.img").to_string_lossy().as_ref()
+        );
+        assert_eq!(
+            result["message"],
+            "导入了 1 个文件，跳过了 2 个不适用的条目。"
+        );
+        assert_eq!(
+            fs::read(root.join("background.img")).unwrap(),
+            png.into_inner()
+        );
+        assert_eq!(
+            fs::read(root.join("playback-service.json")).unwrap(),
+            b"queue"
+        );
+        assert!(!root.join(PLAYBACK_STATE_FILE).exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

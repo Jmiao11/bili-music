@@ -18,6 +18,8 @@ pub struct Config {
     pub progress_mode: String,
     #[serde(default)]
     pub quality: AudioQuality,
+    #[serde(default)]
+    pub normalization: bool,
     #[serde(default, skip_serializing)]
     pub account_expired: bool,
 }
@@ -30,6 +32,7 @@ impl Default for Config {
             limit: 0,
             progress_mode: "off".into(),
             quality: AudioQuality::default(),
+            normalization: false,
             account_expired: false,
         }
     }
@@ -184,6 +187,10 @@ pub enum Effect {
         position_ms: u64,
     },
     Unload,
+    Normalize {
+        gain: f64,
+        measure: bool,
+    },
     TryNext,
     Fetch {
         id: u64,
@@ -404,6 +411,9 @@ impl Engine {
     }
     pub fn bvid(&self) -> &str {
         self.queue.active_track().map_or("", |t| &t.bvid)
+    }
+    pub fn audio_id(&self) -> Option<i64> {
+        self.stream.audio_id
     }
     pub fn page(&self) -> Option<&VideoPage> {
         self.pages.get(self.queue.current_page_index)
@@ -679,6 +689,7 @@ impl Engine {
         }
         self.stable_seconds = 0;
         if self.loaded {
+            self.ended_while_interrupted = false;
             self.phase = Phase::Paused;
             self.wanted = false;
             out.push(Effect::Pause);
@@ -744,11 +755,19 @@ impl Engine {
         if class == Failure::Restricted {
             self.message("B 站暂时限制了访问，已停在当前歌曲，请稍后重试。", true);
             self.stop(Phase::Restricted, out);
+        } else if self.phase == Phase::Interrupted
+            && matches!(class, Failure::Http | Failure::Network)
+        {
+            // 通话期间连接可能过期，等重新拿到焦点再取流。拔耳机或手动暂停仍会取消。
+            self.retry_pending = true;
+            self.loaded = false;
+            self.token += 1;
+            out.push(Effect::Unload);
         } else if !self.wanted || self.phase == Phase::Interrupted {
             self.stop(Phase::Paused, out);
         } else if self.loaded && class == Failure::Http && self.resuming {
             self.resolve(out);
-        } else if self.loaded && class == Failure::Http && !self.played {
+        } else if self.loaded && !self.played && matches!(class, Failure::Http | Failure::Network) {
             self.loaded = false;
             self.token += 1;
             self.phase = Phase::Loading;
@@ -1108,6 +1127,7 @@ impl Engine {
             Clear => self.remove(&[], true, random, out),
             Restore { before, indexes } => self.restore(*before, &indexes, out),
             Restart => {
+                self.ended_while_interrupted = false;
                 self.clear_resume();
                 if let Some(page) = self.page() {
                     let change = json!({"kind":"restart","bvid":self.bvid(),"page":{"cid":page.cid,"page":page.page}});
@@ -1154,6 +1174,7 @@ impl Engine {
                 }
             }
             Seek { position_ms } => {
+                self.ended_while_interrupted = false;
                 self.clear_resume();
                 self.position = if self.duration > 0 {
                     position_ms.min(self.duration)
@@ -1457,6 +1478,7 @@ impl Engine {
                     self.phase = Phase::Loading;
                     self.resolve(out);
                 } else if self.loaded {
+                    self.resuming = true;
                     self.phase = Phase::Buffering;
                     out.push(Effect::Play);
                 } else {
@@ -1927,6 +1949,51 @@ mod tests {
             .any(|f| matches!(f, Effect::Play)));
         assert_eq!(e.phase, Phase::Paused);
     }
+    #[test]
+    fn interrupted_stream_recovers_only_after_gain_and_never_after_unplug() {
+        for unplugged in [false, true] {
+            let mut e = playlist();
+            pages(&mut e);
+            playing(&mut e);
+            e.position = 37_000;
+            event(&mut e, Event::Suppressed);
+            let effects = error(&mut e, Failure::Network);
+            assert!(effects
+                .iter()
+                .all(|fx| !matches!(fx, Effect::ScheduleRetry { .. } | Effect::Resolve { .. })));
+            assert_eq!(e.phase, Phase::Interrupted);
+            if unplugged {
+                event(&mut e, Event::Paused);
+            }
+            let effects = event(&mut e, Event::Gain);
+            assert_eq!(
+                effects
+                    .iter()
+                    .any(|fx| matches!(fx, Effect::Resolve { cid: Some(1), .. })),
+                !unplugged
+            );
+            assert_eq!(
+                (e.wanted, e.position, e.queue.current_index),
+                (!unplugged, 37_000, 0)
+            );
+        }
+    }
+
+    #[test]
+    fn seek_during_interruption_cancels_a_pending_advance() {
+        let mut e = playlist();
+        pages(&mut e);
+        playing(&mut e);
+        event(&mut e, Event::Suppressed);
+        event(&mut e, Event::Ended);
+        e.handle(Input::Command(Command::Seek { position_ms: 7_000 }));
+        assert!(matches!(event(&mut e, Event::Gain)[0], Effect::Play));
+        assert_eq!((e.cid(), e.position), (Some(1), 7_000));
+        assert!(error(&mut e, Failure::Http)
+            .iter()
+            .any(|fx| matches!(fx, Effect::Resolve { cid: Some(1), .. })));
+    }
+
     #[test]
     fn cancelled_recovery_and_late_page_results_do_not_change_new_request() {
         let mut e = playlist();

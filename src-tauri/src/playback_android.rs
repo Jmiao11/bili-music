@@ -63,7 +63,7 @@ pub(crate) async fn merge_playback_journal() -> Result<Value, String> {
 #[cfg(any(target_os = "android", test))]
 use crate::{
     library::{
-        self, favorites, history,
+        self, favorites, history, loudness_store,
         playback_progress::{self, ProgressChange, ProgressFile},
         sync::meta,
         unavailable,
@@ -97,6 +97,11 @@ fn valid_change(change: &Change) -> bool {
             library::normalize_bvid(bvid).is_ok()
         }
         Change::Progress { .. } => update_progress(&mut ProgressFile::default(), change, 0).is_ok(),
+        Change::Loudness { key, lufs } => {
+            lufs.is_finite()
+                && key.matches(':').count() == 2
+                && loudness_store::validate_loudness_key(key).is_ok()
+        }
         Change::ClearProgress => true,
     }
 }
@@ -115,6 +120,7 @@ pub(crate) fn merge(root: &std::path::Path) -> Result<usize, String> {
     let mut favorites: Option<favorites::FavoritesFile> = None;
     let mut clock = None;
     let mut progress = None;
+    let mut levels = None;
     let unavailable = root.join("unavailable-tracks.json");
     let scratch = root.join(".playback-unavailable.tmp");
     let mut marks = false;
@@ -165,6 +171,20 @@ pub(crate) fn merge(root: &std::path::Path) -> Result<usize, String> {
                     clock.as_mut().unwrap().tick_at(record.at).to_string(),
                 );
             }
+            Change::Loudness { key, lufs } => {
+                if levels.is_none() {
+                    levels = Some(library::read_json_or_default(
+                        guard,
+                        &root.join(library::LOUDNESS_FILE),
+                    )?);
+                }
+                loudness_store::insert_measurement(
+                    levels.as_mut().unwrap(),
+                    key,
+                    *lufs,
+                    record.at.into(),
+                );
+            }
             Change::Progress { .. } | Change::ClearProgress => {
                 if progress.is_none() {
                     progress = Some(playback_progress::read_at(
@@ -207,6 +227,12 @@ pub(crate) fn merge(root: &std::path::Path) -> Result<usize, String> {
         storage::remove_file(guard, &scratch).map_err(io)?;
     }
     let encode = |error: serde_json::Error| error.to_string();
+    if let Some(levels) = levels {
+        files.push((
+            library::LOUDNESS_FILE.into(),
+            serde_json::to_vec(&levels).map_err(encode)?,
+        ));
+    }
     if let Some(progress) = progress {
         files.push((
             store::PROGRESS.into(),
@@ -251,6 +277,23 @@ fn liked(root: &std::path::Path, bvid: &str) -> Result<bool, String> {
     let file: favorites::FavoritesFile =
         library::read_json_or_default(&guard, &root.join("favorites.json"))?;
     Ok(file.items.iter().any(|item| item.is_video(bvid)))
+}
+
+#[cfg(any(target_os = "android", test))]
+fn measured_lufs(root: &std::path::Path, key: &str) -> Result<Option<f64>, String> {
+    if let Some(lufs) = store::pending_change(root, |change| match change {
+        Change::Loudness { key: track, lufs } if track == key => Some(lufs),
+        _ => None,
+    })
+    .map_err(|_| "无法读取响度记录")?
+    {
+        return Ok(Some(lufs));
+    }
+    loudness_store::get_track_loudness_at(
+        &storage::lock_storage()?,
+        &root.join(library::LOUDNESS_FILE),
+        key,
+    )
 }
 
 #[cfg(target_os = "android")]
@@ -308,8 +351,37 @@ pub(crate) mod android {
         LazyLock::new(|| tokio::sync::watch::channel(0).0);
 
     use super::{storage, store, update_progress, ProgressFile};
+    use crate::loudness::{lufs_to_gain, PlaybackMeter};
     use bili_playback::engine::Effect;
     use std::path::PathBuf;
+
+    // 音频线程只取这一把锁，不等待播放服务的网络请求和存盘。
+    static METER: Mutex<Option<PlaybackMeter>> = Mutex::new(None);
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_bili_music_PlaybackCore_pcm(
+        env: JNIEnv,
+        _: JObject,
+        token: i64,
+        channels: i32,
+        rate: i32,
+        samples: jni::objects::JShortArray,
+        count: i32,
+    ) {
+        let mut active = METER.lock().unwrap();
+        let Some(meter) = active.as_mut().filter(|m| m.token == token as u64) else {
+            return;
+        };
+        meter.samples.resize(count as usize, 0);
+        if let Err(error) = env
+            .get_short_array_region(samples, 0, &mut meter.samples)
+            .map_err(|error| error.to_string())
+            .and_then(|_| meter.feed(channels as u32, rate as u32))
+        {
+            *active = None;
+            log_failure!("响度测量失败：{error}");
+        }
+    }
 
     struct Playback {
         service: store::Service,
@@ -361,7 +433,53 @@ pub(crate) mod android {
             }
         }
 
+        fn normalize(&self, from_start: bool) -> Effect {
+            let engine = &self.service.engine;
+            let lookup = || {
+                let Some(page) = engine.page().filter(|_| engine.config.normalization) else {
+                    return Ok(None);
+                };
+                let base = format!("{}:{}", engine.bvid(), page.cid);
+                let Some(key) = super::loudness_store::measurement_key(&base, engine.audio_id())?
+                else {
+                    return Ok(None);
+                };
+                let lufs = super::measured_lufs(&self.root, &key)?;
+                Ok::<_, String>(Some((key, lufs)))
+            };
+            let mut meter = None;
+            let mut gain = 1.0;
+            match lookup() {
+                Ok(Some((key, None))) if from_start => {
+                    meter = Some(PlaybackMeter::new(engine.token, key));
+                }
+                Ok(Some((_, lufs))) => gain = lufs_to_gain(lufs),
+                Ok(None) => {}
+                Err(error) => log_failure!("读取响度记录失败：{error}"),
+            }
+            let measure = meter.is_some();
+            *METER.lock().unwrap() = meter;
+            Effect::Normalize { gain, measure }
+        }
+
         fn handle(&mut self, input: Option<Input>, elapsed: u64, frozen: bool) -> String {
+            let enabled = self.service.engine.config.normalization;
+            if let Some(Input::Player {
+                event: Event::Ended,
+                token,
+                duration_ms,
+                ..
+            }) = &input
+            {
+                if enabled && *token == self.service.engine.token {
+                    let duration = duration_ms.unwrap_or(self.service.engine.duration);
+                    let meter = METER.lock().unwrap().take();
+                    if let Some((key, lufs)) = meter.and_then(|m| m.finish(*token, duration)) {
+                        self.service
+                            .record(store::Change::Loudness { key, lufs }, now());
+                    }
+                }
+            }
             let engine = &mut self.service.engine;
             let effects = self.preparation.handle(engine, input, elapsed, |bvid| {
                 self.progress
@@ -396,6 +514,21 @@ pub(crate) mod android {
             }
             if save {
                 self.save();
+            }
+            let normalized = self.service.engine.config.normalization;
+            if enabled || normalized {
+                if player
+                    .iter()
+                    .any(|e| matches!(e, Effect::Unload | Effect::Seek { .. }))
+                {
+                    *METER.lock().unwrap() = None;
+                }
+                if let Some(i) = player.iter().position(|e| matches!(e, Effect::Load { .. })) {
+                    let from_start = matches!(player[i], Effect::Load { position_ms: 0, .. });
+                    player.insert(i, self.normalize(from_start));
+                } else if enabled != normalized {
+                    player.push(self.normalize(false));
+                }
             }
             if frozen && !player.iter().any(|e| matches!(e, Effect::Publish)) {
                 player.push(Effect::Publish);
@@ -699,6 +832,36 @@ mod tests {
         thread,
         time::Duration,
     };
+
+    #[test]
+    fn measured_loudness_survives_restart_and_merge_by_exact_audio_id() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let (mut service, _) = store::Service::open(&root, 1).unwrap();
+        let key = "BV1234567890:7:30280";
+        service.record(
+            Change::Loudness {
+                key: key.into(),
+                lufs: -8.0,
+            },
+            2,
+        );
+        service.save(&root).unwrap();
+        store::Service::open_checked(&root, 3, super::valid_change).unwrap();
+        assert_eq!(super::measured_lufs(&root, key).unwrap(), Some(-8.0));
+        assert!(!root.join("loudness.json").exists());
+        assert_eq!(merge(&root).unwrap(), 1);
+        assert_eq!(merge(&root).unwrap(), 0);
+        assert_eq!(super::measured_lufs(&root, key).unwrap(), Some(-8.0));
+        assert_eq!(
+            super::measured_lufs(&root, "BV1234567890:7:30216").unwrap(),
+            None
+        );
+        assert_eq!(
+            super::measured_lufs(&root, "BV1234567890:8:30280").unwrap(),
+            None
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn notification_likes_merge_once_with_the_cursor_and_tombstone() {

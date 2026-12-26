@@ -22,6 +22,7 @@ pub enum Change {
     Played { track: Track, page: VideoPage },
     Progress { change: serde_json::Value },
     ClearProgress,
+    Loudness { key: String, lufs: f64 },
     Available { bvid: String },
     Unavailable { bvid: String, reason: String },
 }
@@ -147,8 +148,11 @@ fn scan(root: &Path, merged: u64, valid: fn(&Change) -> bool) -> io::Result<Jour
     Ok(journal)
 }
 
-// 通知栏只读游标，不能触发界面进程的修复逻辑。
-pub fn pending_like(root: &Path, bvid: &str) -> io::Result<Option<bool>> {
+// 播放服务只读游标，不能触发界面进程的修复逻辑。
+pub fn pending_change<T>(
+    root: &Path,
+    find: impl FnMut(Change) -> Option<T>,
+) -> io::Result<Option<T>> {
     let Some(merged) = cursor(root)? else {
         return Ok(None);
     };
@@ -156,12 +160,15 @@ pub fn pending_like(root: &Path, bvid: &str) -> io::Result<Option<bool>> {
         .entries
         .into_iter()
         .rev()
-        .find_map(|entry| match entry.change {
-            Change::Favorite { track, liked } if track.bvid.eq_ignore_ascii_case(bvid) => {
-                Some(liked)
-            }
-            _ => None,
-        }))
+        .map(|entry| entry.change)
+        .find_map(find))
+}
+
+pub fn pending_like(root: &Path, bvid: &str) -> io::Result<Option<bool>> {
+    pending_change(root, |change| match change {
+        Change::Favorite { track, liked } if track.bvid.eq_ignore_ascii_case(bvid) => Some(liked),
+        _ => None,
+    })
 }
 
 // 只有界面进程能修复游标。无法判断旧记录是否已计数时，从现有最大序号之后重新开始。

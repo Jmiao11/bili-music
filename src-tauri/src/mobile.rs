@@ -6,6 +6,7 @@ pub(crate) const LOGIN_LATER: &str = "手机版还不能登录，正在开发";
 const NO_QR: &str = "手机上请用 B 站登录页登录";
 #[cfg(all(mobile, not(target_os = "android")))]
 pub(crate) const SYNC_LATER: &str = "手机版还不能云同步，正在开发";
+#[cfg(all(mobile, not(target_os = "android")))]
 pub(crate) const FILE_LATER: &str = "手机版还不能导入导出文件，正在开发";
 
 /// 手机上还没做完的命令。前端点到时已经先提示，这里兜底，漏掉的入口也不会静默失败。
@@ -19,6 +20,7 @@ fn unready(command: &str) -> Option<&'static str> {
         "save_sync_config" | "set_sync_auto_settings" | "test_sync_connection" | "sync_now" => {
             SYNC_LATER
         }
+        #[cfg(all(mobile, not(target_os = "android")))]
         "export_data" | "import_data" | "export_diagnostics" | "choose_background_image" => {
             FILE_LATER
         }
@@ -134,6 +136,91 @@ pub(crate) mod android {
             .map_err(|error| error.to_string())
     }
 
+    /// 只在私有缓存里暂存一个文档。系统的 content URI 和访问权始终留在 Kotlin。
+    struct Document(std::path::PathBuf);
+
+    impl Document {
+        fn new() -> Result<Self, String> {
+            use tauri::Manager;
+            let cache = SYSTEM
+                .get()
+                .ok_or("系统组件还没有就绪")?
+                .app()
+                .path()
+                .app_cache_dir()
+                .map_err(|_| "无法访问临时目录")?;
+            Ok(Self(cache.join(format!(
+                "document-{}.img",
+                uuid::Uuid::new_v4().simple()
+            ))))
+        }
+
+        async fn transfer(
+            &self,
+            mime: &str,
+            title: Option<&str>,
+            limit: u64,
+        ) -> Result<Option<String>, String> {
+            #[derive(serde::Deserialize)]
+            struct Selected {
+                name: String,
+            }
+            SYSTEM
+                .get()
+                .ok_or("系统组件还没有就绪")?
+                .run_mobile_plugin_async::<Option<Selected>>(
+                    "document",
+                    serde_json::json!({
+                        "mime": mime, "title": title, "limit": limit,
+                        "file": self.0.file_name().and_then(|name| name.to_str()),
+                    }),
+                )
+                .await
+                .map(|selected| selected.map(|file| file.name))
+                .map_err(|error| error.to_string())
+        }
+    }
+
+    impl Drop for Document {
+        fn drop(&mut self) {
+            if let Err(error) = std::fs::remove_file(&self.0) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    log_failure!("[document] 无法清理临时文件");
+                }
+            }
+        }
+    }
+
+    pub(crate) async fn open_document<T: Send + 'static>(
+        mime: &str,
+        limit: u64,
+        read: impl FnOnce(&std::path::Path, String) -> Result<T, String> + Send + 'static,
+    ) -> Result<Option<T>, String> {
+        let document = Document::new()?;
+        let Some(name) = document.transfer(mime, None, limit).await? else {
+            return Ok(None);
+        };
+        tauri::async_runtime::spawn_blocking(move || read(&document.0, name))
+            .await
+            .map_err(|_| "文件读取任务失败")?
+            .map(Some)
+    }
+
+    pub(crate) async fn save_document(
+        mime: &str,
+        title: &str,
+        write: impl FnOnce(&std::path::Path) -> Result<(), String> + Send + 'static,
+    ) -> Result<Option<String>, String> {
+        let document = tauri::async_runtime::spawn_blocking(move || {
+            let document = Document::new()?;
+            write(&document.0)?;
+            Ok::<_, String>(document)
+        })
+        .await
+        .map_err(|_| "文件导出任务失败")??;
+        document.transfer(mime, Some(title), 0).await
+    }
+
     /// MainActivity 在 Tauri 启动前调用，交出应用私有目录。
     #[no_mangle]
     pub extern "system" fn Java_com_bili_music_MainActivity_setDataDir(
@@ -168,10 +255,14 @@ mod tests {
 
     #[test]
     fn unfinished_commands_have_a_reason_and_browsing_stays_available() {
-        for command in ["prepare_audio", "account_qr_generate", "export_data"] {
+        for command in ["prepare_audio", "account_qr_generate"] {
             assert!(unready(command).is_some(), "{command}");
         }
         for command in [
+            "choose_background_image",
+            "export_data",
+            "import_data",
+            "export_diagnostics",
             "search_videos",
             "list_favorites",
             "create_playlist",

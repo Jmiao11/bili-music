@@ -413,17 +413,42 @@ test("安卓云同步沿用设置入口，保存后清除密码草稿，不安�
   assert.ok(!h.ipcListeners.has("sync-status-changed"));
 });
 
-test("安卓上没做完的功能点到时说明，不发命令", async t => {
-  const h = await phone(t, true), notice = () => h.store.getState().playbackMessages.notice.text;
-  const sent = () => h.calls.map(call => call.command).filter(command => /prepare_audio|account_qr|sync_now|save_sync|test_sync|set_sync|export_|import_|choose_background|save_playback_state|check_for_update|cache_track|record_play/.test(command));
-  const says = async (selector: string, text: RegExp) => { h.notice.clearPlaybackNotice(); await h.tap(selector); assert.match(notice(), text, selector); };
+test("安卓设置沿用文件操作，取消不改资料，检查更新与首页共用结果", async t => {
+  const h = await phone(t, true);
+  let approved = false, update: { version: string } | null = null;
+  h.window.confirm = () => approved;
+  h.reply(async (command, args) => {
+    if (command === "check_for_update") return update;
+    if (["export_data", "import_data", "export_diagnostics", "open_update_download"].includes(command)) return null;
+    return settingsReply(command, args);
+  });
+  const sent = () => h.calls.map(call => call.command).filter(command => /prepare_audio|account_qr|sync_now|save_sync|test_sync|set_sync|export_|import_|choose_background|save_playback_state|check_for_update|open_update_download|cache_track|record_play/.test(command));
   await h.tap('[data-tab="me"]');
   await h.tap('.me-settings [data-settings-category="data"]');
-  await says("#export-data-button", /还不能导入导出/);
+  await h.tap("#import-data-button");
+  assert.deepEqual(sent(), [], "未确认前不打开系统选择器");
+  approved = true;
+  await h.tap("#import-data-button");
+  assert.equal(h.find<HTMLButtonElement>("#import-data-button")!.disabled, false);
+  await h.tap("#export-data-button");
+  await h.tap(".mobile-back");
+  await h.tap('.me-settings [data-settings-category="appearance"]');
+  await h.tap('[data-theme-option="image"]');
+  await h.tap("#choose-background-button");
+  assert.equal(h.find("#background-name")!.textContent, "背景.jpg · 2×3");
+  await h.tap(".mobile-back");
+  await h.tap('.me-settings [data-settings-category="about"]');
+  await h.tap("#export-diagnostics-button");
+  await h.tap("#about-check-update-button");
+  assert.match(h.find("#view-settings")!.textContent!, /当前已是最新版本/);
+  update = { version: "1.2.0" };
+  await h.tap("#about-check-update-button");
+  assert.match(h.find("#home-update-button")!.textContent!, /1\.2\.0/);
+  await h.tap("#about-download-update-button");
   await h.tap(".mobile-back");
   await h.tap('.me-settings [data-settings-category="playback"]');
   assert.equal(h.find("#stream-source-select"), null, "没有 yt-dlp 可选");
-  assert.deepEqual(sent(), []);
+  assert.deepEqual(sent(), ["import_data", "export_data", "choose_background_image", "export_diagnostics", "check_for_update", "check_for_update", "open_update_download"]);
   // 状态栏图标跟着界面深浅，只在变化时通知一次。
   const bars = () => h.calls.filter(call => call.command === "set_system_bars").map(call => call.args.light);
   const before = bars().length;
@@ -464,6 +489,28 @@ test("安卓上用 B 站登录页登录，没有二维码，中途关掉不算�
   h.store.actions.account.applyView({ ...view, profile: null, notice: "网络异常，暂未能刷新账号状态" }); await settle();
   assert.equal(button(), null);
   assert.match(h.find(".me-account-copy")!.textContent!, /已登录 B 站/);
+});
+
+test("安卓响度开关跟随播放配置，不请求电脑版音频代理", async t => {
+  const h = await phone(t, true);
+  h.reply(async (command, args) => /^playback_/.test(command) ? null : settingsReply(command, args));
+  const config = () => h.calls.filter(call => call.command === "playback_remote").map(call => call.args.command as CommandContract.RemotePlaybackCommand)
+    .filter(command => command.kind === "configure").map(command => command.normalization);
+  await h.core.restorePlaybackState();
+  await h.tap('[data-tab="me"]');
+  await h.tap('.me-settings [data-settings-category="playback"]');
+  const toggle = h.find<HTMLInputElement>("#loudness-normalization-toggle")!;
+  const set = async (value: boolean) => {
+    toggle.checked = value;
+    await h.fire(toggle, "change");
+    await h.microtasks(); await nextDomEventTurn();
+  };
+  await set(true);
+  assert.match(h.find("#library-modal")!.textContent!, /不额外消耗流量/);
+  await h.tap("#library-modal [data-library-primary]");
+  await set(false);
+  assert.deepEqual(config(), [false, true, false]);
+  assert.equal(h.calls.some(call => /track_loudness/.test(call.command)), false);
 });
 
 test("安卓上播放只发指令，队列、进度和歌名以播放服务推来的为准", async t => {

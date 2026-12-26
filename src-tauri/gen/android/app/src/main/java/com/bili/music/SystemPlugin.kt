@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
@@ -15,6 +16,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.File
 import java.util.concurrent.Executors
 
 @InvokeArg
@@ -35,6 +37,14 @@ class UrlArgs {
 @InvokeArg
 class AccountArgs {
   lateinit var value: String
+}
+
+@InvokeArg
+class DocumentArgs {
+  lateinit var file: String
+  lateinit var mime: String
+  var title: String? = null
+  var limit: Long = 0
 }
 
 @InvokeArg
@@ -94,6 +104,76 @@ class SystemPlugin(private val activity: Activity) : Plugin(activity) {
     val found = JSObject()
     result.data?.let { data -> LoginActivity.names.forEach { name -> data.getStringExtra(name)?.let { found.put(name, it) } } }
     invoke.resolve(found)
+  }
+
+  private var pickingDocument = false
+
+  @Command
+  fun document(invoke: Invoke) {
+    val args = invoke.parseArgs(DocumentArgs::class.java)
+    val intent = Intent(if (args.title == null) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT)
+      .addCategory(Intent.CATEGORY_OPENABLE).setType(args.mime)
+    args.title?.let { intent.putExtra(Intent.EXTRA_TITLE, it) }
+    activity.runOnUiThread {
+      if (pickingDocument) return@runOnUiThread invoke.reject("请先完成上一次文件选择")
+      pickingDocument = true
+      try {
+        startActivityForResult(invoke, intent, "documentSelected")
+      } catch (_: ActivityNotFoundException) {
+        pickingDocument = false
+        invoke.reject("无法打开系统文件选择器")
+      } catch (_: SecurityException) {
+        pickingDocument = false
+        invoke.reject("系统禁止访问文件选择器")
+      }
+    }
+  }
+
+  @ActivityCallback
+  private fun documentSelected(invoke: Invoke, result: ActivityResult) {
+    pickingDocument = false
+    if (result.resultCode == Activity.RESULT_CANCELED) return invoke.resolve()
+    val uri = result.data?.data
+    if (result.resultCode != Activity.RESULT_OK || uri == null || uri.scheme != "content") {
+      return invoke.reject("系统未返回可用的文件")
+    }
+    val args = invoke.parseArgs(DocumentArgs::class.java)
+    // 云端的文档可能只能顺序读写，先经过私有缓存。显示名不参与路径拼接。
+    Thread {
+      val resolver = activity.contentResolver
+      try {
+        require(args.file.matches(Regex("document-[a-f0-9]{32}[.]img")))
+        val file = File(activity.cacheDir, args.file)
+        if (args.title == null) {
+          var total = 0L
+          requireNotNull(resolver.openInputStream(uri)).use { input ->
+            file.outputStream().use { output ->
+              val buffer = ByteArray(64 * 1024)
+              while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > args.limit) break
+                output.write(buffer, 0, count)
+              }
+            }
+          }
+          if (total > args.limit) return@Thread invoke.reject("文件超过 " + args.limit / 1048576 + " MiB")
+        } else {
+          file.inputStream().use { input ->
+            requireNotNull(resolver.openOutputStream(uri, "wt")).use { output -> input.copyTo(output) }
+          }
+        }
+      } catch (_: Exception) {
+        return@Thread invoke.reject(if (args.title == null) "无法读取所选文件" else "无法写入所选位置")
+      }
+      val name = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+          if (it.moveToFirst()) it.getString(0) else null
+        }
+      }.getOrNull()
+      invoke.resolve(JSObject().apply { put("name", name ?: args.title ?: "所选文件") })
+    }.start()
   }
 
   private val vault by lazy { AccountVault(activity) }

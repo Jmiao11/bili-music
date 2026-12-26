@@ -671,7 +671,7 @@ function applyLoudnessNormalization(enabled: unknown, persist = true) {
       console.warn("loudness normalization setting save failed:", error);
     }
   }
-  refreshTrackLoudness();
+  if (!isAndroid()) refreshTrackLoudness();
 }
 
 function initializeLoudnessNormalization() {
@@ -907,17 +907,23 @@ installSettingsCallbacks({exportDiagnostics: async () => {
 
 installSettingsCallbacks({importData: async () => {
   const syncConfigured = getSettingsSnapshot().sync.configured;
+  const queue = isAndroid() ? "" : "播放队列、";
   const ok = window.confirm(syncConfigured
-    ? "导入会把资料库恢复成备份的样子，下次同步时也会同步到其他设备。导入会覆盖当前的收藏、歌单、听歌记录、播放队列、AI 配置与背景，且不可撤销。确定继续？"
-    : "导入会用所选备份覆盖当前的收藏、歌单、听歌记录、播放队列、AI 配置与背景，且不可撤销。确定继续？");
+    ? `导入会把资料库恢复成备份的样子，下次同步时也会同步到其他设备。导入会覆盖当前的收藏、歌单、听歌记录、${queue}AI 配置与背景，且不可撤销。确定继续？`
+    : `导入会用所选备份覆盖当前的收藏、歌单、听歌记录、${queue}AI 配置与背景，且不可撤销。确定继续？`);
   if (!ok) return;
   getSettingsActions().setDataBusy("backupImport", true);
   holdPlaybackState(true);
   try {
     const result = await invokeAppearance("import_data");
     if (result) {
-      try { sessionStorage.setItem("bili-music-import-result", result); } catch {}
-      getSettingsActions().setNotice(`${result} 正在刷新…`);
+      let message = typeof result === "string" ? result : result.message;
+      if (typeof result !== "string" && result.backgroundPath) {
+        try { localStorage.setItem("bilibili-music.background-path", result.backgroundPath); }
+        catch { message += " 背景已导入，但未能保存显示设置。"; }
+      }
+      try { sessionStorage.setItem("bili-music-import-result", message); } catch {}
+      getSettingsActions().setNotice(`${message} 正在刷新…`);
       window.location.reload();
       return;
     }

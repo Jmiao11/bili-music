@@ -323,6 +323,11 @@ impl Preparation {
         }
         let mut next = input;
         while let Some(input) = next.take() {
+            // 正式读流断网也要记入候选结果，否则余下地址全是 HTTP 错误时会误跳下一首。
+            if matches!(input, Input::Player { token, event: Event::Error { class: Failure::Network }, .. } if token == engine.token)
+            {
+                self.alternatives.probe_error = Failure::Network;
+            }
             let had_played = engine.played;
             let effects = step(engine, input, &remembered);
             if !had_played && engine.played && engine.phase == Phase::Playing {
@@ -900,6 +905,28 @@ mod tests {
         assert!(out.iter().any(|e| matches!(e, Effect::Fetch { .. })));
         r.expect(1, None);
         assert!(r.p.cache.is_empty());
+    }
+
+    #[test]
+    fn network_failure_before_first_sound_tries_backups_without_skipping_on_exhaustion() {
+        let mut r = Run::new(1);
+        r.command(Command::PlayIndex { index: 1 });
+        r.finish(pages(1));
+        r.finish(resolved("首选"));
+        r.p.alternatives
+            .candidates
+            .push_back("http://127.0.0.1/backup".parse().unwrap());
+        r.event(Event::Error {
+            class: Failure::Network,
+        });
+        let (request, alternatives) = r.p.job(r.p.pending_id()).unwrap();
+        assert!(matches!(request, Request::TryNext));
+        assert_eq!(alternatives.candidates[0].path(), "/backup");
+        assert_eq!(alternatives.probe_error, Failure::Network);
+        r.finish(Event::Error {
+            class: alternatives.probe_error,
+        });
+        assert_eq!((r.e.phase, r.e.queue.current_index), (Phase::Offline, 1));
     }
 
     #[test]

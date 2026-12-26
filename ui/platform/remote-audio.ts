@@ -42,12 +42,15 @@ function attachRemoteAudio(audio: HTMLAudioElement, send: (command: RemoteAudioC
   });
 
   /** 播放中自己推算进度，不用播放服务每秒推好几次；看不见时不跳。 */
+  let paused = false;
   function tick(): void {
-    const running = state.phase === "playing" && document.visibilityState === "visible";
+    const running = !paused && state.phase === "playing" && document.visibilityState === "visible";
     if (running === (ticking !== undefined)) return;
     if (running) ticking = window.setInterval(() => fire("timeupdate"), TICK_MS);
     else { window.clearInterval(ticking); ticking = undefined; }
   }
+  window.addEventListener("bili-pause", () => { paused = true; tick(); });
+  window.addEventListener("bili-resume", () => { paused = false; tick(); fire("timeupdate"); });
   document.addEventListener("visibilitychange", () => { tick(); fire("timeupdate"); });
 
   return next => {

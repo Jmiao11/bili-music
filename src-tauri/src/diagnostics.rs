@@ -227,6 +227,22 @@ pub async fn export_diagnostics(
         if bilibili_music_core::yt_dlp_path().is_file() { "可用" } else { "未找到" },
         state.search.stats_report(),
     );
+    let write = move |path: &Path| {
+        let mut report = report_at(&crate::library::library_root()?, &summary);
+        if let Ok(startup) = crate::main_window::read_startup_log() {
+            report.push_str(&format!("\n启动错误\n{}\n", redact(&startup)));
+        }
+        fs::write(path, report).map_err(|error| format!("无法写入诊断信息：{error}"))
+    };
+    #[cfg(target_os = "android")]
+    return crate::mobile::android::save_document(
+        "text/plain",
+        "bili-music-diagnostics.txt",
+        write,
+    )
+    .await;
+
+    #[cfg(not(target_os = "android"))]
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(desktop)]
         let chosen = rfd::FileDialog::new()
@@ -238,11 +254,7 @@ pub async fn export_diagnostics(
         let Some(path) = chosen else {
             return Ok(None);
         };
-        let mut report = report_at(&crate::library::library_root()?, &summary);
-        if let Ok(startup) = crate::main_window::read_startup_log() {
-            report.push_str(&format!("\n启动错误\n{}\n", redact(&startup)));
-        }
-        fs::write(&path, report).map_err(|error| format!("无法写入诊断信息：{error}"))?;
+        write(&path)?;
         Ok(Some(path.to_string_lossy().into_owned()))
     })
     .await
@@ -251,10 +263,19 @@ pub async fn export_diagnostics(
 
 fn report_at(root: &Path, summary: &str) -> String {
     let mut report = format!("{summary}\n运行日志\n");
-    for name in [OLD_LOG_FILE, LOG_FILE] {
-        if let Ok(bytes) = fs::read(root.join(LOG_DIR).join(name)) {
-            report.push_str(&String::from_utf8_lossy(&bytes));
+    let append = |report: &mut String, dir: &Path| {
+        for name in [OLD_LOG_FILE, LOG_FILE] {
+            if let Ok(bytes) = fs::read(dir.join(name)) {
+                report.push_str(&String::from_utf8_lossy(&bytes));
+            }
         }
+    };
+    let logs = root.join(LOG_DIR);
+    append(&mut report, &logs);
+    #[cfg(any(target_os = "android", test))]
+    if logs.join("playback").is_dir() {
+        report.push_str("\n播放服务日志\n");
+        append(&mut report, &logs.join("playback"));
     }
     report
 }
@@ -316,6 +337,10 @@ mod tests {
         assert!(size(LOG_FILE) <= MAX_LOG_BYTES && size(OLD_LOG_FILE) <= MAX_LOG_BYTES);
         assert!(report_at(&root, "").contains("2999 "));
         assert_eq!(fs::read_dir(root.join(LOG_DIR)).unwrap().count(), 2);
+        let playback = root.join(LOG_DIR).join("playback");
+        fs::create_dir(&playback).unwrap();
+        fs::write(playback.join(LOG_FILE), b"service failure").unwrap();
+        assert!(report_at(&root, "").contains("播放服务日志\nservice failure"));
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -3,6 +3,7 @@ import DsButton from "../../../shared/DsButton.vue";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import CoverImage from "./CoverImage.vue";
 import DsCheck from "../../../shared/DsCheck.vue";
+import { isAndroid } from "../../../platform/viewport.ts";
 import type { LibrarySnapshot } from "../library-state.ts";
 import { displaySongTitle, displayThumbnailUrl, formatDuration, songArtist, songTitle } from "../../../shared/track-utils.ts";
 import { libraryVideos } from "../library-entry.ts";
@@ -85,9 +86,16 @@ const vSync = {};
   </template>
   <template v-else-if="kind === 'loudness'">
     <p class="library-confirm-copy">不同 UP 主上传的音源响度差别很大，切歌时忽大忽小。开启后，播放器会把音量补偿到接近的水平。</p>
-    <p class="library-confirm-copy"><strong>需要先测量。</strong>每首歌播放约 30 秒后会自动在后台测量一次，测完才会生效，下次再听就是直接生效的。所以刚开启时你会觉得没什么变化，听一段时间后效果才明显。</p>
-    <p class="library-confirm-copy"><strong>只会调小，不会调大。</strong>受浏览器限制只能衰减，整体音量会略低于原先，把系统音量推高一档即可。</p>
-    <p class="library-confirm-copy">测量需要重新下载一遍音频，会消耗一些流量。</p>
+    <template v-if="isAndroid()">
+      <p class="library-confirm-copy"><strong>需要先测量。</strong>从头听完一首歌后，下次再听同一音质就会生效。跳过或拖动进度时不会记录这次测量。</p>
+      <p class="library-confirm-copy"><strong>只会调小，不会调大。</strong>较轻的歌曲保持原音量。</p>
+      <p class="library-confirm-copy">测量使用播放时解码的声音，不额外消耗流量。</p>
+    </template>
+    <template v-else>
+      <p class="library-confirm-copy"><strong>需要先测量。</strong>每首歌播放约 30 秒后会自动在后台测量一次，测完才会生效，下次再听就是直接生效的。所以刚开启时你会觉得没什么变化，听一段时间后效果才明显。</p>
+      <p class="library-confirm-copy"><strong>只会调小，不会调大。</strong>受浏览器限制只能衰减，整体音量会略低于原先，把系统音量推高一档即可。</p>
+      <p class="library-confirm-copy">测量需要重新下载一遍音频，会消耗一些流量。</p>
+    </template>
     <div class="library-modal-actions"><DsButton v-sync data-library-primary :disabled="busy" @click="close">{{ primaryLabel || '知道了' }}</DsButton></div>
   </template>
   <template v-else-if="kind === 'purge'">

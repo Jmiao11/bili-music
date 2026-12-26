@@ -78,6 +78,54 @@ pub fn lufs_to_gain(lufs: Option<f64>) -> f64 {
     10.0_f64.powf(gain_db / 20.0)
 }
 
+// Media3 已经解码，直接计入同一套 R128 测量，不再取流或解码。
+#[cfg(any(target_os = "android", test))]
+pub(crate) struct PlaybackMeter {
+    pub token: u64,
+    pub key: String,
+    pub samples: Vec<i16>,
+    analyzer: Option<LoudnessAnalyzer>,
+    frames: u64,
+}
+
+#[cfg(any(target_os = "android", test))]
+impl PlaybackMeter {
+    pub fn new(token: u64, key: String) -> Self {
+        Self {
+            token,
+            key,
+            samples: Vec::new(),
+            analyzer: None,
+            frames: 0,
+        }
+    }
+
+    pub fn feed(&mut self, channels: u32, rate: u32) -> Result<(), String> {
+        if self.analyzer.is_none() {
+            self.analyzer = Some(LoudnessAnalyzer::new(channels, rate)?);
+        }
+        let meter = &mut self.analyzer.as_mut().unwrap().0;
+        if channels != meter.channels() || rate != meter.rate() {
+            return Err("音轨中途改变声道数或采样率。".into());
+        }
+        meter
+            .add_frames_i16(&self.samples)
+            .map_err(|error| error.to_string())?;
+        self.frames += self.samples.len() as u64 / u64::from(channels);
+        Ok(())
+    }
+
+    pub fn finish(self, token: u64, duration_ms: u64) -> Option<(String, f64)> {
+        let meter = self.analyzer?;
+        // 容许编码补帧和时长取整，不保存只收到一部分 PCM 的结果。
+        let measured_ms = self.frames * 1000 / u64::from(meter.0.rate());
+        if token != self.token || duration_ms == 0 || measured_ms.abs_diff(duration_ms) > 200 {
+            return None;
+        }
+        Some((self.key, meter.finish()?.integrated_lufs))
+    }
+}
+
 const ANALYSIS_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 // 仅接受当前进程发出的代理 URL，防止手动命令变成任意 HTTP 请求入口。
@@ -455,6 +503,31 @@ mod tests {
     use std::f64::consts::TAU;
 
     const RATE: u32 = 48_000;
+
+    #[test]
+    fn playback_pcm_matches_desktop_and_rejects_partial_or_late_audio() {
+        let key = "BV1234567890:7:30280";
+        let pcm: Vec<i16> = (0..RATE)
+            .map(|i| if i % 48 < 24 { 16384 } else { -16384 })
+            .collect();
+        let desktop: Vec<f32> = pcm.iter().map(|&v| v as f32 / 32768.0).collect();
+        let expected = analyze(1, RATE, [desktop.as_slice()]).unwrap().unwrap();
+        let play = || {
+            let mut meter = PlaybackMeter::new(42, key.into());
+            for chunk in pcm.chunks(1024) {
+                meter.samples = chunk.to_vec();
+                meter.feed(1, RATE).unwrap();
+            }
+            meter
+        };
+        let (measured_key, lufs) = play().finish(42, 1000).unwrap();
+        assert_eq!(measured_key, key);
+        assert!((expected.integrated_lufs - lufs).abs() < 0.01);
+        assert!(lufs_to_gain(Some(lufs)) < 1.0);
+        assert!(play().finish(42, 10_000).is_none());
+        assert!(play().finish(43, 1000).is_none());
+        assert!(play().feed(2, RATE).is_err());
+    }
 
     #[test]
     fn decode_loudness_reads_native_and_isobmff_flac() {

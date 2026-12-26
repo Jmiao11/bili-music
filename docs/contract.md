@@ -189,7 +189,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `read_public_favorite_page` | `ImportPage` | DTO；`import-page.json`；不需要额外 fixture |
 | `create_imported_playlist` | `Playlist` | DTO；`playlist.json`；不需要额外 fixture |
 | `set_taskbar_playback_state` | `null` | null；不需要额外 fixture |
-| `playback_remote`、`playback_snapshot`、`playback_watch`、`merge_playback_journal` | 见 `RemotePlaybackSnapshot` | 只有安卓会调用，电脑上返回错误；状态由事件 `playback-remote` 推送，含实际音轨 audioId、可选音轨 availableAudioIds，缓存写入后附 cacheUpdated |
+| `playback_remote`、`playback_snapshot`、`playback_watch`、`merge_playback_journal` | 见 `RemotePlaybackSnapshot` | 只有安卓会调用，电脑上返回错误；状态由事件 `playback-remote` 推送，含实际音轨 audioId、可选音轨 availableAudioIds，缓存写入后附 cacheUpdated。`configure.normalization` 为响度均衡开关，旧快照缺省关闭 |
 | `account_web_login` | `AccountStatusView 或 null` | 打开 B 站登录页并等它结束，中途关掉返回 null；只有安卓能用，电脑上返回错误 |
 | `open_background_settings` | `null` | 打开系统的后台管理页，只有安卓会调用 |
 | `video_network_metered` | `boolean` | 安卓查询当前网络是否按流量计费 |
@@ -268,7 +268,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `set_lyrics_binding` | `null` | null；不需要额外 fixture |
 | `reject_lyrics_candidates` | `null` | 按 bvid、cid 记录本次展示的 songIds；不需要额外 fixture |
 | `get_recommendations` | `SavedRecommendations` | 数组元素；`search-video-none.json`, `search-video-some.json`；不需要额外 fixture |
-| `export_data` | `string 或 null` | 基本类型或 null；不需要额外 fixture |
-| `export_diagnostics` | `string 或 null` | 保存诊断文本的路径，取消为 null |
+| `export_data` | `string 或 null` | 电脑返回备份路径，安卓返回所选文件的显示名，取消为 null |
+| `export_diagnostics` | `string 或 null` | 电脑返回诊断文本的路径，安卓返回所选文件的显示名，取消为 null |
 | `record_frontend_error` | `null` | 写入本地日志，不向前端报错 |
-| `import_data` | `string 或 null` | 基本类型或 null；不需要额外 fixture |
+| `import_data` | `string 或 { message, backgroundPath } 或 null` | 电脑返回导入说明，安卓另带本机背景图路径（未导入背景时为 null），取消为 null |

@@ -67,7 +67,13 @@ fn available_update(
     release
         .assets
         .iter()
-        .any(|asset| asset.name == asset_name && asset.state == "uploaded" && asset.size > 0)
+        .any(|asset| {
+            let matches = asset.name == asset_name
+                || (asset_suffix == "android-arm64.apk" && asset.name == "app-release.apk")
+                || (asset_suffix.ends_with(".apk")
+                    && asset.name == format!("Bili-Music-v{version}-android.apk"));
+            matches && asset.state == "uploaded" && asset.size > 0
+        })
         .then(|| AvailableUpdate {
             version: version.to_owned(),
         })
@@ -75,6 +81,8 @@ fn available_update(
 
 fn platform_asset_suffix() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("android", "aarch64") => Some("android-arm64.apk"),
+        ("android", "x86_64") => Some("android-x64.apk"),
         ("windows", "x86_64") => Some("windows-x64.zip"),
         ("macos", "aarch64") => Some("macos-arm64.dmg"),
         ("macos", "x86_64") => Some("macos-x64.dmg"),
@@ -315,6 +323,21 @@ mod tests {
             incomplete.assets[0].size = size;
             assert!(check(incomplete).is_none());
         }
+    }
+
+    #[test]
+    fn android_requires_a_release_apk_and_keeps_desktop_builds_separate() {
+        let android = |r| available_update(r, &package("1.1.0"), "android-arm64.apk");
+        assert!(android(release("v1.2.0", "android-arm64.apk")).is_some());
+        assert!(android(release("v1.2.0", "android.apk")).is_some());
+        assert!(android(release("v1.2.0", "android-x64.apk")).is_none());
+        assert!(android(release("v1.2.0", "windows-x64.zip")).is_none());
+        let mut r = release("v1.2.0", "android.apk");
+        r.assets[0].name = "app-release.apk".into();
+        assert!(android(r).is_some());
+        let mut r = release("v1.2.0", "android-arm64.apk");
+        r.assets[0].size = 0;
+        assert!(android(r).is_none());
     }
 
     #[test]

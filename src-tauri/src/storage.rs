@@ -674,6 +674,7 @@ mod tests {
             ("diagnostics.rs", "append_at"),            // logs/ subdirectory with its own lock.
             ("diagnostics.rs", "report_at"), // Reading logs/ for a user-requested export.
             ("diagnostics.rs", "export_diagnostics"), // User-selected text output.
+            ("mobile.rs", "drop"),           // One private Android document temporary file.
             ("http.rs", "read_roots"),       // Android system CA certificates, read-only.
             ("playback_android.rs", "debug_port"), // 调试包只读回环测试端口。
             ("account/mod.rs", "debug_base"), // 同上，登录用。

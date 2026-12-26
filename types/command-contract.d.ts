@@ -18,7 +18,7 @@ declare namespace CommandContract {
   interface RemotePlaybackSnapshot { state: RemotePlaybackState; queue: RemoteQueue; pages: VideoPage[]; pagesBvid: string }
   type RemotePlaybackCommand =
     | { kind: "play" | "pause" | "next" | "previous" | "skipGroup" | "clear" | "clearProgress" | "restart" }
-    | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; progressMode: string; quality: AudioQuality; accountExpired: boolean }
+    | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; progressMode: string; quality: AudioQuality; normalization: boolean; accountExpired: boolean }
     | { kind: "playList"; entries: readonly RemoteQueueEntry[]; source: string; searchVersion: number | null; playlistId: string | null; index: number; startPage: { cid: number | null; page: number | null } | null;
         /** 从最近播放点进来时，每首歌上次听到的分 P。 */ recentPages: Record<string, { cid: number | null; page: number | null }> | null }
     | { kind: "playIndex"; index: number }
@@ -372,7 +372,7 @@ interface CommandMap {
   export_data: { args: undefined; result: string | null };
   export_diagnostics: { args: undefined; result: string | null };
   record_frontend_error: { args: { message: string }; result: null };
-  import_data: { args: undefined; result: string | null };
+  import_data: { args: undefined; result: string | { message: string; backgroundPath: string | null } | null };
   get_sync_config: { args: undefined; result: CommandContract.SyncConfigView };
   get_sync_status: { args: undefined; result: CommandContract.SyncConfigView };
   save_sync_config: { args: { url: string; remoteDir: string; username: string; password?: string | null; autoSync?: boolean | null; checkIntervalMinutes?: CommandContract.SyncCheckInterval | null }; result: CommandContract.SyncConfigView };

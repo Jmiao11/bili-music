@@ -1,7 +1,6 @@
 import { playbackBarNode, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import type { NoticeAction } from "./playback-messages-state.ts";
 import { getPlaybackMessages, getPlaybackMessagesActions } from "./playback-messages.ts";
-import { isAndroid } from "../../platform/viewport.ts";
 
 const SKIP_NOTICE_DURATION_MS: number = 3200;
 const UNDO_NOTICE_DURATION_MS = 8000;
@@ -52,21 +51,6 @@ function showPlaybackNotice(message: string, { persistent = false, kind = "error
   }
 }
 
-/** 安卓还没做完的功能，做完一项删一项。Rust 的 mobile.rs 也会拒绝对应的命令。 */
-const unfinished = {
-  file: "安卓版还不能导入导出文件，正在开发",
-  loudness: "安卓版还没有响度均衡，正在开发",
-  image: "安卓版还不能选择背景图，正在开发",
-  update: "安卓版还没有正式发布，暂时不能检查更新",
-} as const;
-/** 点到没做完的功能时说明一句并返回 true；电脑上什么都不做，照常往下走。 */
-function notReady(feature: keyof typeof unfinished): boolean {
-  if (!isAndroid()) return false;
-  clearPlaybackNotice();
-  showPlaybackNotice(unfinished[feature], { kind: "info" });
-  return true;
-}
-
 /** 移除之后给一次撤销的机会：资料库、播放记录、搜索历史和队列都用这一个。 */
 function offerUndo(message: string, undo: () => Promise<unknown> | void): void {
   const { notice } = getPlaybackMessages();
@@ -92,4 +76,4 @@ async function runUndo(): Promise<void> {
   catch (error) { showPlaybackNotice(`撤销失败：${error}`); }
 }
 
-export { clearPlaybackNotice, initPlaybackNotice, notReady, offerUndo, runUndo, showPlaybackNotice };
+export { clearPlaybackNotice, initPlaybackNotice, offerUndo, runUndo, showPlaybackNotice };

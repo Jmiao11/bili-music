@@ -54,12 +54,20 @@ pub(crate) fn account_changed(uid: Option<u64>) {
         {
             clear_account_cache()?;
         }
-        // 进程被杀时可能留下半首歌，不能把它算成命中。
+        // 改名和写索引之间被杀会留下不受容量限制的文件。仅清理本应用的缓存名。
+        let indexed: BTreeSet<_> = index.items.iter().map(|i| i.file_name.as_str()).collect();
+        let has_index = dir.join(INDEX_FILE).is_file();
         for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
-            if path.extension().is_some_and(|ext| ext == "part")
-                && !transfers.active.contains_key(&path)
-            {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let orphan = has_index
+                && name.strip_suffix(".m4a").is_some_and(|hash| {
+                    hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+                && !indexed.contains(name);
+            if orphan || (name.ends_with(".part") && !transfers.active.contains_key(&path)) {
                 remove_part_file(&path)?;
             }
         }
@@ -562,7 +570,15 @@ Connection: close
         assert!(
             matches!(fetch(job(Some(7)),&mut source,Candidates::default(),None,None).await.unwrap().0,Event::Resolved{url,..} if url.starts_with("file:"))
         );
+        let dir = cache_dir().unwrap();
+        let orphan = dir.join(cache_file_name("interrupted"));
+        let unrelated = dir.join("unknown.m4a");
+        fs::write(&orphan, b"audio").unwrap();
+        fs::write(&unrelated, b"other").unwrap();
         account_changed(Some(42));
+        assert!(!orphan.exists());
+        assert!(unrelated.exists());
+        fs::remove_file(unrelated).unwrap();
         remember_audio_quality(
             bvid,
             Some(6),

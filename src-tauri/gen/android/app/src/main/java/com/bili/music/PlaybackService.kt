@@ -23,6 +23,9 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -41,6 +44,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONObject
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.Executors
 
 private object PlaybackCore {
@@ -53,6 +58,7 @@ private object PlaybackCore {
   external fun cacheFinish(path: String, complete: Boolean): Boolean
   external fun cache(data: String): String
   external fun liked(token: Long): Int
+  external fun pcm(token: Long, channels: Int, rate: Int, samples: ShortArray, count: Int)
   external fun http(status: Int, body: ByteArray): String
 }
 
@@ -98,10 +104,10 @@ class PlaybackService : MediaSessionService() {
 
     override fun open(dataSpec: DataSpec): Long {
       val length = upstream.open(dataSpec)
-      if (dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong() && length > 0 && dataSpec.uri.scheme != "file") {
+      remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong() && dataSpec.uri.scheme != "file") length else 0L
+      if (dataSpec.position == 0L && remaining > 0) {
         val range = upstream.responseHeaders.entries.firstOrNull { it.key.equals("Content-Range", true) }?.value?.firstOrNull()
         if (range != null && range != "bytes 0-${length - 1}/$length") return length
-        remaining = length
         path = PlaybackCore.cacheBegin(dataSpec.uri.toString(), length)
         path?.let {
           try { output = FileOutputStream(it) } catch (_: IOException) { finish(false) }
@@ -112,11 +118,15 @@ class PlaybackService : MediaSessionService() {
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
       val count = upstream.read(buffer, offset, length)
+      // 即使未启用缓存，已知长度的响应也不能把断流当曲终。
+      if (remaining > 0) {
+        if (count == C.RESULT_END_OF_INPUT) throw IOException("音频响应提前结束")
+        remaining -= count
+      }
       val stream = output ?: return count
       if (count > 0) {
         try {
           stream.write(buffer, offset, count)
-          remaining -= count
           if (remaining == 0L) finish(true)
         } catch (_: IOException) { finish(false) }
       }
@@ -139,6 +149,32 @@ class PlaybackService : MediaSessionService() {
       finish(false)
       upstream.close()
     }
+  }
+
+  // 只看 Media3 已解码的 PCM。播放器线程按消息顺序换代，上一首的尾帧不能算到下一首。
+  private val meter = object : TeeAudioProcessor.AudioBufferSink {
+    var track = -1L
+    private var rate = 0
+    private var channels = 0
+    private var samples = ShortArray(0)
+
+    override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+      rate = sampleRateHz
+      channels = if (encoding == C.ENCODING_PCM_16BIT) channelCount else 0
+    }
+
+    override fun handleBuffer(buffer: ByteBuffer) {
+      if (track < 0 || channels == 0) return
+      val pcm = buffer.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+      val count = pcm.remaining()
+      if (samples.size < count) samples = ShortArray(count)
+      pcm.get(samples, 0, count)
+      PlaybackCore.pcm(track, channels, rate, samples, count)
+    }
+  }
+
+  private fun measure(id: Long) {
+    decoder.createMessage { _, _ -> meter.track = id }.send()
   }
 
   private fun updateLike(refresh: Boolean = false) {
@@ -217,7 +253,13 @@ class PlaybackService : MediaSessionService() {
         // 换地址和判断风控都在 Rust，不能让解码器在背后多试几遍。
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
       })
-    decoder = ExoPlayer.Builder(this).setMediaSourceFactory(sources)
+    val renderers = object : DefaultRenderersFactory(this) {
+      override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParameters: Boolean) =
+        DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput)
+          .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+          .setAudioProcessors(arrayOf(TeeAudioProcessor(meter))).build()
+    }
+    decoder = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sources)
       .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
       .setPauseAtEndOfMediaItems(true).setWakeMode(C.WAKE_MODE_NONE).build()
@@ -336,13 +378,18 @@ class PlaybackService : MediaSessionService() {
     override fun run() { event("position") }
   }
 
+  private var fetching = 0L
+
   private fun holdLocks(active: Boolean) {
     if (active != wake.isHeld) {
       if (active) wake.acquire() else wake.release()
     }
     wifi?.let { lock ->
-      if (active != lock.isHeld) {
-        if (active) lock.acquire() else lock.release()
+      val network = active && (phase == "loading" || fetching != 0L || (0 until decoder.mediaItemCount).any {
+        decoder.getMediaItemAt(it).localConfiguration?.uri?.scheme != "file"
+      })
+      if (network != lock.isHeld) {
+        if (network) lock.acquire() else lock.release()
       }
     }
   }
@@ -364,7 +411,7 @@ class PlaybackService : MediaSessionService() {
     val response = dispatch(data, id) ?: return false
     result = JSONObject(response)
     val active = wanted && phase != "interrupted"
-    holdLocks(active)
+    var play = false
     val current = token
     val effects = result.getJSONArray("effects")
     val next = nextUri
@@ -379,14 +426,23 @@ class PlaybackService : MediaSessionService() {
         "unload" -> unload(reuse && preloadError == null)
         "fetch" -> {
           val request = effect.getLong("id")
+          fetching = request
           worker.execute {
-            if (PlaybackCore.resolve(request)) main.post { send("resolved", request) }
+            val resolved = PlaybackCore.resolve(request)
+            main.post {
+              if (fetching == request) fetching = 0L
+              if (resolved) send("resolved", request)
+            }
           }
         }
         "preload" -> {
           nextLoadError = null
           if (decoder.mediaItemCount > 1) decoder.removeMediaItem(1)
           if (!effect.isNull("url")) decoder.addMediaItem(MediaItem.fromUri(effect.getString("url")))
+        }
+        "normalize" -> {
+          decoder.volume = effect.getDouble("gain").toFloat()
+          measure(if (effect.getBoolean("measure")) current else -1)
         }
         "load" -> {
           if (preloadError != null) {
@@ -402,14 +458,15 @@ class PlaybackService : MediaSessionService() {
           }
           listener = observe(current).also(decoder::addListener)
           if (!reuse) decoder.prepare()
-          if (effect.getBoolean("play")) decoder.play()
+          play = effect.getBoolean("play")
         }
-        "play" -> decoder.play()
+        "play" -> play = true
         "pause" -> decoder.pause()
         "seek" -> {
+          measure(-1)
           cancelEnd()
           decoder.seekTo(effect.getLong("positionMs"))
-          if (active) decoder.play()
+          play = active
         }
         "scheduleRetry" -> {
           main.postDelayed({ event("retry", current) }, 1500)
@@ -423,8 +480,11 @@ class PlaybackService : MediaSessionService() {
         }
       }
     }
+    holdLocks(active)
+    // 先发布媒体会话状态并拿到焦点，拒绝时不能短暂外放。
     if (!wanted) releaseFocus()
-    if (wanted && focus == null && !acquireFocus()) event("paused")
+    else if (focus == null && !acquireFocus()) event("paused")
+    else if (play) decoder.play()
     return true
   }
 

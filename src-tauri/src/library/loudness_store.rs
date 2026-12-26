@@ -16,7 +16,7 @@ struct LoudnessItem {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-struct LoudnessFile {
+pub(crate) struct LoudnessFile {
     version: u32,
     items: Vec<LoudnessItem>,
 }
@@ -36,7 +36,7 @@ impl Versioned for LoudnessFile {
     }
 }
 
-fn validate_loudness_key(key: &str) -> Result<(), String> {
+pub(crate) fn validate_loudness_key(key: &str) -> Result<(), String> {
     if let Some((base, audio_id)) = key.rsplit_once(':') {
         if base.contains(':') {
             validate_loudness_key(base)?;
@@ -72,7 +72,7 @@ pub(crate) fn measurement_key(key: &str, audio_id: Option<i64>) -> Result<Option
     Ok(Some(format!("{key}:{id}")))
 }
 
-fn get_track_loudness_at(
+pub(crate) fn get_track_loudness_at(
     guard: &crate::storage::StorageGuard,
     path: &Path,
     key: &str,
@@ -108,6 +108,11 @@ fn save_track_loudness_at(
         return Err("响度必须是有限数值。".to_owned());
     }
     let mut file: LoudnessFile = read_json_or_default(guard, path)?;
+    insert_measurement(&mut file, key, lufs, measured_at);
+    write_json_atomic(guard, path, &file)
+}
+
+pub(crate) fn insert_measurement(file: &mut LoudnessFile, key: &str, lufs: f64, measured_at: u128) {
     file.items.retain(|item| item.key != key);
     file.items.push(LoudnessItem {
         key: key.to_owned(),
@@ -117,7 +122,6 @@ fn save_track_loudness_at(
     file.items
         .sort_by_key(|item| std::cmp::Reverse(item.measured_at));
     file.items.truncate(MAX_LOUDNESS_ITEMS);
-    write_json_atomic(guard, path, &file)
 }
 
 pub(crate) fn save_track_loudness(key: &str, lufs: f64) -> Result<(), String> {

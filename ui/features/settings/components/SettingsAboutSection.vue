@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { isAndroid } from "../../../platform/viewport.ts";
 import { shallowRef } from "vue";
 import { APP_LICENSE, APP_NAME, APP_TAGLINE, APP_VERSION, THIRD_PARTY_NOTICES } from "../../../shared/app-info.ts";
 import BrandMark from "../../../app/components/BrandMark.vue";
@@ -22,7 +21,7 @@ function updateDescription(): string {
   if (update.checking) return "正在检查最新版本…";
   if (update.version) return `发现新版本 v${update.version}`;
   if (update.checkError) return update.checkError;
-  if (update.checked && !isAndroid()) return "当前已是最新版本";
+  if (update.checked) return "当前已是最新版本";
   return `当前版本 v${APP_VERSION}`;
 }
 </script>

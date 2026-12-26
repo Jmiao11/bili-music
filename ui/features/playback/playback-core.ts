@@ -919,6 +919,7 @@ function refreshTrackLoudness() {
 }
 
 function analyzeCurrentTrackAtThreshold() {
+  if (isAndroid()) return;
   if (getSessionSnapshot().loudnessAnalyzedForCurrentTrack || !isLoudnessNormalizationEnabled()) return;
   const dur = Number(audio.duration);
   const threshold = dur > 0 ? Math.min(30, dur * 0.9) : 30;

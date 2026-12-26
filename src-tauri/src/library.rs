@@ -40,7 +40,7 @@ const PLAYBACK_STATE_FILE: &str = "playback-state.json";
 const UNAVAILABLE_TRACKS_FILE: &str = "unavailable-tracks.json";
 const DISABLED_PAGES_FILE: &str = "disabled-pages.json";
 const SHORTCUTS_FILE: &str = "shortcuts.json";
-const LOUDNESS_FILE: &str = "loudness.json";
+pub(crate) const LOUDNESS_FILE: &str = "loudness.json";
 pub(crate) const SYNC_META_FILE: &str = "sync-meta.json";
 #[cfg(all(desktop, not(debug_assertions)))]
 const DATA_SUBDIR: &str = "data";

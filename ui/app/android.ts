@@ -1,4 +1,4 @@
-import { notReady, showPlaybackNotice } from "../features/playback/playback-notice.ts";
+import { showPlaybackNotice } from "../features/playback/playback-notice.ts";
 import { closeFrozen } from "../features/playback/remote-playback.ts";
 import { installPlaybackCallbacks } from "../features/playback/root-playback.ts";
 import { installSettingsCallbacks } from "../features/settings/root-settings.ts";
@@ -21,11 +21,9 @@ function followTheme(): void {
   update();
 }
 
-/** 安卓才做的事。没做完的功能在这里换成说明，做完一项删一项；播放走 remote-playback.ts。 */
+/** 安卓的系统设置。播放走 remote-playback.ts。 */
 function initializeAndroid(): void {
   if (!isAndroid()) return;
-  const explain = (feature: Parameters<typeof notReady>[0]) => () => { notReady(feature); };
-  const file = explain("file");
   const { settings } = readApplicationStore().actions;
   settings.restoreMeteredVideoAuto();
   installPlaybackCallbacks({
@@ -35,11 +33,7 @@ function initializeAndroid(): void {
       void invoke("open_background_settings").catch(error => { showPlaybackNotice(String(error)); });
     },
   });
-  installSettingsCallbacks({
-    meteredVideoAuto: settings.setMeteredVideoAuto,
-    exportData: file, importData: file, exportDiagnostics: file, chooseBackground: explain("image"), checkUpdate: explain("update"),
-    normalization: explain("loudness"),
-  });
+  installSettingsCallbacks({ meteredVideoAuto: settings.setMeteredVideoAuto });
   followTheme();
 }
 

@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
@@ -50,15 +52,40 @@ class WatchArgs {
 class PlaybackPlugin(private val host: Activity) : Plugin(host) {
   private var connection: ListenableFuture<MediaController>? = null
   private var channel: Channel? = null
+  private var visible = false
+  private var pending: JSObject? = null
+
+  // 后台不唤醒 WebView 查歌词和刷新资料。回前台只补最新状态，日志按序号统一归并。
+  init {
+    host.runOnUiThread {
+      (host as AppCompatActivity).lifecycle.addObserver(object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+          visible = true
+          if (connection == null && channel != null) connectService()
+          else pending?.let { channel?.send(it) }
+          pending = null
+        }
+
+        override fun onStop(owner: LifecycleOwner) { visible = false }
+      })
+    }
+  }
+
   private val listener: MediaController.Listener = object : MediaController.Listener {
     override fun onCustomCommand(controller: MediaController, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
-      if (command == stateCommand) channel?.send(JSObject(args.getString("state")!!))
+      if (command == stateCommand) {
+        val state = JSObject(args.getString("state")!!)
+        if (visible) channel?.send(state) else {
+          if (pending?.optBoolean("cacheUpdated") == true) state.put("cacheUpdated", true)
+          pending = state
+        }
+      }
       return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
     }
 
     override fun onDisconnected(controller: MediaController) {
       connection = null
-      if (channel == null || host.isFinishing || host.isDestroyed) return
+      if (!visible || channel == null || host.isFinishing || host.isDestroyed) return
       // 仅播放进程被系统回收时，界面还在，必须重新接收暂停位置。
       connectService()
     }
