@@ -22,7 +22,7 @@
 }
 .settings-mask.is-open > .settings-panel { transform: none; }
 /* 直接以打开状态出现的弹窗也要有入场。 */
-#account-dialog > .settings-panel, #interaction-dialog > .settings-panel { animation: dialog-in var(--ds-spring-snappy-t) var(--ds-spring-snappy), ds-fade-in var(--ds-t-fast) var(--ds-ease); }
+#account-dialog > .settings-panel, #interaction-dialog > .settings-panel, #frozen-dialog > .settings-panel { animation: dialog-in var(--ds-spring-snappy-t) var(--ds-spring-snappy), ds-fade-in var(--ds-t-fast) var(--ds-ease); }
 @keyframes dialog-in { from { transform: translateY(14px) scale(.97); } }
 .settings-panel:is(:has(.pick-list, .import-options), .pages-modal-card) { width: min(560px, 100%); }
 .settings-header { display: flex; flex: none; align-items: center; gap: var(--ds-space-1); padding: var(--ds-space-4) var(--ds-space-3) var(--ds-space-2) var(--ds-space-5); }
@@ -239,5 +239,5 @@
 @media (prefers-reduced-motion: reduce) {
   .account-level-bar > i { animation: none; }
   .settings-panel { transition: none; }
-  #account-dialog > .settings-panel, #interaction-dialog > .settings-panel { animation: none; }
+  #account-dialog > .settings-panel, #interaction-dialog > .settings-panel, #frozen-dialog > .settings-panel { animation: none; }
 }

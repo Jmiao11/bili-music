@@ -175,6 +175,7 @@ pub fn run() {
             mini_player::restrict_mini_commands(tauri::generate_handler![
                 main_window::main_window_ready,
                 mobile::set_system_bars,
+                mobile::open_background_settings,
                 playback_android::playback_remote,
                 playback_android::playback_snapshot,
                 playback_android::playback_watch,
@@ -198,6 +199,7 @@ pub fn run() {
                 account::refresh_account_profile,
                 account::account_qr_generate,
                 account::account_qr_poll,
+                account::account_web_login,
                 account::account_logout,
                 account::interactions::interaction_video,
                 account::interactions::interaction_status,

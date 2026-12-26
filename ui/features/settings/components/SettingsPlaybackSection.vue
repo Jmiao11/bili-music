@@ -40,13 +40,18 @@ function streamOptions() {
     { value: "auto", label: "自动兜底", disabled: auto.disabled, title: auto.title ?? "自动（游客优先，失败用 yt-dlp 兜底）" },
   ];
 }
+const accountDescription = android
+  ? "登录后能用收藏夹、点赞投币、AI 字幕和账号推荐。播放仍用游客身份，高音质正在开发。"
+  : "扫码登录仅用于应用内直连高音质取流与账号信息，搜索保持游客身份；cookies.txt 仅保留用于 yt-dlp 兜底与游客基础标识补充。";
 function activeAuthSourceText(): string {
   const account = props.account;
   if (!account) return "当前直连取流：游客";
   if (account.status === "authenticated" && account.profile) {
     const vip = resolveVipBadge(account.profile);
+    if (android) return `已登录：${account.profile.uname}${vip ? ` · ${vip.label}` : ""}`;
     return `当前直连取流：扫码账号（${account.profile.uname}${vip ? ` · ${vip.label}` : ""}）`;
   }
+  if (android) return account.status === "expired" ? "登录已失效，正以游客身份使用" : "没有登录";
   if (account.status === "expired") {
     return "当前直连取流：游客（扫码登录已失效）";
   }
@@ -63,7 +68,7 @@ function accountActionLabel(): string {
   const status = props.account?.status ?? "guest";
   if (status === "authenticated") return "管理账号";
   if (status === "expired") return "重新登录";
-  return "扫码登录";
+  return android ? "登录" : "扫码登录";
 }
 const cacheOptions = [
   { value: "536870912", label: "512 MB" },
@@ -104,8 +109,8 @@ const shuffleLimitOptions = [
         <DsSettingRow
           v-if="surfaceVisible && account"
           v-sync
-          title="B 站账号与取流凭据"
-          description="扫码登录仅用于应用内直连高音质取流与账号信息，搜索保持游客身份；cookies.txt 仅保留用于 yt-dlp 兜底与游客基础标识补充。"
+          :title="android ? 'B 站账号' : 'B 站账号与取流凭据'"
+          :description="accountDescription"
         >
           <template #meta>
             <small id="account-auth-source-status" class="settings-inline-status ds-caption">{{ activeAuthSourceText() }}</small>

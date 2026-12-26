@@ -48,7 +48,14 @@ ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白�
 
 - 播放进程对资料库文件只读。界面打开后把 `seq` 更大的记录并进播放历史、进度和失效列表，并在同一次 `staged_commit` 里推进游标，中途崩溃不会重复计数。日志由播放进程下次启动时按游标删掉已合并的部分。
 - 保存时先写快照（含待追加记录），再追加日志；中途被杀，下次启动按 `seq` 补写一次。
+- `playback-service.json` 的 `frozenAt` 记着上次发现播放中被系统冻结的时间，旧文件没有这一项。界面据此提示，是否提示过记在界面自己的 `localStorage`。
 - 文件损坏时改名为 `<原文件名>.corrupt-<毫秒>.backup` 保留，再从能确认的内容继续，并在界面提示。游标损坏时无法判断旧记录是否已计数，一律跳过，宁可少记也不重复记。
+
+### 登录凭据
+
+登录凭据存在应用私有目录的 `no_backup/account.bin`，不在资料目录里，也不进备份、云同步和系统云备份。内容用 AES-256-GCM 加密，密钥在 Android Keystore 里，拿不出这台设备；文件格式是 12 字节 IV 加密文，明文是电脑版存进钥匙串的同一份 JSON。
+
+只由界面进程写，先写临时文件再改名，读的一方不会看到半个文件；播放进程可以用 `AccountVault.read` 只读，现在还没有用到。读不出来时按游客启动并提示重新登录，不自动删除。退出登录会删掉文件和密钥。
 
 ## 全局锁与令牌
 
@@ -144,6 +151,7 @@ Q-2 的音频缓存/响度测量用 `BV:CID:音轨ID` 区分实际 AAC 轨，旧
 | `proxy.rs` | `proxy_local_audio`、`open_detached_local_stream` | 播放核心读取本地音频缓存，并为播放中的私有缓存保留句柄 |
 | `http.rs` | `read_roots` | 只读安卓系统自带的根证书，不属于应用数据 |
 | `playback_android.rs` | `debug_port` | 调试包读取本机假服务的端口，正式包没有 |
+| `account/mod.rs` | `debug_base` | 同上，登录用 |
 | `search.rs` | `read_netscape_cookies` | 外部 cookie 文件，不属于应用数据 |
 | `library/backup.rs` | `export_to_path` | 锁外写出并替换用户选择的 ZIP 文件 |
 | `diagnostics.rs` | `append_at`、`report_at`、`export_diagnostics` | `logs/` 子目录的运行日志与用户选择的诊断输出文件，自有锁；备份只导出根目录文件，不含日志 |

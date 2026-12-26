@@ -232,6 +232,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   create_imported_playlist: fixturePlaylist,
   set_taskbar_playback_state: null,
   set_system_bars: null,
+  open_background_settings: null,
   playback_remote: null,
   playback_snapshot: null,
   playback_watch: null,
@@ -347,6 +348,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   refresh_account_profile: fixtureAccountStatusSome,
   account_qr_generate: fixtureQrLoginSessionOutput,
   account_qr_poll: fixtureQrPollSome,
+  account_web_login: fixtureAccountStatusSome,
   account_logout: fixtureAccountStatusNone,
 } satisfies { [K in keyof CommandMap]: CommandMap[K]["result"] };
 declare const invoke: CommandInvoke;

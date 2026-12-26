@@ -10,6 +10,8 @@ declare namespace CommandContract {
     /** at 是取样时刻（毫秒时间戳），播放中界面据此推算进度。 */
     positionMs: number; durationMs: number; at: number; speed: number;
     bvid: string; cid: number | null; notice: { id: number; text: string; kind: "error" | "info"; action: "restart" | null } | null;
+    /** 上次发现播放中被系统冻结的时刻（毫秒时间戳），没发生过为 null。 */
+    frozenAt: number | null;
   }
   interface RemotePlaybackSnapshot { state: RemotePlaybackState; queue: RemoteQueue; pages: VideoPage[]; pagesBvid: string }
   type RemotePlaybackCommand =
@@ -266,6 +268,7 @@ interface CommandMap {
   create_imported_playlist: { args: { name: string; tracks: CommandContract.TrackSnapshotInput[]; sourceUrl?: string | null }; result: CommandContract.Playlist };
   set_taskbar_playback_state: { args: { isPlaying: boolean }; result: null };
   set_system_bars: { args: { light: boolean }; result: null };
+  open_background_settings: { args: undefined; result: null };
   playback_remote: { args: { command: CommandContract.RemotePlaybackCommand }; result: null };
   playback_snapshot: { args: undefined; result: CommandContract.RemotePlaybackSnapshot | null };
   playback_watch: { args: undefined; result: null };
@@ -377,6 +380,7 @@ interface CommandMap {
   refresh_account_profile: { args: undefined; result: CommandContract.AccountStatusView };
   account_qr_generate: { args: undefined; result: CommandContract.QrLoginSession };
   account_qr_poll: { args: { key: string }; result: CommandContract.QrPollResult };
+  account_web_login: { args: undefined; result: CommandContract.AccountStatusView | null };
   account_logout: { args: undefined; result: CommandContract.AccountStatusView };
 }
 

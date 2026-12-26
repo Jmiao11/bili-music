@@ -122,6 +122,13 @@ impl QrPollResult {
     }
 }
 
+/// 手机上没有扫码。
+const RELOGIN: &str = if cfg!(mobile) {
+    "重新登录"
+} else {
+    "重新扫码"
+};
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -134,6 +141,27 @@ fn clear_cached_audio() {
     if let Err(error) = audio_cache::clear_account_cache() {
         log_failure!("[account] clear cached audio failed: {error}");
     }
+}
+
+/// 登录页交来的 Cookie，名字和 B 站的一致。
+#[cfg(any(target_os = "android", test))]
+#[derive(serde::Deserialize)]
+struct WebCookies {
+    #[serde(rename = "SESSDATA")]
+    sessdata: Option<String>,
+    #[serde(default)]
+    bili_jct: String,
+    #[serde(default, rename = "DedeUserID")]
+    dede_user_id: String,
+    #[serde(default, rename = "DedeUserID__ckMd5")]
+    dede_user_id_ck_md5: String,
+}
+
+enum SignInError {
+    Restricted,
+    Rejected,
+    Network,
+    Store(String),
 }
 
 pub(crate) struct PlaybackAuth {
@@ -174,8 +202,18 @@ impl AccountInternalState {
         self.status = AccountAuthStatus::Expired;
         self.clear_personal();
         self.health = AccountSyncHealth::Ok;
-        self.notice = Some("登录已过期，请重新扫码".into());
+        self.notice = Some(format!("登录已过期，请{RELOGIN}"));
     }
+}
+
+/// 和 Kotlin 的登录页共用一个开关：调试包换成本机假服务，正式包没有。
+#[cfg(all(debug_assertions, target_os = "android"))]
+fn debug_base() -> Option<String> {
+    let path = bilibili_music_core::user_data_base()
+        .ok()?
+        .join("login-port");
+    let port = std::fs::read_to_string(path).ok()?;
+    Some(format!("http://127.0.0.1:{}", port.trim()))
 }
 
 pub(crate) struct AccountService {
@@ -188,14 +226,18 @@ pub(crate) struct AccountService {
 
 impl AccountService {
     pub(crate) fn new(cookie_path: PathBuf) -> Result<Self, String> {
+        let (passport, api) = ("https://passport.bilibili.com", "https://api.bilibili.com");
+        #[cfg(all(debug_assertions, target_os = "android"))]
+        let local = debug_base();
+        #[cfg(all(debug_assertions, target_os = "android"))]
+        let (passport, api) = local
+            .as_deref()
+            .map_or((passport, api), |local| (local, local));
         Ok(Self {
             generation: AtomicU64::new(0),
             state: RwLock::default(),
             store: Box::new(KeyringAccountCredentialStore),
-            client: AccountClient::new(
-                "https://passport.bilibili.com",
-                "https://api.bilibili.com",
-            )?,
+            client: AccountClient::new(passport, api)?,
             cookie_path,
         })
     }
@@ -452,21 +494,70 @@ impl AccountService {
 
     async fn qr_poll(&self, key: &str) -> Result<QrPollResult, String> {
         let expected = self.generation();
-        let mut creds = match self.client.poll(key).await {
+        let creds = match self.client.poll(key).await {
             Ok(creds) => creds,
             Err(status) => return Ok(QrPollResult::new(status, None)),
         };
+        match self.sign_in(expected, creds).await {
+            Ok(view) => Ok(QrPollResult::new(QrPollStatus::Authenticated, Some(view))),
+            Err(SignInError::Restricted) => Ok(QrPollResult::new(QrPollStatus::Restricted, None)),
+            Err(SignInError::Store(message)) => Err(message),
+            Err(_) => Ok(QrPollResult::new(QrPollStatus::Error, None)),
+        }
+    }
+
+    /// 登录页走完以后保存账号；中途关掉时没有 Cookie，返回 None。
+    #[cfg(any(target_os = "android", test))]
+    async fn web_login(&self, cookies: WebCookies) -> Result<Option<AccountStatusView>, String> {
+        let Some(sessdata) = cookies.sessdata else {
+            return Ok(None);
+        };
+        let creds = AccountCredentials {
+            sessdata,
+            bili_jct: cookies.bili_jct,
+            dede_user_id: cookies.dede_user_id,
+            dede_user_id_ck_md5: cookies.dede_user_id_ck_md5,
+            refresh_token: None,
+            saved_at: now_ms(),
+        };
+        creds.validate()?;
+        let expected = self.generation();
+        let mut tries = 0;
+        loop {
+            return match self.sign_in(expected, creds.clone()).await {
+                Ok(view) => Ok(Some(view)),
+                // 重来一次要再收一条短信，网络抖动时多试两次。
+                Err(SignInError::Network) if tries < 2 => {
+                    tries += 1;
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    continue;
+                }
+                Err(SignInError::Network) => Err("网络异常，没能确认登录，请重试".into()),
+                Err(SignInError::Restricted) => Err("登录暂时受限，请稍后再试".into()),
+                Err(SignInError::Rejected) => Err("B 站没有确认这次登录，请重试".into()),
+                Err(SignInError::Store(message)) => Err(message),
+            };
+        }
+    }
+
+    /// 用 nav 确认凭据有效，再保存并换到这个账号。
+    async fn sign_in(
+        &self,
+        expected: u64,
+        mut creds: AccountCredentials,
+    ) -> Result<AccountStatusView, SignInError> {
         let (profile, mixin_key) = match self.client.fetch_nav(&creds).await {
             NavOutcome::Authenticated { profile, mixin_key } => (profile, mixin_key),
-            NavOutcome::Restricted => return Ok(QrPollResult::new(QrPollStatus::Restricted, None)),
-            _ => return Ok(QrPollResult::new(QrPollStatus::Error, None)),
+            NavOutcome::Restricted => return Err(SignInError::Restricted),
+            NavOutcome::Expired => return Err(SignInError::Rejected),
+            NavOutcome::TransientError(_) => return Err(SignInError::Network),
         };
         let mut state = self.state.write().await;
         if self.generation() != expected {
-            return Ok(QrPollResult::new(QrPollStatus::Error, None));
+            return Err(SignInError::Rejected);
         }
         creds.dede_user_id = profile.mid.to_string();
-        self.store.save(&creds)?;
+        self.store.save(&creds).map_err(SignInError::Store)?;
         self.generation.fetch_add(1, Ordering::AcqRel);
         clear_cached_audio();
         *state = AccountInternalState {
@@ -480,10 +571,7 @@ impl AccountService {
             notice: None,
             ..Default::default()
         };
-        Ok(QrPollResult::new(
-            QrPollStatus::Authenticated,
-            Some(self.view(&state)),
-        ))
+        Ok(self.view(&state))
     }
 
     pub(crate) async fn logout(&self) -> Result<AccountStatusView, String> {
@@ -567,6 +655,23 @@ pub(crate) async fn account_qr_poll(
     state.account.qr_poll(&key).await
 }
 
+/// 打开 B 站登录页，等用户登录完或关掉。只有手机用，电脑上扫码。
+#[tauri::command]
+pub(crate) async fn account_web_login(
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<AccountStatusView>, String> {
+    #[cfg(target_os = "android")]
+    return state
+        .account
+        .web_login(crate::mobile::android::wait("login").await?)
+        .await;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = state;
+        Err("请用扫码登录".into())
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn account_logout(
     state: tauri::State<'_, AppState>,
@@ -583,7 +688,7 @@ mod tests {
         routing::get,
         Json, Router,
     };
-    use serde_json::json;
+    use serde_json::{json, Value};
     use tokio::sync::{mpsc, oneshot};
 
     type Requests = mpsc::UnboundedReceiver<(Uri, HeaderMap, oneshot::Sender<Response>)>;
@@ -713,6 +818,55 @@ mod tests {
         assert!(service.active_playback_auth().await.1.is_none());
         assert!(service.state.read().await.auth_wbi_cache.is_none());
         assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn web_login_saves_only_what_nav_confirms() {
+        let (service, mut rx) = setup().await;
+        let cookies = |value: Value| serde_json::from_value::<WebCookies>(value).unwrap();
+        let full = || {
+            cookies(
+                json!({"SESSDATA":"private-session","bili_jct":"private-jct","DedeUserID":"42","DedeUserID__ckMd5":"hash"}),
+            )
+        };
+        // 中途关掉：不发请求，也不算错误。
+        assert!(service
+            .web_login(cookies(json!({})))
+            .await
+            .unwrap()
+            .is_none());
+        assert!(service
+            .web_login(cookies(json!({"SESSDATA":"a;b"})))
+            .await
+            .is_err());
+        assert!(rx.try_recv().is_err());
+        let mut answer = async |response: Response| {
+            let (uri, headers, reply) = rx.recv().await.unwrap();
+            assert_eq!(uri, "/x/web-interface/nav");
+            assert!(headers["cookie"] == "SESSDATA=private-session; bili_jct=private-jct; DedeUserID=42; DedeUserID__ckMd5=hash");
+            reply.send(response).unwrap();
+        };
+        for (code, reason) in [(-101, "没有确认"), (-412, "受限")] {
+            let (result, _) = tokio::join!(
+                service.web_login(full()),
+                answer(Json(json!({"code":code,"data":{}})).into_response())
+            );
+            let error = result.err().unwrap();
+            assert!(error.contains(reason) && !error.contains("private-"));
+            assert!(service.store.load().unwrap().is_none());
+        }
+        // 网络抖动时再试一次，不用用户重收短信。
+        let (result, _) = tokio::join!(service.web_login(full()), async {
+            answer(axum::http::StatusCode::BAD_GATEWAY.into_response()).await;
+            answer(nav()).await;
+        });
+        let view = result.unwrap().unwrap();
+        assert_eq!(view.profile.as_ref().unwrap().mid, 42);
+        assert!(!serde_json::to_string(&view).unwrap().contains("private-"));
+        let stored = service.store.load().unwrap().unwrap();
+        assert!(stored.sessdata == "private-session" && stored.refresh_token.is_none());
+        service.logout().await.unwrap();
+        assert!(service.store.load().unwrap().is_none());
     }
 
     #[tokio::test]

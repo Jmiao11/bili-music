@@ -295,6 +295,24 @@ impl Service {
 mod tests {
     use super::*;
     #[test]
+    fn legacy_snapshot_uses_null_and_freeze_time_survives_restart() {
+        let root = std::env::temp_dir().join(format!("pb-frozen-{}", std::process::id()));
+        let (mut s, _) = Service::open(&root, 1).unwrap();
+        s.engine.seed = 765;
+        let mut legacy = serde_json::json!(s);
+        legacy["engine"].as_object_mut().unwrap().remove("frozenAt");
+        fs::write(root.join(SERVICE), legacy.to_string()).unwrap();
+        let (mut s, _) = Service::open(&root, 2).unwrap();
+        assert_eq!(s.engine.seed, 765);
+        assert!(s.engine.state(0).get("frozenAt").unwrap().is_null());
+        s.engine.frozen_at = Some(123);
+        s.save(&root).unwrap();
+        let (s, _) = Service::open(&root, 3).unwrap();
+        assert_eq!(s.engine.state(0)["frozenAt"], 123);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn damaged_records_do_not_block_playback_or_reuse_sequence_numbers() {
         let root = std::env::temp_dir().join(format!("pb-repair-{}", std::process::id()));
         let (mut s, _) = Service::open(&root, 1).unwrap();

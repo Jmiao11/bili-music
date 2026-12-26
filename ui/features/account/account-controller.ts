@@ -1,4 +1,5 @@
 import { readApplicationStore } from "../../store/application-store.ts";
+import { isAndroid } from "../../platform/viewport.ts";
 import { installAccountCallbacks } from "./account-port.ts";
 
 const QR_POLL_INTERVAL_MS = 2_000;
@@ -43,6 +44,8 @@ function removeEscapeListener(): void {
 }
 
 async function beginQrSession(): Promise<void> {
+  // 手机没法扫自己的屏幕，由窗口里的按钮打开 B 站登录页。
+  if (isAndroid()) return;
   stopQrPolling();
   const store = readApplicationStore();
   const started = await store.actions.account.startQrLogin();
@@ -155,6 +158,7 @@ function installAccountController(): void {
     close: () => closeAccountDialog(true),
     refreshProfile: () => { void refreshAccountProfile(); },
     retryQr: () => { void beginQrSession(); },
+    webLogin: () => { void readApplicationStore().actions.account.webLogin(); },
     logout: () => { void logoutAccount(); },
   });
 }

@@ -5,6 +5,7 @@ type AccountCommand =
   | "refresh_account_profile"
   | "account_qr_generate"
   | "account_qr_poll"
+  | "account_web_login"
   | "account_logout";
 
 type AccountAdapter = {
@@ -294,6 +295,23 @@ function createAccountActions(
     }
   }
 
+  /** 手机：交给系统打开 B 站登录页，等它返回。中途关掉不算错误。 */
+  async function webLogin(): Promise<void> {
+    if (read().qr.state === "loading") return;
+    const seq = ++activeQrSeq;
+    patch({ qr: { ...emptyQrState(), state: "loading" } });
+    let qr = emptyQrState();
+    try {
+      const view = await adapter.invoke("account_web_login");
+      if (view) applyView(view, { refreshing: false, qr });
+    } catch (error) {
+      const restricted = isRestrictedError(error);
+      qr = { ...qr, state: restricted ? "restricted" : "error", message: accountErrorText(error, "登录失败，请重试") };
+      adapter.report("warn", "account_web_login failed:", error);
+    }
+    if (seq === activeQrSeq) patch({ qr });
+  }
+
   async function logout(): Promise<boolean> {
     const current = read();
     if (current.loggingOut) return false;
@@ -321,6 +339,7 @@ function createAccountActions(
     closeDialog,
     startQrLogin,
     pollQrOnce,
+    webLogin,
     logout,
   };
 }

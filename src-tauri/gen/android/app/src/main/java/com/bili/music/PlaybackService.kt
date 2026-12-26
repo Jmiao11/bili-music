@@ -9,16 +9,22 @@ import androidx.core.content.ContextCompat
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
@@ -28,13 +34,14 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.Executors
 
 private object PlaybackCore {
   init { System.loadLibrary("bili_music_lib") }
   external fun start(directory: String): String
-  external fun dispatch(data: String, token: Long, position: Long, duration: Long): String?
-  external fun resolve(token: Long, bvid: String, cid: Long, collectionId: Long, backup: Boolean): String?
+  external fun dispatch(data: String, token: Long, position: Long, duration: Long, elapsed: Long): String?
+  external fun resolve(id: Long): Boolean
   external fun http(status: Int, body: ByteArray): String
 }
 
@@ -45,7 +52,10 @@ class PlaybackService : MediaSessionService() {
   private lateinit var decoder: ExoPlayer
   private lateinit var session: MediaSession
   private lateinit var transport: Transport
-  private lateinit var gap: PowerManager.WakeLock
+  private lateinit var wake: PowerManager.WakeLock
+  private var wifi: WifiManager.WifiLock? = null
+  private var ended: Runnable? = null
+  private var nextLoadError: IOException? = null
   private var listener: Player.Listener? = null
   private lateinit var result: JSONObject
   private val token get() = result.getLong("token")
@@ -91,8 +101,10 @@ class PlaybackService : MediaSessionService() {
   override fun onCreate() {
     super.onCreate()
     result = JSONObject(PlaybackCore.start(filesDir.absolutePath))
-    gap = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BiliMusic:resolve")
-    gap.setReferenceCounted(false)
+    wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BiliMusic:playback")
+    @Suppress("DEPRECATION")
+    wifi = applicationContext.getSystemService(WifiManager::class.java)
+      ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "BiliMusic:playback")
     androidx.media3.common.util.Log.setLogStackTraces(false)
     val http = DefaultHttpDataSource.Factory().setUserAgent(result.getString("userAgent"))
       .setDefaultRequestProperties(mapOf("Referer" to result.getString("referer")))
@@ -104,7 +116,14 @@ class PlaybackService : MediaSessionService() {
     decoder = ExoPlayer.Builder(this).setMediaSourceFactory(sources)
       .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
-      .setWakeMode(C.WAKE_MODE_NETWORK).build()
+      .setPauseAtEndOfMediaItems(true).setWakeMode(C.WAKE_MODE_NONE).build()
+    decoder.addAnalyticsListener(object : AnalyticsListener {
+      // 加载失败到播放器报错可能隔了几秒，届时错误上标注的仍可能是旧曲。
+      override fun onLoadError(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo,
+        mediaLoadData: MediaLoadData, error: IOException, wasCanceled: Boolean) {
+        if (eventTime.windowIndex == 1) nextLoadError = error
+      }
+    })
     decoder.trackSelectionParameters = decoder.trackSelectionParameters.buildUpon()
       .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
     ContextCompat.registerReceiver(this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -141,7 +160,7 @@ class PlaybackService : MediaSessionService() {
           Bundle.EMPTY
         }
         snapshotCommand -> {
-          val snapshot = PlaybackCore.dispatch("snapshot", -1, -1, -1) ?: return reject("无法读取播放记录，已保留原文件")
+          val snapshot = dispatch("snapshot", -1) ?: return reject("无法读取播放记录，已保留原文件")
           pack(snapshot) ?: return reject("播放队列过大，无法读取")
         }
         else -> return reject("未知播放指令")
@@ -150,10 +169,18 @@ class PlaybackService : MediaSessionService() {
     }
   }
 
-  private fun unload() {
+  private fun cancelEnd() {
+    ended?.let(main::removeCallbacks)
+    ended = null
+  }
+
+  private fun unload(keepNext: Boolean = false) {
+    cancelEnd()
+    nextLoadError = null
     listener?.let(decoder::removeListener)
     listener = null
     decoder.pause()
+    if (keepNext) return
     decoder.stop()
     decoder.clearMediaItems()
   }
@@ -165,81 +192,146 @@ class PlaybackService : MediaSessionService() {
     override fun run() { event("position") }
   }
 
+  private fun holdLocks(active: Boolean) {
+    if (active != wake.isHeld) {
+      if (active) wake.acquire() else wake.release()
+    }
+    wifi?.let { lock ->
+      if (active != lock.isHeld) {
+        if (active) lock.acquire() else lock.release()
+      }
+    }
+  }
+
+  private fun dispatch(data: String, id: Long): String? {
+    val advanced = decoder.currentMediaItemIndex > 0
+    val position = when {
+      listener == null -> -1L
+      advanced -> sample.getLong("durationMs")
+      else -> decoder.currentPosition
+    }
+    return PlaybackCore.dispatch(data, id, position, if (advanced) -1 else decoder.duration, SystemClock.elapsedRealtime())
+  }
+
+  private val nextUri get() = if (decoder.mediaItemCount > 1) decoder.getMediaItemAt(1).localConfiguration?.uri else null
+
   private fun send(data: String, id: Long = -1): Boolean {
-    if (closed || (id >= 0 && id != token)) return false
-    val position = if (listener == null) -1L else decoder.currentPosition
-    val response = PlaybackCore.dispatch(data, id, position, decoder.duration) ?: return false
+    if (closed || (id >= 0 && data != "resolved" && id != token)) return false
+    val response = dispatch(data, id) ?: return false
     result = JSONObject(response)
+    val active = wanted && phase != "interrupted"
+    holdLocks(active)
     val current = token
     val effects = result.getJSONArray("effects")
+    val next = nextUri
+    val reuse = next != null && (0 until effects.length()).any {
+      val effect = effects.getJSONObject(it)
+      effect.getString("kind") == "load" && effect.getString("url") == next.toString()
+    }
+    val preloadError = if (reuse) decoder.playerError else null
     for (i in 0 until effects.length()) {
       val effect = effects.getJSONObject(i)
       when (effect.getString("kind")) {
-        "unload" -> unload()
-        "resolve", "tryNext" -> {
-          gap.acquire(60_000)
-          val bv = effect.optString("bvid")
-          val cid = effect.optLong("cid")
-          val collectionId = effect.optLong("collectionId")
+        "unload" -> unload(reuse && preloadError == null)
+        "fetch" -> {
+          val request = effect.getLong("id")
           worker.execute {
-            val event = PlaybackCore.resolve(current, bv, cid, collectionId, effect.getString("kind") == "tryNext") ?: return@execute
-            main.post { send(event, current) }
+            if (PlaybackCore.resolve(request)) main.post { send("resolved", request) }
           }
         }
+        "preload" -> {
+          nextLoadError = null
+          if (decoder.mediaItemCount > 1) decoder.removeMediaItem(1)
+          if (!effect.isNull("url")) decoder.addMediaItem(MediaItem.fromUri(effect.getString("url")))
+        }
         "load" -> {
+          if (preloadError != null) {
+            main.post { reportError(preloadError, current) }
+            continue
+          }
+          val position = effect.getLong("positionMs")
+          if (reuse) {
+            decoder.seekTo(1, position)
+            decoder.removeMediaItem(0)
+          } else {
+            decoder.setMediaItem(MediaItem.fromUri(effect.getString("url")), position)
+          }
           listener = observe(current).also(decoder::addListener)
-          decoder.setMediaItem(MediaItem.fromUri(effect.getString("url")), effect.getLong("positionMs"))
-          decoder.prepare()
+          if (!reuse) decoder.prepare()
           if (effect.getBoolean("play")) decoder.play()
         }
         "play" -> decoder.play()
         "pause" -> decoder.pause()
-        "seek" -> decoder.seekTo(effect.getLong("positionMs"))
+        "seek" -> {
+          cancelEnd()
+          decoder.seekTo(effect.getLong("positionMs"))
+          if (active) decoder.play()
+        }
         "scheduleRetry" -> {
-          gap.acquire(15_000)
           main.postDelayed({ event("retry", current) }, 1500)
         }
         "publish" -> {
           transport.publish()
           session.broadcastCustomCommand(stateCommand, Bundle().apply { putString("state", sample.toString()) })
           main.removeCallbacks(tick)
-          if (phase == "playing") main.postDelayed(tick, 1000)
+          if (active) main.postDelayed(tick, 1000)
         }
       }
     }
     if (!wanted) releaseFocus()
-    if (phase != "loading" && gap.isHeld) gap.release()
     if (wanted && focus == null && !acquireFocus()) event("paused")
     return true
   }
 
+  private fun reportError(error: PlaybackException, id: Long) {
+    val http = generateSequence<Throwable>(error) { it.cause }
+      .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+    if (http != null) {
+      send(PlaybackCore.http(http.responseCode, http.responseBody.copyOf(minOf(4096, http.responseBody.size))), id)
+    } else {
+      val failure = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> "network"
+        in 3000..4999 -> "decode"
+        else -> "other"
+      }
+      send("""{"kind":"error","class":"$failure"}""", id)
+    }
+  }
+
+  private fun failedNext(error: PlaybackException): Boolean {
+    val next = nextUri ?: return false
+    val uid = (error as? ExoPlaybackException)?.mediaPeriodId?.periodUid
+    if (uid != null && decoder.currentTimeline.getIndexOfPeriod(uid) == 1) return true
+    return generateSequence<Throwable>(error) { it.cause }.any {
+      it === nextLoadError || (it is HttpDataSource.HttpDataSourceException && it.dataSpec.uri == next &&
+        next != decoder.currentMediaItem?.localConfiguration?.uri)
+    }
+  }
+
   private fun observe(id: Long) = object : Player.Listener {
+    private var endOfItem = false
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+      endOfItem = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+    }
+
     override fun onEvents(player: Player, events: Player.Events) {
-      if (closed || token != id || listener !== this) return
+      if (closed || token != id || listener !== this || ended != null) return
       val error = player.playerError
       when {
-        error != null -> {
-          val http = generateSequence<Throwable>(error) { it.cause }
-            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-          if (http != null) {
-            send(PlaybackCore.http(http.responseCode, http.responseBody.copyOf(minOf(4096, http.responseBody.size))), id)
-          } else {
-            val failure = when (error.errorCode) {
-              PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-              PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-              PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> "network"
-              in 3000..4999 -> "decode"
-              else -> "other"
-            }
-            send("""{"kind":"error","class":"$failure"}""", id)
-          }
-        }
-        player.playbackState == Player.STATE_ENDED -> {
+        endOfItem || player.playbackState == Player.STATE_ENDED || player.currentMediaItemIndex > 0 ||
+          (error != null && failedNext(error)) -> {
           // 同时收到耳机「下一首」时让手动操作先消费这一代。
-          main.postDelayed({
-            if (!closed && token == id && decoder.playbackState == Player.STATE_ENDED) event("ended", id)
-          }, 180)
+          endOfItem = false
+          ended = Runnable {
+            ended = null
+            event("ended", id)
+          }.also { main.postDelayed(it, 180) }
+          if (player.currentMediaItemIndex > 0) player.pause()
         }
+        error != null -> reportError(error, id)
         phase == "interrupted" -> Unit
         !player.playWhenReady && events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) && wanted -> event("paused", id)
         player.isPlaying && phase != "playing" -> event("playing", id)
@@ -306,7 +398,7 @@ class PlaybackService : MediaSessionService() {
     transport.release()
     unload()
     releaseFocus()
-    if (gap.isHeld) gap.release()
+    holdLocks(false)
     decoder.release()
     super.onDestroy()
   }

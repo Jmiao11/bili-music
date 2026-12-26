@@ -7,6 +7,7 @@ import type { AccountSnapshot } from "../account-state.ts";
 import { resolveVipBadge } from "../account-state.ts";
 import type { AccountCallbacks } from "../account-port.ts";
 import { formatLocalTime } from "../../../shared/timestamp.ts";
+import { isAndroid } from "../../../platform/viewport.ts";
 
 const props = defineProps<{
   account: AccountSnapshot;
@@ -17,6 +18,7 @@ const props = defineProps<{
   onOpen: (target: "favorites" | "playlists" | "folders") => void;
 }>();
 
+const android = isAndroid();
 const avatarFailed = ref(false);
 watch(() => props.account.profile?.avatarUrl, () => {
   avatarFailed.value = false;
@@ -24,11 +26,11 @@ watch(() => props.account.profile?.avatarUrl, () => {
 
 const isAuthenticated = computed(() => props.account.status === "authenticated" && props.account.profile !== null);
 const vipBadge = computed(() => resolveVipBadge(props.account.profile));
-const dialogTitle = computed(() => (isAuthenticated.value ? "个人中心" : "扫码登录 B 站"));
+const dialogTitle = computed(() => (isAuthenticated.value ? "个人中心" : android ? props.account.status === "authenticated" ? "已登录 B 站" : "登录 B 站" : "扫码登录 B 站"));
 const dialogSubtitle = computed(() =>
   isAuthenticated.value
     ? undefined
-    : "使用哔哩哔哩手机 App 扫码登录以获取更高音质",
+    : android ? "用上你的收藏夹、点赞投币和 AI 字幕" : "使用哔哩哔哩手机 App 扫码登录以获取更高音质",
 );
 const qrViewBox = computed(() => {
   const size = props.account.qr.qrSize;
@@ -126,7 +128,8 @@ function onMaskClick(event: MouseEvent): void {
       <dl class="account-facts">
         <div v-if="account.profile.coins !== null"><dt class="ds-caption">硬币</dt><dd class="ds-body-strong">{{ account.profile.coins }}</dd></div>
         <div><dt class="ds-caption">大会员</dt><dd class="ds-body-strong">{{ vipDays === null ? "未开通" : `还剩 ${vipDays} 天` }}</dd><small v-if="vipDays !== null" class="ds-micro account-profile-due">{{ formatDueDate(account.profile.vipDueDate) }} 到期</small></div>
-        <div><dt class="ds-caption">可用最高音质</dt><dd class="ds-body-strong">{{ vipBadge ? "Hi-Res 无损" : "高品质" }}</dd><small class="ds-micro">{{ vipBadge ? "视频提供时可用" : "192 kbps" }}</small></div>
+        <div v-if="android"><dt class="ds-caption">当前音质</dt><dd class="ds-body-strong">普通</dd><small class="ds-micro">高音质正在开发</small></div>
+        <div v-else><dt class="ds-caption">可用最高音质</dt><dd class="ds-body-strong">{{ vipBadge ? "Hi-Res 无损" : "高品质" }}</dd><small class="ds-micro">{{ vipBadge ? "视频提供时可用" : "192 kbps" }}</small></div>
       </dl>
 
       <div class="account-library">
@@ -136,7 +139,7 @@ function onMaskClick(event: MouseEvent): void {
       </div>
 
       <p v-if="account.notice" id="account-health-notice" class="account-dialog-notice ds-caption" :class="{ 'is-warning': health.warning }" role="status" aria-live="polite">{{ account.notice }}</p>
-      <p class="account-dialog-hint ds-caption"><span class="account-status" :class="{ 'is-warning': health.warning }">登录状态：{{ health.text }}</span>凭据只存在这台设备的系统钥匙串里，不进备份和云同步。退出登录不会打断当前播放。</p>
+      <p class="account-dialog-hint ds-caption"><span class="account-status" :class="{ 'is-warning': health.warning }">登录状态：{{ health.text }}</span>{{ android ? "凭据加密后只存在这台设备里" : "凭据只存在这台设备的系统钥匙串里" }}，不进备份和云同步。退出登录不会打断当前播放。</p>
 
       <div class="account-dialog-actions">
         <DsButton v-sync id="account-logout-button" variant="quiet-danger" size="sm" :disabled="account.loggingOut" @click="callbacks.logout()"><Icon name="logOut" />{{ account.loggingOut ? "正在退出…" : "退出登录" }}</DsButton>
@@ -153,7 +156,7 @@ function onMaskClick(event: MouseEvent): void {
         role="status"
         aria-live="polite"
       >
-        <span>{{ account.notice || "登录状态已失效，请重新扫码登录。" }}</span>
+        <span>{{ account.notice || (android ? "登录状态已失效，请重新登录。" : "登录状态已失效，请重新扫码登录。") }}</span>
         <DsButton
           id="account-clear-expired-button"
           variant="quiet-danger"
@@ -183,6 +186,14 @@ function onMaskClick(event: MouseEvent): void {
         </DsButton>
       </div>
 
+      <p v-if="android && account.status === 'authenticated'" class="account-dialog-hint ds-body">已登录，联网后会读取账号资料。</p>
+      <template v-else-if="android">
+        <p class="account-dialog-hint ds-body">接下来打开的是 B 站官方登录页，用手机号和短信验证码登录就行。号码和验证码只交给 B 站，应用不读取。</p>
+        <p v-if="account.qr.message" id="account-login-status" class="account-qr-status is-error ds-body" role="alert">{{ account.qr.message }}</p>
+        <DsButton v-sync id="account-web-login" variant="primary" :disabled="account.qr.state === 'loading' || account.loggingOut" @click="callbacks.webLogin()">{{ account.qr.state === "loading" ? "正在登录…" : "打开 B 站登录页" }}</DsButton>
+        <p class="account-dialog-hint ds-caption">登录凭据加密后只存在这台设备里，不进备份和云同步。</p>
+      </template>
+      <template v-else>
       <div id="account-qr-stage" class="account-qr-stage" :data-qr-state="account.qr.state">
         <div class="account-qr-frame" :class="{ 'is-dimmed': account.qr.state === 'expired' || account.qr.state === 'scanned' }">
           <svg
@@ -249,6 +260,7 @@ function onMaskClick(event: MouseEvent): void {
       <p class="account-dialog-hint ds-caption">
         打开哔哩哔哩手机 App 扫一扫即可登录；关闭本窗口或二维码过期后将自动停止轮询。
       </p>
+      </template>
     </div>
   </DsDialog>
 </template>

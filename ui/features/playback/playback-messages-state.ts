@@ -5,10 +5,12 @@ type NoticeAction = "restart" | "undo";
 type PlaybackMessagesState = {
   status: string; statusVersion: number; noticeX: number | null;
   notice: { text: string; kind: "error" | "info" | null; visible: boolean; version: number; action?: NoticeAction };
+  /** 安卓：播放中被系统冻结过，等用户看到说明。 */
+  frozen: boolean;
 };
 type PlaybackMessagesSnapshot = DeepReadonly<PlaybackMessagesState>;
 function initialPlaybackMessagesState(): PlaybackMessagesState {
-  return { status: "", statusVersion: 0, noticeX: null, notice: { text: "", kind: null, visible: false, version: 0 } };
+  return { status: "", statusVersion: 0, noticeX: null, notice: { text: "", kind: null, visible: false, version: 0 }, frozen: false };
 }
 function messagesWithStatus(state: PlaybackMessagesSnapshot, text: string): PlaybackMessagesSnapshot {
   return { ...state, status: text, statusVersion: state.statusVersion + 1 };
@@ -26,7 +28,8 @@ function createPlaybackMessagesActions(read: () => PlaybackMessagesSnapshot, com
     commit({ ...state, notice: { kind: state.notice.kind, text: "", visible: false, version: state.notice.version + 1 } });
   }
   function positionNotice(noticeX: number): void { if (read().noticeX !== noticeX) commit({ ...read(), noticeX }); }
-  return { setStatus, showNotice, clearNotice, positionNotice };
+  function setFrozen(frozen: boolean): void { if (read().frozen !== frozen) commit({ ...read(), frozen }); }
+  return { setStatus, showNotice, clearNotice, positionNotice, setFrozen };
 }
 export { createPlaybackMessagesActions, initialPlaybackMessagesState, messagesWithStatus };
 export type { NoticeAction, PlaybackMessagesSnapshot };

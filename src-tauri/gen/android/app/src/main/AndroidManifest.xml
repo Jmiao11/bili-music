@@ -50,5 +50,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- B 站登录页放在单独的进程里，碰不到应用命令，网页数据也分开存。 -->
+        <activity
+            android:name=".LoginActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|navigation|touchscreen|colorMode"
+            android:exported="false"
+            android:process=":login"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

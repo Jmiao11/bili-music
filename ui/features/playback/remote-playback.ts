@@ -22,6 +22,20 @@ type RemoteHost = Readonly<{
   merged(): void;
 }>;
 
+/** 说明过一次以后，一周内再被冻结也不重复提示。 */
+const FROZEN_KEY = "bili-music-frozen-seen", FROZEN_QUIET_MS = 7 * 86_400_000;
+function noteFrozen(at: number | null): void {
+  if (at === null) return;
+  let seen = 0;
+  try { seen = Number(localStorage.getItem(FROZEN_KEY)); } catch { /* 读不到就当没提示过 */ }
+  if (at > seen && Date.now() - seen > FROZEN_QUIET_MS) readApplicationStore().actions.playbackMessages.setFrozen(true);
+}
+/** 关掉说明才算看过；界面在后台被回收时，下次打开还会出现。 */
+function closeFrozen(): void {
+  try { localStorage.setItem(FROZEN_KEY, String(Date.now())); } catch { /* 存不下时下次会再提示 */ }
+  readApplicationStore().actions.playbackMessages.setFrozen(false);
+}
+
 /** 停在这几种状态时，提示一直留着，离开时才收起。 */
 const stuck: ReadonlySet<CommandContract.RemotePlaybackPhase> = new Set(["offline", "restricted", "failed"]);
 
@@ -61,6 +75,7 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
       noticeId = state.notice.id;
       showPlaybackNotice(state.notice.text, { kind: state.notice.kind, ...(state.notice.action ? { action: state.notice.action } : {}), persistent: stuck.has(state.phase) });
     }
+    noteFrozen(state.frozenAt);
     if (state.journalSeq !== journal) {
       journal = state.journalSeq;
       void invoke("merge_playback_journal").then(({ merged }) => { if (merged) host.merged(); }, error => { console.warn("merge playback journal failed:", error); });
@@ -83,4 +98,4 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
   sendPreferences();
 }
 
-export { connectRemotePlayback, remote, remoteHeard };
+export { closeFrozen, connectRemotePlayback, remote, remoteHeard };

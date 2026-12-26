@@ -164,7 +164,7 @@ const handlers: Handlers = {
   cancel_prepare_audio: () => null, cache_track_audio: () => null as never, list_cached_bvids: () => library.filter((_, index) => index % 3 === 0).map(track => track.bvid), get_track_loudness: () => null, analyze_track_loudness: () => null,
   get_playback_state: () => empty ? null : { version: 2, queue: library.slice(0, 14), currentIndex: 0, positionSeconds: 42, page: 1, cid: 1, savedAt: Math.round(now / 1000) } as unknown as CommandContract.PlaybackState,
   save_playback_state: () => null, clear_playback_state: () => null, get_playback_progress: () => null, update_playback_progress: () => null,
-  get_account_status: () => account, refresh_account_profile: () => account, account_logout: () => ({ ...account, status: "guest", profile: null, generation: 2 }),
+  get_account_status: () => account, refresh_account_profile: () => account, account_web_login: () => null, account_logout: () => ({ ...account, status: "guest", profile: null, generation: 2 }),
   account_qr_generate: () => ({ key: "preview", qrSize: 21, qrPath: "M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM9 9h3v3H9zM14 14h3v3h-3z" }), account_qr_poll: () => ({ status: "waiting", message: "", account: null }),
   get_music_ranking: async ({ source }) => {
     await wait(300);

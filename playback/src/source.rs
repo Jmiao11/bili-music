@@ -127,9 +127,23 @@ pub struct Source {
     client: Client,
     base: String,
     key: Option<(String, u64)>,
-    candidates: std::collections::VecDeque<Url>,
-    muxed: bool,
-    probe_error: Failure,
+    pub(crate) alternatives: Candidates,
+}
+
+pub struct Candidates {
+    pub(crate) candidates: std::collections::VecDeque<Url>,
+    pub(crate) muxed: bool,
+    pub(crate) probe_error: Failure,
+}
+
+impl Default for Candidates {
+    fn default() -> Self {
+        Self {
+            candidates: Default::default(),
+            muxed: false,
+            probe_error: Failure::Http,
+        }
+    }
 }
 
 fn now() -> u64 {
@@ -145,9 +159,7 @@ impl Source {
             client,
             base: "https://api.bilibili.com".into(),
             key: None,
-            candidates: Default::default(),
-            muxed: false,
-            probe_error: Failure::Http,
+            alternatives: Candidates::default(),
         }
     }
 
@@ -366,9 +378,10 @@ impl Source {
             .ok_or(Failure::NoAudio)?;
         let candidates = ordered_candidates(stream);
         let mut hosts = HashSet::new();
-        self.candidates.clear();
-        self.muxed = audio.is_none();
-        self.probe_error = Failure::Http;
+        self.alternatives = Candidates {
+            muxed: audio.is_none(),
+            ..Default::default()
+        };
         for raw in candidates {
             let Ok(mut url) = Url::parse(raw) else {
                 continue;
@@ -396,10 +409,10 @@ impl Source {
                 }
             }
             if hosts.insert(host) {
-                self.candidates.push_back(url);
+                self.alternatives.candidates.push_back(url);
             }
         }
-        if self.candidates.is_empty() {
+        if self.alternatives.candidates.is_empty() {
             return Err(Failure::Other);
         }
         self.next_candidate().await
@@ -407,19 +420,19 @@ impl Source {
 
     // 探测成功后，解码器的正式请求仍可能收到 HTTP 错误。续用余下候选，不再碰失败主机。
     pub async fn next_candidate(&mut self) -> Result<String, Failure> {
-        while let Some(url) = self.candidates.pop_front() {
-            match self.probe(url.as_str(), self.muxed).await {
+        while let Some(url) = self.alternatives.candidates.pop_front() {
+            match self.probe(url.as_str(), self.alternatives.muxed).await {
                 Ok(()) => return Ok(url.into()),
                 Err(Failure::Restricted) => return Err(Failure::Restricted),
-                Err(Failure::Network) => self.probe_error = Failure::Network,
+                Err(Failure::Network) => self.alternatives.probe_error = Failure::Network,
                 Err(e) => {
-                    if self.probe_error == Failure::Http {
-                        self.probe_error = e;
+                    if self.alternatives.probe_error == Failure::Http {
+                        self.alternatives.probe_error = e;
                     }
                 }
             }
         }
-        Err(self.probe_error)
+        Err(self.alternatives.probe_error)
     }
 
     async fn probe(&self, url: &str, muxed: bool) -> Result<(), Failure> {

@@ -15,6 +15,7 @@ import type { TrackListModel } from "../../tracks/root-lists.ts";
 import { openVideoMenu } from "../../tracks/track-context-menu.ts";
 import { feedTracks, homeContent, type DiscoveryEntry } from "../discover-content.ts";
 import { formatHomeUpdatedAt, homeFeeds, type HomeFeed } from "../home-view.ts";
+import { isAndroid } from "../../../platform/viewport.ts";
 import HomeAiBanner from "./HomeAiBanner.vue";
 import HomeSection from "./HomeSection.vue";
 import HomeShelf from "./HomeShelf.vue";
@@ -213,7 +214,7 @@ const vSync = {};
       </template>
     </HomeShelf>
     <HomeSection v-sync v-else id="home-following-shelf" :title="homeFeeds.following.title">
-      <div class="home-sign"><span class="ds-body">登录 B 站后，这里会出现你关注的 UP 主刚发的歌</span><DsButton size="sm" @click="onLogin">扫码登录</DsButton></div>
+      <div class="home-sign"><span class="ds-body">登录 B 站后，这里会出现你关注的 UP 主刚发的歌</span><DsButton size="sm" @click="onLogin">{{ isAndroid() ? "登录" : "扫码登录" }}</DsButton></div>
     </HomeSection>
 
     <HomeSection v-sync title="探索" class="home-explore">

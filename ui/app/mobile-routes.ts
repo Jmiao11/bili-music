@@ -50,6 +50,7 @@ function closeTopLayer(): boolean {
   const state = readApplicationStore().getState(), modalStages = readShellStages(), queue = readQueueDrawerStage();
   const { presentation, audioQualityMenu } = state.playbackDisplay;
   const layers: readonly (readonly [open: boolean, close: () => void])[] = [
+    [state.playbackMessages.frozen, playbackCallbacks.frozenClose],
     [Boolean(readTrackContextMenu()), closeTrackContextMenu],
     [state.header.open, headerCallbacks.close],
     [audioQualityMenu, playbackCallbacks.qualityClose],

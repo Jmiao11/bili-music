@@ -296,8 +296,6 @@ test("安卓上没做完的功能点到时说明，不发命令", async t => {
   const sent = () => h.calls.map(call => call.command).filter(command => /prepare_audio|account_qr|sync_now|save_sync|test_sync|set_sync|export_|import_|choose_background|save_playback_state|check_for_update|cache_track|record_play/.test(command));
   const says = async (selector: string, text: RegExp) => { h.notice.clearPlaybackNotice(); await h.tap(selector); assert.match(notice(), text, selector); };
   await h.tap('[data-tab="me"]');
-  await says(".me-account .ds-hit", /还不能登录/);
-  assert.equal(h.store.getState().account.dialogOpen, false);
   await h.tap('.me-settings [data-settings-category="sync"]');
   await says("#save-sync-config-button", /还不能云同步/);
   await h.tap(".mobile-back");
@@ -312,6 +310,40 @@ test("安卓上没做完的功能点到时说明，不发命令", async t => {
   const before = bars().length;
   h.store.actions.settings.setTheme("light"); await h.microtasks();
   assert.deepEqual(bars().slice(before), [true]);
+});
+
+test("安卓上用 B 站登录页登录，没有二维码，中途关掉不算错误", async t => {
+  const h = await phone(t, true), logins: ReturnType<typeof deferred>[] = [];
+  const view: CommandContract.AccountStatusView = { generation: 1, status: "authenticated", health: "ok", notice: null, activePlaybackSource: "account", cookiesFileState: "missing", checkedAt: 1,
+    profile: { mid: 42, uname: "合成用户", avatarUrl: "", level: 5, levelExp: null, levelMinExp: null, levelNextExp: null, coins: 1, seniorMember: false, vipActive: true, vipType: 1, vipLabel: null, vipTheme: null, vipDueDate: null } };
+  h.reply(async (command, args) => {
+    if (command === "account_web_login") { const login = deferred(); logins.push(login); return login.promise; }
+    return settingsReply(command, args);
+  });
+  const button = () => h.find<HTMLButtonElement>("#account-web-login");
+  const settle = async () => { await h.microtasks(); await nextDomEventTurn(); };
+  await h.tap('[data-tab="me"]');
+  await h.tap(".me-account .ds-hit");
+  assert.equal(h.find("#account-qr-stage"), null);
+  assert.doesNotMatch(h.find("#account-dialog")!.textContent!, /扫码|二维码/);
+  assert.equal(logins.length, 0, "先说明，点了按钮才打开登录页");
+  await h.tap("#account-web-login");
+  assert.equal(button()?.disabled, true);
+  logins[0].resolve(null); await settle();
+  assert.equal(button()?.disabled, false);
+  assert.equal(h.find("#account-login-status"), null);
+  await h.tap("#account-web-login");
+  logins[1].reject(new Error("网络异常，没能确认登录，请重试")); await settle();
+  assert.match(h.find("#account-login-status")!.textContent!, /没能确认登录/);
+  await h.tap("#account-web-login");
+  logins[2].resolve(view); await settle();
+  assert.equal(h.find("#account-dialog-nickname")?.textContent, "合成用户");
+  assert.doesNotMatch(h.find("#account-dialog")!.textContent!, /Hi-Res|钥匙串/, "播放仍是游客音质");
+  assert.equal(h.calls.some(call => /account_qr/.test(call.command)), false);
+  // 没联网时账号还在，不能让人以为要重新登录。
+  h.store.actions.account.applyView({ ...view, profile: null, notice: "网络异常，暂未能刷新账号状态" }); await settle();
+  assert.equal(button(), null);
+  assert.match(h.find(".me-account-copy")!.textContent!, /已登录 B 站/);
 });
 
 test("安卓上播放只发指令，队列、进度和歌名以播放服务推来的为准", async t => {
@@ -334,7 +366,7 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
   assert.equal(h.store.getState().playbackQueue.queue.length, 0, "播放服务还没答应之前不显示成正在播放");
   // 播放服务开始播这一首。
   const at = Date.now();
-  const state = { queueRevision: 1, journalSeq: 0, phase: "playing", playWhenReady: true, positionMs: 5000, durationMs: 200_000, at, speed: 1, bvid: songs[1].bvid, cid: 7, notice: null } as const;
+  const state = { queueRevision: 1, journalSeq: 0, phase: "playing", playWhenReady: true, positionMs: 5000, durationMs: 200_000, at, speed: 1, bvid: songs[1].bvid, cid: 7, notice: null, frozenAt: null } as const;
   const queue = { ...h.store.getState().playbackQueue, queue: songs, queueSource: "favorites", currentIndex: 1 } as CommandContract.RemoteQueue;
   const push = async (next: CommandContract.RemotePlaybackState) => { h.ipcListeners.get("playback-remote")?.({ payload: next }); await h.microtasks(); await h.microtasks(); };
   snapshot = { state, queue, pages: [{ page: 1, cid: 7, part: "", durationSeconds: 200 }], pagesBvid: songs[1].bvid };
@@ -358,6 +390,21 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
   assert.equal(audio.currentTime, 91);
   await h.tap("#next-button");
   assert.deepEqual(commands().at(-1), { kind: "next" });
+  // 播放中被系统冻结过：说明一次，返回键能关，一周内不再提示。
+  assert.equal(h.find("#frozen-dialog"), null, "没发生过不提示");
+  const paused = { ...state, phase: "paused", playWhenReady: false } as const;
+  await push({ ...paused, at: Date.now() + 6, frozenAt: at });
+  assert.match(h.find("#frozen-dialog")!.textContent!, /为了省电/);
+  h.window.dispatchEvent(new h.window.Event("bili-back", { cancelable: true })); await h.microtasks();
+  assert.equal(h.find("#frozen-dialog"), null);
+  await push({ ...paused, at: Date.now() + 7, frozenAt: at });
+  await push({ ...paused, at: Date.now() + 8, frozenAt: Date.now() + 60_000 });
+  assert.equal(h.find("#frozen-dialog"), null);
+  h.window.localStorage.clear();
+  await push({ ...paused, at: Date.now() + 9, frozenAt: at });
+  await h.tap("#frozen-dialog .library-modal-actions button:last-child");
+  assert.ok(h.calls.some(call => call.command === "open_background_settings"));
+  assert.equal(h.find("#frozen-dialog"), null);
   h.core.removeQueueEntries([0, 3]); await h.microtasks();
   assert.deepEqual(commands().at(-1), { kind: "remove", indexes: [0, 3] });
   // 播放服务自己切到下一首；记录变了就并一次。
@@ -383,7 +430,7 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
 
 test("取快照的时候队列又变了，取完再补取一次", async t => {
   const h = await phone(t, true);
-  const state = { queueRevision: 0, journalSeq: 0, phase: "paused", playWhenReady: false, positionMs: 0, durationMs: 0, at: 1, speed: 1, bvid: songs[0].bvid, cid: null, notice: null } as const;
+  const state = { queueRevision: 0, journalSeq: 0, phase: "paused", playWhenReady: false, positionMs: 0, durationMs: 0, at: 1, speed: 1, bvid: songs[0].bvid, cid: null, notice: null, frozenAt: null } as const;
   const empty = h.store.getState().playbackQueue, waiting: ReturnType<typeof deferred>[] = [];
   const at = (queueRevision: number, count: number): CommandContract.RemotePlaybackSnapshot => ({ state: { ...state, queueRevision }, queue: { ...empty, queue: songs.slice(0, count), queueSource: "favorites", currentIndex: 0 } as CommandContract.RemoteQueue, pages: [], pagesBvid: "" });
   h.reply(async (command, args) => {

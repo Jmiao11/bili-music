@@ -1,7 +1,9 @@
 //! 手机和电脑的分界。公共业务不进这里，只放系统能力和「还没做完」的说明。
 
 pub(crate) const PLAY_LATER: &str = "手机端由系统播放服务负责播放，暂不支持此操作";
+#[cfg(all(mobile, not(target_os = "android")))]
 pub(crate) const LOGIN_LATER: &str = "手机版还不能登录，正在开发";
+const NO_QR: &str = "手机上请用 B 站登录页登录";
 pub(crate) const SYNC_LATER: &str = "手机版还不能云同步，正在开发";
 pub(crate) const FILE_LATER: &str = "手机版还不能导入导出文件，正在开发";
 
@@ -13,7 +15,7 @@ fn unready(command: &str) -> Option<&'static str> {
         | "release_video"
         | "cache_track_audio"
         | "analyze_track_loudness" => PLAY_LATER,
-        "account_qr_generate" | "account_qr_poll" => LOGIN_LATER,
+        "account_qr_generate" | "account_qr_poll" => NO_QR,
         "save_sync_config" | "set_sync_auto_settings" | "test_sync_connection" | "sync_now" => {
             SYNC_LATER
         }
@@ -35,6 +37,15 @@ pub(crate) fn restrict_unready<R: tauri::Runtime>(
         }
         _ => handler(invoke),
     }
+}
+
+/// 去系统里允许后台活动，只有安卓会调用。
+#[tauri::command]
+pub(crate) async fn open_background_settings() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return android::wait("openBackgroundSettings").await;
+    #[cfg(not(target_os = "android"))]
+    Ok(())
 }
 
 /// 状态栏和手势条的图标跟着界面深浅走，电脑上没有。
@@ -77,11 +88,24 @@ pub(crate) mod android {
         unsafe { _exit(0) }
     }
 
-    pub(crate) fn call(command: &str, payload: impl serde::Serialize) -> Result<(), String> {
+    pub(crate) fn call<T: serde::de::DeserializeOwned>(
+        command: &str,
+        payload: impl serde::Serialize,
+    ) -> Result<T, String> {
         SYSTEM
             .get()
             .ok_or("系统组件还没有就绪")?
             .run_mobile_plugin(command, payload)
+            .map_err(|error| error.to_string())
+    }
+
+    /// 要等用户操作完才返回的能力，不能占着线程。
+    pub(crate) async fn wait<T: serde::de::DeserializeOwned>(command: &str) -> Result<T, String> {
+        SYSTEM
+            .get()
+            .ok_or("系统组件还没有就绪")?
+            .run_mobile_plugin_async(command, ())
+            .await
             .map_err(|error| error.to_string())
     }
 

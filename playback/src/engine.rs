@@ -101,7 +101,7 @@ pub enum Command {
     },
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Event {
     Collection {
@@ -168,6 +168,12 @@ pub enum Effect {
     },
     Unload,
     TryNext,
+    Fetch {
+        id: u64,
+    },
+    Preload {
+        url: Option<String>,
+    },
     Publish,
     ScheduleRetry {
         token: u64,
@@ -189,7 +195,7 @@ pub enum Phase {
     Failed,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Undo {
     after: PlaybackQueue,
     pages: Vec<VideoPage>,
@@ -259,7 +265,7 @@ fn valid_indexes(indexes: &[usize], len: usize) -> bool {
         && indexes[indexes.len() - 1] < len
 }
 
-#[derive(Default, Debug, Serialize, Deserialize)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Engine {
     pub queue: PlaybackQueue,
@@ -274,6 +280,9 @@ pub struct Engine {
     pub wanted: bool,
     pub position: u64,
     pub duration: u64,
+    pub frozen_at: Option<u64>,
+    #[serde(skip)]
+    heartbeat: Option<(u64, u64)>,
     pub journal_seq: u64,
     pub seed: u64,
     #[serde(skip)]
@@ -287,7 +296,7 @@ pub struct Engine {
     random_start: bool,
     #[serde(skip)]
     loaded: bool,
-    played: bool,
+    pub(crate) played: bool,
     recorded: bool,
     completed: bool,
     last_position: Option<u64>,
@@ -370,7 +379,24 @@ impl Engine {
     }
     pub fn state(&self, at: u64) -> Value {
         json!({"queueRevision":self.revision,"journalSeq":self.journal_seq,"phase":self.phase,"playWhenReady":self.wanted,
-        "positionMs":self.position,"durationMs":self.duration,"at":at,"speed":1,"bvid":self.bvid(),"cid":self.cid(),"notice":self.notice})
+        "positionMs":self.position,"durationMs":self.duration,"at":at,"frozenAt":self.frozen_at,"speed":1,"bvid":self.bvid(),"cid":self.cid(),"notice":self.notice})
+    }
+    // 先用旧曲的实际进度检查，再用指令执行后的进度作基准，拖动和换歌不计入播放时间。
+    pub fn check_freeze(&mut self, elapsed: u64, position: Option<u64>, now: u64) -> bool {
+        let Some((last, start)) = self.heartbeat else {
+            return false;
+        };
+        let gap = elapsed.saturating_sub(last);
+        let advanced = position.unwrap_or(self.position).saturating_sub(start);
+        if gap >= 30_000 && advanced.saturating_mul(2) < gap {
+            self.frozen_at = Some(now);
+            return true;
+        }
+        false
+    }
+    pub fn heartbeat(&mut self, elapsed: u64) {
+        self.heartbeat =
+            (self.wanted && self.phase != Phase::Interrupted).then_some((elapsed, self.position));
     }
     pub fn snapshot(&self, at: u64) -> Value {
         json!({"state":self.state(at),"queue":self.queue,"pages":self.pages,"pagesBvid":if self.pages.is_empty(){""}else{self.bvid()}})
@@ -710,9 +736,12 @@ impl Engine {
                     }
                 }
                 if matches!(event, Event::Position) {
-                    self.ticks = (self.ticks + 1) % 10;
-                    save = self.ticks % 5 == 0;
-                    self.sample(false, false, &mut out);
+                    save = false;
+                    if self.phase == Phase::Playing {
+                        self.ticks = (self.ticks + 1) % 10;
+                        save = self.ticks % 5 == 0;
+                        self.sample(false, false, &mut out);
+                    }
                 } else if matches!(
                     event,
                     Event::Ended | Event::Paused | Event::Error { .. } | Event::Suppressed
@@ -1345,6 +1374,41 @@ mod tests {
     fn error(e: &mut Engine, class: Failure) -> Vec<Effect> {
         event(e, Event::Error { class })
     }
+    #[test]
+    fn freeze_checks_progress_before_seek_pause_and_track_changes() {
+        let mut e = playlist();
+        pages(&mut e);
+        playing(&mut e);
+        e.heartbeat(0);
+        assert!(!e.check_freeze(29_999, Some(0), 90_000));
+        assert!(!e.check_freeze(30_000, Some(15_000), 10));
+        e.handle(Input::Command(Command::Seek {
+            position_ms: 60_000,
+        }));
+        e.heartbeat(30_000);
+        assert!(!e.check_freeze(60_000, Some(90_000), 1));
+        event(&mut e, Event::Ended);
+        e.heartbeat(60_000);
+        assert_eq!(e.phase, Phase::Loading);
+        assert!(e.check_freeze(90_000, None, 123));
+        e.handle(Input::Command(Command::Pause));
+        e.heartbeat(90_000);
+        assert!(!e.check_freeze(190_000, None, 456));
+        assert_eq!(e.state(0)["frozenAt"], 123);
+        e.handle(Input::Command(Command::Play));
+        playing(&mut e);
+        event(&mut e, Event::Suppressed);
+        e.heartbeat(190_000);
+        assert!(!e.check_freeze(290_000, Some(0), 789));
+        event(&mut e, Event::Gain);
+        e.heartbeat(290_000);
+        assert!(e.check_freeze(320_000, Some(14_999), 42));
+        assert_eq!(e.frozen_at, Some(42));
+        e.handle(Input::Command(Command::Clear));
+        e.heartbeat(320_000);
+        assert!(!e.check_freeze(420_000, None, 900));
+    }
+
     #[test]
     fn shuffle_previous_uses_history_instead_of_adjacent_page() {
         let mut e = playlist();

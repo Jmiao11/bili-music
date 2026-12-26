@@ -54,7 +54,6 @@ function showPlaybackNotice(message: string, { persistent = false, kind = "error
 
 /** 安卓还没做完的功能，做完一项删一项。Rust 的 mobile.rs 也会拒绝对应的命令。 */
 const unfinished = {
-  login: "安卓版还不能登录，正在开发",
   sync: "安卓版还不能云同步，正在开发",
   file: "安卓版还不能导入导出文件，正在开发",
   quality: "安卓版目前只有普通音质，高音质正在开发",

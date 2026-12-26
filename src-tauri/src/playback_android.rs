@@ -209,7 +209,8 @@ fn merge(root: &std::path::Path) -> Result<usize, String> {
 pub(crate) mod android {
     use bili_playback::{
         engine::{Engine, Event, Input},
-        source::{self, Failure, Source},
+        prepare::Preparation,
+        source::{self, Candidates, Failure, Source},
     };
     use bilibili_music_core::{BILIBILI_REFERER, DESKTOP_USER_AGENT};
     use jni::{
@@ -264,6 +265,8 @@ pub(crate) mod android {
         service: store::Service,
         root: PathBuf,
         progress: ProgressFile,
+        preparation: Preparation,
+        response: Option<(Event, Candidates)>,
     }
     impl Playback {
         fn open(root: PathBuf) -> Result<Self, String> {
@@ -288,38 +291,42 @@ pub(crate) mod android {
             for record in records {
                 update_progress(&mut progress, &record.change, record.at)?;
             }
-            CANCEL.send_replace(service.engine.token);
+            CANCEL.send_replace(0);
             Ok(Self {
                 service,
                 root,
                 progress,
+                preparation: Preparation::default(),
+                response: None,
             })
         }
 
-        fn handle(&mut self, input: Input) -> String {
+        fn save(&mut self) {
+            if self.service.save(&self.root).is_err() {
+                self.service
+                    .engine
+                    .message("无法保存播放队列和记录，请检查存储空间", true);
+            }
+        }
+
+        fn handle(&mut self, input: Option<Input>, elapsed: u64, frozen: bool) -> String {
             let engine = &mut self.service.engine;
-            let old = engine.token;
-            if matches!(
-                input,
-                Input::Command(_)
-                    | Input::Player {
-                        event: Event::Pages { .. } | Event::Ended | Event::Error { .. },
-                        ..
-                    }
-            ) {
-                engine.remembered = self
-                    .progress
+            let effects = self.preparation.handle(engine, input, elapsed, |bvid| {
+                self.progress
                     .videos
-                    .get(&engine.bvid().to_ascii_lowercase())
+                    .get(&bvid.to_ascii_lowercase())
                     .map(|v| {
                         serde_json::from_value(serde_json::json!(v))
                             .expect("进度字段须与资料库一致")
-                    });
+                    })
+            });
+            engine.heartbeat(elapsed);
+            let id = self.preparation.pending_id();
+            if *CANCEL.borrow() != id {
+                self.response = None;
+                CANCEL.send_replace(id);
             }
-            let effects = engine.handle(input);
-            if old != engine.token {
-                CANCEL.send_replace(engine.token);
-            }
+            let mut save = frozen;
             let mut player = Vec::new();
             for effect in effects {
                 match effect {
@@ -331,15 +338,15 @@ pub(crate) mod android {
                             self.service.record(change, at);
                         }
                     }
-                    Effect::Save => {
-                        if self.service.save(&self.root).is_err() {
-                            self.service
-                                .engine
-                                .message("无法保存播放队列和记录，请检查存储空间", true);
-                        }
-                    }
+                    Effect::Save => save = true,
                     other => player.push(other),
                 }
+            }
+            if save {
+                self.save();
+            }
+            if frozen && !player.iter().any(|e| matches!(e, Effect::Publish)) {
+                player.push(Effect::Publish);
             }
             output(&self.service.engine, json!(player))
         }
@@ -416,39 +423,60 @@ pub(crate) mod android {
         token: i64,
         position: i64,
         duration: i64,
+        elapsed: i64,
     ) -> jstring {
         let data = String::from(env.get_string(&data).unwrap());
         let mut service = SERVICE.lock().unwrap();
         let Some(playback) = service.as_mut() else {
             return std::ptr::null_mut();
         };
+        let elapsed = elapsed as u64;
         let engine = &mut playback.service.engine;
+        let frozen = engine.check_freeze(elapsed, position.try_into().ok(), now());
         if data == "snapshot" {
+            if position >= 0 {
+                engine.position = position as u64;
+            }
+            engine.heartbeat(elapsed);
+            if frozen {
+                playback.save();
+            }
             return env
-                .new_string(engine.snapshot(now()).to_string())
+                .new_string(playback.service.engine.snapshot(now()).to_string())
                 .unwrap()
                 .into_raw();
         }
-        let input = if token < 0 {
+        let input = if data == "resolved" && token > 0 {
+            if playback.preparation.pending_id() != token as u64 {
+                return std::ptr::null_mut();
+            }
+            let (event, alternatives) = playback.response.take().unwrap();
+            if position >= 0 {
+                engine.position = position as u64;
+            }
+            playback.preparation.finish(event, alternatives, elapsed)
+        } else if token < 0 {
             let Some(command) = engine.parse_command(&data) else {
                 return std::ptr::null_mut();
             };
             if position >= 0 {
                 engine.position = position as u64;
             }
-            Input::Command(command)
+            Some(Input::Command(command))
         } else {
             let Ok(event) = serde_json::from_str(&data) else {
                 return std::ptr::null_mut();
             };
-            Input::Player {
+            Some(Input::Player {
                 token: token as u64,
                 event,
                 position_ms: position.try_into().ok(),
                 duration_ms: duration.try_into().ok(),
-            }
+            })
         };
-        env.new_string(playback.handle(input)).unwrap().into_raw()
+        env.new_string(playback.handle(input, elapsed, frozen))
+            .unwrap()
+            .into_raw()
     }
 
     #[no_mangle]
@@ -466,21 +494,25 @@ pub(crate) mod android {
 
     #[no_mangle]
     pub extern "system" fn Java_com_bili_music_PlaybackCore_resolve(
-        mut env: JNIEnv,
+        _: JNIEnv,
         _: JObject,
-        token: i64,
-        bvid: JString,
-        cid: i64,
-        collection_id: i64,
-        backup: jni::sys::jboolean,
-    ) -> jstring {
+        id: i64,
+    ) -> jni::sys::jboolean {
         static IO: LazyLock<tokio::runtime::Runtime> = LazyLock::new(super::playback_runtime);
         static SOURCE: LazyLock<Mutex<Option<Source>>> = LazyLock::new(Default::default);
-        let bvid = String::from(env.get_string(&bvid).unwrap());
+        let id = id as u64;
         let mut cancel = CANCEL.subscribe();
-        if *cancel.borrow_and_update() != token as u64 {
-            return std::ptr::null_mut();
+        if *cancel.borrow_and_update() != id {
+            return 0;
         }
+        let Some((job, alternatives)) = SERVICE
+            .lock()
+            .unwrap()
+            .as_mut()
+            .and_then(|p| p.preparation.job(id))
+        else {
+            return 0;
+        };
         let mut source = SOURCE.lock().unwrap();
         let request = async {
             if source.is_none() {
@@ -501,40 +533,24 @@ pub(crate) mod android {
                 };
                 *source = Some(guest);
             }
-            let guest = source.as_mut().unwrap();
-            if backup != 0 {
-                guest
-                    .next_candidate()
-                    .await
-                    .map(|url| Event::Resolved { url })
-            } else if collection_id > 0 {
-                match guest.collection(&bvid, collection_id as u64).await {
-                    Ok(data) => Ok(Event::Collection { data: Some(data) }),
-                    Err(Failure::Restricted) => Err(Failure::Restricted),
-                    Err(_) => Ok(Event::Collection { data: None }),
-                }
-            } else if cid > 0 {
-                guest
-                    .audio(&bvid, cid as u64)
-                    .await
-                    .map(|url| Event::Resolved { url })
-            } else {
-                guest
-                    .pages(&bvid)
-                    .await
-                    .map(|(pages, metadata)| Event::Pages { pages, metadata })
-            }
+            job.fetch(source.as_mut().unwrap(), alternatives).await
         };
         let result = IO.block_on(async {
             tokio::select! {
                 _=cancel.changed()=>None,
-                result=request=>Some(result.unwrap_or_else(|class|Event::Error{class})),
+                result=request=>Some(result.unwrap_or_else(|class|(Event::Error{class}, Candidates::default()))),
             }
         });
-        match result {
-            Some(event) => env.new_string(json!(event).to_string()).unwrap().into_raw(),
-            None => std::ptr::null_mut(),
-        }
+        let Some(response) = result else { return 0 };
+        let mut service = SERVICE.lock().unwrap();
+        let Some(playback) = service
+            .as_mut()
+            .filter(|p| p.preparation.pending_id() == id)
+        else {
+            return 0;
+        };
+        playback.response = Some(response);
+        1
     }
 }
 

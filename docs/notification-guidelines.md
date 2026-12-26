@@ -31,6 +31,8 @@
 
 除此之外，非播放器模块不得直接调用 `showPlaybackNotice()`，也不得复制其 DOM、样式或计时逻辑。确有跨页面、跨窗口的通用反馈需求时，先提出设计并同步更新本文件、统一入口和测试，再接入业务模块。未经单独设计和用户明确选择，不使用操作系统通知，也不因普通提醒唤起、抢焦点或恢复隐藏窗口。
 
+安卓发现播放被系统冻结过时，用 `PlaybackFrozenDialog` 说明一次并给出「去系统设置」，关掉后一周内不再出现。
+
 ## 当前统一入口
 
 播放器域的唯一入口是 `ui/features/playback/playback-notice.ts` 中的 `showPlaybackNotice()`，复用已有 `#playback-notice`，不新建第二套 toast。边界和普通成功反馈**必须**显式传入 `showPlaybackNotice(message, { kind: "info" })`；该函数默认 `kind: "error"`，不得依赖默认值发送普通提示。

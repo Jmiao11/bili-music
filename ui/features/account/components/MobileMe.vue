@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import Icon from "../../../app/components/Icon.vue";
+import { isAndroid } from "../../../platform/viewport.ts";
 import type { PageCallbacks } from "../../../app/root-controls.ts";
 import type { ShellProjection } from "../../../app/shell-projection.ts";
 import DsHit from "../../../shared/DsHit.vue";
@@ -17,8 +18,10 @@ const account = computed(() => props.snapshot.account);
 const profile = computed(() => account.value.status === "authenticated" ? account.value.profile : null);
 const avatarFailed = ref(false);
 watch(() => profile.value?.avatarUrl, () => { avatarFailed.value = false; });
+/** 没联网时账号还在，只是读不到资料。 */
+const waiting = computed(() => account.value.status === "authenticated" && !profile.value);
 const accountNote = computed(() => profile.value ? [`LV${profile.value.level}`, profile.value.vipActive ? profile.value.vipLabel || "大会员" : "普通会员"].join(" · ")
-  : account.value.status === "expired" ? "登录已失效，点这里重新登录" : "更高音质、收藏夹和关注的新作");
+  : waiting.value ? "还没读到账号资料" : account.value.status === "expired" ? "登录已失效，点这里重新登录" : isAndroid() ? "收藏夹、点赞投币和关注的新作" : "更高音质、收藏夹和关注的新作");
 const numbers = computed(() => [
   { label: "我喜欢的", value: props.snapshot.library.favorites.length, open: props.callbacks.openFavorites },
   { label: "歌单", value: props.snapshot.library.playlists.length, open: props.callbacks.openPlaylists },
@@ -39,12 +42,12 @@ function current(id: SettingsCategory): string {
 <template>
   <h1 class="ds-page-title">我的</h1>
   <section class="me-account">
-    <DsHit :label="profile ? `个人中心，${profile.uname}` : '登录 B 站'" @click="onAccount" />
+    <DsHit :label="profile ? `个人中心，${profile.uname}` : waiting ? '已登录 B 站' : '登录 B 站'" @click="onAccount" />
     <span class="me-avatar" aria-hidden="true">
       <img v-if="profile?.avatarUrl && !avatarFailed" :src="profile.avatarUrl" alt="" referrerpolicy="no-referrer" @error="avatarFailed = true" />
       <Icon v-else :name="account.status === 'expired' ? 'warning' : 'account'" />
     </span>
-    <span class="me-account-copy"><strong class="ds-section">{{ profile?.uname ?? "登录 B 站" }}</strong><small class="ds-caption">{{ accountNote }}</small></span>
+    <span class="me-account-copy"><strong class="ds-section">{{ profile?.uname ?? (waiting ? "已登录 B 站" : "登录 B 站") }}</strong><small class="ds-caption">{{ accountNote }}</small></span>
     <Icon name="enter" />
   </section>
   <ul class="me-numbers">

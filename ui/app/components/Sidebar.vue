@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
+import { isAndroid } from "../../platform/viewport.ts";
 import type { SidebarPresentation } from "../shell-stages.ts";
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
 import type { ShellProjection } from "../shell-projection.ts";
@@ -26,7 +27,7 @@ function accountTitle(): string {
       : props.account.profile.uname;
   }
   if (props.account.status === "expired") return "登录状态已失效，点击重新登录";
-  return "扫码登录 B 站账号";
+  return isAndroid() ? "登录 B 站账号" : "扫码登录 B 站账号";
 }
 </script>
 <template>

@@ -190,6 +190,8 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `create_imported_playlist` | `Playlist` | DTO；`playlist.json`；不需要额外 fixture |
 | `set_taskbar_playback_state` | `null` | null；不需要额外 fixture |
 | `playback_remote`、`playback_snapshot`、`playback_watch`、`merge_playback_journal` | 见 `RemotePlaybackSnapshot` | 只有安卓会调用，电脑上返回错误；状态由事件 `playback-remote` 推送 |
+| `account_web_login` | `AccountStatusView 或 null` | 打开 B 站登录页并等它结束，中途关掉返回 null；只有安卓能用，电脑上返回错误 |
+| `open_background_settings` | `null` | 打开系统的后台管理页，只有安卓会调用 |
 | `set_system_bars` | `null` | 状态栏和手势条图标的深浅，只有安卓会调用；不需要额外 fixture |
 | `open_mini_player` | `null` | null；不需要额外 fixture |
 | `mini_player_ready` | `null` | null；不需要额外 fixture |
