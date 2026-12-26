@@ -1,3 +1,5 @@
+#[cfg(target_os = "android")]
+use crate::audio_cache::android as cache;
 use serde_json::Value;
 
 #[cfg(any(target_os = "android", test))]
@@ -61,7 +63,7 @@ pub(crate) async fn merge_playback_journal() -> Result<Value, String> {
 #[cfg(any(target_os = "android", test))]
 use crate::{
     library::{
-        self, history,
+        self, favorites, history,
         playback_progress::{self, ProgressChange, ProgressFile},
         sync::meta,
         unavailable,
@@ -86,7 +88,7 @@ fn update_progress(progress: &mut ProgressFile, change: &Change, at: u64) -> Res
 #[cfg(any(target_os = "android", test))]
 fn valid_change(change: &Change) -> bool {
     match change {
-        Change::Played { track, .. } => {
+        Change::Favorite { track, .. } | Change::Played { track, .. } => {
             library::normalize_bvid(&track.bvid).is_ok()
                 && serde_json::from_value::<library::TrackSnapshotInput>(serde_json::json!(track))
                     .is_ok()
@@ -100,7 +102,7 @@ fn valid_change(change: &Change) -> bool {
 }
 
 #[cfg(any(target_os = "android", test))]
-fn merge(root: &std::path::Path) -> Result<usize, String> {
+pub(crate) fn merge(root: &std::path::Path) -> Result<usize, String> {
     let guard = &storage::lock_storage()?;
     storage::recover_staged_commit(guard, root)?;
     let records = store::unmerged(root, library::now_millis_u64(), valid_change)
@@ -110,21 +112,49 @@ fn merge(root: &std::path::Path) -> Result<usize, String> {
     };
     let mut files = Vec::new();
     let mut history = None;
+    let mut favorites: Option<favorites::FavoritesFile> = None;
+    let mut clock = None;
     let mut progress = None;
     let unavailable = root.join("unavailable-tracks.json");
     let scratch = root.join(".playback-unavailable.tmp");
     let mut marks = false;
     let io = |_: std::io::Error| "无法暂存失效视频标记".to_owned();
     for record in &records {
+        if matches!(
+            record.change,
+            Change::Played { .. } | Change::Favorite { .. }
+        ) && clock.is_none()
+        {
+            clock = Some(meta::read_sync_meta_at(
+                guard,
+                &root.join(library::SYNC_META_FILE),
+            )?);
+        }
         match &record.change {
+            Change::Favorite { track, liked } => {
+                if favorites.is_none() {
+                    favorites = Some(library::read_json_or_default(
+                        guard,
+                        &root.join("favorites.json"),
+                    )?);
+                }
+                let file = favorites.as_mut().unwrap();
+                if file.items.iter().any(|item| item.is_video(&track.bvid)) != *liked {
+                    let input = serde_json::from_value(serde_json::json!(track))
+                        .map_err(|_| "无效的收藏记录")?;
+                    let clock = clock.as_mut().unwrap();
+                    let ts = clock.tick_at(record.at);
+                    favorites::apply_toggle(file, clock, &track.bvid, input, ts)?;
+                }
+            }
             Change::Played { track, page } => {
                 if history.is_none() {
-                    history = Some((
-                        history::read_play_history_at(guard, &root.join("play-history.json"))?,
-                        meta::read_sync_meta_at(guard, &root.join(library::SYNC_META_FILE))?,
-                    ));
+                    history = Some(history::read_play_history_at(
+                        guard,
+                        &root.join("play-history.json"),
+                    )?);
                 }
-                let (history, clock) = history.as_mut().unwrap();
+                let history = history.as_mut().unwrap();
                 let input = serde_json::from_value(serde_json::json!(track))
                     .map_err(|_| "无效的播放记录")?;
                 history::apply_play(
@@ -132,7 +162,7 @@ fn merge(root: &std::path::Path) -> Result<usize, String> {
                     library::normalize_bvid(&track.bvid)?,
                     input,
                     (Some(page.cid), Some(page.page), Some(page.part.clone())),
-                    clock.tick_at(record.at).to_string(),
+                    clock.as_mut().unwrap().tick_at(record.at).to_string(),
                 );
             }
             Change::Progress { .. } | Change::ClearProgress => {
@@ -183,12 +213,19 @@ fn merge(root: &std::path::Path) -> Result<usize, String> {
             serde_json::to_vec(&progress).map_err(encode)?,
         ));
     }
-    let played = history.is_some();
-    if let Some((history, clock)) = history {
+    let dirty = clock.is_some();
+    if let Some(favorites) = favorites {
+        let bytes = serde_json::to_vec(&favorites).map_err(encode)?;
+        library::validate_json_bytes::<favorites::FavoritesFile>("favorites.json", &bytes)?;
+        files.push(("favorites.json".into(), bytes));
+    }
+    if let Some(clock) = clock {
         files.push((
             library::SYNC_META_FILE.into(),
             serde_json::to_vec(&clock).map_err(encode)?,
         ));
+    }
+    if let Some(history) = history {
         files.push((
             "play-history.json".into(),
             serde_json::to_vec(&history).map_err(encode)?,
@@ -199,16 +236,27 @@ fn merge(root: &std::path::Path) -> Result<usize, String> {
         serde_json::to_vec(&store::Cursor { seq: last.seq }).map_err(encode)?,
     ));
     storage::staged_commit(guard, root, &files)?;
-    if played {
+    if dirty {
         meta::notify_library_dirty();
     }
     Ok(records.len())
 }
 
+#[cfg(any(target_os = "android", test))]
+fn liked(root: &std::path::Path, bvid: &str) -> Result<bool, String> {
+    if let Some(value) = store::pending_like(root, bvid).map_err(|_| "无法读取收藏记录")? {
+        return Ok(value);
+    }
+    let guard = storage::lock_storage()?;
+    let file: favorites::FavoritesFile =
+        library::read_json_or_default(&guard, &root.join("favorites.json"))?;
+    Ok(file.items.iter().any(|item| item.is_video(bvid)))
+}
+
 #[cfg(target_os = "android")]
 pub(crate) mod android {
     use bili_playback::{
-        engine::{Engine, Event, Input},
+        engine::{Command, Engine, Event, Input},
         prepare::Preparation,
         source::{self, Candidates, Failure, Source},
     };
@@ -254,6 +302,8 @@ pub(crate) mod android {
 
     // 以下入口只在播放进程调用。网络任务不持有引擎锁，暂停和切歌无需等待取流。
     static SERVICE: Mutex<Option<Playback>> = Mutex::new(None);
+    static IO: LazyLock<tokio::runtime::Runtime> = LazyLock::new(super::playback_runtime);
+    static SOURCE: LazyLock<Mutex<Option<Source>>> = LazyLock::new(Default::default);
     static CANCEL: LazyLock<tokio::sync::watch::Sender<u64>> =
         LazyLock::new(|| tokio::sync::watch::channel(0).0);
 
@@ -267,6 +317,7 @@ pub(crate) mod android {
         progress: ProgressFile,
         preparation: Preparation,
         response: Option<(Event, Candidates)>,
+        account: Option<(u64, String)>,
     }
     impl Playback {
         fn open(root: PathBuf) -> Result<Self, String> {
@@ -298,6 +349,7 @@ pub(crate) mod android {
                 progress,
                 preparation: Preparation::default(),
                 response: None,
+                account: None,
             })
         }
 
@@ -395,7 +447,10 @@ pub(crate) mod android {
         dir: JString,
     ) -> jstring {
         let dir = String::from(env.get_string(&dir).unwrap());
+        crate::diagnostics::PLAYBACK.store(true, std::sync::atomic::Ordering::Relaxed);
         bilibili_music_core::set_user_data_base(dir.into());
+        // 和 Media3 初始化并行读取本机证书，首次取流不再串行遍历证书目录。
+        IO.spawn_blocking(crate::http::system_roots);
         let mut service = SERVICE.lock().unwrap();
         let mut result = match crate::library::library_root().and_then(Playback::open) {
             Ok(playback) => {
@@ -433,6 +488,28 @@ pub(crate) mod android {
         let elapsed = elapsed as u64;
         let engine = &mut playback.service.engine;
         let frozen = engine.check_freeze(elapsed, position.try_into().ok(), now());
+        if token >= 0 && matches!(data.as_str(), "like" | "unlike") {
+            let Some(track) = engine
+                .queue
+                .active_track()
+                .filter(|_| engine.token == token as u64)
+                .cloned()
+            else {
+                return std::ptr::null_mut();
+            };
+            playback.service.record(
+                store::Change::Favorite {
+                    track,
+                    liked: data == "like",
+                },
+                now(),
+            );
+            playback.save();
+            return env
+                .new_string(output(&playback.service.engine, json!([Effect::Publish])))
+                .unwrap()
+                .into_raw();
+        }
         if data == "snapshot" {
             if position >= 0 {
                 engine.position = position as u64;
@@ -455,6 +532,14 @@ pub(crate) mod android {
                 engine.position = position as u64;
             }
             playback.preparation.finish(event, alternatives, elapsed)
+        } else if data == "accountChanged" {
+            Some(Input::Command(Command::AccountChanged))
+        } else if data == "accountUnavailable" {
+            engine.message("登录凭据无法读取，已改用游客音质", true);
+            return env
+                .new_string(output(engine, json!([Effect::Publish])))
+                .unwrap()
+                .into_raw();
         } else if token < 0 {
             let Some(command) = engine.parse_command(&data) else {
                 return std::ptr::null_mut();
@@ -480,6 +565,31 @@ pub(crate) mod android {
     }
 
     #[no_mangle]
+    pub extern "system" fn Java_com_bili_music_PlaybackCore_liked(
+        _: JNIEnv,
+        _: JObject,
+        token: i64,
+    ) -> i32 {
+        let (root, bvid) = {
+            let service = SERVICE.lock().unwrap();
+            let Some(playback) = service
+                .as_ref()
+                .filter(|p| p.service.engine.token == token as u64)
+            else {
+                return -1;
+            };
+            (
+                playback.root.clone(),
+                playback.service.engine.bvid().to_owned(),
+            )
+        };
+        match super::liked(&root, &bvid) {
+            Ok(value) => i32::from(value),
+            Err(_) => -1,
+        }
+    }
+
+    #[no_mangle]
     pub extern "system" fn Java_com_bili_music_PlaybackCore_http(
         env: JNIEnv,
         _: JObject,
@@ -493,24 +603,47 @@ pub(crate) mod android {
     }
 
     #[no_mangle]
+    pub extern "system" fn Java_com_bili_music_PlaybackCore_account(
+        mut env: JNIEnv,
+        _: JObject,
+        value: JString,
+    ) -> jni::sys::jboolean {
+        let account = if value.is_null() {
+            None
+        } else {
+            crate::account::playback_credentials(&String::from(env.get_string(&value).unwrap()))
+        };
+        let uid = account.as_ref().map(|(uid, _)| *uid);
+        if let Some(source) = SOURCE.lock().unwrap().as_mut() {
+            source.expired = false;
+        }
+        if let Some(playback) = SERVICE.lock().unwrap().as_mut() {
+            playback.account = account;
+        }
+        super::cache::account_changed(uid);
+        (value.is_null() || uid.is_some()).into()
+    }
+
+    #[no_mangle]
     pub extern "system" fn Java_com_bili_music_PlaybackCore_resolve(
         _: JNIEnv,
         _: JObject,
         id: i64,
     ) -> jni::sys::jboolean {
-        static IO: LazyLock<tokio::runtime::Runtime> = LazyLock::new(super::playback_runtime);
-        static SOURCE: LazyLock<Mutex<Option<Source>>> = LazyLock::new(Default::default);
         let id = id as u64;
         let mut cancel = CANCEL.subscribe();
         if *cancel.borrow_and_update() != id {
             return 0;
         }
-        let Some((job, alternatives)) = SERVICE
-            .lock()
-            .unwrap()
-            .as_mut()
-            .and_then(|p| p.preparation.job(id))
-        else {
+        let Some((job, alternatives, account)) = SERVICE.lock().unwrap().as_mut().and_then(|p| {
+            let (job, alternatives) = p.preparation.job(id)?;
+            let account = if job.needs_account() {
+                p.account.clone()
+            } else {
+                None
+            };
+            Some((job, alternatives, account))
+        }) else {
             return 0;
         };
         let mut source = SOURCE.lock().unwrap();
@@ -533,7 +666,9 @@ pub(crate) mod android {
                 };
                 *source = Some(guest);
             }
-            job.fetch(source.as_mut().unwrap(), alternatives).await
+            let source = source.as_mut().unwrap();
+            let (account_uid, cookie) = account.filter(|_| !source.expired).unzip();
+            super::cache::fetch(job, source, alternatives, cookie.as_deref(), account_uid).await
         };
         let result = IO.block_on(async {
             tokio::select! {
@@ -564,6 +699,48 @@ mod tests {
         thread,
         time::Duration,
     };
+
+    #[test]
+    fn notification_likes_merge_once_with_the_cursor_and_tombstone() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let (mut service, _) = store::Service::open(&root, 1).unwrap();
+        let at = 1_790_000_000_000;
+        for (offset, liked) in [true, true, false].into_iter().enumerate() {
+            service.record(
+                Change::Favorite {
+                    track: Track {
+                        bvid: "BV1234567890".into(),
+                        ..Default::default()
+                    },
+                    liked,
+                },
+                at + offset as u64,
+            );
+            service.save(&root).unwrap();
+            assert_eq!(super::liked(&root, "BV1234567890").unwrap(), liked);
+            assert_eq!(merge(&root).unwrap(), 1);
+            assert_eq!(merge(&root).unwrap(), 0);
+            assert_eq!(super::liked(&root, "BV1234567890").unwrap(), liked);
+            let read = |name: &str| {
+                serde_json::from_slice::<serde_json::Value>(
+                    &std::fs::read(root.join(name)).unwrap(),
+                )
+                .unwrap()
+            };
+            assert_eq!(
+                read("favorites.json")["items"].as_array().unwrap().len(),
+                usize::from(liked)
+            );
+            assert_eq!(
+                read("sync-meta.json")["tombstones"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                usize::from(!liked)
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn merge_skips_corrupt_rows_and_never_recounts_after_a_bad_cursor() {

@@ -218,6 +218,8 @@ window.__TAURI__ = {
   dpi: { PhysicalPosition: class { x: number; y: number; constructor(x: number, y: number) { this.x = x; this.y = y; } }, LogicalSize: class { width: number; height: number; constructor(width: number, height: number) { this.width = width; this.height = height; } } },
 } as unknown as Window["__TAURI__"];
 
+// 这个脚本先于应用运行；带上 touch 就按触屏系统的样子显示，不然是电脑的窄窗口。
+if (options.has("touch")) document.documentElement.dataset.touch = "";
 const theme = options.get("theme");
 if (theme) localStorage.setItem("bilibili-music.theme", theme);
 if (theme === "image") localStorage.setItem("bilibili-music.background-path", wallpaper.path);

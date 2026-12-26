@@ -75,7 +75,11 @@ function fullBox(width: number, height: number, { ratio, words, video, shown, sh
     return at(Math.min(width, height * ratio), .5, upright ? .42 : .5, 0);
   }
   if (video) return at(Math.min(width * (upright ? .84 : .56), height * .54 * ratio, sharp), .5, upright ? .42 : .45, 18);
-  if (upright) return at(Math.min(width - 48, height * .42 * ratio, sharp), .5, words ? .3 : .44, 18);
+  if (upright) {
+    // 上面留出歌名的位置。
+    const y = words ? .3 : .44, room = Math.max(height * .25, Math.min(height * .42, (height * y - 112) * 2));
+    return at(Math.min(width - 48, room * ratio, sharp), .5, y, 18);
+  }
   return words ? at(Math.min(width * .4, height * .64 * ratio, sharp), .27, .5, 18) : at(Math.min(width * .64, height * .7 * ratio, sharp), .5, .48, 18);
 }
 

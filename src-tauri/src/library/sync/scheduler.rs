@@ -131,7 +131,9 @@ pub(super) struct SyncStatusEvent {
 }
 
 struct Schedule {
-    check_at: Instant,
+    // 电脑定时检查，安卓仅在前台打开或资料变化后检查。
+    foreground: Option<bool>,
+    check_at: Option<Instant>,
     dirty_at: Option<Instant>,
     retry_at: Option<Instant>,
     failures: usize,
@@ -150,15 +152,13 @@ impl Schedule {
         self.error = None;
     }
 
-    fn deadline(&self) -> Instant {
-        self.retry_at.unwrap_or_else(|| {
-            self.dirty_at
-                .map_or(self.check_at, |dirty| dirty.min(self.check_at))
-        })
+    fn deadline(&self) -> Option<Instant> {
+        self.retry_at
+            .or_else(|| self.dirty_at.into_iter().chain(self.check_at).min())
     }
 
     fn automatic_enabled(&self, view: &SyncConfigView) -> bool {
-        view.configured && view.auto_sync && !self.paused_auth
+        self.foreground != Some(false) && view.configured && view.auto_sync && !self.paused_auth
     }
 
     fn completed(&mut self, now: Instant, result: &Result<(), SyncError>) {
@@ -182,7 +182,7 @@ impl Schedule {
 #[derive(Clone, Copy)]
 struct Work {
     generation: u64,
-    direct: bool,
+    probe: bool,
 }
 
 pub(super) struct Scheduler {
@@ -191,6 +191,7 @@ pub(super) struct Scheduler {
     pub(super) budget: RequestBudget,
     schedule: Mutex<Schedule>,
     last_dirty: Mutex<Option<Instant>>,
+    foreground_change: Mutex<Option<bool>>,
     changed: Notify,
 }
 
@@ -202,7 +203,8 @@ impl Scheduler {
             clock,
             time_origin: (now, now_millis_u64()),
             schedule: Mutex::new(Schedule {
-                check_at: now + STARTUP_SYNC_DELAY,
+                foreground: cfg!(target_os = "android").then_some(true),
+                check_at: Some(now + STARTUP_SYNC_DELAY),
                 dirty_at: None,
                 retry_at: None,
                 failures: 0,
@@ -213,6 +215,7 @@ impl Scheduler {
                 published: None,
             }),
             last_dirty: Mutex::default(),
+            foreground_change: Mutex::default(),
             changed: Notify::new(),
         }
     }
@@ -223,7 +226,18 @@ impl Scheduler {
         self.changed.notify_one();
     }
 
-    fn ingest_dirty(&self, schedule: &mut Schedule) {
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn set_foreground(&self, active: bool) {
+        // 窗口回调不能等待密钥库或存储锁。
+        *self.foreground_change.lock().unwrap() = Some(active);
+        self.changed.notify_one();
+    }
+
+    fn ingest_changes(&self, schedule: &mut Schedule) {
+        if let Some(active) = self.foreground_change.lock().unwrap().take() {
+            schedule.foreground = Some(active);
+            schedule.check_at = active.then(|| self.clock.now() + STARTUP_SYNC_DELAY);
+        }
         if let Some(dirty) = self.last_dirty.lock().unwrap().take() {
             schedule.dirty_at = Some(dirty + AUTO_SYNC_DEBOUNCE);
         }
@@ -254,13 +268,9 @@ impl Scheduler {
         };
         if schedule.automatic_enabled(&view) && self.budget.resumes_at().is_none() {
             let (origin, wall_ms) = self.time_origin;
-            view.next_check_at = Some(
-                wall_ms
-                    + schedule
-                        .deadline()
-                        .saturating_duration_since(origin)
-                        .as_millis() as u64,
-            );
+            view.next_check_at = schedule.deadline().map(|deadline| {
+                wall_ms + deadline.saturating_duration_since(origin).as_millis() as u64
+            });
         }
         view
     }
@@ -296,7 +306,7 @@ impl Scheduler {
         emit: &impl Fn(SyncStatusEvent),
     ) -> Result<SyncConfigView, String> {
         let mut schedule = self.schedule.lock().unwrap();
-        self.ingest_dirty(&mut schedule);
+        self.ingest_changes(&mut schedule);
         let view = save()?;
         let startup = check_soon
             || schedule.paused_auth
@@ -306,12 +316,14 @@ impl Scheduler {
                 .is_some_and(|old| old.configured && old.auto_sync);
         schedule.reset_failure();
         schedule.generation += 1;
-        schedule.check_at = self.clock.now()
-            + if startup {
-                STARTUP_SYNC_DELAY
-            } else {
-                interval(&view)
-            };
+        schedule.check_at = Some(
+            self.clock.now()
+                + if startup || schedule.foreground.is_some() {
+                    STARTUP_SYNC_DELAY
+                } else {
+                    interval(&view)
+                },
+        );
         let view = self.project(view, &mut schedule);
         Self::publish(&mut schedule, &view, false, emit);
         self.changed.notify_one();
@@ -327,13 +339,18 @@ impl Scheduler {
         let mut schedule = self.schedule.lock().unwrap();
         let view = self.current_view(root, credentials, &mut schedule)?;
         Self::publish(&mut schedule, &view, false, emit);
-        if !schedule.automatic_enabled(&view) {
+        // 安卓没有定时轮询。手动上传期间保留新修改的到期时间，等上传结束再处理。
+        if !schedule.automatic_enabled(&view) || (schedule.foreground.is_some() && schedule.syncing)
+        {
             return Ok((None, None));
         }
-        let deadline = self.budget.resumes_at().map_or_else(
-            || schedule.deadline(),
-            |resume| schedule.deadline().max(resume),
-        );
+        let Some(deadline) = schedule.deadline() else {
+            return Ok((None, None));
+        };
+        let deadline = self
+            .budget
+            .resumes_at()
+            .map_or(deadline, |resume| deadline.max(resume));
         let now = self.clock.now();
         if now < deadline {
             return Ok((None, Some(deadline)));
@@ -342,12 +359,12 @@ impl Scheduler {
         if direct {
             schedule.dirty_at = None;
         }
-        schedule.check_at = now + interval(&view);
+        schedule.check_at = schedule.foreground.is_none().then(|| now + interval(&view));
         schedule.retry_at = None;
         Ok((
             Some(Work {
                 generation: schedule.generation,
-                direct,
+                probe: !direct && schedule.foreground.is_none(),
             }),
             None,
         ))
@@ -430,7 +447,7 @@ impl Scheduler {
         updated: &mut bool,
         emit: &impl Fn(SyncStatusEvent),
     ) -> Result<(), SyncError> {
-        let changed = !work.direct && self.remote_changed(root, credentials, work).await?;
+        let changed = work.probe && self.remote_changed(root, credentials, work).await?;
         let account_id = {
             let mut schedule = self.schedule.lock().unwrap();
             let mut view = self.current_view(root, credentials, &mut schedule)?;
@@ -438,7 +455,7 @@ impl Scheduler {
                 return Ok(());
             }
             if schedule.dirty_at.is_some_and(|at| at > self.clock.now())
-                || (!changed && !view.has_pending_changes)
+                || (schedule.foreground.is_none() && !changed && !view.has_pending_changes)
             {
                 return Ok(());
             }
@@ -512,13 +529,14 @@ impl Scheduler {
             self.publish_current(root, credentials, &mut schedule, false, emit);
             schedule.generation
         };
+        let mut updated = false;
         let result = sync_at(
             root,
             credentials,
             &lock,
             &self.budget,
             false,
-            &mut false,
+            &mut updated,
             None,
         )
         .await;
@@ -527,7 +545,10 @@ impl Scheduler {
         if result.is_ok() && schedule.generation == generation {
             schedule.reset_failure();
         }
-        self.publish_current(root, credentials, &mut schedule, false, emit);
+        // 手动成功由前端主动刷新。安卓失败时日志或下载的数据可能已提交。
+        let refresh = schedule.foreground.is_some() && updated && result.is_err();
+        self.publish_current(root, credentials, &mut schedule, refresh, emit);
+        drop(lock);
         self.changed.notify_one();
         result.map_err(|error| error.to_string())
     }
@@ -554,7 +575,7 @@ impl Scheduler {
         credentials: &dyn CredentialStore,
         schedule: &mut Schedule,
     ) -> Result<SyncConfigView, String> {
-        self.ingest_dirty(schedule);
+        self.ingest_changes(schedule);
         Ok(self.project(config::get_config(root, credentials)?, schedule))
     }
 

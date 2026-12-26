@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "./helpers/module-syntax.ts";
 import { TRACK_COLUMN_DEFAULTS, TRACK_COLUMN_LIMITS, TRACK_COLUMNS_KEY, parseTrackColumnWidths, resizeTrackColumn } from "../ui/features/tracks/track-column-state.ts";
 import { effectiveImageMask } from "../ui/features/settings/dynamic-background.ts";
+import { touchMedia, touchSelector } from "../ui/platform/touch-styles.ts";
 
 test("long lists skip offscreen row painting without containing focus rings or insertion lines", () => {
   const strip=(file:string)=>readFileSync(fileURLToPath(new URL(file,import.meta.url)),"utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -89,6 +90,7 @@ test("抽屉低档用同一份像素判定区域前景，互不改变原四区�
   let project: (state: unknown)=>void=()=>{};
   let reads=0;
   const context=vm.createContext({
+    isTouch:()=>false,
     window:{innerWidth:1200,innerHeight:800,Image:class {naturalWidth=1200;naturalHeight=800;async decode() {} }},
     document:{
       documentElement:{dataset:{},style:{setProperty(){}}},
@@ -165,6 +167,25 @@ test("悬浮播放栏优先保证歌曲信息宽度，主滚动区末项可完�
   assert.match(page, /padding: 0 var\(--page-inset\) calc\(var\(--player-height\) \+ var\(--ds-space-8\)\)/);
 });
 
+test("触屏系统只有一个外壳分界，悬停换成按下；电脑的样式表不变", () => {
+  const all = "(min-width: 761px) and (max-width: 980px)";
+  assert.equal(touchMedia("(max-width: 760px)"), "(max-width: 899px)");
+  assert.equal(touchMedia("(min-width: 981px)"), "(min-width: 900px)");
+  assert.equal(touchMedia(all), "(min-width: 900px) and (max-width: 899px)", "没有中间那档");
+  assert.equal(touchMedia("(min-width: 761px)", 599), "(min-width: 600px)", "列表和首页在平板竖屏就用多列");
+  assert.equal(touchMedia("(max-width: 760px) and (max-height: 560px)", 599), "(max-width: 599px) and (max-height: 560px)");
+  assert.equal(touchMedia("(max-width: 1080px)"), "(max-width: 1080px)");
+  assert.equal(touchSelector(".a:hover > .b:not(:hover, .on)"), ".a:active > .b:not(:active, .on)");
+  // 换算靠字面匹配：样式里写了别的分界就会漏掉。
+  const html = readFileSync(new URL("../ui/index.html", import.meta.url), "utf8");
+  assert.match(html, /tablet\.css" media="not all" data-touch-media="\(min-width: 600px\)"/);
+  for (const [, href] of html.matchAll(/href="\.\/([^"]+\.css)"/g)) {
+    if (/tablet|touch/.test(href)) continue;
+    const css = readFileSync(new URL(`../ui/${href}`, import.meta.url), "utf8");
+    for (const [query, width] of css.matchAll(/\((?:min|max)-width: (\d+)px\)/g)) assert.ok(["359", "760", "761", "980", "981", "1080"].includes(width), `${href} 的 ${query}`);
+  }
+});
+
 test("phone layout uses four tabs, one stylesheet and tokens for touch sizes", () => {
   const mobile = readFileSync(new URL("../ui/styles/mobile.css", import.meta.url), "utf8");
   assert.match(mobile, /\.mobile-tabs \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
@@ -175,4 +196,14 @@ test("phone layout uses four tabs, one stylesheet and tokens for touch sizes", (
   assert.match(tracks, /\n\.track-row \{[^}]*height: var\(--ds-row-mobile\);/);
   assert.match(readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8"), /@media \(max-width: 760px\) and \(pointer: coarse\) \{\s*:is\(\.ds-btn, \.ds-ib,[^{]*\{\s*min-width: var\(--ds-touch\);\s*min-height: var\(--ds-touch\);/);
   assert.match(readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8"), /@media \(min-width: 761px\) and \(pointer: coarse\) \{[^@]*::after \{[^}]*inset: min\(0px, calc\(50% - var\(--ds-touch\) \/ 2\)\);/, "平板只扩大点按范围，不撑大控件");
+});
+
+test("开关的轨道和圆钮让出点击，平板直接扩大原生控件的触控区", () => {
+  const css = readFileSync(new URL("../ui/styles/ds-components.css", import.meta.url), "utf8");
+  assert.match(css, /\.ds-switch > span \{[^}]*pointer-events: none;/);
+  const tablet = css.match(/@media \(min-width: 761px\) and \(pointer: coarse\) \{([^@]+)/)?.[1] ?? "";
+  assert.doesNotMatch(tablet, /\.ds-switch[^{}]*::after/);
+  assert.match(tablet, /\.ds-switch \{ --switch-hit: var\(--ds-touch\);/);
+  assert.match(css, /:root\[data-touch\] \.ds-switch \{ --switch-hit: var\(--ds-touch\);/);
+  assert.match(css, /\.ds-switch input \{[^}]*min-width: var\(--switch-hit, 0px\);[^}]*min-height: var\(--switch-hit, 0px\);/);
 });

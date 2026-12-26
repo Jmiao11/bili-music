@@ -103,27 +103,36 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 
 ## 手机端
 
-手机端不是另一套前端。宽度不超过 760px 时，`app/mobile-nav.ts` 开始工作，桌面端它什么都不做，`mobile` 为空，手机专用的组件也不渲染。
+手机端不是另一套前端。触屏系统上和电脑的窄窗口里 `app/mobile-nav.ts` 开始工作；电脑的宽窗口它什么都不做，`mobile` 为空，手机专用的组件也不渲染。
+
+- **两个判断不要混用**，都在 `platform/viewport.ts`：`isMobile()` 是操作方式（页面栈、手势、抽屉），触屏系统一直为真；`isNarrow()` 是版式，只看窗口宽度。组件里要按版式分支的看 `mobile.wide`。
+- **样式只写电脑的分界**（760、980）。触屏系统启动时，`platform/touch-styles.ts` 把它们换成触屏的分界（外壳和播放页 899，`index.html` 里写了 `data-touch-narrow` 的样式表 599），并把 `:hover` 换成 `:active`，之后转屏全由浏览器的媒体查询处理。所以新样式不要用别的宽度分界，也不要在触屏的样式里依赖悬停。`tablet.css` 和 `touch.css` 只在触屏系统载入。
+- **转屏不重建页面。** 横竖屏是同一批节点，只有版式变。滚动位置由 `app/page-anchor.ts` 记住读到的那一处，换完版式在同一帧里放回原来的高度；长列表按行号找，不按像素。
 
 - **当前在哪一页仍由 store 决定。** 导航从快照推出一个「页面键」（`home:ranking`、`playlist:<id>`、`settings:playback`……），再按键的变化维护每一格的页面栈。所以桌面已有的入口（点歌单、去设置、从首页去搜索）不用改，手机上自然变成推入一页。打开某一页也只走已有的入口，见 `app/mobile-routes.ts`。
 - **渲染前留副本。** 几个页面共用同一个 section，动画需要旧页面，所以 `root-mount.ts` 在渲染前调用 `beforeMobileRender`，键要变时复制旧页面。一次操作可能连着提交几次，等这一轮提交完再比较。副本放在 `.page-copies`，不能操作，动画结束就移除。
 - **合集**切走时会关闭，切回来用 `collection.resume` 恢复成离开时的样子，连同原来的版本号（正在播放的高亮靠它认出是同一次打开），不重新请求。版本号会重复出现，所以每次加载另有序号，只认最新一次；离开时没加载完的那一页，请求还在路上就接着等，照样接进播放队列。
 - **动画期间少惊动页面。** 每帧都变的 CSS 变量要注册成不继承，否则整页元素跟着重算；底图这类很长的行内样式用 `v-memo` 或字符串，Vue 每次更新都会重写对象写法的样式。
-- **系统返回键**：安卓的 `MainActivity` 每次发一个 `bili-back` 事件直接问网页，网页关掉了一层就拦下，没拦就退到后台。不靠浏览历史，因为 WebView 会跳过没有点击时加进去的记录。关闭顺序在 `closeTopLayer`；平板横屏没有页面栈，由 `closeWidePage` 回上一级和首页。
+- **系统返回键**：安卓的 `MainActivity` 每次发一个 `bili-back` 事件直接问网页，网页关掉了一层就拦下，没拦就退到后台。不靠浏览历史，因为 WebView 会跳过没有点击时加进去的记录。关闭顺序在 `closeTopLayer`，横竖屏相同。
+- **安全区**：网页在所有宽度都自己留白。`MainActivity` 把状态栏、手势条和系统手势占用的边缘写成 `--safe-*`、`--edge-*`，左右刘海和键盘由它直接让开。
+- **系统字号**：WebView 只放大文字，`platform/text-scale.ts` 量出倍数写成 `--text-scale`，用法见 `mobile.css` 开头。
+- **流畅**：触屏上把宽度查询放在不跟手平移的内部组件上，纯色主题用上下两条渐变代替整页蒙版。虚拟列表每次移动半段预渲染缓冲区，横屏播放页只向飞行封面写动画变量。安卓系统进度由 Media3 发布，网页正常报时时服务心跳只校准时钟。触屏上不做实时模糊，背景图先缩小模糊成一张静态图。样式里慎用 `:has(…) 标签名`：它会让页面上任何文字变化都重算全部同名标签；列表的列宽不用容器单位（`cqi`），否则滚动时每行都重新排版。
 
 | 文件 | 内容 |
 | --- | --- |
-| `platform/viewport.ts` | 手机宽度的唯一判断 |
-| `shared/drag.ts` | 跟手拖动：认准方向再接管，松手给出速度；被系统取消时走 `cancel`，和松手分开 |
+| `platform/viewport.ts` | 触屏系统和版式宽度的唯一判断 |
+| `platform/touch-styles.ts` | 触屏系统上换算样式表的分界和悬停 |
+| `app/page-anchor.ts` | 换版式后保住滚动位置 |
+| `shared/drag.ts` | 跟手拖动：认准方向再接管，松手给出速度；系统手势占用的边缘不接管；被系统取消时走 `cancel`，和松手分开 |
 | `shared/spring.ts` | 弹簧值，`drag` 跟手，`to(目标, 速度)` 接着惯性走 |
 | `shared/sheet.ts` | 底部抽屉：`v-sheet` 处理下拉收起和立即卸载时的退场 |
 | `shared/row-gestures.ts` | 列表左滑和把手排序；排序松手后走列表原有的拖放流程 |
-| `features/immersive/player-sheet.ts` | 播放页展开进度，播放条和播放页推的是同一个值 |
+| `features/immersive/player-sheet.ts` | 播放页展开进度，横竖版共用，播放条和播放页推的是同一个值 |
 | `features/playback/neighbors.ts` | 只读队列，给出说得准的相邻歌曲 |
 
 手势每帧只写 `transform`、`opacity` 和 `clip-path`，几何在手势开始时量一次。
 
-`npm run preview:mobile` 用合成数据打开手机预览，代码在 `scripts/preview/`，不进构建产物。新增命令时，预览里没有准备的命令会报「预览里用不了这个功能」，需要时在 `mock.ts` 里补一条。
+`npm run preview:mobile` 用合成数据打开手机和平板预览，默认按触屏系统显示，也可以换成电脑窄窗口，代码在 `scripts/preview/`，不进构建产物。新增命令时，预览里没有准备的命令会报「预览里用不了这个功能」，需要时在 `mock.ts` 里补一条。
 
 ## 测试结构与守卫
 

@@ -3,6 +3,7 @@ package com.bili.music
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -22,6 +23,11 @@ class BarsArgs {
 }
 
 @InvokeArg
+class FullscreenArgs {
+  var full = false
+}
+
+@InvokeArg
 class UrlArgs {
   lateinit var url: String
 }
@@ -29,6 +35,13 @@ class UrlArgs {
 @InvokeArg
 class AccountArgs {
   lateinit var value: String
+}
+
+@InvokeArg
+class WebDavArgs {
+  lateinit var key: String
+  lateinit var action: String
+  var value: String? = null
 }
 
 /** Rust 需要的系统能力。地址由 Rust 校验过，这里不接受网页直接传入。 */
@@ -44,6 +57,19 @@ class SystemPlugin(private val activity: Activity) : Plugin(activity) {
   fun setBars(invoke: Invoke) {
     val light = invoke.parseArgs(BarsArgs::class.java).light
     activity.runOnUiThread { (activity as? MainActivity)?.setBars(light) }
+    invoke.resolve()
+  }
+
+  @Command
+  fun videoNetwork(invoke: Invoke) {
+    val network = activity.getSystemService(ConnectivityManager::class.java)
+    invoke.resolve(JSObject().apply { put("metered", network.isActiveNetworkMetered) })
+  }
+
+  @Command
+  fun setStageFullscreen(invoke: Invoke) {
+    val full = invoke.parseArgs(FullscreenArgs::class.java).full
+    activity.runOnUiThread { (activity as? MainActivity)?.setStageFullscreen(full) }
     invoke.resolve()
   }
 
@@ -90,6 +116,21 @@ class SystemPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun clearAccount(invoke: Invoke) = vault(invoke, "无法清除登录凭据。") { vault.clear(); null }
+
+  @Command
+  fun webDavPassword(invoke: Invoke) {
+    val args = invoke.parseArgs(WebDavArgs::class.java)
+    vault(invoke, "无法访问 WebDAV 密码，请重新输入。") {
+      require(args.key.matches(Regex("[a-f0-9]{64}")))
+      val store = AccountVault(activity, "webdav-${args.key}")
+      when (args.action) {
+        "read" -> JSObject().apply { put("value", store.read()) }
+        "write" -> { store.write(requireNotNull(args.value)); null }
+        "clear" -> { store.clear(); null }
+        else -> error("未知的凭据操作")
+      }
+    }
+  }
 
   /** 厂商的后台管理页各不相同，也可能不让别的应用打开；打不开就去系统的应用详情页。 */
   @Command

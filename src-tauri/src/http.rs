@@ -14,7 +14,7 @@ pub(crate) fn client_builder() -> reqwest::ClientBuilder {
 }
 
 #[cfg(target_os = "android")]
-fn system_roots() -> &'static [reqwest::Certificate] {
+pub(crate) fn system_roots() -> &'static [reqwest::Certificate] {
     static ROOTS: std::sync::OnceLock<Vec<reqwest::Certificate>> = std::sync::OnceLock::new();
     ROOTS.get_or_init(|| {
         // 安卓 14 起证书随系统组件更新，放在前一个目录。

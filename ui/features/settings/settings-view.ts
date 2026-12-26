@@ -18,7 +18,7 @@ function renderSettingsSnapshot(state:SettingsSnapshot,previous:SettingsSnapshot
     if(state.background) dom.root.style.setProperty("--app-background",'url("'+state.background.dataUrl+'")');
     else dom.root.style.removeProperty("--app-background");
   }
-  if (!previous || state.theme !== previous.theme || state.background !== previous.background || state.backgroundDim !== previous.backgroundDim) {
+  if (!previous || state.theme !== previous.theme || state.background !== previous.background || state.backgroundDim !== previous.backgroundDim || state.glassBlur !== previous.glassBlur) {
     projectImageForeground(state);
   }
   if (view.accent && (view.accent !== before?.accent || state.theme !== previous?.theme)) {

@@ -1,3 +1,4 @@
+import { isTouch } from "../../platform/viewport.ts";
 import { createLyricClock } from "../immersive/lyric-clock.ts";
 import type { Box } from "../immersive/picture.ts";
 import { firstAfter, type PlacedDanmaku } from "./danmaku-layout.ts";
@@ -25,6 +26,7 @@ const FADE_SECONDS = .6;
 const MAX_PIXELS = 4_000_000;
 
 function startDanmakuPainter(canvas: HTMLCanvasElement, ports: PainterPorts) {
+  const touch = isTouch(), maxPixels = touch ? 1_000_000 : MAX_PIXELS;
   const context = canvas.getContext("2d"), clock = createLyricClock();
   const sprites = { original: new Map<PlacedDanmaku, Sprite>(), plain: new Map<PlacedDanmaku, Sprite>(), shade: new Map<PlacedDanmaku, Sprite>() };
   let placed: readonly PlacedDanmaku[] = [], width = 0, height = 0, opacity = 1;
@@ -123,19 +125,33 @@ function startDanmakuPainter(canvas: HTMLCanvasElement, ports: PainterPorts) {
     context.globalAlpha = 1;
     clear(live);
   }
+  /** 空档由播放进度的下一次报时唤醒。最后一条走完后还要画一帧清屏。 */
+  function needsFrame(now: number): boolean {
+    if (document.hidden || !placed.length) return false;
+    if (!touch || sprites.plain.size || sprites.original.size) return true;
+    const time = clock.now(now);
+    for (let i = firstAfter(placed, time) - 1; i >= 0 && placed[i].start >= since && placed[i].start > time - longest; i--) {
+      if (placed[i].end > time) return true;
+    }
+    return false;
+  }
   function tick(now: number): void {
     frame = 0;
-    if (stopped) return;
+    if (stopped || document.hidden) return;
     const playing = now - syncedAt >= 250 ? sync(now) : !ports.audio().paused;
     changing = ports.before();
     draw(now);
-    if ((playing || changing) && placed.length) frame = requestAnimationFrame(tick);
+    if ((playing || changing) && needsFrame(now)) frame = requestAnimationFrame(tick);
   }
   /** 播放、暂停、拖动、换档之后调用；播放中和版式还在变时会接着画下去。 */
   function check(): void {
     if (stopped) return;
-    sync(performance.now());
-    if (!frame) frame = requestAnimationFrame(tick);
+    const now = performance.now();
+    sync(now);
+    if (!needsFrame(now)) {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+    } else if (!frame) frame = requestAnimationFrame(tick);
   }
 
   return {
@@ -147,6 +163,7 @@ function startDanmakuPainter(canvas: HTMLCanvasElement, ports: PainterPorts) {
       placed = next;
       longest = next.reduce((most, item) => Math.max(most, item.end - item.start), 0);
       check();
+      if (!frame) context?.clearRect(0, 0, width, height);
     },
     fade(next: number): void { opacity = next; check(); },
     /** 画布换大小会被清空，马上补画，不闪。 */
@@ -155,13 +172,13 @@ function startDanmakuPainter(canvas: HTMLCanvasElement, ports: PainterPorts) {
       width = nextWidth;
       height = nextHeight;
       const before = ratio;
-      ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / Math.max(1, width * height)));
+      ratio = Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2, Math.sqrt(maxPixels / Math.max(1, width * height)));
       if (ratio !== before) clear();
       const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
         canvas.width = pixelWidth;
         canvas.height = pixelHeight;
-        if (placed.length) { const now = performance.now(); sync(now); changing = ports.before(); draw(now); }
+        if (placed.length && !document.hidden) { const now = performance.now(); sync(now); changing = ports.before(); draw(now); }
       }
       check();
     },

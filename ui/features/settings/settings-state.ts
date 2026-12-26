@@ -65,6 +65,7 @@ type SettingsState = {
   ytDlpAvailable: boolean;
   streamSource: string;
   audioQuality: CommandContract.AudioQuality;
+  meteredVideoAuto: boolean;
   playbackProgressMode: PlaybackProgressMode;
   progressClear: "idle" | "confirm" | "clearing";
   audioCacheSettings: CommandContract.AudioCacheSettings | null;
@@ -161,6 +162,7 @@ type SettingsSnapshot = DeepReadonly<SettingsState>;
 function initialSettingsState(): SettingsState {
   return {
     controls: {dataBusy: {backupExport:false, backupImport:false, history:false}},
+    meteredVideoAuto: false,
     theme: null, accentColor: "pink", glassBlur: 40, backgroundDim: 90, background: null, ytDlpAvailable: false, streamSource: "auto", audioQuality: "highest", playbackProgressMode: "long_or_multipart", progressClear: "idle", audioCacheSettings: null, collection: {
       order: "random", limit: 0
     }, lyrics: { ...LYRICS_PREFERENCE_DEFAULTS }, shortcutBindings: {
@@ -381,6 +383,16 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     } catch (error) {
       notice(`音质设置保存失败：${error}`);
     }
+  }
+  function setMeteredVideoAuto(meteredVideoAuto: boolean): void {
+    update({ meteredVideoAuto });
+    try { adapter.settings?.setItem(key("metered-video-auto"), String(meteredVideoAuto)); }
+    catch (error) { notice("视频设置保存失败：" + error); }
+  }
+  function restoreMeteredVideoAuto(): void {
+    try {
+      if (adapter.settings?.getItem(key("metered-video-auto")) === "true") update({ meteredVideoAuto: true });
+    } catch (error) { adapter.report("warn", "metered video setting read failed:", error); }
   }
   function setPlaybackProgressMode(value: unknown, persist = true): void {
     const playbackProgressMode = value === "off" || value === "all" ? value : "long_or_multipart";
@@ -999,6 +1011,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   function setDataBusy(kind: "backupExport" | "backupImport" | "history", busy: boolean): void { update({controls:{...read().controls,dataBusy:{...read().controls.dataBusy,[kind]:busy}}}); }
   return {
+    setMeteredVideoAuto, restoreMeteredVideoAuto,
     setPlaybackProgressMode, restorePlaybackProgressMode, setProgressClear, setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, setLyricsPreference, restoreLyricsPreferences, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, navigate, panel, selectCategory, setMobileDetailOpen, openCategory, setNotice: notice
   };
 }

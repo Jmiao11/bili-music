@@ -1,3 +1,4 @@
+import { isTouch } from "../../platform/viewport.ts";
 import { installImageForegroundPort } from "./settings-state.ts";
 import type { SettingsSnapshot } from "./settings-state.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
@@ -557,6 +558,29 @@ function createImageForeground() {
   let regions: Partial<Record<ImageRegion, ImageScheme>> = {};
   let presentation: ImageForegroundPresentation | null = null;
   let preparedTheme = false;
+  let paintedBlur = "";
+  /** 原比例小图由两处共用，转屏仍交给 cover 居中裁剪，零模糊保留原图。 */
+  function projectWallpaper(): void {
+    if (!isTouch()) return;
+    const style = document.documentElement.style;
+    const blur = image ? style.getPropertyValue("--glass-blur") : "";
+    if (blur === paintedBlur) return;
+    paintedBlur = blur;
+    let wallpaper = "";
+    if (image && parseFloat(blur) > 0) {
+      const canvas = document.createElement("canvas");
+      const scale = 256 / Math.max(image.naturalWidth, image.naturalHeight);
+      sizeCoverCanvas(canvas, Math.max(1, Math.round(image.naturalWidth * scale)), Math.max(1, Math.round(image.naturalHeight * scale)));
+      const context = canvas.getContext("2d");
+      if (context) {
+        const radius = parseFloat(blur) * Math.min(canvas.width / window.innerWidth, canvas.height / window.innerHeight);
+        context.filter = `blur(${radius}px)`;
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        wallpaper = `url("${canvas.toDataURL()}")`;
+      }
+    }
+    document.documentElement.style.setProperty("--touch-wallpaper", wallpaper);
+  }
   function projectScheme(): void {
     const root = document.documentElement;
     if (!root) return;
@@ -602,6 +626,7 @@ function createImageForeground() {
       dim = nextDim;
       source = next;
       image = decoded;
+      paintedBlur = "";
       raster = null;
       samples = {}; regions = {}; presentation = null;
       const sampled = decoded && sampleImage(decoded);
@@ -617,17 +642,20 @@ function createImageForeground() {
     if (!active) preparedTheme = false;
     projectScheme();
     const next = active ? state.background?.dataUrl ?? "" : "";
-    if (next === source) { if (changed) refreshPresentation(); return; }
+    if (next === source) { projectWallpaper(); if (changed) refreshPresentation(); return; }
     source = next;
     const ticket = ++version;
     image = null; raster = null; preparedTheme = false; samples = {}; regions = {}; presentation = null;
+    projectWallpaper();
     refreshPresentation();
     if (!next) return;
     try {
       const decoded = createDecodeImage(next);
       await decoded.decode();
       if (ticket !== version) return;
-      image = decoded; const sampled = sampleImage(decoded);
+      image = decoded;
+      projectWallpaper();
+      const sampled = sampleImage(decoded);
       if (!sampled) return;
       averageLuminance = sampleRegion(sampled.data,sampled.width,sampled.height,[0,0,1,1]).mean;
       lastImageScheme = imageScheme(lastImageScheme,averageLuminance);

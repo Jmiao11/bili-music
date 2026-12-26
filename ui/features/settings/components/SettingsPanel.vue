@@ -30,6 +30,8 @@ const props = defineProps<{
   update: HomeSnapshot["update"];
   aiConfigured?: boolean;
   account?: AccountSnapshot;
+  /** 宽版式里「我的」一直留在左边，右边是选中的分类。 */
+  split?: boolean;
 }>();
 
 function currentCategory(): SettingsCategory {
@@ -66,7 +68,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
 </script>
 <template>
   <div class="settings-page" :class="{ 'is-mobile-detail': state.session.mobileDetailOpen }">
-    <slot v-if="!state.session.mobileDetailOpen" name="mobile" />
+    <div v-if="$slots.mobile && (split || !state.session.mobileDetailOpen)" class="settings-me"><slot name="mobile" /></div>
     <header class="settings-page-head">
       <div class="settings-page-head-start">
         <DsIconButton

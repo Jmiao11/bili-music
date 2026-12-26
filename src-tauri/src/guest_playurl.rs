@@ -12,54 +12,9 @@ const SPI_URL: &str = "https://api.bilibili.com/x/frontend/finger/spi";
 const VIEW_URL: &str = "https://api.bilibili.com/x/web-interface/wbi/view";
 const PLAYURL_URL: &str = "https://api.bilibili.com/x/player/wbi/playurl";
 const AUDIO_PROBE_RANGE: &str = "bytes=0-4095";
-pub const HIRES_AUDIO_ID: i64 = 30251;
 #[cfg(test)]
 pub const DOLBY_AUDIO_ID: i64 = 30250;
-pub const PLAYABLE_AUDIO_IDS: [i64; 4] = [HIRES_AUDIO_ID, 30280, 30232, 30216];
-pub const AAC_AUDIO_IDS: [i64; 3] = [30280, 30232, 30216];
-
-#[derive(Clone, Copy, Debug, Default, serde::Serialize, Deserialize, Eq, PartialEq)]
-pub enum AudioQuality {
-    #[default]
-    #[serde(rename = "highest")]
-    Highest,
-    #[serde(rename = "hires")]
-    HiRes,
-    #[serde(rename = "192k")]
-    Aac192,
-    #[serde(rename = "132k")]
-    Aac132,
-    #[serde(rename = "64k")]
-    Aac64,
-}
-
-impl AudioQuality {
-    pub fn candidates(self) -> [i64; 3] {
-        match self {
-            Self::Highest | Self::HiRes | Self::Aac192 => AAC_AUDIO_IDS,
-            Self::Aac132 => [30232, 30216, 30280],
-            Self::Aac64 => [30216, 30232, 30280],
-        }
-    }
-
-    pub fn candidates_with_hires(self, allow_hires: bool) -> Vec<i64> {
-        if allow_hires && matches!(self, Self::Highest | Self::HiRes) {
-            PLAYABLE_AUDIO_IDS.to_vec()
-        } else {
-            self.candidates().to_vec()
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Highest => "highest",
-            Self::HiRes => "hires",
-            Self::Aac192 => "192k",
-            Self::Aac132 => "132k",
-            Self::Aac64 => "64k",
-        }
-    }
-}
+pub use bili_playback::source::{AudioQuality, AAC_AUDIO_IDS, HIRES_AUDIO_ID, PLAYABLE_AUDIO_IDS};
 
 #[derive(Clone, Debug, Default)]
 pub struct GuestPageHint {

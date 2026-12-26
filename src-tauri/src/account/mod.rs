@@ -7,7 +7,9 @@ use crate::home_feed::personal::PersonalCache;
 pub(crate) use client::{api_data, ApiError};
 use std::sync::Arc;
 
-use crate::{audio_cache, search::SearchSession, AppState};
+#[cfg(any(not(target_os = "android"), test))]
+use crate::audio_cache;
+use crate::{search::SearchSession, AppState};
 use bilibili_music_core::{inspect_cookie_file_status, CookieFileStatus};
 use client::{AccountClient, NavOutcome};
 use credentials::{AccountCredentialStore, AccountCredentials, KeyringAccountCredentialStore};
@@ -136,7 +138,15 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-// 缓存清理失败不影响已经生效的登录或退出。
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn playback_credentials(raw: &str) -> Option<(u64, String)> {
+    let creds: AccountCredentials = serde_json::from_str(raw).ok()?;
+    creds.validate().ok()?;
+    Some((creds.uid()?, creds.cookie_header()))
+}
+
+// 安卓由播放进程观察凭据文件变化并清理缓存。
+#[cfg(not(target_os = "android"))]
 fn clear_cached_audio() {
     if let Err(error) = audio_cache::clear_account_cache() {
         log_failure!("[account] clear cached audio failed: {error}");
@@ -559,6 +569,7 @@ impl AccountService {
         creds.dede_user_id = profile.mid.to_string();
         self.store.save(&creds).map_err(SignInError::Store)?;
         self.generation.fetch_add(1, Ordering::AcqRel);
+        #[cfg(not(target_os = "android"))]
         clear_cached_audio();
         *state = AccountInternalState {
             loaded: true,
@@ -583,6 +594,7 @@ impl AccountService {
             loaded: true,
             ..Default::default()
         };
+        #[cfg(not(target_os = "android"))]
         clear_cached_audio();
         Ok(self.view(&state))
     }
@@ -690,6 +702,15 @@ mod tests {
     };
     use serde_json::{json, Value};
     use tokio::sync::{mpsc, oneshot};
+
+    #[test]
+    fn playback_rejects_damaged_or_unsafe_vault_values() {
+        let mut value = json!({"sessdata":"synthetic","bili_jct":"","dede_user_id":"42","dede_user_id_ck_md5":"","refresh_token":null,"saved_at":1});
+        assert_eq!(playback_credentials(&value.to_string()).unwrap().0, 42);
+        value["sessdata"] = "synthetic; invalid".into();
+        assert!(playback_credentials(&value.to_string()).is_none());
+        assert!(playback_credentials("bad").is_none());
+    }
 
     type Requests = mpsc::UnboundedReceiver<(Uri, HeaderMap, oneshot::Sender<Response>)>;
 

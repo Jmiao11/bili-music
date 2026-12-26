@@ -67,6 +67,53 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub const HIRES_AUDIO_ID: i64 = 30251;
+pub const PLAYABLE_AUDIO_IDS: [i64; 4] = [HIRES_AUDIO_ID, 30280, 30232, 30216];
+pub const AAC_AUDIO_IDS: [i64; 3] = [30280, 30232, 30216];
+
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, Deserialize, Eq, PartialEq)]
+pub enum AudioQuality {
+    #[default]
+    #[serde(rename = "highest")]
+    Highest,
+    #[serde(rename = "hires")]
+    HiRes,
+    #[serde(rename = "192k")]
+    Aac192,
+    #[serde(rename = "132k")]
+    Aac132,
+    #[serde(rename = "64k")]
+    Aac64,
+}
+
+impl AudioQuality {
+    pub fn candidates(self) -> [i64; 3] {
+        match self {
+            Self::Highest | Self::HiRes | Self::Aac192 => AAC_AUDIO_IDS,
+            Self::Aac132 => [30232, 30216, 30280],
+            Self::Aac64 => [30216, 30232, 30280],
+        }
+    }
+
+    pub fn candidates_with_hires(self, allow_hires: bool) -> Vec<i64> {
+        if allow_hires && matches!(self, Self::Highest | Self::HiRes) {
+            PLAYABLE_AUDIO_IDS.to_vec()
+        } else {
+            self.candidates().to_vec()
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Highest => "highest",
+            Self::HiRes => "hires",
+            Self::Aac192 => "192k",
+            Self::Aac132 => "132k",
+            Self::Aac64 => "64k",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum Failure {
@@ -128,9 +175,13 @@ pub struct Source {
     base: String,
     key: Option<(String, u64)>,
     pub(crate) alternatives: Candidates,
+    pub expired: bool,
 }
 
 pub struct Candidates {
+    pub cache_key: Option<String>,
+    pub audio_id: Option<i64>,
+    pub available_audio_ids: Vec<i64>,
     pub(crate) candidates: std::collections::VecDeque<Url>,
     pub(crate) muxed: bool,
     pub(crate) probe_error: Failure,
@@ -139,7 +190,10 @@ pub struct Candidates {
 impl Default for Candidates {
     fn default() -> Self {
         Self {
+            cache_key: None,
             candidates: Default::default(),
+            audio_id: None,
+            available_audio_ids: vec![],
             muxed: false,
             probe_error: Failure::Http,
         }
@@ -159,6 +213,7 @@ impl Source {
             client,
             base: "https://api.bilibili.com".into(),
             key: None,
+            expired: false,
             alternatives: Candidates::default(),
         }
     }
@@ -177,12 +232,12 @@ impl Source {
             .header("Accept-Encoding", "identity")
     }
 
-    async fn api(&self, path: &str) -> Result<Value, Failure> {
-        let response = self
-            .get(&format!("{}/x/{path}", self.base))
-            .send()
-            .await
-            .map_err(|_| Failure::Network)?;
+    async fn api(&self, path: &str, cookie: Option<&str>) -> Result<Value, Failure> {
+        let mut request = self.get(&format!("{}/x/{path}", self.base));
+        if let Some(value) = cookie {
+            request = request.header(reqwest::header::COOKIE, value);
+        }
+        let response = request.send().await.map_err(|_| Failure::Network)?;
         let status = response.status().as_u16();
         if matches!(status, 412 | 429) {
             return Err(Failure::Restricted);
@@ -197,7 +252,7 @@ impl Source {
         }
         match v["code"].as_i64() {
             Some(0) => Ok(v),
-            Some(-101) if path == "web-interface/nav" => Ok(v),
+            Some(-101) if path == "web-interface/nav" || cookie.is_some() => Ok(v),
             Some(87007 | 87008) => Err(Failure::Paid),
             Some(-10403) => Err(Failure::Region),
             Some(-404 | 62002 | 62004 | 62012 | -403) if path != "web-interface/nav" => {
@@ -211,10 +266,11 @@ impl Source {
         &mut self,
         path: &str,
         params: BTreeMap<String, String>,
+        cookie: Option<&str>,
     ) -> Result<Value, Failure> {
         let at = now();
         if !self.key.as_ref().is_some_and(|(_, expiry)| *expiry > at) {
-            let nav = self.api("web-interface/nav").await?;
+            let nav = self.api("web-interface/nav", None).await?;
             let wbi = &nav["data"]["wbi_img"];
             let key = |name: &str| {
                 key_from_url(wbi[name].as_str().ok_or(Failure::Other)?).map_err(|_| Failure::Other)
@@ -225,12 +281,12 @@ impl Source {
             ));
         }
         let query = sign_parameters(params, &self.key.as_ref().unwrap().0, at);
-        self.api(&format!("{path}?{query}")).await
+        self.api(&format!("{path}?{query}"), cookie).await
     }
 
     pub async fn collection(&self, bvid: &str, id: u64) -> Result<LibraryCollection, Failure> {
         let v = self
-            .api(&format!("web-interface/view/detail?bvid={bvid}"))
+            .api(&format!("web-interface/view/detail?bvid={bvid}"), None)
             .await?;
         let view = &v["data"]["View"];
         let season = &view["ugc_season"];
@@ -306,12 +362,12 @@ impl Source {
             .signed(
                 "web-interface/wbi/view",
                 BTreeMap::from([("bvid".into(), bvid.into())]),
+                None,
             )
             .await?;
         let data = &v["data"];
-        let pages: Vec<_> = data["pages"]
-            .as_array()
-            .ok_or(Failure::Other)?
+        let rows = data["pages"].as_array().ok_or(Failure::Other)?;
+        let pages: Vec<_> = rows
             .iter()
             .filter_map(|p| {
                 Some(VideoPage {
@@ -328,7 +384,18 @@ impl Source {
                 })
             })
             .collect();
-        if pages.is_empty() {
+        let mut cids = HashSet::new();
+        if pages.len() != rows.len()
+            || data["videos"]
+                .as_u64()
+                .is_some_and(|n| n != pages.len() as u64)
+            || pages
+                .iter()
+                .enumerate()
+                .any(|(i, p)| p.page as usize != i + 1 || !cids.insert(p.cid))
+        {
+            Err(Failure::Other)
+        } else if pages.is_empty() {
             Err(Failure::Unavailable)
         } else {
             let text = |v: &Value| {
@@ -354,31 +421,75 @@ impl Source {
         }
     }
 
-    pub async fn audio(&mut self, bvid: &str, cid: u64) -> Result<String, Failure> {
-        let v = self
-            .signed(
-                "player/wbi/playurl",
-                BTreeMap::from([
-                    ("bvid".into(), bvid.into()),
-                    ("cid".into(), cid.to_string()),
-                    ("fnval".into(), "4048".into()),
-                    ("fnver".into(), "0".into()),
-                    ("qn".into(), "0".into()),
-                ]),
-            )
-            .await?;
-        let data = &v["data"];
-        let audio = data["dash"]["audio"].as_array().and_then(|audio| {
-            [30280, 30232, 30216]
-                .iter()
-                .find_map(|id| audio.iter().find(|item| item["id"] == *id))
+    pub async fn audio(
+        &mut self,
+        bvid: &str,
+        cid: u64,
+        quality: AudioQuality,
+        cookie: Option<&str>,
+    ) -> Result<String, Failure> {
+        let mut cookie = cookie.filter(|_| {
+            !self.expired && matches!(quality, AudioQuality::Highest | AudioQuality::HiRes)
         });
+        let mut params = BTreeMap::from([
+            ("bvid".into(), bvid.into()),
+            ("cid".into(), cid.to_string()),
+            ("fnval".into(), "4048".into()),
+            ("fnver".into(), "0".into()),
+            ("qn".into(), "0".into()),
+        ]);
+        if cookie.is_some() {
+            params.insert("fourk".into(), "1".into());
+        }
+        let mut v = self
+            .signed("player/wbi/playurl", params.clone(), cookie)
+            .await?;
+        // api 已先判风控。只有明确失效才换游客，直到账号变更都不再带旧凭据。
+        if cookie.is_some() && v["code"] == -101 {
+            self.expired = true;
+            cookie = None;
+            params.remove("fourk");
+            v = self.signed("player/wbi/playurl", params, None).await?;
+        }
+        let data = &v["data"];
+        let dash = &data["dash"];
+        let mut tracks = Vec::new();
+        let flac = &dash["flac"]["audio"];
+        if cookie.is_some()
+            && flac["id"] == HIRES_AUDIO_ID
+            && flac["codecs"]
+                .as_str()
+                .is_some_and(|c| c.eq_ignore_ascii_case("flac"))
+            && !ordered_candidates(flac).is_empty()
+        {
+            tracks.push((HIRES_AUDIO_ID, flac));
+        }
+        if let Some(audio) = dash["audio"].as_array() {
+            for id in AAC_AUDIO_IDS {
+                if let Some(track) = audio.iter().find(|t| {
+                    t["id"] == id
+                        && t["codecs"].as_str().is_none_or(|c| {
+                            c.is_empty() || c.to_ascii_lowercase().starts_with("mp4a")
+                        })
+                        && !ordered_candidates(t).is_empty()
+                }) {
+                    tracks.push((id, track));
+                }
+            }
+        }
+        let audio = quality
+            .candidates_with_hires(cookie.is_some())
+            .into_iter()
+            .find_map(|id| tracks.iter().find(|(key, _)| *key == id));
         let stream = audio
+            .map(|(_, track)| *track)
             .or_else(|| data["durl"].get(0))
             .ok_or(Failure::NoAudio)?;
         let candidates = ordered_candidates(stream);
         let mut hosts = HashSet::new();
         self.alternatives = Candidates {
+            audio_id: audio.map(|(id, _)| *id),
+            available_audio_ids: tracks.iter().map(|(id, _)| *id).collect(),
             muxed: audio.is_none(),
             ..Default::default()
         };
@@ -544,10 +655,101 @@ mod tests {
             }
         });
         let bv = "BV1234567890";
-        assert_eq!(source.audio(bv, 1).await, Err(Failure::NoAudio));
-        assert!(source.audio(bv, 1).await.unwrap().ends_with("/audio"));
-        assert_eq!(source.audio(bv, 1).await, Err(Failure::Restricted));
+        assert_eq!(
+            source.audio(bv, 1, AudioQuality::Highest, None).await,
+            Err(Failure::NoAudio)
+        );
+        assert!(source
+            .audio(bv, 1, AudioQuality::Highest, None)
+            .await
+            .unwrap()
+            .ends_with("/audio"));
+        assert_eq!(
+            source.audio(bv, 1, AudioQuality::Highest, None).await,
+            Err(Failure::Restricted)
+        );
         server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_hires_playurl_receives_credentials_and_only_expiry_falls_back() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut source = Source::new(Client::builder().no_proxy().build().unwrap());
+        source.loopback(port);
+        let task = std::thread::spawn(move || {
+            let key = "0123456789abcdef0123456789abcdef.png";
+            let nav =
+                json!({"code":-101,"data":{"wbi_img":{"img_url":key,"sub_url":key}}}).to_string();
+            let track = |id, codec| json!({"id":id, "codecs":codec,"baseUrl":format!("http://127.0.0.1:{port}/{id}")});
+            let data = json!({"code":0,"data":{"dash":{
+                "audio":[track(30280,"mp4a"), track(30232,"bad"), track(30216,"mp4a.40.2"), track(30250,"ec-3")],
+                "flac":{"audio":track(30251,"fLaC")}
+            }}}).to_string();
+            let api = "/x/player/wbi/playurl?";
+            for (path, auth, body) in [
+                ("/x/web-interface/nav", false, nav.as_str()),
+                (api, true, data.as_str()),
+                ("/30251", false, "audio"),
+                (api, false, &data),
+                ("/30216", false, "audio"),
+                (
+                    api,
+                    true,
+                    r#"{"code":-101,"data":{"v_voucher":"challenge"}}"#,
+                ),
+                (api, true, r#"{"code":-101}"#),
+                (api, false, &data),
+                ("/30280", false, "audio"),
+                (api, false, &data),
+                ("/30280", false, "audio"),
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut bytes = [0; 4096];
+                let n = socket.read(&mut bytes).unwrap();
+                let request = String::from_utf8_lossy(&bytes[..n]).to_lowercase();
+                assert!(request.starts_with(&format!("get {path}")));
+                assert_eq!(request.contains("cookie:"), auth);
+                assert_eq!(request.contains("fourk=1"), auth);
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        let bv = "BV1234567890";
+        let auth = Some("SESSDATA=synthetic");
+        source
+            .audio(bv, 1, AudioQuality::Highest, auth)
+            .await
+            .unwrap();
+        assert_eq!(source.alternatives.audio_id, Some(HIRES_AUDIO_ID));
+        assert_eq!(
+            source.alternatives.available_audio_ids,
+            [30251, 30280, 30216]
+        );
+        source
+            .audio(bv, 1, AudioQuality::Aac132, auth)
+            .await
+            .unwrap();
+        assert_eq!(source.alternatives.audio_id, Some(30216));
+        assert_eq!(source.alternatives.available_audio_ids, [30280, 30216]);
+        assert_eq!(
+            source.audio(bv, 1, AudioQuality::HiRes, auth).await,
+            Err(Failure::Restricted)
+        );
+        assert!(!source.expired);
+        for _ in 0..2 {
+            source
+                .audio(bv, 1, AudioQuality::HiRes, auth)
+                .await
+                .unwrap();
+            assert!(source.expired);
+            assert_eq!(source.alternatives.audio_id, Some(30280));
+        }
+        task.join().unwrap();
     }
 
     #[tokio::test]
@@ -578,7 +780,11 @@ mod tests {
         let (pages, metadata) = source.pages(bv).await.unwrap();
         assert_eq!(pages[0].cid, 12);
         assert_eq!(metadata.title.as_deref(), Some("风控"));
-        assert!(source.audio(bv, 12).await.unwrap().ends_with("/ok"));
+        assert!(source
+            .audio(bv, 12, AudioQuality::Highest, None)
+            .await
+            .unwrap()
+            .ends_with("/ok"));
         task.join().unwrap();
     }
 }

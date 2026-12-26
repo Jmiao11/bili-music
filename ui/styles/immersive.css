@@ -549,7 +549,8 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     &[data-tier="full"].has-video { --lyric-size: var(--ds-font-lyric); }
     & .stage-title, &.has-video .stage-title { bottom: auto; left: var(--ds-space-6); top: calc(var(--safe-top, 0px) + var(--ds-space-6)); max-width: calc(100% - 2 * var(--ds-space-6)); }
     & .stage-title strong { font-size: var(--ds-font-hero-title); }
-    & .stage-bar { flex-wrap: wrap; justify-content: space-between; gap: 0; bottom: calc(var(--safe-bottom, 0px) + var(--ds-space-3)); width: calc(100% - 24px); padding: var(--ds-space-2) var(--ds-space-3); border-radius: var(--ds-radius-sheet); }
+    & .stage-bar { flex-wrap: wrap; justify-content: space-between; gap: 0; bottom: calc(var(--safe-bottom, 0px) + var(--ds-space-3)); width: calc(100% - 24px); padding: var(--ds-space-2); border-radius: var(--ds-radius-sheet); }
+    & :is(.stage-keys, .stage-tools) { gap: 0; }
     & .stage-progress { flex-basis: 100%; order: -1; height: 30px; padding-inline: var(--ds-space-2); }
     & .stage-tools .ds-btn { padding-inline: var(--ds-space-1); }
   }
@@ -575,7 +576,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   /* ---- 手机：一张封面、两句歌词，下面四行越往下越轻。
      展开、收起和歌词展开由 ImmersivePlayer 直接写 transform、opacity 和 clip-path，这里只写停稳后的位置 ---- */
   @media (max-width: 760px) {
-    --lyric-size: var(--ds-font-lyric);
+    --lyric-size: calc(var(--ds-font-lyric) * var(--cap, 1));
     --keys: 100px;
     --imm-v: 1;
     /* 标题、进度、按键、底部一排和留白以外的高度都给封面和歌词。 */
@@ -633,6 +634,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     & #immersive-progress-slider:is(:hover, :focus-visible) { --track: 6px; }
     & #immersive-progress-slider:active { --track: 11px; }
     & #immersive-progress-slider::-webkit-slider-thumb { opacity: 0; }
+    & :is(.immersive-track-copy > *, .immersive-brief > *, .immersive-time-row, .immersive-dock small, .stage-title, .stage-progress) { zoom: var(--cap, 1); }
     & .immersive-time-row { height: 20px; margin-top: -4px; line-height: 20px; }
     & .immersive-time-row .player-quality-button { position: relative; min-width: 0; height: 20px; line-height: 20px; }
     & .immersive-time-row .player-quality-button::after { content: ""; position: absolute; inset: -12px 0; }
@@ -678,6 +680,14 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     & .comment-message button::after { content: ""; position: absolute; inset: -10px -6px; }
   }
   @media (max-width: 760px) and (max-height: 720px) { --keys: 76px; }
+  /* 上下分屏或键盘弹出后特别矮：收起两句歌词，封面缩小，按键一个不少。 */
+  @media (max-width: 760px) and (max-height: 560px) {
+    --keys: 64px;
+    --art-w: clamp(96px, (100dvh - var(--safe-top) - var(--foot) - 28px - 60px - 16px) * 1.6, 460px);
+    & .immersive-sheet { grid-template-rows: 28px minmax(0, 1fr) auto 0 minmax(0, 1fr) 60px auto; }
+    & :is(.immersive-brief, .immersive-picture-tools, .stage-title) { display: none; }
+    &[data-tier="full"] .lyrics-pane, &[data-tier="full"].has-video .lyrics-pane { top: 46vh; }
+  }
   @media (min-width: 761px) and (pointer: coarse) {
     & :is(.ds-btn, .ds-ib, .bili-actions button, .ds-seg button, .comment-item footer button, .immersive-byline button.ds-chip, .lyrics-candidate-row) { min-height: var(--ds-touch); }
     & .ds-ib { min-width: var(--ds-touch); }

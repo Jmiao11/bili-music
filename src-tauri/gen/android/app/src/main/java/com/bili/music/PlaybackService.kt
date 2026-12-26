@@ -11,12 +11,16 @@ import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
+import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -27,6 +31,7 @@ import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -34,6 +39,7 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONObject
+import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.Executors
 
@@ -42,6 +48,11 @@ private object PlaybackCore {
   external fun start(directory: String): String
   external fun dispatch(data: String, token: Long, position: Long, duration: Long, elapsed: Long): String?
   external fun resolve(id: Long): Boolean
+  external fun account(value: String?): Boolean
+  external fun cacheBegin(url: String, bytes: Long): String?
+  external fun cacheFinish(path: String, complete: Boolean): Boolean
+  external fun cache(data: String): String
+  external fun liked(token: Long): Int
   external fun http(status: Int, body: ByteArray): String
 }
 
@@ -63,6 +74,98 @@ class PlaybackService : MediaSessionService() {
   private val wanted get() = sample.getBoolean("playWhenReady")
   private val phase get() = sample.getString("phase")
   private var closed = false
+  private val likeCommand = SessionCommand("playback.like", Bundle.EMPTY)
+  private var liked: Boolean? = null
+  private var likeToken = -1L
+  private var likeRevision = 0L
+  private lateinit var favoritesObserver: FileObserver
+  private lateinit var accountObserver: FileObserver
+
+  // 读密钥排在下一次取流之前；凭据不经过界面、广播或播放命令。
+  private fun reloadAccount() {
+    worker.execute {
+      val saved = runCatching { AccountVault(this).read() }
+      val valid = PlaybackCore.account(saved.getOrNull())
+      if (saved.isFailure || !valid) main.post { send("accountUnavailable") }
+    }
+  }
+
+  // 只复制解码器实际读取的字节。拖动、断流、容量不足时丢弃临时文件，不影响播放。
+  private inner class RecordingSource(private val upstream: DataSource) : DataSource by upstream {
+    private var path: String? = null
+    private var output: FileOutputStream? = null
+    private var remaining = 0L
+
+    override fun open(dataSpec: DataSpec): Long {
+      val length = upstream.open(dataSpec)
+      if (dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong() && length > 0 && dataSpec.uri.scheme != "file") {
+        val range = upstream.responseHeaders.entries.firstOrNull { it.key.equals("Content-Range", true) }?.value?.firstOrNull()
+        if (range != null && range != "bytes 0-${length - 1}/$length") return length
+        remaining = length
+        path = PlaybackCore.cacheBegin(dataSpec.uri.toString(), length)
+        path?.let {
+          try { output = FileOutputStream(it) } catch (_: IOException) { finish(false) }
+        }
+      }
+      return length
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+      val count = upstream.read(buffer, offset, length)
+      val stream = output ?: return count
+      if (count > 0) {
+        try {
+          stream.write(buffer, offset, count)
+          remaining -= count
+          if (remaining == 0L) finish(true)
+        } catch (_: IOException) { finish(false) }
+      }
+      return count
+    }
+
+    private fun finish(complete: Boolean) {
+      val file = path ?: return
+      path = null
+      val success = try { output?.close(); complete } catch (_: IOException) { false }
+      output = null
+      if (PlaybackCore.cacheFinish(file, success)) main.post {
+        if (!closed) session.broadcastCustomCommand(stateCommand, Bundle().apply {
+          putString("state", JSONObject(sample.toString()).put("cacheUpdated", true).toString())
+        })
+      }
+    }
+
+    override fun close() {
+      finish(false)
+      upstream.close()
+    }
+  }
+
+  private fun updateLike(refresh: Boolean = false) {
+    val id = token
+    if (!refresh && likeToken == id) return
+    if (id != likeToken) showLike(null)
+    likeToken = id
+    val revision = ++likeRevision
+    if (sample.optString("bvid").isEmpty()) return showLike(null)
+    worker.execute {
+      val value = PlaybackCore.liked(id)
+      main.post {
+        if (!closed && revision == likeRevision && id == token) {
+          showLike(if (value < 0) null else value == 1)
+        }
+      }
+    }
+  }
+
+  private fun showLike(value: Boolean?) {
+    liked = value
+    val buttons = if (value == null) emptyList() else listOf(
+      CommandButton.Builder(if (value) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+        .setDisplayName(if (value) "取消喜欢" else "喜欢").setSessionCommand(likeCommand).build())
+    session.setMediaButtonPreferences(buttons)
+  }
+
   private val audio by lazy { getSystemService(AudioManager::class.java) }
   private var focus: AudioFocusRequest? = null
   // 耳机在换歌空档断开时，解码器还没有媒体项，也要撤销待播请求。
@@ -108,7 +211,8 @@ class PlaybackService : MediaSessionService() {
     androidx.media3.common.util.Log.setLogStackTraces(false)
     val http = DefaultHttpDataSource.Factory().setUserAgent(result.getString("userAgent"))
       .setDefaultRequestProperties(mapOf("Referer" to result.getString("referer")))
-    val sources = DefaultMediaSourceFactory(http)
+    val upstream = DefaultDataSource.Factory(this, http)
+    val sources = DefaultMediaSourceFactory(DataSource.Factory { RecordingSource(upstream.createDataSource()) })
       .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
         // 换地址和判断风控都在 Rust，不能让解码器在背后多试几遍。
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
@@ -130,6 +234,29 @@ class PlaybackService : MediaSessionService() {
     transport = Transport()
     val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
     session = MediaSession.Builder(this, transport).setSessionActivity(open).setCallback(Callback()).build()
+    @Suppress("DEPRECATION")
+    val observer = object : FileObserver(filesDir.resolve("bili-music").path, FileObserver.MOVED_TO or FileObserver.DELETE) {
+      override fun onEvent(event: Int, path: String?) {
+        if (path == "favorites.json") main.post { if (!closed) updateLike(true) }
+      }
+    }
+    favoritesObserver = observer
+    favoritesObserver.startWatching()
+    @Suppress("DEPRECATION")
+    val account = object : FileObserver(noBackupFilesDir.path, FileObserver.MOVED_TO or FileObserver.DELETE) {
+      override fun onEvent(event: Int, path: String?) {
+        if (path == "account.bin") main.post {
+          if (!closed) {
+            reloadAccount()
+            send("accountChanged")
+          }
+        }
+      }
+    }
+    accountObserver = account
+    accountObserver.startWatching()
+    reloadAccount()
+    updateLike()
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
@@ -137,14 +264,19 @@ class PlaybackService : MediaSessionService() {
   private inner class Callback : MediaSession.Callback {
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
       // 系统媒体键只走标准播放控制，队列和快照只对自己的界面开放。
+      if (session.isMediaNotificationController(controller)) {
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+          .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+            .buildUpon().add(likeCommand).build()).build()
+      }
       if (controller.packageName != packageName) return super.onConnect(session, controller)
       return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
         .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
-          .buildUpon().add(remoteCommand).add(snapshotCommand).add(stateCommand).build()).build()
+          .buildUpon().add(remoteCommand).add(cacheCommand).add(snapshotCommand).add(stateCommand).build()).build()
     }
 
     override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
-      if (controller.packageName == packageName) {
+      if (controller.packageName == packageName && !session.isMediaNotificationController(controller)) {
         session.sendCustomCommand(controller, stateCommand, Bundle().apply { putString("state", sample.toString()) })
       }
     }
@@ -153,11 +285,23 @@ class PlaybackService : MediaSessionService() {
       command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
       fun reject(reason: String) = Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE,
         Bundle().apply { putString("error", reason) }))
+      if (command == likeCommand && session.isMediaNotificationController(controller)) {
+        val current = liked ?: return reject("无法读取喜欢状态")
+        if (!send(if (current) "unlike" else "like", likeToken)) return reject("歌曲已切换")
+        likeRevision++
+        showLike(!current)
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+      }
       if (controller.packageName != packageName) return reject("无权访问播放服务")
       val response = when (command) {
         remoteCommand -> {
           if (!send(unpack(args))) return reject("播放指令格式不正确")
           Bundle.EMPTY
+        }
+        cacheCommand -> {
+          val reply = JSONObject(PlaybackCore.cache(unpack(args)))
+          if (reply.has("error")) return reject(reply.getString("error"))
+          pack(reply.toString()) ?: return reject("缓存设置过大")
         }
         snapshotCommand -> {
           val snapshot = dispatch("snapshot", -1) ?: return reject("无法读取播放记录，已保留原文件")
@@ -271,6 +415,7 @@ class PlaybackService : MediaSessionService() {
           main.postDelayed({ event("retry", current) }, 1500)
         }
         "publish" -> {
+          updateLike()
           transport.publish()
           session.broadcastCustomCommand(stateCommand, Bundle().apply { putString("state", sample.toString()) })
           main.removeCallbacks(tick)
@@ -385,12 +530,14 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
-    if (!wanted) pauseAllPlayersAndStopSelf()
+    pauseAllPlayersAndStopSelf()
   }
 
   override fun onDestroy() {
     if (wanted) command("pause")
     closed = true
+    favoritesObserver.stopWatching()
+    accountObserver.stopWatching()
     unregisterReceiver(noisy)
     main.removeCallbacksAndMessages(null)
     worker.shutdownNow()

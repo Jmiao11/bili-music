@@ -20,6 +20,8 @@ import androidx.core.view.updateLayoutParams
 class MainActivity : TauriActivity() {
   private var page: WebView? = null
   private var bars = Insets.NONE
+  private var edges = Insets.NONE
+  private val blurInput = Runnable { page?.evaluateJavascript("document.activeElement?.blur()", null) }
   private var shown = false
   private var typing = false
 
@@ -30,9 +32,19 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+    updateOrientation(resources.configuration)
     super.onCreate(savedInstanceState)
-    if (resources.configuration.smallestScreenWidthDp >= 600) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     holdSplash()
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    val screen = window.decorView.display ?: return
+    val current = screen.mode
+    val rate = screen.supportedModes
+      .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+      .maxOfOrNull { it.refreshRate } ?: return
+    if (rate > 60f) window.attributes = window.attributes.apply { preferredRefreshRate = rate }
   }
 
   /** 界面画好之前一直留着启动画面，不露出空白页。 */
@@ -51,18 +63,18 @@ class MainActivity : TauriActivity() {
     ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
       val system = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
       val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-      // 手机版式上下自己留白，内容能铺到边；平板用的是桌面布局，没有这个概念，整页让出来。
-      val phone = resources.configuration.screenWidthDp <= PHONE_WIDTH
+      val gestures = insets.getInsets(WindowInsetsCompat.Type.systemGestures())
       view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
         leftMargin = system.left
         rightMargin = system.right
-        topMargin = if (phone) 0 else system.top
-        bottomMargin = maxOf(keyboard, if (phone) 0 else system.bottom)
+        bottomMargin = keyboard
       }
-      bars = if (phone) Insets.of(0, system.top, 0, if (keyboard > 0) 0 else system.bottom) else Insets.NONE
+      bars = Insets.of(0, system.top, 0, if (keyboard > 0) 0 else system.bottom)
+      edges = Insets.subtract(gestures, Insets.of(system.left, 0, system.right, keyboard))
       pushBars()
-      // 返回键收起键盘时输入框还留着焦点，底部标签就不会回来。
-      if (typing && keyboard == 0) page?.evaluateJavascript("document.activeElement?.blur()", null)
+      // 转屏或分屏时键盘高度会短暂归零，等它稳定后才恢复底部标签。
+      if (keyboard > 0) view.removeCallbacks(blurInput)
+      else if (typing) view.postDelayed(blurInput, 350)
       typing = keyboard > 0
       WindowInsetsCompat.CONSUMED
     }
@@ -70,8 +82,15 @@ class MainActivity : TauriActivity() {
 
   private fun pushBars() {
     val density = resources.displayMetrics.density
+    fun px(value: Int) = "${value.coerceAtLeast(0) / density}px"
     page?.evaluateJavascript(
-      "document.documentElement&&(s=>{s.setProperty('--safe-top','${bars.top / density}px');s.setProperty('--safe-bottom','${bars.bottom / density}px')})(document.documentElement.style)",
+      """document.documentElement&&(s=>{
+        s.setProperty('--safe-top','${px(bars.top)}');
+        s.setProperty('--safe-bottom','${px(bars.bottom)}');
+        s.setProperty('--edge-left','${px(edges.left)}');
+        s.setProperty('--edge-right','${px(edges.right)}');
+        s.setProperty('--edge-bottom','${px(edges.bottom)}');
+      })(document.documentElement.style)""",
       null,
     )
   }
@@ -108,8 +127,41 @@ class MainActivity : TauriActivity() {
     if (onBackPressedDispatcher.hasEnabledCallbacks()) super.onBackPressed() else moveTaskToBack(true)
   }
 
+  // 锁屏时部分 WebView 没有及时派发 visibilitychange。
+  override fun onPause() {
+    page?.evaluateJavascript("dispatchEvent(new Event('bili-pause'))", null)
+    super.onPause()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    page?.evaluateJavascript("dispatchEvent(new Event('bili-resume'))", null)
+  }
+
+  private var stageFullscreen = false
+
+  fun setStageFullscreen(full: Boolean) {
+    stageFullscreen = full
+    updateOrientation(resources.configuration)
+  }
+
+  private fun updateOrientation(config: Configuration) {
+    // 分屏时系统不理会方向，报来的也是小窗的尺寸，退出分屏后再判断。
+    if (isInMultiWindowMode) return
+    val orientation = when {
+      config.smallestScreenWidthDp >= 600 -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+      stageFullscreen -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+      else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+    if (requestedOrientation != orientation) requestedOrientation = orientation
+  }
+
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
+    updateOrientation(newConfig)
+    // WebView 只在创建时读一次系统字号；改了以后通知网页重新量行高。
+    page?.settings?.textZoom = (newConfig.fontScale * 100).toInt()
+    page?.evaluateJavascript("dispatchEvent(new Event('resize'))", null)
     page?.requestApplyInsets()
   }
 
@@ -122,9 +174,6 @@ class MainActivity : TauriActivity() {
   }
 
   private companion object {
-    /** 和 ui/platform/viewport.ts 的分界一致。 */
-    const val PHONE_WIDTH = 760
-
     init {
       System.loadLibrary("bili_music_lib")
     }

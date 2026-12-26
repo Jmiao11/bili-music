@@ -1,9 +1,11 @@
+import { isNarrow, isTouch } from "../../platform/viewport.ts";
+
 export type VirtualWindowRange = Readonly<{ start: number; end: number; rowHeight: number }>;
 
 const VIRTUAL_THRESHOLD = 120;
 const OVERSCAN = 12;
 const DESKTOP_ROW_HEIGHT = 44;
-const MOBILE_ROW_HEIGHT = 52;
+const MOBILE_ROW_HEIGHT = 62;
 /** 和 tracks.css 里分段标题占的高度一致。 */
 const GROUP_HEAD_HEIGHT = 44;
 
@@ -26,11 +28,9 @@ function findScrollContainer(host: HTMLElement): HTMLElement | null {
 }
 
 function estimatedRowHeightPx(host?: HTMLElement | null): number {
-  const narrow = typeof window !== "undefined" && window.innerWidth > 0 && window.innerWidth <= 760;
-  if (narrow) return MOBILE_ROW_HEIGHT;
   const first = host?.querySelector<HTMLElement>(".track-row");
   const measured = first?.getBoundingClientRect().height ?? 0;
-  return measured >= 44 ? measured : DESKTOP_ROW_HEIGHT;
+  return measured >= 44 ? measured : isNarrow() ? MOBILE_ROW_HEIGHT : DESKTOP_ROW_HEIGHT;
 }
 
 function computeVirtualRange(host: HTMLElement, container: HTMLElement, total: number): VirtualWindowRange | null {
@@ -42,7 +42,10 @@ function computeVirtualRange(host: HTMLElement, container: HTMLElement, total: n
     ? container.scrollTop
     : Math.max(0, container.getBoundingClientRect().top - host.getBoundingClientRect().top);
   const visibleCount = Math.max(12, Math.ceil(viewportHeight / rowHeight));
-  const start = Math.max(0, Math.min(total - 1, Math.floor(offset / rowHeight) - OVERSCAN));
+  // 触屏滚动时分批换行。前后缓冲始终至少剩半段，快速滑动也不用逐行挂载。
+  const step = isTouch() ? OVERSCAN / 2 : 1;
+  const first = Math.floor(offset / rowHeight / step) * step;
+  const start = Math.max(0, Math.min(total - 1, first - OVERSCAN));
   const end = Math.min(total, start + visibleCount + OVERSCAN * 2);
   return { start, end, rowHeight };
 }
@@ -96,4 +99,4 @@ function bindVirtualWindow(
   };
 }
 
-export { DESKTOP_ROW_HEIGHT, GROUP_HEAD_HEIGHT, MOBILE_ROW_HEIGHT, VIRTUAL_THRESHOLD, bindVirtualWindow, computeVirtualRange, estimatedRowHeightPx };
+export { GROUP_HEAD_HEIGHT, VIRTUAL_THRESHOLD, bindVirtualWindow, computeVirtualRange, estimatedRowHeightPx };

@@ -5,6 +5,10 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(target_os = "android")]
+pub(crate) static PLAYBACK: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 const LOG_DIR: &str = "logs";
 const LOG_FILE: &str = "app.log";
 const OLD_LOG_FILE: &str = "app.log.1";
@@ -92,6 +96,12 @@ fn append_at(root: &Path, repeats: &mut Repeats, message: &str) -> std::io::Resu
     *repeats = Repeats { message, count: 0 };
 
     let dir = root.join(LOG_DIR);
+    #[cfg(target_os = "android")]
+    let dir = if PLAYBACK.load(std::sync::atomic::Ordering::Relaxed) {
+        dir.join("playback")
+    } else {
+        dir
+    };
     fs::create_dir_all(&dir)?;
     let path = dir.join(LOG_FILE);
     if fs::metadata(&path).is_ok_and(|file| file.len() + lines.len() as u64 > MAX_LOG_BYTES) {

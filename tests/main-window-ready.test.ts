@@ -28,6 +28,8 @@ function startup({ failure = "", platform = "Windows" } = {}) {
     }
   };
   context.initializeSidebar = () => {};
+  // 触屏的判断和样式换算在 platform/ 里，另有测试。
+  Object.assign(context, { isAndroid: () => root.dataset.platform === "android", isTouch: () => root.dataset.touch !== undefined, adaptTouchStyles: () => { phases.push("adaptTouchStyles"); } });
   vm.runInContext(inline, context);
   vm.runInContext(readFileSync(path.join(ui, "app/main-window-ready.ts"), "utf8"), context);
   for (const name of ["initializeWindowControls", "initializeDynamicBackground", "startAppearance", "initializeLyrics", "startMiniPlayerHost", "initializeVideo", "initializeStage", "initializeDanmaku", "initializeAndroid"]) {
@@ -93,6 +95,11 @@ test("platform selection covers Windows, macOS and Android by system, not by wid
   assert.equal(startup().root.dataset.platform, "windows");
   assert.equal(startup({ platform: "Macintosh" }).root.dataset.platform, "macos");
   assert.equal(startup({ platform: "Mozilla/5.0 (Linux; Android 14; Pixel Build/UQ1A; wv) Chrome/113.0" }).root.dataset.platform, "android");
+  const tablet = startup({ platform: "Mozilla/5.0 (Linux; Android 14; wv) Chrome/113.0" });
+  assert.equal(tablet.root.dataset.touch, "", "安卓是触屏系统，和屏幕大小无关");
+  assert.deepEqual(tablet.phases, ["adaptTouchStyles"]);
+  assert.equal(startup().root.dataset.touch, undefined, "电脑窗口再窄也不算触屏系统");
+  assert.deepEqual(startup().phases, []);
 });
 
 test("readiness contract and registry expose unit without window show capability", () => {

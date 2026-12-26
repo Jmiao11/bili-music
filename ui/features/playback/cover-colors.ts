@@ -1,3 +1,4 @@
+import { isTouch } from "../../platform/viewport.ts";
 import { coverCandidates } from "../library/cover-art.ts";
 import { averageOklab, blurField, fieldLab, GRID_HEIGHT, GRID_WIDTH, paintField, renderCoverField, toneColor, type FieldScheme, type FieldSize } from "../settings/dynamic-background.ts";
 
@@ -91,7 +92,8 @@ async function sampleCover(url: string): Promise<CoverColors | null> {
       "--cover-glow-light": toneColor(average, "glowLight"), "--cover-glow-dark": toneColor(average, "glowDark"),
     },
     field(scheme) {
-      return fields[scheme] ??= toImageUrl(IMMERSIVE_FIELD, pixels => renderCoverField(grid, scheme, pixels, IMMERSIVE_FIELD));
+      const size = isTouch() ? { width: 210, height: 134 } : IMMERSIVE_FIELD;
+      return fields[scheme] ??= toImageUrl(size, pixels => renderCoverField(grid, scheme, pixels, size));
     },
     strip(tone) {
       const ready = strips[tone];

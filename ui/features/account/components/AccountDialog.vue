@@ -128,8 +128,7 @@ function onMaskClick(event: MouseEvent): void {
       <dl class="account-facts">
         <div v-if="account.profile.coins !== null"><dt class="ds-caption">硬币</dt><dd class="ds-body-strong">{{ account.profile.coins }}</dd></div>
         <div><dt class="ds-caption">大会员</dt><dd class="ds-body-strong">{{ vipDays === null ? "未开通" : `还剩 ${vipDays} 天` }}</dd><small v-if="vipDays !== null" class="ds-micro account-profile-due">{{ formatDueDate(account.profile.vipDueDate) }} 到期</small></div>
-        <div v-if="android"><dt class="ds-caption">当前音质</dt><dd class="ds-body-strong">普通</dd><small class="ds-micro">高音质正在开发</small></div>
-        <div v-else><dt class="ds-caption">可用最高音质</dt><dd class="ds-body-strong">{{ vipBadge ? "Hi-Res 无损" : "高品质" }}</dd><small class="ds-micro">{{ vipBadge ? "视频提供时可用" : "192 kbps" }}</small></div>
+        <div><dt class="ds-caption">可用最高音质</dt><dd class="ds-body-strong">{{ vipBadge ? "Hi-Res 无损" : "高品质" }}</dd><small class="ds-micro">{{ vipBadge ? "视频提供时可用" : "192 kbps" }}</small></div>
       </dl>
 
       <div class="account-library">

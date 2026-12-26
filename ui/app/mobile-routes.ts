@@ -1,5 +1,5 @@
 import { accountCallbacks } from "../features/account/account-port.ts";
-import { collectionCallbacks, resumeCollection } from "../features/collections/collection-controller.ts";
+import { resumeCollection } from "../features/collections/collection-controller.ts";
 import type { HomeFeed } from "../features/home/home-view.ts";
 import { closeLibraryModal } from "../features/library/library-ui.ts";
 import { closePagesModal } from "../features/pages/video-pages.ts";
@@ -9,12 +9,11 @@ import { danmakuCallbacks } from "../features/danmaku/danmaku-port.ts";
 import { stageCallbacks } from "../features/immersive/stage-port.ts";
 import { videoCallbacks } from "../features/video/video-port.ts";
 import { openSettings, setActiveView } from "../features/settings/appearance.ts";
-import { settingsCallbacks } from "../features/settings/root-settings.ts";
 import type { SettingsCategory } from "../features/settings/settings-state.ts";
 import { closeTrackContextMenu, readTrackContextMenu } from "../features/tracks/track-context-menu.ts";
 import { clearTrackSelection, readTrackSelection } from "../features/tracks/track-selection.ts";
 import { closeTopSheet } from "../shared/sheet.ts";
-import { isAndroid } from "../platform/viewport.ts";
+import { isAndroid, isNarrow } from "../platform/viewport.ts";
 import { readApplicationStore } from "../store/application-store.ts";
 import { headerCallbacks } from "./header-discovery.ts";
 import { installMobileNav, mobileBack, readMobile, showMobileTab } from "./mobile-nav.ts";
@@ -66,35 +65,17 @@ function closeTopLayer(): boolean {
     [queue.open, queueDrawerCallbacks.close],
     [presentation.immersiveOpen && state.interactions.open, () => accountCallbacks.interactions.comments(state.interactions.bvid, false)],
     [presentation.immersiveOpen && state.lyricsDisplay.matchPanelOpen, playbackCallbacks.closeLyricsMatchPanel],
-    // 竖屏没有大画面这一档；横屏开着转过来时看起来就是标准，不能让返回键空按一次。
-    [presentation.immersiveOpen && state.stage.tier === "large" && !readMobile(), stageCallbacks.retreat],
+    // 竖版播放页没有大画面这一档；横屏开着转过来时看起来就是标准，不能让返回键空按一次。
+    [presentation.immersiveOpen && state.stage.tier === "large" && !isNarrow(), stageCallbacks.retreat],
     [presentation.immersiveOpen, playbackCallbacks.closeImmersive],
   ];
   if (closeTopSheet()) return true;
   const layer = layers.find(([open]) => open);
   if (layer) { layer[1](); return true; }
-  const nav = readMobile();
-  if (!nav) return closeWidePage(state);
-  if (nav.depth === 1 && nav.tab === "home") return false;
-  if (!mobileBack()) showMobileTab("home");
+  if (mobileBack()) return true;
+  if (readMobile()?.tab === "home") return false;
+  showMobileTab("home");
   return true;
-}
-
-/** 平板横屏是电脑版式，没有页面栈：先回上一级，再回首页。 */
-function closeWidePage({ settings: { session }, collection, library, home }: ReturnType<ReturnType<typeof readApplicationStore>["getState"]>): boolean {
-  const view = session.currentView ?? "home";
-  const levels: readonly (readonly [open: boolean, close: () => void])[] = [
-    [session.panelOpen, settingsCallbacks.closeSettings],
-    [collection.active, collectionCallbacks.close],
-    [view === "playlists" && library.view.biliFavoritesOpen, pageCallbacks.closeFolders],
-    [view === "playlists" && Boolean(library.view.playlistDetail), pageCallbacks.openPlaylists],
-    [view === "home" && home.channelDetail, () => pageCallbacks.channelDetail(false)],
-    [view === "home" && Boolean(home.view.section), () => pageCallbacks.openFeed(null)],
-    [view !== "home", () => setActiveView("home")],
-  ];
-  const level = levels.find(([open]) => open);
-  level?.[1]();
-  return Boolean(level);
 }
 
 function initializeMobileRoutes(): void {

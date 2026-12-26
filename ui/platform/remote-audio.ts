@@ -7,9 +7,10 @@ const IDLE: RemoteAudioState = { phase: "idle", playWhenReady: false, positionMs
 const STOPPED = new Set(["idle", "paused", "interrupted", "offline", "restricted", "failed"]);
 const TICK_MS = 250;
 
+const sourceOf = ({ bvid, cid }: Pick<RemoteAudioState, "bvid" | "cid">) => bvid ? `remote:${bvid}:${cid ?? ""}` : "";
+
 function attachRemoteAudio(audio: HTMLAudioElement, send: (command: RemoteAudioCommand) => void): (next: RemoteAudioState) => void {
   let state = IDLE, soughtAt = 0, ticking: number | undefined;
-  const sourceOf = ({ bvid, cid }: RemoteAudioState) => bvid ? `remote:${bvid}:${cid ?? ""}` : "";
   const stopped = ({ phase, playWhenReady }: RemoteAudioState) => !playWhenReady || STOPPED.has(phase);
   const seconds = () => {
     const elapsed = state.phase === "playing" ? Math.max(0, Date.now() - state.at) * state.speed : 0;
@@ -58,10 +59,12 @@ function attachRemoteAudio(audio: HTMLAudioElement, send: (command: RemoteAudioC
     if (stopped(state) !== stopped(before)) fire(stopped(state) ? "pause" : "play");
     if (state.phase === "playing" && before.phase !== "playing") fire("playing");
     else if (sourceOf(state) === sourceOf(before) && Math.abs(seconds() - expected) > 1.5) fire("seeked");
-    fire("timeupdate");
+    // 正常播放时定时器已经在报时。服务心跳只校准时钟，状态变化和跳转仍立即显示。
+    if (state.phase !== "playing" || before.phase !== state.phase || sourceOf(state) !== sourceOf(before) ||
+      state.durationMs !== before.durationMs || Math.abs(seconds() - expected) * 1000 >= TICK_MS) fire("timeupdate");
     tick();
   };
 }
 
-export { attachRemoteAudio };
+export { attachRemoteAudio, sourceOf };
 export type { RemoteAudioCommand };

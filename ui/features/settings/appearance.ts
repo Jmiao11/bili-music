@@ -1,6 +1,7 @@
 import { installPageCallbacks, pageCallbacks } from "../../app/root-controls.ts";
 import { clearSavedSearchHistory } from "../search/search.ts";
 import { installSettingsCallbacks, initializeTrackColumnPreferences, notifySyncCompleted } from "./root-settings.ts";
+import { isAndroid } from "../../platform/viewport.ts";
 import { accountCallbacks } from "../account/account-port.ts";
 import { clearAiKeyDraft, clearSyncPasswordDraft, readAiKeyDraft, readSyncPasswordDraft } from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
@@ -288,12 +289,14 @@ function syncMediaSessionPlaybackState(state: MediaSessionPlaybackState) {
 }
 
 function syncMediaSessionPosition() {
+  // 安卓系统进度由 Media3 发布，网页只提交一次进度显示。
+  if (isAndroid()) return;
   getPlaybackDisplayActions().observePosition(getPlaybackMedia().getObservation());
 }
 
 function changeAudioQuality(value: string) {
   getSettingsActions().setAudioQuality(value);
-  void switchCurrentAudioQuality(getApplicationStore().getState().settings.audioQuality);
+  if (!isAndroid()) void switchCurrentAudioQuality(getApplicationStore().getState().settings.audioQuality);
 }
 
 function getPlaybackCommands() {

@@ -17,22 +17,24 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 | 位置 | 内容 |
 | --- | --- |
 | `src-tauri/src/mobile.rs` | 还没做完的命令统一拒绝并给出原因；外链、状态栏深浅和启动画面交给 Kotlin；接收私有目录 |
-| `src-tauri/gen/android/app/src/main/java/com/bili/music/` | `MainActivity` 管安全区、键盘、竖屏和启动画面，`SystemPlugin` 供 Rust 调用，`UpdateWebViewActivity` 是 WebView 太旧时的原生提示页，`LoginActivity` 是 B 站登录页，`AccountVault` 存登录凭据。不写业务 |
+| `src-tauri/gen/android/app/src/main/java/com/bili/music/` | `MainActivity` 管安全区、键盘、屏幕方向、刷新率和启动画面，`SystemPlugin` 供 Rust 调用，`UpdateWebViewActivity` 是 WebView 太旧时的原生提示页，`LoginActivity` 是 B 站登录页，`AccountVault` 分别保存登录凭据与 WebDAV 密码。不写业务 |
 | `#[cfg(desktop)]` / `#[cfg(mobile)]` | 系统钥匙串、文件选择、全局快捷键、小窗、任务栏、退出前补同步、旧数据迁移和本机音频代理只在电脑上编译或启动 |
 
 - **数据目录**：`MainActivity` 在 Tauri 启动前把 `filesDir` 交给核心库的 `set_user_data_base`，资料在其下的 `bili-music/`，文件格式和电脑相同。不参与系统云备份。
-- **播放**：电脑仍是网页播放器加本机代理。安卓不启动代理，`prepare_audio` 等网页播放命令和视频命令继续拒绝，声音由播放服务负责，见下一节。弹幕照常可用，是否出过声以播放服务的状态为准。
+- **播放**：电脑仍是网页播放器加本机代理。安卓由播放服务负责声音，不启动音频代理。仅播放页需要画面时启动[视频代理](design/video.md)，只监听 127.0.0.1。弹幕照常可用，是否出过声以播放服务的状态为准。
 - **WebView**：最低 Chromium 113。`AppFactory` 在创建主界面之前检查，太旧就换成提示页，这时 Rust 和网页都不启动。华为等厂商的组件版本号和内核不同，看着偏低时以内核自报的版本为准。
 - **对外请求**：客户端都用 `http::client_builder()` 创建，不直接用 `reqwest::Client::builder()`。安卓在这里换成系统自带的根证书；默认的校验方式在安卓上没有初始化，直接用会崩溃。
+- **同步**：仅界面进程运行 [WebDAV 同步](design/sync.md)，先归并播放日志。
+- **方向与刷新率**：创建 WebView 前按窗口尺寸决定方向，平板跟随系统，手机通常竖屏，播放页全屏时允许旋转。分屏时交给系统，退出分屏再按全屏状态恢复。窗口挂载时请求当前分辨率支持的最高刷新率，最终由系统决定。
 - **打包**：`npm run build:android` 出 arm64 包，加 `-- --emulator` 出模拟器包，加 `-- --debuggable` 可以调试。需要 `ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`，SDK 37、JDK 17 以上。
 
 ### 安卓播放服务
 
-`PlaybackService` 在独立进程 `:playback`，加载同一个动态库，但不启动 Tauri。界面被划掉或被系统回收，声音不受影响。
+`PlaybackService` 在独立进程 `:playback`，加载同一个动态库，但不启动 Tauri。锁屏、回桌面或界面被系统回收时照常播放。从最近任务划掉应用时，Media3 通过原有暂停指令保存当前位置、停止服务并收起通知。
 
 | 位置 | 负责什么 |
 | --- | --- |
-| `playback/`（crate `bili-playback`） | 队列规则、分 P 选择、状态机、游客取流、播放进程自己的文件。不依赖安卓、JNI 和进程模型，以后 iPhone 直接用 |
+| `playback/`（crate `bili-playback`） | 队列规则、分 P 选择、状态机、音质选择和取流、播放进程自己的文件。不依赖安卓、JNI 和进程模型，以后 iPhone 直接用 |
 | `src-tauri/src/playback_android.rs` | JNI 导出，以及界面进程的 `playback_*` 命令和日志合并 |
 | `PlaybackService.kt` | Media3 播放、通知、焦点、耳机和唤醒。只执行 Rust 给出的动作，不自己决定下一首，也不把音频地址交给系统 |
 | `PlaybackPlugin.kt` | 界面进程里连播放服务的一端，转发指令和状态 |
@@ -41,6 +43,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 - **规则只有一套**：`playback/src/queue.rs` 从 `playback-queue-state.ts` 移植，`tests/fixtures/playback-queue-cases.json` 由前端实现生成，两边跑同一份。改队列规则要两边一起改，再重新生成用例。
 - **迟到的结果**：每次加载有递增的编号，旧编号的取流结果和播放器事件一律丢弃。
 - **失败**：逐个试候选地址，同一主机失败就跳过。全部返回 HTTP 错误才跳过这首歌，连续五首停止。断网停在当前位置；播放中断网最多恢复两次，稳定播放 30 秒后归还次数。风控立即停，不重试、不换身份。
+- **首次播放**：服务启动时在工作线程读取系统根证书，与 Media3 初始化并行，不提前发网络请求。缓存的多 P 列表出声后再按 [CID 刷新](storage.md#安卓播放进程的文件)。
 - **提前准备**：`prepare.rs` 在剩余 30 秒内克隆一份引擎预演换歌，把每一步的请求和结果记下来，真正换歌时请求完全相同才用。队列、随机、循环变了，对不上的结果自然用不到。不多发请求，风控等到换歌时才按原规则停下，网络错误不记。
 - **换歌没有空档**：下一首的地址准备好以后作为 ExoPlayer 的第二项提前缓冲。旧歌放完会停住，等 Rust 决定，决定的正是这一首就直接接着放。
 - **后台**：想播放且没被来电打断时，服务一直持有唤醒锁和 Wi-Fi 锁，换歌、取流和重试期间都不松开，暂停或停止后立即松开。
@@ -53,7 +56,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 
 - **隔离**：登录页在独立进程 `:login`，不加载 Rust 和 Tauri，网页数据目录单独一份。主页面只能去 `bilibili.com` 的 https 地址，不拉起其他应用，不注入脚本。
 - **Cookie**：每半秒看一次系统的 `CookieManager`，凑齐就返回。打开前和关闭后都清空网页数据。值只经过 Activity 结果和 JNI，不进主界面网页和日志。
-- **存储**：见[登录凭据](storage.md#登录凭据)。播放仍用游客身份。
+- **存储**：见[登录凭据](storage.md#登录凭据)。播放进程只在请求[无损音轨](design/audio-quality.md#安卓播放服务)时带登录态。界面进程的[视频取流](design/video.md#安卓)与电脑版共用身份和选档逻辑。
 - **本机测试**：调试包里往应用私有目录写 `login-port`，登录页和账号接口都改走本机这个端口。
 
 ## 组合与依赖

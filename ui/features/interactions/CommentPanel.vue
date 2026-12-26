@@ -60,7 +60,7 @@ onMounted(focusDrawer);
 watch(() => props.state.open, focusDrawer, { flush: "post" });
 </script>
 <template>
-  <section class="bili-comments" v-sheet="{ close }" aria-label="视频评论" @keydown.esc.stop.prevent="picker ? picker = false : close()">
+  <section class="bili-comments" v-sheet="{ close, aside: true }" aria-label="视频评论" @keydown.esc.stop.prevent="picker ? picker = false : close()">
     <header>
       <strong class="ds-label">评论 <span v-if="page">{{ page.total }}</span></strong>
       <div class="ds-seg" role="group" aria-label="评论排序">

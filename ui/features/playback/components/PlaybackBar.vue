@@ -2,6 +2,7 @@
 import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
 import { computed, onUnmounted, useTemplateRef, watch } from "vue";
 import { playerSheet } from "../../immersive/player-sheet.ts";
+import { isNarrow } from "../../../platform/viewport.ts";
 import { bindDrag, flung } from "../../../shared/drag.ts";
 import { createSpring } from "../../../shared/spring.ts";
 import { songArtist, songTitle as trackTitle } from "../../../shared/track-utils.ts";
@@ -19,6 +20,7 @@ import { compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackProg
 import type { QueueDrawerView } from "../queue-drawer-view.ts";
 import type { queueDrawerCallbacks } from "../queue-drawer.ts";
 const props = defineProps<{ /** 手机：上滑展开播放页，左右滑切歌。 */ mobile?: boolean; drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks;mainWindowRefs:typeof mainWindowRefs; display: ApplicationSnapshot["playbackDisplay"]; settings: ApplicationSnapshot["playbackSettings"]; queue: ApplicationSnapshot["playbackQueue"]; controls: PlaybackControls; callbacks: PlaybackCallbacks; status: string; matched: ApplicationSnapshot["lyricsDisplay"]["resolvedTrack"] }>();
+const barStyle = computed(() => ({ "--dir": trackDirection(props.queue) }));
 const timeline = () => projectPlaybackProgress(props.display);
 const entry = () => props.queue.queue[props.queue.currentIndex];
 const group = () => entry()?.collection;
@@ -55,8 +57,9 @@ watch(() => props.mobile, on => {
   let from = 0;
   stopDrag = bindDrag(host, {
     axis: "xy",
-    start(axis, delta) {
-      if (axis === "x") { from = slide.value; return; }
+    start(axis, delta, target) {
+      // 宽播放条上还有别的按钮，只有歌名那一块能左右滑。
+      if (axis === "x") { if (!isNarrow() && !target.closest(".now-playing")) return false; from = slide.value; return; }
       if (delta > 0 || !props.queue.queue.length) return false;
       from = playerSheet.grab();
       props.callbacks.openImmersive();
@@ -81,7 +84,7 @@ watch(() => props.mobile, on => {
 onUnmounted(() => { stopDrag?.(); slide.set(0); });
 </script>
 <template>
-<footer id="result" :ref="element => mainWindowRefs.result(element as HTMLElement|null)" class="player-bar panel" :style="{ '--dir': trackDirection(queue) }" aria-label="当前播放">
+<footer id="result" :ref="element => mainWindowRefs.result(element as HTMLElement|null)" class="player-bar panel" :style="barStyle" aria-label="当前播放">
       <div class="now-playing">
         <button id="open-immersive-cover-button" :inert="mobile || undefined" class="player-cover-button" type="button" aria-label="打开沉浸页与歌词" @click="callbacks.openImmersive()"><img id="thumbnail" alt="视频封面" width="40" height="40" referrerpolicy="no-referrer" :src="coverUrl()" /><Icon name="lyrics" class="player-cover-hint" /></button>
         <div ref="strip" class="track-copy">

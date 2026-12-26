@@ -1,0 +1,67 @@
+/* 触屏系统（index.html 的 data-touch-media，电脑上不生效）：把费时的模糊换成便宜的做法。 */
+
+/* 翻页时只移动外层。旧 WebView 每次移动查询容器都会重算整棵子树。 */
+#app .main-panel .view { container: none; }
+#app .view :is(.home-stage, .library-hero, #bili-favorites) { container: page / inline-size; }
+#app .view .track-surface { container-name: track-list-surface page; }
+
+/* 纯色主题用两条窄渐变遮住边缘，不再把翻页中的两张整屏内容分别合成蒙版。 */
+:root:not([data-theme="image"], [data-theme="dynamic"]) #app .main-panel {
+  & .view { -webkit-mask-image: none; mask-image: none; transition: none; }
+  &::before, &::after {
+    content: "";
+    position: absolute;
+    z-index: var(--ds-z-catcher);
+    inset-inline: 0;
+    pointer-events: none;
+  }
+  &::before {
+    top: 0;
+    height: calc(var(--nav-end) + var(--ds-space-1));
+    background: linear-gradient(var(--ds-air) calc(100% - var(--ds-space-2)), transparent);
+    transform: translateY(calc(var(--safe-top) - var(--nav-end)));
+  }
+  &.is-pushed:not(.is-scrolled)::before { transform: translateY(calc(0px - var(--nav-end))); }
+  &.is-pushed.is-scrolled::before { transform: none; }
+  &::after {
+    bottom: 0;
+    height: calc(var(--player-height) + var(--ds-space-4));
+    background: linear-gradient(transparent, var(--ds-air) calc(var(--ds-space-4) + var(--ds-space-6)));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #app .main-panel::before { transition: transform var(--ds-t-base) var(--ds-ease); }
+}
+
+/* 手指直接推着内容走，不画滚动条。安卓的 WebView 不认 scrollbar-width。 */
+:root ::-webkit-scrollbar { display: none; }
+
+:root[data-theme="image"] body::before,
+:root[data-theme="image"] .library-sticky-image {
+  background-image: var(--touch-wallpaper, var(--app-background));
+  filter: none;
+}
+
+:root:is([data-theme="dynamic"], [data-theme="image"]) .panel,
+.stacked-front {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.stacked-front { background: linear-gradient(var(--ds-folder-front), var(--ds-folder-front)), var(--ds-folder-front); }
+
+/* 先缩小封面再放大色晕，遮罩跟着一起放大，四边仍渐隐。 */
+:root .library-hero > .library-hero-wash {
+  width: calc((100% + 2 * var(--page-inset)) / 6);
+  height: calc((100% + var(--nav-end) + var(--ds-space-8)) / 6);
+  transform-origin: top left;
+  transform: scale(6);
+  filter: blur(15px) saturate(1.3);
+  --wash-x: linear-gradient(90deg, transparent, var(--ds-thumb) 30%, var(--ds-thumb) 85%, transparent);
+}
+:root[data-theme="light"] .library-hero > .library-hero-wash { filter: blur(15px) saturate(1.9) contrast(.36) brightness(1.72); }
+
+/* 画幅不一致时用封面的暗色补边，随视频一起淡入。 */
+:root #app #immersive-player .video-layer:not(.is-filling) {
+  backdrop-filter: none;
+  background: var(--cover-tone-dark, var(--ds-scrim-strong));
+}

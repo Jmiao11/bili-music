@@ -91,7 +91,7 @@ const libraryColumns = ["uploader", "added", "duration"] as const;
 const collectionColumns = ["duration"] as const;
 
 const props = defineProps<{
-  /** 手机宽度下才有；桌面端为空，下面的手机部分都不渲染。 */
+  /** 触屏系统和窄窗口才有；电脑的宽窗口为空，下面的手机部分都不渲染。 */
   mobile?: MobilePresentation | null;
   drawer: QueueDrawerView;
   drawerCallbacks: typeof queueDrawerCallbacks;
@@ -470,8 +470,8 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
         </section>
 
         <section id="view-settings" class="view settings-view" :class="{'is-active':shell.currentView === 'settings'}" :hidden="shell.currentView !== 'settings'">
-          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" :account="snapshot.account">
-            <template v-if="mobile" #mobile><MobileMe :snapshot="snapshot" :sync="shell.sync" :callbacks="pageCallbacks" :settings="settingsCallbacks" :on-account="accountCallbacks.open" /></template>
+          <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" :account="snapshot.account" :split="mobile?.wide">
+            <template v-if="mobile" #mobile><MobileMe :selected="mobile.wide ? snapshot.settings.session.activeCategory : undefined" :snapshot="snapshot" :sync="shell.sync" :callbacks="pageCallbacks" :settings="settingsCallbacks" :on-account="accountCallbacks.open" /></template>
           </SettingsPanel>
         </section>
 
@@ -509,7 +509,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
 
     <InteractionDialog v-if="snapshot.interactions.dialog" :dialog="snapshot.interactions.dialog" :state="snapshot.interactions"
       :on-interact="accountCallbacks.interactions" />
-    <ImmersivePlayer :mobile="!!mobile" :on-queue="drawerCallbacks.toggle" :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" :video-mode="snapshot.video" :video-callbacks="videoCallbacks" :danmaku="snapshot.danmaku" :danmaku-callbacks="danmakuCallbacks" :stage="snapshot.stage" :stage-callbacks="stageCallbacks" />
+    <ImmersivePlayer :mobile="!!mobile && !mobile.wide" :touch="!!mobile" :on-queue="drawerCallbacks.toggle" :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" :video-mode="snapshot.video" :video-callbacks="videoCallbacks" :danmaku="snapshot.danmaku" :danmaku-callbacks="danmakuCallbacks" :stage="snapshot.stage" :stage-callbacks="stageCallbacks" />
     <PlaybackNotice :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-restart="callbacks.restart" :on-undo="callbacks.undo" />
     <PlaybackFrozenDialog v-if="snapshot.playbackMessages.frozen" :on-close="callbacks.frozenClose" :on-settings="callbacks.frozenSettings" />
     <div v-if="mobile && !drawer.stage.hidden" class="sheet-scrim" :class="{ 'is-open': drawer.stage.open }" @click="drawerCallbacks.close"></div>

@@ -6,17 +6,19 @@ declare namespace CommandContract {
   type RemoteQueueEntry = import("../ui/features/playback/playback-queue-state.ts").QueueInput;
   type RemotePlaybackPhase = "idle" | "loading" | "buffering" | "playing" | "paused" | "interrupted" | "offline" | "restricted" | "failed";
   interface RemotePlaybackState {
+    cacheUpdated?: boolean;
     queueRevision: number; journalSeq: number; phase: RemotePlaybackPhase; playWhenReady: boolean;
     /** at 是取样时刻（毫秒时间戳），播放中界面据此推算进度。 */
     positionMs: number; durationMs: number; at: number; speed: number;
     bvid: string; cid: number | null; notice: { id: number; text: string; kind: "error" | "info"; action: "restart" | null } | null;
     /** 上次发现播放中被系统冻结的时刻（毫秒时间戳），没发生过为 null。 */
     frozenAt: number | null;
+    audioId: number | null; availableAudioIds: readonly number[];
   }
   interface RemotePlaybackSnapshot { state: RemotePlaybackState; queue: RemoteQueue; pages: VideoPage[]; pagesBvid: string }
   type RemotePlaybackCommand =
     | { kind: "play" | "pause" | "next" | "previous" | "skipGroup" | "clear" | "clearProgress" | "restart" }
-    | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; progressMode: string }
+    | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; progressMode: string; quality: AudioQuality; accountExpired: boolean }
     | { kind: "playList"; entries: readonly RemoteQueueEntry[]; source: string; searchVersion: number | null; playlistId: string | null; index: number; startPage: { cid: number | null; page: number | null } | null;
         /** 从最近播放点进来时，每首歌上次听到的分 P。 */ recentPages: Record<string, { cid: number | null; page: number | null }> | null }
     | { kind: "playIndex"; index: number }
@@ -267,6 +269,8 @@ interface CommandMap {
   read_public_favorite_page: { args: { link: string; page: number; existing: string[] }; result: CommandContract.ImportPage };
   create_imported_playlist: { args: { name: string; tracks: CommandContract.TrackSnapshotInput[]; sourceUrl?: string | null }; result: CommandContract.Playlist };
   set_taskbar_playback_state: { args: { isPlaying: boolean }; result: null };
+  video_network_metered: { args: undefined; result: boolean };
+  set_stage_fullscreen: { args: { full: boolean }; result: null };
   set_system_bars: { args: { light: boolean }; result: null };
   open_background_settings: { args: undefined; result: null };
   playback_remote: { args: { command: CommandContract.RemotePlaybackCommand }; result: null };
@@ -277,7 +281,7 @@ interface CommandMap {
   mini_player_ready: { args: undefined; result: null };
   exit_mini_player: { args: undefined; result: null };
   prepare_audio: { args: { bvId: string; cid?: number | null; cacheCid?: number | null; page?: number | null; part?: string | null; durationSeconds?: number | null; quality?: CommandContract.AudioQuality; audioId?: number | null; allowHires?: boolean | null }; result: CommandContract.AudioResponse };
-  prepare_video: { args: { bvId: string; cid?: number | null; quality?: number | null; codecs: ("avc" | "hevc" | "av1")[] }; result: CommandContract.VideoResponse };
+  prepare_video: { args: { metered?: boolean; bvId: string; cid?: number | null; quality?: number | null; codecs: ("avc" | "hevc" | "av1")[] }; result: CommandContract.VideoResponse };
   get_danmaku: { args: { cid: number }; result: CommandContract.Danmaku[] };
   release_video: { args: undefined; result: null };
   analyze_track_loudness: { args: { audioUrl: string; key: string; audioId?: number | null }; result: number | null };

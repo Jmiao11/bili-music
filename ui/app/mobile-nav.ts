@@ -1,25 +1,29 @@
-import { isMobile, reducedMotion, watchMobile } from "../platform/viewport.ts";
+import { isMobile, isNarrow, isTouch, reducedMotion, watchNarrow, watchResize } from "../platform/viewport.ts";
+import { syncTextScale } from "../platform/text-scale.ts";
 import { bindDrag, flung } from "../shared/drag.ts";
 import { SETTLE, createSpring } from "../shared/spring.ts";
 import { homeFeeds, type HomeFeed } from "../features/home/home-view.ts";
 import { settingsCategories } from "../features/settings/settings-categories.ts";
 import { normalizeDisplayTitle } from "../shared/track-utils.ts";
 import type { ApplicationSnapshot } from "../store/application-store.ts";
+import { readPageAnchor, restorePageAnchor, type PageAnchor } from "./page-anchor.ts";
 import { refreshPresentation } from "./presentation-refresh.ts";
 
-/* 手机的四格导航。当前在哪一页仍由 store 决定，这里只从快照推出「页面键」，
-   再按键的变化维护每一格自己的页面栈，并负责推入、返回和右滑的动画。桌面端什么都不做。 */
+/* 触屏系统和窄窗口的四格导航。当前在哪一页仍由 store 决定，这里只从快照推出「页面键」，
+   再按键的变化维护每一格自己的页面栈，并负责推入、返回和右滑的动画。电脑的宽窗口什么都不做。
+   横屏和竖屏是同一套页面栈，转屏只换版式。 */
 type MobileTab = "home" | "search" | "library" | "me";
 /** 页面键：home、home:ranking、playlist:<id>、collection:<id>、settings:<分类>…… */
 type Page = { key: string; title: string; collection?: ApplicationSnapshot["collection"]; copy: HTMLElement | null; scroll: readonly Scroll[] };
-type Scroll = readonly [index: number, top: number, left: number];
-type MobilePresentation = Readonly<{ tab: MobileTab; depth: number; title: string; parent: string; /** 内容已经滚到返回栏下面。 */ scrolled: boolean; stuck: boolean }>;
+/** 连同当时的宽和内容高度一起记，换了版式再回来按比例算。 */
+type Scroll = readonly [index: number, top: number, left: number, width: number, height: number];
+type MobilePresentation = Readonly<{ /** 宽版式：标签在侧边，内容用多列和分栏。 */ wide: boolean; tab: MobileTab; depth: number; title: string; parent: string; /** 内容已经滚到返回栏下面。 */ scrolled: boolean; stuck: boolean }>;
 type Intent = Readonly<{ kind: "back" | "tab"; from?: number; speed?: number }>;
 
 const tabNames: Record<MobileTab, string> = { home: "首页", search: "搜索", library: "资料库", me: "我的" };
 const isTab = (key: string): key is MobileTab => Object.hasOwn(tabNames, key);
 /** 页面里会滚动的地方；第 0 个是页面自己。 */
-const SCROLLERS = "#search-results, .settings-layout, .home-shelf, .home-spotlights, .home-tabs, .mobile-shelf";
+const SCROLLERS = "#search-results, .settings-layout, .settings-me, .settings-body, .home-shelf, .home-spotlights, .home-tabs, .mobile-shelf";
 /** 横向能滑的区域，右滑先给它们用。 */
 const SIDEWAYS = ".home-shelf, .home-spotlights, .home-tabs, .mobile-shelf, .search-tools";
 /** 下面那页跟着移动的比例。 */
@@ -71,11 +75,14 @@ const livePage = () => panel()?.querySelector<HTMLElement>(":scope > .view:not([
 const copyHost = () => panel()?.querySelector<HTMLElement>(":scope > .page-copies") ?? null;
 
 function readScroll(page: HTMLElement): Scroll[] {
-  return [page, ...page.querySelectorAll<HTMLElement>(SCROLLERS)].flatMap((element, index) => element.scrollTop || element.scrollLeft ? [[index, element.scrollTop, element.scrollLeft] as const] : []);
+  return [page, ...page.querySelectorAll<HTMLElement>(SCROLLERS)].flatMap((element, index) => element.scrollTop || element.scrollLeft ? [[index, element.scrollTop, element.scrollLeft, element.clientWidth, element.scrollHeight] as const] : []);
 }
 function applyScroll(page: HTMLElement, scroll: readonly Scroll[]): void {
   const elements = [page, ...page.querySelectorAll<HTMLElement>(SCROLLERS)];
-  for (const [index, top, left] of scroll) elements[index]?.scrollTo?.({ top, left, behavior: "instant" });
+  for (const [index, top, left, width, height] of scroll) {
+    const element = elements[index];
+    element?.scrollTo?.({ top: element.clientWidth === width || !height ? top : top / height * element.scrollHeight, left, behavior: "instant" });
+  }
 }
 /** 同一个 section 会被几页共用，所以动画用的旧页面是一份静态副本。保留 id，样式才对得上；真页面排在前面，按 id 查找仍找到真的。 */
 function copyPage(page: HTMLElement): HTMLElement {
@@ -85,6 +92,9 @@ function copyPage(page: HTMLElement): HTMLElement {
   copy.inert = true;
   return copy;
 }
+
+/** 宽版式里「我的」和它的设置分类左右并排，是同一页，中间不推入也不多退一次。 */
+const joined = (stack: readonly Page[]): boolean => !isNarrow() && topOf(stack).key.startsWith("settings:") && stack.at(-2)?.key === "me";
 
 /* ---- 推入和返回：1 是上面那页完全盖住，0 是完全移开 ---- */
 /** bar 是返回栏：和没有返回栏的最上层之间来回时，它跟着手指淡入淡出。 */
@@ -155,7 +165,7 @@ function settle(): void {
     // 想回的那页可能已经没了（歌单被删），以实际停下的为准。
     if (top.key !== shownKey) Object.assign(top, newPage(shownKey, state));
     if (page) applyScroll(page, top.scroll);
-    animateBack(old, page, how?.from ?? 1, how?.speed ?? 0);
+    if (isNarrow() || !old.page.key.startsWith("settings:") || top.key !== "me") animateBack(old, page, how?.from ?? 1, how?.speed ?? 0);
     top.copy = null;
   } else if (shownKey === old.page.key) {
     return;
@@ -167,11 +177,16 @@ function settle(): void {
     stacks[tab].length = 1;
     rest();
   } else {
+    // 并排时在左边换一个分类，右边直接换，不越叠越深。
+    if (joined(stack) && shownKey.startsWith("settings:")) stack.pop();
     const gone = old.page.key.startsWith("playlist:") && !state.library.playlists.some(playlist => `playlist:${playlist.id}` === old.page.key);
     if (gone && stack.length > 1) stack.pop();
     else Object.assign(old.page, { copy: old.copy, scroll: old.scroll });
     stack.push(newPage(shownKey, state));
-    if (page) {
+    if (page && joined(stack)) {
+      rest();
+      for (const body of page.querySelectorAll<HTMLElement>(".settings-body")) body.scrollTop = 0;
+    } else if (page) {
       page.scrollTop = 0;
       begin(page, stack.at(-2) ?? null, reducedMotion() ? 1 : 0);
       if (reducedMotion()) rest(); else slide.to(1, 0);
@@ -206,7 +221,9 @@ function open(page: Page, how: Intent): void {
 /** 返回上一页；已经在这一格的最上层时返回 false。 */
 function mobileBack(from = 1, speed = 0): boolean {
   const stack = stacks[tab];
-  if (!navActive || stack.length < 2) return false;
+  if (!navActive) return false;
+  if (joined(stack)) stack.pop();
+  if (stack.length < 2) return false;
   stack.pop();
   open(topOf(stack), { kind: "back", from, speed });
   return true;
@@ -223,7 +240,7 @@ function showMobileTab(next: MobileTab): void {
     open(stacks[tab][0], { kind: "back" });
   } else {
     const page = livePage();
-    if (page) for (const element of [page, ...page.querySelectorAll<HTMLElement>("#search-results, .settings-layout")]) element.scrollTo?.({ top: 0, behavior: reducedMotion() ? "instant" : "smooth" });
+    if (page) for (const element of [page, ...page.querySelectorAll<HTMLElement>("#search-results, .settings-layout, .settings-me, .settings-body")]) element.scrollTo?.({ top: 0, behavior: reducedMotion() ? "instant" : "smooth" });
     if (next === "search") page?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
   }
 }
@@ -242,22 +259,50 @@ function syncBar(page: HTMLElement | null): boolean {
 function onScroll(event: Event): void {
   const page = livePage();
   if (event.target === page && syncBar(page)) refreshPresentation();
+  if (!isTouch()) return;
+  window.clearTimeout(anchorTimer);
+  anchorTimer = window.setTimeout(rememberPlace, 120);
+}
+
+/* ---- 换版式：读到的地方留在原处 ---- */
+let anchorTimer = 0, anchorFrame = 0;
+let place: { page: HTMLElement; key: string; anchor: PageAnchor | null } | null = null;
+function rememberPlace(): void {
+  const page = livePage();
+  if (page && !pageMotion && !anchorFrame) place = { page, key: shownKey, anchor: readPageAnchor(page) };
+}
+function resized(): void {
+  window.clearTimeout(anchorTimer);
+  if (anchorFrame) return;
+  // 在系统设置里改了字号，回来时也会走到这里。
+  syncTextScale();
+  // 同一帧里媒体查询和重新渲染都在它之前，画出来就已经归位；下一帧再对一次，等长列表按新行高排好。
+  anchorFrame = requestAnimationFrame(() => {
+    keepPlace();
+    anchorFrame = requestAnimationFrame(() => { keepPlace(); anchorFrame = 0; rememberPlace(); });
+  });
+}
+function keepPlace(): void {
+  const page = livePage();
+  if (page && place?.page === page && place.key === shownKey && place.anchor) restorePageAnchor(page, place.anchor);
 }
 
 function install(host: HTMLElement): () => void {
-  let from = 0;
+  let from = 0, width = 1;
   const stop = bindDrag(host, {
     axis: "x",
     start(_axis, delta, target) {
       const sideways = target.closest<HTMLElement>(SIDEWAYS);
-      if (delta < 0 || stacks[tab].length < 2 || target.closest(".is-swiped") || sideways && sideways.scrollWidth > sideways.clientWidth) return false;
+      if (delta < 0 || stacks[tab].length < (joined(stacks[tab]) ? 3 : 2) || target.closest(".is-swiped") || sideways && sideways.scrollWidth > sideways.clientWidth) return false;
       const live = livePage();
+      // 拖动中每帧都在写位移，再读宽度会逼浏览器立刻排版。
+      width = host.clientWidth || 1;
       if (pageMotion?.top !== live) begin(live, stacks[tab].at(-2) ?? null, 1);
       from = slide.value;
     },
-    move: delta => slide.drag(Math.min(1, Math.max(0, from - delta / host.clientWidth))),
+    move: delta => slide.drag(Math.min(1, Math.max(0, from - delta / width))),
     end(_delta, velocity) {
-      const speed = -velocity / host.clientWidth;
+      const speed = -velocity / width;
       if (flung(1 - slide.value, velocity)) mobileBack(slide.value, speed);
       else slide.to(1, speed);
     },
@@ -268,20 +313,21 @@ function install(host: HTMLElement): () => void {
   return () => { stop(); host.removeEventListener("scroll", onScroll, true); };
 }
 
-/** 每次渲染后调用一次即可；只在手机宽度下工作。 */
+/** 每次渲染后调用一次即可；电脑的宽窗口返回空。 */
 function readMobile(): MobilePresentation | null {
   if (!navActive) return null;
-  const stack = stacks[tab], depth = stack.length, top = topOf(stack);
+  const full = stacks[tab], stack = joined(full) ? full.slice(0, -1) : full, depth = stack.length, top = topOf(stack), wide = !isNarrow();
   const title = latestState && depth > 1 ? titleOf(top.key, latestState) : top.title, parent = stack.at(-2)?.title ?? "";
-  if (navView?.tab !== tab || navView.depth !== depth || navView.title !== title || navView.parent !== parent || navView.scrolled !== barScrolled || navView.stuck !== barStuck) navView = { tab, depth, title, parent, scrolled: barScrolled, stuck: barStuck };
+  if (navView?.wide !== wide || navView.tab !== tab || navView.depth !== depth || navView.title !== title || navView.parent !== parent || navView.scrolled !== barScrolled || navView.stuck !== barStuck) navView = { wide, tab, depth, title, parent, scrolled: barScrolled, stuck: barStuck };
   return navView;
 }
 
-/** open 按页面键打开那一页，由控制器接好；leave 在离开手机宽度时把没有桌面对应的页面换掉。 */
+/** open 按页面键打开那一页，由控制器接好；leave 在电脑窗口拉宽时把没有桌面对应的页面换掉。 */
 function installMobileNav(read: () => ApplicationSnapshot, handlers: { open(page: Readonly<Page>): void; leave(): void }): void {
   openPage = handlers.open;
   function sync(): void {
-    if (navActive === isMobile()) return;
+    // 触屏系统始终用这套导航，跨过分界只换版式。
+    if (navActive === isMobile()) { if (navActive) { rest(); refreshPresentation(); } return; }
     navActive = !navActive;
     releaseGestures?.();
     releaseGestures = null;
@@ -297,7 +343,8 @@ function installMobileNav(read: () => ApplicationSnapshot, handlers: { open(page
     const host = panel();
     if (host) releaseGestures = install(host);
   }
-  watchMobile(sync);
+  watchNarrow(sync);
+  if (isTouch()) { syncTextScale(); watchResize(resized); }
   sync();
 }
 

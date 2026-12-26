@@ -1,5 +1,7 @@
-/* 手机端（宽度不超过 760px，由 index.html 的 media 控制，最后载入）。字号和尺寸见 ds-tokens.mobile.css，
-   这里只写和桌面不同的版式：四格导航、逐层页面、底部抽屉、列表、播放条。播放页在 immersive.css。 */
+/* 手机和平板共用的一套：四格导航、逐层页面、底部抽屉、手势。字号和尺寸见 ds-tokens.mobile.css，播放页在 immersive.css。
+   电脑上只在宽度不超过 760px 时载入（见 index.html），触屏系统一直载入，这时下面两种媒体查询才有区别：
+   760px 换成 599px，里面是手机的单列内容；980px 换成 899px，里面是外壳（底部标签、迷你播放条）。
+   平板自己的版式在 tablet.css。 */
 
 :root {
   /* 刘海和手势条。安卓壳或预览可以直接改这两个变量。 */
@@ -9,8 +11,13 @@
   --nav-end: calc(var(--safe-top) + var(--ds-nav-mobile));
   --tabs-height: calc(var(--ds-tabbar) + var(--safe-bottom));
   --shell-inset: var(--ds-space-3);
+  /* 系统字号（--text-scale 由 text-scale.ts 写）：列表行、播放条和标签栏跟着长高；版面固定的地方用 zoom: var(--cap)，最多放大到 1.3 倍。 */
+  --cap: min(1, 1.3 / var(--text-scale, 1));
+  --button-text: calc(var(--ds-font-body-strong) * var(--cap));
 }
 html:root {
+  --ds-row-mobile: max(62px, 41px * var(--text-scale, 1) + 14px);
+  --ds-player-mobile: max(58px, 38px * min(1.3, var(--text-scale, 1)) + 14px);
   --sidebar-width: 0px;
   --player-bar-height: var(--ds-player-mobile);
   --player-bottom: calc(var(--tabs-height) + var(--ds-space-1));
@@ -119,84 +126,94 @@ html:root {
 .ds-page-head-copy { flex: 1; min-width: 0; }
 .ds-page-head h1 + p { margin-top: 0; }
 .ds-page-head-tools { flex: none; }
-/* 工具多的页头：标题一行，搜索一行，按钮一行。 */
-.ds-page-head:has(.library-filter-bar) { flex-wrap: wrap; }
-.ds-page-head:has(.library-filter-bar) > :is(.ds-page-head-copy, .ds-page-head-tools), .ds-page-head-tools > :is(.library-filter-bar, .playlist-create-actions) { flex: 1 0 100%; }
-.playlist-create-actions > .ds-btn { flex: 1; }
-#bili-favorites > .ds-page-head { flex-wrap: wrap; }
-#bili-favorites .ds-page-head-copy { flex: 1 0 100%; }
+@media (max-width: 760px) {
+  /* 工具多的页头：标题一行，搜索一行，按钮一行。 */
+  .ds-page-head:has(.library-filter-bar) { flex-wrap: wrap; }
+  .ds-page-head:has(.library-filter-bar) > :is(.ds-page-head-copy, .ds-page-head-tools), .ds-page-head-tools > :is(.library-filter-bar, .playlist-create-actions) { flex: 1 0 100%; }
+  .playlist-create-actions > .ds-btn { flex: 1; }
+  #bili-favorites > .ds-page-head { flex-wrap: wrap; }
+  #bili-favorites .ds-page-head-copy { flex: 1 0 100%; }
+}
 
 /* ---- 迷你播放条：封面、歌名、歌手、播放和下一首。上滑或点开展开，左右滑切歌 ---- */
-#app #result {
-  left: var(--shell-inset);
-  right: var(--shell-inset);
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--ds-space-1);
-  padding-inline: var(--ds-space-2);
-  border-radius: var(--ds-radius-lg);
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-#app #result .now-playing { gap: var(--ds-space-3); }
-#app #result .player-cover-button { z-index: var(--z-elevate); width: var(--ds-player-cover); height: var(--ds-player-cover); border-radius: var(--ds-radius-sm); }
-#app #result .player-cover-hint, #app #result .right-tools, #app #result .timeline { display: none; }
-#app #result .now-playing { position: relative; overflow: hidden; }
-#app #result .player-pages-group { display: none; }
-#app #result .track-copy { position: relative; gap: 0; will-change: transform; }
+#app #result { touch-action: none; -webkit-user-select: none; user-select: none; }
+#app #result .now-playing, #app #result .track-copy { position: relative; }
+#app #result .now-playing { overflow: hidden; }
+#app #result .track-copy { will-change: transform; }
 .player-neighbor { position: absolute; inset: 0; display: grid; align-content: center; }
 .player-neighbor.is-previous { transform: translateX(-100%); }
 .player-neighbor.is-next { transform: translateX(100%); }
 .player-neighbor > :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-neighbor > strong { font-size: var(--ds-font-body); font-weight: var(--ds-weight-600); line-height: 20px; }
 .player-neighbor > small { color: var(--ds-text-2); font-size: var(--ds-font-caption); line-height: 18px; }
-#app #result #title { font-size: var(--ds-font-body); font-weight: var(--ds-weight-600); line-height: 20px; }
-#app #result .player-subtitle { font-size: var(--ds-font-caption); }
-#app #result .transport-area { grid-column: 2; width: auto; }
-#app #result .transport-controls { gap: 0; }
-#app #result .transport-controls > :not(#play-pause-button, #next-button) { display: none; }
-#app #result .transport-controls > .ds-ib { width: var(--ds-player-play); height: var(--ds-player-play); color: var(--ds-text); background: none; }
+@media (max-width: 980px) {
+  #app #result {
+    left: var(--shell-inset);
+    right: var(--shell-inset);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--ds-space-1);
+    padding-inline: var(--ds-space-2);
+    border-radius: var(--ds-radius-lg);
+  }
+  #app #result .now-playing { gap: var(--ds-space-3); }
+  #app #result .player-cover-button { z-index: var(--z-elevate); width: var(--ds-player-cover); height: var(--ds-player-cover); border-radius: var(--ds-radius-sm); }
+  #app #result .player-cover-hint, #app #result .right-tools, #app #result .timeline { display: none; }
+  #app #result .player-pages-group { display: none; }
+  #app #result .track-copy { gap: 0; }
+  #app #result #title { font-size: var(--ds-font-body); font-weight: var(--ds-weight-600); line-height: 20px; }
+  #app #result .player-subtitle { font-size: var(--ds-font-caption); }
+  #app #result .transport-area { grid-column: 2; width: auto; }
+  #app #result .transport-controls { gap: 0; }
+  #app #result .transport-controls > :not(#play-pause-button, #next-button) { display: none; }
+  #app #result .transport-controls > .ds-ib { width: var(--ds-player-play); height: var(--ds-player-play); color: var(--ds-text); background: none; }
+}
+
+/* 大字号封顶的地方：大标题、固定高度的卡片和条。 */
+:is(.ds-page-title, .ds-list-title, .settings-category-title, .home-section-head h2, .liked-copy, .home-spotlight-copy > :not(.home-spotlight-actions), .me-numbers, .mobile-tab > span, .mobile-back > span, .mobile-nav > strong, .home-rank, .titlebar-status-slot, .row-swipe > button, .theme-cards), #app #result :is(.track-copy, .timeline, .player-quality-button, .queue-position) { zoom: var(--cap); }
+#app .library-hero-actions > .ds-btn { font-size: var(--button-text); }
 
 /* 键盘弹出后高度变小：让出底部，输入框留在看得见的地方。 */
 #app:has(:is(input[type="text"], input[type="search"], input[type="url"], input[type="password"], textarea):focus) :is(.mobile-tabs, #result) { visibility: hidden; }
 
-/* ---- 首页 ---- */
-#app #home-head { align-items: flex-start; }
-#home-head .ds-page-head-copy { flex: none; }
-#home-head > .ds-page-head-tools { flex: 1; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; gap: 0; }
-#home-head .ds-page-head-tools > * { min-width: 0; }
-#home-head .home-update-button { min-width: 0; max-width: 100%; padding-inline: var(--ds-space-2); overflow: hidden; font-size: var(--ds-font-caption); white-space: nowrap; }
-#home-head .home-update-button svg { display: none; }
-.home-discovery { gap: var(--ds-space-8); }
-.home-section-head { min-height: 0; margin-bottom: var(--ds-space-3); }
-.home-section-open.ds-btn { min-height: var(--ds-touch); margin-block: -8px; }
-.home-section-tools > .ds-ib:is([aria-label^="向左"], [aria-label^="向右"]) { display: none; }
-.home-section-tools .ds-btn { min-height: var(--ds-touch); margin-block: -8px; padding-inline: var(--ds-space-2); color: var(--ds-text-2); background: none; }
-:is(.home-shelf, .home-spotlights, .mobile-shelf) { scrollbar-width: none; touch-action: pan-x pan-y; }
-:is(.home-shelf, .home-spotlights, .mobile-shelf)::-webkit-scrollbar { display: none; }
-#app .home-shelf { gap: 14px; margin-inline: calc(-1 * var(--page-inset)); padding: 0 var(--page-inset); scroll-padding-inline: var(--page-inset); overscroll-behavior-x: contain; }
-#app .home-card { flex: 0 0 148px; }
-#app .home-shelf.is-wide .home-card { flex-basis: 208px; }
-.home-card-more { right: -10px; bottom: 0; opacity: 1; color: var(--ds-text-3); }
-#app .home-spotlights { display: flex; gap: var(--ds-space-3); margin-inline: calc(-1 * var(--page-inset)); padding-inline: var(--page-inset); overflow: auto hidden; scroll-padding-inline: var(--page-inset); scroll-snap-type: x mandatory; }
-#app .home-spotlight { --art: min(190px, 47vw); flex: 0 0 calc(100% - var(--ds-space-8)); height: 148px; scroll-snap-align: start; }
-.home-spotlight-title { font-size: var(--ds-font-title-sm); line-height: 23px; -webkit-line-clamp: 2; line-clamp: 2; }
-.home-spotlight-actions { gap: 0; margin-top: var(--ds-space-2); }
-.home-spotlight-actions > .ds-btn--solid { width: var(--ds-touch); min-width: var(--ds-touch); height: var(--ds-touch); padding: 0; margin-inline-end: 0; font-size: 0; }
-/* 特别窄时喜欢收进「更多」。 */
-@media (max-width: 359px) { .home-spotlight-actions > .ds-ib:not(:last-child) { display: none; } }
-#app .home-songs { grid-template-columns: minmax(0, 1fr); margin-inline: 0; }
-#app .home-song { grid-template-columns: var(--ds-cover-w) minmax(0, 1fr) auto; height: var(--ds-row-mobile); padding: 0; }
-#app .home-songs.is-ranked .home-song { grid-template-columns: 24px var(--ds-cover-w) minmax(0, 1fr) auto; }
-.home-song .home-cover { height: var(--ds-cover-h); }
-.home-song:hover { background: none; }
-.home-song > time { display: none; }
-.home-song-actions { display: flex; margin-inline-end: -12px; color: var(--ds-text-3); }
-.home-song-actions > :not(:last-child) { display: none; }
-.home-ai { flex-wrap: wrap; padding: var(--ds-space-4); }
-.home-tabs { margin-inline: calc(-1 * var(--page-inset)); padding-inline: var(--page-inset); touch-action: pan-x pan-y; }
-.home-sign { flex-wrap: wrap; padding-block: var(--ds-space-4); }
-.home-sign p { flex: 1 1 200px; margin: 0; }
+@media (max-width: 760px) {
+  /* ---- 首页 ---- */
+  #app #home-head { align-items: flex-start; }
+  #home-head .ds-page-head-copy { flex: 0 1 auto; }
+  #home-head > .ds-page-head-tools { flex: 1; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; gap: 0; }
+  #home-head .ds-page-head-tools > * { min-width: 0; }
+  #home-head .home-update-button { min-width: 0; max-width: 100%; padding-inline: var(--ds-space-2); overflow: hidden; font-size: var(--ds-font-caption); white-space: nowrap; }
+  #home-head .home-update-button svg { display: none; }
+  .home-discovery { gap: var(--ds-space-8); }
+  .home-section-head { min-height: 0; margin-bottom: var(--ds-space-3); }
+  .home-section-open.ds-btn { min-height: var(--ds-touch); margin-block: -8px; }
+  .home-section-tools > .ds-ib:is([aria-label^="向左"], [aria-label^="向右"]) { display: none; }
+  .home-section-tools .ds-btn { min-height: var(--ds-touch); margin-block: -8px; padding-inline: var(--ds-space-2); color: var(--ds-text-2); background: none; }
+  :is(.home-shelf, .home-spotlights, .mobile-shelf) { scrollbar-width: none; touch-action: pan-x pan-y; }
+  :is(.home-shelf, .home-spotlights, .mobile-shelf)::-webkit-scrollbar { display: none; }
+  #app .home-shelf { gap: 14px; margin-inline: calc(-1 * var(--page-inset)); padding: 0 var(--page-inset); scroll-padding-inline: var(--page-inset); overscroll-behavior-x: contain; }
+  #app .home-card { flex: 0 0 148px; }
+  #app .home-shelf.is-wide .home-card { flex-basis: 208px; }
+  .home-card-more { right: -10px; bottom: 0; opacity: 1; color: var(--ds-text-3); }
+  #app .home-spotlights { display: flex; gap: var(--ds-space-3); margin-inline: calc(-1 * var(--page-inset)); padding-inline: var(--page-inset); overflow: auto hidden; scroll-padding-inline: var(--page-inset); scroll-snap-type: x mandatory; }
+  #app .home-spotlight { --art: min(190px, 47vw); flex: 0 0 calc(100% - var(--ds-space-8)); height: 148px; scroll-snap-align: start; }
+  .home-spotlight-title { font-size: var(--ds-font-title-sm); line-height: 23px; -webkit-line-clamp: 2; line-clamp: 2; }
+  .home-spotlight-actions { gap: 0; margin-top: var(--ds-space-2); }
+  .home-spotlight-actions > .ds-btn--solid { width: var(--ds-touch); min-width: var(--ds-touch); height: var(--ds-touch); padding: 0; margin-inline-end: 0; font-size: 0; }
+  /* 特别窄时喜欢收进「更多」。 */
+  @media (max-width: 359px) { .home-spotlight-actions > .ds-ib:not(:last-child) { display: none; } }
+  #app .home-songs { grid-template-columns: minmax(0, 1fr); margin-inline: 0; }
+  #app .home-song { grid-template-columns: var(--ds-cover-w) minmax(0, 1fr) auto; height: var(--ds-row-mobile); padding: 0; }
+  #app .home-songs.is-ranked .home-song { grid-template-columns: 24px var(--ds-cover-w) minmax(0, 1fr) auto; }
+  .home-song .home-cover { height: var(--ds-cover-h); }
+  .home-song:hover { background: none; }
+  .home-song > time { display: none; }
+  .home-song-actions { display: flex; margin-inline-end: -12px; color: var(--ds-text-3); }
+  .home-song-actions > :not(:last-child) { display: none; }
+  .home-ai { flex-wrap: wrap; padding: var(--ds-space-4); }
+  .home-tabs { margin-inline: calc(-1 * var(--page-inset)); padding-inline: var(--page-inset); touch-action: pan-x pan-y; }
+  .home-sign { flex-wrap: wrap; padding-block: var(--ds-space-4); }
+  .home-sign p { flex: 1 1 200px; margin: 0; }
+}
 
 /* ---- 资料库总页 ---- */
 .library-home { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-8); }
@@ -222,7 +239,7 @@ html:root {
 
 /* ---- 我的 ---- */
 #view-settings > .settings-page:not(.is-mobile-detail) :is(.settings-page-head, .settings-layout) { display: none; }
-.settings-page > h1 { margin: 0 0 var(--ds-space-3); color: var(--ds-text); }
+.settings-me > h1 { margin: 0 0 var(--ds-space-3); color: var(--ds-text); }
 .me-account { position: relative; display: flex; align-items: center; gap: var(--ds-space-4); min-height: 88px; color: var(--ds-text-3); }
 .me-avatar { display: grid; flex: none; place-items: center; width: 64px; height: 64px; overflow: hidden; border-radius: var(--ds-radius-pill); background: var(--ds-hover); color: var(--ds-text-2); }
 .me-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -234,7 +251,7 @@ html:root {
 .me-numbers small { color: var(--ds-text-2); }
 .me-heading { margin: 0 0 var(--ds-space-1); color: var(--ds-text); }
 .me-settings { margin: 0; padding: 0; list-style: none; }
-.me-settings > li { position: relative; display: flex; align-items: center; gap: var(--ds-space-3); min-height: 66px; color: var(--ds-text-2); }
+.me-settings > li { position: relative; display: flex; align-items: center; gap: var(--ds-space-3); min-height: 66px; padding-block: 6px; color: var(--ds-text-2); }
 .me-settings > li + li::before { content: ""; position: absolute; inset: 0 0 auto 34px; height: 1px; background: var(--ds-line); }
 .me-settings > li > svg:last-of-type { --icon-size: var(--ds-space-4); margin-inline-start: -4px; color: var(--ds-text-3); }
 .me-setting-copy { display: grid; flex: 1; min-width: 0; }
@@ -243,58 +260,68 @@ html:root {
 .me-dot { flex: none; width: 7px; height: 7px; border-radius: var(--ds-radius-pill); background: var(--ds-accent); }
 :is(.me-account, .me-numbers > li, .me-settings > li):has(> .ds-hit:active) { opacity: .55; }
 
-/* ---- 列表页：封面居中，两个等宽按钮，搜索框跟在下面一起滚走 ---- */
-.library-hero { flex-direction: column; align-items: stretch; gap: var(--ds-space-4); padding-top: 0; }
-.library-hero > .stacked-cover { align-self: center; width: min(52vw, 208px); }
-.library-hero > .library-hero-wash { inset-block-start: calc(-1 * var(--nav-end) - var(--ds-space-2)); height: calc(100% + var(--nav-end) + var(--ds-space-8)); }
-.library-hero-copy { align-self: stretch; text-align: center; }
-.library-hero-copy :is(h1, h2) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
-.library-hero-copy :is(h1, h2) + * { margin-top: 2px; }
-.library-hero .playlist-source { justify-content: center; }
-.library-hero .playlist-source .ds-btn { min-width: 0; min-height: var(--ds-touch); margin-block: -10px; }
-.library-hero-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ds-space-3); margin-top: var(--ds-space-4); }
-.library-hero-actions > .ds-btn { --icon-size: 17px; min-height: 46px; padding-inline: var(--ds-space-2); font-size: var(--ds-font-body-strong); font-weight: var(--ds-weight-600); }
-/* 改名、删除、刷新这类放在按钮下面一排，居中。 */
-.library-hero-actions > .playlist-actions { grid-column: 1 / -1; justify-content: center; gap: var(--ds-space-6); margin-block: -4px; }
-/* 栏目和频道的刷新也放到第二排中间。 */
-.library-hero-actions:not(:has(> .collection-favorite)) > .ds-ib { grid-column: 1 / -1; justify-self: center; margin-block: -6px; }
-.library-hero-actions:has(> .collection-favorite) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.library-hero-actions:has(> .collection-favorite) > .ds-btn { grid-column: span 3; }
-.library-hero-actions:has(> .collection-favorite) > .ds-ib { grid-column: span 1; justify-self: center; }
+@media (max-width: 760px) {
+  /* ---- 列表页：封面居中，两个等宽按钮，搜索框跟在下面一起滚走 ---- */
+  .library-hero { flex-direction: column; align-items: stretch; gap: var(--ds-space-4); padding-top: 0; }
+  .library-hero > .stacked-cover { align-self: center; width: min(52vw, 208px); }
+  .library-hero > .library-hero-wash { inset-block-start: calc(-1 * var(--nav-end) - var(--ds-space-2)); height: calc(100% + var(--nav-end) + var(--ds-space-8)); }
+  .library-hero-copy { align-self: stretch; text-align: center; }
+  .library-hero-copy :is(h1, h2) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
+  .library-hero-copy :is(h1, h2) + * { margin-top: 2px; }
+  .library-hero .playlist-source { justify-content: center; }
+  .library-hero .playlist-source .ds-btn { min-width: 0; min-height: var(--ds-touch); margin-block: -10px; }
+  .library-hero-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ds-space-3); margin-top: var(--ds-space-4); }
+  .library-hero-actions > .ds-btn { --icon-size: 17px; min-height: 46px; padding-inline: var(--ds-space-2); font-size: var(--ds-font-body-strong); font-weight: var(--ds-weight-600); }
+  /* 改名、删除、刷新这类放在按钮下面一排，居中。 */
+  .library-hero-actions > .playlist-actions { grid-column: 1 / -1; justify-content: center; gap: var(--ds-space-6); margin-block: -4px; }
+  /* 栏目和频道的刷新也放到第二排中间。 */
+  .library-hero-actions:not(:has(> .collection-favorite)) > .ds-ib { grid-column: 1 / -1; justify-self: center; margin-block: -6px; }
+  .library-hero-actions:has(> .collection-favorite) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .library-hero-actions:has(> .collection-favorite) > .ds-btn { grid-column: span 3; }
+  .library-hero-actions:has(> .collection-favorite) > .ds-ib { grid-column: span 1; justify-self: center; }
+}
+
 .home-feed-back.ds-btn, #bili-favorites-back { display: none; }
 
-.library-sticky-header { position: static; margin: var(--ds-space-3) 0 var(--ds-space-2); padding: 0; }
+/* 返回栏已经在顶上，搜索和表头跟着内容一起滚走。 */
+.library-sticky-header { position: static; }
 .library-sticky-header.is-stuck { box-shadow: none; }
-.library-sticky-header > :is(.library-sticky-backdrop, .track-columns), .library-sticky-bar > :is(.library-sticky-title, .ds-ib) { display: none; }
-.library-sticky-bar { height: auto; padding: 0; }
-.library-sticky-bar > .library-filter-bar { flex: 1; flex-wrap: wrap; gap: var(--ds-space-1) var(--ds-space-3); }
-#app .library-filter-bar .ds-input:not(#_) { flex: 1 1 100%; width: 100%; max-width: none; min-height: 40px; padding-inline: var(--ds-space-3); border-radius: var(--ds-radius-md); background: var(--ds-hover); }
-.library-filter-bar .ds-input-count { padding-inline-start: var(--ds-space-1); }
-.library-search-surface > .track-columns { display: none; }
+.library-sticky-header > .library-sticky-backdrop, .library-sticky-bar > :is(.library-sticky-title, .ds-ib) { display: none; }
+@media (max-width: 760px) {
+  .library-sticky-header { margin: var(--ds-space-3) 0 var(--ds-space-2); padding: 0; }
+  .library-sticky-header > .track-columns { display: none; }
+  .library-sticky-bar { height: auto; padding: 0; }
+  .library-sticky-bar > .library-filter-bar { flex: 1; flex-wrap: wrap; gap: var(--ds-space-1) var(--ds-space-3); }
+  #app .library-filter-bar .ds-input:not(#_) { flex: 1 1 100%; width: 100%; max-width: none; min-height: 40px; padding-inline: var(--ds-space-3); border-radius: var(--ds-radius-md); background: var(--ds-hover); }
+  .library-filter-bar .ds-input-count { padding-inline-start: var(--ds-space-1); }
+  .library-search-surface > .track-columns { display: none; }
+}
 
-/* ---- 曲目行：封面、歌名、歌手和时长，右边只有角标和「更多」 ---- */
-#app .track-surface { --row-bleed: 0px; }
-.track-row { grid-template-columns: var(--ds-cover-w) minmax(0, 1fr) auto auto 40px; padding: 0; background: none; border-radius: 0; touch-action: pan-y; }
-.track-row:where(.is-selecting) { grid-template-columns: 34px var(--ds-cover-w) minmax(0, 1fr) auto auto 40px; }
-#app .track-row:is(:hover, .is-selected, :has(.track[aria-current="true"])) { background: none; }
-/* 点一首歌在桌面是单选，手机上不显示勾选列。 */
-.track-row.is-selecting:not(.is-mobile-selecting) { grid-template-columns: var(--ds-cover-w) minmax(0, 1fr) auto auto 40px; }
-.track-row.is-selecting:not(.is-mobile-selecting) > .track-index-cell { display: none; }
-.track-row::before { content: ""; position: absolute; inset: 0 0 auto calc(var(--ds-cover-w) + var(--ds-space-3)); height: 1px; background: var(--ds-line); opacity: .7; pointer-events: none; }
-.track-row:is(:first-child, [data-group])::before { opacity: 0; }
-.track-row .track:active { opacity: .5; }
-.track-title { font-size: var(--ds-font-body-strong); line-height: 22px; }
-:is(.track-up, .track-part, .track-unavailable, .source-removed) { line-height: 19px; }
-.track-duration { margin-inline-start: var(--ds-space-2); }
-.track-row .track-action.track-more-button { width: var(--ds-touch); margin-inline: -2px -12px; color: var(--ds-text-3); }
-.track-badges { margin-inline-start: var(--ds-space-2); }
-/* 角标看起来是小胶囊，点击区靠透明的外圈补到 44px。 */
-.track-surface .page-count-badge { position: relative; min-width: 0; min-height: 0; height: 24px; overflow: visible; font-size: var(--ds-font-micro); }
-.track-surface .page-count-badge::after { content: ""; position: absolute; inset: -10px -8px; }
-.track-row[data-group]::after { left: 0; font-size: var(--ds-font-title-sm); }
-.track-select-indicator { width: 22px; height: 22px; }
-.track-row.is-mobile-selecting .track-more-button { visibility: hidden; }
-.skeleton-cover { width: var(--ds-cover-w); height: var(--ds-cover-h); }
+@media (max-width: 760px) {
+  /* ---- 曲目行：封面、歌名、歌手和时长，右边只有角标和「更多」 ---- */
+  #app .track-surface { --row-bleed: 0px; }
+  .track-row { grid-template-columns: var(--ds-cover-w) minmax(0, 1fr) auto auto 40px; padding: 0; background: none; border-radius: 0; touch-action: pan-y; }
+  .track-row:where(.is-selecting) { grid-template-columns: 34px var(--ds-cover-w) minmax(0, 1fr) auto auto 40px; }
+  #app .track-row:is(:hover, .is-selected, :has(.track[aria-current="true"])) { background: none; }
+  /* 点一首歌在桌面是单选，手机上不显示勾选列。 */
+  .track-row.is-selecting:not(.is-mobile-selecting) { grid-template-columns: var(--ds-cover-w) minmax(0, 1fr) auto auto 40px; }
+  .track-row.is-selecting:not(.is-mobile-selecting) > .track-index-cell { display: none; }
+  .track-row::before { content: ""; position: absolute; inset: 0 0 auto calc(var(--ds-cover-w) + var(--ds-space-3)); height: 1px; background: var(--ds-line); opacity: .7; pointer-events: none; }
+  .track-row:is(:first-child, [data-group])::before { opacity: 0; }
+  .track-row .track:active { opacity: .5; }
+  .track-title { font-size: var(--ds-font-body-strong); line-height: 22px; }
+  :is(.track-up, .track-part, .track-unavailable, .source-removed) { line-height: 19px; }
+  .track-duration { margin-inline-start: var(--ds-space-2); }
+  .track-row .track-action.track-more-button { width: var(--ds-touch); margin-inline: -2px -12px; color: var(--ds-text-3); }
+  .track-badges { margin-inline-start: var(--ds-space-2); }
+  /* 角标看起来是小胶囊，点击区靠透明的外圈补到 44px。 */
+  .track-surface .page-count-badge { position: relative; min-width: 0; min-height: 0; height: 24px; overflow: visible; font-size: var(--ds-font-micro); }
+  .track-surface .page-count-badge::after { content: ""; position: absolute; inset: -10px -8px; }
+  .track-row[data-group]::after { left: 0; font-size: var(--ds-font-title-sm); }
+  .track-select-indicator { width: 22px; height: 22px; }
+  .track-row.is-mobile-selecting .track-more-button { visibility: hidden; }
+  .skeleton-cover { width: var(--ds-cover-w); height: var(--ds-cover-h); }
+}
 
 /* 左滑：按钮贴在行的右边，宽度跟着手指长出来；滑过一多半时移除占满，提示松手就执行。 */
 .row-swipe { position: absolute; z-index: var(--ds-z-content); inset: 5px auto 5px calc(100% + var(--ds-space-2)); display: flex; gap: 6px; width: 0; overflow: hidden; }
@@ -306,20 +333,26 @@ html:root {
 .queue-drawer-list > li:has([data-swiped], [data-sorting]) { content-visibility: visible; }
 /* 排序：长按进入多选后，右边出现把手。 */
 .row-grip { position: relative; z-index: var(--ds-z-content); display: grid; place-items: center; width: var(--ds-touch); height: 100%; color: var(--ds-text-3); touch-action: none; }
-.track-row > .row-grip { grid-row: 1; grid-column: -2; justify-self: end; margin-inline-end: -12px; }
+@media (max-width: 760px) {
+  .track-row > .row-grip { grid-row: 1; grid-column: -2; justify-self: end; margin-inline-end: -12px; }
+}
+
 #app :is(.track-row, .queue-parent)[data-sorting] { z-index: var(--ds-z-drag); border-radius: var(--ds-radius-md); background: var(--ds-floating-base); box-shadow: var(--ds-shadow-float); }
 :is(.tracklist, .queue-drawer-list):has([data-sorting]) :is(.track-row, .queue-parent):not([data-sorting]) { transition: transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
 
 /* ---- 搜索 ---- */
 #app #view-search { padding: var(--page-start) var(--page-inset) 0; }
 #app .search-head { flex-wrap: wrap; gap: var(--ds-space-3) 0; margin-bottom: var(--ds-space-4); }
-.search-head > .ds-page-head-copy { flex: 1 0 100%; transition: opacity var(--ds-t-base) var(--ds-ease); }
-#app .search-head > .ds-page-head-tools { flex: 1 0 100%; flex-wrap: nowrap; }
+@media (max-width: 760px) {
+  .search-head > .ds-page-head-copy { flex: 1 0 100%; transition: opacity var(--ds-t-base) var(--ds-ease); }
+  #app .search-head > .ds-page-head-tools { flex: 1 0 100%; flex-wrap: nowrap; }
+}
+
 .search-head:has(.header-discover-search) .searchbar { display: none; }
-#app .header-discover-search { display: flex; flex: 1; align-items: center; width: auto; position: static; }
-#app .header-search-field { flex: 1; height: 46px; padding-inline: 14px var(--ds-space-1); border-radius: var(--ds-radius-lg); }
+#app .header-discover-search { display: flex; flex: 1; min-width: 0; align-items: center; width: auto; position: static; }
+#app .header-search-field { flex: 1; min-width: 0; height: 46px; padding-inline: 14px var(--ds-space-1); border-radius: var(--ds-radius-lg); }
 #app .header-discover-search--open > .header-search-field { box-shadow: none; }
-#app #header-search-input { font-size: var(--ds-font-body-strong); }
+#app #header-search-input { min-width: 0; font-size: var(--ds-font-body-strong); }
 .header-search-clear.ds-ib { width: var(--ds-touch); height: var(--ds-touch); }
 .header-search-cancel.ds-btn { flex: none; margin-inline-end: -8px; padding-inline: var(--ds-space-3); background: none; color: var(--ds-text); font-size: var(--ds-font-body-strong); }
 /* 输入时标题让开，下面整页都是即时结果。 */
@@ -353,19 +386,21 @@ html:root {
 .search-idle { scrollbar-width: none; }
 #search-results { scrollbar-width: none; scrollbar-gutter: auto; }
 
-/* ---- 设置分类页 ---- */
-.settings-page { display: block; }
-.settings-page.is-mobile-detail :is(.settings-page-head, .settings-nav, .settings-mobile-bar) { display: none; }
-.settings-layout { display: block; overflow: visible; }
-.settings-body { overflow: visible; padding: 0; max-width: none; }
-.settings-category-head { margin-bottom: var(--ds-space-4); }
-.settings-category-title.ds-section { font-size: var(--ds-font-page-title); font-weight: var(--ds-weight-800); line-height: 41px; }
-.theme-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ds-settings-fields { grid-template-columns: minmax(0, 1fr); }
-.ds-setting-row:not(:has(.ds-switch, .ds-select)) > .ds-setting-row-main { flex-direction: column; align-items: stretch; gap: var(--ds-space-2); }
-.ds-range-row { grid-template-columns: minmax(0, 1fr) auto; }
-.ds-range-row input { grid-area: 2 / 1 / 3 / 3; }
-.ds-range-row output { grid-area: 1 / 2; }
+@media (max-width: 980px) {
+  /* ---- 设置分类页 ---- */
+  .settings-page { display: block; }
+  .settings-page.is-mobile-detail :is(.settings-page-head, .settings-nav, .settings-mobile-bar) { display: none; }
+  .settings-layout { display: block; overflow: visible; }
+  .settings-body { overflow: visible; padding: 0; max-width: none; }
+  .settings-category-head { margin-bottom: var(--ds-space-4); }
+  .settings-category-title.ds-section { font-size: var(--ds-font-page-title); font-weight: var(--ds-weight-800); line-height: 41px; }
+  .theme-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ds-settings-fields { grid-template-columns: minmax(0, 1fr); }
+  .ds-setting-row:not(:has(.ds-switch, .ds-select)) > .ds-setting-row-main { flex-direction: column; align-items: stretch; gap: var(--ds-space-2); }
+  .ds-range-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ds-range-row input { grid-area: 2 / 1 / 3 / 3; }
+  .ds-range-row output { grid-area: 1 / 2; }
+}
 
 /* ---- 底部抽屉：菜单、下拉选择、弹窗、队列共用一套位置、圆角和进出场 ---- */
 @keyframes sheet-in { from { transform: translateY(100%); } }
@@ -451,7 +486,7 @@ html:root {
   transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth);
 }
 .settings-mask.is-open > .settings-panel.settings-panel:not(#_) { transform: none; }
-:is(#account-dialog, #interaction-dialog):not(.is-leaving) > .settings-panel { animation: sheet-in var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+:is(#account-dialog, #interaction-dialog, #frozen-dialog):not(.is-leaving) > .settings-panel { animation: sheet-in var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
 .settings-header { padding: var(--ds-space-2) var(--ds-space-3) var(--ds-space-3) var(--ds-space-5); }
 .settings-header h2 { font-size: var(--ds-font-section); line-height: 28px; }
 .library-modal-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--ds-space-3); }

@@ -2,7 +2,6 @@ import { notReady, showPlaybackNotice } from "../features/playback/playback-noti
 import { closeFrozen } from "../features/playback/remote-playback.ts";
 import { installPlaybackCallbacks } from "../features/playback/root-playback.ts";
 import { installSettingsCallbacks } from "../features/settings/root-settings.ts";
-import { installVideoCallbacks } from "../features/video/video-port.ts";
 import { invoke } from "../platform/runtime-api.ts";
 import { isAndroid } from "../platform/viewport.ts";
 import { readApplicationStore } from "../store/application-store.ts";
@@ -26,10 +25,10 @@ function followTheme(): void {
 function initializeAndroid(): void {
   if (!isAndroid()) return;
   const explain = (feature: Parameters<typeof notReady>[0]) => () => { notReady(feature); };
-  const sync = explain("sync"), file = explain("file");
-  installVideoCallbacks({ toggle: explain("video") });
+  const file = explain("file");
+  const { settings } = readApplicationStore().actions;
+  settings.restoreMeteredVideoAuto();
   installPlaybackCallbacks({
-    qualityChoose: explain("quality"),
     frozenClose: closeFrozen,
     frozenSettings() {
       closeFrozen();
@@ -37,9 +36,9 @@ function initializeAndroid(): void {
     },
   });
   installSettingsCallbacks({
-    saveSync: sync, testSync: sync, syncNow: sync, clearSync: sync, syncAutoSettings: sync,
+    meteredVideoAuto: settings.setMeteredVideoAuto,
     exportData: file, importData: file, exportDiagnostics: file, chooseBackground: explain("image"), checkUpdate: explain("update"),
-    quality: explain("quality"), cache: explain("cache"), normalization: explain("loudness"),
+    normalization: explain("loudness"),
   });
   followTheme();
 }

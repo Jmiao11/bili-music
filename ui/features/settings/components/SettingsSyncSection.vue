@@ -4,6 +4,7 @@ import DsSelect from "../../../shared/DsSelect.vue";
 import DsSwitch from "../../../shared/DsSwitch.vue";
 import DsButton from "../../../shared/DsButton.vue";
 import DsSettingRow from "../../../shared/DsSettingRow.vue";
+import { isAndroid } from "../../../platform/viewport.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { SettingsControl, SettingsControls } from "../settings-controls.ts";
 import type { SettingsSnapshot } from "../settings-state.ts";
@@ -17,6 +18,7 @@ const props = defineProps<{
   surfaceVisible: boolean;
 }>();
 
+const android = isAndroid();
 const empty: SettingsControl = {};
 const field = (name: string) => props.model[name] ?? empty;
 const vSync = {};
@@ -81,10 +83,10 @@ function onSyncActionClick(event: Event): void {
     <section class="settings-group">
       <h3 class="settings-group-title ds-label">自动同步</h3>
       <div class="settings-card">
-        <DsSettingRow v-sync title="自动同步" label-for="sync-auto-enabled" title-id="sync-auto-label" description="后台定时检查远端变更并自动合并本地修改。">
+        <DsSettingRow v-sync title="自动同步" label-for="sync-auto-enabled" title-id="sync-auto-label" :description="android ? '打开应用和资料变更后自动同步。' : '后台定时检查远端变更并自动合并本地修改。'">
           <DsSwitch id="sync-auto-enabled" aria-labelledby="sync-auto-label" :checked="state.sync.autoSync" :disabled="state.sync.request !== 'idle'" :onChange="(surfaceVisible ?? state.session.panelOpen) ? changeSyncAuto : undefined" />
         </DsSettingRow>
-        <DsSettingRow v-sync title="检查间隔" label-for="sync-check-interval" description="自动检测云端更新的频率。" :hidden="!state.sync.autoSync">
+        <DsSettingRow v-if="!android" v-sync title="检查间隔" label-for="sync-check-interval" description="自动检测云端更新的频率。" :hidden="!state.sync.autoSync">
           <DsSelect id="sync-check-interval" :value="String(state.sync.checkIntervalMinutes)" :options="syncIntervalOptions" :disabled="!state.sync.autoSync || state.sync.request !== 'idle'" :onChange="(surfaceVisible ?? state.session.panelOpen) ? changeSyncInterval : undefined" />
         </DsSettingRow>
       </div>

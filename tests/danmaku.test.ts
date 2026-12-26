@@ -51,7 +51,7 @@ test("同一瞬间来一堆，错开进场，相邻两条不挨在一起", () =>
 });
 
 /** 假画布：只记录画了什么，时钟和动画帧由测试推动。 */
-function stage(t: TestContext) {
+function stage(t: TestContext, touch = false) {
   let now = 0, serial = 0;
   const frames = new Map<number, FrameRequestCallback>(), drawn: string[] = [], canvases: { width: number; height: number }[] = [];
   const canvas = () => {
@@ -60,7 +60,7 @@ function stage(t: TestContext) {
     canvases.push(made);
     return made;
   };
-  const globals = { window: { devicePixelRatio: 1 }, document: { createElement: canvas }, getComputedStyle: () => ({ fontFamily: "sans-serif", color: "white" }),
+  const globals = { window: { devicePixelRatio: touch ? 3 : 1 }, document: { documentElement: { dataset: touch ? { touch: "" } : {} }, hidden: false, createElement: canvas }, getComputedStyle: () => ({ fontFamily: "sans-serif", color: "white" }),
     requestAnimationFrame: (callback: FrameRequestCallback) => { frames.set(++serial, callback); return serial; }, cancelAnimationFrame: (id: number) => { frames.delete(id); } };
   for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { configurable: true, value });
   t.after(() => { for (const name of Object.keys(globals)) Reflect.deleteProperty(globalThis, name); });
@@ -68,7 +68,7 @@ function stage(t: TestContext) {
   const audio = { currentTime: 0, paused: false, ended: false, playbackRate: 1 }, host = canvas();
   const painter = startDanmakuPainter(host as unknown as HTMLCanvasElement, { audio: () => audio, before: () => false, size: () => 20, spot: (one, time, own) => ({ x: leftAt(one, time, 800, own), y: 0, alpha: 1 }) });
   const step = (milliseconds: number, time: number) => { now += milliseconds; audio.currentTime = time; drawn.length = 0; const pending = [...frames.values()]; frames.clear(); for (const callback of pending) callback(now); return [...drawn]; };
-  return { audio, painter, host, frames, canvases, step };
+  return { audio, painter, host, frames, canvases, step, page: globals.document };
 }
 const placed = (text: string, start: number): PlacedDanmaku => ({ text, start, end: start + 8, move: "left", y: 0, low: false, size: 1, speed: 0, color: 0xffffff, alpha: 1 });
 
@@ -87,6 +87,30 @@ test("跟着声音画：暂停就停住，拖动后清屏从新位置接上，�
   assert.deepEqual(step(16, 60.02), [], "拖过去之前就开始的不补画");
   for (let time = 60.5; time <= 61.5; time += .25) step(250, time);
   assert.deepEqual(step(16, 61.52), ["丁"]);
+});
+
+test("触屏大画布限像素，空档、后台和空列表不跑帧，下一次报时能唤醒", t => {
+  const { painter, host, frames, step, page, audio } = stage(t, true);
+  painter.resize(1200, 800);
+  assert.ok(host.width * host.height <= 1_010_000);
+  painter.show([placed("甲", .5)]);
+  assert.equal(frames.size, 0);
+  audio.currentTime = .5;
+  painter.check();
+  assert.deepEqual(step(16, .516), ["甲"]);
+  page.hidden = true;
+  assert.deepEqual(step(16, .532), []);
+  painter.check();
+  assert.equal(frames.size, 0);
+  page.hidden = false;
+  painter.check();
+  assert.deepEqual(step(16, .548), ["甲"]);
+  painter.show([]);
+  assert.equal(frames.size, 0);
+  painter.show([placed("乙", .5)]);
+  assert.deepEqual(step(16, .564), ["乙"]);
+  step(8100, 8.664);
+  assert.equal(frames.size, 0);
 });
 
 test("关闭后停止绘制并放掉全部画布", t => {

@@ -13,7 +13,7 @@ import { settingsCategories, settingsThemes } from "../../settings/settings-cate
 import { ACCENT_COLORS, type SettingsCategory } from "../../settings/settings-state.ts";
 
 /** 手机的「我的」：账号、常用数字、六类设置和各自当前的值。快捷键只有桌面能用，不列。 */
-const props = defineProps<{ snapshot: ApplicationSnapshot; sync: ShellProjection["sync"]; callbacks: PageCallbacks; settings: SettingsCallbacks; onAccount: () => void }>();
+const props = defineProps<{ snapshot: ApplicationSnapshot; sync: ShellProjection["sync"]; callbacks: PageCallbacks; settings: SettingsCallbacks; onAccount: () => void; /** 宽版式右边正显示的分类。 */ selected?: SettingsCategory }>();
 const account = computed(() => props.snapshot.account);
 const profile = computed(() => account.value.status === "authenticated" ? account.value.profile : null);
 const avatarFailed = ref(false);
@@ -55,7 +55,7 @@ function current(id: SettingsCategory): string {
   </ul>
   <h2 class="ds-section me-heading">设置</h2>
   <ul class="me-settings">
-    <li v-for="item in categories" :key="item.id">
+    <li v-for="item in categories" :key="item.id" :class="{ 'is-selected': item.id === selected }">
       <Icon :name="item.icon" />
       <span class="me-setting-copy"><strong class="ds-body-strong">{{ item.label }}</strong><small class="ds-caption">{{ item.subtitle }}</small></span>
       <i v-if="item.id === 'about' && snapshot.home.update.version" class="me-dot"></i>

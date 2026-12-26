@@ -72,3 +72,38 @@ test("认准方向后才接管，拒绝的方向放给滚动，拖过不算点�
   element.dispatchEvent(click);
   assert.equal(click.defaultPrevented, true);
 });
+
+test("触屏按起点和方向让出系统手势区，三键导航的零宽度和电脑窄窗不拦", t => {
+  const element = Object.assign(new EventTarget(), { closest: () => null });
+  const page = Object.assign(new EventTarget(), { innerWidth: 400, innerHeight: 800, setTimeout });
+  const edges = new Map<string, string>(), dataset: { touch?: string } = { touch: "" };
+  const style = { getPropertyValue: (key: string) => edges.get(key) ?? "" };
+  Object.assign(globalThis, { window: page, Element: EventTarget, document: { documentElement: { dataset, style } } });
+  t.after(() => { for (const key of ["window", "Element", "document"]) Reflect.deleteProperty(globalThis, key); });
+  let started = false;
+  bindDrag(element as unknown as HTMLElement, { axis: "xy", start() { started = true; }, move() {}, end() {}, cancel() {} });
+  function drag(x: number, y: number, dx: number, dy: number): boolean {
+    started = false;
+    const pointer = (type: string) => Object.assign(new Event(type), { pointerId: 1, isPrimary: true, button: 0 });
+    element.dispatchEvent(Object.assign(pointer("pointerdown"), { clientX: x, clientY: y }));
+    page.dispatchEvent(Object.assign(pointer("pointermove"), { clientX: x + dx, clientY: y + dy }));
+    page.dispatchEvent(pointer("pointerup"));
+    return started;
+  }
+  assert.equal(drag(23, 100, 60, 0), false);
+  assert.equal(drag(377, 100, -60, 0), false);
+  assert.equal(drag(100, 777, 0, -60), false);
+  assert.equal(drag(10, 100, 0, 60), true);
+  assert.equal(drag(100, 790, 60, 0), true);
+  assert.equal(drag(30, 100, -25, 0), true);
+  edges.set("--edge-left", "40.5px");
+  edges.set("--edge-right", "0px");
+  edges.set("--edge-bottom", "10px");
+  assert.equal(drag(40, 100, 60, 0), false);
+  assert.equal(drag(399, 100, -60, 0), true);
+  assert.equal(drag(100, 780, 0, -60), true);
+  assert.equal(drag(100, 795, 0, -60), false);
+  delete dataset.touch;
+  assert.equal(drag(0, 100, 60, 0), true);
+  assert.equal(drag(100, 795, 0, -60), true);
+});

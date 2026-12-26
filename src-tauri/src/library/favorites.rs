@@ -189,7 +189,23 @@ fn toggle_favorite_at(
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
     let ts = meta.tick();
-    if let Some(index) = file.items.iter().position(|item| item.is_video(&bvid)) {
+    let favorited = apply_toggle(&mut file, &mut meta, &bvid, track, ts)?;
+    write_favorites(guard, path, &file)?;
+    write_sync_meta_at(guard, &meta_path, &meta)?;
+    Ok(FavoriteToggleResult {
+        favorited,
+        items: file.items,
+    })
+}
+
+pub(crate) fn apply_toggle(
+    file: &mut FavoritesFile,
+    meta: &mut super::sync::meta::SyncMetaFile,
+    bvid: &str,
+    track: TrackSnapshotInput,
+    ts: u64,
+) -> Result<bool, String> {
+    if let Some(index) = file.items.iter().position(|item| item.is_video(bvid)) {
         let entry_key = file.items[index].key();
         let time_key = fav_entry_key(&entry_key);
         let pos_key = fav_pos_key(&entry_key);
@@ -198,24 +214,14 @@ fn toggle_favorite_at(
         file.times.remove(&pos_key);
         file.positions.remove(&entry_key);
         meta.record_tombstone(time_key, ts);
-        write_favorites(guard, path, &file)?;
-        write_sync_meta_at(guard, &meta_path, &meta)?;
-        return Ok(FavoriteToggleResult {
-            favorited: false,
-            items: file.items,
-        });
+        return Ok(false);
     }
 
     let entry: LibraryEntry = snapshot_from_input_at(track, ts.to_string())?.into();
     let time_key = fav_entry_key(&entry.key());
-    prepend_favorite_entry(&mut file, entry, ts);
+    prepend_favorite_entry(file, entry, ts);
     meta.remove_tombstone(&time_key);
-    write_favorites(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
-    Ok(FavoriteToggleResult {
-        favorited: true,
-        items: file.items,
-    })
+    Ok(true)
 }
 
 #[tauri::command]

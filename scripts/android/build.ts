@@ -49,6 +49,6 @@ if (dev) {
   const adb = path.join(process.env.ANDROID_HOME, "platform-tools", "adb" + executable);
   run(adb, ["install", "-r", apk]);
   run(adb, ["reverse", "tcp:1420", "tcp:1420"]);
-  spawn(process.execPath, ["node_modules/vite/bin/vite.js"], { cwd: root, stdio: "inherit" });
+  spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1"], { cwd: root, stdio: "inherit" });
   run(adb, ["shell", "am", "start", "-n", "com.bili.music/.MainActivity"]);
 }

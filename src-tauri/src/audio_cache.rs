@@ -16,6 +16,9 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::io::AsyncWriteExt;
 
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod android;
+
 const VERSION: u32 = 1;
 const DEFAULT_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const CAPACITY_OPTIONS: [u64; 5] = [
@@ -109,6 +112,9 @@ pub(crate) struct CachedAudio {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioCacheIndex {
+    #[cfg(any(target_os = "android", test))]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pages: BTreeMap<String, Vec<bili_playback::pages::VideoPage>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     account_memo_uid: Option<u64>,
     #[serde(
@@ -125,7 +131,7 @@ pub(crate) struct AudioCacheIndex {
     pub(crate) items: Vec<AudioCacheItem>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioCacheSettings {
     enabled: bool,
@@ -142,12 +148,14 @@ pub(crate) struct AudioCacheUsage {
 impl Default for AudioCacheIndex {
     fn default() -> Self {
         Self {
+            #[cfg(any(target_os = "android", test))]
+            pages: BTreeMap::new(),
             account_memo_uid: None,
             account_quality_memos: BTreeMap::new(),
             quality_memos: BTreeMap::new(),
             version: VERSION,
             max_bytes: DEFAULT_MAX_BYTES,
-            enabled: false,
+            enabled: cfg!(target_os = "android"),
             items: Vec::new(),
         }
     }
@@ -686,6 +694,9 @@ pub(crate) fn get_audio_cache_settings() -> Result<AudioCacheSettings, String> {
     let _lock = AUDIO_CACHE_INDEX_LOCK
         .lock()
         .map_err(|_| "音频缓存索引锁异常。")?;
+    #[cfg(target_os = "android")]
+    return settings_at(&library_root()?.join("cache/audio"));
+    #[cfg(not(target_os = "android"))]
     settings_at(&cache_dir()?)
 }
 
@@ -694,6 +705,13 @@ pub(crate) async fn set_audio_cache_settings(
     enabled: bool,
     max_bytes: u64,
 ) -> Result<AudioCacheSettings, String> {
+    #[cfg(target_os = "android")]
+    return crate::playback_android::android::call(
+        "cache",
+        serde_json::json!({"enabled":enabled,"maxBytes":max_bytes}),
+    )
+    .await;
+    #[cfg(not(target_os = "android"))]
     tauri::async_runtime::spawn_blocking(move || {
         let _lock = AUDIO_CACHE_INDEX_LOCK
             .lock()
@@ -706,14 +724,35 @@ pub(crate) async fn set_audio_cache_settings(
 
 #[tauri::command]
 pub(crate) async fn get_audio_cache_usage() -> Result<AudioCacheUsage, String> {
-    tauri::async_runtime::spawn_blocking(|| usage_at(&cache_dir()?))
-        .await
-        .map_err(|error| format!("统计音频缓存占用失败：{error}"))?
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(target_os = "android")]
+        {
+            let dir = library_root()?.join("cache/audio");
+            if !dir.try_exists().map_err(|e| e.to_string())? {
+                return Ok(AudioCacheUsage { bytes: 0, items: 0 });
+            }
+            usage_at(&dir)
+        }
+        #[cfg(not(target_os = "android"))]
+        usage_at(&cache_dir()?)
+    })
+    .await
+    .map_err(|error| format!("统计音频缓存占用失败：{error}"))?
 }
 
 #[tauri::command]
 pub(crate) async fn clear_audio_cache(state: tauri::State<'_, AppState>) -> Result<u32, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = state;
+        let result: serde_json::Value =
+            crate::playback_android::android::call("cache", serde_json::json!({"clear":true}))
+                .await?;
+        return serde_json::from_value(result["removed"].clone()).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
     let slot = acquire_clear_cache_slot(Arc::clone(&state.cache_busy))?;
+    #[cfg(not(target_os = "android"))]
     tauri::async_runtime::spawn_blocking(move || {
         let _slot = slot;
         clear_cache()
@@ -732,6 +771,7 @@ fn proxy_token<'a>(audio_url: &'a str, proxy_base_url: &str) -> Result<&'a str, 
 
 struct CacheSlot(Arc<AtomicBool>);
 
+#[cfg(not(target_os = "android"))]
 fn acquire_clear_cache_slot(busy: Arc<AtomicBool>) -> Result<CacheSlot, String> {
     if busy
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -911,6 +951,7 @@ pub(crate) fn clear_account_cache() -> Result<u32, String> {
     Ok(removed)
 }
 
+#[cfg(not(target_os = "android"))]
 pub(crate) fn clear_cache() -> Result<u32, String> {
     let _lock = AUDIO_CACHE_INDEX_LOCK
         .lock()
@@ -941,6 +982,8 @@ fn clear_cache_at(dir: &Path) -> Result<u32, String> {
             }
         }
     }
+    #[cfg(any(target_os = "android", test))]
+    index.pages.clear();
     index.items.clear();
     index.quality_memos.clear();
     index.account_memo_uid = None;

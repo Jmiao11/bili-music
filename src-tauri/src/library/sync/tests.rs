@@ -908,6 +908,56 @@ async fn put_412_exhausts_three_rounds_without_advancing_the_cursor() {
 }
 
 #[tokio::test]
+async fn journal_is_counted_once_across_interrupted_first_sync_and_restart() {
+    use bili_playback::{pages::VideoPage, queue::Track, store};
+
+    let server = DavServer::start().await;
+    let desktop = Device::new(&server);
+    desktop.toggle_favorite(A);
+    desktop.sync().await.unwrap();
+    let mobile = Device::new(&server);
+    let now = now_millis_u64();
+    let (mut service, _) = store::Service::open(&mobile.root, now).unwrap();
+    service.record(
+        store::Change::Played {
+            track: Track {
+                bvid: B.into(),
+                ..Default::default()
+            },
+            page: VideoPage {
+                page: 1,
+                cid: 2,
+                ..Default::default()
+            },
+        },
+        now,
+    );
+    service.save(&mobile.root).unwrap();
+    server.state.lock().await.disconnect_put = true;
+    assert!(mobile.sync().await.is_err());
+    assert_eq!(mobile.favorites(), expected_keys(&[A]));
+    assert_eq!(mobile.meta().last_synced_at, None);
+    assert_eq!(mobile.read(PLAY_HISTORY_FILE)["items"][0]["count"], 1);
+    assert!(server
+        .remote_state()
+        .await
+        .snapshot
+        .history
+        .items
+        .is_empty());
+
+    server.state.lock().await.disconnect_put = false;
+    Scheduler::new(Clock::Real)
+        .manual(&mobile.root, &mobile.credentials, &mobile.lock, &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(crate::playback_android::merge(&mobile.root).unwrap(), 0);
+    desktop.sync().await.unwrap();
+    assert_eq!(desktop.read(PLAY_HISTORY_FILE)["items"][0]["count"], 1);
+    assert_eq!(desktop.favorites(), expected_keys(&[A]));
+}
+
+#[tokio::test]
 async fn interrupted_upload_keeps_merged_local_data_and_previous_cursor() {
     let server = DavServer::start().await;
     let device = Device::new(&server);

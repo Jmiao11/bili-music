@@ -1,6 +1,6 @@
 use crate::{
     engine::{Command, Effect, Engine, Event, Input, Phase, Remembered},
-    source::{Candidates, Failure, Source},
+    source::{AudioQuality, Candidates, Failure, Source},
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,12 +12,19 @@ pub enum Request {
         collection_id: Option<u64>,
         bvid: String,
         cid: Option<u64>,
+        quality: AudioQuality,
+        allow_hires: bool,
+        switching: bool,
+        requested_cid: Option<u64>,
+    },
+    RefreshPages {
+        bvid: String,
     },
     TryNext,
 }
 
 impl Request {
-    fn from_effect(effect: &Effect) -> Option<Self> {
+    fn from_effect(effect: &Effect, engine: &Engine) -> Option<Self> {
         match effect {
             Effect::Resolve {
                 collection_id,
@@ -28,23 +35,53 @@ impl Request {
                 collection_id: *collection_id,
                 bvid: bvid.clone(),
                 cid: *cid,
+                quality: engine.request_quality(),
+                allow_hires: !engine.hires_unsupported && !engine.config.account_expired,
+                switching: engine.switching,
+                requested_cid: if cid.is_none() {
+                    engine.requested_page().and_then(|p| p.cid)
+                } else {
+                    None
+                },
             }),
             Effect::TryNext => Some(Self::TryNext),
             _ => None,
         }
     }
 
+    pub fn needs_account(&self) -> bool {
+        matches!(
+            self,
+            Self::Resolve {
+                cid: Some(_),
+                quality: AudioQuality::Highest | AudioQuality::HiRes,
+                allow_hires: true,
+                ..
+            }
+        )
+    }
+
     pub async fn fetch(
         self,
         source: &mut Source,
         alternatives: Candidates,
+        cookie: Option<&str>,
     ) -> Result<(Event, Candidates), Failure> {
+        let resolved = |url, choices: &Candidates| Event::Resolved {
+            url,
+            audio_id: choices.audio_id,
+            available_audio_ids: choices.available_audio_ids.clone(),
+        };
         source.alternatives = alternatives;
         let event = match self {
+            Self::RefreshPages { bvid } => source
+                .pages(&bvid)
+                .await
+                .map(|(pages, _)| Event::PagesUpdated { pages }),
             Self::TryNext => source
                 .next_candidate()
                 .await
-                .map(|url| Event::Resolved { url }),
+                .map(|url| resolved(url, &source.alternatives)),
             Self::Resolve {
                 collection_id: Some(id),
                 bvid,
@@ -57,15 +94,23 @@ impl Request {
             Self::Resolve {
                 bvid,
                 cid: Some(cid),
+                quality,
+                allow_hires,
                 ..
             } => source
-                .audio(&bvid, cid)
+                .audio(&bvid, cid, quality, cookie.filter(|_| allow_hires))
                 .await
-                .map(|url| Event::Resolved { url }),
-            Self::Resolve { bvid, .. } => source
-                .pages(&bvid)
-                .await
-                .map(|(pages, metadata)| Event::Pages { pages, metadata }),
+                .map(|url| resolved(url, &source.alternatives)),
+            Self::Resolve { bvid, .. } => {
+                source
+                    .pages(&bvid)
+                    .await
+                    .map(|(pages, metadata)| Event::Pages {
+                        pages,
+                        metadata,
+                        cached: false,
+                    })
+            }
         }?;
         Ok((event, std::mem::take(&mut source.alternatives)))
     }
@@ -156,6 +201,25 @@ impl Preparation {
     pub fn finish(&mut self, event: Event, alternatives: Candidates, at: u64) -> Option<Input> {
         let pending = self.pending.take().unwrap();
         if let Some(token) = pending.token {
+            if matches!(pending.request, Request::RefreshPages { .. }) {
+                return match event {
+                    Event::Error { class } if class != Failure::Restricted => None,
+                    _ => Some(player(token, event)),
+                };
+            }
+            if matches!(
+                pending.request,
+                Request::Resolve {
+                    switching: true,
+                    ..
+                }
+            ) {
+                if let Event::Error { class } = event {
+                    if class != Failure::Restricted {
+                        return Some(player(token, Event::SwitchFailed));
+                    }
+                }
+            }
             self.alternatives = alternatives;
             // 正式刷新合集失败时仍沿用本地快照。
             let event = match (&pending.request, event) {
@@ -201,7 +265,10 @@ impl Preparation {
         loop {
             let input = player(preview.token, event);
             let effects = step(&mut preview, input, remembered);
-            let Some(key) = effects.iter().find_map(Request::from_effect) else {
+            let Some(key) = effects
+                .iter()
+                .find_map(|effect| Request::from_effect(effect, &preview))
+            else {
                 let url = effects.into_iter().find_map(|e| match e {
                     Effect::Load { url, .. } => Some(url),
                     _ => None,
@@ -239,6 +306,21 @@ impl Preparation {
         {
             self.planned = false;
         }
+        if matches!(input, Some(Input::Command(Command::AccountChanged)))
+            || matches!(&input, Some(Input::Command(Command::Configure(c))) if c.account_expired != engine.config.account_expired)
+        {
+            self.cache.clear();
+            self.alternatives = Candidates::default();
+            if self.pending.as_ref().is_some_and(|p| {
+                p.token.is_none()
+                    || matches!(
+                        p.request,
+                        Request::Resolve { cid: Some(_), .. } | Request::TryNext
+                    )
+            }) {
+                self.pending = None;
+            }
+        }
         let mut next = input;
         while let Some(input) = next.take() {
             let had_played = engine.played;
@@ -249,7 +331,7 @@ impl Preparation {
                 self.planned = false;
             }
             for effect in effects {
-                if let Some(request) = Request::from_effect(&effect) {
+                if let Some(request) = Request::from_effect(&effect, engine) {
                     // 恢复播放需要新地址，即使下一首恰好是单曲循环也要保留它的候选。
                     let hit = self
                         .cache
@@ -288,6 +370,22 @@ impl Preparation {
         {
             self.pending = None;
         }
+        // 首次出声后才刷新已有的多 P 列表，仍用同一条可取消的工作队列。
+        if engine.phase == Phase::Playing
+            && !engine.pages_checked
+            && engine.pages.len() > 1
+            && self.pending.is_none()
+            && !self.restricted
+        {
+            engine.pages_checked = true;
+            self.start(
+                Request::RefreshPages {
+                    bvid: engine.bvid().into(),
+                },
+                Some(engine.token),
+                &mut out,
+            );
+        }
         // 暂停、短暂失焦和拖动后的缓冲不打断正在取的，也不拆掉已经缓冲好的第二项，否则恢复时会重复请求。
         let keep = self.planned
             && (self.preload.is_some() || self.pending.as_ref().is_some_and(|p| p.token.is_none()))
@@ -296,7 +394,12 @@ impl Preparation {
                 Phase::Paused | Phase::Buffering | Phase::Interrupted
             )
             && !out.iter().any(|e| matches!(e, Effect::Unload));
-        let eligible = (engine.phase == Phase::Playing || keep)
+        let eligible = !engine.switching
+            && !self
+                .pending
+                .as_ref()
+                .is_some_and(|p| matches!(p.request, Request::RefreshPages { .. }))
+            && (engine.phase == Phase::Playing || keep)
             && engine.played
             && engine.duration > 0
             && engine.duration.saturating_sub(engine.position) <= 30_000;
@@ -339,6 +442,7 @@ mod tests {
 
     fn pages(count: u32) -> Event {
         Event::Pages {
+            cached: false,
             pages: (1..=count)
                 .map(|page| VideoPage {
                     page,
@@ -351,7 +455,11 @@ mod tests {
         }
     }
     fn resolved(url: &str) -> Event {
-        Event::Resolved { url: url.into() }
+        Event::Resolved {
+            url: url.into(),
+            audio_id: Some(30280),
+            available_audio_ids: vec![30280],
+        }
     }
     fn remembered(bvid: &str) -> Option<Remembered> {
         (bvid == "BV0000000001").then(|| {
@@ -417,6 +525,197 @@ mod tests {
     fn loaded(out: &[Effect], expected: &str, position: u64) {
         no_fetch(out);
         assert!(out.iter().any(|e| matches!(e, Effect::Load { url, position_ms, play: true, .. } if url == expected && *position_ms == position)));
+    }
+
+    #[test]
+    fn switching_uses_last_choice_position_and_intent_and_rolls_back_once() {
+        let mut r = Run::new(1);
+        r.e.position = 20_000;
+        let configure = |quality| {
+            Command::Configure(crate::engine::Config {
+                quality,
+                ..Default::default()
+            })
+        };
+        let initial = r.e.token;
+        r.command(configure(AudioQuality::HiRes));
+        let superseded = r.p.pending_id();
+        assert!(r.p.job(superseded).unwrap().0.needs_account());
+        r.command(configure(AudioQuality::Aac64));
+        assert!(r.p.job(superseded).is_none());
+        assert!(!r.p.job(r.p.pending_id()).unwrap().0.needs_account());
+        assert_eq!(r.e.token, initial);
+        r.command(Command::Seek {
+            position_ms: 33_000,
+        });
+        r.command(Command::Pause);
+        let out = r.finish(Event::Resolved {
+            url: "新地址".into(),
+            audio_id: Some(30216),
+            available_audio_ids: vec![30280, 30216],
+        });
+        assert!(out.iter().any(|e| matches!(
+            e,
+            Effect::Load {
+                position_ms: 33_000,
+                play: false,
+                ..
+            }
+        )));
+        assert_eq!(r.e.state(0)["audioId"], 30216);
+        assert!(!serde_json::to_string(&r.e).unwrap().contains("新地址"));
+        let out = r.event(Event::Error {
+            class: Failure::Decode,
+        });
+        assert!(out.iter().any(
+            |e| matches!(e,Effect::Load {url,position_ms:33_000,play:false,..} if url=="当前")
+        ));
+        assert_eq!(r.e.state(0)["audioId"], 30280);
+        r.event(Event::Ready);
+        r.command(configure(AudioQuality::Aac132));
+        let before = r.e.token;
+        r.finish(Event::Error {
+            class: Failure::Network,
+        });
+        assert_eq!(r.e.token, before);
+        assert_eq!(r.e.phase, Phase::Paused);
+        r.command(configure(AudioQuality::HiRes));
+        let old = r.p.pending_id();
+        r.command(Command::AccountChanged);
+        assert!(r.p.job(old).is_none());
+        let mut config = r.e.config.clone();
+        config.account_expired = true;
+        r.command(Command::Configure(config.clone()));
+        assert!(!r.p.job(r.p.pending_id()).unwrap().0.needs_account());
+        config.account_expired = false;
+        r.command(Command::Configure(config));
+        assert!(r.p.job(r.p.pending_id()).unwrap().0.needs_account());
+        r.finish(Event::Error {
+            class: Failure::Restricted,
+        });
+        assert_eq!(r.e.phase, Phase::Restricted);
+        assert_eq!(r.p.pending_id(), 0);
+    }
+
+    #[test]
+    fn account_change_discards_preload_and_decode_failure_disables_hires() {
+        let mut r = Run::new(1);
+        r.event(Event::Position);
+        r.finish(pages(1));
+        r.finish(resolved("旧账号的预加载"));
+        let out = r.command(Command::AccountChanged);
+        assert!(out
+            .iter()
+            .any(|e| matches!(e, Effect::Preload { url: None })));
+        assert!(r.p.cache.is_empty());
+        r.e.position = 20_000;
+        r.command(Command::Configure(crate::engine::Config {
+            quality: AudioQuality::HiRes,
+            ..Default::default()
+        }));
+        r.finish(Event::Resolved {
+            url: "无损".into(),
+            audio_id: Some(30251),
+            available_audio_ids: vec![30251, 30280],
+        });
+        r.event(Event::Playing);
+        r.event(Event::Error {
+            class: Failure::Decode,
+        });
+        assert!(!r.p.job(r.p.pending_id()).unwrap().0.needs_account());
+        loaded(&r.finish(resolved("降级")), "降级", 20_000);
+        assert_eq!(r.e.queue.current_index, 0);
+        assert_eq!(r.e.state(0)["audioId"], 30280);
+        r.event(Event::Playing);
+        r.event(Event::Ended);
+        r.finish(pages(1));
+        assert!(!r.p.job(r.p.pending_id()).unwrap().0.needs_account());
+    }
+
+    #[test]
+    fn cached_multipart_plays_before_refresh_and_keeps_the_playing_cid() {
+        let mut r = Run::new(1);
+        r.command(Command::PlayIndex { index: 2 });
+        let mut cached = pages(3);
+        if let Event::Pages { cached, .. } = &mut cached {
+            *cached = true;
+        }
+        r.finish(cached);
+        r.expect(2, Some(1));
+        loaded(&r.finish(resolved("file:///cached")), "file:///cached", 0);
+        r.event(Event::Playing);
+        assert!(matches!(
+            r.p.job(r.p.pending_id()).unwrap().0,
+            Request::RefreshPages { .. }
+        ));
+        let token = r.e.token;
+        r.e.position = 12_345;
+        r.e.queue.random_page_round = Some(crate::queue::RandomPageRound {
+            bvid: r.e.bvid().into(),
+            played_count: 2,
+            remaining: vec![2],
+        });
+        let refreshed = [3, 2, 1, 4]
+            .into_iter()
+            .enumerate()
+            .map(|(i, cid)| VideoPage {
+                cid,
+                page: i as u32 + 1,
+                ..Default::default()
+            })
+            .collect();
+        let effects = r.finish(Event::PagesUpdated { pages: refreshed });
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::Save, Effect::Publish]
+        ));
+        assert_eq!(
+            (
+                r.e.token,
+                r.e.position,
+                r.e.page().unwrap().cid,
+                r.e.queue.current_page_index
+            ),
+            (token, 12_345, 1, 2)
+        );
+        assert_eq!(
+            r.e.queue.random_page_round.as_ref().unwrap().remaining,
+            vec![0]
+        );
+        r.command(Command::Next);
+        r.expect(2, Some(4));
+        r.finish(resolved("file:///next"));
+        no_fetch(&r.event(Event::Playing));
+    }
+
+    #[test]
+    fn page_refresh_does_not_retry_on_restriction_or_interrupt_cached_audio_on_disconnect() {
+        for class in [Failure::Network, Failure::Restricted] {
+            let mut r = Run::new(2);
+            r.e.pages_checked = false;
+            r.e.position = 2_000;
+            r.event(Event::Position);
+            assert!(matches!(
+                r.p.job(r.p.pending_id()).unwrap().0,
+                Request::RefreshPages { .. }
+            ));
+            no_fetch(&r.finish(Event::Error { class }));
+            assert_eq!(
+                r.e.phase,
+                if class == Failure::Restricted {
+                    Phase::Restricted
+                } else {
+                    Phase::Playing
+                }
+            );
+        }
+        let mut r = Run::new(2);
+        r.e.pages_checked = false;
+        r.event(Event::Position);
+        let old = r.p.pending_id();
+        r.command(Command::Next);
+        assert!(r.p.job(old).is_none());
+        r.expect(0, Some(2));
     }
 
     #[test]
@@ -612,6 +911,7 @@ mod tests {
             candidates: ["http://127.0.0.1/backup".parse().unwrap()].into(),
             muxed: true,
             probe_error: Failure::Network,
+            ..Default::default()
         };
         let input = r.p.finish(resolved("下一首"), alternatives, r.at);
         r.p.handle(&mut r.e, input, r.at, remembered);

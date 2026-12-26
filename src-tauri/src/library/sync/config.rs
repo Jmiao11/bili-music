@@ -149,6 +149,10 @@ fn parse_webdav_url(input: &str) -> Result<Url, String> {
 
 pub(super) fn validate_webdav_url(input: &str) -> Result<Url, String> {
     let url = parse_webdav_url(input)?;
+    #[cfg(all(target_os = "android", debug_assertions, not(test)))]
+    if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
+        return Ok(url);
+    }
     if url.scheme() != "https" {
         return Err("WebDAV 地址必须使用 HTTPS。".to_owned());
     }

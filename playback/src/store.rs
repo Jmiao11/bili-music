@@ -18,6 +18,7 @@ pub const PROGRESS: &str = "playback-progress.json";
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Change {
+    Favorite { track: Track, liked: bool },
     Played { track: Track, page: VideoPage },
     Progress { change: serde_json::Value },
     ClearProgress,
@@ -144,6 +145,23 @@ fn scan(root: &Path, merged: u64, valid: fn(&Change) -> bool) -> io::Result<Jour
         journal.entries.push(entry);
     }
     Ok(journal)
+}
+
+// 通知栏只读游标，不能触发界面进程的修复逻辑。
+pub fn pending_like(root: &Path, bvid: &str) -> io::Result<Option<bool>> {
+    let Some(merged) = cursor(root)? else {
+        return Ok(None);
+    };
+    Ok(scan(root, merged, |_| true)?
+        .entries
+        .into_iter()
+        .rev()
+        .find_map(|entry| match entry.change {
+            Change::Favorite { track, liked } if track.bvid.eq_ignore_ascii_case(bvid) => {
+                Some(liked)
+            }
+            _ => None,
+        }))
 }
 
 // 只有界面进程能修复游标。无法判断旧记录是否已计数时，从现有最大序号之后重新开始。

@@ -1,4 +1,4 @@
-/** 手机界面预览：npm run preview:mobile，加 -- --host 可以用同一网络里的真手机打开。用合成数据，不进正式包。 */
+/** 手机和平板界面预览：npm run preview:mobile，加 -- --host 可以用同一网络里的真手机打开。用合成数据，不进正式包。 */
 import { fileURLToPath } from "node:url";
 import { createServer, type Plugin } from "vite";
 import { cover } from "./covers.ts";
@@ -24,7 +24,8 @@ const frame = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Bi
   div { align-self: start; margin: 4px 0 24px; padding: 11px; border-radius: 55px; background: #111; box-shadow: 0 24px 60px rgba(0,0,0,.28); } iframe { display: block; border: 0; border-radius: 44px; background: #888; }
 </style>
 <form>
-  ${choice("size", "大小", [["390x844", "390 × 844"], ["360x640", "360 × 640（矮）"], ["320x568", "320 × 568（最小）"], ["430x932", "430 × 932"]])}
+  ${choice("size", "大小", [["390x844", "390 × 844"], ["360x640", "360 × 640（矮）"], ["320x568", "320 × 568（最小）"], ["430x932", "430 × 932"], ["800x1280", "平板竖屏"], ["1280x800", "平板横屏"], ["960x600", "小平板横屏"], ["640x800", "平板分屏一半"], ["420x800", "平板分屏三分之一"]])}
+  ${choice("touch", "系统", [["1", "手机和平板"], ["", "电脑窄窗口"]])}
   ${choice("theme", "主题", [["", "跟随设置"], ["light", "浅色"], ["dynamic", "动态"], ["dark", "深色"], ["image", "背景图"]])}
   ${choice("state", "状态", [["", "正常"], ["guest", "未登录"], ["empty", "全新安装"], ["offline", "没有网络"], ["many", "400 首"]])}
   ${choice("safe", "刘海和手势条", [["44,22", "留出"], ["", "不留"]])}
@@ -33,7 +34,7 @@ const frame = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Bi
 <div><iframe title="手机预览" allow="autoplay; clipboard-write"></iframe></div>
 <script>
   // 手机直接打开这个地址时不套外框。
-  if (innerWidth < 600) location.replace("/");
+  if (matchMedia("(hover: none)").matches) location.replace("/?touch=1");
   const form = document.querySelector("form"), view = document.querySelector("iframe");
   function show() {
     const data = new FormData(form), [width, height] = data.get("size").split("x");

@@ -4,18 +4,18 @@ pub(crate) const PLAY_LATER: &str = "手机端由系统播放服务负责播放�
 #[cfg(all(mobile, not(target_os = "android")))]
 pub(crate) const LOGIN_LATER: &str = "手机版还不能登录，正在开发";
 const NO_QR: &str = "手机上请用 B 站登录页登录";
+#[cfg(all(mobile, not(target_os = "android")))]
 pub(crate) const SYNC_LATER: &str = "手机版还不能云同步，正在开发";
 pub(crate) const FILE_LATER: &str = "手机版还不能导入导出文件，正在开发";
 
 /// 手机上还没做完的命令。前端点到时已经先提示，这里兜底，漏掉的入口也不会静默失败。
 fn unready(command: &str) -> Option<&'static str> {
     Some(match command {
-        "prepare_audio"
-        | "prepare_video"
-        | "release_video"
-        | "cache_track_audio"
-        | "analyze_track_loudness" => PLAY_LATER,
+        #[cfg(all(mobile, not(target_os = "android")))]
+        "prepare_video" | "release_video" => PLAY_LATER,
+        "prepare_audio" | "cache_track_audio" | "analyze_track_loudness" => PLAY_LATER,
         "account_qr_generate" | "account_qr_poll" => NO_QR,
+        #[cfg(all(mobile, not(target_os = "android")))]
         "save_sync_config" | "set_sync_auto_settings" | "test_sync_connection" | "sync_now" => {
             SYNC_LATER
         }
@@ -36,6 +36,31 @@ pub(crate) fn restrict_unready<R: tauri::Runtime>(
             true
         }
         _ => handler(invoke),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn video_network_metered() -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(serde::Deserialize)]
+        struct Network {
+            metered: bool,
+        }
+        Ok(android::wait::<Network>("videoNetwork").await?.metered)
+    }
+    #[cfg(not(target_os = "android"))]
+    Ok(false)
+}
+
+#[tauri::command]
+pub(crate) fn set_stage_fullscreen(full: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return android::call("setStageFullscreen", serde_json::json!({ "full": full }));
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = full;
+        Ok(())
     }
 }
 
@@ -127,11 +152,11 @@ mod tests {
     use super::unready;
 
     #[test]
-    fn android_only_accepts_remote_playback_commands() {
-        for name in ["prepare_video", "release_video", "prepare_audio"] {
-            assert!(unready(name).is_some());
-        }
+    fn android_accepts_video_and_remote_audio_but_not_web_audio() {
+        assert!(unready("prepare_audio").is_some());
         for name in [
+            "prepare_video",
+            "release_video",
             "playback_remote",
             "playback_snapshot",
             "playback_watch",
@@ -143,13 +168,7 @@ mod tests {
 
     #[test]
     fn unfinished_commands_have_a_reason_and_browsing_stays_available() {
-        for command in [
-            "prepare_audio",
-            "prepare_video",
-            "account_qr_generate",
-            "sync_now",
-            "export_data",
-        ] {
+        for command in ["prepare_audio", "account_qr_generate", "export_data"] {
             assert!(unready(command).is_some(), "{command}");
         }
         for command in [
@@ -157,6 +176,11 @@ mod tests {
             "list_favorites",
             "create_playlist",
             "get_sync_status",
+            "save_sync_config",
+            "set_sync_auto_settings",
+            "test_sync_connection",
+            "sync_now",
+            "clear_sync_credentials",
         ] {
             assert_eq!(unready(command), None, "{command}");
         }

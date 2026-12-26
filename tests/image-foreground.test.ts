@@ -17,7 +17,9 @@ test("image sampling measures luminance and image schemes retain the previous ch
   for (const [value, expected] of [[0,0],[20,.275],[40,.55],[70,.55+30*.4/55],[95,.95]]) assert.ok(Math.abs(imageMaskOpacity(value)-expected)<1e-12);
 });
 
-function fixture() {
+function fixture(touch = false) {
+  const style = new Map([["--glass-blur", "40px"]]);
+  let paints = 0;
   let reads = 0, created = 0, refreshed = 0, brightness = 255;
   const pending: (() => void)[] = [];
   let projectPort: (state: unknown) => void = () => {};
@@ -30,9 +32,9 @@ function fixture() {
       decode() { return new Promise<void>(resolve => pending.push(resolve)); }
     } },
     document: {
-      documentElement: { dataset: {}, style: { setProperty() {} } },
+      documentElement: { dataset: touch ? {touch: ""} : {}, style: { setProperty: style.set.bind(style), getPropertyValue: style.get.bind(style) } },
       querySelector() { return { getBoundingClientRect: () => ({left:0,top:0,right:1280,bottom:800}) }; },
-      createElement() { const canvas = { width:0, height:0, getContext() { return {
+      createElement() { const canvas = { width:0, height:0, toDataURL: () => `data:image/png;base64,${++paints}`, getContext() { return {
         fillStyle:"", fillRect() {}, drawImage() {}, getImageData() {
           reads++; const data = new Uint8ClampedArray(canvas.width*canvas.height*4); data.fill(brightness);
           return {data,width:canvas.width,height:canvas.height};
@@ -40,7 +42,7 @@ function fixture() {
       }; } }; return canvas; }
     }
   });
-  const files = ["features/settings/dynamic-background.ts"];
+  const files = ["platform/viewport.ts", "features/settings/dynamic-background.ts"];
   vm.runInContext(files.map(file => readFileSync(fileURLToPath(new URL("../ui/"+file, import.meta.url)), "utf8")).join("\n"), context);
   vm.runInContext("readImageForegroundPresentation()",context);
   const project = (dim: number, source = "bright", theme = "image") => {
@@ -49,7 +51,7 @@ function fixture() {
   };
   const read = () => JSON.parse(JSON.stringify(vm.runInContext("readImageForegroundPresentation()",context)));
   const finish = async (index = 0) => { pending[index](); for (let i=0;i<4;i++) await Promise.resolve(); };
-  return { project, read, finish, dark() { brightness=0; }, counts: () => ({reads,created,refreshed}) };
+  return { project, read, finish, style, dark() { brightness=0; }, counts: () => ({reads,created,refreshed}) };
 }
 test("real image projection caches pixels and keeps its scheme across slider changes", async () => {
   const f=fixture(); f.project(0); await f.finish();
@@ -67,4 +69,22 @@ test("late image decode cannot replace a newer image or a different theme", asyn
   await f.finish(1); assert.equal(f.read().scheme,"light");
   f.project(0,"pending"); f.project(0,"pending","dark"); await f.finish(2);
   assert.equal(f.read(),null); assert.equal(f.counts().reads,1);
+});
+
+test("触屏壁纸复用解码图，调暗不重画，模糊归零和换图时清掉旧底图", async () => {
+  const f = fixture(true), wallpaper = () => f.style.get("--touch-wallpaper");
+  f.project(90); await f.finish();
+  assert.match(wallpaper()!, /data:image\/png/);
+  const first = wallpaper();
+  f.project(80);
+  assert.equal(wallpaper(), first);
+  f.style.set("--glass-blur", "20px"); f.project(80);
+  assert.notEqual(wallpaper(), first);
+  assert.equal(f.counts().created, 1);
+  f.style.set("--glass-blur", "0px"); f.project(80);
+  assert.equal(wallpaper(), "");
+  f.style.set("--glass-blur", "60px"); f.project(80);
+  assert.ok(wallpaper());
+  f.project(80, "next");
+  assert.equal(wallpaper(), "");
 });

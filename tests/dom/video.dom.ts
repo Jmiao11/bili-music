@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { playbackFixture, track } from "./playback-ui-fixture.ts";
-import { deferred, responses } from "./tracks-fixture.ts";
+import { nextDomEventTurn } from "./event-turn.ts";
+import { deferred, fixture, responses } from "./tracks-fixture.ts";
 
 const songs = [track(1), track(2)];
 const source = (name: string) => ({ videoUrl: `http://127.0.0.1/video/${name}`, qualityId: 80, muxed: false, qualities: [
@@ -115,4 +116,108 @@ test("Esc 一层一层退：全屏、大画面、播放页；换档、关掉视�
   assert.equal(h.layer(), null);
   await escape(); await escape();
   assert.equal(h.store.getState().playbackDisplay.presentation.immersiveOpen, false);
+});
+
+test("安卓静音跟随远程播放，流量换曲等点击，锁屏和离场释放代理，全屏退出恢复竖屏", async t => {
+  const h = await fixture({ playback: true, android: true, innerWidth: 390 });
+  t.after(h.dispose);
+  Object.defineProperty(h.doc, "hidden", { configurable: true, get: () => false });
+  const at = (index: number, revision: number): CommandContract.RemotePlaybackSnapshot => ({
+    state: { audioId: 30280, availableAudioIds: [30280], queueRevision: revision, journalSeq: 0, phase: "playing", playWhenReady: true, positionMs: 5000, durationMs: 60_000, at: Date.now(), speed: 1, bvid: songs[index].bvid, cid: index + 1, notice: null, frozenAt: null },
+    queue: { ...h.store.getState().playbackQueue, queue: songs, queueSource: "favorites", currentIndex: index, currentPageIndex: 0 } as CommandContract.RemoteQueue,
+    pages: [{ page: 1, cid: index + 1, part: "", durationSeconds: 60 }], pagesBvid: songs[index].bvid,
+  });
+  let snapshot = at(0, 1), metered = true;
+  let prepare: () => Promise<unknown> = async () => source("phone");
+  h.reply(async command => command === "playback_snapshot" ? snapshot
+    : command === "merge_playback_journal" ? { merged: 0 }
+    : command === "video_network_metered" ? metered
+    : command === "prepare_video" ? prepare()
+    : responses(songs)(command));
+  const requested = () => h.calls.filter(call => call.command === "prepare_video").map(call => [call.args.cid, call.args.metered]);
+  const settle = async () => { await h.microtasks(); await nextDomEventTurn(); };
+  const tap = async (selector: string) => {
+    const node = h.doc.querySelector<HTMLElement>(selector);
+    assert.ok(node, selector);
+    await h.fire(node, "click", { detail: 1 });
+    await settle();
+  };
+  const event = async (name: string) => {
+    h.window.dispatchEvent(new h.window.Event(name, { cancelable: true }));
+    await settle();
+  };
+  const next = async (index: number) => {
+    snapshot = at(index, snapshot.state.queueRevision + 1);
+    h.ipcListeners.get("playback-remote")?.({ payload: snapshot.state });
+    await settle();
+  };
+  const toggle = '.immersive-dock [aria-label="视频"]';
+  await h.core.restorePlaybackState();
+  h.store.actions.playbackDisplay.showImmersive();
+  h.store.actions.playbackDisplay.setImmersiveOpen(true);
+  await settle();
+  assert.deepEqual(requested(), []);
+  await tap(toggle);
+  assert.equal(h.doc.querySelector("video")?.muted, true);
+  assert.deepEqual(requested(), [[1, true]]);
+  await tap(".immersive-picture-full");
+  await event("bili-back");
+  assert.deepEqual(h.calls.filter(c => c.command === "set_stage_fullscreen").map(c => c.args.full), [true, false]);
+  await event("bili-pause");
+  assert.equal(h.doc.querySelector("video"), null);
+  assert.equal(h.calls.filter(c => c.command === "release_video").length, 1);
+  await event("bili-resume");
+  assert.ok(h.doc.querySelector("video"));
+  await next(1);
+  assert.equal(h.store.getState().video.enabled, false);
+  assert.deepEqual(requested(), [[1, true], [1, true]]);
+  await tap(toggle);
+  assert.deepEqual(requested().at(-1), [2, true]);
+  metered = false;
+  await next(0);
+  assert.deepEqual(requested().at(-1), [1, undefined]);
+  h.store.actions.playbackDisplay.setImmersiveOpen(false);
+  await settle();
+  assert.equal(h.store.getState().video.source, null);
+  await tap('[data-tab="me"]');
+  await tap('.me-settings [data-settings-category="playback"]');
+  await tap("#metered-video-auto");
+  assert.equal(h.window.localStorage.getItem("bilibili-music.metered-video-auto"), "true");
+  metered = true;
+  h.store.actions.playbackDisplay.setImmersiveOpen(true);
+  await settle();
+  await next(1);
+  assert.deepEqual(requested().at(-1), [2, true]);
+
+  // 关闭流量连播后，账号变化仍要刷新同一首的清晰度，不接受退出前的地址。
+  h.store.actions.settings.setMeteredVideoAuto(false);
+  const identity = async (generation: number, status: CommandContract.AccountAuthStatus) => {
+    h.store.actions.account.applyView({ generation, status, profile: null, health: "ok", notice: null, cookiesFileState: "missing", checkedAt: null,
+      activePlaybackSource: status === "authenticated" ? "account" : "guest" });
+    await settle();
+  };
+  const late = deferred();
+  prepare = () => late.promise;
+  await identity(1, "authenticated");
+  assert.equal(h.doc.querySelector("video"), null);
+  prepare = async () => source("other");
+  await identity(2, "authenticated");
+  assert.match(h.doc.querySelector("video")?.src ?? "", /video\/other$/);
+  prepare = async () => source("guest");
+  await identity(3, "guest");
+  late.resolve(source("late")); await settle();
+  assert.match(h.doc.querySelector("video")?.src ?? "", /video\/guest$/);
+  const before = requested().length;
+  prepare = async () => { throw new Error("Bilibili playurl returned HTTP 412"); };
+  await identity(4, "authenticated");
+  await identity(5, "guest");
+  Object.defineProperty(h.window.navigator, "onLine", { configurable: true, value: false });
+  await event("offline");
+  Object.defineProperty(h.window.navigator, "onLine", { configurable: true, value: true });
+  await event("online");
+  assert.equal(requested().length, before + 1, "风控后不换身份重试");
+  h.store.actions.playbackDisplay.setImmersiveOpen(false);
+  await settle();
+  assert.equal(h.store.getState().video.source, null);
+  assert.equal(h.doc.querySelector("audio")?.paused, false);
 });

@@ -1,3 +1,5 @@
+import { isTouch } from "../platform/viewport.ts";
+
 /** 跟手拖动：移动超过 6px 才接管，先认准横向还是纵向，松手时给出速度。没移动就还是普通点击。 */
 type Axis = "x" | "y";
 type DragHandlers = Readonly<{
@@ -13,6 +15,14 @@ type DragHandlers = Readonly<{
 type Session = { id: number; x: number; y: number; target: Element; axis: Axis | null; offset: number; points: { at: number; delta: number }[] };
 
 const SLOP = 6, SAMPLE_MS = 90;
+
+/** 认准方向后才读视口，用按下的位置判断，让正交方向仍能拖动。 */
+function systemGesture(axis: Axis, { x, y }: Session): boolean {
+  if (!isTouch()) return false;
+  const style = document.documentElement.style;
+  const edge = (side: string) => parseFloat(style.getPropertyValue("--edge-" + side) || "24");
+  return axis === "x" ? x < edge("left") || window.innerWidth - x < edge("right") : window.innerHeight - y < edge("bottom");
+}
 
 /** 返回解除函数。 */
 function bindDrag(element: HTMLElement, handlers: DragHandlers): () => void {
@@ -37,7 +47,7 @@ function bindDrag(element: HTMLElement, handlers: DragHandlers): () => void {
     if (!session.axis) {
       if (Math.hypot(dx, dy) < SLOP) return;
       const axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y", delta = axis === "x" ? dx : dy;
-      if (!handlers.axis.includes(axis) || handlers.start(axis, delta, session.target) === false) { release(); return; }
+      if (!handlers.axis.includes(axis) || systemGesture(axis, session) || handlers.start(axis, delta, session.target) === false) { release(); return; }
       session.axis = axis;
       session.offset = delta;
     }

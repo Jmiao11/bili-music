@@ -66,6 +66,8 @@ test("native artwork decode exception rejects another image source write", () =>
     fs.writeFileSync(path.join(config, "tsconfig.main.json"), JSON.stringify({ compilerOptions: { lib: ["ES2023", "DOM"] }, include: ["../../ui"] }));
     fs.writeFileSync(path.join(settings, "dynamic-background.ts"), 'declare const generatedArtwork: HTMLImageElement; generatedArtwork.src = "other";');
     assert.throws(() => checkNativeWrites(root), /Native UI write:.*generatedArtwork.src = "other"/);
+    fs.writeFileSync(path.join(settings, "dynamic-background.ts"), 'declare const host: HTMLElement, wallpaper: string; host.style.setProperty("--touch-wallpaper", wallpaper);');
+    assert.throws(() => checkNativeWrites(root), /Native UI write:.*host\.style\.setProperty/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

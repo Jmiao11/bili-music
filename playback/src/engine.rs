@@ -3,8 +3,7 @@ use crate::queue::{
     HistoryEntry, LibraryCollection, PlaybackCollection, PlaybackQueue, QueueInput,
     QueueNavigation, TrackMetadata,
 };
-use crate::source::valid_bvid;
-use crate::source::Failure;
+use crate::source::{valid_bvid, AudioQuality, Failure, HIRES_AUDIO_ID};
 use crate::store::Change;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -17,6 +16,10 @@ pub struct Config {
     pub order: String,
     pub limit: usize,
     pub progress_mode: String,
+    #[serde(default)]
+    pub quality: AudioQuality,
+    #[serde(default, skip_serializing)]
+    pub account_expired: bool,
 }
 
 impl Default for Config {
@@ -26,6 +29,8 @@ impl Default for Config {
             order: "random".into(),
             limit: 0,
             progress_mode: "off".into(),
+            quality: AudioQuality::default(),
+            account_expired: false,
         }
     }
 }
@@ -44,6 +49,8 @@ pub struct StartPage {
 )]
 pub enum Command {
     Configure(Config),
+    #[serde(skip)]
+    AccountChanged,
     PlayList {
         entries: Vec<QueueInput>,
         source: String,
@@ -108,12 +115,22 @@ pub enum Event {
         data: Option<LibraryCollection>,
     },
     Pages {
+        #[serde(default)]
+        cached: bool,
         pages: Vec<VideoPage>,
         metadata: TrackMetadata,
     },
+    #[serde(skip)]
+    PagesUpdated {
+        pages: Vec<VideoPage>,
+    },
     Resolved {
         url: String,
+        audio_id: Option<i64>,
+        available_audio_ids: Vec<i64>,
     },
+    #[serde(skip)]
+    SwitchFailed,
     Error {
         class: Failure,
     },
@@ -265,11 +282,28 @@ fn valid_indexes(indexes: &[usize], len: usize) -> bool {
         && indexes[indexes.len() - 1] < len
 }
 
+#[derive(Clone, Default, Debug)]
+struct Stream {
+    url: String,
+    audio_id: Option<i64>,
+    available_audio_ids: Vec<i64>,
+}
+
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Engine {
+    #[serde(skip)]
+    stream: Stream,
+    #[serde(skip)]
+    previous: Option<Stream>,
+    #[serde(skip)]
+    pub(crate) switching: bool,
+    #[serde(skip)]
+    pub(crate) hires_unsupported: bool,
     pub queue: PlaybackQueue,
     pub pages: Vec<VideoPage>,
+    #[serde(skip)]
+    pub(crate) pages_checked: bool,
     pub config: Config,
     pub revision: u64,
     #[serde(skip)]
@@ -374,11 +408,20 @@ impl Engine {
     pub fn page(&self) -> Option<&VideoPage> {
         self.pages.get(self.queue.current_page_index)
     }
+    pub(crate) fn requested_page(&self) -> Option<&StartPage> {
+        self.start.as_ref().or_else(|| {
+            self.recent_pages
+                .as_ref()
+                .filter(|_| self.queue.queue_source == "recent")
+                .and_then(|map| map.get(&self.bvid().to_ascii_lowercase()))
+        })
+    }
     fn cid(&self) -> Option<u64> {
         self.page().map(|p| p.cid)
     }
     pub fn state(&self, at: u64) -> Value {
         json!({"queueRevision":self.revision,"journalSeq":self.journal_seq,"phase":self.phase,"playWhenReady":self.wanted,
+        "audioId":self.stream.audio_id,"availableAudioIds":self.stream.available_audio_ids,
         "positionMs":self.position,"durationMs":self.duration,"at":at,"frozenAt":self.frozen_at,"speed":1,"bvid":self.bvid(),"cid":self.cid(),"notice":self.notice})
     }
     // 先用旧曲的实际进度检查，再用指令执行后的进度作基准，拖动和换歌不计入播放时间。
@@ -427,7 +470,41 @@ impl Engine {
             .is_some_and(|e| e.collection.is_some())
     }
 
+    pub(crate) fn request_quality(&self) -> AudioQuality {
+        // 自动恢复沿用出过声的音轨，手动切换和新歌用最新偏好。
+        if self.played && !self.switching {
+            match self.stream.audio_id {
+                Some(HIRES_AUDIO_ID) => return AudioQuality::HiRes,
+                Some(30280) => return AudioQuality::Aac192,
+                Some(30232) => return AudioQuality::Aac132,
+                Some(30216) => return AudioQuality::Aac64,
+                _ => {}
+            }
+        }
+        self.config.quality
+    }
+    fn request_audio(&self) -> Effect {
+        Effect::Resolve {
+            collection_id: None,
+            token: self.token,
+            bvid: self.bvid().into(),
+            cid: self.cid(),
+        }
+    }
+    fn account_changed(&mut self, out: &mut Vec<Effect>) {
+        self.previous = None;
+        if self.switching
+            || (!self.loaded
+                && !self.retry_pending
+                && self.cid().is_some()
+                && matches!(self.phase, Phase::Loading | Phase::Interrupted))
+        {
+            out.push(self.request_audio());
+        }
+    }
     fn resolve(&mut self, out: &mut Vec<Effect>) {
+        self.switching = false;
+        self.previous = None;
         self.token += 1;
         self.loaded = false;
         self.stable_seconds = 0;
@@ -453,12 +530,7 @@ impl Engine {
             });
             return;
         }
-        out.push(Effect::Resolve {
-            collection_id: None,
-            token: self.token,
-            bvid: self.bvid().into(),
-            cid: self.cid(),
-        });
+        out.push(self.request_audio());
     }
     fn begin(
         &mut self,
@@ -472,6 +544,7 @@ impl Engine {
             self.queue.reset_page();
         }
         self.revision += 1;
+        self.stream = Stream::default();
         self.position = 0;
         self.duration = 0;
         self.start = start;
@@ -588,6 +661,9 @@ impl Engine {
         }
     }
     fn stop(&mut self, phase: Phase, out: &mut Vec<Effect>) {
+        self.switching = false;
+        self.previous = None;
+        self.stream = Stream::default();
         self.clear_resume();
         self.phase = phase;
         self.ended_while_interrupted = false;
@@ -626,7 +702,44 @@ impl Engine {
             self.resolve(out);
         }
     }
+    fn load(&mut self, stream: Stream, out: &mut Vec<Effect>) {
+        if self.loaded {
+            self.token += 1;
+            out.push(Effect::Unload);
+        }
+        self.loaded = true;
+        let play = self.wanted && self.phase != Phase::Interrupted;
+        if play {
+            self.phase = Phase::Buffering;
+        }
+        out.push(Effect::Load {
+            token: self.token,
+            url: stream.url.clone(),
+            position_ms: self.position,
+            play,
+        });
+        self.stream = stream;
+    }
     fn fail(&mut self, class: Failure, random: &mut dyn FnMut() -> f64, out: &mut Vec<Effect>) {
+        self.switching = false;
+        if self.loaded && class == Failure::Decode && self.stream.audio_id == Some(HIRES_AUDIO_ID) {
+            self.hires_unsupported = true;
+            self.message("设备无法解码 Hi-Res，已改用 AAC", false);
+            let wanted = self.wanted;
+            self.resolve(out);
+            self.wanted = wanted;
+            if !wanted {
+                self.phase = Phase::Paused;
+            }
+            return;
+        }
+        if class != Failure::Restricted {
+            if let Some(previous) = self.previous.take() {
+                self.message("切换音质失败，已恢复原音质", false);
+                self.load(previous, out);
+                return;
+            }
+        }
         self.stable_seconds = 0;
         if class == Failure::Restricted {
             self.message("B 站暂时限制了访问，已停在当前歌曲，请稍后重试。", true);
@@ -713,6 +826,7 @@ impl Engine {
                         | Command::ClearProgress
                         | Command::Restart
                         | Command::Configure(_)
+                        | Command::AccountChanged
                 ) {
                     self.sample(false, true, &mut out);
                 }
@@ -1013,8 +1127,23 @@ impl Engine {
                 if config.progress_mode == "off" {
                     self.clear_resume();
                 }
+                let changed = self.config.quality != config.quality;
+                let identity_changed = self.config.account_expired != config.account_expired;
                 self.config = config;
+                if changed
+                    && self.loaded
+                    && self.stream.audio_id.is_some()
+                    && matches!(self.phase, Phase::Playing | Phase::Paused)
+                    && self.previous.is_none()
+                {
+                    // 保持旧播放器，收到新地址时再读取最新进度和暂停状态。
+                    self.switching = true;
+                    out.push(self.request_audio());
+                } else if identity_changed {
+                    self.account_changed(out);
+                }
             }
+            AccountChanged => self.account_changed(out),
             Play => self.play(out),
             Pause => self.pause(out),
             Toggle => {
@@ -1157,7 +1286,34 @@ impl Engine {
                 self.revision += 1;
                 self.resolve(out);
             }
-            Pages { pages, metadata } => {
+            PagesUpdated { pages } => {
+                // 刷新只重定位正在播放的 CID，不换源、不重置进度，也不沿用旧下标。
+                let Some(cid) = self.cid() else { return };
+                let Some(index) = pages.iter().position(|p| p.cid == cid) else {
+                    return;
+                };
+                if pages == self.pages {
+                    return;
+                }
+                if let Some(round) = &mut self.queue.random_page_round {
+                    let indices: HashMap<_, _> =
+                        pages.iter().enumerate().map(|(i, p)| (p.cid, i)).collect();
+                    round.remaining = round
+                        .remaining
+                        .iter()
+                        .filter_map(|&i| indices.get(&self.pages.get(i)?.cid).copied())
+                        .collect();
+                }
+                self.queue.select_page(index);
+                self.pages = pages;
+                self.revision += 1;
+            }
+            Pages {
+                pages,
+                metadata,
+                cached,
+            } => {
+                self.pages_checked = !cached;
                 // 多分 P 的队列父项只更正原视频标题，避免把单个分 P 的信息写回父项。
                 let metadata = if pages.len() > 1 {
                     TrackMetadata {
@@ -1179,12 +1335,7 @@ impl Engine {
                     pages::is_page_disabled(&self.config.disabled_pages, self.bvid(), p.cid)
                 };
                 // 最近播放只是默认分 P，显式点选和进度中记住的分 P 都优先。
-                let requested = self.start.as_ref().or_else(|| {
-                    self.recent_pages
-                        .as_ref()
-                        .filter(|_| self.queue.queue_source == "recent")
-                        .and_then(|map| map.get(&self.bvid().to_ascii_lowercase()))
-                });
+                let requested = self.requested_page();
                 let remembered = self
                     .remembered
                     .as_ref()
@@ -1199,21 +1350,26 @@ impl Engine {
                                 && r.last_cid.map_or(r.last_page == p.page, |cid| cid == p.cid)
                         })
                     });
-                let index = remembered
-                    .or_else(|| {
-                        requested.and_then(|s| {
-                            pages
-                                .iter()
-                                .position(|p| s.cid == Some(p.cid) || s.page == Some(p.page))
-                        })
-                    })
-                    .or_else(|| {
-                        if self.random_start && requested.is_none() {
-                            pages::pick_random_enabled_page_index(&pages, disabled, random)
-                        } else {
-                            pages::find_enabled_page_index(&pages, 0, 1, disabled)
-                        }
-                    });
+                let selected = requested.and_then(|s| {
+                    pages
+                        .iter()
+                        .position(|p| s.cid.map_or(s.page == Some(p.page), |cid| cid == p.cid))
+                });
+                if remembered.is_none()
+                    && selected.is_none()
+                    && requested.is_some_and(|s| s.cid.is_some())
+                {
+                    self.message("找不到指定的分 P，请重新选择。", true);
+                    self.stop(Phase::Failed, out);
+                    return;
+                }
+                let index = remembered.or(selected).or_else(|| {
+                    if self.random_start && requested.is_none() {
+                        pages::pick_random_enabled_page_index(&pages, disabled, random)
+                    } else {
+                        pages::find_enabled_page_index(&pages, 0, 1, disabled)
+                    }
+                });
                 let Some(index) = index else {
                     self.fail(Failure::Disabled, random, out);
                     return;
@@ -1222,27 +1378,35 @@ impl Engine {
                 self.queue.select_page(index);
                 self.revision += 1;
                 self.resume_point();
-                out.push(Effect::Resolve {
-                    collection_id: None,
-                    token: self.token,
-                    bvid: self.bvid().into(),
-                    cid: self.cid(),
-                });
+                out.push(self.request_audio());
             }
-            Resolved { url } => {
-                self.loaded = true;
-                let play = self.wanted && self.phase != Phase::Interrupted;
-                if play {
-                    self.phase = Phase::Buffering;
+            SwitchFailed => {
+                self.switching = false;
+                self.message("切换音质失败，继续使用当前音质", false);
+            }
+            Resolved {
+                url,
+                audio_id,
+                available_audio_ids,
+            } => {
+                if std::mem::take(&mut self.switching) {
+                    if audio_id.is_none() || audio_id == self.stream.audio_id {
+                        return;
+                    }
+                    self.previous = Some(std::mem::take(&mut self.stream));
                 }
-                out.push(Effect::Load {
-                    token: self.token,
-                    url,
-                    position_ms: self.position,
-                    play,
-                });
+                self.load(
+                    Stream {
+                        url,
+                        audio_id,
+                        available_audio_ids,
+                    },
+                    out,
+                );
             }
+            Ready => self.previous = None,
             Playing if self.wanted && self.phase != Phase::Interrupted => {
+                self.previous = None;
                 self.phase = Phase::Playing;
                 if self
                     .resume_target
@@ -1347,6 +1511,8 @@ mod tests {
             e,
             Event::Resolved {
                 url: "合成地址".into(),
+                audio_id: Some(30280),
+                available_audio_ids: vec![30280],
             },
         );
         event(e, Event::Playing);
@@ -1355,6 +1521,7 @@ mod tests {
         event(
             e,
             Event::Pages {
+                cached: false,
                 pages: (1..=3)
                     .map(|page| VideoPage {
                         page,
@@ -1457,6 +1624,25 @@ mod tests {
         assert_eq!(e.cid(), Some(2));
     }
     #[test]
+    fn a_reordered_cid_wins_over_the_old_page_number() {
+        let mut e = playlist();
+        e.start = Some(StartPage {
+            cid: Some(3),
+            page: Some(1),
+        });
+        pages(&mut e);
+        assert_eq!(e.cid(), Some(3));
+        let mut e = playlist();
+        e.start = Some(StartPage {
+            cid: Some(4),
+            page: Some(1),
+        });
+        pages(&mut e);
+        assert_eq!(e.phase, Phase::Failed);
+        assert!(e.cid().is_none());
+    }
+
+    #[test]
     fn selecting_the_same_page_is_a_noop() {
         let mut e = playlist();
         pages(&mut e);
@@ -1487,6 +1673,7 @@ mod tests {
             event(
                 &mut e,
                 Event::Pages {
+                    cached: false,
                     pages: vec![VideoPage {
                         page: 1,
                         cid: 1,
@@ -1532,6 +1719,7 @@ mod tests {
             event(
                 &mut e,
                 Event::Pages {
+                    cached: false,
                     pages,
                     metadata: TrackMetadata {
                         title: Some("新标题".into()),
@@ -1567,6 +1755,7 @@ mod tests {
             event(
                 &mut e,
                 Event::Pages {
+                    cached: false,
                     pages: vec![VideoPage {
                         cid: 1,
                         page: 1,
@@ -1648,6 +1837,8 @@ mod tests {
                 &mut e,
                 Event::Resolved {
                     url: "新地址".into(),
+                    audio_id: Some(30280),
+                    available_audio_ids: vec![30280],
                 },
             );
             assert!(matches!(
@@ -1678,7 +1869,9 @@ mod tests {
             event(
                 &mut e,
                 Event::Resolved {
-                    url: "首选".into()
+                    url: "首选".into(),
+                    audio_id: Some(30280),
+                    available_audio_ids: vec![30280],
                 },
             );
             if class == Failure::Http {
@@ -1718,7 +1911,14 @@ mod tests {
         event(&mut e, Event::Suppressed);
         pages(&mut e);
         assert!(matches!(
-            event(&mut e, Event::Resolved { url: "新".into() })[0],
+            event(
+                &mut e,
+                Event::Resolved {
+                    url: "新".into(),
+                    audio_id: Some(30280),
+                    available_audio_ids: vec![30280]
+                }
+            )[0],
             Effect::Load { play: false, .. }
         ));
         event(&mut e, Event::Paused);
@@ -1738,6 +1938,7 @@ mod tests {
             Event::Retry,
             Event::Collection { data: None },
             Event::Pages {
+                cached: false,
                 pages: vec![],
                 metadata: Default::default(),
             },
@@ -1975,7 +2176,9 @@ mod tests {
                     class: Failure::Restricted,
                 },
                 Event::Resolved {
-                    url: "过期".into()
+                    url: "过期".into(),
+                    audio_id: Some(30280),
+                    available_audio_ids: vec![30280],
                 },
             ] {
                 assert!(e
@@ -2018,7 +2221,11 @@ mod tests {
         assert!(e
             .handle(Input::Player {
                 token: stale,
-                event: Event::Resolved { url: "旧".into() },
+                event: Event::Resolved {
+                    url: "旧".into(),
+                    audio_id: Some(30280),
+                    available_audio_ids: vec![30280]
+                },
                 position_ms: None,
                 duration_ms: None
             })

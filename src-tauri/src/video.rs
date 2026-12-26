@@ -214,6 +214,16 @@ impl VideoData {
     }
 }
 
+impl Selection<'_> {
+    fn lower_one_tier(&mut self) {
+        // 同一档可能有多个编码；只有确实能降档时才排除默认档和更高档。
+        let top = self.candidates[0].0;
+        if self.candidates.iter().any(|(id, _)| *id < top) {
+            self.candidates.retain(|(id, _)| *id < top);
+        }
+    }
+}
+
 pub(crate) struct VideoState {
     proxy: ProxyState,
     changes: watch::Sender<()>,
@@ -225,6 +235,32 @@ impl VideoState {
             proxy,
             changes: watch::Sender::new(()),
         }
+    }
+
+    // 安卓不启动音频代理，画面就绪才开端口，换歌或释放时一起关闭。
+    fn serve_video(&self, mut request: watch::Receiver<()>) -> std::io::Result<String> {
+        let socket = crate::proxy::bind_browser_safe_loopback()?;
+        let address = socket.local_addr()?;
+        socket.set_nonblocking(true)?;
+        let listener = tokio::net::TcpListener::from_std(socket)?;
+        let router = axum::Router::new()
+            .route(
+                "/video/{token}",
+                axum::routing::get(crate::proxy::proxy_video),
+            )
+            .with_state(self.proxy.clone());
+        tokio::spawn(async move {
+            let stop = async move {
+                let _ = request.changed().await;
+            };
+            if let Err(error) = axum::serve(listener, router)
+                .with_graceful_shutdown(stop)
+                .await
+            {
+                log_failure!("local video proxy stopped: {error}");
+            }
+        });
+        Ok(format!("http://{address}"))
     }
 
     // 换请求、释放和登记都持有视频表的写锁，旧请求不能在清空后补写。
@@ -270,6 +306,7 @@ pub(crate) async fn prepare_video(
     cid: Option<u64>,
     quality: Option<u8>,
     codecs: Vec<Codec>,
+    metered: Option<bool>,
 ) -> Result<VideoResponse, String> {
     let quality = quality.unwrap_or_default();
     if !is_valid_bvid(&bv_id)
@@ -282,10 +319,31 @@ pub(crate) async fn prepare_video(
     let request = video.reset().await;
     let mut cancelled = request.clone();
     let resolve = async {
+        #[cfg(all(target_os = "android", debug_assertions))]
+        if let Some(url) = debug_url(&bv_id, cid)? {
+            let token = video.register(&request, url).await?;
+            let base = video
+                .serve_video(request.clone())
+                .map_err(|e| e.to_string())?;
+            return Ok(VideoResponse {
+                video_url: format!("{base}/video/{token}"),
+                quality_id: 64,
+                qualities: vec![VideoQualityOption {
+                    id: 64,
+                    label: "720P".into(),
+                    available: true,
+                    reason: "",
+                }],
+                muxed: false,
+            });
+        }
         let (generation, auth) = state.account.active_playback_auth().await;
         let cookie = auth.as_ref().map(|auth| auth.cookie_header.as_str());
         let data = state.guest.video_data(&bv_id, cid, cookie).await?;
         let mut selection = data.select(quality, &codecs, auth.is_some())?;
+        if cfg!(target_os = "android") && metered == Some(true) && quality == 0 {
+            selection.lower_one_tier();
+        }
         for (id, stream) in selection.candidates {
             let probe = state.guest.probe_video(stream).await;
             if probe
@@ -302,7 +360,8 @@ pub(crate) async fn prepare_video(
             option.available = probe.is_ok();
             option.reason = if option.available { "" } else { UNAVAILABLE };
             let Ok(url) = probe else { continue };
-            let _guard = if auth.is_some() {
+            // 安卓上登录页返回时，原游客请求也可能仍在探测线路。
+            let _guard = if auth.is_some() || cfg!(target_os = "android") {
                 Some(
                     state
                         .account
@@ -314,8 +373,15 @@ pub(crate) async fn prepare_video(
                 None
             };
             let token = video.register(&request, url).await?;
+            let base = if cfg!(target_os = "android") {
+                video
+                    .serve_video(request.clone())
+                    .map_err(|e| e.to_string())?
+            } else {
+                state.proxy_base_url.clone()
+            };
             return Ok(VideoResponse {
-                video_url: format!("{}/video/{token}", state.proxy_base_url),
+                video_url: format!("{base}/video/{token}"),
                 quality_id: id,
                 qualities: selection.qualities,
                 muxed: selection.muxed,
@@ -328,6 +394,20 @@ pub(crate) async fn prepare_video(
         _ = cancelled.changed() => Err(CANCELLED.into()),
         result = resolve => result,
     }
+}
+
+#[cfg(all(target_os = "android", debug_assertions))]
+fn debug_url(bvid: &str, cid: Option<u64>) -> Result<Option<reqwest::Url>, String> {
+    let path = bilibili_music_core::user_data_base()?.join("video-port");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let port = crate::storage::read_to_string(&crate::storage::lock_storage()?, path)
+        .map_err(|e| e.to_string())?;
+    let port: u16 = port.trim().parse().map_err(|_| "无效的调试端口")?;
+    let cid = cid.unwrap_or_default();
+    let url = format!("http://127.0.0.1:{port}/video?bvid={bvid}&cid={cid}");
+    Ok(Some(reqwest::Url::parse(&url).map_err(|e| e.to_string())?))
 }
 
 #[cfg(test)]
@@ -422,6 +502,70 @@ mod tests {
             "需要大会员"
         );
         assert!(data.select(16, &codecs, false).is_err());
+    }
+
+    #[test]
+    fn metered_auto_drops_one_available_tier_but_keeps_the_menu() {
+        let data: VideoData = serde_json::from_value(json!({
+            "dash":{"video":[
+                {"id":112,"codecid":7,"baseUrl":"high"},
+                {"id":80,"codecid":7,"baseUrl":"full"},
+                {"id":80,"codecid":12,"baseUrl":"full-hevc"},
+                {"id":32,"codecid":7,"baseUrl":"low"}
+            ]}
+        }))
+        .unwrap();
+        let mut selected = data.select(0, &[Codec::Hevc, Codec::Avc], false).unwrap();
+        assert_eq!(selected.candidates[0].0, 80);
+        selected.lower_one_tier();
+        assert_eq!(selected.candidates[0].0, 32);
+        assert!(selected.qualities.iter().all(|option| option.available));
+        let mut single = data.select(0, &[Codec::Hevc], false).unwrap();
+        single.lower_one_tier();
+        assert_eq!(single.candidates[0].0, 80);
+    }
+
+    #[tokio::test]
+    async fn mobile_proxy_only_accepts_video_on_loopback_until_release() {
+        let client = crate::http::client_builder().no_proxy().build().unwrap();
+        let state = VideoState::new(ProxyState {
+            client: client.clone(),
+            streams: Default::default(),
+        });
+        let request = state.reset().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let upstream = tokio::spawn(async {
+            let router = axum::Router::new().route("/", axum::routing::get(|| async { "frame" }));
+            axum::serve(listener, router).await.unwrap();
+        });
+        let token = state
+            .register(&request, url.parse().unwrap())
+            .await
+            .unwrap();
+        let base = state.serve_video(request).unwrap();
+        let address = base.strip_prefix("http://").unwrap();
+        assert!(address.starts_with("127.0.0.1:"));
+        for path in [format!("audio/{token}"), "video/missing".into()] {
+            let reply = client.get(format!("{base}/{path}")).send().await.unwrap();
+            assert_eq!(reply.status(), 404);
+        }
+        let reply = client
+            .get(format!("{base}/video/{token}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.headers()["content-type"], "video/mp4");
+        assert_eq!(reply.text().await.unwrap(), "frame");
+        state.reset().await;
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while tokio::net::TcpStream::connect(address).await.is_ok() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        upstream.abort();
     }
 
     #[test]

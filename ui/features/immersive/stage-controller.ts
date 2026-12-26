@@ -1,3 +1,4 @@
+import { invoke } from "../../platform/runtime-api.ts";
 import { isAndroid } from "../../platform/viewport.ts";
 import { readApplicationStore } from "../../store/application-store.ts";
 import { installStageCallbacks } from "./stage-port.ts";
@@ -27,9 +28,13 @@ async function applySystemFull(host: TauriWindowHandle): Promise<void> {
     console.warn("window fullscreen failed:", error);
   } finally { fullWorking = false; }
 }
-/** 电脑上窗口跟着全屏；手机只把页面铺满，方向跟着系统。 */
+/** 电脑上窗口跟着全屏；安卓手机只在全屏时允许横过来。 */
 function setSystemFull(full: boolean): void {
-  const host = isAndroid() ? undefined : window.__TAURI__?.window?.getCurrentWindow?.();
+  if (isAndroid()) {
+    void invoke("set_stage_fullscreen", { full }).catch(error => { console.warn("screen orientation failed:", error); });
+    return;
+  }
+  const host = window.__TAURI__?.window?.getCurrentWindow?.();
   if (!host?.setFullscreen) return;
   leaveSystemFull?.();
   fullWanted = full;

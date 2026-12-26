@@ -48,6 +48,8 @@ onMounted(() => {
   document.addEventListener("scroll", scroll, { capture: true, passive: true });
   const menu = document.getElementById(props.id);
   if (menu) drawer = openSheet(menu, () => props.onClose(), menu.parentElement ?? menu);
+  // 抽屉的遮罩就是 Reka 的定位层，Reka 把它算作菜单里面，点了不会收起。
+  if (drawer) menu?.parentElement?.addEventListener("click", event => { if (event.target === event.currentTarget) props.onClose(); });
   (menu?.querySelector<HTMLElement>("[aria-checked='true']") ?? menu?.querySelector<HTMLElement>("[role^='menuitem']:not([data-disabled])"))?.focus({ preventScroll: true });
 });
 // 同步归还焦点，菜单项随后打开的弹窗才能记住正确的返回位置。

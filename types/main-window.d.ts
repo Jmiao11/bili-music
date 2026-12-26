@@ -28,6 +28,8 @@ interface Window {
 }
 
 interface WindowEventMap {
+  "bili-pause": Event;
+  "bili-resume": Event;
   "bilibili-music-trackchange": CustomEvent<CurrentTrackDetail>;
   // main.js:1164 -> lyrics.js:607, main.js:1624.
   "bili-track-changed": CustomEvent<{ bvid: string; cid: number }>;

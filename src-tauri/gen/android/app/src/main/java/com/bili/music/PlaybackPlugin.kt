@@ -25,6 +25,7 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
 internal val remoteCommand = SessionCommand("playback.remote", Bundle.EMPTY)
+internal val cacheCommand = SessionCommand("playback.cache", Bundle.EMPTY)
 internal val snapshotCommand = SessionCommand("playback.snapshot", Bundle.EMPTY)
 internal val stateCommand = SessionCommand("playback.state", Bundle.EMPTY)
 
@@ -67,6 +68,12 @@ class PlaybackPlugin(private val host: Activity) : Plugin(host) {
   fun watch(invoke: Invoke) {
     channel = invoke.parseArgs(WatchArgs::class.java).channel
     connect(invoke) { invoke.resolve() }
+  }
+
+  @Command
+  fun cache(invoke: Invoke) {
+    val args = pack(invoke.getRawArgs()) ?: return invoke.reject("缓存参数过大")
+    request(invoke, cacheCommand, args)
   }
 
   @Command
@@ -113,7 +120,7 @@ class PlaybackPlugin(private val host: Activity) : Plugin(host) {
       }
       if (response.resultCode != SessionResult.RESULT_SUCCESS) {
         invoke.reject(response.extras.getString("error") ?: "无法执行播放指令")
-      } else if (command == snapshotCommand) {
+      } else if (command == snapshotCommand || command == cacheCommand) {
         invoke.resolve(JSObject(unpack(response.extras)))
       } else invoke.resolve()
     }, host.mainExecutor)

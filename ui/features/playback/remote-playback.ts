@@ -1,5 +1,5 @@
 import { invoke } from "../../platform/runtime-api.ts";
-import { attachRemoteAudio } from "../../platform/remote-audio.ts";
+import { attachRemoteAudio, sourceOf } from "../../platform/remote-audio.ts";
 import { audio } from "../../platform/main-window-refs.ts";
 import { isAndroid } from "../../platform/viewport.ts";
 import { readApplicationStore } from "../../store/application-store.ts";
@@ -41,7 +41,7 @@ const stuck: ReadonlySet<CommandContract.RemotePlaybackPhase> = new Set(["offlin
 
 let heardSource = "";
 /** 播放服务里现在这一首真正出过声。 */
-const remoteHeard = (): boolean => heardSource !== "" && heardSource === audio.currentSrc;
+const remoteHeard = (bvid: string, cid: number): boolean => heardSource === sourceOf({ bvid, cid }) && heardSource === audio.currentSrc;
 
 /** 队列和播放状态以播放服务为准，这里只搬到 store 和 #audio 上。 */
 async function connectRemotePlayback(host: RemoteHost): Promise<void> {
@@ -63,10 +63,17 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     if (outdated) { outdated = false; await pull(); }
   }
   function receive(state: CommandContract.RemotePlaybackState): void {
+    if (state.cacheUpdated) window.dispatchEvent(new Event("bilibili-music-audio-cache-updated"));
     // 换歌时先换队列和歌名，再动进度。
     if (state.queueRevision !== revision) { void pull(); return; }
+    const { settings, playbackDisplay: { audioQuality } } = store.getState();
+    const { audioId, availableAudioIds } = state;
+    if (audioId !== audioQuality.audioId || settings.audioQuality !== audioQuality.preference ||
+      availableAudioIds.length !== audioQuality.availableAudioIds.length || availableAudioIds.some((id, i) => id !== audioQuality.availableAudioIds[i])) {
+      store.actions.playbackDisplay.setAudioQuality({ preference: settings.audioQuality, audioId, availableAudioIds, isFallback: false });
+    }
+    if (state.phase === "playing") heardSource = sourceOf(state);
     applyAudio(state);
-    if (state.phase === "playing") heardSource = audio.currentSrc;
     if (state.phase !== phase) {
       if (stuck.has(phase)) clearPlaybackNotice();
       host.phase(phase = state.phase);
@@ -81,10 +88,14 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
       void invoke("merge_playback_journal").then(({ merged }) => { if (merged) host.merged(); }, error => { console.warn("merge playback journal failed:", error); });
     }
   }
+  let preferenceInputs: readonly unknown[] = [];
   function sendPreferences(): void {
-    const { settings, library } = store.getState();
+    const { settings, library, account } = store.getState();
+    const inputs = [library.disabledPages, settings.collection, settings.playbackProgressMode, settings.audioQuality, account.status === "expired"];
+    if (inputs.every((value, i) => value === preferenceInputs[i])) return;
+    preferenceInputs = inputs;
     const disabledPages = Object.fromEntries([...library.disabledPages].map(([bvid, cids]) => [bvid, [...cids]]));
-    const command = { kind: "configure" as const, disabledPages, order: settings.collection.order, limit: settings.collection.limit, progressMode: settings.playbackProgressMode };
+    const command = { kind: "configure" as const, disabledPages, order: settings.collection.order, limit: settings.collection.limit, progressMode: settings.playbackProgressMode, quality: settings.audioQuality, accountExpired: account.status === "expired" };
     const text = JSON.stringify(command);
     if (text === sentPreferences) return;
     sentPreferences = text;

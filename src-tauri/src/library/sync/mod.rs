@@ -34,12 +34,14 @@ pub(crate) struct SyncConnectionTestResult {
     message: String,
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "android", tauri::command(async))]
+#[cfg_attr(not(target_os = "android"), tauri::command)]
 pub(crate) fn get_sync_config() -> Result<SyncConfigView, String> {
     get_sync_status()
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "android", tauri::command(async))]
+#[cfg_attr(not(target_os = "android"), tauri::command)]
 pub(crate) fn save_sync_config(
     app: AppHandle,
     url: String,
@@ -67,7 +69,8 @@ pub(crate) fn save_sync_config(
     )
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "android", tauri::command(async))]
+#[cfg_attr(not(target_os = "android"), tauri::command)]
 pub(crate) fn set_sync_auto_settings(
     app: AppHandle,
     auto_sync: bool,
@@ -88,7 +91,8 @@ pub(crate) fn set_sync_auto_settings(
     )
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "android", tauri::command(async))]
+#[cfg_attr(not(target_os = "android"), tauri::command)]
 pub(crate) fn get_sync_status() -> Result<SyncConfigView, String> {
     SCHEDULER.view(&library_root()?, &KeyringCredentialStore)
 }
@@ -160,7 +164,8 @@ pub(crate) async fn sync_now(app: AppHandle) -> Result<SyncReport, String> {
         .await
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "android", tauri::command(async))]
+#[cfg_attr(not(target_os = "android"), tauri::command)]
 pub(crate) fn clear_sync_credentials(app: AppHandle) -> Result<SyncConfigView, String> {
     let root = library_root()?;
     SCHEDULER.configure(
@@ -177,6 +182,11 @@ fn emit_status(app: &AppHandle, event: SyncStatusEvent) {
     {
         log_failure!("[sync] 无法发送同步状态。");
     }
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn set_foreground(active: bool) {
+    SCHEDULER.set_foreground(active);
 }
 
 pub(crate) fn start_scheduler(app: AppHandle) {

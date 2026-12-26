@@ -41,7 +41,7 @@ function streamOptions() {
   ];
 }
 const accountDescription = android
-  ? "登录后能用收藏夹、点赞投币、AI 字幕和账号推荐。播放仍用游客身份，高音质正在开发。"
+  ? "登录后能用收藏夹、点赞投币、AI 字幕和账号推荐。自动或 Hi-Res 档位会用账号尝试获取无损音轨，其他档位使用游客身份。"
   : "扫码登录仅用于应用内直连高音质取流与账号信息，搜索保持游客身份；cookies.txt 仅保留用于 yt-dlp 兜底与游客基础标识补充。";
 function activeAuthSourceText(): string {
   const account = props.account;
@@ -96,7 +96,7 @@ const shuffleLimitOptions = [
       <div class="settings-card">
         <DsSettingRow v-sync title="默认音质" label-for="audio-quality-select">
           <template #description>
-            <span id="audio-quality-description">{{ audioQualityOptions[state.audioQuality].description }}</span> · <span id="audio-quality-note">切换后立即生效。{{ compatibilityQualityHint }}</span>
+            <span id="audio-quality-description">{{ audioQualityOptions[state.audioQuality].description }}</span> · <span id="audio-quality-note">切换后立即生效。{{ android ? "" : compatibilityQualityHint }}</span>
           </template>
           <DsSelect id="audio-quality-select" :value="state.audioQuality" :options="qualityOptions" :onChange="surfaceVisible ? callbacks.quality : undefined" aria-describedby="audio-quality-description audio-quality-note" />
         </DsSettingRow>
@@ -159,6 +159,9 @@ const shuffleLimitOptions = [
               </div>
             </div>
           </template>
+        </DsSettingRow>
+        <DsSettingRow v-if="android" v-sync title="用流量时自动播放下一首视频" label-for="metered-video-auto" title-id="metered-video-label" description="打开视频后，切歌时继续加载画面。使用流量时自动清晰度会降低一档。" description-id="metered-video-note">
+          <DsSwitch id="metered-video-auto" aria-labelledby="metered-video-label" aria-describedby="metered-video-note" :checked="state.meteredVideoAuto" :onChange="callbacks.meteredVideoAuto" />
         </DsSettingRow>
         <DsSettingRow v-sync title="随机时合集内顺序" label-for="shuffle-collection-order" description="开启随机播放遇到多 P 视频（合集）时的播放顺序。">
           <DsSelect id="shuffle-collection-order" :value="state.collection.order" :options="shuffleOrderOptions" @change="value => callbacks.collection('order', value)" />

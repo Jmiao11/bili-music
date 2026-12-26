@@ -174,7 +174,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 
 ## 播放页视频
 
-桌面主窗调用 `prepare_video({ bvId, cid?, quality?, codecs })`。省略或传空的 `cid` 取默认分 P。`codecs` 列出设备支持的编码（`avc`、`hevc`、`av1`）。`quality` 省略、为空或为 0 时优先选不超过 1080P 的最高 H.264 档。手选档位不可用时向下取最近的可用档。
+主窗调用 `prepare_video({ bvId, cid?, quality?, codecs, metered? })`。省略或传空的 `cid` 取默认分 P。`codecs` 列出设备支持的编码（`avc`、`hevc`、`av1`）。`quality` 省略、为空或为 0 时优先选不超过 1080P 的最高 H.264 档。手选档位不可用时向下取最近的可用档。安卓检测到计费网络时传入 `metered: true`，只对自动清晰度[降一档](design/video.md)。
 
 `VideoResponse` 中的 `videoUrl` 是本机代理地址，`qualityId` 是实际档位。`qualities` 从高到低列出 `{ id, label, available, reason }`，仅不可用时给出原因。`muxed` 为真时只有当前混合流一档，画面仍须静音。新请求取代未完成的请求，`release_video()` 取消请求并撤销视频地址。两条命令都不改变音频播放。
 
@@ -189,9 +189,11 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `read_public_favorite_page` | `ImportPage` | DTO；`import-page.json`；不需要额外 fixture |
 | `create_imported_playlist` | `Playlist` | DTO；`playlist.json`；不需要额外 fixture |
 | `set_taskbar_playback_state` | `null` | null；不需要额外 fixture |
-| `playback_remote`、`playback_snapshot`、`playback_watch`、`merge_playback_journal` | 见 `RemotePlaybackSnapshot` | 只有安卓会调用，电脑上返回错误；状态由事件 `playback-remote` 推送 |
+| `playback_remote`、`playback_snapshot`、`playback_watch`、`merge_playback_journal` | 见 `RemotePlaybackSnapshot` | 只有安卓会调用，电脑上返回错误；状态由事件 `playback-remote` 推送，含实际音轨 audioId、可选音轨 availableAudioIds，缓存写入后附 cacheUpdated |
 | `account_web_login` | `AccountStatusView 或 null` | 打开 B 站登录页并等它结束，中途关掉返回 null；只有安卓能用，电脑上返回错误 |
 | `open_background_settings` | `null` | 打开系统的后台管理页，只有安卓会调用 |
+| `video_network_metered` | `boolean` | 安卓查询当前网络是否按流量计费 |
+| `set_stage_fullscreen` | `null` | 安卓手机按 `full: boolean` 放开或恢复竖屏限制 |
 | `set_system_bars` | `null` | 状态栏和手势条图标的深浅，只有安卓会调用；不需要额外 fixture |
 | `open_mini_player` | `null` | null；不需要额外 fixture |
 | `mini_player_ready` | `null` | null；不需要额外 fixture |

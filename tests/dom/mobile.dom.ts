@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { settingsReply } from "./controls-settings-fixture.ts";
+import { settingsReply, syncConfig } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 import { deferred, fixture, track } from "./tracks-fixture.ts";
 import { collection, collectionEntry, videoEntry } from "../helpers/collections.ts";
@@ -285,10 +285,81 @@ test("平板横屏的返回键：收起播放页，回上一级，回首页，�
   assert.deepEqual(seen, ["playlists:歌单", "playlists", "home"]);
 });
 
+test("平板转屏只换版式：同一套导航，页面、返回、播放页和输入都留着", async t => {
+  const h = await phone(t, true, 800), back = backKey(h), store = h.store;
+  const turn = async (width: number) => { h.resize(width); await h.microtasks(); await nextDomEventTurn(); };
+  await h.tap('[data-tab="library"]');
+  await h.tap(".liked-card > .ds-hit");
+  const tabs = h.find(".mobile-tabs"), view = h.find("#view-favorites");
+  const input = h.find<HTMLInputElement>("#view-favorites .library-filter-input")!;
+  input.value = "没输完的词";
+  store.actions.playbackDisplay.showImmersive(); store.actions.playbackDisplay.setImmersiveOpen(true); await h.microtasks();
+  assert.ok(h.find(".immersive-dock"), "竖屏是竖版播放页");
+  await turn(1280);
+  assert.deepEqual(h.at(), { tab: "library", page: "view-favorites", back: "资料库" });
+  assert.equal(h.find(".mobile-tabs"), tabs, "四格还是原来的，只换位置");
+  assert.equal(h.find("#view-favorites"), view);
+  assert.equal(input.value, "没输完的词");
+  assert.ok(h.find("#favorites-list .row-swipe"), "左滑还在");
+  assert.equal(h.find(".immersive-dock"), null);
+  assert.ok(h.find("#immersive-queue-button"), "横版播放页也能打开队列");
+  assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, true);
+  await turn(800);
+  assert.ok(h.find(".immersive-dock"));
+  assert.equal(await back(), true);
+  assert.equal(store.getState().playbackDisplay.presentation.immersiveOpen, false);
+  assert.equal(h.at().page, "view-favorites");
+  await turn(1280);
+  assert.equal(await back(), true);
+  assert.equal(h.at().page, "view-library", "在竖屏推入的页面，横屏照样返回");
+  assert.equal(await back(), true);
+  assert.equal(h.at().page, "view-home");
+  assert.equal(await back(), false);
+});
+
+test("平板横屏「我的」左右分栏，设置不多占一层返回；转回竖屏是推入的一页", async t => {
+  const h = await phone(t, true, 1280), back = backKey(h);
+  await h.tap('[data-tab="me"]');
+  assert.ok(h.find(".me-settings") && h.find(".settings-body"));
+  await h.tap('.me-settings [data-settings-category="playback"]');
+  await h.tap('.me-settings [data-settings-category="data"]');
+  assert.equal(h.find(".me-settings .is-selected [data-settings-category]")?.dataset.settingsCategory, "data");
+  assert.deepEqual(h.at(), { tab: "me", page: "view-settings", back: "" });
+  h.resize(800); await h.microtasks(); await nextDomEventTurn();
+  assert.equal(h.at().back, "我的");
+  assert.equal(h.find(".me-settings"), null, "竖屏只有选中的分类");
+  h.resize(1280); await h.microtasks(); await nextDomEventTurn();
+  assert.ok(h.find(".me-settings"));
+  assert.equal(await back(), true);
+  assert.equal(h.at().page, "view-home", "左右并排是同一页，一次就回首页");
+});
+
 test("桌面宽度不渲染任何手机部分", async t => {
   const h = await fixture({ playback: true });
   t.after(h.dispose);
   assert.equal(h.doc.querySelector(".mobile-tabs, .mobile-nav, .page-copies, .row-swipe, .immersive-brief, .immersive-dock, .player-neighbor"), null);
+});
+
+test("安卓云同步沿用设置入口，保存后清除密码草稿，不安排后台定时", async t => {
+  const h = await phone(t, true);
+  const config = { ...syncConfig, url: "https://webdav.example.test", username: "test", configured: true, hasPassword: true };
+  h.reply(async (command, args) => ["save_sync_config", "get_sync_config", "get_sync_status"].includes(command) ? config : settingsReply(command, args));
+  await h.tap('[data-tab="me"]');
+  await h.tap('.me-settings [data-settings-category="sync"]');
+  assert.equal(h.find("#sync-check-interval"), null);
+  h.find<HTMLInputElement>("#sync-url-input")!.value = config.url;
+  h.find<HTMLInputElement>("#sync-username-input")!.value = config.username;
+  const input = h.find<HTMLInputElement>("#sync-password-input")!;
+  input.value = "synthetic-password";
+  await h.tap("#test-sync-connection-button");
+  await h.tap("#save-sync-config-button");
+  assert.equal(input.value, "");
+  assert.ok(h.ipcListeners.has("sync-status-changed"));
+  await h.tap("#sync-now-button");
+  await h.tap("#clear-sync-credentials-button");
+  assert.deepEqual(h.calls.map(call => call.command).filter(command => /^(test_sync_connection|save_sync_config|sync_now|clear_sync_credentials)$/.test(command)),
+    ["test_sync_connection", "save_sync_config", "sync_now", "clear_sync_credentials"]);
+  assert.ok(!h.ipcListeners.has("sync-status-changed"));
 });
 
 test("安卓上没做完的功能点到时说明，不发命令", async t => {
@@ -296,9 +367,6 @@ test("安卓上没做完的功能点到时说明，不发命令", async t => {
   const sent = () => h.calls.map(call => call.command).filter(command => /prepare_audio|account_qr|sync_now|save_sync|test_sync|set_sync|export_|import_|choose_background|save_playback_state|check_for_update|cache_track|record_play/.test(command));
   const says = async (selector: string, text: RegExp) => { h.notice.clearPlaybackNotice(); await h.tap(selector); assert.match(notice(), text, selector); };
   await h.tap('[data-tab="me"]');
-  await h.tap('.me-settings [data-settings-category="sync"]');
-  await says("#save-sync-config-button", /还不能云同步/);
-  await h.tap(".mobile-back");
   await h.tap('.me-settings [data-settings-category="data"]');
   await says("#export-data-button", /还不能导入导出/);
   await h.tap(".mobile-back");
@@ -338,7 +406,8 @@ test("安卓上用 B 站登录页登录，没有二维码，中途关掉不算�
   await h.tap("#account-web-login");
   logins[2].resolve(view); await settle();
   assert.equal(h.find("#account-dialog-nickname")?.textContent, "合成用户");
-  assert.doesNotMatch(h.find("#account-dialog")!.textContent!, /Hi-Res|钥匙串/, "播放仍是游客音质");
+  assert.match(h.find("#account-dialog")!.textContent!, /Hi-Res 无损/);
+  assert.doesNotMatch(h.find("#account-dialog")!.textContent!, /钥匙串/);
   assert.equal(h.calls.some(call => /account_qr/.test(call.command)), false);
   // 没联网时账号还在，不能让人以为要重新登录。
   h.store.actions.account.applyView({ ...view, profile: null, notice: "网络异常，暂未能刷新账号状态" }); await settle();
@@ -366,7 +435,7 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
   assert.equal(h.store.getState().playbackQueue.queue.length, 0, "播放服务还没答应之前不显示成正在播放");
   // 播放服务开始播这一首。
   const at = Date.now();
-  const state = { queueRevision: 1, journalSeq: 0, phase: "playing", playWhenReady: true, positionMs: 5000, durationMs: 200_000, at, speed: 1, bvid: songs[1].bvid, cid: 7, notice: null, frozenAt: null } as const;
+  const state = { queueRevision: 1, journalSeq: 0, phase: "playing", playWhenReady: true, positionMs: 5000, durationMs: 200_000, at, speed: 1, bvid: songs[1].bvid, cid: 7, notice: null, frozenAt: null, audioId: 30251, availableAudioIds: [30251, 30280, 30216] } as const;
   const queue = { ...h.store.getState().playbackQueue, queue: songs, queueSource: "favorites", currentIndex: 1 } as CommandContract.RemoteQueue;
   const push = async (next: CommandContract.RemotePlaybackState) => { h.ipcListeners.get("playback-remote")?.({ payload: next }); await h.microtasks(); await h.microtasks(); };
   snapshot = { state, queue, pages: [{ page: 1, cid: 7, part: "", durationSeconds: 200 }], pagesBvid: songs[1].bvid };
@@ -377,6 +446,22 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
   assert.ok(audio.currentTime >= 5 && audio.currentTime < 7);
   assert.equal(audio.duration, 200);
   assert.deepEqual(events.splice(0), ["emptied", "loadedmetadata", "play", "playing"]);
+  const progress = () => h.store.getState().playbackDisplay.view.progressVersion;
+  const version = progress();
+  await push(state);
+  assert.equal(progress(), version, "正常心跳只校准时钟，不重复提交进度");
+  await push({ ...state, positionMs: 6100 });
+  assert.equal(progress(), version + 1, "进度跳变仍立即显示");
+  await nextDomEventTurn();
+  assert.equal(h.find("#player-audio-quality")?.textContent, "Hi-Res");
+  await h.tap("#player-audio-quality");
+  assert.equal(h.find('[data-quality="132k"]'), null, "本曲没有 132k");
+  await h.tap('[data-quality="64k"]');
+  const quality = commands().at(-1);
+  assert.ok(quality?.kind === "configure" && quality.quality === "64k");
+  assert.equal(h.find("#player-audio-quality")?.textContent, "Hi-Res", "换源前继续显示原音质");
+  await push({ ...state, audioId: 30216, availableAudioIds: [30280, 30216] });
+  assert.equal(h.find("#player-audio-quality")?.textContent, "省流");
   // 拖进度：立刻显示，拖之前取的样不把进度拉回去。
   audio.currentTime = 90; await h.microtasks();
   assert.deepEqual(commands().at(-1), { kind: "seek", positionMs: 90_000 });
@@ -430,7 +515,7 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
 
 test("取快照的时候队列又变了，取完再补取一次", async t => {
   const h = await phone(t, true);
-  const state = { queueRevision: 0, journalSeq: 0, phase: "paused", playWhenReady: false, positionMs: 0, durationMs: 0, at: 1, speed: 1, bvid: songs[0].bvid, cid: null, notice: null, frozenAt: null } as const;
+  const state = { queueRevision: 0, journalSeq: 0, phase: "paused", playWhenReady: false, positionMs: 0, durationMs: 0, at: 1, speed: 1, bvid: songs[0].bvid, cid: null, notice: null, frozenAt: null, audioId: null, availableAudioIds: [] } as const;
   const empty = h.store.getState().playbackQueue, waiting: ReturnType<typeof deferred>[] = [];
   const at = (queueRevision: number, count: number): CommandContract.RemotePlaybackSnapshot => ({ state: { ...state, queueRevision }, queue: { ...empty, queue: songs.slice(0, count), queueSource: "favorites", currentIndex: 0 } as CommandContract.RemoteQueue, pages: [], pagesBvid: "" });
   h.reply(async (command, args) => {

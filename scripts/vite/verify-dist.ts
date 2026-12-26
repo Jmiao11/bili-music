@@ -198,6 +198,8 @@ async function checkDevelopment() {
           ["href", "./styles/queue.css", "/styles/queue.css"],
           ["href", "./styles/ds-tokens.mobile.css", "/styles/ds-tokens.mobile.css"],
           ["href", "./styles/mobile.css", "/styles/mobile.css"],
+          ["href", "./styles/tablet.css", "/styles/tablet.css"],
+          ["href", "./styles/touch.css", "/styles/touch.css"],
           ["src", "app.ts", "/app.ts"],
         ];
         for (const [name, before, after] of rewrites) {

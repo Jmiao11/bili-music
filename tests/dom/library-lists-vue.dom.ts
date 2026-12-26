@@ -290,6 +290,24 @@ for (const cached of [true, false]) {
   });
 }
 
+test("触屏长列表在缓冲区内滚动不会逐行重新挂载", async t => {
+  const h = await realApp(); t.after(h.dispose);
+  h.doc.documentElement.dataset.touch = "";
+  const list = h.doc.createElement("ul");
+  list.style.overflowY = "auto";
+  h.doc.body.append(list);
+  Object.defineProperty(list, "clientHeight", { value: 480 });
+  const ranges: (VirtualWindowRange | null)[] = [];
+  t.after(bindVirtualWindow(list, () => 1000, range => ranges.push(range)));
+  for (let row = 60; row < 75; row++) {
+    list.scrollTop = row * 44;
+    list.dispatchEvent(new h.window.Event("scroll"));
+    const range = ranges.at(-1)!;
+    assert.ok(range.start <= row && range.end >= row + 12);
+  }
+  assert.ok(ranges.length < 6);
+});
+
 test("a long list first bound while hidden follows its own scroll container once shown", async t => {
   const h = await realApp(); t.after(h.dispose);
   const view = h.doc.createElement("section"), list = h.doc.createElement("ul");

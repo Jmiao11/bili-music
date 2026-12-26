@@ -38,8 +38,39 @@ impl CredentialStore for KeyringCredentialStore {
     }
 }
 
-/// 手机还没接系统密钥库：没有已存的密码，也不会明文落盘。
-#[cfg(mobile)]
+#[cfg(target_os = "android")]
+fn webdav_password<T: serde::de::DeserializeOwned>(
+    account: &str,
+    action: &str,
+    value: Option<&str>,
+) -> Result<T, String> {
+    let key = crate::storage::sha256_hex(account.as_bytes());
+    crate::mobile::android::call(
+        "webDavPassword",
+        serde_json::json!({ "key": key, "action": action, "value": value }),
+    )
+}
+
+#[cfg(target_os = "android")]
+impl CredentialStore for KeyringCredentialStore {
+    fn get_password(&self, account: &str) -> Result<Option<String>, String> {
+        #[derive(serde::Deserialize)]
+        struct Saved {
+            value: Option<String>,
+        }
+        webdav_password::<Saved>(account, "read", None).map(|saved| saved.value)
+    }
+
+    fn set_password(&self, account: &str, password: &str) -> Result<(), String> {
+        webdav_password(account, "write", Some(password))
+    }
+
+    fn delete_password(&self, account: &str) -> Result<(), String> {
+        webdav_password(account, "clear", None)
+    }
+}
+
+#[cfg(all(mobile, not(target_os = "android")))]
 impl CredentialStore for KeyringCredentialStore {
     fn get_password(&self, _account: &str) -> Result<Option<String>, String> {
         Ok(None)

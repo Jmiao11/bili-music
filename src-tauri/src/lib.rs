@@ -56,7 +56,7 @@ use state::{AppState, StreamSource};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     diagnostics::install_panic_hook();
-    // 本地音频代理只给桌面的网页播放器用；手机以后走系统播放器，不开端口。
+    // 本地音频代理只给桌面的网页播放器用；安卓的画面代理按需启动。
     let listener = cfg!(desktop).then(|| {
         let listener = bind_browser_safe_loopback().expect("failed to bind the local audio proxy");
         listener
@@ -112,7 +112,12 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(mobile::android::plugin())
-        .plugin(playback_android::android::plugin());
+        .plugin(playback_android::android::plugin())
+        .on_window_event(|_, event| match event {
+            tauri::WindowEvent::Suspended => library::sync::set_foreground(false),
+            tauri::WindowEvent::Resumed => library::sync::set_foreground(true),
+            _ => {}
+        });
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -149,7 +154,7 @@ pub fn run() {
             main_window::install_watchdog(app.handle().clone());
             taskbar::install(app);
             shortcuts::install(app);
-            if cfg!(desktop) {
+            if cfg!(any(desktop, target_os = "android")) {
                 library::sync::start_scheduler(app.handle().clone());
             }
             let Some(listener) = listener else {
@@ -175,6 +180,8 @@ pub fn run() {
             mini_player::restrict_mini_commands(tauri::generate_handler![
                 main_window::main_window_ready,
                 mobile::set_system_bars,
+                mobile::video_network_metered,
+                mobile::set_stage_fullscreen,
                 mobile::open_background_settings,
                 playback_android::playback_remote,
                 playback_android::playback_snapshot,

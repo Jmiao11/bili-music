@@ -41,6 +41,10 @@ pub(super) async fn sync_at(
     library_updated: &mut bool,
     expected_account_id: Option<&str>,
 ) -> Result<SyncReport, SyncError> {
+    #[cfg(any(target_os = "android", test))]
+    {
+        *library_updated |= crate::playback_android::merge(root)? > 0;
+    }
     let (config, remote) = {
         let guard = storage::lock_storage()?;
         let config = read_config(&guard, root)?

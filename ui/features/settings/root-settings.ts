@@ -10,6 +10,7 @@ type SettingsCallbacks = {
   openUpdateDownload(): void;
   exportDiagnostics(): void;
   quality(value: string): void;
+  meteredVideoAuto(value: boolean): void;
   playbackProgressMode(value: string): void;
   playbackProgressClear(action: "ask" | "cancel" | "confirm"): void;
   theme(value: string): void; themeKey(event: KeyboardEvent): void; accent(value: string): void;
@@ -32,6 +33,7 @@ const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   openUpdateDownload: () => settingsHandlers.openUpdateDownload?.(),
   exportDiagnostics: () => settingsHandlers.exportDiagnostics?.(),
   quality: value => settingsHandlers.quality?.(value),
+  meteredVideoAuto: value => settingsHandlers.meteredVideoAuto?.(value),
   playbackProgressMode: value => settingsHandlers.playbackProgressMode?.(value),
   playbackProgressClear: action => settingsHandlers.playbackProgressClear?.(action),
   theme: value => settingsHandlers.theme?.(value), themeKey: event => settingsHandlers.themeKey?.(event), accent: value => settingsHandlers.accent?.(value), slider: (kind, value) => settingsHandlers.slider?.(kind, value),

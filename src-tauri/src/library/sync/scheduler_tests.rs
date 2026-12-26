@@ -67,6 +67,34 @@ impl ScheduledDevice {
 }
 
 #[tokio::test]
+async fn mobile_sync_runs_once_on_open_and_on_edits_only_while_active() {
+    let server = DavServer::start().await;
+    let uploader = Device::new(&server);
+    uploader.toggle_favorite(A);
+    uploader.sync().await.unwrap();
+    let device = ScheduledDevice::new(&server);
+    let scheduler = &device.device.scheduler;
+    scheduler.set_foreground(true);
+    assert!(!device.tick(0).await);
+    assert!(device.tick(15).await);
+    assert_eq!(device.device.favorites(), expected_keys(&[A]));
+    assert_eq!(server.state.lock().await.puts.len(), 1);
+    assert_eq!(device.status()["nextCheckAt"], Value::Null);
+    assert!(!device.tick(3600).await);
+    device.toggle(B);
+    assert!(!device.tick(29).await);
+    assert!(device.tick(1).await);
+    scheduler.set_foreground(false);
+    device.toggle(B);
+    assert!(!device.tick(60).await);
+    assert_eq!(server.state.lock().await.puts.len(), 2);
+    scheduler.set_foreground(true);
+    assert!(device.tick(0).await);
+    assert_eq!(server.state.lock().await.puts.len(), 3);
+    assert!(!device.tick(3600).await);
+}
+
+#[tokio::test]
 async fn debounce_waits_thirty_seconds_after_the_last_library_edit() {
     let server = DavServer::start().await;
     let device = ScheduledDevice::new(&server);
@@ -329,6 +357,29 @@ async fn real_requests_fill_budget_manual_sync_can_exceed_it_and_scheduler_resum
     assert_eq!(server.state.lock().await.requests, 64);
     assert_eq!(budget.request_count(), 5);
     assert!(device.status()["nextCheckAt"].is_u64());
+}
+
+#[tokio::test]
+async fn mobile_edits_during_a_slow_manual_upload_are_not_forgotten() {
+    let server = DavServer::start().await;
+    let device = ScheduledDevice::new(&server);
+    device.device.scheduler.set_foreground(true);
+    device.toggle(A);
+    let gate = server.gate_put().await;
+    let started = async {
+        gate.arrived.notified().await;
+        device.toggle(B);
+        assert!(!device.tick(30).await);
+        gate.release.notify_one();
+    };
+    let (result, ()) = tokio::join!(device.device.sync(), started);
+    assert!(result.unwrap().uploaded);
+    assert!(device.tick(0).await);
+    assert_eq!(
+        server.remote_state().await.snapshot.favorites.items.len(),
+        2
+    );
+    assert!(!device.tick(3600).await);
 }
 
 #[tokio::test]
