@@ -1,3 +1,5 @@
+import { isTouch } from "../../platform/viewport.ts";
+import { playbackCallbacks } from "./root-playback.ts";
 import { readApplicationStore } from "../../store/application-store.ts";
 import { readShellStages } from "../../app/shell-stages.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
@@ -19,6 +21,7 @@ type QueueDrawerLibraryPort = Readonly<{
   addBatchToPlaylist(items: readonly BatchLibraryItem[]): void;
 }>;
 
+let fromBar = false;
 let stage: QueueDrawerStage = { hidden: true, open: false }, frame = 0;
 let play: ((index: number) => void) | undefined;
 let removeEntry: ((index: number) => void) | undefined;
@@ -46,7 +49,14 @@ function close(): void {
   cancelAnimationFrame(frame); frame = 0;
   const wasOpen = stage.open;
   document.removeEventListener("keydown", keydown, true);
-  stage = { hidden: !wasOpen || reducedMotion(), open: false }; refreshPresentation();
+  stage = { hidden: isTouch() || !wasOpen || reducedMotion(), open: false };
+  if (isTouch() && !fromBar) {
+    refreshPresentation();
+    document.getElementById("immersive-queue-button")?.focus({ preventScroll: true });
+    return;
+  }
+  if (fromBar) { fromBar = false; playbackCallbacks.closeImmersive(); }
+  else refreshPresentation();
   const button = queueDrawerRefs.button;
   (button?.disabled ? resumePlayPauseButton : button)?.focus({ preventScroll: true });
 }
@@ -67,8 +77,9 @@ function confirmClear(): void {
 }
 function keydown(event: KeyboardEvent): void {
   const modals = readShellStages();
-  const display = readApplicationStore().getState().playbackDisplay;
-  if (!display.presentation.immersiveHidden || display.audioQualityMenu || readTrackContextMenu() || !modals.library.hidden || !modals.pages.hidden) return;
+  const { playbackDisplay: display, video, danmaku, interactions } = readApplicationStore().getState();
+  if (isTouch() && (video.menu || danmaku.menu || interactions.dialog)) return;
+  if ((!display.presentation.immersiveHidden && !isTouch()) || display.audioQualityMenu || readTrackContextMenu() || !modals.library.hidden || !modals.pages.hidden) return;
   if (stage.confirming && queueDrawerRefs.confirm) trapFocus(event, queueDrawerRefs.confirm);
   if (event.key !== "Escape") return;
   event.preventDefault(); event.stopPropagation();
@@ -77,11 +88,20 @@ function keydown(event: KeyboardEvent): void {
   else close();
 }
 function toggle(): void {
-  if (!stage.hidden && (stage.open || frame !== 0)) { close(); return; }
+  if (!stage.hidden && (stage.open || frame !== 0)) { fromBar = false; close(); return; }
   if (!readApplicationStore().getState().playbackQueue.queue.length) return;
   cancelAnimationFrame(frame);
-  stage = { hidden: false, open: false, opening: true }; refreshPresentation();
   document.addEventListener("keydown", keydown, true);
+  if (isTouch()) {
+    stage = { hidden: false, open: true };
+    lastIdentity = "";
+    centerOnOpen = true;
+    fromBar = !readApplicationStore().getState().playbackDisplay.presentation.immersiveOpen;
+    if (fromBar) playbackCallbacks.openImmersive();
+    else refreshPresentation();
+    return;
+  }
+  stage = { hidden: false, open: false, opening: true }; refreshPresentation();
   frame = requestAnimationFrame(() => {
     frame = 0; stage = { hidden: false, open: true }; lastIdentity = ""; centerOnOpen = true; refreshPresentation();
     queueDrawerRefs.close?.focus({ preventScroll: true });
@@ -93,16 +113,29 @@ function transition(event: TransitionEvent): void {
   stage = { hidden: true, open: false }; refreshPresentation();
 }
 function syncQueueDrawer(view: QueueDrawerView): void {
+  if (view.rows === currentRows && !centerOnOpen) return;
   currentRows = view.rows;
   if (!stage.open) return;
+  const list = queueDrawerRefs.list;
+  if (view.selectionMode === "mobile" && view.selectionCount === 1 && isTouch()) {
+    list?.querySelector<HTMLElement>(".queue-parent[aria-selected]")?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }
   const block = centerOnOpen ? "center" : "nearest"; centerOnOpen = false;
   const current = view.rows.find(row => row.active);
   const identity = current ? `${current.id}:${current.entry.collection?.memberIndex ?? ""}:${current.entry.collection?.historyTrack?.bvid ?? current.entry.collection?.data.snapshot.items[current.entry.collection.memberIndex]?.bvid ?? ""}` : "";
   if (identity === lastIdentity) return;
   lastIdentity = identity;
-  queueDrawerRefs.list?.querySelector<HTMLElement>("[aria-current='true']")?.scrollIntoView({ block, behavior: reducedMotion() ? "auto" : "smooth" });
+  const heading = list?.querySelector<HTMLElement>(".queue-now");
+  const members = heading?.parentElement?.querySelector<HTMLElement>(".queue-members");
+  if (heading && members && list?.clientHeight && current?.entry.collection) {
+    // 长合集的当前成员可能还没挂载，直接用分段标题的同一行高算位置。
+    const index = current.memberIndex === -1 ? current.entry.collection.data.snapshot.items.length : current.memberIndex ?? current.entry.collection.memberIndex;
+    const bottom = members.offsetTop + (index + 1) * parseFloat(getComputedStyle(heading).height);
+    list.scrollTo({ top: Math.max(heading.offsetTop, bottom - list.clientHeight) });
+  } else if (heading) heading.scrollIntoView({ block: "start", behavior: "instant" });
+  else list?.querySelector<HTMLElement>("[aria-current='true']")?.scrollIntoView({ block, behavior: reducedMotion() ? "auto" : "smooth" });
 }
-function dispose(): void { cancelLongPress(); cancelAnimationFrame(frame); frame = 0; document.removeEventListener("keydown", keydown, true); stage = { hidden: true, open: false }; lastIdentity = ""; centerOnOpen = false; currentRows = []; }
+function dispose(): void { fromBar = false; cancelLongPress(); cancelAnimationFrame(frame); frame = 0; document.removeEventListener("keydown", keydown, true); stage = { hidden: true, open: false }; lastIdentity = ""; centerOnOpen = false; currentRows = []; }
 
 function selectedQueueRows(): { indexes: number[]; batchItems: BatchLibraryItem[] } {
   const sel = readTrackSelection("queue");
@@ -164,21 +197,32 @@ function openRowMenu(row: QueueDrawerRow, index: number, anchor: { x: number; y:
   }, anchor, opener);
 }
 
+// 长按后批量操作栏可能恰好出现在指尖下，松手产生的点击不能落到新按钮上。
+function consumeLongPress(event?: MouseEvent): boolean {
+  if (!suppressRowClick) return false;
+  suppressRowClick = false;
+  event?.preventDefault();
+  event?.stopPropagation();
+  return true;
+}
+
 const queueDrawerCallbacks = Object.freeze({
-  toggle, close, transition, dispose, openClear, dismissClear, confirmClear,
+  toggle, close, transition, dispose, openClear, dismissClear, confirmClear, consumeLongPress,
+  resetPress() { suppressRowClick = false; },
   move(from: number, to: number) {
     moveEntry?.(from, to);
   },
   remove(index: number) {
     const list = queueDrawerRefs.list;
-    const row = list?.children[index];
+    const item = (position: number) => list?.querySelector(`[data-queue-index="${position}"]`)?.closest("li");
+    const row = item(index);
     const restore = row?.contains(document.activeElement);
     const removedCurrent = readApplicationStore().getState().playbackQueue.currentIndex === index;
     removeEntry?.(index);
     if (!restore || row?.isConnected) return;
     const current = readApplicationStore().getState().playbackQueue.currentIndex;
     const position = removedCurrent && current >= 0 ? current : index;
-    const next = list?.children[position] ?? list?.children[position - 1];
+    const next = item(position) ?? item(position - 1);
     const remove = next?.querySelector<HTMLButtonElement>(".queue-parent:not(.is-current) .queue-remove");
     const target = remove ?? next?.querySelector<HTMLButtonElement>(".queue-track") ?? queueDrawerRefs.close;
     // Focusing the play button reveals the sibling remove button for keyboard navigation.
@@ -190,11 +234,7 @@ const queueDrawerCallbacks = Object.freeze({
     }
   },
   choose(index: number, event?: MouseEvent) {
-    if (suppressRowClick) {
-      suppressRowClick = false;
-      event?.preventDefault();
-      return;
-    }
+    if (consumeLongPress(event)) return;
     const row = currentRows[index];
     if (row && event && event.detail > 1) {
       event.preventDefault();
@@ -226,7 +266,7 @@ const queueDrawerCallbacks = Object.freeze({
   },
   pointerDown(row: QueueDrawerRow, index: number, event: PointerEvent) {
     if (event.button !== 0 || !(event.pointerType === "touch" || (typeof window !== "undefined" && window.innerWidth <= 760))) return;
-    if ((event.target as Element | null)?.closest(".queue-remove, .queue-more, .queue-expand")) return;
+    if ((event.target as Element | null)?.closest(".queue-remove, .queue-more, .queue-expand, .queue-like, .queue-dismiss")) return;
     cancelLongPress();
     longPressOrigin = { x: event.clientX, y: event.clientY };
     longPressTimer = window.setTimeout(() => {

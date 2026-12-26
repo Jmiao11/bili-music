@@ -26,7 +26,7 @@ function rows(): Row[] {
 }
 </script>
 <template>
-  <DsMenu id="danmaku-menu" label="弹幕设置" heading="弹幕" menu-class="danmaku-menu" :anchor="anchor" :on-close="() => callbacks.menu(false)">
+  <DsMenu anchored id="danmaku-menu" label="弹幕设置" heading="弹幕" menu-class="danmaku-menu" :anchor="anchor" :on-close="() => callbacks.menu(false)">
     <DropdownMenuCheckboxItem as="button" type="button" class="danmaku-check" :model-value="danmaku.enabled" @select.prevent="callbacks.toggle()">
       <span class="quality-menu-check"><Icon v-if="danmaku.enabled" name="checked" /></span><span>显示弹幕</span>
     </DropdownMenuCheckboxItem>

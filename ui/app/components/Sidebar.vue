@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { isAndroid } from "../../platform/viewport.ts";
+import { showSidebarPage } from "../mobile-nav.ts";
 import type { SidebarPresentation } from "../shell-stages.ts";
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
 import type { ShellProjection } from "../shell-projection.ts";
 import CoverImage from "../../features/library/components/CoverImage.vue";
 import BrandMark from "./BrandMark.vue";
 import Icon from "./Icon.vue";
-const props = defineProps<{model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;onFolders:()=>void;foldersOpen:boolean;sync:ShellProjection["sync"];onSync:()=>void;account:ApplicationSnapshot["account"];onAccount:()=>void}>();
+const props = defineProps<{wide?:boolean;model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;onFolders:()=>void;foldersOpen:boolean;sync:ShellProjection["sync"];onSync:()=>void;account:ApplicationSnapshot["account"];onAccount:()=>void}>();
 const avatarFailed = ref(false);
 watch(() => props.account.profile?.avatarUrl, () => { avatarFailed.value = false; });
-/** 收起时没有歌单和收藏夹两个子项，由「我的歌单」代表它们。 */
+/** 触屏侧栏收起后仍保留歌单缩略图，桌面收起后由「我的歌单」代表全部子项。 */
 function playlistsActive(): boolean {
   const { currentView, foldersOpen, model, playlistDetail, playlists } = props;
+  if (props.wide) return currentView === "library" || currentView === "playlists" && (!playlistDetail || !playlists.length) && (!foldersOpen || model.collapsed);
   return currentView === "playlists" && (!foldersOpen || model.collapsed) && (!playlistDetail || model.collapsed || !playlists.length);
 }
 function accountLabel(): string {
@@ -61,14 +63,14 @@ function accountTitle(): string {
             <Icon name="navPlaylists" :active="playlistsActive()" />
             <span>我的歌单</span>
           </button>
-          <button v-if="!model.collapsed && account.status === 'authenticated' && account.profile && !account.loggingOut" id="sidebar-bili-favorites" class="nav-item" :class="{active: foldersOpen}" type="button" :aria-current="foldersOpen ? 'page' : undefined" @click="onFolders()">
+          <button v-if="!model.collapsed && account.status === 'authenticated' && account.profile && !account.loggingOut" id="sidebar-bili-favorites" class="nav-item" :class="{active: foldersOpen}" type="button" :aria-current="foldersOpen ? 'page' : undefined" @click="wide ? showSidebarPage('folders') : onFolders()">
             <Icon name="navBiliFavorites" :active="foldersOpen" /><span>B 站收藏夹</span>
           </button>
-          <div v-if="!model.collapsed && playlists.length" class="sidebar-playlists">
+          <div v-if="(!model.collapsed || wide) && playlists.length" class="sidebar-playlists">
             <button v-for="playlist in playlists" :key="playlist.id" class="sidebar-playlist" :title="playlist.name"
               :class="{'is-selected':currentView === 'playlists' && playlistDetail && selectedPlaylistId === playlist.id}"
               :aria-current="currentView === 'playlists' && playlistDetail && selectedPlaylistId === playlist.id ? 'page' : undefined"
-              type="button" @click="onPlaylist(playlist.id)">
+              type="button" @click="wide ? showSidebarPage('playlist:' + playlist.id) : onPlaylist(playlist.id)">
               <span class="sidebar-art" aria-hidden="true">
                 <CoverImage :src="playlist.items[0]?.kind === 'video' ? playlist.items[0].video.thumbnailUrl : playlist.items[0]?.thumbnailUrl" bucket="thumb" :draggable="false" />
               </span>

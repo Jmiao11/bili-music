@@ -4,6 +4,41 @@ import type { TrackSelectionState } from "../tracks/track-selection.ts";
 type QueueDrawerStage = Readonly<{ hidden: boolean; open: boolean; opening?: true; confirming?: true }>;
 type Entry = PlaybackQueueSnapshot["queue"][number];
 type QueueDrawerRow = Readonly<{ id: number; entry: Entry; active: boolean; memberIndex?: number; selected?: boolean }>;
+
+// 触屏用半个曲目行高作单位，分段标题、展开的每个成员各占一格。索引始终指向原队列。
+function queueLayout(rows: readonly QueueDrawerRow[], expanded: (row: QueueDrawerRow) => boolean, embedded: boolean) {
+  let height = 0, activeTop = 0;
+  const entries = rows.map((row, index) => {
+    const top = height;
+    const heading = !embedded ? "" : row.active ? "正在播放" : rows[index - 1]?.active ? "接下来" : "";
+    const group = row.entry.collection && expanded(row) ? row.entry.collection : undefined;
+    const members = group?.data.snapshot.items ?? [];
+    const history = row.active && row.memberIndex === -1 ? group?.historyTrack : null;
+    if (row.active) activeTop = top;
+    height += (heading ? 1 : 0) + 2 + members.length + (history ? 1 : 0);
+    return { top, bottom: height, row, index, heading, members, history };
+  });
+  return { entries, current: activeTop, height };
+}
+
+function queueWindow(layout: ReturnType<typeof queueLayout>, top: number, size: number, pinned?: number) {
+  // 边缘滚动时保留被拖的那一行，否则手指离开原窗口就会丢掉拖动源。
+  const start = Math.max(0, Math.min(top, layout.height - size) - 8), end = top + size + 8;
+  const items = [];
+  let cursor = 0;
+  for (const item of layout.entries) {
+    const { row, members, history, bottom } = item;
+    if ((bottom <= start || item.top >= end) && !row.active && row.id !== pinned) continue;
+    const memberTop = bottom - members.length - (history ? 1 : 0);
+    const before = Math.min(members.length, Math.max(0, start - memberTop));
+    const after = Math.min(members.length, Math.max(0, memberTop + members.length - end));
+    // 快照里没有的历史曲目在最后一格，不能随着可见窗口提前出现。
+    const hideHistory = history && bottom > end;
+    items.push({ ...item, gap: item.top - cursor, before, after: hideHistory ? after + 1 : after, history: hideHistory ? null : history, members: before || after ? members.slice(before, members.length - after) : members });
+    cursor = bottom;
+  }
+  return { items, tail: layout.height - cursor };
+}
 function sameDisplay(a: Entry, b: Entry): boolean {
   if (a === b) return true;
   if (a.bvid !== b.bvid || a.entryId !== b.entryId || a.title !== b.title || a.uploader !== b.uploader ||
@@ -63,6 +98,6 @@ function createQueueDrawerProjection() {
     return model = { rows, stage, count: rows.length, shuffle: queue.shuffle, hasCurrent: queue.currentIndex >= 0, selectionCount: selCount, selectionMode: selMode, batchVisible, playing };
   };
 }
-export { createQueueDrawerProjection };
+export { createQueueDrawerProjection, queueLayout, queueWindow };
 export type { QueueDrawerStage, QueueDrawerRow };
 export type QueueDrawerView = ReturnType<ReturnType<typeof createQueueDrawerProjection>>;

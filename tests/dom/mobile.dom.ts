@@ -227,12 +227,17 @@ test("触屏搜索在结果到达前显示进度，完成后才显示首数", as
   assert.equal(h.find("#queue-count:not([hidden])")!.textContent, "5 首");
 });
 
-test("触屏点 Base URL 帮助时不把焦点交给输入框", async t => {
-  const h = await phone(t);
+test("触屏点 Base URL 帮助时不聚焦输入框，返回先收起帮助", async t => {
+  const h = await phone(t, true), back = backKey(h);
   await h.tap('[data-tab="me"]');
   await h.tap('.me-settings [data-settings-category="ai"]');
   await h.tap(".ai-help-trigger");
   assert.equal(h.doc.activeElement, h.find(".ai-help-trigger"));
+  assert.equal(await back(), true);
+  assert.notEqual(h.doc.activeElement, h.find(".ai-help-trigger"));
+  assert.equal(h.at().back, "我的");
+  assert.equal(await back(), true);
+  assert.ok(h.find(".me-settings"));
 });
 
 test("搜索面板开着时切到别的格，面板跟着关掉", async t => {
@@ -297,6 +302,36 @@ test("竖屏返回键先关最上面一层，再退页面，最后退到后台",
   assert.equal(await back(), false);
 });
 
+test("队列从播放条直接返回原页，播放页内切换评论和队列只退一层", async t => {
+  const h = await phone(t, true), back = backKey(h), { playbackDisplay, playbackQueue } = h.store.actions;
+  playbackQueue.replaceQueue(songs);
+  playbackQueue.selectIndex(0, false, null);
+  playbackDisplay.setCurrentTrack({ ...songs[0], hasCurrent: true }, songs[0]);
+  await nextDomEventTurn();
+  const open = () => h.store.getState().playbackDisplay.presentation.immersiveOpen;
+  await h.tap("#queue-position"); h.raf(); await h.microtasks();
+  assert.ok(h.find(".is-folded #player-panel #queue-drawer.is-open"));
+  await back();
+  assert.equal(open(), false);
+  await h.tap("#open-immersive-button"); h.raf(); await h.microtasks(); await nextDomEventTurn();
+  assert.ok(open());
+  assert.equal(h.find("#immersive-player")?.hidden, false, "收起中途重新展开，不能被上一次动画隐藏");
+  await h.tap("#immersive-queue-button");
+  await h.tap(".player-tabs button:first-child");
+  assert.ok(h.find(".is-folded .bili-comments:not([hidden])"));
+  assert.equal(h.find("#queue-drawer.is-open"), null);
+  await h.tap(".player-tabs button:nth-child(2)");
+  assert.ok(h.find(".is-folded #queue-drawer.is-open"));
+  await h.tap(".queue-clear");
+  await back();
+  assert.ok(h.find("#queue-drawer.is-open"));
+  await back();
+  assert.equal(h.find(".is-folded"), null);
+  assert.ok(open());
+  await back();
+  assert.equal(open(), false);
+});
+
 test("平板的队列只挂载可用的操作，旋转和切歌保留左滑移除", async t => {
   const h = await phone(t, true, 1280), queue = h.store.actions.playbackQueue;
   queue.replaceQueue(songs);
@@ -311,6 +346,33 @@ test("平板的队列只挂载可用的操作，旋转和切歌保留左滑移�
     assert.equal(h.doc.querySelectorAll(".queue-parent.is-current .row-swipe button").length, 1);
     queue.selectIndex(1, false, null);
   }
+});
+
+test("触屏小岛不跟踪播放键，播放成功后不重复弹提示", async t => {
+  const h = await phone(t, true, 1205);
+  h.initializeDiscoveryHeader();
+  h.store.actions.playbackMessages.setStatus("正在解析音频…");
+  assert.equal(h.store.getState().header.pill?.kind, "loading");
+  h.store.actions.playbackMessages.setStatus("在线播放中。");
+  assert.equal(h.store.getState().header.pill, null);
+  h.notice.showPlaybackNotice("已经是第一首了", { kind: "info" });
+  assert.ok(h.find("#playback-notice.is-visible"));
+  assert.equal(h.store.getState().playbackMessages.noticeX, null);
+});
+
+test("横屏侧栏的歌单是资料库子页，切歌单或转屏都只退一层", async t => {
+  const h = await phone(t, true, 1205), back = backKey(h);
+  await h.tap('#sidebar [data-view="favorites"]');
+  assert.deepEqual(h.at(), { tab: "library", page: "view-favorites", back: "资料库" });
+  await h.tap("#sidebar .sidebar-playlist");
+  await h.tap("#sidebar .sidebar-playlist:nth-child(2)");
+  assert.equal(h.store.getState().library.selectedPlaylistId, "b");
+  h.resize(753); await h.microtasks(); await nextDomEventTurn();
+  assert.deepEqual(h.at(), { tab: "library", page: "view-playlists", back: "资料库" });
+  assert.equal(await back(), true);
+  assert.deepEqual(h.at(), { tab: "library", page: "view-library", back: "" });
+  assert.equal(await back(), true);
+  assert.equal(h.at().page, "view-home");
 });
 
 test("平板横屏的返回键：收起播放页，回上一级，回首页，再退到后台", async t => {
@@ -368,7 +430,7 @@ test("平板转屏只换版式：同一套导航，页面、返回、播放页�
   assert.equal(await back(), false);
 });
 
-test("平板横屏「我的」左右分栏，设置不多占一层返回；转回竖屏是推入的一页", async t => {
+test("平板横竖屏的设置都左右分栏，窄分屏才推入一页", async t => {
   const h = await phone(t, true, 1280), back = backKey(h);
   await h.tap('[data-tab="me"]');
   assert.ok(h.find(".me-settings") && h.find(".settings-body"));
@@ -376,13 +438,23 @@ test("平板横屏「我的」左右分栏，设置不多占一层返回；转�
   await h.tap('.me-settings [data-settings-category="data"]');
   assert.equal(h.find(".me-settings .is-selected [data-settings-category]")?.dataset.settingsCategory, "data");
   assert.deepEqual(h.at(), { tab: "me", page: "view-settings", back: "" });
-  h.resize(800); await h.microtasks(); await nextDomEventTurn();
+  h.resize(753); await h.microtasks(); await nextDomEventTurn();
+  assert.equal(h.at().back, "");
+  assert.equal(h.find(".me-settings .is-selected [data-settings-category]")?.dataset.settingsCategory, "data");
+  h.resize(390); await h.microtasks(); await nextDomEventTurn();
   assert.equal(h.at().back, "我的");
-  assert.equal(h.find(".me-settings"), null, "竖屏只有选中的分类");
+  assert.equal(h.find(".me-settings"), null, "窄分屏只有选中的分类");
   h.resize(1280); await h.microtasks(); await nextDomEventTurn();
   assert.ok(h.find(".me-settings"));
   assert.equal(await back(), true);
   assert.equal(h.at().page, "view-home", "左右并排是同一页，一次就回首页");
+
+  h.resize(753);
+  h.store.actions.settings.openCategory("ai", true);
+  await h.microtasks(); await nextDomEventTurn();
+  await h.tap('.me-settings [data-settings-category="appearance"]');
+  await h.fire(h.window, "keydown", { key: "Escape" }); await h.microtasks();
+  assert.equal(h.at().page, "view-home", "从首页直接进 AI 设置，换分类后仍返回首页");
 });
 
 test("桌面宽度不渲染任何手机部分", async t => {

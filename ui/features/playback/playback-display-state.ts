@@ -29,8 +29,8 @@ function createPlaybackDisplayActions(read: () => PlaybackDisplaySnapshot, commi
     restoreProgress(position: number, max: number, durationText: string) {
       const state = read(); commit({ ...state, presentation: { ...state.presentation, duration: durationText, restoredPosition: position, restoredMax: max } });
     },
-    showImmersive() {
-      const state = read(); commit({ ...state, presentation: { ...state.presentation, immersiveHidden: false } });
+    showImmersive(open = false) {
+      const state = read(); commit({ ...state, presentation: { ...state.presentation, immersiveHidden: false, immersiveOpen: open || state.presentation.immersiveOpen } });
     },
     setImmersiveOpen(immersiveOpen: boolean) {
       const state = read(); commit({ ...state, presentation: { ...state.presentation, immersiveOpen } });

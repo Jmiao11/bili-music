@@ -195,8 +195,13 @@ function initializeLyrics() {
     const visible = surfaceOpen && document.visibilityState !== "hidden" && (!mobile?.matches || lyricsTab);
     if (visible === lyricsSurface) return;
     lyricsSurface = visible;
-    if (visible) startSubtitles();
-    else if (subtitles) resetAutomatic();
+    if (visible) {
+      startSubtitles();
+      syncClock();
+    } else {
+      cancelFrame();
+      if (subtitles) resetAutomatic();
+    }
   }
   let subtitles: ReturnType<typeof createSubtitleSession> | null = null;
   /** 正式歌词已经有结论；在这之前字幕可以先显示。 */
@@ -329,13 +334,15 @@ function initializeLyrics() {
 
   function resetAutomatic() {
     subtitles = null;
-    if (matchInfo?.timelineSource === "subtitle") {
+    const aligned = matchInfo?.timelineSource === "subtitle" ? matchInfo : null;
+    if (aligned) {
       currentOffsetMs = 0;
-      matchInfo = { ...matchInfo, timeScale: versionScale, timelineSource: versionScale === 1 ? "original" : "version" };
+      matchInfo = { ...aligned, timeScale: versionScale, timelineSource: versionScale === 1 ? "original" : "version" };
     }
     const wasSubtitle = model().subtitles.active;
     display.subtitles(null);
-    if (wasSubtitle || music.length) showMusic();
+    // 仍在显示同一份正式歌词时保留行节点和位置，避免收起时重建、回顶再定位。
+    if (wasSubtitle || music.length && (aligned || lines !== musicRows)) showMusic();
   }
 
   try {
@@ -589,7 +596,7 @@ function initializeLyrics() {
   }
 
   function sampleClock(force: boolean) {
-    if (!audio || !immersiveVisible() || !lines.length || displayMode === "full") return;
+    if (!audio || !lyricsSurface || !immersiveVisible() || !lines.length || displayMode === "full") return;
     const audioTime = clock.sync({ audioTime: audio.currentTime, playing: !audio.paused && !audio.ended,
       playbackRate: audio.playbackRate, nowMs: performance.now(), force });
     updateFrame(audioTime, force);

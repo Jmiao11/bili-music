@@ -55,7 +55,8 @@ function dismiss(event: Event): void {
 }
 
 /* ---- 排序：把手跟着手指走，别的行让位；松手后走列表已有的拖放流程 ---- */
-type Sort = { read(): HTMLElement[]; row: HTMLElement; rows: HTMLElement[]; from: number; to: number; height: number; scroller: HTMLElement | null; scrolled: number; delta: number; frame: number };
+type PinRow = (row: HTMLElement | null) => void;
+type Sort = { read(): HTMLElement[]; pin?: PinRow; row: HTMLElement; rows: HTMLElement[]; from: number; to: number; height: number; scroller: HTMLElement | null; scrolled: number; delta: number; frame: number };
 let sort: Sort | null = null;
 function layout({ row, rows, from, to, height }: Sort, offset: number): void {
   rows.forEach((item, index) => {
@@ -70,13 +71,22 @@ function track(): void {
   if (scroller) {
     // 拖到上下边缘时自动滚动，离边缘越近越快。
     const view = scroller.getBoundingClientRect(), box = row.getBoundingClientRect();
-    const push = box.top < view.top + 110 ? (box.top - view.top - 110) / 8 : box.bottom > view.bottom - 170 ? (box.bottom - view.bottom + 170) / 8 : 0;
+    // 矮分屏里队列有时只剩两三行，别让上下两块自动滚动区重叠。
+    const edge = sort.pin ? Math.max(0, (view.height - box.height) / 3) : Infinity;
+    const top = view.top + Math.min(edge, 110), bottom = view.bottom - Math.min(edge, 170);
+    const push = box.top < top ? (box.top - top) / 8 : box.bottom > bottom ? (box.bottom - bottom) / 8 : 0;
     const before = scroller.scrollTop;
     scroller.scrollTop += push;
     sort.scrolled += scroller.scrollTop - before;
   }
   const offset = sort.delta + sort.scrolled;
-  sort.to = Math.max(0, Math.min(rows.length - 1, from + Math.round(offset / height)));
+  if (sort.pin) {
+    // 队列只挂载窗口附近的行，展开的合集和分段标题也会改变父行之间的距离。
+    if (!row.isConnected) { drop(true); return; }
+    const visible = sort.rows = sort.read(), top = row.offsetTop + offset;
+    sort.from = visible.indexOf(row);
+    sort.to = visible.reduce((best, item, i) => Math.abs(item.offsetTop - top) < Math.abs(visible[best].offsetTop - top) ? i : best, sort.from);
+  } else sort.to = Math.max(0, Math.min(rows.length - 1, from + Math.round(offset / height)));
   layout(sort, offset);
   sort.frame = requestAnimationFrame(track);
 }
@@ -88,9 +98,9 @@ function drop(cancelled = false): void {
   const done = sort, { row, rows, from, to } = done;
   sort = null;
   cancelAnimationFrame(done.frame);
-  const clear = () => { for (const item of rows) item.style.removeProperty("transform"); row.removeAttribute("data-sorting"); };
+  const clear = () => { for (const item of rows) item.style.removeProperty("transform"); row.removeAttribute("data-sorting"); done.pin?.(null); };
   if (cancelled || from === to) { clear(); return; }
-  layout(done, (to - from) * done.height);
+  layout(done, done.pin ? rows[to].offsetTop - row.offsetTop : (to - from) * done.height);
   const data = new DataTransfer(), started = performance.now();
   send(row, "dragstart", data);
   send(rows[to], "dragover", data);
@@ -105,7 +115,7 @@ function drop(cancelled = false): void {
 }
 
 /** rowSelector 选中一行。返回解除函数；桌面宽度下什么都不做。 */
-function bindRowGestures(host: HTMLElement, rowSelector: string): () => void {
+function bindRowGestures(host: HTMLElement, rowSelector: string, pin?: PinRow): () => void {
   if (!isMobile()) return () => {};
   let from = 0, current: Swipe | null = null;
   const stop = bindDrag(host, {
@@ -116,7 +126,8 @@ function bindRowGestures(host: HTMLElement, rowSelector: string): () => void {
       if (axis === "y") {
         if (!target.closest("[data-grip]")) return false;
         const read = () => [...host.querySelectorAll<HTMLElement>(rowSelector)], rows = read();
-        sort = { read, row, rows, from: rows.indexOf(row), to: rows.indexOf(row), height: row.offsetHeight, scroller: row.closest<HTMLElement>(".view, .queue-drawer-list"), scrolled: 0, delta, frame: 0 };
+        pin?.(row);
+        sort = { read, pin, row, rows, from: rows.indexOf(row), to: rows.indexOf(row), height: row.offsetHeight, scroller: row.closest<HTMLElement>(".view, .queue-drawer-list"), scrolled: 0, delta, frame: 0 };
         row.setAttribute("data-sorting", "");
         navigator.vibrate?.(8);
         track();

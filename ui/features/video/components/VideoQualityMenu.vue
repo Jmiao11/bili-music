@@ -12,7 +12,7 @@ const options = () => [
 ];
 </script>
 <template>
-  <DsMenu id="video-quality-menu" label="清晰度" heading="清晰度" menu-class="player-quality-menu" :anchor="anchor" :on-close="() => callbacks.menu(false)">
+  <DsMenu anchored id="video-quality-menu" label="清晰度" heading="清晰度" menu-class="player-quality-menu" :anchor="anchor" :on-close="() => callbacks.menu(false)">
     <DropdownMenuRadioGroup :model-value="String(video.preference)">
       <DropdownMenuRadioItem v-for="option in options()" :key="option.id" as="button" type="button" :value="String(option.id)" :disabled="!option.available" @select="callbacks.choose(option.id)">
         <span class="quality-menu-check"><Icon v-if="video.preference === option.id" name="checked" /></span>

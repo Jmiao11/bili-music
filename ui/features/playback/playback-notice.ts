@@ -1,4 +1,5 @@
 import { playbackBarNode, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
+import { isTouch } from "../../platform/viewport.ts";
 import type { NoticeAction } from "./playback-messages-state.ts";
 import { getPlaybackMessages, getPlaybackMessagesActions } from "./playback-messages.ts";
 
@@ -31,13 +32,15 @@ function positionPlaybackNotice(): void {
 }
 
 function initPlaybackNotice(): void {
-positionPlaybackNotice();
-new ResizeObserver(positionPlaybackNotice).observe(playbackBarNode);
+  // 触屏小岛始终居中，noticeX 保持为空，收起侧栏也无需逐帧量播放键。
+  if (isTouch()) return;
+  positionPlaybackNotice();
+  new ResizeObserver(positionPlaybackNotice).observe(playbackBarNode);
 }
 
 function showPlaybackNotice(message: string, { persistent = false, kind = "error", action }: { persistent?: boolean; kind?: "error" | "info"; action?: NoticeAction } = {}): void {
-  positionPlaybackNotice();
-  const notice = getPlaybackMessages().notice;
+  const { notice, noticeX } = getPlaybackMessages();
+  if (noticeX !== null) positionPlaybackNotice();
   if (kind === "info" && notice.visible && (notice.kind === "error" || action === "restart" && notice.action === "undo")) return;
   if (playbackNoticeTimer !== null) {
     clearTimeout(playbackNoticeTimer);

@@ -80,7 +80,7 @@ test("the immersive field keeps its lightness range and text contrast whatever t
   const split = (first: Rgb, second: Rgb) => new Uint8ClampedArray(Array.from({ length: GRID_WIDTH * GRID_HEIGHT },
     (_, index) => [...(index % GRID_WIDTH < GRID_WIDTH / 2 ? first : second), 255]).flat());
   for (const grid of [split([0, 0, 0], [255, 255, 255]), split([255, 0, 0], [0, 0, 255]), split([255, 240, 0], [0, 255, 200]), solid([255, 255, 255], GRID_WIDTH * GRID_HEIGHT)]) {
-    for (const [scheme, low, high] of [["light", .905, .95], ["dark", .29, .43], ["main", .235, .325]] as const) {
+    for (const [scheme, low, high] of [["light", .905, .95], ["dark", .29, .43], ["main", .289, .356], ["dynamic", .315, .422]] as const) {
       const pixels = new Uint8ClampedArray(MAIN_FIELD.width * MAIN_FIELD.height * 4);
       renderCoverField(grid, scheme, pixels, MAIN_FIELD);
       for (let index = 0; index < pixels.length; index += 4 * 97) {

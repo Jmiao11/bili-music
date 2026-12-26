@@ -5,6 +5,10 @@
 #app .view :is(.home-stage, .library-hero, #bili-favorites) { container: page / inline-size; }
 #app .view .track-surface { container-name: track-list-surface page; }
 
+/* 图片、动态主题的播放条取悬浮面的不透明色。内容在条的上沿之前完全淡出。 */
+:root { --fade-tail: 0px; }
+:root:is([data-theme="image"], [data-theme="dynamic"]) #result { background-color: var(--ds-floating-base); }
+
 /* 纯色主题用两条窄渐变遮住边缘，不再把翻页中的两张整屏内容分别合成蒙版。 */
 :root:not([data-theme="image"], [data-theme="dynamic"]) #app .main-panel {
   & .view { -webkit-mask-image: none; mask-image: none; transition: none; }
@@ -26,11 +30,42 @@
   &::after {
     bottom: 0;
     height: calc(var(--player-height) + var(--ds-space-4));
-    background: linear-gradient(transparent, var(--ds-air) calc(var(--ds-space-4) + var(--ds-space-6)));
+    background: linear-gradient(transparent, var(--ds-air) var(--ds-space-4));
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   #app .main-panel::before { transition: transform var(--ds-t-base) var(--ds-ease); }
+}
+
+/* 状态和可撤销提示共用一个位置，仅操作键接收触摸。 */
+#app .window-titlebar, #app #playback-notice { top: calc(var(--safe-top) + var(--ds-space-2)); bottom: auto; }
+#app .window-titlebar .window-titlebar-brand[data-pill-kind], #app #playback-notice {
+  background: var(--ds-on-cover-dark);
+  color: var(--ds-on-cover-light);
+  min-height: var(--ds-touch);
+  box-shadow: var(--ds-shadow-float);
+  border-radius: var(--ds-radius-pill);
+}
+#app .window-titlebar .window-titlebar-brand[data-pill-kind]:not(.is-actionable) { pointer-events: none; }
+#app .window-titlebar .window-titlebar-brand:not([data-pill-kind]), #app #playback-notice:not(.is-visible) { transform: translateY(-100%) scale(.85); }
+#app .window-titlebar .titlebar-pill-message { color: inherit; font-size: var(--ds-font-caption); }
+#app .window-titlebar :is(.titlebar-island-cta, .titlebar-island-icon[data-kind="loading"]), #app #playback-notice button { color: var(--ds-accent); }
+#app #playback-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  width: fit-content;
+  max-width: min(460px, 100vw - 2 * var(--ds-space-5));
+  padding-block: var(--ds-space-1);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transition: transform var(--ds-spring-snappy-t) var(--ds-spring-snappy), opacity var(--ds-t-base) var(--ds-ease);
+}
+#app #playback-notice button { flex: none; margin: 0; padding-inline: var(--ds-space-1); background: none; pointer-events: auto; }
+#app #playback-notice > .ui-icon { flex: none; color: var(--ds-accent-mint); }
+#app .window-titlebar .titlebar-island-icon[data-kind="warning"], #app #playback-notice[data-kind="error"] > .ui-icon { color: var(--ds-accent-pink); }
+@media (prefers-reduced-motion: reduce) {
+  #app #playback-notice { transition: none; }
 }
 
 /* 手指直接推着内容走，不画滚动条。安卓的 WebView 不认 scrollbar-width。 */
@@ -64,4 +99,308 @@
 :root #app #immersive-player .video-layer:not(.is-filling) {
   backdrop-filter: none;
   background: var(--cover-tone-dark, var(--ds-scrim-strong));
+}
+
+/* 播放页内的内容栏。横屏放在歌词位置，竖屏由折叠后的播放器让出空间。 */
+:root #app #immersive-player.uses-panels {
+  & .player-panel:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
+  &[data-tier="full"] .player-panel { display: none; }
+  & .player-tabs { order: -1; display: flex; flex: none; align-items: center; gap: var(--ds-space-1); }
+  & .player-tabs .ds-btn { height: var(--ds-touch); gap: var(--ds-space-1); color: var(--ds-text-2); }
+  & .player-tabs .ds-btn[aria-pressed="true"] { background: var(--ds-sel); color: var(--ds-text); font-weight: var(--ds-weight-700); }
+  & .player-tabs small { font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; font-weight: var(--ds-weight-400); }
+  & .player-panel > :is(.bili-comments, .is-embedded) {
+    position: relative;
+    inset: auto;
+    z-index: var(--ds-z-content);
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    height: auto;
+    border-radius: inherit;
+    transform: none;
+    transition: none;
+    touch-action: pan-y;
+  }
+  & #queue-drawer.is-embedded { padding: 0; transform: none; visibility: visible; }
+  & .player-panel > .bili-comments {
+    padding: var(--ds-space-2) var(--ds-space-5) calc(var(--safe-bottom) + var(--ds-space-2));
+    animation: ds-fade-in var(--ds-t-base) var(--ds-ease);
+  }
+  & .bili-comments > header { height: var(--ds-touch); margin: 0; justify-content: space-between; }
+  & .comment-scroll { scrollbar-width: none; }
+  & .comment-item footer button { min-width: var(--ds-touch); min-height: var(--ds-touch); }
+  & .comment-item footer { margin-block: -6px -8px; }
+  & .comment-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 0; align-items: center; }
+  & .comment-form > div { grid-column: 1 / -1; }
+  & .comment-form textarea { padding-block: var(--ds-space-2); height: var(--ds-control-md); }
+  & .comment-form footer { grid-area: 1 / 2; }
+  & .comment-form:has(> .ds-caption) footer { grid-row: 2; }
+  & .comment-form .comment-picker { grid-row: 3; }
+  & .immersive-time-row { align-items: center; gap: 0; height: var(--ds-touch); margin-top: calc(-1 * var(--ds-space-2)); }
+  & .immersive-time-row .player-quality-button { height: var(--ds-touch); min-width: var(--ds-touch); padding: 0 var(--ds-space-2); font-size: var(--ds-font-caption); }
+  & .immersive-time-row .player-quality-button + .player-quality-button::before { content: ""; height: 1em; border-left: 1px solid var(--ds-line); margin-inline-start: calc(-1 * var(--ds-space-2)); }
+  & #immersive-current-time { margin-inline-end: auto; }
+  & #immersive-duration { margin-inline-start: auto; }
+  & .immersive-keys { margin-top: 0; }
+  & .immersive-track > .ds-ib, & .immersive-mode { width: var(--ds-touch); height: var(--ds-touch); }
+  & .immersive-track > .ds-ib.is-favorited, & .bili-actions .ds-ib[aria-pressed="true"] { color: var(--ds-ink); }
+  & .immersive-byline button.ds-chip { position: relative; overflow: visible; }
+  & .immersive-byline button.ds-chip::after { content: ""; position: absolute; inset: -11px 0; }
+  & .immersive-origin-card { max-height: 44dvh; overflow-y: auto; touch-action: pan-y; }
+  & #immersive-progress-slider { height: 28px; --track: 5px; }
+  & #immersive-progress-slider::-webkit-slider-thumb { opacity: 1; }
+  & #immersive-progress-slider:active { --track: 9px; }
+  & .bili-actions { margin-top: var(--ds-space-3); }
+  & .bili-actions button { min-height: var(--ds-touch); }
+  & .lyrics-toolbar-row, & .lyrics-toolbar-pills { flex-wrap: wrap; gap: 0; }
+  & .lyrics-toolbar-row :is(.ds-btn, .ds-menu-trigger) { padding-inline: var(--ds-space-2); min-height: var(--ds-touch); }
+  & .lyrics-toolbar-row > .ds-menu-trigger { max-width: 100%; }
+  & .lyrics-calibration-tray.is-open { inset-inline: 0; max-width: none; max-height: 45dvh; overflow-y: auto; }
+  & .lyrics-pane.is-panel-open { overflow: hidden; }
+  & .lyrics-pane.is-panel-open .lyrics-controls { display: none; }
+  & .lyrics-match, & .lyrics-match-body { gap: var(--ds-space-2); }
+  & .lyrics-match-body { overflow-y: auto; overscroll-behavior: contain; }
+  & :is(.lyrics-candidates, .lyrics-manual-results) { flex: 1 0 auto; margin-inline: 0; overflow: visible; }
+  & .lyrics-candidate-row { min-height: var(--ds-touch); }
+  & .lyrics-match-actions { order: 1; }
+  & .lyrics-empty-actions, & .lyrics-best { max-width: 100%; }
+  & .lyrics-empty { gap: var(--ds-space-1); }
+  & .lyrics-best > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  @media (max-height: 600px) {
+    & .lyrics-match, & .lyrics-match-body { gap: var(--ds-space-1); }
+    & .lyrics-match-hint { max-height: 3em; overflow: auto; }
+    & .lyrics-match-title { font-size: var(--ds-font-title-sm); }
+  }
+}
+
+@media (max-width: 899px) {
+  :root #app #immersive-player.uses-panels:not([data-tier="full"]) {
+    --imm-v: 1;
+    --gutter: max(var(--ds-space-6), (100vw - 640px) / 2);
+    --compact-art: clamp(56px, 9vh, 84px);
+    --lyric-size: var(--ds-font-section);
+    --keys: clamp(58px, 9dvh, 96px);
+    touch-action: none;
+    overflow: clip;
+    & .immersive-sheet {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: var(--ds-touch) minmax(0, auto) auto minmax(0, 1fr) auto;
+      padding: calc(var(--safe-top) + var(--ds-space-2)) var(--gutter) calc(var(--safe-bottom) + var(--ds-space-2));
+    }
+    & :is(.immersive-content, .immersive-stage, .immersive-slot) { display: contents; }
+    & .immersive-header { grid-area: 1 / 1; display: grid; grid-template-columns: var(--ds-touch) minmax(0, 1fr) var(--ds-touch); align-items: center; }
+    & .immersive-close { padding: 0; height: var(--ds-touch); background: none; justify-content: start; }
+    & .player-source { display: grid; color: var(--ds-text-2); text-align: center; line-height: 1.25; }
+    & .player-source strong { color: var(--ds-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    & .immersive-track { grid-area: 3 / 1; gap: 0; min-height: 64px; margin-top: var(--ds-space-3); }
+    & #immersive-title { line-height: 1.3; }
+    & #immersive-title > span { -webkit-line-clamp: 1; }
+    & #immersive-add-playlist-button { display: none; }
+    & .immersive-byline { white-space: nowrap; overflow: clip visible; }
+    & .immersive-byline small { flex: none; color: var(--ds-text-2); }
+    & .immersive-art-box { grid-area: 2 / 1; align-self: center; justify-self: center; z-index: var(--ds-z-content); }
+    & .immersive-art-box { width: min(100%, 53dvh, max(80px, (100dvh - var(--safe-top) - var(--safe-bottom) - var(--keys) - 300px) * 1.6)); aspect-ratio: 1.6; }
+    &:is(.is-mobile-lyrics, .is-folded, .is-moving) .immersive-art-box { scale: 1; }
+    & .immersive-picture-tools { right: var(--ds-space-2); bottom: var(--ds-space-2); }
+    &:is(.is-moving, .is-shifting) .immersive-picture-tools { opacity: 0; pointer-events: none; transition-duration: var(--ds-t-fast); }
+    & .immersive-ghost { visibility: hidden; position: absolute; top: 0; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
+    & .immersive-ghost.is-previous { left: -100vw; }
+    & .immersive-ghost.is-next { left: 100vw; }
+    & .immersive-ghost img { width: 100%; height: 100%; object-fit: cover; }
+    & .immersive-controls { grid-area: 5 / 1; }
+    & .immersive-keys { justify-content: space-between; gap: 0; height: var(--keys); margin-inline: -8px; }
+    & :is(.immersive-step, .immersive-play) { width: 56px; height: 56px; }
+    & .immersive-dock { display: flex; align-items: center; justify-content: space-between; height: var(--ds-touch); margin: var(--ds-space-2) -8px 0; padding-inline: 0; }
+    & .immersive-dock > .ds-ib { position: relative; width: auto; min-width: var(--ds-touch); height: var(--ds-touch); color: var(--ds-text-2); display: flex; gap: var(--ds-space-1); --icon-size: var(--ds-icon-xl); }
+    & .immersive-dock > .ds-ib.is-on { color: var(--ds-ink); }
+    & .immersive-mode-mark { display: none; }
+    &:not(.is-folded) .bili-actions { display: none; }
+    & .lyrics-pane { grid-area: 4 / 1; position: relative; min-width: 0; gap: 0; touch-action: pan-y; }
+    & .lyrics-lines { padding-block: 12cqh 60cqh; --edge: linear-gradient(transparent, var(--ds-thumb) 10%, var(--ds-thumb) 82%, transparent); padding-inline-end: 0; overscroll-behavior: contain; }
+    & .lyrics-line { padding-block: var(--ds-space-2); line-height: 1.32; transform: scale(.96); }
+    & .lyrics-line.is-active { transform: none; }
+    &:not(.is-mobile-lyrics) :is(.lyrics-controls, .lyrics-status-banner) { display: none; }
+    & .lyrics-resume-follow { right: 0; }
+    & .lyrics-controls { margin: 0; padding: 0; }
+    & .lyrics-empty { flex-direction: column; }
+    & .is-centered .lyrics-pane:not(.is-panel-open) { overflow: auto; }
+    &.is-centered-mode:not(.is-mobile-lyrics, .is-folded) {
+      & .immersive-sheet { grid-template-rows: var(--ds-touch) minmax(0, 1fr) auto minmax(0, .6fr) auto; }
+      & .immersive-art-box { align-self: end; width: min(100%, max(72px, (100dvh - var(--safe-top) - var(--safe-bottom) - var(--keys) - 355px) * 1.15)); }
+      & .immersive-track { margin-top: 0; }
+      & .immersive-lyrics { justify-content: start; }
+    }
+    &:is(.is-mobile-lyrics, .is-folded:where(:not(.has-video))) {
+      & .immersive-sheet { grid-template-rows: 0 var(--compact-art) 0 minmax(0, 1fr) auto; padding-top: calc(var(--safe-top) + var(--ds-space-4)); }
+      & .immersive-header { display: none; }
+      & .immersive-art-box { --square-art: 1; justify-self: start; width: calc(1.6 * var(--compact-art)); margin-left: calc(-.3 * var(--compact-art)); border-radius: var(--ds-radius-md); }
+      & .immersive-track { grid-row: 2; padding-left: calc(var(--compact-art) + var(--ds-space-4)); margin: 0; }
+      & #immersive-title { font-size: var(--ds-font-section); }
+      & .lyrics-pane { margin-top: var(--ds-space-3); }
+    }
+    &.is-mobile-lyrics { --lyric-size: var(--ds-font-lyric); }
+    &.is-folded {
+      & .immersive-sheet { grid-template-rows: 0 var(--compact-art) 36px auto minmax(0, 1fr); padding-bottom: 0; }
+      & .immersive-controls, & .immersive-time-row { display: contents; }
+      & .immersive-track { padding-right: 92px; }
+      & :is(.immersive-mode, .immersive-dock, .player-quality-button, #immersive-favorite-button, #immersive-previous-button) { display: none; }
+      & .immersive-keys { grid-area: 2 / 1; justify-self: end; align-self: center; margin: 0 -8px 0 0; height: var(--ds-touch); }
+      & .immersive-keys .ds-ib { width: var(--ds-touch); height: var(--ds-touch); }
+      & .immersive-timeline { grid-area: 3 / 1; display: flex; align-items: center; gap: var(--ds-space-3); font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; }
+      & #immersive-current-time { order: -1; }
+      & #immersive-progress-slider { flex: 1; min-width: 0; }
+      & .bili-actions { grid-area: 4 / 1; margin-block: 0 var(--ds-space-2); }
+      &.has-video {
+        & .immersive-sheet { grid-template-rows: var(--ds-touch) auto auto 36px minmax(0, 1fr); }
+        & .immersive-art-box { width: min(100%, 46dvh); }
+        & .immersive-keys { grid-row: 3; }
+        & .immersive-track { margin: 0; }
+        & .immersive-timeline { grid-row: 4; }
+        & .bili-actions { display: none; }
+      }
+    }
+    & #queue-drawer.is-embedded { background: none; }
+    & .player-panel { grid-area: 5 / 1; margin-inline: calc(-1 * var(--gutter)); border-radius: var(--ds-radius-sheet) var(--ds-radius-sheet) 0 0; background: var(--ds-floating-base); }
+    & .player-tabs { padding: var(--ds-space-3) var(--ds-space-3) var(--ds-space-1); border-bottom: 1px solid var(--ds-line); }
+    & .player-tabs > .ds-ib { margin-left: auto; }
+    & .player-tabs::before { content: ""; position: absolute; top: var(--ds-space-2); left: calc(50% - 18px); width: 36px; height: 4px; background: var(--ds-track); border-radius: var(--ds-radius-pill); }
+  }
+}
+@media (min-width: 600px) and (max-width: 899px) {
+  :root #app #immersive-player.uses-panels:not([data-tier="full"]) {
+    --lyric-size: var(--ds-font-lyric);
+    & .immersive-keys { justify-content: center; gap: var(--ds-space-10); }
+    &.is-folded { & #immersive-previous-button { display: grid; } & .immersive-track { padding-right: 150px; } & .immersive-keys { gap: 0; } }
+    &:not(.is-folded) {
+      & .immersive-controls { display: grid; grid-template-columns: 45% 1fr; }
+      & :is(.immersive-timeline, .immersive-keys) { grid-column: 1 / -1; }
+      & .bili-actions { display: flex; height: var(--ds-touch); margin: var(--ds-space-2) 0 0 -8px; }
+      & .immersive-dock { margin-left: var(--ds-space-6); }
+      & .immersive-dock > :first-child { display: none; }
+      & #immersive-title { font-size: var(--ds-font-list-title); }
+    }
+    & .lyrics-line { padding-block: var(--ds-space-3); }
+    & .player-panel > .bili-comments { padding-inline: var(--gutter); }
+    & .player-tabs { padding-inline: var(--gutter); }
+  }
+}
+
+@media (max-width: 899px) and (max-height: 645px) {
+  :root #app #immersive-player.uses-panels:not([data-tier="full"]) {
+    --gutter: max(var(--ds-space-4), (100vw - 560px) / 2);
+    --keys: 52px;
+    --compact-art: 52px;
+    & .immersive-track { min-height: 50px; margin-top: var(--ds-space-1); }
+    & .immersive-dock, & .bili-actions { margin-block: 0; }
+    & .immersive-origin-card { inset: calc(100% + var(--ds-space-1)) 0 auto; }
+    & .immersive-track:has(.immersive-origin-card) { z-index: var(--ds-z-drag); }
+    & #immersive-title { font-size: var(--ds-font-title-sm); }
+    & .immersive-art-box { width: min(100%, max(80px, (100dvh - var(--safe-top) - var(--safe-bottom) - 350px) * 1.6)); }
+    &.is-matching:not(.is-folded) {
+      & .immersive-sheet { grid-template-rows: 0 0 0 minmax(0, 1fr) 0; padding-block: var(--safe-top) var(--safe-bottom); }
+      & :is(.immersive-art-box, .immersive-track, .immersive-controls) { display: none; }
+      & .lyrics-pane { margin: 0; }
+    }
+    &.is-folded {
+      & .bili-actions { display: none; }
+      &.has-video {
+        & .immersive-sheet { grid-template-rows: 0 auto 48px 28px minmax(0, 1fr); }
+        & .immersive-header { display: none; }
+        & .immersive-art-box { width: min(100%, 30dvh); }
+      }
+    }
+  }
+}
+@media (max-width: 899px) and (max-height: 460px) {
+  :root #app #immersive-player.uses-panels:not([data-tier="full"]) {
+    &:not(.is-matching, .is-folded) {
+      & .immersive-sheet { grid-template-rows: 0 60px 0 minmax(0, 1fr) auto; }
+      & .immersive-header { display: none; }
+      & .immersive-art-box { --square-art: initial; width: 88px; justify-self: start; margin-left: 0; }
+      & .immersive-track { grid-row: 2; padding-left: 100px; }
+      & .immersive-picture-tools { right: 0; bottom: 0; }
+      & .lyrics-line { padding-block: var(--ds-space-1); }
+    }
+    &.is-folded.has-video {
+      & .immersive-sheet { grid-template-rows: 0 60px 32px 0 minmax(0, 1fr); }
+      & .immersive-art-box { justify-self: start; width: 92px; }
+      & .immersive-track { grid-row: 2; padding-left: 100px; }
+      & .immersive-keys { grid-row: 2; }
+      & .immersive-timeline { grid-row: 3; }
+    }
+  }
+}
+@media (max-width: 440px) {
+  :root #app #immersive-player.uses-panels {
+    &.is-folded:not(.has-video) .immersive-byline small { display: none; }
+    & .lyrics-toolbar-row { justify-content: center; }
+    & .lyrics-toolbar-pills { margin-inline: auto; }
+    & .lyrics-toolbar-row :is(.ds-btn, .ds-menu-trigger) { padding-inline: var(--ds-space-1); min-width: var(--ds-touch); }
+    & .lyrics-toolbar-pills svg { display: none; }
+    & .immersive-time-row .player-quality-button { padding-inline: var(--ds-space-1); }
+    & .immersive-time-row .player-quality-button + .player-quality-button::before { margin-inline-start: calc(-1 * var(--ds-space-1)); }
+    & .bili-actions button { padding-inline: var(--ds-space-1); }
+  }
+}
+
+#app .ds-menu.is-anchored {
+  width: min(300px, 100vw - var(--ds-space-4));
+  min-width: 0;
+  max-height: min(var(--reka-popper-available-height), 70dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#app .is-anchored .danmaku-options button { padding-inline: var(--ds-space-2); }
+#app .settings-mask.is-confirmation {
+  align-items: center;
+  justify-content: center;
+  padding: var(--ds-space-4);
+  & .settings-panel.settings-panel:not(#_) {
+    max-width: min(420px, 100vw - var(--ds-space-8));
+    max-height: 80dvh;
+    padding-block: var(--ds-space-3);
+    border-radius: var(--ds-radius-xl);
+    transform: scale(.96);
+    box-shadow: var(--ds-shadow-pop);
+    animation: none;
+  }
+  & .settings-panel::before { display: none; }
+  &.is-open .settings-panel.settings-panel:not(#_) { transform: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) and (max-width: 899px) {
+  :root #app #immersive-player.uses-panels.is-folded .player-panel {
+    animation: immersive-panel-in var(--ds-spring-smooth-t) var(--ds-spring-smooth), ds-fade-in var(--ds-t-base) var(--ds-ease);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root #app #immersive-player.uses-panels .player-panel > .bili-comments { animation: none; }
+}
+
+/* 竖屏全屏控制条可能换行，为两行歌词留出独立区域。 */
+@media (max-aspect-ratio: 1) {
+  :root #app #immersive-player.uses-panels[data-tier="full"] {
+    & .stage-bar { display: grid; grid-template-columns: auto 1fr; }
+    & .stage-progress { grid-area: 1 / 1 / 2 / -1; }
+    & .stage-tools { justify-self: end; }
+    & .lyrics-pane { bottom: calc(var(--safe-bottom) + 134px); }
+  }
+}
+@media (max-width: 440px) and (max-aspect-ratio: 1) {
+  :root #app #immersive-player.uses-panels[data-tier="full"] {
+    & .stage-bar { grid-template-columns: 1fr; }
+    & :is(.stage-tools, .stage-keys) { justify-self: center; }
+    & .lyrics-pane { bottom: calc(var(--safe-bottom) + 170px); }
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  :root #app #immersive-player.uses-panels[data-tier="full"] {
+    & .stage-title { top: var(--ds-space-4); bottom: auto; }
+    & .stage-title strong { font-size: var(--ds-font-section); }
+    &.has-video .lyrics-pane { inset: auto var(--ds-space-6) 88px; }
+    & .stage-bar { bottom: max(var(--safe-bottom), var(--ds-space-2)); }
+  }
 }

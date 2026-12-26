@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Icon from "../../../app/components/Icon.vue";
 import type { ObjectDirective } from "vue";
+import { isTouch } from "../../../platform/viewport.ts";
 import DsButton from "../../../shared/DsButton.vue";
 import DsSettingRow from "../../../shared/DsSettingRow.vue";
 import DsSlider from "../../../shared/DsSlider.vue";
@@ -14,8 +15,10 @@ const props = defineProps<{
   state: SettingsSnapshot;
   model: SettingsControls;
   callbacks: SettingsCallbacks;
+  artwork?: string;
 }>();
 
+const touch = isTouch();
 const empty: SettingsControl = {};
 const field = (name: string) => props.model[name] ?? empty;
 const vSync = {};
@@ -29,7 +32,7 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
   <div class="settings-section-stack">
     <section class="settings-group">
       <h3 class="settings-group-title ds-label">主题</h3>
-      <div class="settings-card">
+      <div class="settings-card" :class="{ 'has-wallpaper': touch && state.background }">
         <div class="theme-cards" role="group" aria-label="主题" @keydown="callbacks.themeKey">
           <button
             v-for="item in settingsThemes"
@@ -41,7 +44,12 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
             :aria-pressed="state.theme === item.id"
             @click="callbacks.theme(item.id)"
           >
-            <span class="theme-preview" :class="`theme-preview--${item.id}`" aria-hidden="true">
+            <span
+              class="theme-preview"
+              :class="`theme-preview--${item.id}`"
+              :style="touch && item.id === 'dynamic' && artwork ? { backgroundImage: 'url(' + artwork + ')' } : undefined"
+              aria-hidden="true"
+            >
               <span class="theme-preview-rail"><i></i><i></i><i></i></span>
               <span class="theme-preview-stage"><i class="is-hero"></i><i></i><i></i><i></i><i class="is-player"></i></span>
             </span>
@@ -56,12 +64,13 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
       <h3 class="settings-group-title ds-label">背景图</h3>
       <div class="settings-card">
         <div id="image-settings" class="image-only" :class="{ 'is-disabled': state.view.themeVersion > 0 && state.theme !== 'image' }">
+          <span v-if="touch && state.background" class="settings-wallpaper" aria-hidden="true"><span class="window-background-overlay"></span></span>
           <DsSettingRow v-sync title="背景图片">
             <template #description>
               <span id="background-name" :title="field('backgroundName').title ?? undefined">{{ field('backgroundName').text ?? "使用默认背景" }}</span>
             </template>
             <div class="settings-control-inline">
-              <DsButton id="choose-background-button" size="sm" :disabled="field('chooseBackgroundButton').disabled ?? false" @click="callbacks.chooseBackground()">选择本地图片</DsButton>
+              <DsButton id="choose-background-button" size="sm" :disabled="field('chooseBackgroundButton').disabled ?? false" @click="callbacks.chooseBackground()">{{ touch ? "选择图片" : "选择本地图片" }}</DsButton>
               <DsButton id="reset-background-button" variant="quiet" size="sm" @click="callbacks.resetBackground()">恢复默认</DsButton>
             </div>
           </DsSettingRow>

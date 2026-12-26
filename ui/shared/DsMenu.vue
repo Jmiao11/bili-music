@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from "vue";
-import { isMobile } from "../platform/viewport.ts";
+import { isMobile, isTouch } from "../platform/viewport.ts";
 import { openSheet } from "./sheet.ts";
 import { ContextMenuContent, ContextMenuRoot, DropdownMenuContent, DropdownMenuRoot } from "reka-ui";
 
@@ -9,6 +9,7 @@ const props = defineProps<{
   id: string;
   label: string;
   menuClass?: string;
+  anchored?: boolean;
   anchor: HTMLElement | Readonly<{ x: number; y: number }>;
   opener?: HTMLElement | null;
   /** 手机抽屉顶上写的标题和说明，桌面菜单不显示。 */
@@ -17,8 +18,8 @@ const props = defineProps<{
   onClose: () => void;
 }>();
 
-// 手机上是底部抽屉，不跟着触发按钮走。
-const sheet = isMobile();
+const anchored = isTouch() && props.anchored;
+const sheet = isMobile() && !anchored;
 const { anchor } = props;
 const trigger = anchor instanceof HTMLElement ? anchor : null;
 const returnFocus = trigger ?? props.opener ?? (document.activeElement as HTMLElement | null);
@@ -47,7 +48,7 @@ let drawer: ReturnType<typeof openSheet> = null;
 onMounted(() => {
   document.addEventListener("scroll", scroll, { capture: true, passive: true });
   const menu = document.getElementById(props.id);
-  if (menu) drawer = openSheet(menu, () => props.onClose(), menu.parentElement ?? menu);
+  if (menu && sheet) drawer = openSheet(menu, () => props.onClose(), menu.parentElement ?? menu);
   // 抽屉的遮罩就是 Reka 的定位层，Reka 把它算作菜单里面，点了不会收起。
   if (drawer) menu?.parentElement?.addEventListener("click", event => { if (event.target === event.currentTarget) props.onClose(); });
   (menu?.querySelector<HTMLElement>("[aria-checked='true']") ?? menu?.querySelector<HTMLElement>("[role^='menuitem']:not([data-disabled])"))?.focus({ preventScroll: true });
@@ -66,11 +67,11 @@ onBeforeUnmount(() => {
       <component
         :is="trigger ? DropdownMenuContent : ContextMenuContent"
         :id="id"
-        :class="['ds-popover ds-menu', menuClass]"
+        :class="['ds-popover ds-menu', menuClass, { 'is-anchored': anchored }]"
         :aria-label="label"
         :aria-labelledby="undefined"
         :reference="reference"
-        :align="trigger ? 'end' : 'start'"
+        :align="anchored ? 'center' : trigger ? 'end' : 'start'"
         :side-offset="trigger ? 4 : 2"
         :collision-padding="8"
         :hide-when-detached="!!trigger && !sheet"

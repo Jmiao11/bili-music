@@ -102,7 +102,114 @@
 .settings-notice-info { display: grid; min-width: 0; }
 .settings-notice-info > small, .settings-notice-license { color: var(--ds-text-2); }
 
-/* ---- 窄窗和手机：先选分类，再进设置 ---- */
+/* ---- 触屏设置：手机逐层进入，平板左右两栏各自滚动。 ---- */
+:root[data-touch] #view-settings {
+  /* 手机的整页要由内容撑高，否则溢出的最后几行滚不到播放条上方。 */
+  & .settings-page { display: block; flex: none; }
+  & :is(.settings-page-head, .settings-nav, .settings-mobile-bar) { display: none; }
+  & .settings-layout { display: block; }
+  & .settings-body { margin: 0; padding: 0; overflow: visible; }
+  & .settings-category-head { display: grid; gap: var(--ds-space-1); margin-bottom: var(--ds-space-6); }
+  & .settings-category-title { font-size: var(--ds-font-page-title); font-weight: var(--ds-weight-800); line-height: 1.25; }
+  & .settings-category-desc { color: var(--ds-text-3); }
+  & .me-account { gap: var(--ds-space-3); min-height: var(--ds-setting-row); }
+  & .me-avatar { width: var(--ds-setting-row); height: var(--ds-setting-row); }
+  & .me-settings { padding-block: var(--ds-space-1); border-radius: var(--ds-radius-xl); background: var(--ds-hover); }
+  & .me-settings > li { min-height: var(--ds-setting-row); padding-inline: var(--ds-space-4); }
+  & .me-settings > li + li::before { inset-inline-start: calc(var(--ds-space-4) + var(--ds-icon) + var(--ds-space-3)); }
+
+  & .settings-section-stack { gap: var(--ds-space-5); }
+  & .settings-group-title { margin: 0 0 var(--ds-space-2) var(--ds-space-1); }
+  & .settings-card { padding: var(--ds-space-1) var(--ds-space-4); border-radius: var(--ds-radius-xl); background: var(--ds-hover); overflow-wrap: anywhere; }
+  & .settings-card:is(.ai-settings, .sync-settings, .settings-about-hero) { padding-block: var(--ds-space-4); }
+  & .settings-card .ds-setting-row-control, & .settings-control-inline { max-width: 100%; flex-wrap: wrap; }
+  & .settings-card .ds-select { min-width: 0; max-width: 100%; }
+  & .ds-setting-row .ds-select { border-radius: var(--ds-radius-pill); }
+  & .settings-card-status { margin-bottom: var(--ds-space-2); }
+  & .settings-body > .appearance-status { position: static; padding: 0; box-shadow: none; color: var(--ds-text-2); background: none; overflow-wrap: anywhere; }
+
+  /* 预览与整窗共用已取色的底图和即时更新的模糊、遮罩。 */
+  & .theme-cards { gap: var(--ds-space-2); padding-block: var(--ds-space-3) var(--ds-space-4); }
+  & .theme-card { min-width: 0; }
+  & .theme-preview { border-radius: var(--ds-radius-md); background-size: cover; background-position: center; }
+  & .theme-preview-stage { gap: var(--ds-space-1); }
+  & .has-wallpaper .theme-preview--image { background-image: var(--app-background); }
+  & .settings-swatches { width: 100%; max-width: 348px; justify-content: space-between; gap: var(--ds-space-1); }
+  & .ds-swatch { flex: 1; max-width: var(--ds-touch); }
+  & .ds-swatch-color { width: var(--ds-space-8); height: var(--ds-space-8); }
+  & #image-settings { display: flex; align-items: center; gap: var(--ds-space-3); }
+  & #image-settings .ds-setting-row { flex: 1; min-width: 0; }
+  & .settings-wallpaper { position: relative; width: min(25%, 96px); aspect-ratio: 1.6; border-radius: var(--ds-radius-sm); overflow: hidden; background: var(--touch-wallpaper, var(--app-background)) center / cover; }
+  & .settings-wallpaper .window-background-overlay { position: absolute; }
+  & .ds-range { touch-action: none; }
+  & .ds-range-row { padding-block: var(--ds-space-3); }
+
+  /* 帮助可在小分屏内独立滚动，不靠触发器上方恰好留出一整段空白。 */
+  & .ai-help-trigger { width: var(--ds-icon); height: var(--ds-icon); }
+  & .ai-help-trigger::before { content: ""; position: absolute; width: var(--ds-touch); height: var(--ds-touch); }
+  & .ai-help-bubble {
+    position: fixed;
+    inset: calc(var(--nav-end) + var(--ds-space-2)) var(--ds-space-4) auto;
+    margin-inline: auto;
+    width: auto;
+    max-width: 440px;
+    max-height: calc(100dvh - var(--nav-end) - var(--player-height) - var(--ds-space-10));
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    text-align: start;
+  }
+  & .ai-settings .ds-field[for="ai-api-format-select"] { grid-column: 1 / -1; }
+  & .ai-settings .ds-field[for="ai-base-url-input"] { grid-row: 2; }
+  & .ai-settings .ds-field[for="ai-api-key-input"] { grid-column: auto; }
+
+  & .settings-page:not(.is-split) {
+    & .theme-card { justify-items: center; }
+    & .theme-card > strong { margin-top: var(--ds-space-1); font-size: var(--ds-font-caption); }
+    & .theme-preview { aspect-ratio: 1; grid-template-columns: minmax(0, 1fr); }
+    & .theme-preview-rail, & .theme-card > small { display: none; }
+  }
+  & .settings-page.is-split {
+    display: grid;
+    grid-template-columns: clamp(170px, 31%, 232px) minmax(0, 1fr);
+    gap: var(--ds-space-6);
+    height: 100%;
+    & .settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); }
+    & :is(.settings-me, .settings-body) { min-height: 0; padding-block: var(--page-start) var(--page-end); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+    & .settings-body { padding-inline-end: var(--page-inset); }
+    & .settings-me > h1 { margin-inline-start: var(--ds-space-3); }
+    & .me-account { padding: var(--ds-space-2) var(--ds-space-3); margin-bottom: var(--ds-space-3); }
+    & .me-account > svg { display: none; }
+    & .me-avatar { width: var(--ds-touch); height: var(--ds-touch); }
+    & .me-account-copy strong { font-size: var(--ds-font-body-strong); line-height: 1.4; }
+    & .me-settings { display: grid; gap: var(--ds-space-1); padding: 0; background: none; }
+    & .me-settings > li { min-height: calc(var(--ds-touch) + var(--ds-space-1)); padding-inline: var(--ds-space-3); border-radius: var(--ds-radius-md); }
+    & .me-settings > li + li::before { content: none; }
+    & .me-settings > li.is-selected { background: var(--ds-sel); color: var(--ds-ink); }
+    & .me-settings > li.is-selected strong { font-weight: var(--ds-weight-600); }
+    & .ai-help-bubble { left: 32%; }
+    & .settings-category-title { font-size: var(--ds-font-list-title); }
+    & .theme-cards { gap: var(--ds-space-3); }
+    & .theme-card > strong { font-size: var(--ds-font-body); }
+  }
+}
+
+:root[data-touch] #app #view-settings:has(> .is-split) { overflow: hidden; padding: 0 0 0 var(--page-inset); }
+@media (width < 720px), (900px <= width < 1050px) {
+  :root[data-touch] #view-settings {
+    & .settings-card { padding-inline: var(--ds-space-3); }
+    & .settings-page.is-split .theme-card > small { display: none; }
+    & .ds-settings-fields { grid-template-columns: minmax(0, 1fr); }
+    & .ds-setting-row-main { gap: var(--ds-space-2); }
+    & .ds-setting-row-main:has(.settings-control-inline) { flex-wrap: wrap; }
+    & .ds-setting-row-main:has(.settings-control-inline) > .ds-setting-row-control { margin-inline-start: auto; }
+    & .ds-range-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--ds-space-1); }
+    & .ds-range-label { grid-column: 1 / -1; }
+    & .ds-range-row input { grid-area: 2 / 1; }
+    & .ds-range-row output { grid-area: 2 / 2; }
+  }
+}
+
+/* ---- 窄窗 ---- */
 @media (max-width: 1080px) { .settings-layout { gap: var(--ds-space-6); } }
 @media (prefers-reduced-motion: reduce) {
   .settings-body > .appearance-status { animation: none; }

@@ -3,6 +3,7 @@ import { computed, ref, useTemplateRef, watch, onMounted, shallowRef } from "vue
 import DsButton from "../../shared/DsButton.vue";
 import DsIconButton from "../../shared/DsIconButton.vue";
 import Icon from "../../app/components/Icon.vue";
+import { isTouch } from "../../platform/viewport.ts";
 import { vSheet } from "../../shared/sheet.ts";
 import CommentItem from "./CommentItem.vue";
 import type { Comment, InteractionCallbacks, InteractionSnapshot } from "./interaction-state.ts";
@@ -15,6 +16,7 @@ const props = defineProps<{
   pageNumber: number;
   seek: (seconds: number) => void;
 }>();
+const embedded = isTouch();
 const bv = computed(() => props.state.bvid);
 const entry = computed(() => props.state.videos[bv.value]);
 const page = computed(() => props.state.pages[""]);
@@ -60,15 +62,15 @@ onMounted(focusDrawer);
 watch(() => props.state.open, focusDrawer, { flush: "post" });
 </script>
 <template>
-  <section class="bili-comments" v-sheet="{ close, aside: true }" aria-label="视频评论" @keydown.esc.stop.prevent="picker ? picker = false : close()">
+  <section class="bili-comments" v-sheet="{ close, aside: true, disabled: embedded }" aria-label="视频评论" @keydown.esc.stop.prevent="picker ? picker = false : close()">
     <header>
-      <strong class="ds-label">评论 <span v-if="page">{{ page.total }}</span></strong>
+      <strong v-if="!embedded" class="ds-label">评论 <span v-if="page">{{ page.total }}</span></strong>
       <div class="ds-seg" role="group" aria-label="评论排序">
         <button type="button" :aria-pressed="!state.latest" @click="onInteract.comments(bv, true, false)">热门</button>
         <button type="button" :aria-pressed="state.latest" @click="onInteract.comments(bv, true, true)">最新</button>
       </div>
       <DsIconButton icon="refresh" label="刷新评论" @click="onInteract.load('', true)" />
-      <DsIconButton :button-ref="element => { closeButton = element; }" icon="close" label="收起评论" @click="close" />
+      <DsIconButton v-if="!embedded" :button-ref="element => { closeButton = element; }" icon="close" label="收起评论" @click="close" />
     </header>
     <div :key="String(state.latest)" class="comment-scroll" tabindex="0" @scroll="scroll">
       <CommentItem v-for="item in page?.items" :key="item.id" v-bind="shared" :item="item"

@@ -5,7 +5,7 @@ import type { PillEvent, SearchTab } from "../features/search/header-search-stat
 import { clearSavedSearchHistory } from "../features/search/search.ts";
 import { playBvId, queueVideoNext } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, openSettings } from "../features/settings/appearance.ts";
-import { isMobile } from "../platform/viewport.ts";
+import { isMobile, isTouch } from "../platform/viewport.ts";
 import { writeSearchDraft } from "../platform/draft-ports.ts";
 import { isBvId } from "../shared/track-utils.ts";
 import { pageCallbacks } from "./root-controls.ts";
@@ -130,13 +130,15 @@ function initializeDiscoveryHeader(): void {
     const recommendationFailed = lastRecommendationLoading && !state.home.recommendationLoading && state.home.recommendationError;
     lastRecommendationLoading = state.home.recommendationLoading;
     const feedBusy = Object.values(state.home.feed).some(feed => feed.busy);
-    const feedFailed = lastFeedBusy && !feedBusy && Object.values(state.home.feed).some(feed => feed.notice);
+    // 栏目页已有错误和重试，其他来源的失败仍要能从这里重试。
+    const shownFeed = isTouch() && view === "home" ? state.home.view.section : null;
+    const feedFailed = lastFeedBusy && !feedBusy && Object.entries(state.home.feed).some(([key, feed]) => key !== shownFeed && feed.notice);
     lastFeedBusy = feedBusy;
     const feedback = state.playbackMessages.status;
     let pill: PillEvent | null | undefined;
     if (newResume) {
       lastPlaybackLoading = false;
-      pill = { kind: "resume", text: state.playbackSession.lastEmittedTrackIdentity ? "点击继续播放" : "已恢复上次播放", duration: 6000, action: "resume" };
+      pill = isTouch() ? null : { kind: "resume", text: state.playbackSession.lastEmittedTrackIdentity ? "点击继续播放" : "已恢复上次播放", duration: 6000, action: "resume" };
     } else if (recommendationFailed) {
       pill = { kind: "warning", text: "推荐生成失败，详情见 AI 推荐", duration: 6000, action: "ai-settings" };
     } else if (resume && state.header.pill?.kind === "resume") {
@@ -157,7 +159,8 @@ function initializeDiscoveryHeader(): void {
           const fromLoading = lastPlaybackLoading;
           lastPlaybackLoading = false;
           if (fromLoading || state.header.pill?.kind === "loading") {
-            pill = { kind: "success", text: "开始播放", duration: 1800 };
+            // 触屏播放条已经切到暂停图标，不再用小岛重复播报。
+            pill = isTouch() ? null : { kind: "success", text: "开始播放", duration: 1800 };
           }
         } else {
           lastPlaybackLoading = false;

@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { shallowRef, watch } from "vue";
+import { isTouch } from "../../../platform/viewport.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { HomeSnapshot } from "../../../store/app-state.ts";
 import type { SettingsControls } from "../settings-controls.ts";
+import type { DynamicBackgroundPresentation } from "../dynamic-background.ts";
 import { settingsCategories as categories } from "../settings-categories.ts";
 import type { SettingsCategory, SettingsSnapshot } from "../settings-state.ts";
 import type { SettingsCallbacks } from "../root-settings.ts";
@@ -30,13 +33,18 @@ const props = defineProps<{
   update: HomeSnapshot["update"];
   aiConfigured?: boolean;
   account?: AccountSnapshot;
-  /** 宽版式里「我的」一直留在左边，右边是选中的分类。 */
+  dynamic?: DynamicBackgroundPresentation;
+  /** 平板里「我的」一直留在左边，右边是选中的分类。 */
   split?: boolean;
 }>();
 
 function currentCategory(): SettingsCategory {
   return props.state.session.activeCategory ?? "appearance";
 }
+
+// 例如选完壁纸后切到 AI 页，不能在另一份表单下面继续显示「背景已保存」。
+const noticeCategory = shallowRef<SettingsCategory>();
+if (isTouch()) watch(() => props.appearanceStatus, () => { noticeCategory.value = currentCategory(); }, { flush: "sync" });
 
 function currentMeta() {
   return categories.find(item => item.id === currentCategory()) ?? categories[0];
@@ -67,7 +75,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
 }
 </script>
 <template>
-  <div class="settings-page" :class="{ 'is-mobile-detail': state.session.mobileDetailOpen }">
+  <div class="settings-page" :class="{ 'is-mobile-detail': state.session.mobileDetailOpen, 'is-split': split }">
     <div v-if="$slots.mobile && (split || !state.session.mobileDetailOpen)" class="settings-me"><slot name="mobile" /></div>
     <header class="settings-page-head">
       <div class="settings-page-head-start">
@@ -152,7 +160,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
           aria-labelledby="settings-tab-appearance"
           :hidden="currentCategory() !== 'appearance'"
         >
-          <SettingsAppearanceSection :state="state" :model="model" :callbacks="callbacks" />
+          <SettingsAppearanceSection :state="state" :model="model" :callbacks="callbacks" :artwork="dynamic?.artworks?.[dynamic.front]?.dataUrl" />
         </section>
 
         <section
@@ -236,7 +244,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
           <SettingsAboutSection :update="update" :callbacks="callbacks" />
         </section>
 
-        <p id="appearance-status" class="appearance-status ds-caption" role="status" aria-live="polite" :hidden="!appearanceStatus">{{ appearanceStatus }}</p>
+        <p id="appearance-status" class="appearance-status ds-caption" role="status" aria-live="polite" :hidden="!appearanceStatus || (noticeCategory !== undefined && noticeCategory !== currentCategory())">{{ appearanceStatus }}</p>
       </div>
     </div>
   </div>

@@ -148,9 +148,9 @@ function sizeCoverCanvas(canvas: HTMLCanvasElement, width: number, height: numbe
 type OklabCell = { weight: number; lightness: number; a: number; b: number };
 type PaletteCandidate = { lightness: number; a: number; b: number; chroma: number; hue: number; score: number; key: number };
 
-function coverPalette(pixels: Uint8ClampedArray | Uint8Array, width?: number, height?: number): PaletteCandidate[] {
+function extractDominantColor(pixels: Uint8ClampedArray | Uint8Array, width?: number, height?: number): PaletteCandidate | null {
   const pixelCount = Math.floor(pixels.length / 4);
-  if (pixelCount === 0) return [];
+  if (pixelCount === 0) return null;
   const explicit = width !== undefined && height !== undefined && width > 0 && height > 0;
   const sampleWidth = explicit ? Math.floor(width ?? 0) : Math.max(1, Math.round(Math.sqrt(pixelCount)));
   const sampleHeight = explicit ? Math.floor(height ?? 0) : sampleWidth;
@@ -181,7 +181,7 @@ function coverPalette(pixels: Uint8ClampedArray | Uint8Array, width?: number, he
       cells.set(key, cell);
     }
   }
-  if (!totalWeight || validWeight / totalWeight < LOW_CHROMA_RATIO) return [];
+  if (!totalWeight || validWeight / totalWeight < LOW_CHROMA_RATIO) return null;
   const candidates: PaletteCandidate[] = [...cells.entries()].map(([key, cell]) => {
     const lightness = cell.lightness / cell.weight, a = cell.a / cell.weight, b = cell.b / cell.weight;
     const chroma = Math.sqrt(a * a + b * b);
@@ -192,18 +192,7 @@ function coverPalette(pixels: Uint8ClampedArray | Uint8Array, width?: number, he
       key,
     };
   }).sort((left, right) => right.score - left.score || left.lightness - right.lightness || left.a - right.a || left.b - right.b || left.key - right.key);
-  // 同色的亮面和阴影只占一席，忽略零星噪点。
-  const palette: PaletteCandidate[] = [];
-  for (const candidate of candidates) {
-    if (candidate.score < candidates[0].score * .02) break;
-    if (palette.every(color => hueDistance(color.hue, candidate.hue) >= 26)) palette.push(candidate);
-    if (palette.length === 3) break;
-  }
-  return palette;
-}
-
-function extractDominantColor(pixels: Uint8ClampedArray | Uint8Array, width?: number, height?: number): PaletteCandidate | null {
-  return coverPalette(pixels, width, height)[0] ?? null;
+  return candidates[0];
 }
 
 /** 跨窗载荷仍只传一个代表色和整张底图。 */
@@ -217,7 +206,7 @@ function extractDynamicPalette(pixels: Uint8ClampedArray | Uint8Array, width?: n
   return dominantPalette(extractDominantColor(pixels, width, height));
 }
 
-type FieldScheme = "light" | "dark" | "main";
+type FieldScheme = "light" | "dark" | "main" | "dynamic";
 /** 封面缩成 36×23 的网格再算颜色，放大由 paintField 完成。 */
 const GRID_WIDTH = 36, GRID_HEIGHT = 23;
 /** 沉浸页的明度下限、上限，彩度倍率、上限。 */
@@ -228,8 +217,8 @@ const FIELD_WARMTH = { light: [.0004, .003], dark: [0, 0] } as const;
 type FieldSize = Readonly<{ width: number; height: number }>;
 
 /** 长乘宽的盒式模糊，纵向半径按画面比例收小。 */
-function blurField(channel: Float32Array, { width, height }: FieldSize, radius: number): Float32Array {
-  const pass = new Float32Array(channel.length), output = new Float32Array(channel.length), vertical = Math.max(1, Math.round(radius * .7));
+function blurField(channel: Float32Array, { width, height }: FieldSize, radius: number, vertical = Math.max(1, Math.round(radius * .7))) {
+  const pass = new Float32Array(channel.length), output = new Float32Array(channel.length);
   const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     let sum = 0;
@@ -270,30 +259,35 @@ function paintField(lab: readonly Float32Array[], from: FieldSize, to: FieldSize
   }
 }
 
-/** 三团颜色在 OKLab 中按距离混合，权重归一化，边角和中心一样不透底。 */
-function paintDynamicField(palette: PaletteCandidate[], output: Uint8ClampedArray, to: FieldSize): void {
-  const tones = palette.map(({ a, b, chroma }) => {
-    // 黄色压暗后偏绿，稍微转暖。
-    const hue = Math.atan2(b, a), warm = Math.max(0, Math.min(1, (hue - .75) / .55, (2.05 - hue) / .5));
-    const turned = hue - Math.max(0, hue - .85) * .75 * warm, c = Math.min(.08, chroma) * (1 - .38 * warm);
-    return [Math.cos(turned) * c, Math.sin(turned) * c];
-  });
-  const [primary = [0, 0], secondary = primary, third = primary.map(c => c * .55)] = tones;
-  const size = { width: GRID_WIDTH, height: GRID_HEIGHT };
-  const lab = [0, 1, 2].map(() => new Float32Array(size.width * size.height));
-  for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
-    const i = y * size.width + x, u = x / (size.width - 1), v = y / (size.height - 1);
-    const weight = (cx: number, cy: number) => Math.exp(-7 * ((u - cx) ** 2 + (v - cy) ** 2));
-    const p = weight(.17, .2), s = weight(.84, .58), t = weight(.24, .91), sum = p + s + t;
-    lab[0][i] = (.32 * p + .335 * s + .261 * t) / sum;
-    for (const k of [0, 1]) lab[k + 1][i] = (primary[k] * p + secondary[k] * s + third[k] * t) / sum;
+/** 整张封面共用一个彩度倍率，彩色自然淡到灰色，不在低彩度区域重新归一化。 */
+function paintDynamicField(grid: Uint8ClampedArray, size: FieldSize, output: Uint8ClampedArray, to: FieldSize, immersive = false): void {
+  const radius = Math.max(1, Math.round(size.width / 9)), vertical = Math.max(1, Math.round(size.height / 8));
+  const blur = (channel: Float32Array) => blurField(channel, size, radius, vertical);
+  const [levels, a, b] = fieldLab(grid).map(channel => blur(blur(blur(channel))));
+  const min = Math.min(...levels), span = Math.max(...levels) - min;
+  let peak = 0;
+  for (let i = 0; i < levels.length; i++) peak = Math.max(peak, Math.hypot(a[i], b[i]));
+  // 灰阶转到 OKLab 有浮点残差。给 sRGB 取整和抖动留一点余量。
+  const gain = peak < 1e-6 ? 0 : Math.min(2.2, .082 / peak);
+  for (let i = 0; i < levels.length; i++) {
+    const y = Math.floor(i / size.width) / (size.height - 1);
+    // 纯色图也留出由上到下的明暗层次，正常封面沿用原本的明暗分布。
+    const l = (levels[i] - min + Math.max(0, .2 - span) * (1 - y)) / Math.max(.2, span);
+    levels[i] = immersive ? .315 + .107 * l : .289 + .067 * l;
+    // 黄色压暗后容易偏绿。以金黄和柠檬黄之间为中心平滑转暖，向橙、绿两侧衰减。
+    const hue = Math.atan2(b[i], a[i]);
+    const warmth = Math.max(0, 1 - ((hue * 180 / Math.PI - 100) / 34) ** 2) ** 2;
+    const angle = hue - warmth * Math.PI / 4;
+    const chroma = Math.hypot(a[i], b[i]) * gain * (1 - .46 * warmth);
+    a[i] = Math.cos(angle) * chroma;
+    b[i] = Math.sin(angle) * chroma;
   }
-  paintField(lab, size, to, output);
+  paintField([levels, a, b], size, to, output);
 }
 
 function renderCoverField(grid: Uint8ClampedArray, scheme: FieldScheme, output: Uint8ClampedArray, to: FieldSize): void {
-  if (scheme === "main") return paintDynamicField(coverPalette(grid, GRID_WIDTH, GRID_HEIGHT), output, to);
   const count = GRID_WIDTH * GRID_HEIGHT, size = { width: GRID_WIDTH, height: GRID_HEIGHT };
+  if (scheme === "main" || scheme === "dynamic") return paintDynamicField(grid, size, output, to, scheme === "dynamic");
   const lab = fieldLab(grid).map(channel => blurField(blurField(blurField(channel, size, 4), size, 4), size, 4));
   const [low, high, gain, cap] = FIELD_RANGE[scheme], warmth = FIELD_WARMTH[scheme];
   const darkest = Math.min(...lab[0]), span = Math.max(.12, Math.max(...lab[0]) - darkest);
@@ -448,7 +442,8 @@ function initializeDynamicBackground() {
           if (ticket !== version || (!active && !pendingTheme)) return;
           try {
             const canvas = document.createElement("canvas");
-            const { width: sampleWidth, height: sampleHeight } = sampleDimensions(image.naturalWidth, image.naturalHeight);
+            const sample = sampleDimensions(image.naturalWidth, image.naturalHeight);
+            const sampleWidth = Math.max(2, sample.width), sampleHeight = Math.max(2, sample.height);
             sizeCoverCanvas(canvas, sampleWidth, sampleHeight);
             const context = canvas.getContext("2d", { willReadFrequently: true });
             if (!context) {
@@ -457,11 +452,11 @@ function initializeDynamicBackground() {
             }
             context.imageSmoothingQuality = "high";
             context.drawImage(image, 0, 0, sampleWidth, sampleHeight);
-            const colors = coverPalette(context.getImageData(0, 0, sampleWidth, sampleHeight).data, sampleWidth, sampleHeight);
-            const palette = dominantPalette(colors[0] ?? null);
+            const grid = context.getImageData(0, 0, sampleWidth, sampleHeight).data;
+            const palette = extractDynamicPalette(grid, sampleWidth, sampleHeight);
             sizeCoverCanvas(canvas, MAIN_FIELD.width, MAIN_FIELD.height);
             const output = context.createImageData(MAIN_FIELD.width, MAIN_FIELD.height);
-            paintDynamicField(colors, output.data, MAIN_FIELD);
+            paintDynamicField(grid, { width: sampleWidth, height: sampleHeight }, output.data, MAIN_FIELD);
             context.putImageData(output, 0, 0);
             const dataUrl = canvas.toDataURL();
             const generatedArtwork = new Image();

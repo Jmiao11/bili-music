@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import Icon from "../../../app/components/Icon.vue";
-import { isAndroid } from "../../../platform/viewport.ts";
+import { isAndroid, isTouch } from "../../../platform/viewport.ts";
 import type { PageCallbacks } from "../../../app/root-controls.ts";
 import type { ShellProjection } from "../../../app/shell-projection.ts";
 import DsHit from "../../../shared/DsHit.vue";
@@ -13,7 +13,8 @@ import { settingsCategories, settingsThemes } from "../../settings/settings-cate
 import { ACCENT_COLORS, type SettingsCategory } from "../../settings/settings-state.ts";
 
 /** 手机的「我的」：账号、常用数字、六类设置和各自当前的值。快捷键只有桌面能用，不列。 */
-const props = defineProps<{ snapshot: ApplicationSnapshot; sync: ShellProjection["sync"]; callbacks: PageCallbacks; settings: SettingsCallbacks; onAccount: () => void; /** 宽版式右边正显示的分类。 */ selected?: SettingsCategory }>();
+const props = defineProps<{ snapshot: ApplicationSnapshot; sync: ShellProjection["sync"]; callbacks: PageCallbacks; settings: SettingsCallbacks; onAccount: () => void; wide?: boolean; /** 平板右边正显示的分类。 */ selected?: SettingsCategory }>();
+const touch = isTouch();
 const account = computed(() => props.snapshot.account);
 const profile = computed(() => account.value.status === "authenticated" ? account.value.profile : null);
 const avatarFailed = ref(false);
@@ -31,7 +32,10 @@ const numbers = computed(() => [
 const categories = settingsCategories.filter(category => category.id !== "shortcuts");
 function current(id: SettingsCategory): string {
   const { settings, home } = props.snapshot;
-  if (id === "appearance") return `${settingsThemes.find(theme => theme.id === settings.theme)?.label ?? "深色"} · ${ACCENT_COLORS[settings.accentColor].label}`;
+  if (id === "appearance") {
+    const theme = settingsThemes.find(item => item.id === settings.theme)?.label ?? "深色";
+    return touch ? theme : `${theme} · ${ACCENT_COLORS[settings.accentColor].label}`;
+  }
   if (id === "playback") return audioQualityOptions[settings.audioQuality].label;
   if (id === "ai") return home.aiHasKey ? "已配置" : "没有配置";
   if (id === "sync") return props.sync.configured ? props.sync.text.replace("已同步 · ", "") : "没有开启";
@@ -40,7 +44,7 @@ function current(id: SettingsCategory): string {
 }
 </script>
 <template>
-  <h1 class="ds-page-title">我的</h1>
+  <h1 class="ds-page-title">{{ wide ? "设置" : "我的" }}</h1>
   <section class="me-account">
     <DsHit :label="profile ? `个人中心，${profile.uname}` : waiting ? '已登录 B 站' : '登录 B 站'" @click="onAccount" />
     <span class="me-avatar" aria-hidden="true">
@@ -50,18 +54,20 @@ function current(id: SettingsCategory): string {
     <span class="me-account-copy"><strong class="ds-section">{{ profile?.uname ?? (waiting ? "已登录 B 站" : "登录 B 站") }}</strong><small class="ds-caption">{{ accountNote }}</small></span>
     <Icon name="enter" />
   </section>
-  <ul class="me-numbers">
+  <ul v-if="!selected" class="me-numbers">
     <li v-for="item in numbers" :key="item.label"><strong class="ds-section">{{ item.value }}</strong><small class="ds-caption">{{ item.label }}</small><DsHit :label="`${item.label}，${item.value}`" @click="item.open()" /></li>
   </ul>
-  <h2 class="ds-section me-heading">设置</h2>
-  <ul class="me-settings">
+  <h2 v-if="!touch" class="ds-section me-heading">设置</h2>
+  <ul class="me-settings" aria-label="设置分类">
     <li v-for="item in categories" :key="item.id" :class="{ 'is-selected': item.id === selected }">
       <Icon :name="item.icon" />
-      <span class="me-setting-copy"><strong class="ds-body-strong">{{ item.label }}</strong><small class="ds-caption">{{ item.subtitle }}</small></span>
+      <span class="me-setting-copy"><strong class="ds-body-strong">{{ item.label }}</strong><small v-if="!touch" class="ds-caption">{{ item.subtitle }}</small></span>
       <i v-if="item.id === 'about' && snapshot.home.update.version" class="me-dot"></i>
-      <small class="ds-caption">{{ current(item.id) }}</small>
-      <Icon name="enter" />
-      <DsHit :label="`${item.label}，${current(item.id)}`" :data-settings-category="item.id" @click="settings.selectCategory(item.id, true)" />
+      <template v-if="!selected">
+        <small class="ds-caption">{{ current(item.id) }}</small>
+        <Icon name="enter" />
+      </template>
+      <DsHit :label="`${item.label}，${current(item.id)}`" :current="item.id === selected" :data-settings-category="item.id" @click="settings.selectCategory(item.id, true)" />
     </li>
   </ul>
 </template>

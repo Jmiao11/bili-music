@@ -8,7 +8,8 @@ import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/roo
 import { clearTrackSelection, installTrackSelection, readTrackSelection } from "../features/tracks/track-selection.ts";
 import { readApplicationStore } from "../store/application-store.ts";
 import {finishPagesTransition} from "../features/pages/pages-view.ts";
-import { initializeMobileRoutes } from "./mobile-routes.ts";
+import { isTouch } from "../platform/viewport.ts";
+import { closeTopLayer, initializeMobileRoutes } from "./mobile-routes.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
 import { installSettingsCallbacks, installSyncCompletedCallback } from "../features/settings/root-settings.ts";
 import { readHomeHintDraft, readSearchDraft, writeSearchDraft } from "../platform/draft-ports.ts";
@@ -368,6 +369,11 @@ window.addEventListener("keydown", (event) => {
   if (onSearchHistoryKey(event)) return;
   onSearchFilterKey(event, pageCallbacks);
   if (event.key === "Escape") {
+    // 播放页上的返回先处理可见层，不能被底下的列表选中项吃掉。
+    if (isTouch() && getApplicationStore().getState().playbackDisplay.presentation.immersiveOpen) {
+      if (!event.defaultPrevented && closeTopLayer()) event.preventDefault();
+      return;
+    }
     if (pagesModal?.classList.contains("is-open")) {
       event.preventDefault();
       closePagesModal();

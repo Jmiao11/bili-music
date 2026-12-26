@@ -17,7 +17,7 @@ type MobileTab = "home" | "search" | "library" | "me";
 type Page = { key: string; title: string; collection?: ApplicationSnapshot["collection"]; copy: HTMLElement | null; scroll: readonly Scroll[] };
 /** 连同当时的宽和内容高度一起记，换了版式再回来按比例算。 */
 type Scroll = readonly [index: number, top: number, left: number, width: number, height: number];
-type MobilePresentation = Readonly<{ /** 宽版式：标签在侧边，内容用多列和分栏。 */ wide: boolean; tab: MobileTab; depth: number; title: string; parent: string; /** 内容已经滚到返回栏下面。 */ scrolled: boolean; stuck: boolean }>;
+type MobilePresentation = Readonly<{ /** 宽版式：标签在侧边，内容用多列和分栏。 */ wide: boolean; settingsSplit: boolean; tab: MobileTab; depth: number; title: string; parent: string; /** 内容已经滚到返回栏下面。 */ scrolled: boolean; stuck: boolean }>;
 type Intent = Readonly<{ kind: "back" | "tab"; from?: number; speed?: number }>;
 
 const tabNames: Record<MobileTab, string> = { home: "首页", search: "搜索", library: "资料库", me: "我的" };
@@ -93,8 +93,11 @@ function copyPage(page: HTMLElement): HTMLElement {
   return copy;
 }
 
-/** 宽版式里「我的」和它的设置分类左右并排，是同一页，中间不推入也不多退一次。 */
-const joined = (stack: readonly Page[]): boolean => !isNarrow() && topOf(stack).key.startsWith("settings:") && stack.at(-2)?.key === "me";
+/** 平板从竖屏就能并排显示分类和内容，和 tablet.css 一样从 600px 开始。 */
+const splitSettings = () => isTouch() && window.innerWidth >= 600;
+let settingsSplit = false, wide = false;
+const categorySwap = (from: string, to: string): boolean => settingsSplit && from.startsWith("settings:") && to.startsWith("settings:");
+const joined = (stack: readonly Page[]): boolean => settingsSplit && topOf(stack).key.startsWith("settings:") && stack.at(-2)?.key === "me";
 
 /* ---- 推入和返回：1 是上面那页完全盖住，0 是完全移开 ---- */
 /** bar 是返回栏：和没有返回栏的最上层之间来回时，它跟着手指淡入淡出。 */
@@ -138,7 +141,7 @@ function beforeMobileRender(state: ApplicationSnapshot): void {
     const page = livePage(), top = shownPage ?? topOf(stacks[tab]);
     // 合集关掉以后内容就没了，留下离开那一刻的，不是刚打开时的。
     if (top.collection && before?.collection.active) top.collection = before.collection;
-    if (page) leavingPage = { page: top, copy: navIntent?.kind === "tab" ? null : copyPage(page), scroll: readScroll(page) };
+    if (page) leavingPage = { page: top, copy: navIntent?.kind === "tab" || categorySwap(top.key, key) ? null : copyPage(page), scroll: readScroll(page) };
     queueMicrotask(settle);
   }
   shownKey = key;
@@ -165,7 +168,7 @@ function settle(): void {
     // 想回的那页可能已经没了（歌单被删），以实际停下的为准。
     if (top.key !== shownKey) Object.assign(top, newPage(shownKey, state));
     if (page) applyScroll(page, top.scroll);
-    if (isNarrow() || !old.page.key.startsWith("settings:") || top.key !== "me") animateBack(old, page, how?.from ?? 1, how?.speed ?? 0);
+    if (!settingsSplit || !old.page.key.startsWith("settings:") || top.key !== "me") animateBack(old, page, how?.from ?? 1, how?.speed ?? 0);
     top.copy = null;
   } else if (shownKey === old.page.key) {
     return;
@@ -178,12 +181,13 @@ function settle(): void {
     rest();
   } else {
     // 并排时在左边换一个分类，右边直接换，不越叠越深。
-    if (joined(stack) && shownKey.startsWith("settings:")) stack.pop();
+    const switchingCategory = categorySwap(old.page.key, shownKey);
+    if (switchingCategory) stack.pop();
     const gone = old.page.key.startsWith("playlist:") && !state.library.playlists.some(playlist => `playlist:${playlist.id}` === old.page.key);
     if (gone && stack.length > 1) stack.pop();
     else Object.assign(old.page, { copy: old.copy, scroll: old.scroll });
     stack.push(newPage(shownKey, state));
-    if (page && joined(stack)) {
+    if (page && (switchingCategory || joined(stack))) {
       rest();
       for (const body of page.querySelectorAll<HTMLElement>(".settings-body")) body.scrollTop = 0;
     } else if (page) {
@@ -222,11 +226,28 @@ function open(page: Page, how: Intent): void {
 function mobileBack(from = 1, speed = 0): boolean {
   const stack = stacks[tab];
   if (!navActive) return false;
+  const focus = document.activeElement;
+  if (focus instanceof HTMLElement && focus.matches(".ai-help-trigger")) {
+    focus.blur();
+    if (pageMotion) slide.to(1, 0);
+    return true;
+  }
   if (joined(stack)) stack.pop();
   if (stack.length < 2) return false;
   stack.pop();
   open(topOf(stack), { kind: "back", from, speed });
   return true;
+}
+
+/** 横屏侧栏的歌单、喜欢和最近播放都直达资料库下一级，来回点不累加返回层数。 */
+function showSidebarPage(key: string): void {
+  if (key === "home" || key === "search") return showMobileTab(key);
+  if (key === shownKey) return;
+  tab = "library";
+  const stack = stacks.library;
+  stack.length = 1;
+  if (key !== "library") stack.push(newPage(key, latestState ?? undefined));
+  open(topOf(stack), { kind: "tab" });
 }
 
 /** 点标签：换一格；已经在这一格就先回最上层，再点回到顶部。 */
@@ -316,9 +337,9 @@ function install(host: HTMLElement): () => void {
 /** 每次渲染后调用一次即可；电脑的宽窗口返回空。 */
 function readMobile(): MobilePresentation | null {
   if (!navActive) return null;
-  const full = stacks[tab], stack = joined(full) ? full.slice(0, -1) : full, depth = stack.length, top = topOf(stack), wide = !isNarrow();
+  const full = stacks[tab], stack = joined(full) ? full.slice(0, -1) : full, depth = stack.length, top = topOf(stack);
   const title = latestState && depth > 1 ? titleOf(top.key, latestState) : top.title, parent = stack.at(-2)?.title ?? "";
-  if (navView?.wide !== wide || navView.tab !== tab || navView.depth !== depth || navView.title !== title || navView.parent !== parent || navView.scrolled !== barScrolled || navView.stuck !== barStuck) navView = { wide, tab, depth, title, parent, scrolled: barScrolled, stuck: barStuck };
+  if (navView?.wide !== wide || navView.settingsSplit !== settingsSplit || navView.tab !== tab || navView.depth !== depth || navView.title !== title || navView.parent !== parent || navView.scrolled !== barScrolled || navView.stuck !== barStuck) navView = { wide, settingsSplit, tab, depth, title, parent, scrolled: barScrolled, stuck: barStuck };
   return navView;
 }
 
@@ -326,6 +347,8 @@ function readMobile(): MobilePresentation | null {
 function installMobileNav(read: () => ApplicationSnapshot, handlers: { open(page: Readonly<Page>): void; leave(): void }): void {
   openPage = handlers.open;
   function sync(): void {
+    settingsSplit = splitSettings();
+    wide = !isNarrow();
     // 触屏系统始终用这套导航，跨过分界只换版式。
     if (navActive === isMobile()) { if (navActive) { rest(); refreshPresentation(); } return; }
     navActive = !navActive;
@@ -344,9 +367,15 @@ function installMobileNav(read: () => ApplicationSnapshot, handlers: { open(page
     if (host) releaseGestures = install(host);
   }
   watchNarrow(sync);
-  if (isTouch()) { syncTextScale(); watchResize(resized); }
+  if (isTouch()) {
+    syncTextScale();
+    watchResize(() => {
+      if (settingsSplit !== splitSettings()) sync();
+      resized();
+    });
+  }
   sync();
 }
 
-export { beforeMobileRender, installMobileNav, mobileBack, readMobile, showMobileTab };
+export { beforeMobileRender, installMobileNav, mobileBack, readMobile, showMobileTab, showSidebarPage };
 export type { MobilePresentation, MobileTab };

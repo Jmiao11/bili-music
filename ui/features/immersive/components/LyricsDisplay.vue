@@ -19,6 +19,7 @@ const props = defineProps<{
   playing: boolean;
   /** 评论盖在歌词的位置。写在里面而不是在外面用 v-show：带指令的组件每次报时都会整个重画。 */
   covered: boolean;
+  onExpand?: () => void;
 }>();
 
 const hasSyncedLyrics = computed(() => props.model.lines.length > 0);
@@ -85,6 +86,7 @@ function distanceBand(index: number): string {
 }
 
 function handleLineActivate(index: number): void {
+  if (props.onExpand) return props.onExpand();
   if (props.model.full && !props.model.tapCalibrateMode) return;
   props.callbacks.seekLyricLine(index);
 }
@@ -125,6 +127,7 @@ const vSync = {};
         'is-hidden-by-panel': model.matchPanelOpen,
       }"
       aria-label="歌词"
+      :onClick="onExpand && !isEmpty ? onExpand : undefined"
     >
       <div
         id="lyrics-lines"
@@ -150,7 +153,7 @@ const vSync = {};
           :data-distance="distanceBand(index)"
           :role="(!model.full || model.tapCalibrateMode) ? 'button' : undefined"
           :tabindex="(!model.full || model.tapCalibrateMode) ? 0 : undefined"
-          @click="handleLineActivate(index)"
+          @click.stop="handleLineActivate(index)"
           @keydown.enter.prevent="handleLineActivate(index)"
           @keydown.space.prevent="handleLineActivate(index)"
         >

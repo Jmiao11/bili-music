@@ -9,8 +9,8 @@
 }
 /* 完全展开后底层不再绘制；窗口按钮和拖动区留在最上面。 */
 body:has(#immersive-player.is-open:not(.is-moving)) #app :is(.app-shell, #result) { opacity: 0; }
-/* 手机上队列抽屉可以从播放页打开，盖在它上面。 */
-@media (min-width: 761px) { body:has(#immersive-player.is-open:not(.is-moving)) #app #queue-drawer { visibility: hidden; } }
+/* 桌面抽屉与播放页互斥。 */
+@media (min-width: 761px) { body:has(#immersive-player.is-open:not(.is-moving)) #app #queue-drawer:not(.is-embedded) { visibility: hidden; } }
 body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
 #app:has(.app-shell.immersive-open) .window-titlebar { background: transparent; }
 
@@ -56,7 +56,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   &:not(.is-playing) .immersive-dim { opacity: 1; }
 
   /* ---- 展开中的封面：始终是最终尺寸，只动 transform 和 clip-path，图片不拉伸 ---- */
-  /* 起点 a 和落点 b 由 ImmersivePlayer 每帧写入。 */
+  /* 起点 a 和落点 b 由 ImmersivePlayer 测量。 */
   & .immersive-hero {
     --w: calc(var(--aw) + (var(--bw) - var(--aw)) * var(--imm-v));
     --h: calc(var(--ah) + (var(--bh) - var(--ah)) * var(--imm-v));
@@ -574,8 +574,10 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     & :is(.lyrics-pane, .bili-comments) { width: min(100%, 560px); min-height: 0; }
     & .bili-comments { min-height: 55dvh; }
   }
+}
 
-  /* ---- 手机：一张封面、两句歌词，下面四行越往下越轻。
+:root #app #immersive-player:not(.uses-panels) {
+  /* ---- 电脑窄窗：一张封面、两句歌词，下面四行越往下越轻。
      展开、收起和歌词展开由 ImmersivePlayer 直接写 transform、opacity 和 clip-path，这里只写停稳后的位置 ---- */
   @media (max-width: 760px) {
     --lyric-size: calc(var(--ds-font-lyric) * var(--cap, 1));
@@ -691,6 +693,9 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     & :is(.immersive-brief, .immersive-picture-tools, .stage-title) { display: none; }
     &[data-tier="full"] .lyrics-pane, &[data-tier="full"].has-video .lyrics-pane { top: 46vh; }
   }
+}
+
+:root #app #immersive-player {
   @media (min-width: 761px) and (pointer: coarse) {
     & :is(.ds-btn, .ds-ib, .bili-actions button, .ds-seg button, .comment-item footer button, .immersive-byline button.ds-chip, .lyrics-candidate-row) { min-height: var(--ds-touch); }
     & .ds-ib { min-width: var(--ds-touch); }

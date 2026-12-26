@@ -19,7 +19,7 @@ import type { PlaybackCallbacks, PlaybackControls } from "../root-playback.ts";
 import { compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackProgress } from "../playback-display-view.ts";
 import type { QueueDrawerView } from "../queue-drawer-view.ts";
 import type { queueDrawerCallbacks } from "../queue-drawer.ts";
-const props = defineProps<{ /** 手机：上滑展开播放页，左右滑切歌。 */ mobile?: boolean; drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks;mainWindowRefs:typeof mainWindowRefs; display: ApplicationSnapshot["playbackDisplay"]; settings: ApplicationSnapshot["playbackSettings"]; queue: ApplicationSnapshot["playbackQueue"]; controls: PlaybackControls; callbacks: PlaybackCallbacks; status: string; matched: ApplicationSnapshot["lyricsDisplay"]["resolvedTrack"] }>();
+const props = defineProps<{ /** 手机：上滑展开播放页，左右滑切歌。 */ mobile?: boolean; resume?: boolean; drawer:QueueDrawerView; drawerCallbacks:typeof queueDrawerCallbacks;mainWindowRefs:typeof mainWindowRefs; display: ApplicationSnapshot["playbackDisplay"]; settings: ApplicationSnapshot["playbackSettings"]; queue: ApplicationSnapshot["playbackQueue"]; controls: PlaybackControls; callbacks: PlaybackCallbacks; status: string; matched: ApplicationSnapshot["lyricsDisplay"]["resolvedTrack"] }>();
 const barStyle = computed(() => ({ "--dir": trackDirection(props.queue) }));
 const timeline = () => projectPlaybackProgress(props.display);
 const entry = () => props.queue.queue[props.queue.currentIndex];
@@ -113,7 +113,7 @@ onUnmounted(() => { stopDrag?.(); slide.set(0); });
             </span>
           </label>
           <DsIconButton id="previous-button" size="sm" label="上一首" @click="markBackwards(); callbacks.previous()"><Icon name="previous" size="lg" /></DsIconButton>
-          <DsIconButton id="play-pause-button" :button-ref="mainWindowRefs.resumePlayPauseButton" class="player-play" :data-playing="playing()" :label="display.buttonPlaying ? '暂停' : '播放'" @click="callbacks.toggle()"><Icon :key="String(display.buttonPlaying)" name="play" :active="display.buttonPlaying" class="ds-icon-swap" size="2xl" /></DsIconButton>
+          <DsIconButton id="play-pause-button" :button-ref="mainWindowRefs.resumePlayPauseButton" class="player-play" :data-playing="playing()" :label="display.buttonPlaying ? '暂停' : resume ? '继续播放' : '播放'" @click="callbacks.toggle()"><Icon :key="String(display.buttonPlaying)" name="play" :active="display.buttonPlaying" class="ds-icon-swap" size="2xl" /></DsIconButton>
           <DsIconButton id="next-button" size="sm" label="下一首" @click="callbacks.next()"><Icon name="next" size="lg" /></DsIconButton>
           <DsIconButton id="loop-mode-button" size="sm" :data-loop-mode="controls.loopMode" :label="controls.loopLabel ?? '循环方式'" :class="{ 'is-active': controls.loopActive }" @click="callbacks.loop()"><Icon :key="controls.loopMode" name="loop" :active="controls.loopMode === 'single'" class="ds-icon-swap" /></DsIconButton>
         </div>

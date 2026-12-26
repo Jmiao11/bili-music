@@ -1,7 +1,8 @@
 import { installPageCallbacks, pageCallbacks } from "../../app/root-controls.ts";
 import { clearSavedSearchHistory } from "../search/search.ts";
 import { installSettingsCallbacks, initializeTrackColumnPreferences, notifySyncCompleted } from "./root-settings.ts";
-import { isAndroid } from "../../platform/viewport.ts";
+import { isAndroid, isTouch } from "../../platform/viewport.ts";
+import { mobileBack, showMobileTab, showSidebarPage } from "../../app/mobile-nav.ts";
 import { accountCallbacks } from "../account/account-port.ts";
 import { clearAiKeyDraft, clearSyncPasswordDraft, readAiKeyDraft, readSyncPasswordDraft } from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
@@ -456,10 +457,12 @@ let immersiveFrame: number | null = null;
 function openImmersive() {
   if (immersiveFrame !== null) return;
   const currentTrack = getApplicationStore().getState().playbackDisplay.currentTrack;
-  if (!currentTrack.hasCurrent && !playerAudio.currentSrc) {
+  if (!currentTrack.hasCurrent && !playerAudio.currentSrc && !(isTouch() && getApplicationStore().getState().playbackQueue.queue.length)) {
     setPlaybackStatus("请先从队列中选择一首歌曲。");
     return;
   }
+  // 触屏由弹簧画首帧，进度沿用播放条的同一份快照，无需先排出一版隐藏页面。
+  if (isTouch()) return getPlaybackDisplayActions().showImmersive(true);
   syncImmersiveTrack();
   getPlaybackDisplayActions().showImmersive();
   immersiveFrame = requestAnimationFrame(() => {
@@ -717,6 +720,7 @@ function startAppearance() {
 installPageCallbacks({ playlist: id => { setActiveView("playlists"); getApplicationStore().actions.library.choosePlaylist(id); } });
 for (const item of navItems) {
   item.addEventListener("click", () => {
+    if (isTouch()) return showSidebarPage(item.dataset.view === "playlists" ? "library" : item.dataset.view);
     const state = getApplicationStore().getState();
     if (item.dataset.view === "search" && state.settings.session.currentView === "search" && !state.collection.active) {
       pageCallbacks.refreshSearch();
@@ -954,6 +958,10 @@ window.addEventListener("keydown", (event) => {
     const state = getApplicationStore().getState();
     if (state.library.session.open || state.pages.modal !== null) return;
     if (state.settings.session.panelOpen) {
+      if (isTouch()) {
+        if (!mobileBack()) showMobileTab("home");
+        return;
+      }
       const mobile = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches;
       if (mobile && state.settings.session.mobileDetailOpen) {
         cancelShortcutRecording();

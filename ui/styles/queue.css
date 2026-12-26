@@ -18,7 +18,7 @@
 #queue-drawer > header > span { color: var(--ds-text-2); font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; }
 #queue-drawer .queue-clear { margin-inline-start: auto; }
 .queue-drawer-list { flex: 1; min-height: 0; margin: 0; padding: 0 var(--ds-space-2) var(--ds-space-2); overflow-y: auto; list-style: none; }
-.queue-drawer-list > li:not(.queue-group) { content-visibility: auto; contain-intrinsic-block-size: var(--track-height); }
+.queue-drawer-list > li:not(.queue-group) { content-visibility: var(--queue-visibility, auto); contain-intrinsic-block-size: var(--track-height); }
 
 /* ---- 一行 ---- */
 .queue-parent { position: relative; display: flex; align-items: center; height: var(--track-height); border-radius: var(--ds-radius-md); transition: background var(--ds-t-fast) var(--ds-ease); }
@@ -65,6 +65,63 @@
 .queue-clear-confirm { width: 100%; padding: var(--ds-space-5); border-radius: var(--ds-radius-xl); background: var(--ds-floating-base); box-shadow: var(--ds-shadow-pop), inset 0 0 0 1px var(--ds-line); }
 .queue-clear-confirm > h3 { margin: 0; color: var(--ds-text); font-size: var(--ds-font-title-sm); }
 .queue-clear-confirm > p { margin: var(--ds-space-2) 0 0; color: var(--ds-text-2); }
+
+/* 播放页里的队列。分段标题和合集成员各占半行，与 queueLayout 的单位相同。 */
+#queue-drawer.is-embedded {
+  --queue-inset: var(--gutter, var(--ds-space-6));
+  --queue-half: calc(var(--ds-row-mobile) / 2);
+  /* 只挂载窗口附近的行，浏览器再按单行高估算会把虚拟列表的占位压扁。 */
+  --queue-visibility: visible;
+}
+.is-embedded .queue-modes {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3) var(--queue-inset) var(--ds-space-1);
+}
+.is-embedded .queue-modes > .ds-btn {
+  min-width: var(--ds-touch);
+  min-height: var(--ds-touch);
+  padding-inline: var(--ds-space-3);
+  border-radius: var(--ds-radius-pill);
+  font-size: var(--button-text);
+  font-weight: var(--ds-weight-500);
+  white-space: nowrap;
+}
+.is-embedded .queue-modes > .ds-btn[aria-pressed="true"] { background: var(--ds-sel); color: var(--ds-ink); }
+.is-embedded .queue-modes > .queue-clear { padding-inline: var(--ds-space-1); }
+.is-embedded .queue-drawer-list { position: relative; padding-inline: var(--queue-inset); overflow-anchor: none; }
+.queue-section {
+  height: var(--queue-half);
+  margin: 0;
+  overflow: hidden;
+  line-height: var(--queue-half);
+  color: var(--ds-text-3);
+  font-size: var(--ds-font-caption);
+  font-weight: var(--ds-weight-500);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-embedded .queue-group > .queue-parent { height: var(--ds-row-mobile); }
+.is-embedded .queue-members > li { height: var(--queue-half); }
+.is-embedded .queue-track { padding-inline-start: 0; }
+.is-embedded .queue-text .queue-meta { display: flex; gap: var(--ds-space-1); }
+.is-embedded .queue-artist { overflow: hidden; text-overflow: ellipsis; }
+.is-embedded .queue-index:not(:has(.track-select-indicator)) { left: 0; }
+#queue-drawer.is-embedded .queue-parent.is-current:not(.is-selected) { background: none; }
+#queue-drawer.is-embedded .queue-parent.is-current .queue-title,
+.is-embedded .queue-like[aria-pressed="true"] { color: var(--ds-ink); }
+.is-embedded .queue-parent > .ds-ib { width: var(--ds-touch); height: var(--ds-touch); flex: none; }
+.is-embedded .queue-more[data-grip] { cursor: grab; touch-action: none; }
+.is-embedded:has(.track-batch-bar) .queue-modes { display: none; }
+@media (max-height: 480px) {
+  #app #queue-drawer.is-embedded .track-batch-bar { display: flex; flex-wrap: nowrap; gap: var(--ds-space-1); padding-block: 0 var(--safe-bottom); }
+  #app #queue-drawer.is-embedded .track-batch-count { font-size: var(--ds-font-caption); }
+  #app #queue-drawer.is-embedded .track-batch-controls { flex: 1; }
+  #app #queue-drawer.is-embedded .track-batch-controls > .ds-btn { min-height: var(--ds-touch); }
+}
+.queue-clear-backdrop.is-centered { position: fixed; z-index: var(--ds-z-window); border-radius: 0; }
+.queue-clear-backdrop.is-centered .queue-clear-confirm { max-width: 420px; max-height: 80dvh; overflow: auto; }
 
 @media (pointer: coarse) {
   #queue-drawer :is(.queue-more, .queue-remove, .queue-expand) { min-width: var(--ds-touch); min-height: var(--ds-touch); }

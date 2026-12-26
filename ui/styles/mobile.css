@@ -38,7 +38,7 @@ html:root {
   --page-start: var(--page-top);
   --page-end: calc(var(--player-height) + var(--ds-space-4));
   --fade-top: var(--safe-top);
-  --page-mask: linear-gradient(transparent max(0px, var(--fade-top) - 4px), var(--ds-thumb) calc(var(--fade-top) + 4px), var(--ds-thumb) calc(100% - var(--player-height) - var(--ds-space-4)), transparent calc(100% - var(--player-height) + var(--ds-space-6)));
+  --page-mask: linear-gradient(transparent max(0px, var(--fade-top) - 4px), var(--ds-thumb) calc(var(--fade-top) + 4px), var(--ds-thumb) calc(100% - var(--player-height) - var(--ds-space-4)), transparent calc(100% - var(--player-height) + var(--fade-tail, var(--ds-space-6))));
   -webkit-mask-image: var(--page-mask);
   mask-image: var(--page-mask);
   transition: --fade-top var(--ds-t-base) var(--ds-ease);
@@ -103,12 +103,12 @@ html:root {
 .main-panel > .view, .page-copies > .view { will-change: auto; }
 .page-copies > .view.is-top { z-index: var(--ds-z-drag); }
 
-/* 通知：浮在播放条上面，不挡标题。 */
+/* 窄窗通知。触屏系统的位置和小岛外观在 touch.css。 */
 #app .window-titlebar { position: fixed; z-index: var(--ds-z-window); inset: auto 0 calc(var(--player-height) + var(--ds-space-1)); display: grid; grid-template-columns: minmax(0, 1fr); height: auto; margin: 0; padding: 0 var(--ds-space-4); pointer-events: none; }
 /* 播放页打开时下半屏是按键，换到顶上。 */
-#app:has(#immersive-player.is-open) .window-titlebar { inset: calc(var(--safe-top) + 34px) 0 auto; }
+:root:not([data-touch]) #app:has(#immersive-player.is-open) .window-titlebar { inset: calc(var(--safe-top) + 34px) 0 auto; }
 /* 有带操作或出错的提示时，状态通知让开。 */
-:root:has(#immersive-player.is-open) #app .playback-notice { top: calc(var(--safe-top) + 34px); bottom: auto; right: var(--shell-inset); left: var(--shell-inset); width: fit-content; }
+:root:not([data-touch]):has(#immersive-player.is-open) #app .playback-notice { top: calc(var(--safe-top) + 34px); bottom: auto; right: var(--shell-inset); left: var(--shell-inset); width: fit-content; }
 #app:has(.playback-notice.is-visible) .window-titlebar,
 #app:has(.sheet-scrim, .settings-mask.is-open, [data-reka-popper-content-wrapper]) .window-titlebar { visibility: hidden; }
 #app .window-titlebar .window-titlebar-brand { grid-column: 1; justify-self: center; max-width: 100%; }
@@ -238,7 +238,7 @@ html:root {
 .playlist-create-actions { flex-wrap: nowrap; }
 
 /* ---- 我的 ---- */
-#view-settings > .settings-page:not(.is-mobile-detail) :is(.settings-page-head, .settings-layout) { display: none; }
+#view-settings > .settings-page:not(.is-split, .is-mobile-detail) :is(.settings-page-head, .settings-layout) { display: none; }
 .settings-me > h1 { margin: 0 0 var(--ds-space-3); color: var(--ds-text); }
 .me-account { position: relative; display: flex; align-items: center; gap: var(--ds-space-4); min-height: 88px; color: var(--ds-text-3); }
 .me-avatar { display: grid; flex: none; place-items: center; width: 64px; height: 64px; overflow: hidden; border-radius: var(--ds-radius-pill); background: var(--ds-hover); color: var(--ds-text-2); }
@@ -253,7 +253,7 @@ html:root {
 .me-settings { margin: 0; padding: 0; list-style: none; }
 .me-settings > li { position: relative; display: flex; align-items: center; gap: var(--ds-space-3); min-height: 66px; padding-block: 6px; color: var(--ds-text-2); }
 .me-settings > li + li::before { content: ""; position: absolute; inset: 0 0 auto 34px; height: 1px; background: var(--ds-line); }
-.me-settings > li > svg:last-of-type { --icon-size: var(--ds-space-4); margin-inline-start: -4px; color: var(--ds-text-3); }
+.me-settings > li > svg:last-of-type:not(:first-child) { --icon-size: var(--ds-space-4); margin-inline-start: -4px; color: var(--ds-text-3); }
 .me-setting-copy { display: grid; flex: 1; min-width: 0; }
 .me-setting-copy strong { color: var(--ds-text); font-weight: var(--ds-weight-500); }
 .me-setting-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -386,8 +386,8 @@ html:root {
 .search-idle { scrollbar-width: none; }
 #search-results { scrollbar-width: none; scrollbar-gutter: auto; }
 
-@media (max-width: 980px) {
-  /* ---- 设置分类页 ---- */
+/* ---- 电脑窄窗的设置分类页 ---- */
+:root:not([data-touch]) {
   .settings-page { display: block; }
   .settings-page.is-mobile-detail :is(.settings-page-head, .settings-nav, .settings-mobile-bar) { display: none; }
   .settings-layout { display: block; overflow: visible; }
@@ -406,7 +406,7 @@ html:root {
 @keyframes sheet-in { from { transform: translateY(100%); } }
 @keyframes sheet-out { from { transform: translateY(var(--from, 0px)); } to { transform: translateY(100%); } }
 @keyframes scrim-out { to { background: transparent; } }
-[data-reka-popper-content-wrapper]:has(> :is(.ds-menu, .ds-listbox)) {
+[data-reka-popper-content-wrapper]:has(> :is(.ds-menu:not(.is-anchored), .ds-listbox)) {
   position: fixed !important;
   inset: 0 !important;
   z-index: var(--ds-z-window) !important;
@@ -417,7 +417,7 @@ html:root {
   background: var(--ds-scrim);
   animation: ds-fade-in var(--ds-t-base) var(--ds-ease);
 }
-#app [data-reka-popper-content-wrapper] > .ds-menu, [data-reka-popper-content-wrapper] > :is(.ds-menu, .ds-listbox) {
+#app [data-reka-popper-content-wrapper] > .ds-menu:not(.is-anchored), [data-reka-popper-content-wrapper] > :is(.ds-menu:not(.is-anchored), .ds-listbox) {
   position: relative;
   width: 100%;
   min-width: 0;
@@ -435,7 +435,7 @@ html:root {
 /* 弹簧过冲时底边不露缝。 */
 :is(.ds-menu, .ds-listbox, .settings-panel, #queue-drawer, .bili-comments)[data-sheet] { --under: 0 60px 0 0 var(--ds-floating-base); box-shadow: var(--ds-shadow-pop), var(--under); }
 /* 顶上的把手。 */
-:is(.ds-menu, .ds-listbox)::before, .settings-panel[data-sheet]::before, :is(#queue-drawer, .bili-comments)[data-sheet]::before {
+:is(.ds-menu:not(.is-anchored), .ds-listbox)::before, .settings-panel[data-sheet]::before, :is(#queue-drawer, .bili-comments)[data-sheet]::before {
   content: "";
   position: absolute;
   z-index: var(--ds-z-content);
@@ -543,5 +543,5 @@ html:root {
 
 @media (prefers-reduced-motion: reduce) {
   .settings-mask.is-open > .settings-panel.settings-panel:not(#_), #app #queue-drawer.is-open { transform: none; }
-  [data-reka-popper-content-wrapper] > :is(.ds-menu, .ds-listbox) { animation: none; }
+  [data-reka-popper-content-wrapper] > :is(.ds-menu:not(.is-anchored), .ds-listbox) { animation: none; }
 }

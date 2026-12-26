@@ -1,15 +1,14 @@
 /* 平板的版式（触屏系统、宽度 600px 以上，由 index.html 的 data-touch-media 控制，电脑上不生效，最后载入）。
-   竖屏和横屏是同一个应用：内容区都用电脑版的多列列表；横屏（900px 以上，和 viewport.ts 一致）把底部的四格移到侧边，
-   播放条变宽，设置左右分栏，播放页左画面右歌词。 */
+   竖屏和横屏是同一个应用：内容区都用电脑版的多列列表；横屏（900px 以上，和 viewport.ts 一致）恢复带歌单的侧栏，
+   播放条变宽，播放页左画面右内容。设置从竖版起就左右分栏。 */
 
 :root { --sheet-width: 600px; }
 .view { --page-inset: var(--ds-space-8); }
 
 /* ---- 底部抽屉：和手机一样从底下出来，只是不拉满整个屏幕 ---- */
-#app [data-reka-popper-content-wrapper] > .ds-menu, [data-reka-popper-content-wrapper] > :is(.ds-menu, .ds-listbox) { width: min(100%, 460px); justify-self: center; }
+#app [data-reka-popper-content-wrapper] > .ds-menu:not(.is-anchored), [data-reka-popper-content-wrapper] > :is(.ds-menu:not(.is-anchored), .ds-listbox) { width: min(100%, 460px); justify-self: center; }
 .settings-mask { justify-items: center; justify-content: center; }
 .settings-panel.settings-panel:not(#_) { width: min(100vw, var(--sheet-width)); }
-#app #queue-drawer { width: min(100%, var(--sheet-width)); margin-inline: auto; }
 #app .track-batch-bar:not(.track-batch-bar--compact) { width: min(100%, var(--sheet-width)); margin-inline: auto; }
 
 /* ---- 列表：多列，手指点得准，行内只留「更多」和喜欢的红心 ---- */
@@ -32,6 +31,15 @@
 /* 角标看起来是小胶囊，点击区靠透明的外圈补到 44px。 */
 .track-surface .page-count-badge { position: relative; min-width: 0; min-height: 0; height: 24px; overflow: visible; }
 .track-surface .page-count-badge::after { content: ""; position: absolute; inset: -10px -8px; }
+
+/* 侧栏挤窄内容区时，页内搜索仍在页头最右，操作按钮用已有的换行避开它。 */
+#app :is(#view-playlists, #view-collection) .library-hero-actions {
+  padding-inline-end: calc(236px + var(--ds-space-3));
+}
+@container page (width <= 720px) {
+  #app :is(#view-playlists, #view-collection) .library-hero-actions { padding-inline-end: calc(var(--ds-touch) + var(--ds-space-3)); }
+  #app :is(#view-playlists, #view-collection) .library-sticky-header:has(.ds-input:focus-within, .ds-input-clear) { margin-top: calc(var(--ds-control-md) + var(--ds-space-3)); }
+}
 
 /* ---- 首页和资料库 ---- */
 #app :is(.home-shelf, .home-spotlights, .mobile-shelf) { overscroll-behavior-x: contain; touch-action: pan-x pan-y; }
@@ -61,116 +69,114 @@
   #app #result .transport-controls > #previous-button { display: inline-grid; }
   .mobile-tabs { padding-inline: calc((100% - 560px) / 2); }
   #app #result { width: auto; }
-  /* 播放页：画面放大，歌名、进度、按键和歌词都在中间一栏里。 */
-  :root #app #immersive-player {
-    --column: min(100vw - 2 * var(--ds-space-8), 640px);
-    --gutter: calc((100vw - var(--column)) / 2);
-    --art-w: min(var(--column), (100dvh - var(--safe-top) - var(--foot) - 28px - 60px - 96px) * 1.6);
-    --lyric-size: 32px;
-    --keys: 112px;
-    & .immersive-sheet { padding-inline: var(--gutter); }
-    & .lyrics-pane { inset-inline: var(--gutter); }
-    & .immersive-keys { justify-content: center; gap: 64px; }
-    & .immersive-brief > p { font-size: var(--ds-font-section); line-height: 32px; }
-    & .bili-comments { inset-inline: max(0px, (100vw - var(--sheet-width)) / 2); }
-  }
-  /* 「我的」和设置一栏排开会太宽。 */
-  .settings-me, .settings-page.is-mobile-detail > .settings-layout { width: 100%; max-width: 640px; margin-inline: auto; }
 }
 
 /* ---- 横屏 ---- */
 @media (min-width: 900px) {
-  :root { --rail: 88px; --tabs-height: var(--safe-bottom); }
-  html:root { --sidebar-width: var(--rail); --player-bar-height: 68px; --player-bottom: calc(var(--safe-bottom) + var(--ds-space-3)); }
-  #app .app-shell { padding-inline-start: var(--rail); }
+  html:root { --tabs-height: var(--safe-bottom); --player-bar-height: 68px; --player-bottom: calc(var(--safe-bottom) + var(--ds-space-3)); }
+  #app .app-shell { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
   .main-panel > .view { --page-inset: var(--ds-space-6); }
 
-  /* 四格在左边，正好在左手拇指够得到的高度。 */
-  .mobile-tabs {
-    inset: 0 auto 0 0;
-    grid-template: repeat(4, 64px) / minmax(0, 1fr);
-    align-content: center;
-    gap: var(--ds-space-2);
-    width: var(--rail);
-    height: auto;
-    padding: var(--safe-top) var(--ds-space-2) var(--safe-bottom);
+  /* 沿用桌面侧栏和收起偏好。矮分屏让导航整体滚动，留出底部设置和展开键。 */
+  .mobile-tabs, #sidebar-resize, .nav-group-label:first-child { display: none; }
+  #app #sidebar { display: flex; margin-block: var(--safe-top) var(--safe-bottom); padding-inline: var(--ds-space-3); }
+  #sidebar .side-nav { overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
+  #sidebar :is(.nav-item, .sidebar-foot > button) { min-height: var(--ds-touch); }
+  #sidebar .sidebar-foot .nav-item { width: var(--ds-touch); }
+  #sidebar-account-button { padding-inline-end: 0; gap: var(--ds-space-1); font-size: var(--ds-font-caption); }
+  #sidebar .sidebar-playlists { min-height: var(--ds-touch); }
+  @media (max-height: 660px) {
+    #sidebar .sidebar-playlists { flex: none; overflow: visible; }
   }
-  .mobile-tab { border-radius: var(--ds-radius-lg); }
-  .mobile-tab.is-active { background: var(--ds-hover); }
-  .mobile-nav { left: var(--rail); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); padding-inline: var(--ds-space-4); }
+  @media (max-height: 420px) {
+    #app #sidebar { overflow-y: auto; }
+    #sidebar .side-nav { flex: none; overflow: visible; }
+    #sidebar .sidebar-foot { margin-top: auto; }
+  }
+  #sidebar .sidebar-playlist {
+    grid-template-columns: var(--ds-space-10) minmax(0, 1fr);
+    align-items: center;
+    height: calc(var(--ds-touch) + var(--ds-space-1));
+  }
+  #sidebar .sidebar-art { width: var(--ds-space-10); height: auto; aspect-ratio: 16 / 10; }
+  #sidebar .playlist-name { font-size: var(--ds-font-body); line-height: 1.25; }
+  #sidebar .sidebar-playlist small { font-size: var(--ds-font-caption); line-height: 1.25; }
+  :root[data-sidebar-collapsed="true"] #sidebar .sidebar-playlist { display: flex; justify-content: center; padding: 0; }
+  :root[data-sidebar-collapsed="true"] .sidebar-playlist :is(.playlist-name, small) { display: none; }
+  .mobile-nav { left: var(--sidebar-width); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); padding-inline: var(--ds-space-4); }
 
   /* 播放条：按钮齐全。音量用机身的音量键。 */
-  #app #result { left: calc(var(--rail) + var(--ds-space-3)); right: var(--ds-space-5); --player-cover-size: 48px; --play-size: 48px; }
+  #app #result { left: calc(var(--sidebar-width) + var(--ds-space-3)); right: var(--ds-space-5); --player-cover-size: 48px; --play-size: 48px; }
   #app #result :is(.player-sound-tools, .player-cover-hint) { display: none; }
   #app #result .player-pages-group { position: relative; z-index: var(--ds-z-content); }
   #app #result #title { font-size: var(--ds-font-body); font-weight: var(--ds-weight-600); line-height: 20px; }
   #app #result .player-subtitle { font-size: var(--ds-font-caption); }
   .main-panel.queue-drawer-reserved > .view { width: 100%; }
-  #app .window-titlebar { left: var(--rail); }
-  #app .playback-notice { left: calc(var(--rail) + var(--ds-space-3)); }
+  @container playback (width < 760px) {
+    #app #result .player-immersive-button, .player-navigation-tools::before { display: none; }
+    #app #result :is(.transport-controls, .player-tool-group) { gap: 0; }
+    #app #result .queue-position { padding-inline: var(--ds-space-1); }
+  }
 
-  /* 「我的」在左边一直留着，右边是选中的分类。 */
-  #app #view-settings.view { overflow: hidden; padding: 0 0 0 var(--page-inset); }
-  #view-settings > .settings-page { display: grid; grid-template-columns: minmax(320px, 38fr) minmax(0, 62fr); gap: var(--ds-space-8); height: 100%; }
-  .settings-page > .settings-page-head, .settings-page .settings-nav, .settings-page .settings-mobile-bar { display: none; }
-  :is(.settings-me, .settings-page .settings-body) { min-height: 0; padding-block: var(--page-top) var(--page-end); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
-  .settings-page > .settings-me { margin-inline-start: calc(-1 * var(--ds-space-3)); padding-inline: var(--ds-space-3); }
-  #view-settings > .settings-page.settings-page > .settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
-  .settings-page .settings-body { padding-inline: 4px var(--page-inset); }
-  .settings-me > .ds-page-title { font-size: var(--ds-font-page-title); }
-  .me-settings > li { padding-inline: var(--ds-space-3); margin-inline: calc(-1 * var(--ds-space-3)); border-radius: var(--ds-radius-lg); }
-  .me-settings > li.is-selected { background: var(--ds-sel); }
-  .me-settings > li:is(.is-selected, .is-selected + li)::before { opacity: 0; }
-  .me-settings > li + li::before { inset-inline: 46px var(--ds-space-3); }
-  .settings-category-title.ds-section { font-size: var(--ds-font-list-title); line-height: 41px; }
-
-  /* ---- 播放页：左画面右歌词，三档都在 ---- */
-  :root #app #immersive-player {
+  /* 左画面右内容，标签位于顶栏，切换时播放控制不动。 */
+  :root #app #immersive-player.uses-panels {
+    --edge: max(var(--ds-space-6), 3.4vw);
+    --stage-w: min(44.5vw, 900px);
+    --stage-h: min(var(--stage-w) / 1.6, max(72px, 100dvh - var(--safe-top) - var(--safe-bottom) - 360px));
+    &.is-long { --stage-h: min(var(--stage-w) / 1.6, max(72px, 100dvh - var(--safe-top) - var(--safe-bottom) - 390px)); }
     & .immersive-header { top: calc(var(--safe-top) + var(--ds-space-2)); }
-    & .immersive-content { inset: calc(var(--safe-top) + 52px) 0 calc(var(--safe-bottom) + var(--ds-space-2)); }
-    & .immersive-close { min-width: var(--ds-touch); }
-    /* 矮窗口里画面让给按键：按钮那一列至少留够宽度。加入歌单在「更多」里。 */
-    --rest: 404px;
-    --stage-w: max(min(46vw, 900px, calc((100vh - var(--rest)) * 1.6)), min(42vw, 440px));
-    --stage-h: min(var(--stage-w) / 1.6, 100vh - var(--rest));
-    &.is-long { --rest: 434px; }
-    &.is-centered-mode { --stage-w: max(min(74vw, 1160px, calc((100vh - var(--rest) - 24px) * 1.6)), min(60vw, 440px)); }
-    & #immersive-add-playlist-button { display: none; }
-    & .immersive-track .immersive-byline .ds-chip { position: relative; min-height: 0; overflow: visible; }
-    & .immersive-byline button.ds-chip::after { content: ""; position: absolute; inset: -12px -2px; }
-    & .immersive-track > .ds-ib { width: var(--ds-touch); height: var(--ds-touch); }
+    & .immersive-close { min-height: var(--ds-touch); }
+    & .immersive-content { inset: calc(var(--safe-top) + 60px) 0 calc(var(--safe-bottom) + var(--ds-space-3)); }
+    & .immersive-stage { left: calc(25.5vw - var(--stage-w) / 2); }
+    & .is-centered .immersive-stage { left: calc(50vw - var(--stage-w) / 2); bottom: 0; }
+    &.is-centered-mode { --stage-h: min(var(--stage-w) / 1.6, max(72px, 100dvh - var(--safe-top) - var(--safe-bottom) - 394px)); }
+    & .immersive-centered-footer { position: static; margin-top: var(--ds-space-2); }
+    & .immersive-keys { gap: var(--ds-space-8); }
+    & .immersive-track { margin-top: var(--ds-space-4); }
+    & .immersive-controls { margin-top: var(--ds-space-3); }
+    & .immersive-track .immersive-byline .ds-chip { min-height: 0; }
+    & .player-panel, &:not([data-tier="full"]) .lyrics-pane { position: absolute; inset: 0 var(--edge) 0 52.5vw; }
+    & .player-panel { border-radius: var(--ds-radius-xl); pointer-events: none; }
+    &.is-open .player-panel > * { pointer-events: auto; }
+    & .player-tabs {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + var(--ds-space-2));
+      padding: 2px;
+      border-radius: var(--ds-radius-pill);
+      background: var(--ds-hover);
+      white-space: nowrap;
+    }
+    & .player-tabs .ds-btn { height: var(--ds-touch); }
+    & .player-panel > :is(#queue-drawer.is-embedded, .bili-comments) { background: var(--ds-floating-base); }
+    & .player-panel > .bili-comments { padding: var(--ds-space-3) var(--ds-space-6) var(--ds-space-4); }
+    &:not([data-tier="full"]) .lyrics-lines { padding-inline-end: 0; padding-top: 12cqh; }
+    & .immersive-keys .ds-ib { min-height: var(--ds-touch); }
     & :is(.immersive-track-copy > *, .immersive-time-row, .bili-actions, .stage-title, .stage-progress) { zoom: var(--cap); }
-    & #immersive-progress-slider { --track: 6px; }
-    & #immersive-progress-slider:active { --track: 11px; }
-    & .immersive-time-row .player-quality-button { position: relative; }
-    & .immersive-time-row .player-quality-button::after { content: ""; position: absolute; inset: -14px 0; }
-    & .comment-item footer button { min-width: var(--ds-touch); min-height: var(--ds-touch); }
-    & .bili-comments[data-sheet] { box-shadow: none; }
-    & .bili-comments[data-sheet]::before { display: none; }
-
-    /* 大画面的下面一行放不下全部：点赞、投币、收藏在「更多」里，只留评论。 */
     &[data-base="large"] {
       --stage-w: min(var(--room-w), calc(var(--room-h) * 1.78));
       --stage-h: var(--room-h);
       & .immersive-content { inset: 0; }
-      & .bili-actions { margin-inline-end: calc(4 * var(--ds-touch) - 2px); }
-      & .bili-actions button { width: var(--ds-touch); height: var(--ds-touch); --icon-size: 22px; }
-      & .bili-actions button:not(:last-child) { display: none; }
+      & .immersive-stage { left: var(--edge); }
+      & .player-panel, &:not([data-tier="full"]) .lyrics-pane { inset: calc(var(--safe-top) + 64px) var(--edge) var(--ds-space-4) auto; width: var(--side); }
+      & .immersive-keys { gap: var(--ds-space-2); }
+      & .bili-actions, & #immersive-add-playlist-button { display: none; }
+      & .immersive-time-row { height: var(--ds-touch); }
     }
   }
-  /* 上下分屏特别矮：只留按键和歌词。 */
-  @media (max-height: 480px) { :root #app #immersive-player[data-base="normal"] .immersive-slot { display: none; } }
-  /* 小平板横屏：大画面那一行再让一让，随机和循环在队列里。 */
+  @media (max-height: 600px) {
+    :root #app #immersive-player.uses-panels[data-base="normal"] {
+      & .immersive-track, & .bili-actions { margin-top: 0; }
+      & #immersive-title > span { -webkit-line-clamp: 1; }
+      & .immersive-stage { justify-content: safe center; overflow-y: auto; }
+      & .immersive-slot { height: max(64px, 100dvh - var(--safe-top) - var(--safe-bottom) - 340px); }
+    }
+  }
   @media (max-width: 1180px) {
-    :root #app #immersive-player[data-base="large"] {
+    :root #app #immersive-player.uses-panels[data-base="large"] {
       & .immersive-mode { display: none; }
-      & .immersive-track > .ds-ib { width: 42px; }
-      & .immersive-track-copy { max-width: calc(50% - 130px); }
-      & .immersive-keys { gap: 4px; }
-      & .bili-actions { margin-inline-end: 162px; }
-      & .bili-actions button { width: 42px; }
+      & .immersive-track-copy { max-width: calc(50% - 100px); }
+      & .immersive-keys { gap: var(--ds-space-1); }
     }
   }
-  /* 播放页里也能打开队列。 */
-  body:has(#immersive-player.is-open:not(.is-moving)) #app #queue-drawer { visibility: visible; }
 }

@@ -125,6 +125,36 @@ test("queue drawer skips 100 progress renders and updates exactly two current ro
   assert.equal(h.doc.querySelectorAll('[data-queue-index]').length,0);
 });
 
+test("触屏长队列定位原索引，展开长合集和滚到底也只挂载窗口附近的歌曲", async t => {
+  const h = await fixture({ playback: true, android: true, innerWidth: 390, queueLifecycle: true });
+  t.after(h.dispose);
+  const queue = h.store.actions.playbackQueue;
+  const items = Array.from({ length: 400 }, (_, i) => track(i + 1));
+  const [group] = libraryQueueEntries([collectionEntry(collection(300))]);
+  queue.replaceQueue([...items.slice(0, 200), group, ...items.slice(201)]);
+  queue.selectIndex(200, false, null);
+  await nextDomEventTurn();
+  await h.fire(h.doc.querySelector("#queue-position")!, "click");
+  h.raf(); await h.microtasks();
+  const list = h.doc.querySelector<HTMLElement>(".queue-drawer-list")!;
+  assert.ok(h.renderCounts.mount > 0 && h.renderCounts.mount < 40);
+  assert.equal(list.querySelector("[aria-current]")?.getAttribute("data-queue-index"), "200");
+  assert.ok(list.querySelector(".queue-members .is-current"));
+  assert.ok(list.querySelectorAll(".queue-members li").length < 50);
+  await nextDomEventTurn();
+  await h.fire(list.querySelector(".queue-expand")!, "click");
+  await h.microtasks();
+  assert.equal(list.querySelector(".queue-members"), null);
+  list.scrollTop = 24_000;
+  await nextDomEventTurn();
+  await h.fire(list, "scroll");
+  await h.microtasks();
+  assert.ok(list.querySelector('[data-queue-index="399"]'));
+  assert.ok(list.querySelectorAll(".queue-parent").length < 40);
+  queue.selectIndex(37, false, null);
+  assert.equal(list.querySelector("[aria-current]")?.getAttribute("data-queue-index"), "37");
+});
+
 test("queue drawer yields Escape to immersive including its closing transition", async t => {
   const h=await setup();t.after(h.dispose);
   h.reply(responses());h.core.playListItem('search',[track(1)],0);await h.microtasks();await h.open();
