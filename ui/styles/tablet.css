@@ -63,6 +63,21 @@
 
 /* ---- 竖屏：底部四格不拉满，手指不用横跨整个屏幕 ---- */
 @media (max-width: 899px) {
+  /* 分 P、合集贴着歌名，余量留在喜欢按钮前，后面的列仍和表头对齐。 */
+  .has-pages-column { --c-pages: 0px; }
+  .column-pages { display: none; }
+  .has-pages-column .track-row {
+    grid-template-columns:
+      28px calc(var(--ds-cover-w) + var(--ds-space-3)) minmax(0, max-content) max-content minmax(36px, auto)
+      var(--c-uploader) var(--c-added) var(--c-plays) var(--c-pubdate) var(--c-duration) 36px;
+  }
+  .has-pages-column .track-badges { grid-column: 4; margin-inline-end: var(--ds-space-2); }
+  .has-pages-column .track-row .favorite-button { grid-column: 5; justify-self: end; }
+  .has-pages-column .track-uploader { grid-column: 6; }
+  /* 最近播放在这一列显示播放时间。 */
+  .view:not(#view-recent) .has-plays-column { --c-plays: 0px; }
+  .view:not(#view-recent) :is(.column-play, .track-play) { display: none; }
+
   #app .home-spotlight { --art: 156px; }
   .home-spotlight .home-spotlight-add { display: none; }
   /* 宽一些，放得下上一首。 */

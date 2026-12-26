@@ -1,7 +1,7 @@
 <script lang="ts">
 import { defineComponent, h, onBeforeUnmount, withModifiers } from "vue";
 import Icon from "../../../app/components/Icon.vue";
-import { isMobile } from "../../../platform/viewport.ts";
+import { isMobile, isTouch } from "../../../platform/viewport.ts";
 import { setFullSwipe } from "../../../shared/row-gestures.ts";
 import { swipeButton } from "../row-swipe.ts";
 import type { PropType } from "vue";
@@ -16,6 +16,7 @@ function collectionDate(timestamp: string): string { return formatLocalDate(time
 export default defineComponent({
   props: { row: { type: Object as PropType<TrackRowModel>, required: true } },
   setup(props) {
+    const touch = isTouch();
     let item: HTMLElement | null = null, button: HTMLButtonElement | null = null;
     const notify = () => { if (item && button) props.row.onNodes(item, button); };
     const itemRef = (value: unknown) => { item = value instanceof HTMLElement ? value : null; notify(); };
@@ -48,10 +49,10 @@ export default defineComponent({
             : row.active
               ? h("span", { class: "eq" + (row.playing ? "" : " is-paused"), role: "img", "aria-label": "正在播放" }, [h("span"), h("span"), h("span")])
               : h("span", { class: "track-number", "aria-hidden": "true" }, String(row.index + 1)),
-        !inMobileSelect && row.onPlayNow
+        !touch && !inMobileSelect && row.onPlayNow
           ? h("button", { type: "button", class: "track-hover-play-btn", tabindex: -1, "aria-label": `播放 ${normalizedTitle}`, title: "播放", onClick: withModifiers(() => row.onPlayNow?.(), ["stop"]), onDblclick: withModifiers(() => {}, ["stop"]) }, [h(Icon, { name: "play", class: "track-hover-play" })])
-          : !inMobileSelect ? h(Icon, { name: "play", class: "track-hover-play" }) : null,
-        ...(row.draggable && !inMobileSelect ? [h(Icon, { name: "drag", class: "track-drag-handle" })] : []),
+          : !touch && !inMobileSelect ? h(Icon, { name: "play", class: "track-hover-play" }) : null,
+        ...(!touch && row.draggable && !inMobileSelect ? [h(Icon, { name: "drag", class: "track-drag-handle" })] : []),
       ]);
 
       const coverCell = h("span", { class: "track-cover" }, [
@@ -100,9 +101,9 @@ export default defineComponent({
       const durationCell = h("span", { class: "track-duration" }, durationLabel);
 
       const controls = [
-        h("button", { type: "button", class: "track-action ds-ib ds-ib--sm queue-next-button", title: "下一首播放", "aria-label": "下一首播放", disabled: Boolean(row.unavailableReason), onClick: withModifiers(row.onQueueNext, ["stop"]), onDblclick: withModifiers(() => {}, ["stop"]) }, [h(Icon, { name: "queueNext" })]),
-        h("button", { type: "button", class: "track-action ds-ib ds-ib--sm favorite-button" + (row.favorited ? " is-favorited" : ""), "data-favorite-bvid": row.collection ? undefined : video.bvid, title: row.collection ? row.favorited ? "取消喜欢合集" : "喜欢合集" : row.favorited ? "取消喜欢" : "喜欢", "aria-label": row.collection ? row.favorited ? "取消喜欢合集" : "喜欢合集" : row.favorited ? "取消喜欢" : "喜欢", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers(() => row.onFavorite(), ["stop"]) }, [h("span", { class: "sr-only", "aria-hidden": "true" }, row.favorited ? "♥" : "♡"), h(Icon, { name: "favorite", active: row.favorited })]),
-        h("button", { type: "button", class: "track-action ds-ib ds-ib--sm track-playlist-button", title: row.playlistId ? "从歌单移除" : "加入歌单", "aria-label": row.playlistId ? "从歌单移除" : "加入歌单", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers(() => row.playlistId ? row.onRemove?.() : row.onAdd(), ["stop"]) }, [h("span", { class: "sr-only", "aria-hidden": "true" }, row.playlistId ? "−" : "+"), h(Icon, { name: row.playlistId ? "remove" : "add" })]),
+        !touch ? h("button", { type: "button", class: "track-action ds-ib ds-ib--sm queue-next-button", title: "下一首播放", "aria-label": "下一首播放", disabled: Boolean(row.unavailableReason), onClick: withModifiers(row.onQueueNext, ["stop"]), onDblclick: withModifiers(() => {}, ["stop"]) }, [h(Icon, { name: "queueNext" })]) : null,
+        !touch || row.favorited ? h("button", { type: "button", class: "track-action ds-ib ds-ib--sm favorite-button" + (row.favorited ? " is-favorited" : ""), "data-favorite-bvid": row.collection ? undefined : video.bvid, title: row.collection ? row.favorited ? "取消喜欢合集" : "喜欢合集" : row.favorited ? "取消喜欢" : "喜欢", "aria-label": row.collection ? row.favorited ? "取消喜欢合集" : "喜欢合集" : row.favorited ? "取消喜欢" : "喜欢", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers(() => row.onFavorite(), ["stop"]) }, [h("span", { class: "sr-only", "aria-hidden": "true" }, row.favorited ? "♥" : "♡"), h(Icon, { name: "favorite", active: row.favorited })]) : null,
+        !touch ? h("button", { type: "button", class: "track-action ds-ib ds-ib--sm track-playlist-button", title: row.playlistId ? "从歌单移除" : "加入歌单", "aria-label": row.playlistId ? "从歌单移除" : "加入歌单", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers(() => row.playlistId ? row.onRemove?.() : row.onAdd(), ["stop"]) }, [h("span", { class: "sr-only", "aria-hidden": "true" }, row.playlistId ? "−" : "+"), h(Icon, { name: row.playlistId ? "remove" : "add" })]) : null,
         h("button", { type: "button", class: "track-action ds-ib ds-ib--sm track-more-button", title: "更多操作", "aria-label": "更多操作", "aria-haspopup": "menu", onDblclick: withModifiers(() => {}, ["stop"]), onClick: withModifiers((event: Event) => row.onMore?.(event as MouseEvent), ["stop"]) }, [h(Icon, { name: "more" })]),
       ];
 

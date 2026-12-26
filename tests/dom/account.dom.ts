@@ -4,7 +4,7 @@ import { controlsSettingsFixture, settingsReply } from "./controls-settings-fixt
 import { nextDomEventTurn } from "./event-turn.ts";
 import { fixture as libraryFixture, deferred, importPage, playlist } from "./library-modal-fixture.ts";
 import { playbackFixture } from "./playback-ui-fixture.ts";
-import { responses, track } from "./tracks-fixture.ts";
+import { fixture, responses, track } from "./tracks-fixture.ts";
 
 function guestView(cookiesFileState: CommandContract.CookiesFileState = "missing", generation = 0): CommandContract.AccountStatusView {
   return {
@@ -634,6 +634,40 @@ test("guest has no following section, login loads a full feed, logout clears acc
   assert.equal(h.calls.some(c => c.command === "refresh_linked_playlist"), false);
   await h.clickSelector("#linked-login");
   assert.ok(h.doc.querySelector("#account-dialog"));
+});
+
+test("安卓竖屏互动失败可刷新，转载投币弹窗说明一枚限制", async t => {
+  const h = await fixture({ playback: true, android: true, innerWidth: 753 });
+  t.after(h.dispose);
+  let reads = 0;
+  h.reply(async command => {
+    if (command === "interaction_video") return { aid: "123", uid: "98", name: "作者", limit: 1 };
+    if (command === "interaction_status") {
+      if (++reads === 1) throw "暂时无法获取 B 站互动信息";
+      return { coins: 0, liked: false, saved: false, following: false };
+    }
+    if (command === "interaction_balance") return 8;
+    return responses()(command);
+  });
+  const { playbackDisplay: display, account } = h.store.actions;
+  account.applyView(vipView());
+  display.setCurrentTrack({ ...track(1), hasCurrent: true }, track(1));
+  display.showImmersive();
+  display.setImmersiveOpen(true);
+  await h.microtasks();
+  const coin = () => h.doc.querySelector<HTMLButtonElement>(".bili-actions button:nth-child(2)")!;
+  assert.equal(coin().disabled, true);
+  const error = h.doc.querySelector(".immersive-controls > [role=status]");
+  assert.match(error?.textContent ?? "", /暂时无法获取 B 站互动信息/);
+  await h.fire(error!.querySelector("button")!, "click");
+  await h.microtasks();
+  assert.equal(reads, 2);
+  assert.equal(coin().disabled, false);
+  await h.fire(coin(), "click");
+  await h.microtasks();
+  assert.equal(h.doc.querySelectorAll(".coin-options button").length, 1);
+  assert.match(h.doc.querySelector("#interaction-dialog")!.textContent!, /B 站.*转载.*1 枚/);
+  assert.ok(!h.calls.some(call => call.command === "interaction_write"));
 });
 
 test("visible interaction targets, folder delta, comment replies and time links stay bound to the current video", async t => {

@@ -122,6 +122,11 @@ const props = defineProps<{
 }>();
 
 const touchPlayer = isTouch();
+// 触屏播放页盖住资料库时，避免切换整棵列表的 inert。焦点和读屏仍留在播放页。
+const covered = computed(() => touchPlayer && props.snapshot.playbackDisplay.presentation.immersiveOpen);
+function focusPlayer(): void {
+  document.querySelector<HTMLElement>("#immersive-player .immersive-sheet")?.focus({ preventScroll: true });
+}
 const queueSource = computed(() => {
   const { queueSource, playlistId } = props.snapshot.playbackQueue;
   if (queueSource === "playlist") return props.snapshot.library.playlists.find(item => item.id === playlistId)?.name;
@@ -157,7 +162,14 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
     <button v-if="snapshot.header.open && headerCallbacks && !snapshot.playbackDisplay.presentation.immersiveOpen && shell.currentView !== 'search'"
       class="header-search-scrim" type="button" tabindex="-1" aria-label="关闭即时搜索" @click="headerCallbacks.close" />
     <ResizeHotspots />
-    <div class="app-shell" :inert="snapshot.playbackDisplay.presentation.immersiveOpen" :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
+    <!-- 触屏上进度只更新播放条和播放页，下面的各页按自己用到的投影更新。 -->
+    <div class="app-shell"
+      v-memo="[touchPlayer ? null : shell, covered, mobile, lists, background, foreground, sidebar, shell.libraryFilter, shell.homeDay, shell.searchRestored,
+        snapshot.home, snapshot.header, snapshot.search, snapshot.library, snapshot.recent, snapshot.collection, snapshot.settings, snapshot.account,
+        snapshot.playbackSettings, currentBvid, snapshot.playbackDisplay.sessionState]"
+      :inert="!touchPlayer && snapshot.playbackDisplay.presentation.immersiveOpen"
+      :aria-hidden="covered || undefined" :onFocusCapture="covered ? focusPlayer : undefined"
+      :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
       <Sidebar :wide="mobile?.wide" :data-image-region-scheme="foreground?.regions.sidebar" :model="sidebar" :current-view="shell.currentView" :playlists="snapshot.library.playlists" :selected-playlist-id="snapshot.library.selectedPlaylistId" :playlist-detail="snapshot.library.view.playlistDetail" :on-playlist="pageCallbacks.playlist" :on-folders="pageCallbacks.browseFolders" :folders-open="snapshot.library.view.biliFavoritesOpen" :sync="shell.sync" :on-sync="settingsCallbacks.syncNow" :account="snapshot.account" :on-account="accountCallbacks.open" />
 
       <main :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'is-pushed': mobile && mobile.depth > 1, 'is-scrolled': mobile?.scrolled, 'queue-drawer-sliding': !touchPlayer && !drawer.stage.hidden, 'queue-drawer-open': !touchPlayer && drawer.stage.open, 'queue-drawer-reserved': !touchPlayer && (drawer.stage.opening || drawer.stage.open) }" aria-labelledby="queue-heading">

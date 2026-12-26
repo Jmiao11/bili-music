@@ -42,11 +42,12 @@ function computeVirtualRange(host: HTMLElement, container: HTMLElement, total: n
     ? container.scrollTop
     : Math.max(0, container.getBoundingClientRect().top - host.getBoundingClientRect().top);
   const visibleCount = Math.max(12, Math.ceil(viewportHeight / rowHeight));
-  // 触屏滚动时分批换行。前后缓冲始终至少剩半段，快速滑动也不用逐行挂载。
-  const step = isTouch() ? OVERSCAN / 2 : 1;
+  // 触屏保留较小的窗口，仍然每六行换一批，避免每次滑动都挂载新行。
+  const touch = isTouch(), buffer = touch ? 10 : OVERSCAN;
+  const step = touch ? 6 : 1;
   const first = Math.floor(offset / rowHeight / step) * step;
-  const start = Math.max(0, Math.min(total - 1, first - OVERSCAN));
-  const end = Math.min(total, start + visibleCount + OVERSCAN * 2);
+  const start = Math.max(0, Math.min(total - 1, first - buffer));
+  const end = Math.min(total, start + visibleCount + buffer * 2);
   return { start, end, rowHeight };
 }
 

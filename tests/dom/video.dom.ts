@@ -228,6 +228,8 @@ test("安卓平板竖屏已出画面，反复展开歌词再还原后能收起�
   h.reply(responses(songs));
   Object.defineProperty(h.doc, "hidden", { configurable: true, value: false });
   const { playbackDisplay, video } = h.store.actions;
+  // 无歌词时封面保持居中，本用例需要进入可展开歌词的布局。
+  h.store.actions.lyricsDisplay.setPlainLines(["合成歌词"]);
   playbackDisplay.showImmersive();
   playbackDisplay.setImmersiveOpen(true);
   video.update({ enabled: true, source: source("tablet") });

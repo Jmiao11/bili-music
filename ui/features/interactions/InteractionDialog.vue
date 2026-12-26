@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
+import { isAndroid } from "../../platform/viewport.ts";
 import DsDialog from "../../shared/DsDialog.vue";
 import DsButton from "../../shared/DsButton.vue";
 import DsSwitch from "../../shared/DsSwitch.vue";
@@ -50,6 +51,7 @@ function submit() {
       <p v-else-if="dialog.kind === 'delete'">确定删除这条评论？删除后无法恢复。</p>
       <template v-else-if="dialog.balance !== undefined">
         <p>剩余 {{ dialog.balance }} 枚硬币 · 已投 {{ entry.status?.coins }} 枚</p>
+        <p v-if="isAndroid() && entry.video?.limit === 1">B 站规定，转载视频最多只能投 1 枚硬币。</p>
         <template v-if="limit">
           <div class="coin-options" role="group" aria-label="投几枚">
             <DsButton v-for="n in limit" :key="n" :aria-pressed="amount === n" @click="amount = n"><Icon name="coin" /><span>{{ n }} 枚</span></DsButton>

@@ -166,6 +166,8 @@ class MainActivity : TauriActivity() {
   }
 
   fun setBars(light: Boolean) {
+    // 导入备份后网页会重载，原窗口的安全区没变，系统不会重新分发。
+    if (shown) pushBars()
     window.decorView.setBackgroundColor(getColor(if (light) R.color.page_light else R.color.launch_background))
     WindowCompat.getInsetsController(window, window.decorView).run {
       isAppearanceLightStatusBars = light

@@ -141,6 +141,13 @@ fn flag(v: &Value) -> Result<bool, ApiError> {
     }
 }
 
+#[cfg(any(target_os = "android", test))]
+#[derive(Default)]
+pub(super) struct CoinReceipt {
+    confirmed: u64,
+    pending: Option<u64>,
+}
+
 async fn status(account: &AccountService, session: Session, aid: u64) -> Result<Status, ApiError> {
     let data = account
         .data(
@@ -148,12 +155,29 @@ async fn status(account: &AccountService, session: Session, aid: u64) -> Result<
             &format!("/x/web-interface/archive/relation?aid={aid}"),
         )
         .await?;
-    Ok(Status {
+    let status = Status {
         liked: flag(&data["like"])?,
         coins: number(&data["coin"])?,
         saved: flag(&data["favorite"])?,
         following: flag(&data["attention"])?,
-    })
+    };
+    #[cfg(any(target_os = "android", test))]
+    {
+        // 投币不可撤销。关系接口有延迟，只用本次登录中已确认的回执补齐。
+        let guard = account.authenticated(session).await?;
+        let mut receipts = guard._guard.coins.lock().unwrap();
+        if let Some(receipt) = receipts.get_mut(&aid) {
+            if receipt.pending.is_some_and(|n| status.coins >= n) {
+                receipt.pending = None;
+            }
+            receipt.confirmed = receipt.confirmed.max(status.coins);
+            return Ok(Status {
+                coins: receipt.confirmed,
+                ..status
+            });
+        }
+    }
+    Ok(status)
 }
 
 async fn login(account: &AccountService, generation: u64) -> Result<Session, String> {
@@ -508,6 +532,13 @@ async fn submit(
     if video.aid != aid {
         return Err(notice(ApiError::Invalid));
     }
+    #[cfg(any(target_os = "android", test))]
+    let payment = match action {
+        Write::Coin {
+            previous, amount, ..
+        } => Some((previous, amount)),
+        _ => None,
+    };
     let coin = matches!(action, Write::Coin { .. });
     let (path, fields) = prepare(account, session, &video, action)
         .await
@@ -539,8 +570,41 @@ async fn submit(
             .header("Content-Type", "application/x-www-form-urlencoded")
             .body(form.query().unwrap().to_owned())
     };
+    #[cfg(any(target_os = "android", test))]
+    let receipt = if let Some((previous, amount)) = payment {
+        let guard = account.authenticated(session).await.map_err(notice)?;
+        let mut receipts = guard._guard.coins.lock().unwrap();
+        let aid = id(&aid).map_err(notice)?;
+        let receipt = receipts.entry(aid).or_default();
+        if receipt.pending.is_some() {
+            return Err("上次投币尚未核实，请稍后刷新状态".into());
+        }
+        if receipt.confirmed > previous {
+            return Err("投币条件已变化，未提交，请刷新状态".into());
+        }
+        let total = previous + u64::from(amount);
+        // 先占住这次操作。即使提交期间任务被取消，也不能凭旧计数重发。
+        receipt.confirmed = previous;
+        receipt.pending = Some(total);
+        Some((aid, total))
+    } else {
+        None
+    };
     let result = response_data(request, true).await;
     let _guard = account.authenticated(session).await.map_err(notice)?;
+    #[cfg(any(target_os = "android", test))]
+    if let Some((aid, total)) = receipt {
+        let mut receipts = _guard._guard.coins.lock().unwrap();
+        let entry = receipts.get_mut(&aid).unwrap();
+        if entry.pending == Some(total)
+            && !matches!(result, Err(ApiError::Invalid | ApiError::Failed))
+        {
+            entry.pending = None;
+            if result.is_ok() {
+                entry.confirmed = total;
+            }
+        }
+    }
     match result {
         Ok(data) if coin => Ok(data["like"].as_bool()),
         Ok(_) => Ok(None),
@@ -788,17 +852,17 @@ mod tests {
 
     #[tokio::test]
     async fn coin_returns_only_confirmed_like_and_sends_once() {
-        let (service, mut rx) = setup().await;
-        let generation = service.set_test_authenticated(42).await;
-        service
-            .state
-            .write()
-            .await
-            .credentials
-            .as_mut()
-            .unwrap()
-            .bili_jct = "synthetic".into();
         for liked in [true, false] {
+            let (service, mut rx) = setup().await;
+            let generation = service.set_test_authenticated(42).await;
+            service
+                .state
+                .write()
+                .await
+                .credentials
+                .as_mut()
+                .unwrap()
+                .bili_jct = "synthetic".into();
             let action = Write::Coin {
                 amount: 1,
                 liked: true,
@@ -833,6 +897,75 @@ mod tests {
             assert_eq!(result, Ok(Some(liked)));
             assert!(rx.try_recv().is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn android_coin_requires_confirmation_before_using_a_stale_count() {
+        let (service, mut rx) = setup().await;
+        let generation = service.set_test_authenticated(42).await;
+        service
+            .state
+            .write()
+            .await
+            .credentials
+            .as_mut()
+            .unwrap()
+            .bili_jct = "synthetic".into();
+        let mut posts = 0;
+        for (aid, previous, observed, response, accepted) in [
+            (123, 1, 0, 0, false), // 没有成功回执，不能相信前端自己报的枚数。
+            (123, 0, 0, 0, true),
+            (123, 1, 0, 0, true),  // 第一次成功后，查询仍是 0。
+            (123, 0, 0, 0, false), // 同一个请求重放。
+            (123, 1, 1, 0, false),
+            (124, 0, 0, -504, false), // 提交超时，旧值不足以放行重试。
+            (124, 0, 0, 0, false),
+            (124, 1, 0, 0, false),
+            (124, 1, 1, 0, true), // 远端核实后，允许再投一枚。
+        ] {
+            let action = Write::Coin {
+                amount: 1,
+                liked: false,
+                previous,
+            };
+            let result = submit(
+                &service,
+                generation,
+                "BV0000000001".into(),
+                aid.to_string(),
+                action,
+            );
+            tokio::pin!(result);
+            let reply = loop {
+                tokio::select! {
+                    result = &mut result => break result,
+                    request = rx.recv() => {
+                        let (uri, method, _, form, answer) = request.unwrap();
+                        let data = match uri.path() {
+                            "/x/web-interface/view" => json!({"bvid":"BV0000000001","aid":aid,"copyright":1,"owner":{"name":"作者","mid":98}}),
+                            "/x/web-interface/archive/relation" => json!({"coin":observed,"like":0,"attention":0,"favorite":0}),
+                            "/x/web-interface/coin/add" => {
+                                assert_eq!(method, Method::POST);
+                                assert!(form.contains("multiply=1"));
+                                posts += 1;
+                                answer.send(json!({"code":response})).unwrap();
+                                continue;
+                            }
+                            _ => panic!("意外请求"),
+                        };
+                        answer.send(json!({"code":0,"data":data})).unwrap();
+                    }
+                }
+            };
+            assert_eq!(reply.is_ok(), accepted, "{previous}, {observed}: {reply:?}");
+            if response == -504 {
+                // 其他业务接口拒绝登录态，但账号还未确认过期。
+                service
+                    .drop_personal(service.session().await.unwrap())
+                    .await;
+            }
+        }
+        assert_eq!(posts, 4);
     }
 
     #[tokio::test]

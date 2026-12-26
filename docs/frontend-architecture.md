@@ -116,7 +116,7 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 - **系统返回键**：安卓的 `MainActivity` 每次发一个 `bili-back` 事件直接问网页，网页关掉了一层就拦下，没拦就退到后台。不靠浏览历史，因为 WebView 会跳过没有点击时加进去的记录。关闭顺序在 `closeTopLayer`，横竖屏相同。
 - **安全区**：网页在所有宽度都自己留白。`MainActivity` 把状态栏、手势条和系统手势占用的边缘写成 `--safe-*`、`--edge-*`，左右刘海和键盘由它直接让开。
 - **系统字号**：WebView 只放大文字，`platform/text-scale.ts` 量出倍数写成 `--text-scale`，用法见 `mobile.css` 开头。
-- **流畅**：触屏上把宽度查询放在不跟手平移的内部组件上，纯色主题用上下两条渐变代替整页蒙版。虚拟列表每次移动半段预渲染缓冲区，横屏播放页只向飞行封面写动画变量。安卓系统进度由 Media3 发布，网页正常报时时服务心跳只校准时钟。触屏上不做实时模糊，背景图先缩小模糊成一张静态图。样式里慎用 `:has(…) 标签名`：它会让页面上任何文字变化都重算全部同名标签；列表的列宽不用容器单位（`cqi`），否则滚动时每行都重新排版。
+- **流畅**：触屏上把宽度查询放在不跟手平移的内部组件上，纯色主题用上下两条渐变代替整页蒙版。触屏虚拟列表前后各缓冲十行，每六行换一批，只为有搜索词的行计算标题高亮。横屏播放页只向飞行封面写动画变量。安卓系统进度由 Media3 发布，网页正常报时时服务心跳只校准时钟。播放进度不变更底层页面投影时，`AppShell` 用 `v-memo` 跳过这些页面。触屏打开播放页后，底层主区域用 `aria-hidden`、焦点重定向和透明点击拦截层隔离，避免切换长列表的 `inert`。标签栏和播放条保留 `inert`。触屏上不做实时模糊，背景图先缩小模糊成一张静态图。样式里慎用 `:has(…) 标签名`：它会让页面上任何文字变化都重算全部同名标签；列表的列宽不用容器单位（`cqi`），否则滚动时每行都重新排版。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -191,7 +191,7 @@ UI-12 起，track-columns.ts 读取所选固定列的实际宽度作为拖动起
 
 ### Q-3b 播放队列抽屉
 
-QueueDrawer/QueueDrawerRow 仅接稳定显示模型、回调、typed ref 与主题投影。queue-drawer-view 缓存 queue 引用、currentIndex 与本地阶段；同引用的纯进度提交跳过抽屉，父索引变化复用其他行模型。展开状态只在行组件本地，子项只读。app/main.ts 后置接线既有 playQueueIndex；playback-core.ts 仅新增导出，函数实现、队列算法、Rust、IPC 合同与 mini 源码均不改。
+QueueDrawer/QueueDrawerRow 仅接稳定显示模型、回调、typed ref 与主题投影。queue-drawer-view 缓存 queue 引用、currentIndex 与本地阶段；同引用的纯进度提交跳过抽屉，父索引变化复用其他行模型。触屏队列关闭后只保留上次挂载的虚拟窗口，队列行或当前曲目改变时释放。展开状态只在行组件本地，子项只读。app/main.ts 后置接线既有 playQueueIndex；playback-core.ts 仅新增导出，函数实现、队列算法、Rust、IPC 合同与 mini 源码均不改。
 
 queue-drawer.ts 沿 shell-stages 的本地 hidden/open + refreshPresentation 模式维护阶段，RAF/transitionend、focus/scrollIntoView 和打开期间 capture keydown 均归控制器。仅入口 click 在启动安装，关闭/过渡 handler 随可见阶段由 Vue 安装；Esc 在设置/资料库/分P模态任一未隐藏时不消费；无外部点击关闭。四个 ref 均无原生显示写入，现有 native-writes 守卫不需新增例外或放宽。抽屉直接显示整窗背景，图片低遮罩时按当前抽屉目标区域投影前景。
 

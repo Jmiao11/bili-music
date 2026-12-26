@@ -316,7 +316,20 @@ test("队列从播放条直接返回原页，播放页内切换评论和队列�
   await h.tap("#open-immersive-button"); h.raf(); await h.microtasks(); await nextDomEventTurn();
   assert.ok(open());
   assert.equal(h.find("#immersive-player")?.hidden, false, "收起中途重新展开，不能被上一次动画隐藏");
+  assert.equal(h.find(".app-shell")?.getAttribute("aria-hidden"), "true");
+  h.find<HTMLButtonElement>("#refresh-ranking-button")!.focus();
+  assert.equal(h.doc.activeElement, h.find("#immersive-player .immersive-sheet"), "底层按钮不能抢走焦点");
   await h.tap("#immersive-queue-button");
+  const row = h.find<HTMLElement>(".queue-parent.is-current")!;
+  Object.defineProperty(row, "offsetWidth", { configurable: true, value: 390 });
+  for (const [type, clientX] of [["pointerdown", 220], ["pointermove", 195], ["pointermove", 115], ["pointerup", 115]] as const) {
+    row.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true }), { pointerId: 1, isPrimary: true, button: 0, clientX, clientY: 300 }));
+  }
+  assert.ok(row.hasAttribute("data-swiped"));
+  await back();
+  await h.advance(100); await nextDomEventTurn();
+  await h.tap("#immersive-queue-button");
+  assert.ok(h.find("#queue-drawer.is-open"), "左滑后系统返回，第一次点击不被上一行拦截");
   await h.tap(".player-tabs button:first-child");
   assert.ok(h.find(".is-folded .bili-comments:not([hidden])"));
   assert.equal(h.find("#queue-drawer.is-open"), null);
@@ -330,6 +343,7 @@ test("队列从播放条直接返回原页，播放页内切换评论和队列�
   assert.ok(open());
   await back();
   assert.equal(open(), false);
+  assert.equal(h.find(".app-shell")?.getAttribute("aria-hidden"), null);
 });
 
 test("平板的队列只挂载可用的操作，旋转和切歌保留左滑移除", async t => {

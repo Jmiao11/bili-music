@@ -900,7 +900,7 @@ const vSync = {};
               <DsIconButton :label="spoken('评论', replies)['aria-label']" :disabled="!bv" @click="comments(true)"><Icon name="comment" /><small v-if="replies" class="ds-micro">{{ big(replies) }}</small></DsIconButton>
               <DsIconButton :id="embedded ? 'immersive-queue-button' : undefined" label="播放队列" @click="selectQueue"><Icon name="queue" /><i v-if="controls.shuffle || controls.loopMode === 'single'" class="immersive-mode-mark"><Icon :name="controls.shuffle ? 'shuffleMark' : 'loopOneMark'" /></i></DsIconButton>
             </div>
-            <div v-if="visible && entry?.error && !showing && !mobile" class="ds-caption" role="status">
+            <div v-if="visible && entry?.error && !showing && (!mobile || embedded && !folded)" class="ds-caption" role="status">
               {{ entry.error }}
               <DsButton v-if="mid || !video" variant="quiet" @click="account.interactions.inspect(bv, true)">刷新状态</DsButton>
             </div>

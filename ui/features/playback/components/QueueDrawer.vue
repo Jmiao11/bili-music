@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onBeforeUpdate, reactive, ref, shallowRef, watch, type ComponentPublicInstance } from "vue";
 import { isMobile, isTouch } from "../../../platform/viewport.ts";
-import { bindRowGestures, setFullSwipe } from "../../../shared/row-gestures.ts";
+import { bindRowGestures, closeSwipe, setFullSwipe } from "../../../shared/row-gestures.ts";
 import { swipeButton } from "../../tracks/row-swipe.ts";
 import { queueLayout, queueWindow, type QueueDrawerView, type QueueDrawerRow as Row } from "../queue-drawer-view.ts";
 import type { queueDrawerCallbacks } from "../queue-drawer.ts";
@@ -48,6 +48,12 @@ onBeforeUpdate(() => {
   if (!props.model.stage.open || props.model.shuffle) resetDrag();
 });
 const phone = isMobile(), touch = isTouch();
+// 触屏只保留打开过的一屏虚拟行。队列或当前曲目变了，隐藏时不再保留。
+const keepRows = shallowRef(false);
+watch([() => props.model.rows, () => props.model.stage.open], ([rows, open], [before, wasOpen]) => {
+  if (props.embedded && wasOpen && !open) closeSwipe();
+  if (open || rows !== before) keepRows.value = !!props.embedded && open;
+});
 const layout = computed(() => queueLayout(props.model.rows, isExpanded, !!props.embedded));
 const pinned = shallowRef<number>();
 const top = shallowRef(0), size = shallowRef(32);
@@ -111,7 +117,7 @@ const vSync = {};
       <DsButton v-if="embedded" :button-ref="refs.queueDrawerClear" variant="quiet" class="queue-clear" :disabled="!model.count" @click="callbacks.openClear">清空</DsButton>
     </div>
     <ul :ref="bindList" class="queue-drawer-list" :inert="!!model.stage.confirming" :onScroll="embedded ? scroll : undefined">
-      <template v-if="!model.stage.hidden">
+      <template v-if="!model.stage.hidden || keepRows">
         <li v-for="{ row, index, heading, gap, members, history, before, after } in visible.items" :key="row.id" :class="{ 'queue-group': row.entry.collection }"
           :aria-posinset="embedded ? index + 1 : undefined" :aria-setsize="embedded ? model.count : undefined" :style="gap ? { paddingTop: height(gap) } : undefined">
           <h3 v-if="heading" class="queue-section" :class="{ 'queue-now': row.active }">{{ heading }}<template v-if="!row.active && sourceLabel"> · 来自「{{ sourceLabel }}」</template></h3>

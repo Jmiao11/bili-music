@@ -1,5 +1,11 @@
 /* 触屏系统（index.html 的 data-touch-media，电脑上不生效）：把费时的模糊换成便宜的做法。 */
 
+/* 播放页从播放条展开的途中，裁剪框外也不能点到底下的页面。 */
+.app-shell.immersive-open::after { content: ""; position: absolute; inset: 0; z-index: var(--ds-z-immersive); touch-action: none; }
+
+/* 滑动开始才排版隐藏在行外的按钮。 */
+:is(.track-row, .queue-parent):not([data-swiped]) > .row-swipe { display: none; }
+
 /* 翻页时只移动外层。旧 WebView 每次移动查询容器都会重算整棵子树。 */
 #app .main-panel .view { container: none; }
 #app .view :is(.home-stage, .library-hero, #bili-favorites) { container: page / inline-size; }
@@ -275,7 +281,7 @@
     &.is-folded { & #immersive-previous-button { display: grid; } & .immersive-track { padding-right: 150px; } & .immersive-keys { gap: 0; } }
     &:not(.is-folded) {
       & .immersive-controls { display: grid; grid-template-columns: 45% 1fr; }
-      & :is(.immersive-timeline, .immersive-keys) { grid-column: 1 / -1; }
+      & :is(.immersive-timeline, .immersive-keys, .immersive-controls > .ds-caption) { grid-column: 1 / -1; }
       & .bili-actions { display: flex; height: var(--ds-touch); margin: var(--ds-space-2) 0 0 -8px; }
       & .immersive-dock { margin-left: var(--ds-space-6); }
       & .immersive-dock > :first-child { display: none; }
