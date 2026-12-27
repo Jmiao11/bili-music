@@ -79,7 +79,7 @@ test("queue direct BV reuse and restored playback retain existing selection and 
   // src-tauri/src/library/playback_state.rs:18-35 PlaybackState: camelCase fields, seconds, nullable page/cid.
   await restored.restore({ version: 1, queue: [track(1), track(2)], currentIndex: 1, positionSeconds: 12.5, page: 2, cid: 22, savedAt: 1699999999 });
   assert.equal(restored.snapshot().queueSource, "restored"); assert.equal(restored.snapshot().currentIndex, 1); assert.equal(restored.loads.length, 0);
-  restored.context.savePlaybackState(); assert.deepEqual(restored.calls.at(-1), { command: "save_playback_state", args: { state: { version: 1, queue: [track(1), track(2)], currentIndex: 1, positionSeconds: 12.5, page: 2, cid: 22, savedAt: 1700000000 } } });
+  restored.context.savePlaybackState(); assert.deepEqual(restored.calls.at(-1), { command: "save_playback_state", args: { state: { version: 1, queue: [track(1), track(2)], currentIndex: 1, positionSeconds: 0, page: 2, cid: 22, savedAt: 1700000000 } } });
 });
 
 test("queue contents remain independent of later source collection edits", async () => {
@@ -111,7 +111,7 @@ test("queue navigation history and matching search pagination keep random remain
   assert.equal(h.context.appendSearchResults([track(2), track(3), track(4)]), 2); assert.deepEqual(plain(h.snapshot().queue), [normalized(1), normalized(2), normalized(3), normalized(4)]); assert.deepEqual(plain(h.snapshot().randomRemaining), [3, 2]);
   h.audio.currentTime = 33.25; h.context.savePlaybackState();
   await new Promise<void>(resolve => setImmediate(resolve));
-  assert.deepEqual(h.calls.at(-1), { command: "save_playback_state", args: { state: { version: 1, queue: [track(1), track(2), track(3), track(4)], currentIndex: 0, positionSeconds: 33.25, page: null, cid: null, savedAt: 1700000000 } } });
+  assert.deepEqual(h.calls.at(-1), { command: "save_playback_state", args: { state: { version: 1, queue: [track(1), track(2), track(3), track(4)], currentIndex: 0, positionSeconds: 0, page: null, cid: null, savedAt: 1700000000 } } });
   h.search.requestVersion++; h.context.appendSearchResults([track(5)]); assert.equal(h.snapshot().queue.length, 4); assert.deepEqual(plain(h.snapshot().randomRemaining), [3, 2]);
 });
 

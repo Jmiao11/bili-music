@@ -184,6 +184,10 @@ impl GuestPlayurlClient {
             .unwrap_or(view.duration_seconds);
 
         Ok(StreamAudioInfo {
+            measured_lufs: playurl
+                .data
+                .as_ref()
+                .and_then(|data| bili_playback::source::measured_lufs(&data.volume)),
             available_audio_ids,
             audio_id,
             is_fallback: false,
@@ -1582,6 +1586,8 @@ struct PlayurlEnvelope<T = PlayurlData> {
 
 #[derive(Deserialize)]
 struct PlayurlData {
+    #[serde(default)]
+    volume: serde_json::Value,
     dash: Option<DashData>,
     /// 新投稿在音频轨转码完成前，playurl 可能只返回 durl（音视频混合流）。
     #[serde(default)]
@@ -1727,6 +1733,23 @@ impl AudioStream {
 #[cfg(test)]
 mod tests {
     use super::AudioQuality;
+
+    #[test]
+    fn optional_playurl_volume_does_not_break_audio_selection() {
+        use bili_playback::source::measured_lufs;
+        use serde_json::json;
+        for (volume, expected) in [
+            (json!({"measured_i":-8.25}), Some(-8.25)),
+            (json!({"measured_i":-20,"measured_tp":-7}), Some(-20.0)),
+            (json!({"measured_i":0}), None),
+            (json!({"measured_i":-120}), None),
+            (json!({"measured_i":"bad"}), None),
+            (json!(null), None),
+        ] {
+            let data: PlayurlData = serde_json::from_value(json!({"volume":volume})).unwrap();
+            assert_eq!(measured_lufs(&data.volume), expected);
+        }
+    }
 
     #[test]
     fn hires_selection_filters_invalid_streams_and_never_offers_dolby() {
@@ -2265,6 +2288,7 @@ mod tests {
             mime_type_snake: None,
         };
         let data = PlayurlData {
+            volume: Default::default(),
             dash: Some(DashData {
                 audio: vec![low, medium],
                 ..Default::default()
@@ -2283,6 +2307,7 @@ mod tests {
     #[test]
     fn rejects_missing_audio_streams_clearly() {
         let data = PlayurlData {
+            volume: Default::default(),
             dash: Some(DashData::default()),
             durl: vec![],
         };
@@ -2298,6 +2323,7 @@ mod tests {
     #[test]
     fn falls_back_to_durl_only_for_fresh_uploads() {
         let data = PlayurlData {
+            volume: Default::default(),
             dash: None,
             durl: vec![DurlStream {
                 base_url_camel: None,
@@ -2341,6 +2367,7 @@ mod tests {
     #[test]
     fn durl_fallback_reports_missing_durl_clearly() {
         let data = PlayurlData {
+            volume: Default::default(),
             dash: Some(DashData::default()),
             durl: vec![],
         };

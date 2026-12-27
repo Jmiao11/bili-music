@@ -1,7 +1,5 @@
 import {setMaximizedPresentation} from "./shell-stages.ts";
 import { isAndroid } from "../platform/viewport.ts";
-let playbackCloseFlush: (() => Promise<void> | undefined) | undefined;
-function installPlaybackCloseFlush(flush: () => Promise<void> | undefined): void { playbackCloseFlush = flush; }
 let maximizeCurrentWindow: (() => Promise<void>) | undefined;
 
 // Windows 最小化或隐藏窗口后 document.hidden 仍为 false，动画与歌词逐帧改看这个标志。
@@ -132,8 +130,6 @@ maximizeButton?.addEventListener("click", toggleWindowMaximize);
 
 closeButton?.addEventListener("click", async () => {
   try {
-    const flush = playbackCloseFlush?.();
-    if (flush) await flush;
     await appWindow?.close?.();
   } catch (error) {
     console.warn("window close failed:", error);
@@ -191,4 +187,4 @@ appWindow?.onResized?.(() => {
 updateMaximizedState();
 }
 
-export { initializeWindowControls, installPlaybackCloseFlush, setMainWindowHidden, toggleMainWindowMaximize };
+export { initializeWindowControls, setMainWindowHidden, toggleMainWindowMaximize };

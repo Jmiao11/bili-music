@@ -4,6 +4,7 @@ import { neighborTrack } from "../ui/features/playback/neighbors.ts";
 import { initialPlaybackQueueState, type PlaybackQueueSnapshot } from "../ui/features/playback/playback-queue-state.ts";
 import { bindDrag, flung } from "../ui/shared/drag.ts";
 import { createSpring } from "../ui/shared/spring.ts";
+import { computeVirtualRange } from "../ui/features/tracks/virtual-window.ts";
 import { readPageAnchor, restorePageAnchor } from "../ui/app/page-anchor.ts";
 
 const queue = (fields: Partial<PlaybackQueueSnapshot>): PlaybackQueueSnapshot => ({ ...initialPlaybackQueueState(),
@@ -28,6 +29,18 @@ test("长列表已到底时，分屏后仍看得到末项", () => {
   Object.defineProperty(page, "clientHeight", { value: 480 });
   restorePageAnchor(page, anchor);
   assert.equal(page.scrollTop, 9520);
+});
+
+test("触屏短列表扣除页头再算首屏，滑到底能看到最后一首", t => {
+  Object.assign(globalThis, { document: { documentElement: { dataset: { touch: "" } } } });
+  t.after(() => { Reflect.deleteProperty(globalThis, "document"); });
+  let top = 432;
+  const row = { getBoundingClientRect: () => ({ height: 62 }) };
+  const host = { querySelector: () => row, getBoundingClientRect: () => ({ top }) } as unknown as HTMLElement;
+  const page = { clientHeight: 640, getBoundingClientRect: () => ({ top: 0 }) } as unknown as HTMLElement;
+  assert.deepEqual(computeVirtualRange(host, page, 22), { start: 0, end: 6, rowHeight: 62 });
+  top = 640 - 22 * 62;
+  assert.equal(computeVirtualRange(host, page, 22)?.end, 22);
 });
 
 test("松手先看速度，速度不明显再看位置", () => {

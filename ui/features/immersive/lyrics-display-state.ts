@@ -5,7 +5,7 @@ type MergedLyricsCandidateValue = {
   versionTags: string[]; sources: string[]; sourceLabels: string[]; metadata: string;
 };
 type MergedLyricsCandidate = DeepReadonly<MergedLyricsCandidateValue>;
-type LyricsOutcomeStatus = "idle" | "loading" | "auto" | "bound" | "candidates" | /** 是这首歌，时间没核对过，只显示全文。 */ "untimed" | "plain" | "skip" | "none" | "error" | "blocked";
+type LyricsOutcomeStatus = "idle" | "loading" | "auto" | "bound" | "candidates" | /** 是这首歌，时间没核对过，保留手动入口。 */ "untimed" | "plain" | "skip" | "none" | "error" | "blocked";
 type ResolvedTrackIdentity = { songName: string; singer: string; confirmed: boolean };
 type LyricsPreviewState = {
   songId: string; candidate: MergedLyricsCandidate; status: "loading" | "ready" | "plain" | "empty" | "error";
@@ -27,7 +27,7 @@ function initialLyricsDisplayState() {
     manualHidden: true, manualBusy: false, resultsHidden: true, results: [] as ManualLyricsResult[], resultMessage: null as string | null,
     status: "idle" as LyricsOutcomeStatus, plainLines: [] as string[], matchInfo: null as CommandContract.LyricMatchInfo | null,
     timeScale: 1, offsetMs: 0, userCalibrated: false, hasTranslation: false, hasWords: false, wordSyncReliable: false,
-    wordSyncEnabled: true, translationEnabled: true, resolvedTrack: null as ResolvedTrackIdentity | null,
+    wordSyncEnabled: true, translationMode: "both" as "original" | "zh" | "both", resolvedTrack: null as ResolvedTrackIdentity | null,
     bestCandidate: null as MergedLyricsCandidate | null, mergedCandidates: [] as MergedLyricsCandidate[], mergedResults: [] as MergedLyricsCandidate[],
     matchPanelOpen: false, calibrationOpen: false, tapCalibrateMode: false, calibrationNotice: "", userScrolling: false, /** 已经回到当前句，触控板的惯性还没停，先不让它滚。 */ momentumHeld: false,
     subtitles: initialSubtitles(), preview: null as LyricsPreviewState | null };
@@ -64,10 +64,7 @@ function createLyricsDisplayActions(read: () => LyricsDisplaySnapshot, commit: (
     },
     setMatchMeta(meta: MatchMeta) { update(meta); },
     setOffsetMs(offsetMs: number, offset: string, userCalibrated = read().userCalibrated) { update({ offsetMs, offset, userCalibrated }); },
-    setPreferences(prefs: { wordSyncEnabled?: boolean; translationEnabled?: boolean }) {
-      const state = read();
-      update({ wordSyncEnabled: prefs.wordSyncEnabled ?? state.wordSyncEnabled, translationEnabled: prefs.translationEnabled ?? state.translationEnabled });
-    },
+    setPreferences(prefs: Partial<Pick<LyricsDisplaySnapshot, "wordSyncEnabled" | "translationMode">>) { update(prefs); },
     setMergedCandidates(mergedCandidates: readonly MergedLyricsCandidate[], bestCandidate: MergedLyricsCandidate | null) {
       update({ mergedCandidates, bestCandidate });
     },

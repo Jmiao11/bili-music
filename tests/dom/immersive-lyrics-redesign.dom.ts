@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deferred, responses, track } from "./tracks-fixture.ts";
 import { playbackFixture } from "./playback-ui-fixture.ts";
+import { selectValue } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 
 type PlaybackFixture = Awaited<ReturnType<typeof playbackFixture>>;
@@ -89,9 +90,9 @@ test("word-by-word lyrics, translations, toggles and track identity with origina
   assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-word-sync"), "false");
 
   // 关闭译文并持久化
-  const transToggle = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.trim() === "翻译");
+  const transToggle = [...h.doc.querySelectorAll<HTMLButtonElement>(".lyrics-toolbar-pills button")].find(b => b.textContent?.trim() === "双语");
   assert.ok(transToggle);
-  await h.fire(transToggle, "click");
+  await selectValue(h, transToggle, "original");
   assert.equal(h.doc.querySelectorAll(".lyrics-line-translation").length, 0);
   assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-translation"), "false");
 });
@@ -233,7 +234,8 @@ test("pending best candidate, duplicate recording merge, preview-then-confirm an
   // 没把握又没字幕：只有一行入口，进「匹配」后预览 -> 确认绑定（仅 1 次 get_lyrics_by_id）
   assert.equal(detailCalls, 0, "没有字幕就不去取候选歌词");
   const empty = [...h.doc.querySelectorAll(".lyrics-empty")].find(node => node.querySelector(".lyrics-find"))!;
-  assert.equal(empty.textContent?.trim(), "还不能确定是哪一首可能是 晴天 · Live · 周杰伦 · 4:29看其他结果");
+  assert.doesNotMatch(empty.textContent!, /晴天|周杰伦/);
+  assert.equal(empty.querySelector(".lyrics-find")?.textContent, "找歌词");
   await h.fire(empty.querySelector(".lyrics-find")!, "click");
   assert.equal(h.store.getState().lyricsDisplay.matchPanelOpen, true);
   const row = h.doc.querySelector("#lyrics-candidates .lyrics-candidate-row")!;
@@ -407,7 +409,7 @@ test("immediate local track recognition, clean search prefill and match panel pr
   await h.microtasks();
 
   assert.equal(h.node("immersive-title").textContent?.trim(), "稻香");
-  const centeredMatchBtn = h.doc.querySelector<HTMLButtonElement>(".immersive-centered-footer button");
+  const centeredMatchBtn = h.doc.querySelector<HTMLButtonElement>(".immersive-centered-footer .lyrics-find");
   assert.ok(centeredMatchBtn);
   await h.fire(centeredMatchBtn, "click");
   assert.equal(h.node<HTMLInputElement>("lyrics-manual-input").value, "稻香");

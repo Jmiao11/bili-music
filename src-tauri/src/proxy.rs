@@ -71,6 +71,7 @@ pub(crate) struct ProxyState {
 #[derive(Clone)]
 pub(crate) struct StreamEntry {
     pub(crate) source: StreamLocation,
+    pub(crate) measured_lufs: Option<f64>,
     pub(crate) expires_at: Instant,
 }
 
@@ -822,6 +823,7 @@ mod tests {
         let url = reqwest::Url::parse("https://example.bilivideo.com/audio.m4s").unwrap();
         let remote = StreamEntry {
             source: StreamLocation::Remote(url.clone()),
+            measured_lufs: None,
             expires_at: Instant::now() + Duration::from_secs(1),
         };
         assert!(matches!(remote.source, StreamLocation::Remote(value) if value == url));
@@ -829,6 +831,7 @@ mod tests {
         let path = PathBuf::from("track.m4a");
         let local = StreamEntry {
             source: StreamLocation::Local(path.clone()),
+            measured_lufs: None,
             expires_at: Instant::now() + Duration::from_secs(1),
         };
         assert!(matches!(local.source, StreamLocation::Local(value) if value == path));
@@ -1347,6 +1350,7 @@ mod tests {
     fn test_proxy_state(url: &str, expired: bool) -> super::ProxyState {
         let entry = StreamEntry {
             source: StreamLocation::Remote(reqwest::Url::parse(url).unwrap()),
+            measured_lufs: None,
             expires_at: if expired {
                 Instant::now()
             } else {
@@ -1418,6 +1422,7 @@ mod tests {
                     "detached-token".to_owned(),
                     StreamEntry {
                         source,
+                        measured_lufs: None,
                         expires_at: Instant::now() + Duration::from_secs(60),
                     },
                 )]),

@@ -89,6 +89,8 @@ impl ResolveCoordinator {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) measured_lufs: Option<f64>,
     pub(crate) audio_id: Option<i64>,
     pub(crate) available_audio_ids: Vec<i64>,
     pub(crate) is_fallback: bool,
@@ -335,6 +337,7 @@ async fn prepare_audio_with_dependencies(
                 token.clone(),
                 StreamEntry {
                     source,
+                    measured_lufs: cached.metadata.measured_lufs,
                     expires_at: now + STREAM_SESSION_TTL,
                 },
             );
@@ -345,6 +348,7 @@ async fn prepare_audio_with_dependencies(
 
             // 索引中的封面 URL 来自前端已规范化的值，命中时直接使用。
             return Ok(AudioResponse {
+                measured_lufs: cached.metadata.measured_lufs,
                 audio_id: Some(cached.audio_id),
                 available_audio_ids: cached.available_audio_ids,
                 is_fallback: false,
@@ -515,6 +519,7 @@ async fn prepare_audio_with_dependencies(
             token.clone(),
             StreamEntry {
                 source: StreamLocation::Remote(upstream_url),
+                measured_lufs: info.measured_lufs,
                 expires_at: now + STREAM_SESSION_TTL,
             },
         );
@@ -548,6 +553,7 @@ async fn prepare_audio_with_dependencies(
         );
 
         Ok(AudioResponse {
+            measured_lufs: info.measured_lufs,
             audio_id: info.audio_id,
             available_audio_ids: info.available_audio_ids,
             is_fallback: info.is_fallback,
@@ -579,6 +585,7 @@ pub(crate) async fn debug_register_local_stream(
         token.clone(),
         StreamEntry {
             source: StreamLocation::Local(PathBuf::from(path)),
+            measured_lufs: None,
             expires_at: Instant::now() + STREAM_SESSION_TTL,
         },
     );
@@ -804,6 +811,7 @@ mod prepare_tests {
             .as_str()
             .unwrap();
         StreamAudioInfo {
+            measured_lufs: Some(-9.5),
             audio_id: Some(30280),
             available_audio_ids: vec![30280],
             is_fallback: false,
@@ -823,6 +831,7 @@ mod prepare_tests {
             key: "BV1234567890:29".into(),
             path: std::env::temp_dir().join(format!("prepare-{}.m4a", Uuid::new_v4())),
             metadata: AudioCacheMetadata {
+                measured_lufs: None,
                 title: "缓存曲目".into(),
                 uploader: "缓存作者".into(),
                 thumbnail_url: "http://127.0.0.1/cache-cover.jpg".into(),
@@ -879,6 +888,7 @@ mod prepare_tests {
     }
 
     async fn assert_remote_response(state: &AppState, response: AudioResponse) {
+        assert_eq!(response.measured_lufs, Some(-9.5));
         assert_eq!(response.title, "曲目");
         assert_eq!(response.uploader, "作者");
         assert_eq!(response.thumbnail_url, "https://127.0.0.1/cover.jpg");
@@ -894,6 +904,58 @@ mod prepare_tests {
             if url.as_str() == stream_info().audio_url));
         assert!(streams[token].expires_at > Instant::now());
         assert!(!state.resolver.is_current(0));
+    }
+
+    #[tokio::test]
+    async fn desktop_playurl_gain_survives_cache_and_restart() {
+        use crate::loudness::lufs_to_gain;
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        crate::storage::set_test_root(root.clone());
+        let dir = audio_cache::cache_dir().unwrap();
+        std::fs::write(
+            dir.join("index.json"),
+            r#"{"version":1,"enabled":true,"maxBytes":536870912,"items":[]}"#,
+        )
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut state = app_state(StreamSource::Guest);
+        Arc::get_mut(&mut state).unwrap().proxy_base_url =
+            format!("http://{}", listener.local_addr().unwrap());
+        let api =
+            axum::Router::new().route("/audio/{token}", axum::routing::get(|| async { "audio" }));
+        let server = tokio::spawn(async move { axum::serve(listener, api).await.unwrap() });
+        let first = prepare(&state, &FakeDependencies::new()).await.unwrap();
+        let gain = lufs_to_gain(first.measured_lufs);
+        assert!(gain < 1.0);
+        let key = "BV1234567890:29:30280";
+        let cached = audio_cache::cache_track_audio(
+            &state,
+            first.audio_url,
+            "BV1234567890".into(),
+            Some(29),
+            first.audio_id,
+            AudioCacheMetadata::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(cached, "cached");
+        server.abort();
+        // 模拟较早的本地补测迟到。
+        crate::library::save_track_loudness(key, -18.0).unwrap();
+        for player in [state, app_state(StreamSource::Guest)] {
+            let dependencies = FakeDependencies::new();
+            *dependencies.cached.lock().unwrap() = Some(audio_cache::lookup_cached_file(
+                "BV1234567890",
+                Some(29),
+                AudioQuality::Highest,
+                None,
+                CacheScope::default(),
+            ));
+            let hit = prepare(&player, &dependencies).await.unwrap();
+            assert_eq!(dependencies.calls(), ["cache"]);
+            assert_eq!(lufs_to_gain(hit.measured_lufs), gain);
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1459,6 +1521,7 @@ mod prepare_tests {
                 key: "BV1234567890:29:30251".into(),
                 path: hires_path.clone(),
                 metadata: AudioCacheMetadata {
+                    measured_lufs: None,
                     title: "无损曲目".into(),
                     uploader: "测试作者".into(),
                     thumbnail_url: String::new(),

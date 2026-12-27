@@ -104,7 +104,7 @@ function onInput(event: InputEvent | CompositionEvent): void {
             <div class="header-preview-tabs ds-seg" role="group" aria-label="结果类型">
               <button v-for="tab in tabs" :key="tab.id" type="button" :aria-pressed="model.tab === tab.id" @click="callbacks.selectTab(tab.id)">{{ tab.label }}</button>
             </div>
-            <DsButton size="sm" variant="quiet" class="header-preview-link" title="⌘/Ctrl + Enter 查看全部结果" @click="callbacks.keywordSearch">查看全部结果<Icon name="enter" /></DsButton>
+            <DsButton size="sm" variant="quiet" class="header-preview-link" title="⌘/Ctrl + Enter 查看全部结果" @click="callbacks.keywordSearch" aria-label="查看全部结果"><span>查看全部结果</span><Icon name="enter" /></DsButton>
           </header>
           <p v-if="model.loading" class="header-preview-empty" role="status">正在搜索…</p>
           <p v-else-if="model.error" class="header-preview-empty" role="status">{{ model.error }}</p>

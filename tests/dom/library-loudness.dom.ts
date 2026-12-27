@@ -25,7 +25,7 @@ test("loudness explanation acknowledge button closes the shared dialog", async (
       library.openLoudnessModal();
       assert.equal(opens[0].title, "响度归一化");
       assert.equal(body.children.length, 5);
-      assert.equal(body.children[1].children[0].textContent, "需要先测量。");
+      assert.equal(body.children[1].children[0].textContent, "优先使用 B 站响度。");
       assert.equal(body.children[2].children[0].textContent, "只会调小，不会调大。");
       const acknowledgeButton = body.children[4].children[0] as HTMLButtonElement;
       assert.equal(acknowledgeButton.textContent, "知道了");

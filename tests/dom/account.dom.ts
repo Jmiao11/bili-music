@@ -691,13 +691,20 @@ test("visible interaction targets, folder delta, comment replies and time links 
       writes.push(args as CommandMap["interaction_write"]["args"]);
       return null;
     }
+    if (command === "interaction_emotes") return [
+      { name: "默认", items: [{ text: "[微笑]", url: "https://i0.hdslb.com/test.png" }] },
+      { name: "颜文字", items: [{ text: "^^", url: null }] },
+    ];
     if (command === "interaction_comments") {
       const query = args.query as CommandMap["interaction_comments"]["args"]["query"];
       queries.push(query);
-      return { total: 2, more: query.page === 1, items: [{
-        id: query.page > 1 ? "77" : query.root ? child : root, uid: "98", name: "作者", message: "<img> 00:32 02:00 P2 00:18 https://example.org/",
+      const item = {
+        id: query.page > 1 ? "77" : query.root ? child : root, uid: "98", name: query.root && query.page === 1 ? "听众" : "作者",
+        parent: query.page > 1 ? child : query.root, dialog: query.root && child, message: "<img> 00:32 02:00 P2 00:18 https://example.org/",
         time: 123456789, liked: query.loggedIn, mine: query.loggedIn, likes: 2, replies: 2, emotes: {}, pictures,
-      }] };
+      };
+      return { total: 3, more: query.page === 1, items: query.root && query.page === 1
+        ? [item, { ...item, id: "20", dialog: "20", message: "其他对话" }] : [item] };
     }
     if (command === "account_logout") return guestView("missing", 2);
     return responses()(command);
@@ -771,13 +778,29 @@ test("visible interaction targets, folder delta, comment replies and time links 
   await click(".comment-thread > button");
   assert.equal(queries.at(-1)?.page, 2);
   const beforeRefresh = queries.length;
+  assert.match(node(".comment-thread").textContent!, /其他对话/);
+  await click(".comment-thread footer .ds-btn");
+  assert.equal(h.doc.querySelectorAll(".comment-thread .comment-item").length, 2);
+  assert.match(node(".comment-thread").textContent!, /回复 @听众/);
+  assert.doesNotMatch(node(".comment-thread").textContent!, /其他对话/);
+  await click(".comment-scroll > .ds-btn");
+  assert.match(node(".comment-thread").textContent!, /其他对话/);
+  assert.equal(queries.length, beforeRefresh);
   await click('[aria-label="刷新评论"]');
   assert.equal(queries.length, beforeRefresh + 1);
   assert.equal(h.doc.querySelector(".comment-thread"), null);
   await click(".comment-item footer button:last-child");
   await click(".comment-thread footer button:nth-child(2)");
+  const emoteCalls = () => h.calls.filter(call => call.command === "interaction_emotes");
+  assert.equal(emoteCalls().length, 0);
   await click(".comment-form footer .ds-ib");
-  await click(".comment-picker button");
+  await click(".comment-packs button:last-child");
+  assert.equal(node(".comment-emotes button").textContent, "^^");
+  await click(".comment-packs button");
+  await click(".comment-form footer .ds-ib");
+  await click(".comment-form footer .ds-ib");
+  assert.equal(emoteCalls().length, 1);
+  await click(".comment-emotes button");
   change(2); await h.microtasks();
   assert.equal((node(".comment-form textarea") as HTMLTextAreaElement).value, "");
   assert.equal(node(".bili-actions button").getAttribute("aria-pressed"), "false");
@@ -800,6 +823,8 @@ test("visible interaction targets, folder delta, comment replies and time links 
   await account.logout(); await h.microtasks();
   await click(".bili-actions button:last-child");
   assert.equal(queries.at(-1)?.loggedIn, false);
+  await click(".comment-form footer .ds-ib");
+  assert.equal(emoteCalls().length, 2);
   await click(".comment-item footer button:first-child");
   assert.equal(writes.length, 5);
   assert.match(node(".bili-comments").textContent!, /请先登录/);

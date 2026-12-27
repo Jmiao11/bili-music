@@ -107,11 +107,14 @@ fn adopt_verified(
     let key = offset_key(bvid, cid);
     let file =
         crate::library::read_json_or_default::<LyricsBindingsFile>(guard, &bindings_path()?)?;
-    // 核对期间用户可能已经自己选了，或者说过都不是。
-    if file
-        .bindings
-        .get(&key)
-        .is_some_and(|b| !b.song_id.is_empty() && !b.automatic())
+    let offsets =
+        crate::library::read_json_or_default::<LyricsOffsetsFile>(guard, &offsets_path()?)?;
+    // 核对期间用户可能已经手选、锁定时间轴或排除了候选。
+    if offsets.mode(&key) != Mode::Auto
+        || file
+            .bindings
+            .get(&key)
+            .is_some_and(|b| !b.song_id.is_empty() && !b.automatic())
         || file
             .rejected
             .get(&key)
@@ -410,6 +413,13 @@ mod tests {
         reject_lyrics_candidates(bv.into(), 3, vec!["31".into()]).unwrap();
         assert!(!verify(3, "31", &song).await.unwrap());
         assert_eq!(bound(3), None);
+        for (mode, offset) in [(Mode::Manual, 0), (Mode::Manual, 450), (Mode::Original, 0)] {
+            save(bv, 1, mode, offset).unwrap();
+            assert!(!verify(1, "14", &song).await.unwrap());
+            assert_eq!(bound(1), Some(("13".into(), true)));
+        }
+        restore_lyrics_timing(bv.into(), 1, true).await.unwrap();
+        assert!(verify(1, "14", &song).await.unwrap());
         fs::remove_dir_all(root).unwrap();
     }
 }

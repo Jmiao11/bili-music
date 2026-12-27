@@ -113,18 +113,18 @@ test("session loudness analysis waits for threshold and discards obsolete query 
   assert.equal(h.gains.length, count); assert.equal(h.session().loudnessAnalyzedForCurrentTrack, true);
 });
 
-test("session startup restore retains queue selection pending P and position until the resume load", async () => {
+test("session startup restore retains the queue and pending P but ignores the old position", async () => {
   const saved = { version: 1, queue: [track(1), track(2)].map(t => ({ ...t, addedAt: "" })), currentIndex: 1, positionSeconds: 35, page: 2, cid: 22, savedAt: 1700000000 };
   const h = await fixture({ count: 0, pageCount: 2, saved }); await h.context.restorePlaybackState();
   assert.equal(h.store.getState().playbackQueue.currentIndex, 1); assert.equal(h.store.getState().playbackQueue.queue.length, 2);
-  assert.deepEqual(JSON.parse(JSON.stringify(h.session().pendingResume)), { positionSeconds: 35, page: 2, cid: 22 });
-  assert.equal(h.nodes.resumeProgressSlider.value, "35"); assert.equal(h.nodes.status.textContent, "已恢复上次播放，点击播放继续。");
+  assert.deepEqual(JSON.parse(JSON.stringify(h.session().pendingResume)), { positionSeconds: 0, page: 2, cid: 22 });
+  assert.equal(h.nodes.resumeProgressSlider.value, "0"); assert.equal(h.nodes.status.textContent, "已恢复上次播放，点击播放继续。");
   assert.equal(h.pending.length, 0); h.context.savePlaybackState();
-  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.find(c => c.command === "save_playback_state")!.args.state)), saved);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.find(c => c.command === "save_playback_state")!.args.state)), { ...saved, positionSeconds: 0 });
   const resuming = h.context.resumePendingPlayback(); await h.flush(); assert.equal(h.pending.length, 1);
   assert.equal(h.calls.find(c => c.command === "prepare_audio")!.args.cid, 22);
   await h.finish(0, true); await resuming;
-  assert.equal(h.store.getState().playbackQueue.currentPageIndex, 1); assert.equal(h.audio.currentTime, 35); assert.equal(h.session().resumeInProgress, false);
+  assert.equal(h.store.getState().playbackQueue.currentPageIndex, 1); assert.equal(h.audio.currentTime, 0); assert.equal(h.session().resumeInProgress, false);
 });
 
 for (const source of ["missing", "damaged"]) test(`session ${source} playback file follows Rust null fallback without media or persistence`, async () => {

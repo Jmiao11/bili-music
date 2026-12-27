@@ -2,7 +2,8 @@ import { isNarrow, isTouch } from "../../platform/viewport.ts";
 
 export type VirtualWindowRange = Readonly<{ start: number; end: number; rowHeight: number }>;
 
-const VIRTUAL_THRESHOLD = 120;
+const virtualThreshold = () => isTouch() ? 18 : 120;
+const TOUCH_BUFFER = 6;
 const OVERSCAN = 12;
 const DESKTOP_ROW_HEIGHT = 44;
 const MOBILE_ROW_HEIGHT = 62;
@@ -34,18 +35,20 @@ function estimatedRowHeightPx(host?: HTMLElement | null): number {
 }
 
 function computeVirtualRange(host: HTMLElement, container: HTMLElement, total: number): VirtualWindowRange | null {
-  if (total <= VIRTUAL_THRESHOLD) return null;
+  if (total <= virtualThreshold()) return null;
   const viewportHeight = container.clientHeight;
   if (viewportHeight <= 0) return null;
   const rowHeight = estimatedRowHeightPx(host);
   const offset = container === host
     ? container.scrollTop
-    : Math.max(0, container.getBoundingClientRect().top - host.getBoundingClientRect().top);
-  const visibleCount = Math.max(12, Math.ceil(viewportHeight / rowHeight));
+    : container.getBoundingClientRect().top - host.getBoundingClientRect().top;
+  const touch = isTouch();
+  const visibleCount = Math.max(touch ? 1 : 12, Math.ceil(viewportHeight / rowHeight));
   // 触屏保留较小的窗口，仍然每六行换一批，避免每次滑动都挂载新行。
-  const touch = isTouch(), buffer = touch ? 8 : OVERSCAN;
+  const buffer = touch ? TOUCH_BUFFER : OVERSCAN;
   const step = touch ? 6 : 1;
-  const first = Math.floor(offset / rowHeight / step) * step;
+  // 触屏页头可能占去大半屏，负偏移也算进首屏，至少保留一批行。
+  const first = Math.max(touch ? -visibleCount : 0, Math.floor(offset / rowHeight / step) * step);
   const start = Math.max(0, Math.min(total - 1, first - buffer));
   const end = Math.min(total, touch ? first + visibleCount + buffer : start + visibleCount + buffer * 2);
   return { start, end, rowHeight };
@@ -62,7 +65,7 @@ function bindVirtualWindow(
 
   const update = () => {
     const total = readTotal();
-    if (total <= VIRTUAL_THRESHOLD) {
+    if (total <= virtualThreshold()) {
       if (last !== null) {
         last = null;
         onChange(null);
@@ -70,9 +73,9 @@ function bindVirtualWindow(
       return;
     }
     // 隐藏时高度为 0，保留原范围，避免把整表全部渲染出来。
-    const next = host.closest("[hidden]")
+    const next = host.closest('[hidden]:not([data-slide="prepare"])')
       ? last ?? (isTouch()
-        ? { start: 0, end: Math.ceil(window.innerHeight / MOBILE_ROW_HEIGHT) + 8, rowHeight: MOBILE_ROW_HEIGHT }
+        ? { start: 0, end: Math.ceil(window.innerHeight / MOBILE_ROW_HEIGHT) + TOUCH_BUFFER, rowHeight: MOBILE_ROW_HEIGHT }
         : { start: 0, end: 48, rowHeight: DESKTOP_ROW_HEIGHT })
       : container ? computeVirtualRange(host, container, total) : null;
     if (last?.start === next?.start && last?.end === next?.end && last?.rowHeight === next?.rowHeight) return;
@@ -101,4 +104,4 @@ function bindVirtualWindow(
   };
 }
 
-export { GROUP_HEAD_HEIGHT, VIRTUAL_THRESHOLD, bindVirtualWindow, computeVirtualRange, estimatedRowHeightPx };
+export { GROUP_HEAD_HEIGHT, virtualThreshold, bindVirtualWindow, computeVirtualRange, estimatedRowHeightPx };

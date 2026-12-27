@@ -20,6 +20,20 @@ async function phone(t: import("node:test").TestContext, android = false, innerW
   return { ...h, find, tap, at };
 }
 
+test("触屏按下只预排列表，滑动取消后不跳转", async t => {
+  const h = await phone(t, true);
+  await h.tap('[data-tab="library"]');
+  const card = h.find(".liked-card > .ds-hit")!, page = h.find("#view-favorites")!;
+  const send = (type: string, clientY: number) => card.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true }), { pointerId: 1, isPrimary: true, button: 0, clientX: 150, clientY }));
+  send("pointerdown", 200);
+  assert.equal(page.dataset.slide, "prepare");
+  assert.equal(page.hidden, true);
+  send("pointermove", 190);
+  assert.equal(page.dataset.slide, undefined);
+  send("pointercancel", 190);
+  assert.equal(h.at().page, "view-library");
+});
+
 test("四格各自记住页面，返回逐层退出", async t => {
   const h = await phone(t);
   assert.deepEqual(h.at(), { tab: "home", page: "view-home", back: "" });
@@ -747,7 +761,7 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
   assert.equal(h.find("#title")?.textContent, "下半场", "多 P 显示这一 P 的名字");
   assert.deepEqual(lyrics.splice(0), [`${songs[1].bvid}:7`, `${songs[2].bvid}:32`]);
   assert.ok(!events.includes("ended") && !events.includes("error"), "自动切歌由播放服务决定，页面不再推进");
-  await push({ ...second, phase: "offline", playWhenReady: false, at: Date.now() + 20, notice: { id: 1, text: "网络断了，已停在当前位置", kind: "error", action: null } });
+  await push({ ...second, phase: "offline", playWhenReady: false, at: Date.now() + 20, notice: { id: 1, text: "网络断了，已停在当前位置", kind: "error" } });
   assert.match(h.store.getState().playbackMessages.notice.text, /网络断了/);
   await push({ ...second, at: Date.now() + 25 });
   assert.equal(h.store.getState().playbackMessages.notice.visible, false, "恢复播放后收起断网提示");

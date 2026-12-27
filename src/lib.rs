@@ -125,6 +125,7 @@ pub struct AudioInfo {
 
 #[derive(Debug)]
 pub struct StreamAudioInfo {
+    pub measured_lufs: Option<f64>,
     pub available_audio_ids: Vec<i64>,
     pub audio_id: Option<i64>,
     pub is_fallback: bool,
@@ -353,6 +354,7 @@ pub fn resolve_bilibili_audio_cancellable_with_page(
     }
 
     Ok(StreamAudioInfo {
+        measured_lufs: None,
         available_audio_ids: Vec::new(),
         audio_id: None,
         is_fallback: true,

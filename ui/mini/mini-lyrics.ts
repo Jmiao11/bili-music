@@ -1,7 +1,7 @@
 import { getApplicationStore } from "../features/home/home.ts";
 import { identityCandidates, lyricsOptions, requestLyrics, setMiniLyricsOn, songHint } from "../features/immersive/lyrics.ts";
 import { resolveEffectiveMatchInfo } from "../features/immersive/lyric-timeline.ts";
-import { adoptByCaptions, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey } from "../features/immersive/subtitles.ts";
+import { adoptByCaptions, comparisonLines, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey } from "../features/immersive/subtitles.ts";
 import { MINI_LYRICS_KEY } from "./view-model.ts";
 
 type MiniLyrics = TauriAppEventMap["mini-player-lyrics"];
@@ -21,9 +21,13 @@ function readStored(storage: Pick<Storage, "getItem">, key: string): string {
 async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, emit }: {
   invoke: CommandInvoke; storage: Pick<Storage, "getItem">; readStore: typeof getApplicationStore; bvid: string; cid: number; valid(): boolean; emit(lyrics: MiniLyrics): void;
 }): Promise<MiniLyrics> {
-  const saved = readStored(storage, lyricsSourceKey(bvid, cid));
+  const preference = () => readStored(storage, lyricsSourceKey(bvid, cid));
+  const saved = preference();
   const state = readStore().getState(), { account } = state, { duration, title, part } = lyricsOptions(state, bvid, cid, false);
   let instrumental = false, blocked = false, more = false, songId = "", candidates: CommandContract.Candidate[] = [], captions: CommandContract.SubtitleCue[] = [], choices: Choice[] | null = null;
+
+  let timed: Omit<CommandContract.AlignmentTarget, "language" | "ai"> | undefined, reference: Choice | undefined;
+  const automatic = () => valid() && !preference() && readStore().getState().account.generation === account.generation;
 
   async function music(further = false): Promise<MiniLyrics> {
     const outcome = await requestLyrics(invoke, readStore().getState(), bvid, cid, false, false, further).catch(() => null);
@@ -34,6 +38,8 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
     const lines = outcome?.lyrics?.lines ?? [], info = resolveEffectiveMatchInfo(outcome);
     if (outcome?.status !== "bound" && outcome?.status !== "auto" || info.identity.state === "pending" || !lines.length) return null;
     songId = outcome.song_id;
+    timed = info.userCalibrated || info.originalTiming || info.evidence.includes("manualBinding") ? undefined :
+      { bvid, cid, songId, duration, source: info.source ?? "unknown", versionScale: info.timeScale, lyrics: lines };
     return { lines: lines.map(({ time, text }) => ({ time, text })), timeScale: info.timeScale ?? 1, offsetMs: outcome.offset_ms, ai: false };
   }
 
@@ -50,6 +56,7 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
       if (!choice || !usable()) return null;
       const cues = await invoke("get_subtitle_lines", { ...scope, language: choice.language, ai: choice.ai });
       if (!cues.length) return null;
+      reference = choice;
       captions = cues;
       const origin = captionOrigin(cues, duration);
       // 两句之间空得久就留一个空行，让小窗回到歌名。
@@ -74,22 +81,40 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
   let lyrics = await music();
   settled = true;
   if (!valid()) return null;
-  if (lyrics) emit(lyrics);
-  else {
+  async function useCaptions() {
     const found = await captioning;
-    if (!valid()) return null;
+    if (!valid()) return;
     lyrics = instrumental && found?.ai ? null : found;
     emit(lyrics);
-    const wanted = more;
-    if (lyrics && await adoptByCaptions({ invoke, bvid, cid, duration, candidates, captions, valid })) {
-      const adopted = await music();
-      if (adopted && valid()) emit(lyrics = adopted);
-    }
-    more = wanted && !songId;
+    if (!lyrics || !candidates.length || !automatic()) return;
+    const verified = await adoptByCaptions({ invoke, bvid, cid, duration, candidates, captions, valid: automatic });
+    if (!verified || !automatic()) return;
+    const adopted = await music();
+    if (adopted && automatic()) emit(lyrics = adopted);
   }
+
+  if (lyrics) emit(lyrics);
+  else await useCaptions();
   if (more && valid()) {
     const known = songId, better = await music(true);
-    if (better && valid() && songId !== known) emit(lyrics = better);
+    if (!valid()) return null;
+    if (better && songId !== known) emit(lyrics = better);
+    else if (candidates.length) {
+      timed = undefined;
+      await useCaptions();
+    }
+  }
+  if (lyrics && timed && state.settings.lyrics.autoAlign && automatic()) {
+    const found = await captioning;
+    if (found && reference && automatic()) {
+      const target = { ...timed, language: reference.language, ai: reference.ai, lyrics: comparisonLines(timed.lyrics) };
+      const result = await invoke("align_lyrics", { generation: account.generation, loggedIn: account.status === "authenticated",
+        target, captions: comparisonLines(captions), force: false }).catch(error => { console.warn("小窗歌词校准失败：", error); return null; });
+      if (result && automatic()) {
+        if (result.timingConflict) emit(lyrics = found);
+        else if (!result.reason) emit(lyrics = { ...lyrics, timeScale: timed.versionScale * result.scale, offsetMs: result.biasMs });
+      }
+    }
   }
   return lyrics;
 }

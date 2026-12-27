@@ -34,7 +34,7 @@ test("unchanged lyric scalars preserve the snapshot while changes notify synchro
     { same: () => a.setStatus("idle"), change: () => a.setStatus("loading") },
     { same: () => a.setOffsetMs(0, "+0.5s"), change: () => a.setOffsetMs(100, "+0.1s", true) },
     { same: () => a.setPreferences({ wordSyncEnabled: true }), change: () => a.setPreferences({ wordSyncEnabled: false }) },
-    { same: () => a.setPreferences({ translationEnabled: true }), change: () => a.setPreferences({ translationEnabled: false }) },
+    { same: () => a.setPreferences({ translationMode: "both" }), change: () => a.setPreferences({ translationMode: "original" }) },
     { same: () => a.setMatchPanelOpen(false), change: () => a.setMatchPanelOpen(true) },
     { same: () => a.setCalibrationOpen(false), change: () => a.setCalibrationOpen(true) },
     { same: () => a.setTapCalibrateMode(false), change: () => a.setTapCalibrateMode(true) },

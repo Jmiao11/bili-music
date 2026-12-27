@@ -200,6 +200,27 @@ test("toggle applies current cached loudness and disabling restores user volume 
   assert.equal(stored.get(settingKey), "false");
 });
 
+test("playurl loudness applies once before playback and skips both local measurements", async () => {
+  const { app, queries, animation, emitEnded } = setup(new Map(), { controlledAnimation: true });
+  app.applyVolume(0.8);
+  app.applyLoudnessNormalization(true);
+  const display = app.getApplicationStore().actions.playbackDisplay;
+  for (const [audioId, measuredLufs] of [[30280, -8], [30251, -20]]) {
+    display.setAudioQuality({ preference: "highest", audioId, isFallback: false, measuredLufs });
+    app.refreshTrackLoudness();
+    app.refreshTrackLoudness();
+    queries[0].resolve(-12);
+    await settle();
+    assert.equal(animation.callbacks.size, 0);
+    assert.equal(app.playerAudio.volume, 0.8 * (measuredLufs > -14 ? 10 ** (-6 / 20) : 1));
+    app.audio.currentTime = 30;
+    app.analyzeCurrentTrackAtThreshold();
+    app.audio.ended = true;
+    emitEnded();
+  }
+  assert.deepEqual(queries.map(q => q.command), ["get_track_loudness"]);
+});
+
 test("rapid track changes discard late results, including while next track is resolving", async () => {
   const { app, queries, state } = setup();
   app.applyLoudnessNormalization(true);

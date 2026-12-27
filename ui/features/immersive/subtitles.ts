@@ -95,8 +95,13 @@ function translateLyrics(lines: readonly Line[], cues: readonly Cue[], shownAt: 
   return lines.map((line, index) => texts[index] ? { ...line, translation: texts[index] } : line);
 }
 
+/** 校准和核对只比较规范化文字，不改显示用的原文和逐字时间。 */
+function comparisonLines(lines: readonly Line[]) {
+  return lines.map(({ time, text, translation, words }) => ({ time, text: text.normalize("NFKC"), translation: translation?.normalize("NFKC"), words }));
+}
+
 type Candidate = CommandContract.Candidate;
-const checks: { key: string; result: Promise<boolean> }[] = [];
+const checks = new Map<string, Promise<boolean>>();
 /**
  * 用字幕核对没把握的候选，对得上就由后端记成自动匹配，返回是否采用。
  * 只取候选歌词（和预览同一个接口），最多三条，出错或受限就停。沉浸页和小窗同时要时只核对一次。
@@ -107,24 +112,22 @@ function adoptByCaptions({ invoke, bvid, cid, duration, candidates, captions, va
   const rows = candidates.filter((row, index) => row.song_id && candidates.findIndex(other => other.song_id === row.song_id) === index).slice(0, 3);
   if (!rows.length || captions.length < 3) return Promise.resolve(false);
   const key = [bvid, cid, ...rows.map(row => row.song_id)].join(":");
-  const running = checks.find(check => check.key === key);
-  if (running) return running.result;
-  const plain = <T extends { text: string }>(line: T) => ({ ...line, text: line.text.normalize("NFKC") });
-  const origin = captionOrigin(captions, duration);
-  const cues = captions.map(({ time, text }) => plain({ time: time - origin, text }));
+  const running = checks.get(key);
+  if (running) return running;
+  const cues = comparisonLines(captions);
   const result = (async () => {
     for (const candidate of rows) {
       if (!valid()) return false;
       const { lines } = await invoke("get_lyrics_by_id", { songId: candidate.song_id });
       if (!valid()) return false;
       if (lines.length < 3) continue;
-      const lyrics = lines.map(({ time, text, translation }) => ({ time, text: text.normalize("NFKC"), translation: translation?.normalize("NFKC") }));
+      const lyrics = comparisonLines(lines);
       if (await invoke("verify_lyrics_candidate", { bvid, cid, candidate, lyrics, captions: cues, duration })) return true;
     }
     return false;
   })().catch(error => { console.warn("字幕核对歌词失败：", error); return false; })
-    .finally(() => { checks.splice(checks.findIndex(check => check.key === key), 1); });
-  checks.push({ key, result });
+    .finally(() => checks.delete(key));
+  checks.set(key, result);
   return result;
 }
 
@@ -135,7 +138,7 @@ const failures: Record<string, string> = {
 
 type MusicState = Readonly<{
   /** 正式歌词已经有结论。 */ ready: boolean; songId: string; source: string; versionScale: number; lines: Line[]; hasMusic: boolean;
-  /** 没把握的候选；有字幕时用来核对。 */ candidates: readonly Candidate[]; /** 纯音乐不自动用 AI 字幕。 */ allowAi: boolean;
+  candidates: readonly Candidate[]; manualBinding: boolean; /** 纯音乐不自动用 AI 字幕。 */ allowAi: boolean;
   hint: SongHint; /** 某一句在视频里的时间；时间轴不可信时为 null。 */ shownAt: ((time: number) => number) | null;
 }>;
 
@@ -163,6 +166,7 @@ function createSubtitleSession(options: {
   let showing: { choice: Choice; rows: Cue[] } | null = null;
   let stopped = false;
   let manualChoice = false;
+  let fallback: Choice | undefined;
   let listed = false;
   let force = false;
 
@@ -182,22 +186,21 @@ function createSubtitleSession(options: {
   function automaticChoice() {
     const { ready, lines, candidates, allowAi, hint } = options.music();
     // 能跟唱的正式歌词直接用；纯文本没有时间轴，不如字幕。
-    if (ready && lines.length && !candidates.length) return;
+    if (ready && lines.length && !candidates.length) return fallback;
     return automaticSubtitle(choices, !ready || allowAi, hint);
   }
 
-  /** 正在自动用字幕、又有没把握的候选时，拿字幕核对，对得上就换成正式歌词。 */
   async function verify() {
-    const choice = automaticChoice(), { candidates } = options.music();
-    if (!choice || !candidates.length || stopped) return;
-    try {
-      const captions = await cues(choice);
-      const current = () => valid() && !stopped && !manualChoice;
-      if (await adoptByCaptions({ invoke, bvid: scope.bvid, cid: Number(scope.cid), duration, candidates, captions, valid: current }) && current()) options.adopted();
-    } catch { /* 字幕取不到时 select 已经写明原因。 */ }
+    const { candidates } = options.music(), own = showing;
+    if (!own || !candidates.length) return;
+    const current = () => valid() && !stopped && !manualChoice && !saved && own === showing && candidates === options.music().candidates;
+    if (!current()) return;
+    const adopted = await adoptByCaptions({ invoke, bvid: scope.bvid, cid: scope.cid, duration, candidates, captions: own.rows, valid: current });
+    if (adopted && current()) options.adopted();
   }
 
   function remember(value: string) {
+    saved = value === "auto" ? "" : value;
     try {
       if (value === "auto") window.localStorage.removeItem(key);
       else window.localStorage.setItem(key, value);
@@ -209,10 +212,11 @@ function createSubtitleSession(options: {
   async function select(value: string, persist = true) {
     if (!valid()) return;
     const current = ++selection;
-    const manual = manualChoice = value !== "auto";
+    const manual = value !== "auto";
     const choice = manual ? choices.find(c => choiceId(c) === value) : automaticChoice(), { hasMusic } = options.music();
     if (!choice) {
       if (manual && (value !== "music" || !hasMusic)) return;
+      manualChoice = manual;
       if (persist) remember(value);
       showing = null;
       display.subtitles({ selected: hasMusic ? "music" : "", manual, active: null, message: "" });
@@ -223,6 +227,8 @@ function createSubtitleSession(options: {
       return;
     }
     if (stopped) return;
+    const previous = manualChoice;
+    manualChoice = manual;
     try {
       const lines = await cues(choice);
       if (!valid() || current !== selection) return;
@@ -232,8 +238,11 @@ function createSubtitleSession(options: {
       showing = { choice, rows: lines.map(({ time, end, text }) => ({ time: time - origin, end: end - origin, text })) };
       options.show(choice, showing.rows.map(({ time, text }) => ({ time, text })));
       void translate();
+      if (!manual && persist) void verify();
     } catch {
-      if (valid() && current === selection) display.subtitles({ message: stopped ? "字幕请求受限" : "字幕加载失败" });
+      if (!valid() || current !== selection) return;
+      manualChoice = previous;
+      display.subtitles({ message: stopped ? "字幕请求受限" : "字幕加载失败" });
     }
   }
 
@@ -260,7 +269,7 @@ function createSubtitleSession(options: {
 
   async function calibrate() {
     const { lines: music, songId, source, versionScale } = options.music();
-    const current = () => valid() && options.canAlign() && !stopped;
+    const current = () => valid() && options.canAlign() && !stopped && options.music().lines === music;
     if (!current() || !music.length || !choices.length) return;
     if (!options.enabled) {
       display.subtitles({ reason: "自动校准已在设置中关闭" });
@@ -269,7 +278,7 @@ function createSubtitleSession(options: {
     const script = textLanguage(music.map(line => line.text)) || "en";
     const rank = (c: Choice) => (languageKey(c.language) === script ? 0 : 2) + Number(c.ai);
     const ordered = [...choices].sort((a, b) => rank(a) - rank(b));
-    const lyrics = music.map(line => ({ ...line, text: line.text.normalize("NFKC"), translation: line.translation?.normalize("NFKC") }));
+    const lyrics = comparisonLines(music);
     const { generation, loggedIn, bvid, cid } = scope;
     display.subtitles({ busy: true, reason: "", alignment: null });
     try {
@@ -284,13 +293,17 @@ function createSubtitleSession(options: {
         if (!result) {
           const lines = await cues(choice);
           if (!current()) return;
-          const captions = lines.map(({ time, text }) => ({ time, text: text.normalize("NFKC") }));
+          const captions = comparisonLines(lines);
           result = await invoke("align_lyrics", { ...args, captions });
         }
         if (!current() || !result) return;
         const reason = result.reason ? failures[result.reason] ?? "未达到校准条件" : "";
         display.subtitles({ alignment: result, reason });
         if (!result.reason) options.apply(result);
+        else if (result.timingConflict && !options.music().manualBinding) {
+          fallback = choice;
+          if (!manualChoice && !saved) await select("auto", false);
+        }
         if (result.reason !== "insufficient") return;
       }
     } catch {
@@ -321,19 +334,20 @@ function createSubtitleSession(options: {
     }
   }
 
-  /** 字幕列表和正式歌词都有结论后定下来：选来源、校准、核对候选。 */
+  /** 字幕列表和正式歌词都有结论后再确定来源与校准。 */
   async function settle() {
     if (!listed || !valid()) return;
-    if (choices.length && !manualChoice) {
+    fallback = undefined;
+    if (!manualChoice && (choices.length || savedChoice())) {
       const value = savedChoice() ? saved : "auto", choice = value === "auto" ? automaticChoice() : undefined;
       // 正在显示的就是要用的那条，不重新渲染。
       if (value !== "auto" || !choice || choiceId(choice) !== options.shown()) await select(value, false);
     }
     if (!valid()) return;
+    void verify();
     // 校准之后歌词的时间才准，再配翻译。
     void calibrate().then(() => { if (!showing) return translate(); });
     display.subtitles({ checked: true });
-    if (!manualChoice) void verify();
   }
 
   /** 受限后不再发任何请求，已经显示的留着。 */
@@ -343,13 +357,15 @@ function createSubtitleSession(options: {
 
 type Subtitles = LyricsDisplaySnapshot["subtitles"];
 /** 可以切换的歌词来源。 */
-function lyricsSources({ choices, musicLabel, manual }: Subtitles) {
+function lyricsSources({ choices, musicLabel, manual, checked, reason, message }: Subtitles) {
+  const unavailable = message || (!choices.length && checked ? reason : "");
   return [
     ...(musicLabel ? [{ value: "music", label: musicLabel }] : []),
     ...choices.map(c => ({ value: choiceId(c), label: `${c.ai ? "B 站 AI 字幕" : "B 站字幕"} · ${c.label}` })),
+    ...(unavailable ? [{ value: "unavailable", label: unavailable, disabled: true }] : []),
     ...(manual ? [{ value: "auto", label: "恢复自动选择" }] : []),
   ];
 }
 
-export { adoptByCaptions, automaticSubtitle, captionOrigin, chineseSubtitle, choiceId, createSubtitleSession, languageKey, lyricsSourceKey, lyricsSources, pairTranslations, textLanguage, translateLyrics };
+export { adoptByCaptions, comparisonLines, automaticSubtitle, captionOrigin, chineseSubtitle, choiceId, createSubtitleSession, languageKey, lyricsSourceKey, lyricsSources, pairTranslations, textLanguage, translateLyrics };
 export type { SongHint };

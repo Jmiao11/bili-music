@@ -1,6 +1,6 @@
 import { isMobile, isNarrow, isTouch, reducedMotion, watchNarrow, watchResize } from "../platform/viewport.ts";
 import { syncTextScale } from "../platform/text-scale.ts";
-import { bindDrag, flung } from "../shared/drag.ts";
+import { bindDrag, flung, SLOP } from "../shared/drag.ts";
 import { SETTLE, createSpring } from "../shared/spring.ts";
 import { homeFeeds, type HomeFeed } from "../features/home/home-view.ts";
 import { settingsCategories } from "../features/settings/settings-categories.ts";
@@ -150,10 +150,31 @@ function releaseLayer(): void {
   layer.inert = false;
   layer = null;
 }
-function keepLayer(page: HTMLElement, role: "top" | "parent" | "under"): void {
+function keepLayer(page: HTMLElement, role: "top" | "parent" | "under" | "prepare"): void {
   releaseLayer();
   layer = page;
   page.setAttribute("data-slide", role);
+}
+
+/** 只借用离场层预排已有节点，不切页、不发请求。点击仍由原按钮处理。 */
+function prepareTouchPage(event: PointerEvent, id = stacks[tab].at(-2)?.section): void {
+  if (!id || !isTouch() || !event.isPrimary || event.button || layer || pageMotion || leavingPage) return;
+  const page = document.getElementById(id);
+  if (!page?.hidden) return;
+  keepLayer(page, "prepare");
+  const listeners = new window.AbortController();
+  const cancel = () => {
+    listeners.abort();
+    if (layer === page && page.dataset.slide === "prepare") releaseLayer();
+  };
+  const options = { capture: true, signal: listeners.signal };
+  window.addEventListener("pointermove", move => {
+    if (Math.hypot(move.clientX - event.clientX, move.clientY - event.clientY) >= SLOP) cancel();
+  }, options);
+  window.addEventListener("pointercancel", cancel, options);
+  window.addEventListener("pointerdown", cancel, options);
+  window.addEventListener("blur", cancel, options);
+  window.addEventListener("pointerup", () => requestAnimationFrame(cancel), options);
 }
 
 function begin(top: HTMLElement | null, under: Page | null, from: number): void {
@@ -436,5 +457,5 @@ function installMobileNav(read: () => ApplicationSnapshot, handlers: { open(page
   sync();
 }
 
-export { beforeMobileRender, installMobileNav, mobileBack, readMobile, showMobileTab, showSidebarPage };
+export { prepareTouchPage, beforeMobileRender, installMobileNav, mobileBack, readMobile, showMobileTab, showSidebarPage };
 export type { MobilePresentation, MobileTab };

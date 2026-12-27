@@ -292,8 +292,12 @@ pub(super) fn search_results(rows: Vec<Candidate>) -> Result<Vec<Candidate>, Str
     Ok(results)
 }
 
-fn manual_rows(input: &MatchInput, rows: Vec<Candidate>) -> Vec<ScoredCandidate> {
-    let mut unique = Vec::<ScoredCandidate>::new();
+fn candidate_rows(
+    input: &MatchInput,
+    rows: Vec<Candidate>,
+    preferred: Option<ScoredCandidate>,
+) -> Vec<ScoredCandidate> {
+    let mut unique: Vec<_> = preferred.into_iter().collect();
     for row in rank_candidates(input, rows) {
         if !unique
             .iter()
@@ -462,7 +466,11 @@ impl Plan {
                     continue;
                 }
                 if lyrics.plain_text.is_some() {
-                    found.plain.get_or_insert_with(|| (row.clone(), lyrics));
+                    if matches!(kind, Eligibility::Exact | Eligibility::PerformerSuffix)
+                        || self.identity.timing_trusted(kind, row)
+                    {
+                        found.plain.get_or_insert_with(|| (row.clone(), lyrics));
+                    }
                     continue;
                 }
                 if !lyrics.lines.iter().any(|l| !l.text.trim().is_empty()) {
@@ -475,6 +483,30 @@ impl Plan {
         }
         Ok(())
     }
+}
+
+/// 裸曲名同名异人时，仅接受两个来源共同指向的同一录音，且其他歌手不能也在近邻。
+fn corroborated_recording(identity: &Identity, rows: &[Candidate]) -> Option<Candidate> {
+    let close = |row: &&Candidate| {
+        identity.selection(row).is_some() && matching::delta(identity.seconds, row) <= 3
+    };
+    let mut near = rows.iter().filter(close);
+    let first = near.next()?;
+    if first.singer.trim().is_empty()
+        || !near.any(|row| {
+            Source::of(&row.song_id) != Source::of(&first.song_id)
+                && matching::same_recording(first, row)
+        })
+    {
+        return None;
+    }
+    let credits = matching::credits(&first.singer);
+    rows.iter()
+        .filter(|row| {
+            identity.selection(row).is_some() && matching::delta(identity.seconds, row) <= 8
+        })
+        .all(|row| !credits.is_disjoint(&matching::credits(&row.singer)))
+        .then(|| first.clone())
 }
 
 /// 两个来源同时查。一般先到先用，`more` 时等都查完再挑质量最好的。
@@ -539,7 +571,7 @@ async fn find(
             })
         })
         .collect();
-    // 不同歌手的同名歌曲：再多的来源也消不掉这个歧义。
+    // 不同歌手的同名歌曲，需要等两边的结果一起判断。
     let ambiguous = |rows: &[Candidate]| {
         let mut singers = rows
             .iter()
@@ -549,13 +581,11 @@ async fn find(
             .next()
             .is_some_and(|first| singers.any(|other| first.is_disjoint(&other)))
     };
-    // 裸曲名不必等慢的来源：已经有歧义，或者一个来源就足以排除同名，马上往下走；拿不准才等。
     let enough = |rows: &[Candidate]| {
         !decisive
             && !options.more
-            && (ambiguous(rows)
-                || identity.sole_singer(rows)
-                    && rows.iter().any(|row| identity.selection(row).is_some()))
+            && identity.sole_singer(rows)
+            && rows.iter().any(|row| identity.selection(row).is_some())
     };
     let mut gathered = gather(
         &mut found,
@@ -568,6 +598,14 @@ async fn find(
     .await?;
     if !decisive && !gathered.instrumental && !state.blocked {
         state.ambiguous = ambiguous(&gathered.rows);
+        if state.ambiguous {
+            if let Some(recording) = corroborated_recording(identity, &gathered.rows) {
+                gathered
+                    .rows
+                    .retain(|row| matching::same_recording(row, &recording));
+                state.ambiguous = false;
+            }
+        }
         if !state.ambiguous {
             // 另开一条通道，没等的那个来源迟到的结果不混进来。
             let (send, mut found) = tokio::sync::mpsc::unbounded_channel();
@@ -627,29 +665,33 @@ async fn find(
             if let Some(index) = best_candidate(&timed, plan.target(tier)) {
                 let (candidate, lyrics) = timed.swap_remove(index);
                 let trusted = identity.timing_trusted(tier, &candidate);
+                let first = ScoredCandidate {
+                    candidate,
+                    score: 1.0,
+                };
+                let candidates = if trusted {
+                    vec![first]
+                } else {
+                    // 时长没对上时，还可用字幕核对其他录音。
+                    candidate_rows(input, rows, Some(first))
+                };
                 return Ok((
                     MatchOutcome {
                         confidence: if trusted { "high" } else { "untimed" }.into(),
                         used_keyword,
-                        candidates: vec![ScoredCandidate {
-                            candidate,
-                            score: 1.0,
-                        }],
+                        candidates,
                     },
                     Some(lyrics),
                 ));
             }
         }
     }
-    let candidates = manual_rows(input, rows);
+    // 自动判断在手动列表排序和截断之前完成，不能用分数决定置信度。
+    let plausible = rows.iter().any(|row| identity.song(row).is_some());
+    let candidates = candidate_rows(input, rows, None);
     Ok((
         MatchOutcome {
-            confidence: if candidates.is_empty() {
-                "low"
-            } else {
-                "medium"
-            }
-            .into(),
+            confidence: if plausible { "medium" } else { "low" }.into(),
             used_keyword,
             candidates,
         },
@@ -1031,7 +1073,7 @@ async fn resolve(
         }
     }
     let (matched, lyrics) = result.ok_or("AI 配置不完整")?;
-    // 先用一个来源定下的裸曲名，等慢的来源查完才发现有同名歌曲：撤回，改为请用户确认。
+    // 先用一个来源定下的裸曲名，等慢的来源查完才发现有同名歧义时撤回。
     let retract = current_quality.is_some() && state.ambiguous && !protected;
     if !retract
         && current_quality
@@ -1093,7 +1135,7 @@ async fn resolve(
         if let Some(lyrics) = lyrics.filter(|_| !protected && *offset_ms == 0) {
             let c = &first.candidate;
             info.selected(&identity, c, &lyrics);
-            // 时间没核对过就不保存绑定，等字幕核对上了再记。
+            // 时长没核对过时，保留候选，等待字幕核对或手选。
             let trusted = matched.confidence != "untimed";
             if trusted {
                 write_auto_binding(
@@ -1120,7 +1162,11 @@ async fn resolve(
                 outcome.candidates = matched.candidates;
             }
         } else {
-            if outcome.lyrics.is_none() && status != "blocked" {
+            // 主动重匹配已有手选时，保留待选身份，只有用户确认才可改绑。
+            if outcome.lyrics.is_none()
+                && status != "blocked"
+                && (matched.confidence != "low" || force && protected)
+            {
                 info.source = Some(source_name(Source::of(&first.candidate.song_id)));
                 info.identity = SongIdentity::Pending {
                     best_candidate: first.candidate.clone(),
@@ -1154,6 +1200,60 @@ mod tests {
             singer: singer.into(),
             duration: seconds,
             instrumental: false,
+        }
+    }
+
+    #[test]
+    fn candidate_evidence_separates_recordings_without_scores() {
+        for (name, singer, version, video, expected) in [
+            ("纸窗", "甲", "", 210, "high"),
+            ("小岛以南", "甲", "", 215, "high"),
+            ("七只木船", "甲", "", 201, "high"),
+            ("雾中邮局", "甲", "", 209, "high"),
+            ("雨后沙盘", "甲", "", 280, "medium"),
+            ("深蓝信筒", "甲", "", 165, "medium"),
+            ("山腰灯塔", "乙", "", 210, "low"),
+            ("木纹潮汐", "甲", " (Live)", 210, "low"),
+            ("零号白昼", "甲", " (Remix)", 210, "low"),
+        ] {
+            let input = LyricsOptions {
+                title: format!("甲《{name}》"),
+                duration: video,
+                ..Default::default()
+            }
+            .input();
+            let id = Identity::new(&input, None);
+            let song = row("1", &format!("{name}{version}"), singer, 210);
+            let result = match id.song(&song) {
+                Some(kind) if id.timing_trusted(kind, &song) => "high",
+                Some(_) => "medium",
+                None => "low",
+            };
+            assert_eq!(result, expected, "{name}");
+        }
+
+        // 歌手不同、时长都在容差内；要两边都找到同一录音，还要排除近邻。
+        for (name, other, trusted) in [
+            ("纸风筝与灯", 225, true),
+            ("远山驿站", 198, true),
+            ("船尾灯", 215, false),
+        ] {
+            let input = LyricsOptions {
+                title: format!("《{name}》"),
+                duration: 210,
+                ..Default::default()
+            }
+            .input();
+            let id = Identity::new(&input, None);
+            let mut rows = vec![row("1", name, "甲", 210), row("2", name, "乙", other)];
+            assert!(rows.iter().all(|r| id.selection(r).is_some()));
+            assert!(corroborated_recording(&id, &rows).is_none());
+            rows.push(row("lrclib-3", name, "甲", 211));
+            assert_eq!(
+                corroborated_recording(&id, &rows).map(|r| r.singer),
+                trusted.then(|| "甲".into()),
+                "{name}"
+            );
         }
     }
 
@@ -1506,7 +1606,16 @@ mod tests {
             assert!(rows
                 .iter()
                 .all(|r| identity.eligible(r) == Some(matching::Eligibility::Exact)));
-            assert_eq!(manual_rows(&input, rows.clone()).len(), 1);
+            assert_eq!(candidate_rows(&input, rows.clone(), None).len(), 1);
+            let preferred = ScoredCandidate {
+                candidate: row("4", song, artist, 215),
+                score: 1.0,
+            };
+            let mut alternatives = rows.clone();
+            alternatives.push(row("5", song, artist, 216));
+            let candidates = candidate_rows(&input, alternatives, Some(preferred));
+            assert_eq!(candidates.len(), 2);
+            assert_eq!(candidates[0].candidate.song_id, "4");
             let mut timed: Vec<_> = rows
                 .into_iter()
                 .map(|r| (r, Lyrics::parse("[00:01]line".into(), String::new(), "")))

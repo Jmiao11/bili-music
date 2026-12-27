@@ -28,11 +28,6 @@ const vSync = {};
 /** 安卓上没有 yt-dlp 和 cookies.txt。 */
 const android = isAndroid();
 const qualityOptions = Object.entries(audioQualityOptions).map(([value, option]) => ({ value, label: option.label, title: option.description }));
-const progressOptions = [
-  { value: "long_or_multipart", label: "仅长视频和多 P" },
-  { value: "all", label: "所有歌曲" },
-  { value: "off", label: "关闭" },
-];
 function streamOptions() {
   const auto = field("autoSource");
   return [
@@ -144,21 +139,6 @@ const shuffleLimitOptions = [
       <div class="settings-card">
         <DsSettingRow v-sync title="响度归一化" label-for="loudness-normalization-toggle" title-id="loudness-normalization-label" description="降低已测量歌曲之间的音量差异，不放大较轻的歌曲。未测量的歌曲保持原音量。" description-id="loudness-normalization-note">
           <DsSwitch id="loudness-normalization-toggle" aria-labelledby="loudness-normalization-label" aria-describedby="loudness-normalization-note" :field="{ checked: normalization, checkedVersion: normalizationVersion }" :onChange="checked => callbacks.normalization(checked)" />
-        </DsSettingRow>
-        <DsSettingRow v-sync v-if="surfaceVisible" title="记忆播放进度" label-for="playback-progress-mode" description="自动记录播放位置，下次继续从上次位置播放。">
-          <div class="settings-control-inline">
-            <DsSelect id="playback-progress-mode" :value="state.playbackProgressMode" :options="progressOptions" :onChange="surfaceVisible ? callbacks.playbackProgressMode : undefined" />
-            <DsButton id="clear-playback-progress-button" variant="quiet" size="sm" :disabled="state.progressClear !== 'idle'" :onClick="surfaceVisible ? () => callbacks.playbackProgressClear('ask') : undefined">清除全部进度</DsButton>
-          </div>
-          <template #below>
-            <div v-if="state.progressClear !== 'idle'" class="settings-inline-confirm" role="group" aria-labelledby="clear-playback-progress-label">
-              <p id="clear-playback-progress-label" class="ds-caption">清除所有歌曲和分 P 的本地播放进度？</p>
-              <div class="settings-inline-confirm-buttons">
-                <DsButton variant="danger" size="sm" :disabled="state.progressClear === 'clearing'" :onClick="surfaceVisible ? () => callbacks.playbackProgressClear('confirm') : undefined">确认清除</DsButton>
-                <DsButton id="cancel-clear-playback-progress-button" variant="quiet" size="sm" :disabled="state.progressClear === 'clearing'" :onClick="surfaceVisible ? () => callbacks.playbackProgressClear('cancel') : undefined">取消</DsButton>
-              </div>
-            </div>
-          </template>
         </DsSettingRow>
         <DsSettingRow v-if="android" v-sync title="用流量时自动播放下一首视频" label-for="metered-video-auto" title-id="metered-video-label" description="打开视频后，切歌时继续加载画面。使用流量时自动清晰度会降低一档。" description-id="metered-video-note">
           <DsSwitch id="metered-video-auto" aria-labelledby="metered-video-label" aria-describedby="metered-video-note" :checked="state.meteredVideoAuto" :onChange="callbacks.meteredVideoAuto" />

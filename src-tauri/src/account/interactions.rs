@@ -307,8 +307,88 @@ pub(crate) async fn interaction_balance(
 }
 
 #[derive(Serialize)]
+pub(crate) struct EmotePackage {
+    name: String,
+    items: Vec<Emote>,
+}
+
+#[derive(Serialize)]
+struct Emote {
+    text: String,
+    url: Option<String>,
+}
+
+fn emote_package(pack: &Value) -> Option<EmotePackage> {
+    let standard = matches!(pack["id"].as_u64(), Some(1 | 2));
+    let available =
+        |v: &Value| standard || (v["flags"]["unlocked"] != 0 && v["flags"]["unlocked"] != false);
+    if !available(pack) {
+        return None;
+    }
+    let items: Vec<_> = rows(&pack["emote"])
+        .filter(|v| available(v))
+        .filter_map(|v| {
+            let text = v["text"].as_str()?.trim();
+            if text.is_empty() {
+                return None;
+            }
+            let url = match v["url"].as_str() {
+                Some(s) if s.starts_with("//") => image(&Value::String(format!("https:{s}"))),
+                _ => image(&v["url"]),
+            };
+            Some(Emote {
+                text: text.into(),
+                url,
+            })
+        })
+        .collect();
+    (!items.is_empty()).then(|| EmotePackage {
+        name: pack["text"].as_str().unwrap_or("表情").into(),
+        items,
+    })
+}
+
+async fn read_emotes(
+    account: &AccountService,
+    generation: u64,
+    logged_in: bool,
+) -> Result<Vec<EmotePackage>, ApiError> {
+    let session = account.viewer(generation, logged_in).await?;
+    let data = match session {
+        Some(s) => {
+            account
+                .data(s, "/x/emote/user/panel/web?business=reply")
+                .await?
+        }
+        None => {
+            account
+                .public_data("/x/emote/package?business=reply&ids=1,2")
+                .await?
+        }
+    };
+    if account.viewer(generation, logged_in).await? != session {
+        return Err(ApiError::Login);
+    }
+    let packs = data["packages"].as_array().ok_or(ApiError::Invalid)?;
+    Ok(packs.iter().filter_map(emote_package).collect())
+}
+
+#[tauri::command]
+pub(crate) async fn interaction_emotes(
+    state: tauri::State<'_, AppState>,
+    generation: u64,
+    logged_in: bool,
+) -> Result<Vec<EmotePackage>, String> {
+    read_emotes(&state.account, generation, logged_in)
+        .await
+        .map_err(notice)
+}
+
+#[derive(Serialize)]
 pub(crate) struct Comment {
     id: String,
+    parent: Option<String>,
+    dialog: Option<String>,
     uid: String,
     name: String,
     avatar: Option<String>,
@@ -340,6 +420,14 @@ fn comment(v: &Value, uid: Option<u64>, pinned: bool) -> Result<Comment, ApiErro
     let content = &v["content"];
     Ok(Comment {
         id: number(&v["rpid"])?.to_string(),
+        parent: v["parent"]
+            .as_u64()
+            .and_then(NonZeroU64::new)
+            .map(|n| n.to_string()),
+        dialog: v["dialog"]
+            .as_u64()
+            .and_then(NonZeroU64::new)
+            .map(|n| n.to_string()),
         uid: author.to_string(),
         name: text(&v["member"]["uname"])?,
         avatar: image(&v["member"]["avatar"]),
@@ -810,6 +898,39 @@ mod tests {
             );
             assert_eq!(video.coins, None);
             assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn emotes_use_guest_defaults_and_filter_locked_packs() {
+        let (service, mut rx) = setup().await;
+        for logged_in in [false, true] {
+            let generation = if logged_in {
+                service.set_test_authenticated(42).await
+            } else {
+                0
+            };
+            let (result, ()) = tokio::join!(read_emotes(&service, generation, logged_in), async {
+                let (uri, _, cookie, _, answer) = rx.recv().await.unwrap();
+                assert_eq!(cookie, logged_in);
+                let path = if logged_in {
+                    "/x/emote/user/panel/web?business=reply"
+                } else {
+                    "/x/emote/package?business=reply&ids=1,2"
+                };
+                assert_eq!(uri, path);
+                answer.send(json!({"code":0,"data":{"packages":[
+                    {"id":1,"text":"默认","emote":[{"text":"[微笑]","url":"//i0.hdslb.com/test.png"},{"text":"^^","url":"https://example.invalid/a"}]},
+                    {"id":3,"flags":{"unlocked":0},"emote":[{"text":"[未解锁]"}]}
+                ]}})).unwrap();
+            });
+            let packs = result.unwrap();
+            assert_eq!(packs.len(), 1);
+            assert_eq!(
+                packs[0].items[0].url.as_deref(),
+                Some("https://i0.hdslb.com/test.png")
+            );
+            assert!(packs[0].items[1].url.is_none());
         }
     }
 

@@ -58,6 +58,8 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 | `source` | 歌词来源为开放字符串，支持 `vkeys`、`lrclib`、`import` 和后续新增来源。未知时为 null。备份恢复沿用原绑定来源。 |
 | `evidence` | 依据数组可包含 `platformMetadata`、`title`、`lexicon`、`ai`、`manualBinding`，默认空数组。 |
 
+自动匹配先核对歌名、歌手、版本和时长，打分只用于手选列表排序。有可靠时间轴且证据一致时直接选用。裸曲名遇到不同歌手时，仅当两个来源都找到与视频相差不超过 3 秒的同一录音，并且 8 秒内没有其他歌手的同版候选，才自动采用。时长缺失或不符（`untimed`）、有歧义或把握低（`candidates`，身份为 `pending` 或 `unknown`）时先显示视频字幕，再用已取的字幕核对最多三条不同候选。时间轴和内容都对得上才自动绑定，核对失败继续用字幕。没有候选也可以用字幕。没有可用字幕和正式歌词时保留封面与手选入口，纯音乐不自动用 AI 字幕。
+
 `mv` 标识视频形式。单曲 MV 超出常规时长容差时，只有视频比原曲长且延长不超过原曲时长的 50%、原始标题明示的完整歌名和歌手与候选一致、版本和语种相容，才允许复用原曲。翻唱、现场和 MV 的时长超出常规容差、又没有写明倍速时，返回 `untimed`。多分 P、合集、循环、串烧、片段、剪辑和加长版不适用。复用时 `recording=originalSong`、`timeScale=1`。显示曲名去除 MV 标签，匹配保留原始标题。
 
 自动绑定把录音关系、依据、版本和倍率按 BV 与分 P 的 CID 保存在 `lyrics-bindings.json` 的 `automatic` 中。手动改绑或清除绑定会移除对应的自动信息。用户偏移与自动校准的存储规则见[存储层](storage.md)。
@@ -70,7 +72,9 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 固定偏移实现及版权见 [alignment.rs](../src-tauri/src/lyrics/alignment.rs) 和 [MIT 声明](../src-tauri/src/lyrics/BILIMUSIC-DESKTOP-LICENSE)。差分测试复用上游三组固定种子，在同一批规范化输入上比较偏移、行数和最大误差（拒绝时比较原因），按原顺序用 SHA-256 校验各组完整输出。WebView 使用原生 NFKC，Rust 复用 OpenCC 单字表。上游 opencc-js 还有词组转换，多义字和少数 Unicode 字符类别可能产生不同匹配，差分基准不包含这类转换差异。
 
-[漂移检测](../src-tauri/src/lyrics/alignment/drift.rs)先在未按固定偏移筛选的有序匹配链上估计远距离点对的斜率中位数，再剔除离群点并拟合。缩放需要至少 8 处证据，跨度至少 60 秒且达到歌词跨度的 70%，每个时间段至少两处有效匹配。三个时间段均须明显改善。倍率区间由 `SCALE_RANGE` 传入。漂移未通过检查、段落突变或另一组同等可信的候选都保留版本时间轴。
+[漂移检测](../src-tauri/src/lyrics/alignment/drift.rs)先在未按固定偏移筛选的有序匹配链上估计远距离点对的斜率中位数，再剔除离群点并拟合。缩放需要至少 8 处证据，跨度至少 60 秒且达到歌词跨度的 70%，每个时间段至少两处有效匹配。三个时间段均须明显改善。倍率区间由 `SCALE_RANGE` 传入。
+
+沉浸页和小窗只在 `align_lyrics` 返回 `timingConflict=true` 时自动改用字幕，正式歌词仍可手选。至少要有 5 处匹配，覆盖歌词的 30% 且跨越 15 秒。满足这些条件后，段落偏移冲突（`inconsistent`）和倍率越界（`range`）可以换源。非线性错位（`nonlinear`）还要求连续 3 处匹配都提前或都滞后超过 1.2 秒。漂移证据不足（`drift`）、匹配不足（`insufficient`）或存在多条可信时间轴（`ambiguous`）时保留原歌词。手选来源、手动绑定、手动校准和锁定原始时间轴都不会触发自动切换。
 
 三个样例分别覆盖缺少 `matchInfo` 的旧响应（`resolve-outcome-none.json`）、已确认且同时缩放与校准的自动绑定（`resolve-outcome-some.json`）、待确认（`resolve-outcome-pending.json`）。
 
@@ -96,7 +100,9 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 ### 视频互动与评论（8b）
 
-`interaction_video` 按 BV 读取公开稿件信息和真实作者，并带回同一响应里的播放、点赞、投币、收藏、评论数和发布时间（秒）。缺失或异常的数值为 `null`，前端不显示。`interaction_status`、`interaction_balance`、`interaction_folders` 使用账号代际查询互动状态、余额和自建收藏夹中的选中位置。`interaction_comments` 按登录状态、视频、排序、页码与可选根评论读取。视频、作者、评论和收藏夹 ID 均为十进制字符串。
+`interaction_video` 按 BV 读取公开稿件信息和真实作者，并带回同一响应里的播放、点赞、投币、收藏、评论数和发布时间（秒）。缺失或异常的数值为 `null`，前端不显示。`interaction_status`、`interaction_balance`、`interaction_folders` 使用账号代际查询互动状态、余额和自建收藏夹中的选中位置。`interaction_comments` 按登录状态、视频、排序、页码与可选根评论读取。视频、作者、评论和收藏夹 ID 均为十进制字符串。回复的 `parent` 和 `dialog` 分别是父评论和对话 ID，没有时为 `null`。「查看对话」只筛选本楼已加载的回复，缺少对话 ID 时沿父评论查找，不自动补页。
+
+首次打开表情面板时调用 `interaction_emotes`。游客读取官方默认包，登录后读取账号的评论表情面板。只显示可用的表情，图片沿用评论的 HTTPS 域名校验，没有图片时显示文字。成功结果只在当前账号代际内缓存，失败后可手动重试。
 
 `interaction_write` 接收账号代际、BV、稿件 ID 和单一操作。Rust 复核目标、使用当前凭据提交一次。投币成功时返回接口提供的附加点赞结果（布尔值），无此字段及其余操作成功时返回 null。验证挑战立即停止，结果不明时只回查。电脑和安卓都按当前登录会话、稿件记录已确认的投币数，关系接口滞后时沿用成功回执。连接未建立或明确拒绝时释放占位，其他接口刷新个人缓存不影响结算。超时、取消或响应不完整时不重发。关系接口确认已投后按新计数显示。尚未达到预期枚数时，至少等 15 秒再重新打开投币窗口或刷新互动状态。关系与稿件投币明细都确认当前枚数且不低于已确认值时，用户可以按剩余额度重新提交。迟到的明细可上调已确认枚数，不能解除新一笔提交的占位。计时结束本身不解锁，核实失败或受限仍拦截。退出、账号过期或换号时清除内存记录。评论文本不解析 HTML，`open_comment_link` 仅允许不含凭据的 HTTP(S) 网页。命令字段见 [CommandMap](../types/command-contract.d.ts)。
 
@@ -198,7 +204,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `open_mini_player` | `null` | null；不需要额外 fixture |
 | `mini_player_ready` | `null` | null；不需要额外 fixture |
 | `exit_mini_player` | `null` | null；不需要额外 fixture |
-| `prepare_audio` | `AudioResponse` | DTO；`audio-response.json`；不需要额外 fixture |
+| `prepare_audio` | `AudioResponse` | DTO；`audio-response.json`；可选 `measuredLufs` 为 B 站提供的综合响度，缺失时按[音质设计](design/audio-quality.md)补测 |
 | `prepare_video` | `VideoResponse` | `video-response.json` |
 | `get_danmaku` | `Danmaku[]` | `danmaku.json` |
 | `release_video` | `null` | 无需额外 fixture |
@@ -263,8 +269,8 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `search_lyrics_songs` | `Candidate[]` | 数组元素；`candidate.json`；不需要额外 fixture |
 | `get_lyrics_offset` | `number` | 基本类型；不需要额外 fixture |
 | `set_lyrics_offset` | `null` | null；不需要额外 fixture |
-| `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options，传本地曲名、分 P、秒数、来源和 AI 偏好。可选 recommendation 携带同 BV 推荐标题和已知歌手，禁止用上传者补歌手。手动绑定和缓存的已确认身份优先。推荐与 AI 提取仅用于检索。自动选择按歌名、歌手、版本、时长及实际时间轴筛选，在与最近有效时长差相距 3 秒内择优，优先逐字与翻译。score 仅用于手选列表排序。两个来源同时查，先得到有把握的结果就返回；标题没有歌手时，一个来源里同名的至少两条而且都是同一位歌手才算有把握，否则等另一个来源。每个来源可以连着发 3 个请求，长期平均仍是每 1.1 秒一个，遇到 412、429 立即停。没等完所有来源时 more 为 true（没有时省略），前端可带 `options.more=true` 在后台再查一次：等所有来源查完，质量更高才更换自动绑定，发现不同歌手的同名歌曲就撤回刚才的自动绑定并返回 candidates，自动 AI 也只在这一次运行。none 无结果，plain 仅无时间轴，error 来源故障，blocked 风控停止，candidates 需手选，skip 主动跳过，untimed 歌名、歌手和版本都对得上但时长差得多，带回歌词，不保存绑定，前端不能当成能跟唱的歌词，auto 自动绑定，bound 已有绑定。force 绕过候选否决和未命中缓存。matchInfo 与样例见[歌词匹配结果](#歌词匹配结果) |
-| `verify_lyrics_candidate` | `boolean` | 用字幕核对一条没把握的候选。时间轴对得上且至少 35% 的句子一致才记成自动匹配（`source` 为 `subtitle`），返回是否采用；用户手动选过或排除过的不改。不联网；不需要额外 fixture |
+| `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options，传本地曲名、分 P、秒数、来源和 AI 偏好。可选 recommendation 携带同 BV 推荐标题和已知歌手，禁止用上传者补歌手。手动绑定和缓存的已确认身份优先。推荐与 AI 提取仅用于检索。自动选择按歌名、歌手、版本、时长及实际时间轴筛选，在与最近有效时长差相距 3 秒内择优，优先逐字与翻译。score 仅用于手选列表排序。两个来源同时查，先得到有把握的结果就返回；标题没有歌手时，一个来源里同名的至少两条而且都是同一位歌手才算有把握，否则等另一个来源。每个来源可以连着发 3 个请求，长期平均仍是每 1.1 秒一个，遇到 412、429 立即停。没等完所有来源时 more 为 true（没有时省略），前端可带 `options.more=true` 在后台再查一次：等所有来源查完，质量更高才更换自动绑定，发现同名歧义无法排除时撤回刚才的自动绑定并返回 candidates，自动 AI 也只在这一次运行。none 无结果，plain 仅无时间轴，error 来源故障，blocked 风控停止，candidates 可手选或由字幕核对，skip 主动跳过，untimed 歌名、歌手和版本都对得上但时长缺失或差得多，带回歌词，不保存绑定，前端不自动显示这份歌词，auto 自动绑定，bound 已有绑定。force 绕过候选否决和未命中缓存。matchInfo 与样例见[歌词匹配结果](#歌词匹配结果) |
+| `verify_lyrics_candidate` | `boolean` | 用已取的字幕核对一条候选。时间轴校准通过、至少 5 处匹配且歌词覆盖率达到 35% 才记成自动匹配（`source` 为 `subtitle`）。用户手选过、锁定或手动校准过、已排除的候选均不改。命令本身不联网，无需额外 fixture |
 | `set_lyrics_binding` | `null` | null；不需要额外 fixture |
 | `reject_lyrics_candidates` | `null` | 按 bvid、cid 记录本次展示的 songIds；不需要额外 fixture |
 | `get_recommendations` | `SavedRecommendations` | 数组元素；`search-video-none.json`, `search-video-some.json`；不需要额外 fixture |

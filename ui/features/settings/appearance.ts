@@ -16,7 +16,7 @@ import { readShuffleCollectionPrefs } from "../playback/playback-policy.ts";
 import { clearPlaybackNotice } from "../playback/playback-notice.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { choosePlaylistAndAdd } from "../library/library-ui.ts";
-import { advancePageWithinCurrentBv, clearPendingResume, clearRememberedProgress, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, holdPlaybackState, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
+import { advancePageWithinCurrentBv, clearPendingResume, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, holdPlaybackState, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import { cancelDynamicThemePreparation, prepareDynamicTheme, prepareImageTheme } from "./dynamic-background.ts";
 import { finishSettingsPanelTransition, prepareSettingsPanel, renderSettingsSnapshot } from "./settings-view.ts";
@@ -631,7 +631,7 @@ function updateEffectiveVolume(volume: number) {
   getPlaybackMedia().setVolume(volume);
 }
 
-function setNormalizationGain(gain: unknown) {
+function setNormalizationGain(gain: unknown, immediate = false) {
   if (normalizationAnimationFrame !== null) {
     cancelAnimationFrame(normalizationAnimationFrame);
     normalizationAnimationFrame = null;
@@ -641,7 +641,7 @@ function setNormalizationGain(gain: unknown) {
   const targetVolume = effectivePlaybackVolume(getPlaybackSettingsSnapshot());
   if (startVolume === targetVolume) return;
   // 页面隐藏时动画帧可能暂停，直接到位，避免新歌沿用上一首的音量。
-  if (document.visibilityState === "hidden") {
+  if (immediate || document.visibilityState === "hidden") {
     getPlaybackSettingsActions().applyEffectiveVolume(targetVolume);
     return;
   }
@@ -831,41 +831,6 @@ window.addEventListener("bilibili-music-audio-cache-updated", () => {
 });
 installSettingsCallbacks({ lyricsSource: (name, value) => getSettingsActions().setLyricsPreference(name, value) });
 
-installSettingsCallbacks({
-  playbackProgressMode: value => {
-    getSettingsActions().setPlaybackProgressMode(value);
-    if (value === "off" && getApplicationStore().getState().playbackMessages.notice.action === "restart") clearPlaybackNotice();
-  },
-  playbackProgressClear: async action => {
-    const state = getSettingsSnapshot();
-    const settings = getSettingsActions();
-    if (!state.session.panelOpen || state.progressClear === "clearing") return;
-    const focusClearButton = () => settingsHost()?.querySelector<HTMLButtonElement>("#clear-playback-progress-button")?.focus();
-    if (action === "ask") {
-      settings.setProgressClear("confirm");
-      settingsHost()?.querySelector<HTMLButtonElement>("#cancel-clear-playback-progress-button")?.focus();
-      return;
-    }
-    if (state.progressClear !== "confirm") return;
-    if (action === "cancel") {
-      settings.setProgressClear("idle");
-      focusClearButton();
-      return;
-    }
-    settings.setProgressClear("clearing");
-    settings.setNotice("正在清除播放进度…");
-    try {
-      await clearRememberedProgress();
-      settings.setNotice("已清除全部播放进度。");
-    } catch {
-      settings.setNotice("清除播放进度失败，请重试。");
-    } finally {
-      settings.setProgressClear("idle");
-      if (getSettingsSnapshot().session.panelOpen) focusClearButton();
-    }
-  },
-});
-
 installSettingsCallbacks({clearHistory: async () => {
   getSettingsActions().setDataBusy("history", true);
   getSettingsActions().setNotice("正在清空搜索历史…");
@@ -1047,7 +1012,6 @@ initializeAccentColor();
 initializeTrackColumnPreferences();
 initializeShortcutSettings();
 getSettingsActions().restoreAudioQuality();
-getSettingsActions().restorePlaybackProgressMode();
 getSettingsActions().restoreLyricsPreferences();
 applyTheme(readSettingsPreference(THEME_KEY), false);
 applyVolume(localStorage.getItem(VOLUME_KEY), false);

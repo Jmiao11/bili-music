@@ -24,6 +24,7 @@ const props = defineProps<{
 
 const hasSyncedLyrics = computed(() => props.model.lines.length > 0);
 const hasPlainLyrics = computed(() => !hasSyncedLyrics.value && props.model.plainLines.length > 0);
+const languages = [{ value: "original", label: "原文" }, { value: "zh", label: "中文" }, { value: "both", label: "双语" }];
 const showWordSync = computed(() =>
   hasSyncedLyrics.value &&
   !props.model.full &&
@@ -157,15 +158,16 @@ const vSync = {};
           @keydown.enter.prevent="handleLineActivate(index)"
           @keydown.space.prevent="handleLineActivate(index)"
         >
-          <LyricWords v-if="showWordSync && model.activeIndex === index && line.words?.length" :words="line.words" :index="index" />
+          <span v-if="model.translationMode === 'zh' && line.translation?.trim()" class="lyrics-line-text">{{ line.translation }}</span>
+          <LyricWords v-else-if="showWordSync && model.activeIndex === index && line.words?.length" :words="line.words" :index="index" />
           <span v-else class="lyrics-line-text">{{ line.text }}</span>
-          <span v-if="line.translation && model.translationEnabled" class="lyrics-line-translation">{{ line.translation }}</span>
+          <span v-if="line.translation && model.translationMode === 'both'" class="lyrics-line-translation">{{ line.translation }}</span>
         </p>
       </div>
 
       <div v-if="hasPlainLyrics" class="lyrics-plain-view">
         <div class="lyrics-plain-header">
-          <span class="lyrics-plain-badge">{{ model.status === "untimed" ? "时间未核对 · 先显示全文" : "纯文本歌词 · 仅支持阅读" }}</span>
+          <span class="lyrics-plain-badge">纯文本歌词 · 仅支持阅读</span>
           <DsButton size="sm" variant="quiet" v-if="visible" class="lyrics-banner-action" @click="callbacks.openLyricsMatchPanel(false)">切换匹配</DsButton>
         </div>
         <div class="lyrics-plain-scroll">
@@ -269,16 +271,10 @@ const vSync = {};
             <span>逐字</span>
           </DsButton>
 
-          <DsButton size="sm" variant="quiet"
-            v-if="visible && hasSyncedLyrics && model.hasTranslation"
-            :class="{ 'is-active': model.translationEnabled }"
-            :aria-pressed="model.translationEnabled"
-            title="切换翻译歌词"
-            @click="callbacks.toggleLyricsTranslation()"
-          >
-            <Icon name="translation" :active="model.translationEnabled" />
-            <span>翻译</span>
-          </DsButton>
+          <DsSelect menu v-if="visible && hasSyncedLyrics && model.hasTranslation" aria-label="歌词语言"
+            :value="model.translationMode" :options="languages" @change="callbacks.chooseLyricsTranslation">
+            <template #badge><Icon name="translation" size="sm" /></template>
+          </DsSelect>
 
           <DsButton v-sync size="sm" variant="quiet"
             id="lyrics-mode-toggle"

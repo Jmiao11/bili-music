@@ -48,7 +48,7 @@ const structures = [
   },
   {
     "kind": "loudness",
-    "html": "<p class=\"library-confirm-copy\">不同 UP 主上传的音源响度差别很大，切歌时忽大忽小。开启后，播放器会把音量补偿到接近的水平。</p><p class=\"library-confirm-copy\"><strong>需要先测量。</strong>每首歌播放约 30 秒后会自动在后台测量一次，测完才会生效，下次再听就是直接生效的。所以刚开启时你会觉得没什么变化，听一段时间后效果才明显。</p><p class=\"library-confirm-copy\"><strong>只会调小，不会调大。</strong>受浏览器限制只能衰减，整体音量会略低于原先，把系统音量推高一档即可。</p><p class=\"library-confirm-copy\">测量需要重新下载一遍音频，会消耗一些流量。</p><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-body\" data-library-primary=\"\">知道了</button></div>",
+    "html": "<p class=\"library-confirm-copy\">不同 UP 主上传的音源响度差别很大，切歌时忽大忽小。开启后，播放器会把音量补偿到接近的水平。</p><p class=\"library-confirm-copy\"><strong>优先使用 B 站响度。</strong>有数据时从开头就生效。缺少数据时，播放约 30 秒后会在后台测量，测完自动调整。</p><p class=\"library-confirm-copy\"><strong>只会调小，不会调大。</strong>较轻的歌曲保持原音量。</p><p class=\"library-confirm-copy\">没有音频缓存时，后台测量可能额外消耗流量。</p><div class=\"library-modal-actions\"><button type=\"button\" class=\"ds-btn ds-body\" data-library-primary=\"\">知道了</button></div>",
     "title": "响度归一化",
     "subtitle": "",
     "focus": "<button type=\"button\" class=\"ds-btn ds-body\" data-library-primary=\"\">知道了</button>"

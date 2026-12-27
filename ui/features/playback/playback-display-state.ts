@@ -4,7 +4,8 @@ import { snapshotForLibrary } from "../../shared/track-utils.ts";
 type PlaybackMediaObservation = { currentTime: number; duration: number; paused: boolean; ended: boolean; playbackRate: number };
 type PlaybackSessionTrack = { hasCurrent: boolean; title: string; uploader: string; thumbnailUrl: string };
 function initialPlaybackDisplayState() {
-  const audioQuality = { preference: "highest" as CommandContract.AudioQuality, audioId: null as number | null, isFallback: false, availableAudioIds: [] as number[] };
+  const audioQuality: Pick<CommandContract.AudioResponse, "audioId" | "availableAudioIds" | "isFallback" | "measuredLufs"> & { preference: CommandContract.AudioQuality } =
+    { preference: "highest", audioId: null, isFallback: false, availableAudioIds: [] };
   return { currentTime: 0, duration: NaN, paused: true, ended: false, playbackRate: 1, isPlaying: false, buttonPlaying: false, isSeeking: false,
     audioQuality, audioQualityMenu: false, renderedTrack: { title: "尚未播放", uploader: "—", thumbnailUrl: "", videoTitle: "", actionTrack: null as CommandContract.TrackSnapshotInput | null },
     currentTrack: { bvid: "", title: "尚未播放", uploader: "—", thumbnailUrl: "", durationSeconds: 0, hasCurrent: false, actionTrack: null as CommandContract.TrackSnapshotInput | null },
@@ -41,7 +42,7 @@ function createPlaybackDisplayActions(read: () => PlaybackDisplaySnapshot, commi
     clearRenderedPlayback() {
       const state = read(), blank = initialPlaybackDisplayState();
       commit({ ...blank,
-        audioQuality: { ...state.audioQuality, audioId: null, isFallback: false, availableAudioIds: [] },
+        audioQuality: { ...blank.audioQuality, preference: state.audioQuality.preference },
         presentation: { ...blank.presentation, immersiveHidden: state.presentation.immersiveHidden, immersiveOpen: state.presentation.immersiveOpen },
         view: { ...state.view, progressVersion: state.view.progressVersion + 1, buttonVersion: state.view.buttonVersion + 1,
           trackVersion: state.view.trackVersion + 1, sessionVersion: state.view.sessionVersion + 1,

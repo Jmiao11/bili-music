@@ -249,8 +249,8 @@ test("restore, explicit resume, page selection, metadata seek and save form one 
   assert.equal(h.playerState.currentIndex, 0);
   assert.equal(h.audio.currentSrc, "");
   assert.equal(h.audio.paused, true);
-  assert.equal(h.context.resumeProgressSlider.value, "80");
-  assert.deepEqual(plain(h.context.pendingResume), { positionSeconds: 120, page: 2, cid: 22 });
+  assert.equal(h.context.resumeProgressSlider.value, "0");
+  assert.deepEqual(plain(h.context.pendingResume), { positionSeconds: 0, page: 2, cid: 22 });
   const resuming = h.context.resumePendingPlayback();
   await h.context.resumePendingPlayback();
   const pageRequest = await h.request("get_video_pages");
@@ -265,13 +265,13 @@ test("restore, explicit resume, page selection, metadata seek and save form one 
   h.audio.duration = 50;
   h.audio.dispatchEvent(new Event("loadedmetadata"));
   await resuming;
-  assert.equal(h.audio.currentTime, 49);
+  assert.equal(h.audio.currentTime, 0);
   assert.equal(h.context.pendingResume, null);
   assert.equal(h.context.resumeInProgress, false);
   assert.equal(h.playerState.currentPageIndex, 1);
   assert.equal(h.context.title.textContent, "P2");
   const saved = await h.request("save_playback_state");
-  assert.equal(saved.args.state.positionSeconds, 49);
+  assert.equal(saved.args.state.positionSeconds, 0);
   assert.equal(saved.args.state.cid, 22);
   assert.equal(saved.args.state.page, 2);
   assert.equal(h.context.status.textContent, "在线播放中。");

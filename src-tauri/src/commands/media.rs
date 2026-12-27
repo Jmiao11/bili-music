@@ -2,6 +2,35 @@ use crate::guest_playurl::VideoPage;
 use crate::{lyrics, AppState};
 
 #[tauri::command]
+pub(crate) async fn cache_track_audio(
+    state: tauri::State<'_, AppState>,
+    audio_url: String,
+    bvid: String,
+    cid: Option<u64>,
+    audio_id: Option<i64>,
+    title: String,
+    uploader: String,
+    thumbnail_url: String,
+    duration_seconds: u64,
+) -> Result<String, String> {
+    crate::audio_cache::cache_track_audio(
+        &state,
+        audio_url,
+        bvid,
+        cid,
+        audio_id,
+        crate::audio_cache::AudioCacheMetadata {
+            title,
+            uploader,
+            thumbnail_url,
+            duration_seconds,
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+#[tauri::command]
 pub(crate) async fn get_video_pages(
     state: tauri::State<'_, AppState>,
     bv_id: String,

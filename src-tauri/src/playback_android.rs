@@ -350,7 +350,7 @@ pub(crate) mod android {
     static CANCEL: LazyLock<tokio::sync::watch::Sender<u64>> =
         LazyLock::new(|| tokio::sync::watch::channel(0).0);
 
-    use super::{storage, store, update_progress, ProgressFile};
+    use super::store;
     use crate::loudness::{lufs_to_gain, PlaybackMeter};
     use bili_playback::engine::Effect;
     use std::path::PathBuf;
@@ -386,39 +386,18 @@ pub(crate) mod android {
     struct Playback {
         service: store::Service,
         root: PathBuf,
-        progress: ProgressFile,
         preparation: Preparation,
         response: Option<(Event, Candidates)>,
         account: Option<(u64, String)>,
     }
     impl Playback {
         fn open(root: PathBuf) -> Result<Self, String> {
-            let (mut service, records) =
-                store::Service::open_checked(&root, now(), super::valid_change)
-                    .map_err(|e| e.to_string())?;
-            let guard = storage::lock_storage()?;
-            // 这里只读资料库，损坏文件由界面进程按原有规则隔离。
-            let mut progress = match storage::read(&guard, root.join(store::PROGRESS)) {
-                Ok(bytes) => match serde_json::from_slice::<ProgressFile>(&bytes) {
-                    Ok(file) if file.version == 1 => file,
-                    _ => {
-                        service
-                            .engine
-                            .message("播放进度文件无法读取，未使用旧进度", true);
-                        ProgressFile::default()
-                    }
-                },
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => ProgressFile::default(),
-                Err(e) => return Err(e.to_string()),
-            };
-            for record in records {
-                update_progress(&mut progress, &record.change, record.at)?;
-            }
+            let (service, _) = store::Service::open_checked(&root, now(), super::valid_change)
+                .map_err(|e| e.to_string())?;
             CANCEL.send_replace(0);
             Ok(Self {
                 service,
                 root,
-                progress,
                 preparation: Preparation::default(),
                 response: None,
                 account: None,
@@ -449,13 +428,20 @@ pub(crate) mod android {
             };
             let mut meter = None;
             let mut gain = 1.0;
-            match lookup() {
-                Ok(Some((key, None))) if from_start => {
-                    meter = Some(PlaybackMeter::new(engine.token, key));
+            if let Some(lufs) = engine
+                .measured_lufs()
+                .filter(|_| engine.config.normalization)
+            {
+                gain = lufs_to_gain(Some(lufs));
+            } else {
+                match lookup() {
+                    Ok(Some((key, None))) if from_start => {
+                        meter = Some(PlaybackMeter::new(engine.token, key));
+                    }
+                    Ok(Some((_, lufs))) => gain = lufs_to_gain(lufs),
+                    Ok(None) => {}
+                    Err(error) => log_failure!("读取响度记录失败：{error}"),
                 }
-                Ok(Some((_, lufs))) => gain = lufs_to_gain(lufs),
-                Ok(None) => {}
-                Err(error) => log_failure!("读取响度记录失败：{error}"),
             }
             let measure = meter.is_some();
             *METER.lock().unwrap() = meter;
@@ -481,15 +467,7 @@ pub(crate) mod android {
                 }
             }
             let engine = &mut self.service.engine;
-            let effects = self.preparation.handle(engine, input, elapsed, |bvid| {
-                self.progress
-                    .videos
-                    .get(&bvid.to_ascii_lowercase())
-                    .map(|v| {
-                        serde_json::from_value(serde_json::json!(v))
-                            .expect("进度字段须与资料库一致")
-                    })
-            });
+            let effects = self.preparation.handle(engine, input, elapsed);
             engine.heartbeat(elapsed);
             let id = self.preparation.pending_id();
             if *CANCEL.borrow() != id {
@@ -500,14 +478,7 @@ pub(crate) mod android {
             let mut player = Vec::new();
             for effect in effects {
                 match effect {
-                    Effect::Journal { change } => {
-                        let at = now();
-                        if update_progress(&mut self.progress, &change, at).is_err() {
-                            self.service.engine.message("播放进度无效，无法保存", true);
-                        } else {
-                            self.service.record(change, at);
-                        }
-                    }
+                    Effect::Journal { change } => self.service.record(change, now()),
                     Effect::Save => save = true,
                     other => player.push(other),
                 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { prepareTouchPage } from "../mobile-nav.ts";
 import { computed } from "vue";
 import DsButton from "../../shared/DsButton.vue";
 import type { MobilePresentation } from "../mobile-nav.ts";
@@ -11,7 +12,7 @@ const label = computed<MobilePresentation>(previous => props.nav.depth > 1 ? pro
 </script>
 <template>
   <header class="mobile-nav" :class="{ 'is-shown': nav.depth > 1, 'is-stuck': label.stuck }" :inert="nav.depth < 2">
-    <DsButton variant="quiet" class="mobile-back" :aria-label="`返回${label.parent}`" @click="onBack"><Icon name="back" size="xl" /><span :key="label.parent">{{ label.parent }}</span></DsButton>
+    <DsButton variant="quiet" class="mobile-back" @pointerdown="prepareTouchPage" :aria-label="`返回${label.parent}`" @click="onBack"><Icon name="back" size="xl" /><span :key="label.parent">{{ label.parent }}</span></DsButton>
     <strong class="ds-title-sm" :aria-hidden="!nav.stuck">{{ label.title }}</strong>
   </header>
 </template>

@@ -178,7 +178,15 @@ pub struct Source {
     pub expired: bool,
 }
 
+// B 站用 0 表示未测量。只衰减，不需要用 measured_tp 计算放大余量。
+pub fn measured_lufs(volume: &Value) -> Option<f64> {
+    volume["measured_i"]
+        .as_f64()
+        .filter(|lufs| (-70.0..0.0).contains(lufs))
+}
+
 pub struct Candidates {
+    pub measured_lufs: Option<f64>,
     pub cache_key: Option<String>,
     pub audio_id: Option<i64>,
     pub available_audio_ids: Vec<i64>,
@@ -190,6 +198,7 @@ pub struct Candidates {
 impl Default for Candidates {
     fn default() -> Self {
         Self {
+            measured_lufs: None,
             cache_key: None,
             candidates: Default::default(),
             audio_id: None,
@@ -488,6 +497,7 @@ impl Source {
         let candidates = ordered_candidates(stream);
         let mut hosts = HashSet::new();
         self.alternatives = Candidates {
+            measured_lufs: measured_lufs(&data["volume"]),
             audio_id: audio.map(|(id, _)| *id),
             available_audio_ids: tracks.iter().map(|(id, _)| *id).collect(),
             muxed: audio.is_none(),
@@ -682,7 +692,7 @@ mod tests {
             let nav =
                 json!({"code":-101,"data":{"wbi_img":{"img_url":key,"sub_url":key}}}).to_string();
             let track = |id, codec| json!({"id":id, "codecs":codec,"baseUrl":format!("http://127.0.0.1:{port}/{id}")});
-            let data = json!({"code":0,"data":{"dash":{
+            let data = json!({"code":0,"data":{"volume":{"measured_i":-8.5,"measured_tp":-0.3},"dash":{
                 "audio":[track(30280,"mp4a"), track(30232,"bad"), track(30216,"mp4a.40.2"), track(30250,"ec-3")],
                 "flac":{"audio":track(30251,"fLaC")}
             }}}).to_string();
@@ -726,6 +736,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(source.alternatives.audio_id, Some(HIRES_AUDIO_ID));
+        assert_eq!(source.alternatives.measured_lufs, Some(-8.5));
         assert_eq!(
             source.alternatives.available_audio_ids,
             [30251, 30280, 30216]

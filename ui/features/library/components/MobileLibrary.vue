@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { prepareTouchPage } from "../../../app/mobile-nav.ts";
 import { computed, shallowRef, watch } from "vue";
 import Icon from "../../../app/components/Icon.vue";
 import type { PageCallbacks } from "../../../app/root-controls.ts";
@@ -54,7 +55,7 @@ const vSync = {};
   <DsPageHead title="资料库" />
   <div class="library-home">
     <section class="liked-card" :style="fieldStyle">
-      <DsHit :label="`我喜欢的，${library.favorites.length} 首`" @click="callbacks.openFavorites()" />
+      <DsHit @pointerdown="prepareTouchPage($event, 'view-favorites')" :label="`我喜欢的，${library.favorites.length} 首`" @click="callbacks.openFavorites()" />
       <div class="liked-copy">
         <h2 class="ds-hero-title">我喜欢的</h2>
         <p class="ds-caption">{{ count }}<template v-if="length"> · <span class="liked-length">{{ length }}</span></template></p>

@@ -9,7 +9,7 @@ import type { SearchPageCommit } from "../search/search-state.ts";
 import { invoke } from "../../platform/runtime-api.ts";
 import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLAYBACK_STATE_SAVE_INTERVAL_MS } from "../../shared/controller-runtime.ts";
-import { HIRES_AUDIO_ID, audioFailure, createProgressRecorder, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio, sourceUnloadable } from "./playback-policy.ts";
+import { HIRES_AUDIO_ID, audioFailure, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable } from "./playback-policy.ts";
 import { clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
 import { connectRemotePlayback, remote } from "./remote-playback.ts";
 import { isAndroid } from "../../platform/viewport.ts";
@@ -21,7 +21,6 @@ import { clearLibraryUnavailable, getLibrarySnapshot, markLibraryUnavailable, op
 import { openCurrentPagesModal } from "../pages/video-pages.ts";
 import { appendSearchDisplay, fillSearchMetadata, getSearchSnapshot, recognizeSearchBv, renderSearchResults, resetSearchForBv, runSearch, setSearchPlaybackBusy } from "../search/search.ts";
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, setNormalizationGain } from "../settings/appearance.ts";
-import { seekToRememberedProgress } from "../../platform/media-adapter.ts";
 import { setPlaybackStatus } from "./playback-messages.ts";
 type PlaybackStartPage = Partial<Omit<CommandContract.VideoPage, "page" | "cid"> & Pick<CommandContract.PlaybackState, "page" | "cid">>;
 
@@ -29,7 +28,7 @@ let cacheRequestPromise: Promise<void> | null = null;
 let recoveryPromise: Promise<void> | null = null;
 let recoveredAt = 0;
 
-type AudioSource = Pick<CommandContract.AudioResponse, "audioUrl" | "audioId" | "isFallback"> & {
+type AudioSource = Pick<CommandContract.AudioResponse, "audioUrl" | "audioId" | "isFallback" | "measuredLufs"> & {
   availableAudioIds?: readonly number[];
 };
 type SourcePosition = { position: number; playing: boolean };
@@ -176,9 +175,6 @@ function markRandomIndexPlayed(index: number) { getQueueActions().markPlayed(ind
 
 function stopAudioElement() {
   window.recordPlaybackDiag("stopAudioElement", String(new Error().stack ?? "").split("\n").slice(1, 5).join(" | "));
-  saveRememberedProgress("flush", undefined, true);
-  if (progressMedia && getApplicationStore().getState().playbackMessages.notice.action === "restart") clearPlaybackNotice();
-  progressMedia = null;
   getRequestActions().invalidateAudio();
   audio.pause();
   audio.removeAttribute("src");
@@ -231,80 +227,7 @@ function savePlaybackState() {
 }
 
 function savePlaybackStateOnUnload() {
-  saveRememberedProgress("flush");
   persistPlaybackState(true);
-}
-
-let progressMedia: { version: number; recorder: ReturnType<typeof createProgressRecorder> } | null = null;
-let progressWrite: Promise<unknown> | null = null;
-let progressRevision = 0;
-
-function queueProgressChange(change: CommandContract.PlaybackProgressChange) {
-  const write = () => invoke("update_playback_progress", { change });
-  const operation = progressWrite ? progressWrite.then(write, write) : write();
-  progressWrite = operation;
-  const release = () => { if (progressWrite === operation) progressWrite = null; };
-  void operation.then(release, () => { release(); console.warn("[playback-progress] write failed"); });
-  return operation;
-}
-
-function readRememberedProgress(bvid: string) {
-  const revision = progressRevision;
-  const read = () => invoke("get_playback_progress", { bvid });
-  const lookup = progressWrite ? progressWrite.then(read, read) : read();
-  return lookup.then(
-    value => revision === progressRevision ? value : null,
-    () => { console.warn("[playback-progress] read failed"); return null; },
-  );
-}
-
-function ownsProgressMedia(version: number, event?: Event, switching = false): boolean {
-  const request = getRequestSnapshot();
-  return request.activeAudioVersion === version &&
-    (switching || request.requestVersion === version) &&
-    request.activeAudioUrl === audio.currentSrc &&
-    (!event || event.timeStamp >= request.audioActivatedAt);
-}
-
-function saveRememberedProgress(trigger: "tick" | "flush" | "ended", event?: Event, switching = false): void {
-  if (!progressMedia || !ownsProgressMedia(progressMedia.version, event, switching)) return;
-  const intent = getQualitySwitchIntent();
-  if (intent && !switching) return;
-  const change = progressMedia.recorder.sample({
-    position: intent?.position ?? audio.currentTime,
-    duration: intent?.duration ?? audio.duration,
-    paused: audio.paused,
-  }, getApplicationStore().getState().settings.playbackProgressMode, performance.now(), trigger);
-  if (change) void queueProgressChange(change);
-}
-
-function flushPlaybackProgressOnClose(): Promise<void> | undefined {
-  saveRememberedProgress("flush");
-  const pending = progressWrite;
-  if (!pending) return;
-  return new Promise(resolve => {
-    const timer = window.setTimeout(resolve, 500);
-    const finish = () => { window.clearTimeout(timer); resolve(); };
-    void pending.then(finish, finish);
-  });
-}
-
-function clearRememberedProgress(): Promise<unknown> {
-  remote({ kind: "clearProgress" });
-  progressRevision++;
-  if (progressMedia && ownsProgressMedia(progressMedia.version)) {
-    progressMedia.recorder.discardAt(audio.currentTime);
-    if (getApplicationStore().getState().playbackMessages.notice.action === "restart") clearPlaybackNotice();
-  }
-  return queueProgressChange({ kind: "clear" });
-}
-
-function restartRememberedPlayback(): void {
-  if (remote({ kind: "restart" })) { clearPlaybackNotice(); return; }
-  if (!progressMedia || !ownsProgressMedia(progressMedia.version) || getQualitySwitchIntent()) return;
-  getPlaybackCommands().seekTo(0);
-  void queueProgressChange(progressMedia.recorder.restart());
-  clearPlaybackNotice();
 }
 
 // 导入备份期间保留磁盘上的播放状态；成功后页面随即刷新，当前队列不能再写回。
@@ -326,7 +249,6 @@ function persistPlaybackState(onUnload: boolean) {
 
   const page = currentVideoPage();
   const resume = getSessionSnapshot().pendingResume;
-  const currentTime = getQualitySwitchIntent()?.position ?? Number(audio.currentTime);
   const hasCollections = getQueueSnapshot().queue.some(entry => entry.collection);
   const state: CommandContract.PlaybackState = {
     version: hasCollections ? 2 : 1,
@@ -336,8 +258,7 @@ function persistPlaybackState(onUnload: boolean) {
       0,
       Math.min(getQueueSnapshot().currentIndex, getQueueSnapshot().queue.length - 1),
     ),
-    positionSeconds: resume?.positionSeconds ??
-      (getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection && getRequestSnapshot().activeAudioVersion !== getRequestSnapshot().requestVersion ? 0 : Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0),
+    positionSeconds: 0,
     page: resume?.page ?? page?.page ?? null,
     cid: resume?.cid ?? page?.cid ?? null,
     savedAt: Math.floor(Date.now() / 1000),
@@ -444,7 +365,7 @@ async function restorePlaybackState() {
       return;
     }
     const resume = {
-      positionSeconds: Math.max(0, Number(state.positionSeconds) || 0),
+      positionSeconds: 0,
       page: state.page == null ? null : Math.max(1, Math.round(Number(state.page) || 1)),
       cid: state.cid == null ? null : Math.max(0, Math.round(Number(state.cid) || 0)),
     };
@@ -501,7 +422,7 @@ function playCurrentVideoPage(page: CommandContract.VideoPage) {
   if (remote({ kind: "selectPage", cid: page.cid })) return;
   clearPendingResume();
   const pageIndex = getSessionSnapshot().currentPages.findIndex(
-    (candidate) => candidate.cid === page.cid || candidate.page === page.page,
+    (candidate) => progressPageMatches(page, candidate),
   );
   if (pageIndex < 0 || pageIndex === getQueueSnapshot().currentPageIndex) {
     return;
@@ -576,19 +497,21 @@ async function replaceAudioAndSeek(
   ownsSource?: () => boolean,
 ) {
   const isCurrent = ownsSource ?? (() => getRequestActions().isCurrent(version));
-  const previousId = getApplicationStore().getState().playbackDisplay.audioQuality.audioId;
+  const previous = getApplicationStore().getState().playbackDisplay.audioQuality;
+  const changed = previous.audioId !== (info.audioId ?? null);
   getRequestActions().replaceAudio(info.audioUrl, performance.now());
   getApplicationStore().actions.playbackDisplay.setAudioQuality({
     preference,
+    measuredLufs: info.measuredLufs ?? (changed ? undefined : previous.measuredLufs),
     audioId: info.audioId ?? null,
     isFallback: info.isFallback ?? false,
     availableAudioIds: visibleAvailableAudioIds(info.availableAudioIds),
   });
-  if (previousId !== (info.audioId ?? null)) {
+  if (changed) {
     getSessionActions().setCacheRequested(false);
     getSessionActions().setLoudnessAnalyzed(false);
-    refreshTrackLoudness();
   }
+  if (changed || info.measuredLufs !== undefined) refreshTrackLoudness();
   audio.src = info.audioUrl;
   audio.load();
   const loaded = await waitForRecoveryMetadata(version, ownsSource ? info.audioUrl : undefined);
@@ -896,6 +819,11 @@ function handleAudioRecoveryError(event: Event) {
 function refreshTrackLoudness() {
   const queryVersion = getSessionActions().nextLoudnessQuery();
   const requestVersion = getRequestSnapshot().requestVersion;
+  const { audioId, measuredLufs } = getApplicationStore().getState().playbackDisplay.audioQuality;
+  if (measuredLufs !== undefined && isLoudnessNormalizationEnabled()) {
+    setNormalizationGain(lufsToGain(measuredLufs), true);
+    return;
+  }
   setNormalizationGain(1);
   if (!isLoudnessNormalizationEnabled()) return;
   const bvid = getQueueActions().activeTrack()?.bvid;
@@ -904,7 +832,6 @@ function refreshTrackLoudness() {
     console.warn("track loudness unavailable: missing bvid/cid");
     return;
   }
-  const audioId = getApplicationStore().getState().playbackDisplay.audioQuality.audioId;
   invoke("get_track_loudness", { key: `${bvid}:${cid}`, ...(audioId !== null ? { audioId } : {}) }).then((lufs) => {
     if (queryVersion !== getSessionSnapshot().loudnessQueryVersion || !getRequestActions().isCurrent(requestVersion)) return;
     if (lufs === null || !Number.isFinite(lufs)) {
@@ -927,8 +854,8 @@ function analyzeCurrentTrackAtThreshold() {
   const bvid = getQueueActions().activeTrack()?.bvid;
   const cid = currentVideoPage()?.cid ?? getSessionSnapshot().currentPages[0]?.cid;
   const audioUrl = getRequestSnapshot().activeAudioUrl;
-  const audioId = getApplicationStore().getState().playbackDisplay.audioQuality.audioId;
-  if (!bvid || !cid || !audioUrl) return;
+  const { audioId, measuredLufs } = getApplicationStore().getState().playbackDisplay.audioQuality;
+  if (measuredLufs !== undefined || !bvid || !cid || !audioUrl) return;
 
   getSessionActions().setLoudnessAnalyzed(true);
   const requestVersion = getRequestSnapshot().requestVersion;
@@ -993,7 +920,6 @@ async function loadCurrentTrack({
       if (!video) return;
       randomStartPage = getQueueSnapshot().shuffle && readShuffleCollectionPrefs().order === "random";
     }
-    const hasFixedPage = keepPage || startPage !== null;
     startPage ??= !keepPage && getQueueSnapshot().queueSource === "recent"
       ? recentPage(getApplicationStore().getState().recent.items.find(item => item.bvid.toLowerCase() === video.bvid.toLowerCase()))
       : null;
@@ -1014,21 +940,6 @@ async function loadCurrentTrack({
 
     };
 
-    const pages = getSessionSnapshot().currentPages;
-    const progressMode = () => getApplicationStore().getState().settings.playbackProgressMode;
-    const duration = Math.max(video.durationSeconds, ...pages.map(page => page.durationSeconds));
-    const progressReadRevision = progressRevision;
-    const loadedProgress = isBvId(video.bvid) && remembersProgress(progressMode(), duration, pages.length);
-    let remembered = loadedProgress ? await readRememberedProgress(video.bvid) : null;
-    if (!getRequestActions().isCurrent(requestVersion)) return;
-    if (!remembersProgress(progressMode(), duration, pages.length)) remembered = null;
-    const lastPart = remembered && { page: remembered.lastPage, cid: remembered.lastCid };
-    const rememberedPage = lastPart && !hasFixedPage
-      ? pages.find(candidate => progressPageMatches(lastPart, candidate) &&
-        !isPageDisabled(getLibrarySnapshot().disabledPages, video.bvid, candidate.cid))
-      : null;
-    if (rememberedPage) startPage = rememberedPage;
-
     if (!startPage && !keepPage && resumePosition === null && hasMultipleCurrentPages()) {
       selectDefaultPage(randomStartPage);
     }
@@ -1036,7 +947,7 @@ async function loadCurrentTrack({
     const requestedPage = startPage;
     if (requestedPage) {
       const startPageIndex = getSessionSnapshot().currentPages.findIndex(
-        (page) => page.cid === requestedPage.cid || page.page === requestedPage.page,
+        (page) => progressPageMatches(requestedPage, page),
       );
       if (startPageIndex >= 0) {
         getQueueActions().selectPage(startPageIndex);
@@ -1077,29 +988,13 @@ async function loadCurrentTrack({
       return;
     }
 
-    if (!loadedProgress && isBvId(video.bvid) && remembersProgress(progressMode(), info.durationSeconds, pages.length)) {
-      remembered = await readRememberedProgress(video.bvid);
-      if (!getRequestActions().isCurrent(requestVersion)) return;
-      if (isAccountStale()) {
-        holdForRetry(resumePosition ?? 0);
-        setPlaybackStatus("账号状态已变更，请重新播放。");
-        return;
-      }
-    }
-    const selectedPage = page ?? pages[0];
-    const progressPage = { page: selectedPage?.page ?? 1, cid: selectedPage?.cid ?? null };
-    const nextPart = pages.find(candidate => candidate.page === progressPage.page + 1);
-    const nextProgressPage = nextPart ? { page: nextPart.page, cid: nextPart.cid } : null;
-    const rememberedPosition = progressReadRevision === progressRevision && remembersProgress(progressMode(), Math.max(duration, info.durationSeconds), pages.length)
-      ? remembered?.pages.find(point => progressPageMatches(progressPage, point))?.positionSeconds
-      : undefined;
-
     if (previousAudioId !== (info.audioId ?? null)) {
       getSessionActions().setCacheRequested(false);
       getSessionActions().setLoudnessAnalyzed(false);
     }
     getApplicationStore().actions.playbackDisplay.setAudioQuality({
       preference: quality,
+      measuredLufs: info.measuredLufs,
       audioId: info.audioId ?? null,
       isFallback: info.isFallback ?? false,
       availableAudioIds: visibleAvailableAudioIds(info.availableAudioIds),
@@ -1147,24 +1042,7 @@ async function loadCurrentTrack({
     getRequestActions().activateAudio(requestVersion, info.audioUrl, performance.now());
     audio.src = info.audioUrl;
     audio.load();
-    const ownsAudio = () => getRequestActions().isCurrent(requestVersion) &&
-      getRequestSnapshot().activeAudioUrl === info.audioUrl && audio.src === info.audioUrl;
-    let resumedAt: number | null = null;
-    if (rememberedPosition !== undefined) {
-      if (rememberedPosition > 0) {
-        const result = await seekToRememberedProgress(audio, rememberedPosition, ownsAudio, getApplicationStore().subscribe);
-        if (!ownsAudio()) return;
-        if (result === "success" && progressMode() !== "off" && progressReadRevision === progressRevision) resumedAt = audio.currentTime;
-        else {
-          if (result !== "success") console.warn("[playback-progress] seek skipped:", result);
-          if (audio.currentTime > 0) {
-            try { getPlaybackCommands().seekTo(0); }
-            catch { console.warn("[playback-progress] could not reset rejected seek"); }
-          }
-        }
-      }
-      if (resumePosition !== null) clearPendingResume();
-    } else if (resumePosition !== null) {
+    if (resumePosition !== null) {
       await waitForAudioMetadata();
       if (!getRequestActions().isCurrent(requestVersion)) {
         return;
@@ -1185,20 +1063,11 @@ async function loadCurrentTrack({
       renderLibraryViews();
     }
     savePlaybackState();
-    if (isBvId(video.bvid)) {
-      progressMedia = { version: requestVersion, recorder: createProgressRecorder(video.bvid, progressPage, nextProgressPage, pages.length, performance.now()) };
-    }
-
     try {
       await playUntilError(audio);
       if (getRequestActions().isCurrent(requestVersion)) {
         getRequestActions().resetFailures();
         setPlaybackStatus("在线播放中。");
-        if (resumedAt !== null && progressMode() !== "off") {
-          const [seconds, minutes, hours] = [Math.floor(resumedAt) % 60, Math.floor(resumedAt / 60) % 60, Math.floor(resumedAt / 3600)];
-          const position = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-          showPlaybackNotice(`从 ${hours > 0 ? `${hours}:${position}` : position} 继续`, { kind: "info", action: "restart" });
-        }
       }
     } catch (error) {
       if (getRequestActions().isCurrent(requestVersion)) {
@@ -1207,7 +1076,7 @@ async function loadCurrentTrack({
         )) {
           if (!recoveryPromise) {
             const sourceUrl = info.audioUrl;
-            const position = resumedAt ?? (resumePosition ?? 0);
+            const position = resumePosition ?? 0;
             ++qualityChoice;
             const fallback = Promise.resolve().then(() => fallbackFromHiresDecodeError(requestVersion, sourceUrl, position, true));
             recoveryPromise = fallback;
@@ -1787,8 +1656,7 @@ resumePlayPauseButton?.addEventListener("click", (event) => {
 }
 
 function initPlaybackPersistenceAndCache() {
-audio.addEventListener("timeupdate", event => {
-  saveRememberedProgress("tick", event);
+audio.addEventListener("timeupdate", () => {
   // 恢复后稳定播放 30 秒即归还次数，长视频可多次应对链接过期。
   if (getSessionSnapshot().recoveryAttempts > 0 && !recoveryPromise && !audio.paused && performance.now() - recoveredAt >= 30_000) getSessionActions().setRecoveryAttempts(0);
   const now = Date.now();
@@ -1873,4 +1741,4 @@ installPlaybackCallbacks({
 }
 
 
-export { moveQueueEntry, extendRemoteQueue, appendVideosToQueue, clearRememberedProgress, flushPlaybackProgressOnClose, removeQueueEntries, restartRememberedPlayback, saveRememberedProgress, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };
+export { moveQueueEntry, extendRemoteQueue, appendVideosToQueue, removeQueueEntries, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };

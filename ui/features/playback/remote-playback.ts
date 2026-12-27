@@ -80,7 +80,7 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     }
     if (state.notice && state.notice.id !== noticeId) {
       noticeId = state.notice.id;
-      showPlaybackNotice(state.notice.text, { kind: state.notice.kind, ...(state.notice.action ? { action: state.notice.action } : {}), persistent: stuck.has(state.phase) });
+      showPlaybackNotice(state.notice.text, { kind: state.notice.kind, persistent: stuck.has(state.phase) });
     }
     noteFrozen(state.frozenAt);
     if (state.journalSeq !== journal) {
@@ -91,11 +91,11 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
   let preferenceInputs: readonly unknown[] = [];
   function sendPreferences(): void {
     const { settings, library, account, playbackSettings: { normalizationEnabled: normalization } } = store.getState();
-    const inputs = [library.disabledPages, settings.collection, settings.playbackProgressMode, settings.audioQuality, normalization, account.status === "expired"];
+    const inputs = [library.disabledPages, settings.collection, settings.audioQuality, normalization, account.status === "expired"];
     if (inputs.every((value, i) => value === preferenceInputs[i])) return;
     preferenceInputs = inputs;
     const disabledPages = Object.fromEntries([...library.disabledPages].map(([bvid, cids]) => [bvid, [...cids]]));
-    const command = { kind: "configure" as const, disabledPages, order: settings.collection.order, limit: settings.collection.limit, progressMode: settings.playbackProgressMode, quality: settings.audioQuality, normalization, accountExpired: account.status === "expired" };
+    const command = { kind: "configure" as const, disabledPages, order: settings.collection.order, limit: settings.collection.limit, quality: settings.audioQuality, normalization, accountExpired: account.status === "expired" };
     const text = JSON.stringify(command);
     if (text === sentPreferences) return;
     sentPreferences = text;

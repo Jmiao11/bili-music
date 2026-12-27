@@ -101,5 +101,5 @@ function flung(position: number, velocity: number, half = .5, fast = 320): boole
   return Math.abs(velocity) > fast ? velocity > 0 : position > half;
 }
 
-export { bindDrag, flung };
+export { bindDrag, flung, SLOP };
 export type { Axis, DragHandlers };

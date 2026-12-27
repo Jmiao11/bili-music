@@ -285,6 +285,7 @@ impl VideoState {
             token.clone(),
             StreamEntry {
                 source: StreamLocation::Remote(url),
+                measured_lufs: None,
                 expires_at: Instant::now() + STREAM_SESSION_TTL,
             },
         );

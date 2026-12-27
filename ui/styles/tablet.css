@@ -63,6 +63,7 @@
 
 /* ---- 竖屏：底部四格不拉满，手指不用横跨整个屏幕 ---- */
 @media (max-width: 899px) {
+  #app .search-head > .ds-page-head-tools { flex: 1 0 100%; }
   /* 分 P、合集贴着歌名，余量留在喜欢按钮前，后面的列仍和表头对齐。 */
   .has-pages-column { --c-pages: 0px; }
   .column-pages { display: none; }

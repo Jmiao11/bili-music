@@ -48,7 +48,7 @@ html:root {
 }
 .view::-webkit-scrollbar { display: none; }
 /* 滚起来以后，内容从返回栏下沿淡出；没滚时页头的颜色一直铺到顶。 */
-.is-pushed > .view:not([hidden]), .view:is([data-slide="top"], [data-slide="parent"]) { --page-start: calc(var(--nav-end) + var(--ds-space-2)); --fade-top: 0px; }
+.is-pushed > .view:not([hidden]), .view:is([data-slide="top"], [data-slide="parent"]), #view-favorites[data-slide="prepare"] { --page-start: calc(var(--nav-end) + var(--ds-space-2)); --fade-top: 0px; }
 .is-pushed.is-scrolled > .view:not([hidden]) { --fade-top: var(--nav-end); }
 #app .view:is(.library-search-view, .mobile-page, #view-home, #view-settings) {
   scrollbar-gutter: auto;
@@ -371,16 +371,27 @@ html:root {
 }
 :is(#header-search-panel, .search-history) h2 { font-size: var(--ds-font-title-sm); color: var(--ds-text); }
 .header-preview-toolbar { gap: var(--ds-space-1); }
-.header-preview-tabs { flex: 1; min-width: 0; }
-.header-preview-tabs > button { flex: 1 0 auto; min-width: 0; padding-inline: 6px; font-size: var(--ds-font-caption); }
+.header-preview-tabs { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.header-preview-tabs > button { flex: 1 0 auto; min-width: var(--ds-touch); padding-inline: var(--ds-space-1); white-space: nowrap; font-size: var(--ds-font-caption); }
 .header-preview-toolbar .header-preview-link { flex: none; padding-inline: var(--ds-space-2); }
 .header-preview-results--split, .header-preview-matches, .header-preview-hot { grid-template-columns: minmax(0, 1fr); }
 .header-preview-keys { display: none; }
+.header-preview-chips > span { flex: none; white-space: nowrap; }
+@container page (width <= 360px) {
+  #home-head .update-prefix { display: none; }
+  #home-head .home-update-button { padding-inline: 0; gap: var(--ds-space-1); }
+}
+#header-search-panel { container-type: inline-size; }
+@container (width <= 360px) {
+  .header-preview-toolbar .header-preview-link span { display: none; }
+  .header-preview-toolbar .header-preview-link { min-width: var(--ds-touch); }
+}
+.search-tabs-groups .search-tab-group button { padding-inline: var(--ds-space-1); }
 .header-preview-hot button { height: 48px; }
 :is(.header-song-main, .header-related-playlist) { height: var(--ds-row-mobile); }
 .header-match-cover { width: 77px; }
 .search-tabs-row, .search-tabs-groups { display: flex; }
-.search-tools { flex-wrap: nowrap; gap: var(--ds-space-2); margin-inline: calc(-1 * var(--page-inset)); padding-inline: var(--page-inset); overflow: auto hidden; touch-action: pan-x pan-y; scrollbar-width: none; }
+.search-tools { flex-wrap: wrap; gap: var(--ds-space-2); margin-inline: calc(-1 * var(--page-inset)); padding-inline: var(--page-inset); overflow: auto hidden; touch-action: pan-x pan-y; scrollbar-width: none; }
 .search-tools > *, .search-summary { flex: none; margin: 0; white-space: nowrap; }
 .search-idle { scrollbar-width: none; }
 #search-results { scrollbar-width: none; scrollbar-gutter: auto; }

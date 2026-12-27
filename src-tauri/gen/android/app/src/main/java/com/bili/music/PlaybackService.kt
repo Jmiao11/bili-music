@@ -590,6 +590,7 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
+    command("dismiss")
     pauseAllPlayersAndStopSelf()
   }
 

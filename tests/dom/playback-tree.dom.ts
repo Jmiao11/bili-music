@@ -564,7 +564,7 @@ test("a quality change waits for a drag and applies the last seek and pause duri
   assert.equal(h.media.currentTime, 0);
   assert.equal(slider.value, "24");
   const saved = h.calls.filter(call => call.command === "save_playback_state").at(-1)?.args.state as CommandContract.PlaybackState;
-  assert.equal(saved.positionSeconds, 24);
+  assert.equal(saved.positionSeconds, 0, "换音质保留会话里的拖动位置，不写入重启快照");
   assert.equal(h.node("play-pause-button").getAttribute("aria-label"), "暂停");
 
   await h.fire(h.node("play-pause-button"), "click");

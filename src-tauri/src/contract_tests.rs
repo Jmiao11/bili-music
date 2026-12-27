@@ -232,6 +232,7 @@ mod tests {
         assert_fixture(
             "audio-response",
             &crate::resolve::AudioResponse {
+                measured_lufs: Some(-9.5),
                 audio_id: Some(30280),
                 available_audio_ids: vec![30280, 30232, 30216],
                 is_fallback: false,

@@ -56,7 +56,7 @@ test("message mini projection excludes private request identities", () => {
   assert.equal(JSON.stringify(selectMiniPlayerMessages(store.getState())).includes("private-request-sentinel"), false);
 });
 
-test("undo stays through a track change, outranks the resume hint and gives a covered error back", async () => {
+test("undo stays through a track change and gives a covered error back", async () => {
   const h = createMessagesFixture(), notice = () => h.store.getState().playbackMessages.notice;
   let undone = 0;
   const offer = (text: string) => h.context.offerUndo(text, () => { undone++; });
@@ -64,7 +64,6 @@ test("undo stays through a track change, outranks the resume hint and gives a co
   assert.equal(notice().action, "undo");
   assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [8000]);
   h.clear();
-  h.context.showPlaybackNotice("从 1:20 继续", { kind: "info", action: "restart" });
   assert.equal(notice().text, "已移出 1 首");
   await h.context.runUndo();
   assert.equal(undone, 1); assert.equal(notice().visible, false); assert.equal(h.timers.size, 0);

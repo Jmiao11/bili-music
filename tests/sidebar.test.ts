@@ -15,14 +15,14 @@ test("invalid or missing persisted sidebar settings restore 220px expanded", () 
   const invalid = [null, undefined, "", "{", "null", "true", "260", "[]", "{}",
     '{"width":260}', '{"collapsed":true}', '{"width":"260","collapsed":false}',
     '{"width":260,"collapsed":"false"}', '{"width":72,"collapsed":true}',
-    '{"width":199.9,"collapsed":false}', '{"width":320.1,"collapsed":false}',
+    '{"width":149.9,"collapsed":false}', '{"width":320.1,"collapsed":false}',
     '{"width":1e999,"collapsed":false}', '{"width":null,"collapsed":false}'];
   for (const value of invalid) assert.deepEqual(plain(logic.parseSidebarState(value)), defaults);
   assert.deepEqual(plain(logic.readSidebarState({ getItem() { throw Error("blocked"); } })), defaults);
 });
 
 test("both states and fractional widths round-trip at the valid boundaries", () => {
-  for (const width of [200, 224, 260, 287.125, 320]) {
+  for (const width of [150, 200, 224, 260, 287.125, 320]) {
     for (const collapsed of [false, true]) {
       const state = { width, collapsed };
       assert.deepEqual(plain(logic.parseSidebarState(JSON.stringify(state))), state);
@@ -32,7 +32,7 @@ test("both states and fractional widths round-trip at the valid boundaries", () 
 });
 
 test("drag widths remain continuous, clamp at maximum, and reject non-finite candidates", () => {
-  for (const width of [200, 200.001, 260.25, 319.999, 320, 9999]) {
+  for (const width of [150, 150.001, 260.25, 319.999, 320, 9999]) {
     assert.deepEqual(plain(logic.resizeSidebarState(defaults, width)), { width: Math.min(width, 320), collapsed: false });
   }
   for (const width of [NaN, Infinity, -Infinity, undefined, "260"]) {
@@ -40,16 +40,13 @@ test("drag widths remain continuous, clamp at maximum, and reject non-finite can
   }
 });
 
-test("collapse below 200, expand at 224, and retain state throughout hysteresis band", () => {
-  assert.equal(logic.resizeSidebarState(defaults, 200).collapsed, false);
-  const collapsed = logic.resizeSidebarState(defaults, 199.999);
-  assert.deepEqual(plain(collapsed), { width: 220, collapsed: true });
-  for (const width of [-100, 72, 199.999, 200, 212, 223.999]) {
-    assert.deepEqual(plain(logic.resizeSidebarState(collapsed, width)), { width: 220, collapsed: true });
-  }
-  const expanded = logic.resizeSidebarState(collapsed, 224);
-  assert.deepEqual(plain(expanded), { width: 224, collapsed: false });
-  for (const width of [223.999, 212, 200]) assert.equal(logic.resizeSidebarState(expanded, width).collapsed, false);
+test("dragging stops at 150 until another 30px, and reopens at 150", () => {
+  const minimum = { width: 150, collapsed: false };
+  for (const width of [150, 149.99, 120]) assert.deepEqual(plain(logic.resizeSidebarState(defaults, width)), minimum);
+  const collapsed = logic.resizeSidebarState(minimum, 119.99);
+  assert.deepEqual(plain(collapsed), { width: 150, collapsed: true });
+  assert.equal(logic.resizeSidebarState(collapsed, 149.99).collapsed, true);
+  assert.deepEqual(plain(logic.resizeSidebarState(collapsed, 150)), minimum);
 });
 
 // Small event doubles exercise the real controller; no player or Tauri code is loaded.
@@ -136,9 +133,11 @@ test("a captured drag collapses and expands without rebasing or per-move storage
   const app = setup();
   const pointer = { pointerId: 1, isPrimary: true, button: 0 };
   app.handle.emit("pointerdown", { ...pointer, clientX: 234 });
-  app.handle.emit("pointermove", { ...pointer, clientX: 213 });
+  app.handle.emit("pointermove", { ...pointer, clientX: 155 });
+  assert.equal(app.root.style["--sidebar-width"], "150px");
+  app.handle.emit("pointermove", { ...pointer, clientX: 133 });
   assert.equal(app.root.style["--sidebar-width"], "72px");
-  app.handle.emit("pointermove", { ...pointer, clientX: 237.99 });
+  app.handle.emit("pointermove", { ...pointer, clientX: 163.99 });
   assert.equal(app.root.style["--sidebar-width"], "72px");
   app.handle.emit("pointermove", { ...pointer, clientX: 238 });
   assert.equal(app.root.style["--sidebar-width"], "224px");
@@ -169,7 +168,7 @@ test("a new drag from collapsed width reopens; cancel, capture loss and blur rel
 
 test("keyboard controls cross both thresholds and expose the visible width", () => {
   const app = setup();
-  for (const [key, width] of [["Home", 72], ["ArrowRight", 224], ["ArrowLeft", 216], ["End", 320], ["Enter", 72], [" ", 320]]) {
+  for (const [key, width] of [["Home", 72], ["ArrowRight", 220], ["ArrowLeft", 212], ["End", 320], ["Enter", 72], [" ", 320]]) {
     app.handle.emit("keydown", { key });
     assert.equal(app.root.style["--sidebar-width"], `${width}px`);
     assert.equal(app.handle.attributes["aria-valuenow"], String(width));

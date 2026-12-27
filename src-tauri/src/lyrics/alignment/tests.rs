@@ -158,6 +158,33 @@ fn grouped_credits_offsets_and_ambiguity() {
 }
 
 #[test]
+fn subtitle_fallback_requires_reliable_matches_and_sustained_error() {
+    let lyrics: Vec<_> = (0..42)
+        .map(|i| {
+            line(
+                &format!("{}第{i}句", PHRASES[i % 8]),
+                10000. + i as f64 * 5000.,
+            )
+        })
+        .collect();
+    let check = |step, shift| {
+        let mut cues: Vec<_> = lyrics.iter().step_by(step).cloned().collect();
+        for cue in &mut cues {
+            if cue.time >= 115. {
+                cue.time += shift;
+            }
+        }
+        align_either(&lyrics, &cues, 1., 230.)
+    };
+    // 同样返回 nonlinear，只有零星匹配或字幕抖动时不应换源。
+    for (step, shift, switch) in [(5, 3., false), (1, 0.3, false), (2, 3., true)] {
+        let result = check(step, shift);
+        assert_eq!(result.reason.as_deref(), Some("nonlinear"));
+        assert_eq!(result.timing_conflict, switch);
+    }
+}
+
+#[test]
 fn drift_before_bucketing_requires_stable_full_song_improvement() {
     let lyrics: Vec<_> = (0..18)
         .map(|i| {
@@ -185,8 +212,14 @@ fn drift_before_bucketing_requires_stable_full_song_improvement() {
     // Even a precise trend entirely within a single offset bucket cannot be flattened.
     let slight = check(&captions(&|_, t| t * 1.001 + 2000.));
     assert!(slight.reason.is_none() && (slight.scale - 1.001).abs() < 0.00001);
+    // 六处匹配已覆盖三成，但漂移证据只来自开头。
+    let partial = check(&captions(&|_, t| t * 1.006 + 5000.)[..6]);
+    assert_eq!(partial.reason.as_deref(), Some("drift"));
+    assert!(!partial.timing_conflict);
     let fast = captions(&|_, t| t * 1.07 + 5000.);
-    assert_eq!(check(&fast).reason.as_deref(), Some("range"));
+    let outside = check(&fast);
+    assert_eq!(outside.reason.as_deref(), Some("range"));
+    assert!(outside.timing_conflict);
     assert!(align(&lyrics, &fast, 1.1, 0., Some(0.90..=1.1))
         .reason
         .is_none());
@@ -202,7 +235,6 @@ fn drift_before_bucketing_requires_stable_full_song_improvement() {
         captions(&|_, t| t + 5000. + (t - 100000.).max(0.) * 0.04),
         captions(&|_, t| t + 5000. + (t - 100000.).powi(2) * 0.0000004),
         captions(&|_, t| t * 1.003 - 310.),
-        captions(&|_, t| t * 1.006 + 5000.)[..6].to_vec(),
     ] {
         assert!(check(&c).reason.is_some(), "{:?}", check(&c))
     }

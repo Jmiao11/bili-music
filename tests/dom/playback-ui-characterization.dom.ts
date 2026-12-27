@@ -146,7 +146,7 @@ test("playback real DOM restored selection keeps pending resume status and the l
   h.reply(async command => command === "get_playback_state" ? { version: 1, queue: [track(1), track(2)], currentIndex: 1, positionSeconds: 12.5, page: 1, cid: 11, savedAt: 1700000000 } : null);
   await h.core.restorePlaybackState();
   assert.equal(h.node("title").textContent, "曲目2"); assert.equal(h.node("queue-position").textContent, "2/2");
-  assert.equal(h.core.getSessionSnapshot().pendingResume?.positionSeconds, 12.5);
+  assert.equal(h.core.getSessionSnapshot().pendingResume?.positionSeconds, 0);
   assert.equal(h.node("status").textContent, "已恢复上次播放，点击播放继续。");
   assert.equal(h.node<HTMLInputElement>("progress-slider").value, "0"); assert.equal(h.node("duration").textContent, "1:40");
 });
@@ -334,7 +334,7 @@ test("恢复冻结合集时所属视频来自保存的成员位置，续播后�
   gate.resolve(audioResult(3)); await h.microtasks();
   assert.deepEqual(visibleTrackText(h), ["分P 3-2", "UP3", "曲目1"]);
   assert.equal(h.calls.filter(c => c.command === "prepare_audio").length, 1);
-  assert.equal(h.audio.currentTime, 12);
+  assert.equal(h.audio.currentTime, 0);
 });
 
 async function actionFixture() {

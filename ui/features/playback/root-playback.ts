@@ -27,7 +27,7 @@ type PlaybackCallbacks = {
   previousImmersive(): void; nextImmersive(): void; loop(): void; shuffle(checked: boolean): void;
   seekStart(): void; preview(value: string): void; seek(value: string): void; cancelSeek(event: PointerEvent): void; volume(value: string): void;
   favorite(track: CommandContract.TrackSnapshotInput | null): void; addPlaylist(track: CommandContract.TrackSnapshotInput | null): void; addPlaylistImmersive(track: CommandContract.TrackSnapshotInput | null): void; openVideo(bvid: string): void;
-  restart(): void; undo(): void; frozenClose(): void; frozenSettings(): void; pages(): void; skip(): void; openImmersive(): void; closeImmersive(): void;
+  undo(): void; frozenClose(): void; frozenSettings(): void; pages(): void; skip(): void; openImmersive(): void; closeImmersive(): void;
   qualityToggle(): void; qualityKeydown(event: KeyboardEvent): void; qualityChoose(quality: CommandContract.AudioQuality): void; qualityClose(): void;
   immersiveSettled(): void; immersiveBackdrop(event: MouseEvent): void;
   bindLyrics(candidate: LyricsCandidate): void; rejectLyrics(): void; bindManualLyrics(candidate: LyricsCandidate): void; retryLyricsAi(): void;
@@ -40,7 +40,7 @@ type PlaybackCallbacks = {
   toggleLyricsCalibration(): void;
   toggleLyricsTapCalibrate(): void;
   toggleLyricsWordSync(): void;
-  toggleLyricsTranslation(): void;
+  chooseLyricsTranslation(value: string): void;
   openLyricsMatchPanel(focusSearch?: boolean): void;
   closeLyricsMatchPanel(): void;
   previewLyricsCandidate(candidate: MergedLyricsCandidate): void;
@@ -62,7 +62,7 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   seek: value => playbackHandlers.seek?.(value), cancelSeek: event => playbackHandlers.cancelSeek?.(event), volume: value => playbackHandlers.volume?.(value),
   favorite: track => playbackHandlers.favorite?.(track), addPlaylist: track => playbackHandlers.addPlaylist?.(track),
   addPlaylistImmersive: track => playbackHandlers.addPlaylistImmersive?.(track), openVideo: bvid => playbackHandlers.openVideo?.(bvid),
-  restart: () => playbackHandlers.restart?.(), undo: () => playbackHandlers.undo?.(),
+  undo: () => playbackHandlers.undo?.(),
   frozenClose: () => playbackHandlers.frozenClose?.(), frozenSettings: () => playbackHandlers.frozenSettings?.(),
   pages: () => playbackHandlers.pages?.(), skip: () => playbackHandlers.skip?.(),
   qualityToggle: toggleAudioQualityMenu, qualityKeydown: audioQualityButtonKeydown, qualityChoose: chooseAudioQuality, qualityClose: closeAudioQualityMenu,
@@ -80,7 +80,7 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   toggleLyricsCalibration: () => playbackHandlers.toggleLyricsCalibration?.(),
   toggleLyricsTapCalibrate: () => playbackHandlers.toggleLyricsTapCalibrate?.(),
   toggleLyricsWordSync: () => playbackHandlers.toggleLyricsWordSync?.(),
-  toggleLyricsTranslation: () => playbackHandlers.toggleLyricsTranslation?.(),
+  chooseLyricsTranslation: value => playbackHandlers.chooseLyricsTranslation?.(value),
   openLyricsMatchPanel: focusSearch => playbackHandlers.openLyricsMatchPanel?.(focusSearch),
   closeLyricsMatchPanel: () => playbackHandlers.closeLyricsMatchPanel?.(),
   previewLyricsCandidate: candidate => playbackHandlers.previewLyricsCandidate?.(candidate),

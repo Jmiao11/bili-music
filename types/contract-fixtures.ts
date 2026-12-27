@@ -219,6 +219,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   interaction_balance: 3.5,
   interaction_folders: [{ ...fixtureFolders.created[0], mediaId: "42", selected: true }],
   interaction_comments: fixtureComments,
+  interaction_emotes: [{ name: "默认", items: [{ text: "[微笑]", url: null }] }],
   interaction_write: null,
   open_comment_link: null,
   list_account_favorite_folders: fixtureFolders,
@@ -301,8 +302,6 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   get_play_history: [fixturePlayHistoryItem],
   delete_play_history: [fixturePlayHistoryItem],
   restore_play_history: [fixturePlayHistoryItem],
-  get_playback_progress: null,
-  update_playback_progress: null,
   get_playback_state: fixturePlaybackStateSome,
   save_playback_state: null,
   clear_playback_state: null,
@@ -356,6 +355,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
 declare const invoke: CommandInvoke;
 const avatarVideo: CommandContract.InteractionVideo = fixtureAvatar;
 invoke("interaction_comments", { query: interactionInput.query });
+invoke("interaction_emotes", { generation: 0, loggedIn: false });
 invoke("interaction_write", { generation: 1, aid: avatarVideo.aid, bvid: "BV0000000001",
   action: { ...interactionInput.action, kind: fixtureLiteral(interactionInput.action.kind, "commentLike") } });
 invoke("interaction_video", { bvid: "BV0000000001" });

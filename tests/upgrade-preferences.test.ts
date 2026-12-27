@@ -28,13 +28,12 @@ test("v1.1.0 local preferences restore unchanged and newer settings use defaults
   actions.setAccent(read("accent-color"), "image", false);
   actions.restoreAudioQuality();
   actions.restoreCollection(read("shuffle-collection-order"), read("shuffle-collection-limit"));
-  actions.restorePlaybackProgressMode();
   actions.restoreLyricsPreferences();
   assert.deepEqual({
     theme: state.theme, accent: state.accentColor, blur: state.glassBlur, dim: state.backgroundDim,
     quality: state.audioQuality, collection: state.collection,
   }, { theme: "image", accent: "cyan", blur: 30, dim: 70, quality: "192k", collection: { order: "sequential", limit: 3 } });
-  assert.equal(state.playbackProgressMode, "long_or_multipart");
+  assert.equal("playbackProgressMode" in state, false);
   assert.deepEqual(state.lyrics, { vkeys: true, lrclib: true, autoAi: false, autoAlign: true });
 
   let playback: PlaybackSettingsSnapshot = initialPlaybackSettingsState();

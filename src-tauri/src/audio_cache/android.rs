@@ -14,16 +14,16 @@ use std::{
 #[derive(Default)]
 struct Transfers {
     account: Option<u64>,
-    pending: VecDeque<(String, String)>,
-    active: BTreeMap<PathBuf, (String, u64)>,
+    pending: VecDeque<(String, String, Option<f64>)>,
+    active: BTreeMap<PathBuf, (String, u64, Option<f64>)>,
 }
 impl Transfers {
-    fn register(&mut self, url: &str, key: String) {
+    fn register(&mut self, url: &str, key: String, measured_lufs: Option<f64>) {
         // 保留当前曲、预加载和换源回退所需的少量地址，绝不写入磁盘。
         if self.pending.len() >= 8 {
             self.pending.pop_front();
         }
-        self.pending.push_back((url.into(), key));
+        self.pending.push_back((url.into(), key, measured_lufs));
     }
 }
 static TRANSFERS: LazyLock<Mutex<Transfers>> = LazyLock::new(Default::default);
@@ -37,8 +37,8 @@ pub(crate) fn account_changed(uid: Option<u64>) {
     transfers.account = uid;
     transfers
         .pending
-        .retain(|(_, key)| !key.ends_with(":30251"));
-    transfers.active.retain(|path, (key, _)| {
+        .retain(|(_, key, _)| !key.ends_with(":30251"));
+    transfers.active.retain(|path, (key, _, _)| {
         if !key.ends_with(":30251") {
             return true;
         }
@@ -192,6 +192,7 @@ fn local(
     Some((
         Event::Resolved {
             url,
+            measured_lufs: file.metadata.measured_lufs,
             audio_id: Some(file.audio_id),
             available_audio_ids: file.available_audio_ids,
         },
@@ -216,7 +217,10 @@ pub(crate) async fn fetch(
     if job == Request::TryNext {
         let result = job.fetch(source, alternatives, cookie).await?;
         if let (Event::Resolved { url, .. }, Some(key)) = (&result.0, &result.1.cache_key) {
-            TRANSFERS.lock().unwrap().register(url, key.clone());
+            TRANSFERS
+                .lock()
+                .unwrap()
+                .register(url, key.clone(), result.1.measured_lufs);
         }
         return Ok(result);
     }
@@ -285,6 +289,7 @@ pub(crate) async fn fetch(
         url,
         audio_id: Some(id),
         available_audio_ids,
+        ..
     } = &result.0
     {
         let mut transfers = TRANSFERS.lock().unwrap();
@@ -294,7 +299,7 @@ pub(crate) async fn fetch(
         let account = uid.filter(|_| !source.expired && cookie.is_some());
         if let Some(key) = audio_cache_key(bvid, Some(cid), Some(*id)) {
             if matches!(
-                report(cache_status(&key)),
+                report(cache_status(&key, result.1.measured_lufs)),
                 Some(CachePreflight::Download { .. })
             ) {
                 if report(remember_audio_quality(
@@ -310,7 +315,7 @@ pub(crate) async fn fetch(
                     return Ok(result);
                 }
                 result.1.cache_key = Some(key.clone());
-                transfers.register(url, key);
+                transfers.register(url, key, result.1.measured_lufs);
             }
         }
     }
@@ -319,35 +324,39 @@ pub(crate) async fn fetch(
 
 fn begin(url: &str, bytes: u64) -> Result<Option<PathBuf>, String> {
     let mut transfers = TRANSFERS.lock().unwrap();
-    let Some((_, key)) = transfers.pending.iter().rev().find(|(u, _)| u == url) else {
+    let Some((_, key, measured_lufs)) = transfers.pending.iter().rev().find(|(u, _, _)| u == url)
+    else {
         return Ok(None);
     };
-    let CachePreflight::Download { max_bytes } = cache_status(key)? else {
+    let CachePreflight::Download { max_bytes } = cache_status(key, *measured_lufs)? else {
         return Ok(None);
     };
     if bytes == 0 || !should_cache_length(Some(bytes), max_bytes) {
         return Ok(None);
     }
     let path = cache_dir()?.join(format!("{}.part", uuid::Uuid::new_v4()));
-    let key = key.clone();
-    transfers.active.insert(path.clone(), (key, bytes));
+    let transfer = (key.clone(), bytes, *measured_lufs);
+    transfers.active.insert(path.clone(), transfer);
     Ok(Some(path))
 }
 
 fn finish(path: &Path, complete: bool) -> Result<bool, String> {
     let mut transfers = TRANSFERS.lock().unwrap();
-    let Some((key, bytes)) = transfers.active.remove(path) else {
+    let Some((key, bytes, measured_lufs)) = transfers.active.remove(path) else {
         return Ok(false);
     };
     let result = (|| {
         if complete && is_complete_file(path, bytes) {
-            if let CachePreflight::Download { max_bytes } = cache_status(&key)? {
+            if let CachePreflight::Download { max_bytes } = cache_status(&key, measured_lufs)? {
                 if should_cache_length(Some(bytes), max_bytes) {
                     finish_download_at(
                         &cache_dir()?,
                         path,
                         &key,
-                        AudioCacheMetadata::default(),
+                        AudioCacheMetadata {
+                            measured_lufs,
+                            ..Default::default()
+                        },
                         bytes,
                     )?;
                     return Ok(true);
@@ -515,19 +524,99 @@ Connection: close
         fs::remove_dir_all(root).unwrap();
     }
 
+    // TRANSFERS 是进程级表，不能让另一个测试在下载时清空它。
+    static CACHE_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[tokio::test]
+    async fn android_playurl_gain_survives_cache_and_restart() {
+        use crate::loudness::lufs_to_gain;
+        use axum::{routing::get, Json, Router};
+        use serde_json::json;
+        let _guard = CACHE_TEST.lock().await;
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        crate::storage::set_test_root(root.clone());
+        configure(r#"{"enabled":true,"maxBytes":536870912}"#).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let key = "0123456789abcdef0123456789abcdef.png";
+        let api = Router::new()
+            .route(
+                "/x/web-interface/nav",
+                get(move || async move {
+                    Json(json!({"code":0, "data":{"wbi_img":{"img_url":key,"sub_url":key}}}))
+                }),
+            )
+            .route(
+                "/x/player/wbi/playurl",
+                get(move || async move {
+                    Json(
+                        json!({"code":0,"data":{"volume":{"measured_i":-8.5},"dash":{"audio":[
+                            {"id":30280,"baseUrl":format!("http://127.0.0.1:{port}/sample")}
+                        ]}}}),
+                    )
+                }),
+            )
+            .route("/sample", get(|| async { "audio" }));
+        let server = tokio::spawn(async move { axum::serve(listener, api).await.unwrap() });
+        let job = Request::Resolve {
+            bvid: "BV1234567890".into(),
+            cid: Some(7),
+            collection_id: None,
+            quality: AudioQuality::Highest,
+            allow_hires: false,
+            switching: false,
+            requested_cid: None,
+        };
+        let new_source = || Source::new(reqwest::Client::builder().no_proxy().build().unwrap());
+        let mut source = new_source();
+        source.loopback(port);
+        let (
+            Event::Resolved {
+                url, measured_lufs, ..
+            },
+            _,
+        ) = fetch(job.clone(), &mut source, Candidates::default(), None, None)
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        server.abort();
+        let gain = lufs_to_gain(measured_lufs);
+        assert!(gain < 1.0);
+        let part = begin(&url, 5).unwrap().unwrap();
+        fs::write(&part, b"audio").unwrap();
+        assert!(finish(&part, true).unwrap());
+        for mut player in [source, new_source()] {
+            player.loopback(0);
+            let (
+                Event::Resolved {
+                    url, measured_lufs, ..
+                },
+                _,
+            ) = fetch(job.clone(), &mut player, Candidates::default(), None, None)
+                .await
+                .unwrap()
+            else {
+                panic!()
+            };
+            assert!(url.starts_with("file:"));
+            assert_eq!(lufs_to_gain(measured_lufs), gain);
+            *TRANSFERS.lock().unwrap() = Transfers::default();
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[tokio::test]
     async fn offline_pages_complete_files_and_logout() {
+        let _guard = CACHE_TEST.lock().await;
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         crate::storage::set_test_root(root.clone());
         configure(r#"{"enabled":true,"maxBytes":536870912}"#).unwrap();
         let bvid = "BV1234567890";
         let file = |cid, id| {
             let key = audio_cache_key(bvid, Some(cid), Some(id)).unwrap();
-            TRANSFERS
-                .lock()
-                .unwrap()
-                .pending
-                .push_back(("test".into(), key));
+            TRANSFERS.lock().unwrap().register("test", key, None);
             let path = begin("test", 5).unwrap().unwrap();
             fs::write(&path, b"audio").unwrap();
             path

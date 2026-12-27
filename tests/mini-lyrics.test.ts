@@ -63,9 +63,26 @@ test("和沉浸页一样用字幕核对候选，对得上就换成正式歌词",
   const candidate = { song_id: "7", name: "歌", singer: "人", duration: 60 };
   const music = { ...outcome("candidates", "pending"), lyrics: null, candidates: [{ candidate, score: .7 }] };
   const h = setup({ music, choices: [human], verify: "7" });
+  const partial = setup({ music: { ...music, status: "error", matchInfo: outcome("error", "unknown").matchInfo }, choices: [human], verify: "7" });
+  assert.equal((await partial.find())?.lines[0].text, "歌词一");
   assert.equal((await h.find())?.lines[0].text, "歌词一");
   assert.deepEqual(h.commands(), ["list_subtitles", "resolve_lyrics", "get_subtitle_lines", "get_lyrics_by_id", "verify_lyrics_candidate", "resolve_lyrics"]);
-  assert.equal((await setup({ music, choices: [human] }).find())?.lines[0].text, "字幕 zh-CN");
+  for (const state of ["pending", "unknown"] as const) {
+    const uncertain = { ...music, matchInfo: outcome("candidates", state).matchInfo };
+    assert.equal((await setup({ music: uncertain, choices: [human] }).find())?.lines[0].text, "字幕 zh-CN");
+  }
+});
+
+test("小窗复用已取字幕校准，时间冲突改用字幕，手选歌词或手动校准时不换", async () => {
+  const auto = { ...outcome("auto"), offset_ms: 0 };
+  for (const mode of ["auto", "weak", "manual", "music"]) {
+    const music = { ...auto, matchInfo: { ...auto.matchInfo, userCalibrated: mode === "manual" } };
+    const h = setup({ music, choices: [human], stored: { [`bilibili-music.lyrics-source:${bvid}:${cid}`]: mode === "music" ? "music" : "" } });
+    const via = (async (cmd: string, args: Record<string, unknown>) => cmd === "align_lyrics" ? { reason: "nonlinear", timingConflict: mode !== "weak" }
+      : (h.invoke as unknown as (cmd: string, args: unknown) => Promise<unknown>)(cmd, args)) as CommandInvoke;
+    assert.equal((await h.find(via))?.lines[0].text, mode === "auto" ? "字幕 zh-CN" : "歌词一");
+    assert.equal(h.commands().filter(cmd => cmd === "get_subtitle_lines").length, 1);
+  }
 });
 
 test("手动选过的来源排在最前；纯音乐不用 AI 字幕", async () => {

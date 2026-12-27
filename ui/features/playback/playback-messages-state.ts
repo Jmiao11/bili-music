@@ -1,7 +1,7 @@
 import type { DeepReadonly } from "../../store/state-store.ts";
 
 /** 提示上带的按钮：从头播放，或撤销刚才的移除。 */
-type NoticeAction = "restart" | "undo";
+type NoticeAction = "undo";
 type PlaybackMessagesState = {
   status: string; statusVersion: number; noticeX: number | null;
   notice: { text: string; kind: "error" | "info" | null; visible: boolean; version: number; action?: NoticeAction };

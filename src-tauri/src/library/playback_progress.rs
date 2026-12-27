@@ -1,4 +1,6 @@
-use super::{library_root, now_millis_u64, PLAYBACK_PROGRESS_FILE};
+#[cfg(test)]
+use super::now_millis_u64;
+use super::PLAYBACK_PROGRESS_FILE;
 use crate::storage::{self, StorageGuard};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io::ErrorKind, path::Path};
@@ -261,6 +263,7 @@ impl ProgressFile {
     }
 }
 
+#[cfg(test)]
 fn update_at(path: &Path, change: ProgressChange) -> Result<(), String> {
     let guard = storage::lock_storage()?;
     let mut file = read_at(&guard, path)?;
@@ -269,22 +272,6 @@ fn update_at(path: &Path, change: ProgressChange) -> Result<(), String> {
             .map_err(|_| "无法保存播放进度".to_owned())?;
     }
     Ok(())
-}
-
-#[tauri::command]
-pub(crate) fn get_playback_progress(bvid: String) -> Result<Option<VideoProgress>, String> {
-    let bvid = normalize_bvid(&bvid)?;
-    let guard = storage::lock_storage()?;
-    Ok(
-        read_at(&guard, &library_root()?.join(PLAYBACK_PROGRESS_FILE))?
-            .videos
-            .remove(&bvid),
-    )
-}
-
-#[tauri::command]
-pub(crate) fn update_playback_progress(change: ProgressChange) -> Result<(), String> {
-    update_at(&library_root()?.join(PLAYBACK_PROGRESS_FILE), change)
 }
 
 #[cfg(test)]

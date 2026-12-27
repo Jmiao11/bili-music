@@ -15,6 +15,8 @@ pub(super) const SCALE_RANGE: std::ops::RangeInclusive<f64> = 0.95..=1.05;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Alignment {
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    timing_conflict: bool,
     pub bias_ms: i64,
     pub scale: f64,
     matched_lines: usize,
@@ -413,6 +415,21 @@ fn measure(
     reason: Option<&str>,
 ) -> Alignment {
     let matched_lines = chain.iter().map(|a| a.lyric.end - a.lyric.start + 1).sum();
+    let coverage = matched_lines as f64 / count.max(1) as f64;
+    let span_ms = span(chain);
+    // 校准失败不等于歌词错位。只有可靠的分段冲突或持续偏差才值得换源。
+    let timing_conflict = chain.len() >= 5
+        && coverage >= 0.3
+        && span_ms >= 15_000.
+        && match reason {
+            Some("inconsistent" | "range") => true,
+            // 拟合改善不足也会报 nonlinear，排除小抖动和孤立的错句。
+            Some("nonlinear") => chain.windows(3).any(|part| {
+                part.iter().all(|p| p.offset > TOLERANCE)
+                    || part.iter().all(|p| p.offset < -TOLERANCE)
+            }),
+            _ => false,
+        };
     let errors = chain
         .iter()
         .map(|a| (a.caption.time - a.lyric.time * scale - bias).abs());
@@ -421,8 +438,9 @@ fn measure(
         bias_ms: bias as i64,
         scale,
         matched_lines,
-        coverage: matched_lines as f64 / count.max(1) as f64,
-        span_ms: span(chain),
+        timing_conflict,
+        coverage,
+        span_ms,
         spread_ms: errors.clone().fold(0., f64::max),
         before_ms: if chain.is_empty() {
             0.

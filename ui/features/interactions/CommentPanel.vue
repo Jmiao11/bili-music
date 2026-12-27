@@ -2,7 +2,6 @@
 import { computed, ref, useTemplateRef, watch, onMounted, shallowRef } from "vue";
 import DsButton from "../../shared/DsButton.vue";
 import DsIconButton from "../../shared/DsIconButton.vue";
-import Icon from "../../app/components/Icon.vue";
 import { isTouch } from "../../platform/viewport.ts";
 import { vSheet } from "../../shared/sheet.ts";
 import CommentItem from "./CommentItem.vue";
@@ -23,7 +22,50 @@ const page = computed(() => props.state.pages[""]);
 const draft = computed(() => props.state.drafts[bv.value] ?? { message: "" });
 const input = useTemplateRef<HTMLTextAreaElement>("input");
 const picker = ref(false);
-const emotes = ["[微笑]", "[爱心]", "[打call]", "[喜欢]", "[星星眼]", "[大哭]", "[妙啊]", "[doge]", "[笑哭]", "[给心心]", "[鼓掌]", "[比心]"];
+const vSync = {};
+const packIndex = shallowRef(0);
+const pack = computed(() => props.state.emotes?.packages?.[packIndex.value]);
+function togglePicker() {
+  picker.value = !picker.value;
+  if (picker.value) void props.onInteract.loadEmotes();
+}
+
+const selection = shallowRef<{ root: string; dialog: string }>();
+const pages = computed(() => props.state.pages);
+const comments = computed(() => {
+  const byId = new Map<string, Comment>();
+  for (const group of Object.values(pages.value)) {
+    for (const item of group.items) byId.set(item.id, item);
+  }
+  return byId;
+});
+function dialogId(item: Comment, root: string) {
+  const seen = new Set<string>();
+  while (!item.dialog && item.parent && item.parent !== root && !seen.has(item.id)) {
+    seen.add(item.id);
+    const parent = comments.value.get(item.parent);
+    if (!parent) return item.parent;
+    item = parent;
+  }
+  return item.dialog ?? item.id;
+}
+const conversation = computed(() => {
+  const selected = selection.value;
+  if (!selected) return;
+  const group = pages.value[selected.root];
+  if (!group || group.collapsed) return;
+  const replies = group.items.filter(item => dialogId(item, selected.root) === selected.dialog);
+  if (replies.length) return { root: selected.root, replies };
+});
+watch(conversation, value => { if (!value) selection.value = undefined; });
+const roots = computed(() => conversation.value
+  ? page.value?.items.filter(item => item.id === conversation.value?.root)
+  : page.value?.items);
+function back() {
+  if (picker.value) picker.value = false;
+  else if (conversation.value) selection.value = undefined;
+  else close();
+}
 const shared = computed(() => ({
   bvid: bv.value, onInteract: props.onInteract, uid: entry.value?.video?.uid, busy: entry.value?.busy,
   duration: props.duration, pageNumber: props.pageNumber, seek: props.seek, reply,
@@ -49,7 +91,7 @@ function send() {
 }
 function scroll(event: Event) {
   const el = event.currentTarget as HTMLElement;
-  if (el.scrollHeight - el.clientHeight - el.scrollTop < 100 && !page.value?.error) void props.onInteract.load();
+  if (!conversation.value && el.scrollHeight - el.clientHeight - el.scrollTop < 100 && !page.value?.error) void props.onInteract.load();
 }
 function close() {
   props.onInteract.comments(bv.value, false);
@@ -62,7 +104,7 @@ onMounted(focusDrawer);
 watch(() => props.state.open, focusDrawer, { flush: "post" });
 </script>
 <template>
-  <section class="bili-comments" v-sheet="{ close, aside: true, disabled: embedded }" aria-label="视频评论" @keydown.esc.stop.prevent="picker ? picker = false : close()">
+  <section class="bili-comments" v-sheet="{ close, aside: true, disabled: embedded }" aria-label="视频评论" @keydown.esc.stop.prevent="back">
     <header>
       <strong v-if="!embedded" class="ds-label">评论 <span v-if="page">{{ page.total }}</span></strong>
       <div class="ds-seg" role="group" aria-label="评论排序">
@@ -72,11 +114,15 @@ watch(() => props.state.open, focusDrawer, { flush: "post" });
       <DsIconButton icon="refresh" label="刷新评论" @click="onInteract.load('', true)" />
       <DsIconButton v-if="!embedded" :button-ref="element => { closeButton = element; }" icon="close" label="收起评论" @click="close" />
     </header>
-    <div :key="String(state.latest)" class="comment-scroll" tabindex="0" @scroll="scroll">
-      <CommentItem v-for="item in page?.items" :key="item.id" v-bind="shared" :item="item"
-        :expanded="!!state.pages[item.id] && !state.pages[item.id].collapsed">
+    <div :key="conversation?.root ?? String(state.latest)" class="comment-scroll" tabindex="0" @scroll="scroll">
+      <DsButton v-if="conversation" size="sm" variant="quiet" @click="selection = undefined">返回全部评论</DsButton>
+      <CommentItem v-for="item in roots" :key="item.id" v-bind="shared" :item="item"
+        :expanded="!!state.pages[item.id] && !state.pages[item.id].collapsed" :in-conversation="!!conversation">
         <div v-if="state.pages[item.id] && !state.pages[item.id].collapsed" class="comment-thread">
-          <CommentItem v-for="child in state.pages[item.id].items" :key="child.id" v-bind="shared" :item="child" :root="item.id" />
+          <CommentItem v-for="child in conversation?.replies ?? state.pages[item.id].items" :key="child.id" v-bind="shared" :item="child" :root="item.id"
+            :recipient="comments.get(child.parent ?? item.id)?.name" :in-conversation="!!conversation"
+            @conversation="selection = { root: item.id, dialog: dialogId(child, item.id) }" />
+          <p v-if="conversation && state.pages[item.id].more" class="ds-caption">仅显示已加载回复中的对话</p>
           <p v-if="state.pages[item.id].error" role="status" class="ds-caption">{{ state.pages[item.id].error }}</p>
           <DsButton v-if="state.pages[item.id].more" variant="quiet" size="sm" :disabled="state.pages[item.id].loading"
             @click="onInteract.load(item.id)">{{ state.pages[item.id].loading ? '加载中…' : '加载更多回复' }}</DsButton>
@@ -85,7 +131,7 @@ watch(() => props.state.open, focusDrawer, { flush: "post" });
       <p v-if="page?.error || page?.loading || !page?.items.length" class="comment-status ds-caption" role="status">
         {{ page?.error || (page?.loading || entry?.loading ? '正在加载评论…' : page ? '还没有评论，来说说你的感受吧' : '') }}
       </p>
-      <DsButton v-if="page?.more && !page.loading" size="sm" variant="quiet" @click="onInteract.load()">{{ page.error ? '重试' : '加载更多评论' }}</DsButton>
+      <DsButton v-if="!conversation && page?.more && !page.loading" size="sm" variant="quiet" @click="onInteract.load()">{{ page.error ? '重试' : '加载更多评论' }}</DsButton>
     </div>
     <div v-if="entry?.error" class="ds-caption" role="status">{{ entry.error }}
       <DsButton v-if="mid || !entry.video" variant="quiet" size="sm" @click="onInteract.inspect(bv, true)">刷新状态</DsButton>
@@ -97,10 +143,27 @@ watch(() => props.state.open, focusDrawer, { flush: "post" });
       <textarea ref="input" class="ds-body" rows="2" aria-label="评论内容" :disabled="entry?.busy" :value="draft.message"
         :placeholder="mid ? '写下你的评论…' : '登录 B 站后发表评论'" @input="change(($event.target as HTMLTextAreaElement).value)" @keydown.ctrl.enter.prevent="send"></textarea>
       <div v-if="picker" class="comment-picker">
-        <DsButton v-for="item in emotes" :key="item" size="sm" variant="quiet" @click="insert(item)">{{ item }}</DsButton>
+        <div v-if="state.emotes?.error" class="ds-caption" role="status">{{ state.emotes.error }}
+          <DsButton variant="quiet" size="sm" @click="onInteract.loadEmotes()">重试</DsButton>
+        </div>
+        <span v-else-if="!state.emotes?.packages" class="ds-caption" role="status">正在加载表情…</span>
+        <span v-else-if="!pack" class="ds-caption" role="status">暂无可用表情</span>
+        <template v-else>
+          <div v-if="state.emotes.packages.length > 1" class="comment-packs" role="group" aria-label="表情包">
+            <DsButton v-sync v-for="(group, index) in state.emotes.packages" :key="index" size="sm" variant="quiet"
+              :aria-pressed="packIndex === index" @click="packIndex = index">{{ group.name }}</DsButton>
+          </div>
+          <div :key="packIndex" class="comment-emotes">
+            <DsButton v-sync v-for="(item, index) in pack.items" :key="index" size="sm" variant="quiet" :title="item.text"
+              :aria-label="'插入' + item.text" :disabled="entry?.busy" @mousedown.prevent @click="insert(item.text)">
+              <img v-if="item.url" :src="item.url" :alt="item.text" loading="lazy" referrerpolicy="no-referrer" />
+              <template v-else>{{ item.text }}</template>
+            </DsButton>
+          </div>
+        </template>
       </div>
       <footer>
-        <DsIconButton icon="emoji" label="选择表情" :aria-expanded="picker" :disabled="entry?.busy" @click="picker = !picker" />
+        <DsIconButton icon="emoji" label="选择表情" :aria-expanded="picker" :disabled="entry?.busy" @click="togglePicker" />
         <DsButton variant="primary" type="submit" size="sm" :disabled="entry?.busy || entry?.loading || !draft.message.trim()">发送</DsButton>
       </footer>
     </form>

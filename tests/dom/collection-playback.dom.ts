@@ -230,7 +230,7 @@ test("暂停移出后曾播放的合集用本地快照开启新一轮，同一�
   } finally { restarted.dispose(); }
 });
 
-test("collection resume restores the frozen member page position and round without a fresh list request", async () => {
+test("collection resume restores the frozen member page and round at zero without a fresh list request", async () => {
   const first = await setup(4);
   let saved: CommandContract.PlaybackState | undefined;
   try {
@@ -239,6 +239,8 @@ test("collection resume restores the frozen member page position and round witho
     first.audio.currentTime = 17; first.core.savePlaybackState(); await first.microtasks();
     saved = first.calls.filter(call => call.command === "save_playback_state").at(-1)?.args.state as CommandContract.PlaybackState;
     assert.equal(saved.version, 2);
+    assert.equal(saved.positionSeconds, 0);
+    saved = { ...saved, positionSeconds: 17 };
   } finally { first.dispose(); }
   const h = await setup(4);
   try {
@@ -248,7 +250,7 @@ test("collection resume restores the frozen member page position and round witho
     await h.core.resumePendingPlayback(); await h.microtasks();
     assert.equal(h.core.currentPlayableTrack()?.bvid, h.data.snapshot.items[1].bvid);
     assert.equal(h.core.currentVideoPage()?.cid, 11);
-    assert.equal(h.audio.currentTime, 17);
+    assert.equal(h.audio.currentTime, 0);
     assert.equal(h.store.getState().playbackQueue.queue[0].collection?.playedCount, 2);
     assert.equal(h.calls.filter(call => call.command === "get_collection_page").length, 0);
   } finally { h.dispose(); }

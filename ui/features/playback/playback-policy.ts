@@ -1,5 +1,4 @@
-import type { PlaybackProgressMode } from "../settings/settings-state.ts";
-import { isBvId, playbackFailureMessage } from "../../shared/track-utils.ts";
+import { playbackFailureMessage } from "../../shared/track-utils.ts";
 import { readSettingsCollectionPrefs } from "../settings/settings-adapter.ts";
 import { MAX_AUDIO_RECOVERIES } from "../../shared/controller-runtime.ts";
 
@@ -18,49 +17,9 @@ function lufsToGain(lufs: number | null | undefined): number {
   return 10 ** (gainDb / 20);
 }
 
-type Page = CommandContract.PlaybackProgressPage;
-type MediaSample = { position: number; duration: number; paused: boolean };
-
-const PLAYBACK_PROGRESS_INTERVAL_MS = 10_000;
-
-function remembersProgress(mode: PlaybackProgressMode, duration: number, pageCount: number): boolean {
-  return mode === "all" || mode === "long_or_multipart" && (duration >= 600 || pageCount > 1);
-}
-
-function progressPageMatches(left: { page?: number | null; cid?: number | null }, right: Page): boolean {
-  return left.cid != null && right.cid != null ? left.cid === right.cid : left.page === right.page;
-}
-
-function progressIsComplete(position: number, duration: number): boolean {
-  return duration - position < 15 || position / duration >= 0.95;
-}
-
-function createProgressRecorder(bvid: string, page: Page, next: Page | null, pageCount: number, now: number) {
-  let completed = false;
-  let lastPosition: number | undefined;
-  let lastWrite = now;
-
-  return {
-    sample(media: MediaSample, mode: PlaybackProgressMode, time: number, trigger: "tick" | "flush" | "ended"): CommandContract.PlaybackProgressChange | null {
-      const { position, duration, paused } = media;
-      if (completed || !isBvId(bvid) || !remembersProgress(mode, duration, pageCount) || (trigger === "tick" && paused)) return null;
-      if (trigger === "ended" || Number.isFinite(duration) && duration > 0 && Number.isFinite(position) && progressIsComplete(position, duration)) {
-        completed = true;
-        return { kind: "complete", bvid, page, next };
-      }
-      if (!Number.isFinite(position) || !Number.isFinite(duration) || position < 30 || position > duration || position === lastPosition ||
-          trigger === "tick" && time - lastWrite < PLAYBACK_PROGRESS_INTERVAL_MS) return null;
-      lastWrite = time;
-      lastPosition = position;
-      return { kind: "checkpoint", bvid, page, positionSeconds: position, durationSeconds: duration };
-    },
-    discardAt(position: number): void { lastPosition = position; },
-    restart(): CommandContract.PlaybackProgressChange {
-      lastPosition = 0;
-      completed = false;
-      return { kind: "restart", bvid, page };
-    },
-  };
+// 分 P 可能重新排序，只有旧快照缺 CID 时才按页码找。
+function progressPageMatches(saved: { page?: number | null; cid?: number | null }, candidate: Pick<CommandContract.VideoPage, "page" | "cid">): boolean {
+  return saved.cid != null ? saved.cid === candidate.cid : saved.page === candidate.page;
 }
 
 const HIRES_AUDIO_ID = 30251;
@@ -103,5 +62,4 @@ async function playUntilError(media: Pick<HTMLMediaElement, "play" | "error" | "
   } finally { media.removeEventListener("error", failed); }
 }
 
-export { HIRES_AUDIO_ID, audioFailure, createProgressRecorder, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, remembersProgress, shouldRecoverAudio, sourceUnloadable };
-export type { PlaybackProgressMode };
+export { HIRES_AUDIO_ID, audioFailure, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable };

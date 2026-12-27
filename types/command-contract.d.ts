@@ -10,15 +10,15 @@ declare namespace CommandContract {
     queueRevision: number; journalSeq: number; phase: RemotePlaybackPhase; playWhenReady: boolean;
     /** at 是取样时刻（毫秒时间戳），播放中界面据此推算进度。 */
     positionMs: number; durationMs: number; at: number; speed: number;
-    bvid: string; cid: number | null; notice: { id: number; text: string; kind: "error" | "info"; action: "restart" | null } | null;
+    bvid: string; cid: number | null; notice: { id: number; text: string; kind: "error" | "info" } | null;
     /** 上次发现播放中被系统冻结的时刻（毫秒时间戳），没发生过为 null。 */
     frozenAt: number | null;
     audioId: number | null; availableAudioIds: readonly number[];
   }
   interface RemotePlaybackSnapshot { state: RemotePlaybackState; queue: RemoteQueue; pages: VideoPage[]; pagesBvid: string }
   type RemotePlaybackCommand =
-    | { kind: "play" | "pause" | "next" | "previous" | "skipGroup" | "clear" | "clearProgress" | "restart" }
-    | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; progressMode: string; quality: AudioQuality; normalization: boolean; accountExpired: boolean }
+    | { kind: "play" | "pause" | "next" | "previous" | "skipGroup" | "clear" }
+    | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; quality: AudioQuality; normalization: boolean; accountExpired: boolean }
     | { kind: "playList"; entries: readonly RemoteQueueEntry[]; source: string; searchVersion: number | null; playlistId: string | null; index: number; startPage: { cid: number | null; page: number | null } | null;
         /** 从最近播放点进来时，每首歌上次听到的分 P。 */ recentPages: Record<string, { cid: number | null; page: number | null }> | null }
     | { kind: "playIndex"; index: number }
@@ -37,7 +37,7 @@ declare namespace CommandContract {
 
   type AudioQuality = "highest" | "hires" | "192k" | "132k" | "64k";
   interface AvailableUpdate { version: string; }
-  interface AudioResponse { audioUrl: string; audioId: number | null; isFallback: boolean; availableAudioIds: number[]; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
+  interface AudioResponse { audioUrl: string; measuredLufs?: number; audioId: number | null; isFallback: boolean; availableAudioIds: number[]; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
   interface Danmaku { time: number; mode: number; size: number; color: number; weight: number; text: string }
   interface VideoQualityOption { id: number; label: string; available: boolean; reason: string }
   interface VideoResponse { videoUrl: string; qualityId: number; qualities: VideoQualityOption[]; muxed: boolean }
@@ -93,6 +93,7 @@ declare namespace CommandContract {
   }
   interface InteractionStatus { liked: boolean; coins: number; saved: boolean; following: boolean }
   interface BiliComment {
+    parent: string | null; dialog: string | null;
     id: string; uid: string; name: string; avatar: string | null; message: string; emotes: Record<string, string>;
     pictures: string[]; likes: number; replies: number; liked: boolean; mine: boolean; pinned: boolean; featured: boolean; time: number;
   }
@@ -161,14 +162,6 @@ declare namespace CommandContract {
   interface BatchAddResult { playlists: Playlist[]; added: number; duplicates: number; }
   interface ImportPage { mediaId: string; title: string; total: number; items: TrackSnapshot[]; skipped: number; duplicates: number; scanned: number; hasMore: boolean; truncated: boolean; }
   interface SearchHistoryItem { keyword: string; searchedAt: string; count: number; }
-  interface PlaybackProgressPage { page: number; cid: number | null; }
-  interface PlaybackProgressPosition extends PlaybackProgressPage { positionSeconds: number; durationSeconds: number; updatedAt: number; }
-  interface VideoPlaybackProgress { lastPage: number; lastCid: number | null; pages: PlaybackProgressPosition[]; updatedAt: number; }
-  type PlaybackProgressChange =
-    | { kind: "checkpoint"; bvid: string; page: PlaybackProgressPage; positionSeconds: number; durationSeconds: number }
-    | { kind: "complete"; bvid: string; page: PlaybackProgressPage; next: PlaybackProgressPage | null }
-    | { kind: "restart"; bvid: string; page: PlaybackProgressPage }
-    | { kind: "clear" };
   interface PlayHistoryItem { musicMetadata?: MusicMetadata; lastCid: number | null; lastPage: number | null; lastPartName: string | null; bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; lastPlayedAt: string; count: number; }
   interface PlaybackCollection { data: LibraryCollection; memberIndex: number; remaining: number[]; playedCount: number; unitCharged: boolean; chargedUnits: string[]; historyTrack?: TrackSnapshot; }
   interface PlaybackQueueEntry extends TrackSnapshot { entryId?: string; collection?: PlaybackCollection; }
@@ -228,7 +221,7 @@ declare namespace CommandContract {
     language: string; ai: boolean; lyrics: LyricLine[];
   }
   interface LyricAlignment {
-    reason: string | null; biasMs: number; scale: number; matchedLines: number; coverage: number;
+    reason: string | null; timingConflict?: boolean; biasMs: number; scale: number; matchedLines: number; coverage: number;
     spanMs: number; spreadMs: number; beforeMs: number; afterMs: number;
   }
   interface LyricMatchInfo {
@@ -256,6 +249,7 @@ interface CommandMap {
   interaction_status: { args: { aid: string; generation: number }; result: CommandContract.InteractionStatus };
   interaction_balance: { args: { generation: number }; result: number };
   interaction_folders: { args: { aid: string; generation: number }; result: (CommandContract.AccountFavoriteFolder & { selected: boolean; mediaId: string })[] };
+  interaction_emotes: { args: { generation: number; loggedIn: boolean }; result: { name: string; items: { text: string; url: string | null }[] }[] };
   interaction_comments: { args: { query: { aid: string; generation: number; loggedIn: boolean; latest: boolean; page: number; root: string | null } }; result: { items: CommandContract.BiliComment[]; total: number; more: boolean } };
   interaction_write: { args: { bvid: string; aid: string; generation: number; action: CommandContract.InteractionWrite }; result: boolean | null };
   open_comment_link: { args: { url: string }; result: null };
@@ -339,8 +333,6 @@ interface CommandMap {
   get_play_history: { args: undefined; result: CommandContract.PlayHistoryItem[] };
   delete_play_history: { args: { bvids: string[] }; result: CommandContract.PlayHistoryItem[] };
   restore_play_history: { args: { items: CommandContract.PlayHistoryItem[] }; result: CommandContract.PlayHistoryItem[] };
-  get_playback_progress: { args: { bvid: string }; result: CommandContract.VideoPlaybackProgress | null };
-  update_playback_progress: { args: { change: CommandContract.PlaybackProgressChange }; result: null };
   get_playback_state: { args: undefined; result: CommandContract.PlaybackState | null };
   save_playback_state: { args: { state: CommandContract.PlaybackStateInput }; result: null };
   clear_playback_state: { args: undefined; result: null };

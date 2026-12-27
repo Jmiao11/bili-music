@@ -6,6 +6,10 @@
 /* 滑动开始才排版隐藏在行外的按钮。 */
 :is(.track-row, .queue-parent):not([data-swiped]) > .row-swipe { display: none; }
 
+/* 触摸按下时只排版，松手点击后再显示。 */
+#app .main-panel > .view[hidden][data-slide="prepare"], :root #app #immersive-player[hidden][data-slide="prepare"] { visibility: hidden; opacity: 0; pointer-events: none; }
+:root #app #immersive-player[hidden][data-slide="prepare"] { display: block !important; }
+
 /* 翻页时只移动外层。旧 WebView 每次移动查询容器都会重算整棵子树。 */
 #app .main-panel .view { container: none; }
 #app .main-panel .view[data-slide] { transition: none; }
@@ -181,9 +185,8 @@
   & :is(.lyrics-candidates, .lyrics-manual-results) { flex: 1 0 auto; margin-inline: 0; overflow: visible; }
   & .lyrics-candidate-row { min-height: var(--ds-touch); }
   & .lyrics-match-actions { order: 1; }
-  & .lyrics-empty-actions, & .lyrics-best { max-width: 100%; }
+  & .lyrics-empty-actions { max-width: 100%; }
   & .lyrics-empty { gap: var(--ds-space-1); }
-  & .lyrics-best > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
   @media (max-height: 600px) {
     & .lyrics-match, & .lyrics-match-body { gap: var(--ds-space-1); }
     & .lyrics-match-hint { max-height: 3em; overflow: auto; }

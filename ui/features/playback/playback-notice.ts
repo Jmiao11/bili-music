@@ -41,7 +41,7 @@ function initPlaybackNotice(): void {
 function showPlaybackNotice(message: string, { persistent = false, kind = "error", action }: { persistent?: boolean; kind?: "error" | "info"; action?: NoticeAction } = {}): void {
   const { notice, noticeX } = getPlaybackMessages();
   if (noticeX !== null) positionPlaybackNotice();
-  if (kind === "info" && notice.visible && (notice.kind === "error" || action === "restart" && notice.action === "undo")) return;
+  if (kind === "info" && notice.visible && notice.kind === "error") return;
   if (playbackNoticeTimer !== null) {
     clearTimeout(playbackNoticeTimer);
     playbackNoticeTimer = null;
@@ -50,7 +50,7 @@ function showPlaybackNotice(message: string, { persistent = false, kind = "error
   window.dispatchEvent(new Event("bilibili-music-notice-change"));
   if (!persistent) {
     playbackNoticeTimer = window.setTimeout(hidePlaybackNotice,
-      action === "restart" ? 5000 : kind === "info" ? 2000 : SKIP_NOTICE_DURATION_MS);
+      kind === "info" ? 2000 : SKIP_NOTICE_DURATION_MS);
   }
 }
 

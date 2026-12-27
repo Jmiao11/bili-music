@@ -45,9 +45,6 @@
 .settings-card-footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); margin-top: var(--ds-space-4); }
 .settings-card-footer > .ds-btn--danger { margin-inline-start: calc(-1 * var(--ds-space-3)); }
 .settings-card-footer-end { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); margin-inline-start: auto; }
-.settings-inline-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-3); padding: var(--ds-space-2) var(--ds-space-2) var(--ds-space-2) var(--ds-space-4); border-radius: var(--ds-radius-md); background: var(--ds-hover); }
-.settings-inline-confirm > p { margin: 0; color: var(--ds-text); }
-.settings-inline-confirm-buttons { display: flex; flex-direction: row-reverse; gap: var(--ds-space-1); }
 .settings-body > .appearance-status { position: sticky; bottom: 0; width: fit-content; margin: var(--ds-space-4) 0 0; padding: var(--ds-space-2) var(--ds-space-4); border-radius: var(--ds-radius-pill); background: var(--ds-floating-base); box-shadow: var(--ds-shadow-float), inset 0 0 0 1px var(--ds-line); color: var(--ds-text); animation: home-rise var(--ds-spring-snappy-t) var(--ds-spring-snappy), ds-fade-in var(--ds-t-fast) var(--ds-ease); }
 .settings-body > .appearance-status[hidden] { display: none; }
 .shortcut-binding-actions > .ds-btn:first-child { min-width: 84px; }

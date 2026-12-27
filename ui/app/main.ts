@@ -30,8 +30,7 @@ import { finishLibraryModalTransition, keepFocusInLibraryModal } from "../featur
 import { cancelLibraryFilterDrag, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, renameSelectedPlaylist, toggleFavorite, toggleFavoriteCollection } from "../features/library/library-ui.ts";
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
 import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
-import { installPlaybackCloseFlush } from "./window-controls.ts";
-import { moveQueueEntry, flushPlaybackProgressOnClose, restartRememberedPlayback, saveRememberedProgress, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
+import { moveQueueEntry, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
 initializeRootLists();
 installAccountController();
@@ -70,7 +69,6 @@ installLibraryFilter(readApplicationStore(), cancelLibraryFilterDrag);
 installTrackSelection(readApplicationStore());
 initPlaybackDiagnostics();
 initPlaybackNotice();
-installPlaybackCloseFlush(flushPlaybackProgressOnClose);
 
 initPlaybackSearch();
 
@@ -80,7 +78,7 @@ initPastedBvPages();
 
 installPlaybackCallbacks({
   pages: () => openCurrentPagesModal(),
-  restart: () => restartRememberedPlayback(), undo: () => void runUndo(),
+  undo: () => void runUndo(),
   skip: () => { if (playNext()) { clearPendingResume(); clearPlaybackNotice(); } },
   previous: () => { getPlaybackCommands().previous(); }, next: () => { getPlaybackCommands().next(); },
 });
@@ -92,15 +90,14 @@ audio.addEventListener("ended", (event) => {
     getRequestSnapshot().activeAudioUrl === audio.currentSrc &&
     event.timeStamp >= getRequestSnapshot().audioActivatedAt;
   if (belongsToCurrentAudio && audio.ended) {
-    saveRememberedProgress("ended", event);
     const bvid = currentPlayableTrack()?.bvid;
     const cid = currentVideoPage()?.cid ?? getSessionSnapshot().currentPages[0]?.cid;
     const audioUrl = getRequestSnapshot().activeAudioUrl;
-    const audioId = readApplicationStore().getState().playbackDisplay.audioQuality.audioId;
+    const { audioId, measuredLufs } = readApplicationStore().getState().playbackDisplay.audioQuality;
     if (!advancePageWithinCurrentBv({ automatic: true })) {
       playNext({ automatic: true });
     }
-    if (bvid && cid && isLoudnessNormalizationEnabled()) {
+    if (measuredLufs === undefined && bvid && cid && isLoudnessNormalizationEnabled()) {
       invoke("analyze_track_loudness", { audioUrl, key: `${bvid}:${cid}`, ...(audioId !== null ? { audioId } : {}) }).catch((error) => {
         console.warn("analyze_track_loudness failed:", error);
       });
@@ -114,8 +111,7 @@ audio.addEventListener("timeupdate", analyzeCurrentTrackAtThreshold);
 
 initPlaybackRecord();
 
-audio.addEventListener("pause", event => {
-  saveRememberedProgress("flush", event);
+audio.addEventListener("pause", () => {
   savePlaybackState();
 });
 initPlaybackAudioIdentity();

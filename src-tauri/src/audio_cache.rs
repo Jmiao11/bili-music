@@ -61,16 +61,18 @@ fn deserialize_quality_memos<'de, D: serde::Deserializer<'de>>(
         .unwrap_or_default())
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioCacheMetadata {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) measured_lufs: Option<f64>,
     pub(crate) title: String,
     pub(crate) uploader: String,
     pub(crate) thumbnail_url: String,
     pub(crate) duration_seconds: u64,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioCacheItem {
     #[serde(default, skip_serializing_if = "is_false")]
@@ -109,7 +111,7 @@ pub(crate) struct CachedAudio {
     pub(crate) metadata: AudioCacheMetadata,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioCacheIndex {
     #[cfg(any(target_os = "android", test))]
@@ -603,24 +605,34 @@ enum CachePreflight {
     Download { max_bytes: u64 },
 }
 
-fn cache_status(key: &str) -> Result<CachePreflight, String> {
+fn cache_status(key: &str, measured_lufs: Option<f64>) -> Result<CachePreflight, String> {
     let _lock = AUDIO_CACHE_INDEX_LOCK
         .lock()
         .map_err(|_| "音频缓存索引锁异常。")?;
     let dir = cache_dir()?;
-    cache_status_at(&dir, key)
+    cache_status_at(&dir, key, measured_lufs)
 }
 
-fn cache_status_at(dir: &Path, key: &str) -> Result<CachePreflight, String> {
-    let index = read_index_at(&dir.join(INDEX_FILE))?;
+fn cache_status_at(
+    dir: &Path,
+    key: &str,
+    measured_lufs: Option<f64>,
+) -> Result<CachePreflight, String> {
+    let path = dir.join(INDEX_FILE);
+    let mut index = read_index_at(&path)?;
     if !index.enabled {
         return Ok(CachePreflight::Disabled);
     }
-    if index
+    if let Some(item) = index
         .items
-        .iter()
-        .any(|item| item.key == key && is_complete_file(&dir.join(&item.file_name), item.bytes))
+        .iter_mut()
+        .find(|item| item.key == key && is_complete_file(&dir.join(&item.file_name), item.bytes))
     {
+        // 音质回退可能重新解析到已有文件，补齐旧缓存缺失的响度，无须重下。
+        if measured_lufs.is_some() && item.metadata.measured_lufs != measured_lufs {
+            item.metadata.measured_lufs = measured_lufs;
+            write_index_at(&path, &index)?;
+        }
         return Ok(CachePreflight::AlreadyCached);
     }
     Ok(CachePreflight::Download {
@@ -788,17 +800,13 @@ impl Drop for CacheSlot {
     }
 }
 
-#[tauri::command]
 pub(crate) async fn cache_track_audio(
-    state: tauri::State<'_, AppState>,
+    state: &AppState,
     audio_url: String,
     bvid: String,
     cid: Option<u64>,
     audio_id: Option<i64>,
-    title: String,
-    uploader: String,
-    thumbnail_url: String,
-    duration_seconds: u64,
+    mut metadata: AudioCacheMetadata,
 ) -> Result<String, String> {
     if cid.is_none() {
         return Ok("no_cid".to_owned());
@@ -815,7 +823,18 @@ pub(crate) async fn cache_track_audio(
     } else {
         None
     };
-    let max_bytes = match cache_status(&key)? {
+    let token = proxy_token(&audio_url, &state.proxy_base_url)?;
+    #[cfg(debug_assertions)]
+    eprintln!("[audio-cache] start token={token} key={key}");
+    metadata.measured_lufs = state
+        .proxy
+        .streams
+        .read()
+        .await
+        .get(token)
+        .and_then(|stream| stream.measured_lufs);
+
+    let max_bytes = match cache_status(&key, metadata.measured_lufs)? {
         CachePreflight::Disabled => return Ok("disabled".to_owned()),
         CachePreflight::AlreadyCached => return Ok("already_cached".to_owned()),
         CachePreflight::Download { max_bytes } => max_bytes,
@@ -831,12 +850,6 @@ pub(crate) async fn cache_track_audio(
     let dir = cache_dir()?;
     let part_path = dir.join(format!("{}.part", cache_file_name(&key)));
     remove_part_file(&part_path)?;
-    let token = proxy_token(&audio_url, &state.proxy_base_url)?;
-    #[cfg(debug_assertions)]
-    eprintln!("[audio-cache] start token={token} key={key}");
-    #[cfg(not(debug_assertions))]
-    let _ = token;
-
     let result = tokio::time::timeout(DOWNLOAD_TIMEOUT, async {
         let response = state
             .proxy
@@ -880,20 +893,7 @@ pub(crate) async fn cache_track_audio(
         if content_length.is_some_and(|length| length != bytes) {
             return Err("音频缓存下载字节数与 Content-Length 不一致。".to_owned());
         }
-        let finish = || {
-            finish_download_at(
-                &dir,
-                &part_path,
-                &key,
-                AudioCacheMetadata {
-                    title,
-                    uploader,
-                    thumbnail_url,
-                    duration_seconds,
-                },
-                bytes,
-            )
-        };
+        let finish = || finish_download_at(&dir, &part_path, &key, metadata, bytes);
         if let Some(generation) = generation {
             let Some(result) = state.account.with_generation(generation, finish).await else {
                 return Ok("skipped".into());
@@ -1492,6 +1492,7 @@ mod tests {
 
     fn metadata() -> AudioCacheMetadata {
         AudioCacheMetadata {
+            measured_lufs: None,
             title: "测试标题".to_owned(),
             uploader: "测试 UP".to_owned(),
             thumbnail_url: "https://example.test/cover.jpg".to_owned(),
@@ -1698,7 +1699,7 @@ mod tests {
             Ok(None)
         );
         assert!(matches!(
-            cache_status_at(temp.path(), key),
+            cache_status_at(temp.path(), key, None),
             Ok(CachePreflight::Download { .. })
         ));
         assert!(lookup_cached_file_at(
@@ -1712,6 +1713,21 @@ mod tests {
         .unwrap()
         .is_none());
         assert!(read_index_at(&index_path).unwrap().items.is_empty());
+    }
+
+    #[test]
+    fn fallback_can_fill_missing_platform_loudness_without_redownloading() {
+        let temp = TempDir::new();
+        quality_cache(temp.path(), &[30232, 30280]);
+        for value in [Some(-9.5), None] {
+            assert_eq!(
+                cache_status_at(temp.path(), "BV1xx411c7mD:42:30232", value).unwrap(),
+                CachePreflight::AlreadyCached
+            );
+        }
+        let index = read_index_at(&temp.path().join(INDEX_FILE)).unwrap();
+        assert_eq!(index.items[0].metadata.measured_lufs, Some(-9.5));
+        assert_eq!(index.items[1].metadata.measured_lufs, None);
     }
 
     #[test]
@@ -1954,7 +1970,7 @@ mod tests {
     fn disabled_status_creates_no_audio_file() {
         let temp = TempDir::new();
         assert_eq!(
-            cache_status_at(temp.path(), "BV1xx411c7mD:1").unwrap(),
+            cache_status_at(temp.path(), "BV1xx411c7mD:1", None).unwrap(),
             CachePreflight::Disabled
         );
         assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);

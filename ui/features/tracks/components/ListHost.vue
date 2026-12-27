@@ -4,7 +4,7 @@ import type { PropType } from "vue";
 import TrackList from "./TrackList.vue";
 import PlaylistList from "../../library/components/PlaylistList.vue";
 import type { PlaylistListModel, TrackListModel } from "../root-lists.ts";
-import { GROUP_HEAD_HEIGHT, VIRTUAL_THRESHOLD, bindVirtualWindow, estimatedRowHeightPx } from "../virtual-window.ts";
+import { GROUP_HEAD_HEIGHT, virtualThreshold, bindVirtualWindow, estimatedRowHeightPx } from "../virtual-window.ts";
 import type { VirtualWindowRange } from "../virtual-window.ts";
 import { bindRowGestures } from "../../../shared/row-gestures.ts";
 
@@ -28,7 +28,7 @@ export default defineComponent({
     const syncVirtual = () => {
       disposeVirtual?.();
       disposeVirtual = null;
-      if (!hostNode || props.firstRow !== undefined || !props.virtualize || totalRows() <= VIRTUAL_THRESHOLD) {
+      if (!hostNode || props.firstRow !== undefined || !props.virtualize || totalRows() <= virtualThreshold()) {
         virtualRange.value = null;
         return;
       }
@@ -56,7 +56,7 @@ export default defineComponent({
           const rowHeight = estimatedRowHeightPx(hostNode);
           const start = Math.min(firstRow, model.rows.length - 48), end = start + 48;
           content = [spacer(model.rows.slice(0, start), rowHeight), h(TrackList, { rows: model.rows.slice(start, end), skeleton: false }), spacer(model.rows.slice(end), rowHeight)];
-        } else if (virtualRange.value && model.rows.length > VIRTUAL_THRESHOLD) {
+        } else if (virtualRange.value && model.rows.length > virtualThreshold()) {
           const start = Math.min(virtualRange.value.start, model.rows.length);
           const end = Math.min(virtualRange.value.end, model.rows.length);
           const rowHeight = virtualRange.value.rowHeight;

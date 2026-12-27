@@ -15,7 +15,6 @@ pub struct Config {
     pub disabled_pages: DisabledPages,
     pub order: String,
     pub limit: usize,
-    pub progress_mode: String,
     #[serde(default)]
     pub quality: AudioQuality,
     #[serde(default)]
@@ -30,7 +29,6 @@ impl Default for Config {
             disabled_pages: DisabledPages::new(),
             order: "random".into(),
             limit: 0,
-            progress_mode: "off".into(),
             quality: AudioQuality::default(),
             normalization: false,
             account_expired: false,
@@ -72,8 +70,7 @@ pub enum Command {
     Next,
     Previous,
     SkipGroup,
-    Restart,
-    ClearProgress,
+    Dismiss,
     InsertNext {
         entry: QueueInput,
     },
@@ -129,6 +126,8 @@ pub enum Event {
     },
     Resolved {
         url: String,
+        #[serde(skip)]
+        measured_lufs: Option<f64>,
         audio_id: Option<i64>,
         available_audio_ids: Vec<i64>,
     },
@@ -229,22 +228,6 @@ struct Undo {
     recorded: bool,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Remembered {
-    last_page: u32,
-    last_cid: Option<u64>,
-    pages: Vec<Point>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Point {
-    page: u32,
-    cid: Option<u64>,
-    position_seconds: f64,
-}
-
 fn valid_group(group: &PlaybackCollection) -> bool {
     let items = &group.data.snapshot.items;
     valid_bvid(&group.data.anchor_bvid)
@@ -292,6 +275,7 @@ fn valid_indexes(indexes: &[usize], len: usize) -> bool {
 #[derive(Clone, Default, Debug)]
 struct Stream {
     url: String,
+    measured_lufs: Option<f64>,
     audio_id: Option<i64>,
     available_audio_ids: Vec<i64>,
 }
@@ -332,17 +316,11 @@ pub struct Engine {
     start: Option<StartPage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     recent_pages: Option<HashMap<String, StartPage>>,
-    #[serde(skip)]
-    resume_target: Option<u64>,
     random_start: bool,
     #[serde(skip)]
     loaded: bool,
     pub(crate) played: bool,
     recorded: bool,
-    completed: bool,
-    last_position: Option<u64>,
-    #[serde(skip)]
-    pub remembered: Option<Remembered>,
     #[serde(skip)]
     ticks: u8,
     #[serde(skip)]
@@ -395,10 +373,6 @@ impl Engine {
             Command::Configure(c) => {
                 matches!(c.limit, 0 | 1 | 3 | 5 | 10)
                     && matches!(c.order.as_str(), "random" | "sequential")
-                    && matches!(
-                        c.progress_mode.as_str(),
-                        "all" | "long_or_multipart" | "off"
-                    )
             }
             Command::SelectPage { cid } => self.pages.iter().any(|p| p.cid == *cid),
             Command::SetLoop { mode } => matches!(mode.as_str(), "sequence" | "single" | "list"),
@@ -411,6 +385,9 @@ impl Engine {
     }
     pub fn bvid(&self) -> &str {
         self.queue.active_track().map_or("", |t| &t.bvid)
+    }
+    pub fn measured_lufs(&self) -> Option<f64> {
+        self.stream.measured_lufs
     }
     pub fn audio_id(&self) -> Option<i64> {
         self.stream.audio_id
@@ -455,23 +432,9 @@ impl Engine {
         json!({"state":self.state(at),"queue":self.queue,"pages":self.pages,"pagesBvid":if self.pages.is_empty(){""}else{self.bvid()}})
     }
     pub fn message(&mut self, text: &str, error: bool) {
-        self.set_notice(text, error, None);
-    }
-    fn set_notice(&mut self, text: &str, error: bool, action: Option<&str>) {
         self.notice_id += 1;
-        self.notice = Some(
-            json!({"id":self.notice_id,"text":text,"kind":if error{"error"}else{"info"},"action":action}),
-        );
-    }
-    fn clear_resume(&mut self) {
-        self.resume_target = None;
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|n| n["action"] == "restart")
-        {
-            self.notice = None;
-        }
+        self.notice =
+            Some(json!({"id":self.notice_id,"text":text,"kind":if error{"error"}else{"info"}}));
     }
     fn collection(&self) -> bool {
         self.queue
@@ -558,15 +521,15 @@ impl Engine {
         self.position = 0;
         self.duration = 0;
         self.start = start;
-        self.clear_resume();
+
         self.random_start = random_start;
         self.played = false;
-        self.completed = false;
+
         self.recorded = false;
         self.ticks = 0;
-        self.last_position = None;
+
         if keep_page {
-            self.resume_point();
+            self.set_page_duration();
         }
         self.retries = 0;
         self.resolve(out);
@@ -617,7 +580,6 @@ impl Engine {
             if automatic && !failed && self.queue.loop_mode == "single" {
                 self.begin(true, None, false, out);
                 self.position = 0;
-                self.resume_target = None;
                 return;
             }
             if self.collection() {
@@ -662,8 +624,6 @@ impl Engine {
                     self.position = 0;
                     self.played = false;
                     self.recorded = false;
-                    self.completed = false;
-                    self.last_position = None;
                 }
                 self.stop(if failed { Phase::Failed } else { Phase::Paused }, out);
             }
@@ -674,7 +634,7 @@ impl Engine {
         self.switching = false;
         self.previous = None;
         self.stream = Stream::default();
-        self.clear_resume();
+
         self.phase = phase;
         self.ended_while_interrupted = false;
         self.retry_pending = false;
@@ -841,13 +801,9 @@ impl Engine {
                 }
                 if !matches!(
                     cmd,
-                    Command::Seek { .. }
-                        | Command::ClearProgress
-                        | Command::Restart
-                        | Command::Configure(_)
-                        | Command::AccountChanged
+                    Command::Seek { .. } | Command::Configure(_) | Command::AccountChanged
                 ) {
-                    self.sample(false, true, &mut out);
+                    self.sample(false, &mut out);
                 }
                 self.command(cmd, &mut random, &mut out)
             }
@@ -873,13 +829,13 @@ impl Engine {
                     if self.phase == Phase::Playing {
                         self.ticks = (self.ticks + 1) % 10;
                         save = self.ticks % 5 == 0;
-                        self.sample(false, false, &mut out);
+                        self.sample(false, &mut out);
                     }
                 } else if matches!(
                     event,
                     Event::Ended | Event::Paused | Event::Error { .. } | Event::Suppressed
                 ) {
-                    self.sample(matches!(event, Event::Ended), true, &mut out);
+                    self.sample(matches!(event, Event::Ended), &mut out);
                 } else if matches!(
                     event,
                     Event::Ready | Event::Buffering | Event::Resolved { .. }
@@ -897,36 +853,14 @@ impl Engine {
         out
     }
 
-    fn remembers(&self) -> bool {
-        match self.config.progress_mode.as_str() {
-            "all" => true,
-            "long_or_multipart" => self.duration >= 600_000 || self.pages.len() > 1,
-            _ => false,
-        }
-    }
-    fn resume_point(&mut self) {
+    fn set_page_duration(&mut self) {
         let Some(page) = self.pages.get(self.queue.current_page_index) else {
             return;
         };
         self.duration = page.duration_seconds.saturating_mul(1000);
-        if self.position != 0 || !self.remembers() {
-            return;
-        }
-        let point = self.remembered.as_ref().and_then(|r| {
-            r.pages
-                .iter()
-                .find(|p| p.cid.map_or(p.page == page.page, |cid| cid == page.cid))
-        });
-        if let Some(point) = point {
-            let ms = (point.position_seconds * 1000.0).round() as u64;
-            if ms > 0 && (self.duration == 0 || ms < self.duration) {
-                self.position = ms;
-                self.resume_target = Some(ms);
-            }
-        }
     }
 
-    fn sample(&mut self, ended: bool, flush: bool, out: &mut Vec<Effect>) {
+    fn sample(&mut self, ended: bool, out: &mut Vec<Effect>) {
         if !self.loaded || !self.played {
             return;
         }
@@ -943,40 +877,10 @@ impl Engine {
             out.push(Effect::Journal {
                 change: Change::Played {
                     track: self.queue.active_track().unwrap().clone(),
-                    page: page.clone(),
+                    page,
                 },
             });
         }
-        if self.completed || !self.remembers() {
-            return;
-        }
-        let bvid = self.bvid();
-        let point = |p: &VideoPage| json!({"page":p.page,"cid":p.cid});
-        let change = if ended
-            || dur > 0
-                && (dur.saturating_sub(pos) < 15_000
-                    || pos.saturating_mul(100) >= dur.saturating_mul(95))
-        {
-            let next = self
-                .pages
-                .iter()
-                .find(|p| page.page.checked_add(1) == Some(p.page))
-                .map(point);
-            json!({"kind":"complete","bvid":bvid,"page":point(&page),"next":next})
-        } else if pos >= 30_000
-            && pos <= dur
-            && Some(pos) != self.last_position
-            && (flush || self.ticks == 0)
-        {
-            json!({"kind":"checkpoint","bvid":bvid,"page":point(&page),"positionSeconds":pos as f64/1000.0,"durationSeconds":dur as f64/1000.0})
-        } else {
-            return;
-        };
-        self.completed = change["kind"] == "complete";
-        self.last_position = Some(pos);
-        out.push(Effect::Journal {
-            change: Change::Progress { change },
-        });
     }
 
     fn remove(
@@ -1017,8 +921,7 @@ impl Engine {
             self.duration = 0;
             self.played = false;
             self.recorded = false;
-            self.completed = false;
-            self.last_position = None;
+
             self.failures = 0;
             self.notice = None;
             self.start = None;
@@ -1059,15 +962,14 @@ impl Engine {
             return;
         };
         self.queue.restore_queue(before);
-        self.clear_resume();
+
         self.pages = undo.pages;
         self.position = undo.position;
         self.duration = undo.duration;
         self.start = None;
         self.played = undo.position > 0;
         self.recorded = undo.recorded;
-        self.last_position = None;
-        self.completed = false;
+
         self.retries = 0;
         self.failures = 0;
         self.notice = None;
@@ -1081,13 +983,11 @@ impl Engine {
     fn command(&mut self, cmd: Command, random: &mut dyn FnMut() -> f64, out: &mut Vec<Effect>) {
         use Command::*;
         match cmd {
-            ClearProgress => {
-                self.clear_resume();
-                self.remembered = None;
-                self.last_position = Some(self.position);
-                out.push(Effect::Journal {
-                    change: Change::ClearProgress,
-                });
+            Dismiss => {
+                self.stop(Phase::Paused, out);
+                self.position = 0;
+                self.played = false;
+                self.recorded = false;
             }
             InsertNext { entry } => {
                 if self.queue.insert_next_video(entry) {
@@ -1126,27 +1026,7 @@ impl Engine {
             Remove { indexes } => self.remove(&indexes, false, random, out),
             Clear => self.remove(&[], true, random, out),
             Restore { before, indexes } => self.restore(*before, &indexes, out),
-            Restart => {
-                self.ended_while_interrupted = false;
-                self.clear_resume();
-                if let Some(page) = self.page() {
-                    let change = json!({"kind":"restart","bvid":self.bvid(),"page":{"cid":page.cid,"page":page.page}});
-                    out.push(Effect::Journal {
-                        change: Change::Progress { change },
-                    });
-                    self.completed = false;
-                    self.last_position = None;
-                    self.position = 0;
-                    self.notice = None;
-                    if self.loaded {
-                        out.push(Effect::Seek { position_ms: 0 });
-                    }
-                }
-            }
             Configure(config) => {
-                if config.progress_mode == "off" {
-                    self.clear_resume();
-                }
                 let changed = self.config.quality != config.quality;
                 let identity_changed = self.config.account_expired != config.account_expired;
                 self.config = config;
@@ -1175,7 +1055,7 @@ impl Engine {
             }
             Seek { position_ms } => {
                 self.ended_while_interrupted = false;
-                self.clear_resume();
+
                 self.position = if self.duration > 0 {
                     position_ms.min(self.duration)
                 } else {
@@ -1355,36 +1235,18 @@ impl Engine {
                 let disabled = |p: &VideoPage| {
                     pages::is_page_disabled(&self.config.disabled_pages, self.bvid(), p.cid)
                 };
-                // 最近播放只是默认分 P，显式点选和进度中记住的分 P 都优先。
                 let requested = self.requested_page();
-                let remembered = self
-                    .remembered
-                    .as_ref()
-                    .filter(|_| {
-                        self.start.is_none()
-                            && self.config.progress_mode != "off"
-                            && pages.len() > 1
-                    })
-                    .and_then(|r| {
-                        pages.iter().position(|p| {
-                            !disabled(p)
-                                && r.last_cid.map_or(r.last_page == p.page, |cid| cid == p.cid)
-                        })
-                    });
                 let selected = requested.and_then(|s| {
                     pages
                         .iter()
                         .position(|p| s.cid.map_or(s.page == Some(p.page), |cid| cid == p.cid))
                 });
-                if remembered.is_none()
-                    && selected.is_none()
-                    && requested.is_some_and(|s| s.cid.is_some())
-                {
+                if selected.is_none() && requested.is_some_and(|s| s.cid.is_some()) {
                     self.message("找不到指定的分 P，请重新选择。", true);
                     self.stop(Phase::Failed, out);
                     return;
                 }
-                let index = remembered.or(selected).or_else(|| {
+                let index = selected.or_else(|| {
                     if self.random_start && requested.is_none() {
                         pages::pick_random_enabled_page_index(&pages, disabled, random)
                     } else {
@@ -1398,7 +1260,7 @@ impl Engine {
                 self.pages = pages;
                 self.queue.select_page(index);
                 self.revision += 1;
-                self.resume_point();
+                self.set_page_duration();
                 out.push(self.request_audio());
             }
             SwitchFailed => {
@@ -1407,6 +1269,7 @@ impl Engine {
             }
             Resolved {
                 url,
+                measured_lufs,
                 audio_id,
                 available_audio_ids,
             } => {
@@ -1419,6 +1282,7 @@ impl Engine {
                 self.load(
                     Stream {
                         url,
+                        measured_lufs,
                         audio_id,
                         available_audio_ids,
                     },
@@ -1429,21 +1293,6 @@ impl Engine {
             Playing if self.wanted && self.phase != Phase::Interrupted => {
                 self.previous = None;
                 self.phase = Phase::Playing;
-                if self
-                    .resume_target
-                    .take()
-                    .is_some_and(|target| target.abs_diff(self.position) < 1000)
-                    && self.remembers()
-                {
-                    let seconds = self.position / 1000;
-                    let time = format!("{:02}:{:02}", seconds / 60 % 60, seconds % 60);
-                    let time = if seconds >= 3600 {
-                        format!("{}:{time}", seconds / 3600)
-                    } else {
-                        time
-                    };
-                    self.set_notice(&format!("从 {time} 继续"), false, Some("restart"));
-                }
                 if !self.played {
                     out.push(Effect::Journal {
                         change: Change::Available {
@@ -1533,6 +1382,7 @@ mod tests {
             e,
             Event::Resolved {
                 url: "合成地址".into(),
+                measured_lufs: None,
                 audio_id: Some(30280),
                 available_audio_ids: vec![30280],
             },
@@ -1636,14 +1486,8 @@ mod tests {
         pages(&mut e);
         assert_eq!(e.cid(), Some(2));
         e.handle(Input::Command(Command::PlayIndex { index: 1 }));
-        e.config.progress_mode = "all".into();
-        e.remembered = Some(Remembered {
-            last_cid: Some(2),
-            last_page: 2,
-            pages: vec![],
-        });
         pages(&mut e);
-        assert_eq!(e.cid(), Some(2));
+        assert_eq!(e.cid(), Some(3));
     }
     #[test]
     fn a_reordered_cid_wins_over_the_old_page_number() {
@@ -1679,48 +1523,20 @@ mod tests {
         assert_eq!(e.token, token);
     }
     #[test]
-    fn restart_notice_only_follows_successful_automatic_resume() {
-        for (seconds, text) in [(32.5, "从 00:32 继续"), (3723.9, "从 1:02:03 继续")] {
-            let mut e = playlist();
-            e.config.progress_mode = "all".into();
-            e.remembered = Some(Remembered {
-                last_cid: Some(1),
-                last_page: 1,
-                pages: vec![Point {
-                    page: 1,
-                    cid: Some(1),
-                    position_seconds: seconds,
-                }],
-            });
-            event(
-                &mut e,
-                Event::Pages {
-                    cached: false,
-                    pages: vec![VideoPage {
-                        page: 1,
-                        cid: 1,
-                        duration_seconds: 5000,
-                        ..Default::default()
-                    }],
-                    metadata: Default::default(),
-                },
-            );
-            assert!(e.notice.is_none());
-            playing(&mut e);
-            let n = e.notice.as_ref().unwrap();
-            assert_eq!(n["text"], text);
-            assert_eq!(n["kind"], "info");
-            assert_eq!(n["action"], "restart");
-            e.handle(Input::Command(Command::Restart));
-            assert_eq!(e.position, 0);
-            assert!(e.notice.is_none());
-            e.handle(Input::Command(Command::Pause));
-            e.handle(Input::Command(Command::Play));
-            event(&mut e, Event::Playing);
-            assert!(e.notice.is_none());
-            e.message("测试", true);
-            assert_eq!(e.notice.as_ref().unwrap().get("action"), Some(&Value::Null));
-        }
+    fn system_recovery_keeps_position_but_dismissing_the_task_only_keeps_the_page() {
+        let mut e = playlist();
+        pages(&mut e);
+        e.handle(Input::Command(Command::SelectPage { cid: 2 }));
+        playing(&mut e);
+        e.position = 35_000;
+        let mut legacy = json!(e);
+        legacy["config"]["progressMode"] = json!("all");
+        let restored: Engine = serde_json::from_value(legacy).unwrap();
+        assert_eq!((restored.cid(), restored.position), (Some(2), 35_000));
+        let effects = e.handle(Input::Command(Command::Dismiss));
+        assert!(effects.iter().any(|fx| matches!(fx, Effect::Save)));
+        let reopened: Engine = serde_json::from_value(json!(e)).unwrap();
+        assert_eq!((reopened.cid(), reopened.position), (Some(2), 0));
     }
     #[test]
     fn fresh_metadata_replaces_stale_values_only_for_single_page() {
@@ -1769,10 +1585,9 @@ mod tests {
         }
     }
     #[test]
-    fn long_video_checkpoints_use_player_duration_instead_of_library_duration() {
-        for (saved, actual, expected) in [(900, 599_999, false), (100, 600_000, true)] {
+    fn pausing_even_long_videos_writes_no_per_video_checkpoint() {
+        for (saved, actual, expected) in [(900, 599_999, false), (100, 600_000, false)] {
             let mut e = playlist();
-            e.config.progress_mode = "long_or_multipart".into();
             e.queue.queue[0].duration_seconds = saved;
             event(
                 &mut e,
@@ -1859,6 +1674,7 @@ mod tests {
                 &mut e,
                 Event::Resolved {
                     url: "新地址".into(),
+                    measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280],
                 },
@@ -1892,6 +1708,7 @@ mod tests {
                 &mut e,
                 Event::Resolved {
                     url: "首选".into(),
+                    measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280],
                 },
@@ -1937,6 +1754,7 @@ mod tests {
                 &mut e,
                 Event::Resolved {
                     url: "新".into(),
+                    measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280]
                 }
@@ -2100,48 +1918,32 @@ mod tests {
         }
     }
     #[test]
-    fn counts_once_and_tracks_progress_in_all_three_modes() {
-        for mode in ["off", "all", "long_or_multipart"] {
-            let mut e = playlist();
-            e.config.progress_mode = mode.into();
-            e.remembered = Some(Remembered {
-                last_cid: Some(2),
-                last_page: 2,
-                pages: vec![Point {
-                    page: 2,
-                    cid: Some(2),
-                    position_seconds: 32.5,
-                }],
-            });
-            pages(&mut e);
-            assert_eq!(e.position, if mode == "off" { 0 } else { 32500 });
-            playing(&mut e);
-            e.position = 29999;
-            let counted = |out: Vec<Effect>| {
-                out.iter().any(|fx| {
-                    matches!(
-                        fx,
-                        Effect::Journal {
-                            change: Change::Played { .. }
-                        }
-                    )
-                })
-            };
-            assert!(!counted(event(&mut e, Event::Position)));
-            e.position = 30000;
-            assert!(counted(event(&mut e, Event::Position)));
-            assert!(!counted(event(&mut e, Event::Position)));
-            let out = e.handle(Input::Command(Command::Pause));
-            assert_eq!(out.iter().any(|fx|matches!(fx,Effect::Journal{change:Change::Progress{change}} if change["kind"]=="checkpoint")),mode!="off");
-            e.handle(Input::Command(Command::Restart));
-            assert_eq!(e.position, 0);
-            assert!(matches!(
-                e.handle(Input::Command(Command::ClearProgress))[0],
-                Effect::Journal {
-                    change: Change::ClearProgress
-                }
-            ));
-        }
+    fn counts_once_without_recording_a_checkpoint() {
+        let mut e = playlist();
+        pages(&mut e);
+        playing(&mut e);
+        e.position = 29999;
+        let counted = |out: Vec<Effect>| {
+            out.iter().any(|fx| {
+                matches!(
+                    fx,
+                    Effect::Journal {
+                        change: Change::Played { .. }
+                    }
+                )
+            })
+        };
+        assert!(!counted(event(&mut e, Event::Position)));
+        e.position = 30000;
+        assert!(counted(event(&mut e, Event::Position)));
+        assert!(!counted(event(&mut e, Event::Position)));
+        let out = e.handle(Input::Command(Command::Pause));
+        assert!(!out.iter().any(|fx| matches!(
+            fx,
+            Effect::Journal {
+                change: Change::Progress { .. }
+            }
+        )));
     }
     #[test]
     fn empty_queue_insert_append_move_and_remove_the_tail() {
@@ -2172,20 +1974,17 @@ mod tests {
     }
 
     #[test]
-    fn short_song_threshold_and_completed_page_are_distinct() {
+    fn short_song_counts_at_ninety_percent() {
         let mut e = playlist();
-        e.config.progress_mode = "all".into();
         pages(&mut e);
         playing(&mut e);
         e.duration = 20000;
         e.position = 17999;
-        let effects = event(&mut e, Event::Position);
-        assert!(effects.iter().any(|f|matches!(f,Effect::Journal{change:Change::Progress{change}} if change["next"]["cid"]==2)));
+        event(&mut e, Event::Position);
         assert!(!e.recorded);
         e.position = 18000;
         event(&mut e, Event::Position);
         assert!(e.recorded);
-        assert!(e.completed);
     }
     #[test]
     fn random_page_limit_and_stale_search_appends() {
@@ -2244,6 +2043,7 @@ mod tests {
                 },
                 Event::Resolved {
                     url: "过期".into(),
+                    measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280],
                 },
@@ -2290,6 +2090,7 @@ mod tests {
                 token: stale,
                 event: Event::Resolved {
                     url: "旧".into(),
+                    measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280]
                 },

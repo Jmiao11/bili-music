@@ -294,7 +294,7 @@ for (const disk of [false, true]) test(disk ? "旧存档无 CID 或页号时沿�
   }
   await h.core.resumePendingPlayback();
   assert.equal(h.calls.filter(call => call.command === "prepare_audio").at(-1)?.args.cid, disk ? 11 : 22);
-  if (disk) assert.equal(audio.currentTime, 7);
+  if (disk) assert.equal(audio.currentTime, 0);
 });
 
 test("同一请求冻结合集后回填成员；多分P只更新当前分P显示，不覆盖父标题",async t=>{
@@ -358,7 +358,7 @@ test("关窗保存立即发出，后续清除等待全部在途保存", async t 
   await h.fire(h.window, "beforeunload");
   assert.equal(saves, 2);
   const latest = h.calls.filter(call => call.command === "save_playback_state").at(-1)!;
-  assert.equal((latest.args.state as CommandContract.PlaybackState).positionSeconds, 17);
+  assert.equal((latest.args.state as CommandContract.PlaybackState).positionSeconds, 0);
   h.core.clearPlaybackQueue();
   close.resolve(null); await h.microtasks();
   assert.equal(h.calls.filter(c => c.command === "clear_playback_state").length, 0);

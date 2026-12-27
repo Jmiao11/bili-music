@@ -1661,6 +1661,9 @@ impl Identity {
 
     /// 时长接近，或标题写明了倍速而且对得上，才相信歌词的时间。
     pub(super) fn timing_trusted(&self, kind: Eligibility, row: &Candidate) -> bool {
+        if self.seconds <= 0 || row.duration <= 0 {
+            return false;
+        }
         match kind {
             Eligibility::SongOnly => false,
             Eligibility::OriginalSong => {

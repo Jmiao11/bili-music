@@ -1,5 +1,5 @@
 use crate::{
-    engine::{Command, Effect, Engine, Event, Input, Phase, Remembered},
+    engine::{Command, Effect, Engine, Event, Input, Phase},
     source::{AudioQuality, Candidates, Failure, Source},
 };
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -69,6 +69,7 @@ impl Request {
     ) -> Result<(Event, Candidates), Failure> {
         let resolved = |url, choices: &Candidates| Event::Resolved {
             url,
+            measured_lufs: choices.measured_lufs,
             audio_id: choices.audio_id,
             available_audio_ids: choices.available_audio_ids.clone(),
         };
@@ -148,24 +149,6 @@ fn player(token: u64, event: Event) -> Input {
         position_ms: None,
         duration_ms: None,
     }
-}
-
-fn step(
-    engine: &mut Engine,
-    input: Input,
-    remembered: &impl Fn(&str) -> Option<Remembered>,
-) -> Vec<Effect> {
-    if matches!(
-        input,
-        Input::Command(_)
-            | Input::Player {
-                event: Event::Pages { .. } | Event::Ended | Event::Error { .. } | Event::Gain,
-                ..
-            }
-    ) {
-        engine.remembered = remembered(engine.bvid());
-    }
-    engine.handle(input)
 }
 
 impl Preparation {
@@ -254,17 +237,13 @@ impl Preparation {
         None
     }
 
-    fn preview(
-        &self,
-        engine: &Engine,
-        remembered: &impl Fn(&str) -> Option<Remembered>,
-    ) -> (Option<Request>, Option<String>) {
+    fn preview(&self, engine: &Engine) -> (Option<Request>, Option<String>) {
         let mut preview = engine.clone();
         let mut event = Event::Ended;
         let mut used = Vec::new();
         loop {
             let input = player(preview.token, event);
-            let effects = step(&mut preview, input, remembered);
+            let effects = preview.handle(input);
             let Some(key) = effects
                 .iter()
                 .find_map(|effect| Request::from_effect(effect, &preview))
@@ -288,13 +267,7 @@ impl Preparation {
         }
     }
 
-    pub fn handle(
-        &mut self,
-        engine: &mut Engine,
-        input: Option<Input>,
-        at: u64,
-        remembered: impl Fn(&str) -> Option<Remembered>,
-    ) -> Vec<Effect> {
+    pub fn handle(&mut self, engine: &mut Engine, input: Option<Input>, at: u64) -> Vec<Effect> {
         let mut out = Vec::new();
         let mut save = false;
         let mut publish = false;
@@ -329,7 +302,7 @@ impl Preparation {
                 self.alternatives.probe_error = Failure::Network;
             }
             let had_played = engine.played;
-            let effects = step(engine, input, &remembered);
+            let effects = engine.handle(input);
             if !had_played && engine.played && engine.phase == Phase::Playing {
                 self.cache.clear();
                 self.network_failed = false;
@@ -411,7 +384,7 @@ impl Preparation {
         if !eligible || !self.planned {
             self.planned = eligible;
             let (request, url) = if eligible && !self.restricted && !self.network_failed {
-                self.preview(engine, &remembered)
+                self.preview(engine)
             } else {
                 (None, None)
             };
@@ -462,17 +435,10 @@ mod tests {
     fn resolved(url: &str) -> Event {
         Event::Resolved {
             url: url.into(),
+            measured_lufs: None,
             audio_id: Some(30280),
             available_audio_ids: vec![30280],
         }
-    }
-    fn remembered(bvid: &str) -> Option<Remembered> {
-        (bvid == "BV0000000001").then(|| {
-            serde_json::from_value(json!({
-                "lastPage":2, "lastCid":2, "pages":[{"page":2,"cid":2,"positionSeconds":37}]
-            }))
-            .unwrap()
-        })
     }
     struct Run {
         e: Engine,
@@ -502,19 +468,15 @@ mod tests {
         }
         fn event(&mut self, event: Event) -> Vec<Effect> {
             let input = player(self.e.token, event);
-            self.p.handle(&mut self.e, Some(input), self.at, remembered)
+            self.p.handle(&mut self.e, Some(input), self.at)
         }
         fn command(&mut self, command: Command) -> Vec<Effect> {
-            self.p.handle(
-                &mut self.e,
-                Some(Input::Command(command)),
-                self.at,
-                remembered,
-            )
+            self.p
+                .handle(&mut self.e, Some(Input::Command(command)), self.at)
         }
         fn finish(&mut self, event: Event) -> Vec<Effect> {
             let input = self.p.finish(event, Candidates::default(), self.at);
-            self.p.handle(&mut self.e, input, self.at, remembered)
+            self.p.handle(&mut self.e, input, self.at)
         }
         fn expect(&self, index: usize, cid: Option<u64>) {
             assert!(matches!(&self.p.pending.as_ref().unwrap().request,
@@ -556,6 +518,7 @@ mod tests {
         r.command(Command::Pause);
         let out = r.finish(Event::Resolved {
             url: "新地址".into(),
+            measured_lufs: None,
             audio_id: Some(30216),
             available_audio_ids: vec![30280, 30216],
         });
@@ -620,6 +583,7 @@ mod tests {
         }));
         r.finish(Event::Resolved {
             url: "无损".into(),
+            measured_lufs: None,
             audio_id: Some(30251),
             available_audio_ids: vec![30251, 30280],
         });
@@ -724,9 +688,8 @@ mod tests {
     }
 
     #[test]
-    fn cached_pages_use_remembered_progress_without_extra_requests_or_side_effects() {
+    fn cached_pages_start_from_zero_without_extra_requests_or_side_effects() {
         let mut r = Run::new(1);
-        r.e.config.progress_mode = "all".into();
         r.e.position -= 1;
         no_fetch(&r.event(Event::Position));
         r.e.position += 1;
@@ -737,15 +700,15 @@ mod tests {
             r.finish(pages(3)).as_slice(),
             [Effect::Fetch { .. }]
         ));
-        r.expect(1, Some(2));
+        r.expect(1, Some(1));
         assert!(matches!(
             r.finish(resolved("下一首")).as_slice(),
             [Effect::Preload { url: Some(_) }]
         ));
         assert_eq!((r.e.snapshot(0), r.e.seed, r.e.token), before);
-        loaded(&r.event(Event::Ended), "下一首", 37_000);
+        loaded(&r.event(Event::Ended), "下一首", 0);
         assert!(r.p.cache.is_empty());
-        assert_eq!(r.e.page().unwrap().cid, 2);
+        assert_eq!(r.e.page().unwrap().cid, 1);
     }
 
     #[test]
@@ -941,7 +904,7 @@ mod tests {
             ..Default::default()
         };
         let input = r.p.finish(resolved("下一首"), alternatives, r.at);
-        r.p.handle(&mut r.e, input, r.at, remembered);
+        r.p.handle(&mut r.e, input, r.at);
         r.command(Command::Pause);
         r.command(Command::Play);
         r.event(Event::Error {

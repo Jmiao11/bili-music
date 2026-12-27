@@ -175,7 +175,7 @@ test("a Hi-Res source that still cannot be loaded after a new request falls back
   assert.match(h.notice(), /无法解码 Hi-Res/);
 });
 
-test("continuing the restored song offline keeps its position and never skips ahead", async t => {
+test("reopening offline keeps the selected page at zero and never skips ahead", async t => {
   const h = await harness(t);
   h.reply(async command => {
     if (command === "get_playback_state") return { version: 1, queue: tracks, currentIndex: 2, page: 1, cid: 11, positionSeconds: 57, savedAt: 0 };
@@ -188,11 +188,11 @@ test("continuing the restored song offline keeps its position and never skips ah
   assert.equal(h.prepared().length, 1);
   assert.equal(h.core.getQueueSnapshot().currentIndex, 2);
   const resume = h.core.getSessionSnapshot().pendingResume!;
-  assert.deepEqual([resume.positionSeconds, resume.page, resume.cid], [57, 1, 11]);
-  assert.equal(h.notice(), "音频源暂时连不上，已保留播放进度，点击播放重试。");
+  assert.deepEqual([resume.positionSeconds, resume.page, resume.cid], [0, 1, 11]);
+  assert.equal(h.notice(), "音频源暂时连不上，已停在当前歌曲，点击播放重试。");
   h.core.savePlaybackStateOnUnload(); await h.microtasks();
   const saved = h.calls.filter(call => call.command === "save_playback_state").at(-1)!.args.state as CommandContract.PlaybackState;
-  assert.deepEqual([saved.currentIndex, saved.positionSeconds], [2, 57]);
+  assert.deepEqual([saved.currentIndex, saved.positionSeconds], [2, 0]);
   await h.toggle();
   assert.equal(h.prepared().length, 2);
 });

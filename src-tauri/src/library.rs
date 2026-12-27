@@ -6,6 +6,7 @@ pub(crate) mod favorites;
 pub(crate) mod history;
 pub(crate) mod linked;
 pub(crate) mod loudness_store;
+#[cfg(any(target_os = "android", test))]
 pub(crate) mod playback_progress;
 pub(crate) mod playback_state;
 pub(crate) mod playlists;
@@ -35,6 +36,7 @@ const FAVORITES_FILE: &str = "favorites.json";
 const PLAYLISTS_FILE: &str = "playlists.json";
 const SEARCH_HISTORY_FILE: &str = "search-history.json";
 const PLAY_HISTORY_FILE: &str = "play-history.json";
+#[cfg(any(target_os = "android", test))]
 const PLAYBACK_PROGRESS_FILE: &str = "playback-progress.json";
 const PLAYBACK_STATE_FILE: &str = "playback-state.json";
 const UNAVAILABLE_TRACKS_FILE: &str = "unavailable-tracks.json";

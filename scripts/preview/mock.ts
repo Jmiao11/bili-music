@@ -163,7 +163,7 @@ const handlers: Handlers = {
   },
   cancel_prepare_audio: () => null, cache_track_audio: () => null as never, list_cached_bvids: () => library.filter((_, index) => index % 3 === 0).map(track => track.bvid), get_track_loudness: () => null, analyze_track_loudness: () => null,
   get_playback_state: () => empty ? null : { version: 2, queue: library.slice(0, 14), currentIndex: 0, positionSeconds: 42, page: 1, cid: 1, savedAt: Math.round(now / 1000) } as unknown as CommandContract.PlaybackState,
-  save_playback_state: () => null, clear_playback_state: () => null, get_playback_progress: () => null, update_playback_progress: () => null,
+  save_playback_state: () => null, clear_playback_state: () => null,
   get_account_status: () => account, refresh_account_profile: () => account, account_web_login: () => null, account_logout: () => ({ ...account, status: "guest", profile: null, generation: 2 }),
   account_qr_generate: () => ({ key: "preview", qrSize: 21, qrPath: "M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM9 9h3v3H9zM14 14h3v3h-3z" }), account_qr_poll: () => ({ status: "waiting", message: "", account: null }),
   get_music_ranking: async ({ source }) => {
@@ -178,7 +178,7 @@ const handlers: Handlers = {
   get_audio_cache_settings: () => cache, set_audio_cache_settings: settings => cache = settings, get_audio_cache_usage: () => ({ bytes: 1.3 * 1024 ** 3, items: 128 }), clear_audio_cache: () => 128,
   get_stream_source: () => "auto", set_stream_source: ({ source }) => source, get_yt_dlp_availability: () => ({ available: false, path: "" }),
   get_lyrics_offset: () => 0, set_lyrics_offset: () => null, restore_lyrics_timing: () => null, set_lyrics_binding: () => null, reject_lyrics_candidates: () => null, list_subtitles: () => ({ needLogin: false, choices: [] }), get_subtitle_lines: () => [],
-  align_lyrics: () => null as never, get_lyrics_by_id: () => ({ lrc: "", trans: "", hasLyric: true, lines: lyricsOf(0) }),
+  verify_lyrics_candidate: () => false, align_lyrics: () => null as never, get_lyrics_by_id: () => ({ lrc: "", trans: "", hasLyric: true, lines: lyricsOf(0) }),
   search_lyrics_songs: () => [{ song_id: "q2", name: "候选歌词", singer: "候选歌手", duration: 220 }] as unknown as CommandContract.Candidate[],
   resolve_lyrics: async ({ bvid: id }) => {
     await wait(400);
@@ -191,8 +191,14 @@ const handlers: Handlers = {
   interaction_video: () => ({ aid: "1", uid: "9", name: "小岛广播站", avatar: null, limit: 2, plays: 1_286_000, likes: 52_000, coins: 8042, favorites: 12_345, replies: 328, published: Math.round((now - 200 * DAY) / 1000) }) as unknown as CommandContract.InteractionVideo,
   interaction_status: () => ({ liked: false, coins: 0, saved: false, following: false }) as unknown as CommandContract.InteractionStatus, interaction_balance: () => 236, interaction_write: () => null,
   interaction_folders: () => [folder("默认收藏夹", 120, 0, true), folder("夏天的歌", 34, 1)].map((item, index) => ({ ...item, mediaId: String(index), selected: !index })),
-  interaction_comments: () => ({ items: Array.from({ length: 12 }, (_, index) => ({ id: String(index + 1), uid: index === 2 ? "9" : "5", name: ["夏天的风", "薄荷糖", "路过的猫"][index % 3], avatar: null,
-    message: ["1:12 那一句真好听，单曲循环一整晚。", "夏天的傍晚就该听这首，海风一下子就到了。这条写长一点，看看折行之后是不是还能好好对齐，不要溢出去。", "谢谢大家喜欢"][index % 3], emotes: {}, pictures: [], likes: 328 - index * 20, replies: index % 2 ? 3 : 0, liked: !index, mine: index === 4, pinned: !index, featured: false, time: Math.round(now / 1000) - index * 86_400 })), total: 6598, more: false }) as unknown as Commands["interaction_comments"]["result"],
+  interaction_emotes: () => [
+    { name: "默认", items: ["[微笑]", "[喜欢]", "[鼓掌]"].map(text => ({ text, url: null })) },
+    { name: "颜文字", items: [{ text: "(=・ω・=)", url: null }] },
+  ],
+  interaction_comments: ({ query: { root } }) => ({ items: Array.from({ length: root ? 3 : 12 }, (_, index) => ({
+    id: root ? root + "0" + index : String(index + 1), parent: root && index === 1 ? root + "00" : root,
+    dialog: root && root + (index === 2 ? "02" : "00"), uid: index === 2 ? "9" : "5", name: ["夏天的风", "薄荷糖", "路过的猫"][index % 3], avatar: null,
+    message: ["1:12 那一句真好听，单曲循环一整晚。", "夏天的傍晚就该听这首，海风一下子就到了。这条写长一点，看看折行之后是不是还能好好对齐，不要溢出去。", "谢谢大家喜欢"][index % 3], emotes: {}, pictures: [], likes: 328 - index * 20, replies: !root && index % 2 ? 3 : 0, liked: !index, mine: index === 4, pinned: !root && !index, featured: false, time: Math.round(now / 1000) - index * 86_400 })), total: 6598, more: false }) as unknown as Commands["interaction_comments"]["result"],
   list_account_favorite_folders: async () => { await wait(400); return { created: empty ? [] : [folder("默认收藏夹", 14, 0, true), folder("夏天的歌", 28, 1), folder("写代码听", 26, 2, true), folder("想学的吉他谱和弹唱教程（慢慢看）", 9, 3)], collected: empty ? [] : [folder("一人一把吉他", 48, 4), folder("自习室白噪音", 210, 5)] } as unknown as CommandContract.AccountFavoriteFoldersResponse; },
   read_account_favorite_page: async () => { await wait(500); return { mediaId: "44", title: "写代码听", total: 20, items: library.slice(4, 24), skipped: 1, duplicates: 0, scanned: 21, hasMore: false, truncated: false } as unknown as CommandContract.ImportPage; },
   create_imported_playlist: ({ name, tracks }) => { const playlist: CommandContract.Playlist = { id: `p${Date.now()}`, name, createdAt: String(Date.now()), items: tracks.map(track => entry({ ...library[0], ...track, addedAt: String(Date.now()) })) }; playlists = [playlist, ...playlists]; return playlist; },

@@ -2,10 +2,10 @@ import {setSidebarPresentation} from "./shell-stages.ts";
 type SidebarState = { width: number; collapsed: boolean };
 const SIDEBAR_KEY = "bilibili-music.sidebar";
 const SIDEBAR_DEFAULT = 220;
-const SIDEBAR_MIN = 200;
+const SIDEBAR_MIN = 150;
+const SIDEBAR_COLLAPSE = 120;
 const SIDEBAR_MAX = 320;
 const SIDEBAR_COLLAPSED = 72;
-const SIDEBAR_EXPAND = 224;
 let toggleSidebarFromHeader: (() => void) | undefined;
 
 function toggleSidebarPanel(): void {
@@ -38,8 +38,8 @@ function readSidebarState(storage: Pick<Storage, "getItem">) {
 
 function resizeSidebarState(state: SidebarState, candidate: number) {
   if (!Number.isFinite(candidate)) return state;
-  if (state.collapsed && candidate < SIDEBAR_EXPAND) return state;
-  if (!state.collapsed && candidate < SIDEBAR_MIN) return { ...state, collapsed: true };
+  if (state.collapsed && candidate < SIDEBAR_MIN) return state;
+  if (!state.collapsed && candidate < SIDEBAR_COLLAPSE) return { ...state, collapsed: true };
   return { width: Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, candidate)), collapsed: false };
 }
 
@@ -127,8 +127,8 @@ function initializeSidebar() {
         return;
       }
       let candidate;
-      if (event.key === "ArrowLeft") candidate = sidebarVisibleWidth(state) - 8;
-      else if (event.key === "ArrowRight") candidate = state.collapsed ? SIDEBAR_EXPAND : state.width + 8;
+      if (event.key === "ArrowLeft") candidate = state.width === SIDEBAR_MIN ? SIDEBAR_COLLAPSED : sidebarVisibleWidth(state) - 8;
+      else if (event.key === "ArrowRight") candidate = state.collapsed ? state.width : state.width + 8;
       else if (event.key === "Home") candidate = SIDEBAR_COLLAPSED;
       else if (event.key === "End") candidate = SIDEBAR_MAX;
       else return;

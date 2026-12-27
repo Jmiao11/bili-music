@@ -27,6 +27,7 @@ type State = DeepReadonly<{
   open: boolean;
   latest: boolean;
   pages: Record<string, Page>;
+  emotes?: { packages?: CommandMap["interaction_emotes"]["result"]; error?: string };
 }>;
 function initialInteractions(): State {
   return { videos: {}, dialog: null, drafts: {}, bvid: "", open: false, latest: false, pages: {} };
@@ -71,6 +72,18 @@ function createInteractionActions(read: () => State, commit: (next: State) => vo
     pendingFollows.clear();
     commentLikes.clear();
     return initialInteractions();
+  }
+  async function loadEmotes() {
+    const panel = read().emotes;
+    if (panel && !panel.error) return;
+    const version = epoch;
+    update({ emotes: {} });
+    try {
+      const packages = await adapter.invoke("interaction_emotes", { generation: account().generation, loggedIn: !!accountMid(account()) });
+      if (version === epoch) update({ emotes: { packages } });
+    } catch (error) {
+      if (version === epoch) update({ emotes: { error: String(error) } });
+    }
   }
   function setPage(key: string, page: Page) {
     update({ pages: { ...read().pages, [key]: page } });
@@ -326,7 +339,7 @@ function createInteractionActions(read: () => State, commit: (next: State) => vo
     try { await adapter.invoke("open_comment_link", { url }); }
     catch { if (version === thread) patchVideo(read().bvid, { error: "无法打开此链接" }); }
   }
-  return { inspect, reset, comments, toggleReplies, load, draft, dialog, closeDialog, write, link };
+  return { inspect, reset, comments, toggleReplies, load, loadEmotes, draft, dialog, closeDialog, write, link };
 }
 
 /** 互动按钮上的数量：稿件的数字加上自己之后的操作；拿不到的为 undefined。 */

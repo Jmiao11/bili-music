@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { prepareTouchPage } from "../../../app/mobile-nav.ts";
 import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
 import { computed, onUnmounted, useTemplateRef, watch } from "vue";
 import { playerSheet } from "../../immersive/player-sheet.ts";
@@ -107,7 +108,7 @@ onUnmounted(() => { stopDrag?.(); slide.set(0); });
             </span>
           </span>
         </div>
-        <DsHit v-if="mobile" label="打开播放页" @click="callbacks.openImmersive()" />
+        <DsHit v-if="mobile" label="打开播放页" @pointerdown="prepareTouchPage($event, 'immersive-player')" @click="callbacks.openImmersive()" />
       </div>
 
       <div class="transport-area">
