@@ -50,7 +50,7 @@ declare namespace CommandContract {
   type QrPollStatus = "waiting" | "scanned" | "authenticated" | "expired" | "restricted" | "error";
   interface QrPollResult { status: QrPollStatus; message: string; account: AccountStatusView | null; }
   interface VideoPage { page: number; cid: number; part: string; durationSeconds: number; videoTitle?: string; }
-  interface SearchVideo { bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; playCount: number | null; pubdate: number | null; }
+  interface SearchVideo { bvid: string; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; playCount: number | null; pubdate: number | null; skipChannel?: boolean; }
   interface SearchStatePage { keyword: string; tids: number; sortMode: string; items: SearchVideo[]; page: number; hasMore: boolean; }
   interface SearchStateHistoryItem { keyword: string; searchedAt: number; }
   interface SavedSearchState { version: number; history: SearchStateHistoryItem[]; lastResult: (SearchStatePage & { savedAt: number }) | null; }

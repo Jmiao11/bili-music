@@ -2,6 +2,7 @@ mod alignment;
 mod lines;
 pub mod match_info;
 mod matching;
+pub(crate) use matching::alternate_recording;
 mod sources;
 pub(crate) mod timing;
 mod traditional;
@@ -611,6 +612,7 @@ fn collection_from_response(
                 duration_seconds: episode.arc.duration.unwrap_or_default(),
                 play_count: episode.arc.stat.and_then(|stat| stat.view),
                 pubdate: episode.arc.pubdate,
+                skip_channel: false,
             })
         })
         .collect();

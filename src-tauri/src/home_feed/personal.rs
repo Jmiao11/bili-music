@@ -81,7 +81,7 @@ fn video(row: &Value, following: bool) -> Option<(u64, Value)> {
 fn music(value: Value) -> Option<RankingTrack> {
     serde_json::from_value::<RelatedVideo>(value)
         .ok()?
-        .into_track()
+        .into_candidate()
         .map(|(track, _)| track)
 }
 
@@ -192,6 +192,8 @@ async fn candidates(
             utf8_percent_encode(offset, NON_ALPHANUMERIC)
         );
     }
+    // 新增过滤放在收集之后，避免为凑满 20 首多翻页或多查详情。
+    result.retain(|track| !crate::search::unsuitable_title(&track.title));
     if following {
         result.sort_by_cached_key(|track| {
             (

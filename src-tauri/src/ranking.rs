@@ -1,4 +1,6 @@
 use crate::guest_playurl::GuestPlayurlClient;
+pub(crate) use crate::search::negative_title;
+use crate::search::{music_division, music_title, unsuitable_title};
 use bilibili_music_core::{BILIBILI_REFERER, DESKTOP_USER_AGENT};
 use reqwest::header::{COOKIE, REFERER, USER_AGENT};
 use serde::{Deserialize, Serialize};
@@ -153,9 +155,11 @@ fn popular_tracks(rows: Vec<RankingV2Item>) -> Vec<RankingTrack> {
     let mut seen = std::collections::HashSet::new();
     rows.into_iter()
         .filter(|r| {
-            r.pid_v2 == Some(1003)
+            r.has_music_evidence()
                 && (MIN_SECONDS..=MAX_SECONDS).contains(&r.duration.unwrap_or(0))
                 && r.is_song()
+                && (r.tnamev2.as_deref() != Some("AI音乐")
+                    || r.title.as_deref().is_some_and(music_title))
         })
         .filter_map(RankingTrack::from_v2)
         .filter(|r| seen.insert(r.bvid.clone()))
@@ -172,14 +176,18 @@ pub(crate) struct RelatedVideo {
 
 impl RelatedVideo {
     pub(crate) fn into_track(self) -> Option<(RankingTrack, u64)> {
+        self.into_candidate()
+            .filter(|(track, _)| !unsuitable_title(&track.title))
+    }
+
+    pub(crate) fn into_candidate(self) -> Option<(RankingTrack, u64)> {
         let row = self.video;
-        let old_music = matches!(
-            self.tid,
-            Some(28 | 29 | 30 | 31 | 59 | 130 | 193 | 243 | 244 | 265 | 266 | 267)
-        );
-        if !(row.pid_v2 == Some(1003) || old_music)
+        let old_music = self
+            .tid
+            .is_some_and(|id| music_division(id.into()) || matches!(id, 243 | 244));
+        if !(old_music || row.has_music_evidence())
             || !(MIN_SECONDS..=MAX_SECONDS).contains(&row.duration.unwrap_or_default())
-            || !row.is_song()
+            || !row.is_candidate()
         {
             return None;
         }
@@ -209,6 +217,11 @@ fn new_track(row: NewSong) -> Option<RankingTrack> {
     let archive = row
         .related_archive
         .filter(|v| v.bvid.as_ref() == Some(&bvid));
+    if row.title.as_deref().is_some_and(unsuitable_title)
+        || archive.as_ref().is_some_and(|v| !v.is_song())
+    {
+        return None;
+    }
     let title = clean_required(row.music_title).unwrap_or_default();
     let artist = clean_required(row.author).unwrap_or_default();
     let music_metadata =
@@ -321,18 +334,19 @@ fn needs_payment(
             .is_some_and(|url| !url.trim().is_empty())
 }
 
-pub(crate) fn negative_title(title: &str) -> bool {
-    crate::search::NEGATIVE_TITLE_WORDS
-        .iter()
-        .any(|word| title.contains(word))
-}
-
 impl RankingV2Item {
     // 只是展示用的附带信息，格式不对就当没有，不能让整份榜单失败。
     fn published(&self) -> Option<u64> {
         self.pubdate.as_ref()?.as_u64().filter(|at| *at > 0)
     }
+    fn has_music_evidence(&self) -> bool {
+        self.pid_v2 == Some(1003) || self.title.as_deref().is_some_and(music_title)
+    }
+
     fn is_song(&self) -> bool {
+        self.is_candidate() && !self.title.as_deref().is_some_and(unsuitable_title)
+    }
+    fn is_candidate(&self) -> bool {
         !needs_payment(&self.rights, &self.redirect_url, &self.is_upower_exclusive)
             && ![self.tname.as_deref(), self.tnamev2.as_deref()]
                 .into_iter()
@@ -420,8 +434,14 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
     #[test]
-    fn rejects_non_music_parent() {
+    fn cross_division_requires_music_evidence_and_still_excludes_scores() {
         assert!(popular_tracks(vec![candidate(1, serde_json::json!({"pid_v2":1008}))]).is_empty());
+        let tracks = popular_tracks(vec![
+            candidate(2, serde_json::json!({"pid_v2":1008,"title":"游戏原声 OST"})),
+            candidate(3, serde_json::json!({"title":"主题曲 乐队总谱"})),
+        ]);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].title, "游戏原声 OST");
     }
     #[test]
     fn filters_both_division_names() {
@@ -436,6 +456,12 @@ mod tests {
     }
     #[test]
     fn filters_negative_titles() {
+        let tracks = popular_tracks(vec![
+            candidate(1, serde_json::json!({"title":"教会我爱 完整版"})),
+            candidate(2, serde_json::json!({"title":"教会我爱 完整版 吉他教程"})),
+        ]);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].title, "教会我爱 完整版");
         for word in crate::search::NEGATIVE_TITLE_WORDS {
             assert!(popular_tracks(vec![candidate(
                 1,

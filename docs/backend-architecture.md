@@ -99,7 +99,7 @@ resolve 内的测试覆盖缓存命中与损坏、guest/auto 分流、取消/非
 
 `ai.rs` 保留 AI 配置、HTTP 鉴权、响应提取与推荐提示词；`ai/protocol.rs` 保留三种 API 的消息/token 结构，按内部请求用途选择可选思考参数。仅推荐调用对已验证的“服务商主机 + 模型”关闭思考：阿里云 qwen3.8-27b 的 Chat 使用 enable_thinking=false，DeepSeek 官方 deepseek-flash 的 Chat 使用 thinking.type=disabled；两家的 Responses 使用 reasoning.effort=none，Anthropic 使用 thinking.type=disabled。未知组合和连接测试保持原请求参数，不从模型名猜测网关能力，不改变已保存配置或自动改写 Base URL。
 
-`ai/recommendation.rs` 是推荐编排入口，开始时建立 75 秒绝对截止时间，包含口味/配置读取的时间核算；意图、全部候选搜索、重排阶段分别最多 20/30/20 秒，均受总剩余时间约束。配置在同一任务内只读一次。搜索仍复用既有 SearchClient/游客身份/WBI，最多五个关键词、三十个真实候选；部分搜索超时保留已得到的候选，重排失败/无效/超时则返回播放量默认顺序。无有效关键词或候选返回错误，不覆盖旧缓存。
+`ai/recommendation.rs` 是推荐编排入口，开始时建立 75 秒绝对截止时间，包含口味/配置读取的时间核算；意图、全部候选搜索、重排阶段分别最多 20/30/20 秒，均受总剩余时间约束。配置在同一任务内只读一次。搜索复用 SearchClient、游客身份和 WBI，最多五个关键词，各取全站第一页。每页先按[发现音乐的规则](design/discover-dashboard.md#推荐来源)筛选并按相关性排序，各页轮流取一条，按 BV 去重，最多三十条。部分搜索超时保留已得到的候选。模型看到 BV、标题、UP 主和时长，只接受候选内的有效 BV 并去重。模型选满十二首时只返回所选，少选时从本地交错列表按序补至十二首，候选不足就少给。重排失败、无效、超时或没有剩余预算时返回整个筛后列表。无有效关键词或候选返回错误，不覆盖旧缓存。
 
 所有等待都在当前 future 内由 timeout_at 截止，超时丢弃实际 HTTP/检索 future，不 spawn 后台重排；HTTP timeout 同时覆盖响应体读取。成功后仍由 discovery command 保存非空推荐，参数、Vec<SearchVideo> 返回与缓存格式不变。同步文件系统阻塞不能由异步计时器强行中止；本地丢弃 future 也不保证服务商取消生成/计费。新推荐日志仅记录阶段、结果、耗时和数量，推荐错误不回显服务端正文。
 

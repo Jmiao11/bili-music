@@ -185,14 +185,6 @@ async fn generate_with_dependencies(
     if baseline.is_empty() {
         return Err(restriction.unwrap_or_else(|| "未能获取推荐候选，请稍后重试。".to_owned()));
     }
-    baseline.sort_by(|left, right| {
-        right
-            .play_count
-            .unwrap_or(0)
-            .cmp(&left.play_count.unwrap_or(0))
-            .then_with(|| left.title.cmp(&right.title))
-    });
-
     let rerank_started = Instant::now();
     if rerank_started >= deadline {
         eprintln!(
@@ -296,6 +288,7 @@ mod tests {
             duration_seconds: 60,
             play_count: Some(plays),
             pubdate: None,
+            skip_channel: false,
         }
     }
     fn fake(searches: Vec<Step<Vec<SearchVideo>>>, order: Step<Vec<String>>) -> Fake {
@@ -424,23 +417,17 @@ mod tests {
     }
 
     #[test]
-    fn partial_ai_order_preserves_play_count_baseline_tail() {
-        for _ in 0..8 {
-            let fake = fake(
-                vec![Step::Ready(Ok(vec![
-                    video("low", 1),
-                    video("z", 8),
-                    video("high", 20),
-                    video("a", 8),
-                ]))],
-                Step::Ready(Ok(vec!["low".into(), "unknown".into(), "low".into()])),
-            );
-            let results = run(&fake, BUDGET).unwrap();
-            assert_eq!(
-                results.iter().map(|v| v.bvid.as_str()).collect::<Vec<_>>(),
-                ["low", "high", "a", "z"]
-            );
-        }
+    fn partial_ai_order_fills_from_interleaved_relevance() {
+        let page = (0..15).map(|n| video(&format!("a{n}"), n)).collect();
+        let fake = fake(
+            vec![Step::Ready(Ok(page)), Step::Ready(Ok(vec![video("b", 0)]))],
+            Step::Ready(Ok(vec!["a7".into(), "unknown".into(), "a7".into()])),
+        );
+        let results = run(&fake, BUDGET).unwrap();
+        assert_eq!(
+            results.iter().map(|v| v.bvid.as_str()).collect::<Vec<_>>(),
+            ["a7", "a0", "b", "a1", "a2", "a3", "a4", "a5", "a6", "a8", "a9", "a10"]
+        );
     }
 
     #[test]
@@ -452,7 +439,7 @@ mod tests {
         let result = run(&fake, budget()).unwrap();
         assert_eq!(
             result.iter().map(|v| v.bvid.as_str()).collect::<Vec<_>>(),
-            ["high", "low"]
+            ["low", "high"]
         );
         assert_eq!(fake.dropped.load(Ordering::SeqCst), 1);
         assert_eq!(fake.rerank_calls.load(Ordering::SeqCst), 1);

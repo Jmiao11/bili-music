@@ -215,6 +215,7 @@ mod tests {
                     duration_seconds: 60,
                     play_count: None,
                     pubdate: None,
+                    skip_channel: false,
                 })
                 .collect(),
             page: number,

@@ -247,6 +247,18 @@ test("recommendation generation translates search restriction errors into the sh
   assert.equal(h.reports[0][2], "SEARCH_TEMPORARILY_RESTRICTED:53");
 });
 
+test("频道只展示可推荐曲目，补搜和翻页仍按原始结果计算", async () => {
+  const h = fixture();
+  h.reply(async () => Array.from({ length: 20 }, (_, i) => ({
+    ...track, bvid: `BV${String(i).padStart(10, "0")}`, skipChannel: i > 0,
+  })));
+  await h.store.actions.discovery.load();
+  const channel = h.store.getState().home.channels.acg;
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual(channel.pages, [2, 1, 1]);
+  assert.deepEqual(channel.tracks.map(row => row.bvid), ["BV0000000000"]);
+});
+
 test("cross-restart channel cache serves fresh data with zero requests and uses SWR on stale restart", async () => {
   let savedChannels: StoredChannelCache | null = null;
   let now = 1_700_000_000_000;

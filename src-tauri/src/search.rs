@@ -14,6 +14,11 @@ use tokio::sync::{OnceCell, RwLock};
 
 #[path = "search/all_mode.rs"]
 mod all_mode;
+pub(crate) use all_mode::{music_division, music_title, unsuitable_title};
+
+pub(crate) fn negative_title(title: &str) -> bool {
+    all_mode::negative_marker(title, "", NEGATIVE_TITLE_WORDS)
+}
 
 pub(crate) const NEGATIVE_TITLE_WORDS: &[&str] = &[
     "教学",
@@ -241,6 +246,8 @@ pub struct SearchVideo {
     pub duration_seconds: u64,
     pub play_count: Option<u64>,
     pub pubdate: Option<u64>,
+    #[serde(skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) skip_channel: bool,
 }
 
 pub(crate) enum SearchAttemptError {
@@ -313,9 +320,16 @@ impl SearchClient {
             self.count(identity, request.source, |counts| counts.cache_hits += 1);
         }
         eprintln!("[search-diag] totals {:?}", self.stats.lock().unwrap());
+        let results = result?.to_vec();
+        if matches!(
+            request.source,
+            SearchSource::Recommendation | SearchSource::Channel
+        ) {
+            return Ok(discovery_page(keyword, results, request.source));
+        }
         Ok(rank_search_response(
             keyword,
-            result?.to_vec(),
+            results,
             request.rerank,
             sort_mode,
         ))
@@ -686,6 +700,7 @@ impl SearchVideo {
             duration_seconds: parse_duration(&raw.duration?)?,
             play_count: raw.play,
             pubdate: raw.pubdate,
+            skip_channel: false,
         })
     }
 }
@@ -953,7 +968,8 @@ const LEARNING_MARKERS: &[&str] = &[
     "总谱",
     "曲谱",
     "鼓谱",
-    "学不会",
+    "学不会？",
+    "学不会?",
     "零基础",
     "0基础",
     "网课",
@@ -1307,6 +1323,58 @@ fn classify_search_content(
     ContentType::Uncertain
 }
 
+// 在原始页缓存之外筛选。频道必须保留原始页长和 BV，供前端判断补搜和翻页。
+fn discovery_page(
+    keyword: &str,
+    mut rows: Vec<RawSearchVideo>,
+    source: SearchSource,
+) -> Vec<SearchVideo> {
+    let channel = source == SearchSource::Channel;
+    let suitable = |row: &RawSearchVideo| {
+        let seconds = row
+            .duration
+            .as_deref()
+            .and_then(parse_duration)
+            .unwrap_or_default();
+        if seconds < crate::ranking::MIN_SECONDS {
+            return false;
+        }
+        let title = clean_title(row.title.as_deref().unwrap_or_default());
+        if unsuitable_title(&title) {
+            return false;
+        }
+        if matches!(row.typename.as_deref(), Some("音乐教学" | "乐评盘点"))
+            || matches!(row.typeid, Some(243 | 244))
+        {
+            return music_title(&title);
+        }
+        let tag = row.tag.as_deref().unwrap_or_default();
+        row.typeid.is_some_and(music_division)
+            || music_title(&title)
+            || (channel && row.typeid.is_none())
+            || (matches!(row.typeid, None | Some(24)) && music_title(tag))
+            || tag.split(',').any(|word| {
+                matches!(
+                    word.trim(),
+                    "游戏音乐" | "动漫音乐" | "游戏原声" | "原声音乐" | "OST" | "VOCALOID"
+                )
+            })
+    };
+    if channel {
+        return rows
+            .into_iter()
+            .filter_map(|row| {
+                let skip_channel = !suitable(&row);
+                let mut video = SearchVideo::from_raw(row)?;
+                video.skip_channel = skip_channel;
+                Some(video)
+            })
+            .collect();
+    }
+    rows.retain(suitable);
+    all_mode::rank(keyword, rows)
+}
+
 fn rank_search_response(
     keyword: &str,
     results: Vec<RawSearchVideo>,
@@ -1316,6 +1384,8 @@ fn rank_search_response(
     if enabled && sort_mode == SortMode::All {
         return all_mode::rank(keyword, results);
     }
+    let query = enabled.then(|| content_text(keyword));
+    let intent = query.as_deref().map(all_mode::Intent::new);
     let mut content_types = Vec::new();
     let items: Vec<_> = results
         .into_iter()
@@ -1325,13 +1395,18 @@ fn rank_search_response(
             let typeid = raw.typeid;
             let typename = raw.typename.take();
             let video = SearchVideo::from_raw(raw)?;
-            if enabled {
-                content_types.push(classify_search_content(
-                    &video,
-                    description.as_deref().unwrap_or_default(),
-                    tag.as_deref().unwrap_or_default(),
-                    typeid,
-                    typename.as_deref().unwrap_or_default(),
+            if let Some(intent) = &intent {
+                let division = typename.as_deref().unwrap_or_default();
+                let penalty = intent.penalty(&content_text(&video.title), typeid, division);
+                content_types.push((
+                    classify_search_content(
+                        &video,
+                        description.as_deref().unwrap_or_default(),
+                        tag.as_deref().unwrap_or_default(),
+                        typeid,
+                        division,
+                    ),
+                    penalty,
                 ));
             }
             Some(video)
@@ -1389,7 +1464,7 @@ fn score_search_results_with_types(
     enabled: bool,
     sort_mode: SortMode,
     penalize_titles: bool,
-    content_types: &[ContentType],
+    content_types: &[(ContentType, f64)],
 ) -> Vec<SearchVideo> {
     #[cfg(debug_assertions)]
     eprintln!("[search-diag] rerank sort_mode={sort_mode:?}");
@@ -1415,10 +1490,10 @@ fn score_search_results_with_types(
             };
             let phrase_match = exact_phrase_match_score(keyword, &normalized_title);
             let original_position = 1.0 - index as f64 / total_items as f64;
-            let penalty = if penalize_titles
-                && NEGATIVE_TITLE_WORDS
-                    .iter()
-                    .any(|word| item.title.contains(word))
+            let penalty = if let Some((_, penalty)) = content_types.get(index) {
+                *penalty
+            } else if penalize_titles
+                && all_mode::negative_marker(&item.title, keyword, NEGATIVE_TITLE_WORDS)
             {
                 0.12
             } else {
@@ -1445,7 +1520,7 @@ fn score_search_results_with_types(
     stable_sort_scored_results(&mut scored);
     if !content_types.is_empty() {
         // Stable grouping preserves each mode's existing score and tie order within a type.
-        scored.sort_by_key(|entry| content_types[entry.original_index].priority(sort_mode));
+        scored.sort_by_key(|entry| content_types[entry.original_index].0.priority(sort_mode));
     }
     #[cfg(debug_assertions)]
     for (final_index, entry) in scored.iter().enumerate() {
@@ -1991,6 +2066,121 @@ mod tests {
     }
 
     #[test]
+    fn search_keeps_versions_and_discovery_skips_non_songs() {
+        let raw = || {
+            [
+                "晴天 动态鼓谱",
+                "晴天 Cover",
+                "晴天 现场",
+                "晴天 伴奏",
+                "晴天 教学",
+                "晴天",
+                "晴天 原声 OST",
+                "晴天 游戏实况",
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, title)| {
+                let mut row = raw_content_item(&format!("BV{i:010}"), title, 200, "");
+                row.typeid = Some(if i >= 6 { 17 } else { 130 });
+                row
+            })
+            .collect()
+        };
+        for (keyword, first) in [
+            ("晴天", "晴天"),
+            ("晴天 翻唱", "晴天 Cover"),
+            ("晴天 现场", "晴天 现场"),
+            ("晴天 伴奏", "晴天 伴奏"),
+            ("晴天 鼓谱", "晴天 动态鼓谱"),
+            ("晴天 教学", "晴天 教学"),
+        ] {
+            let page = rank_search_response(keyword, raw(), true, SortMode::All);
+            assert_eq!(page.len(), 8);
+            assert_eq!(page[0].title, first);
+        }
+        let channel = super::discovery_page("晴天", raw(), super::SearchSource::Channel);
+        assert_eq!(channel.len(), 8);
+        assert_eq!(channel.iter().filter(|r| r.skip_channel).count(), 3);
+        let ai = super::discovery_page("晴天", raw(), super::SearchSource::Recommendation);
+        assert_eq!(ai.len(), 5);
+        assert!(ai.iter().any(|r| r.title == "晴天 原声 OST"));
+        assert!(ai.iter().all(|r| !super::unsuitable_title(&r.title)));
+    }
+
+    #[test]
+    fn song_names_do_not_hide_separate_negative_markers() {
+        let songs = [
+            "学不会 - 林俊杰 官方MV",
+            "Chain Reaction - Diana Ross",
+            "教会我爱 完整版",
+            "八卦 - 南征北战",
+            "林俊杰《学不会》",
+            "学不会 现场",
+            "Diana Ross《Chain Reaction》",
+            "《采访》原曲",
+            "开箱 - 歌手",
+            "歌手《教你》",
+        ];
+        let excluded = [
+            "《学不会》钢琴教学 原曲",
+            "《学不会》动态鼓谱",
+            "Chain Reaction - Diana Ross 官方MV Reaction",
+            "【Reaction】林俊杰《学不会》",
+            "5分钟教会你弹《八卦》",
+            "教你唱《教会我爱》原曲",
+            "歌手采访：官方MV幕后",
+            "新专辑开箱 附原曲",
+            "First Time Reaction - Diana Ross",
+            "Chain Reaction - Diana Ross Reaction",
+        ];
+        let raw = || {
+            songs
+                .iter()
+                .chain(&excluded)
+                .enumerate()
+                .map(|(i, title)| {
+                    let mut row = raw_content_item(&format!("BV{i:010}"), title, 200, "");
+                    row.typeid = Some(130);
+                    row
+                })
+                .collect()
+        };
+        let channel = super::discovery_page("音乐", raw(), super::SearchSource::Channel);
+        for (i, video) in channel.iter().enumerate() {
+            assert_eq!(video.skip_channel, i >= songs.len(), "{}", video.title);
+        }
+        let ai = super::discovery_page("音乐", raw(), super::SearchSource::Recommendation);
+        assert_eq!(ai.len(), songs.len());
+        assert!(ai.iter().all(|v| songs.contains(&v.title.as_str())));
+        for mode in [SortMode::All, SortMode::Single] {
+            let rows = [
+                excluded[0],
+                excluded[1],
+                excluded[3],
+                songs[0],
+                "学不会 现场",
+            ]
+            .iter()
+            .enumerate()
+            .map(|(i, title)| raw_content_item(&format!("BV{i:010}"), title, 200, ""))
+            .collect();
+            let ranked = rank_search_response("学不会", rows, true, mode);
+            assert_eq!(ranked[0].title, songs[0], "{mode:?}");
+            assert_eq!(ranked[1].title, "学不会 现场", "{mode:?}");
+        }
+        let reaction = super::all_mode::Intent::new("chain reaction");
+        assert_eq!(
+            reaction.penalty("chain reaction - diana ross", None, ""),
+            0.0
+        );
+        assert!(reaction.penalty("chain reaction - diana ross reaction", None, "") > 0.0);
+        let intent = super::all_mode::Intent::new("歌手 新专辑开箱");
+        assert_eq!(intent.penalty("歌手新专辑开箱", None, ""), 0.0);
+        assert!(intent.penalty("歌手新专辑开箱 采访", None, "") > 0.0);
+    }
+
+    #[test]
     fn recognizes_one_track_loop_without_swallowing_compilations() {
         let classify = |title, duration| {
             classify_search_content(
@@ -2164,6 +2354,7 @@ mod tests {
             duration_seconds,
             play_count: None,
             pubdate: None,
+            skip_channel: false,
         }
     }
 

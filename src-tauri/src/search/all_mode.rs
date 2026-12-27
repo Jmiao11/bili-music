@@ -1,10 +1,11 @@
 use super::{duration_score, fold_math_latin, keyword_containment, RawSearchVideo, SearchVideo};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Format {
     Loop,
     Collection,
     Teach,
+    Sheet,
     Piano,
     Guitar,
     Cover,
@@ -14,6 +15,29 @@ enum Format {
     Backing,
     Quality,
 }
+
+const SHEET: &[&str] = &[
+    "tab谱",
+    "tab譜",
+    "贝斯谱",
+    "笛谱",
+    "附谱",
+    "动态谱",
+    "谱面",
+    "旋律谱",
+    "鼓谱",
+    "总谱",
+    "简谱",
+    "曲谱",
+    "吉他谱",
+    "五线谱",
+    "六线谱",
+    "乐谱",
+    "扒谱",
+    "指弹谱",
+    "管谱",
+    "琴谱",
+];
 
 const FORMATS: &[(Format, &[&str])] = &[
     (
@@ -28,13 +52,14 @@ const FORMATS: &[(Format, &[&str])] = &[
         Format::Teach,
         &["教程", "教学", "乐评", "解说", "解析", "讲解"],
     ),
+    (Format::Sheet, SHEET),
     (Format::Piano, &["钢琴版", "钢琴"]),
     (Format::Guitar, &["吉他"]),
-    (Format::Cover, &["女声翻唱", "翻唱"]),
+    (Format::Cover, &["女声翻唱", "翻唱", "翻弹", "弹唱"]),
     (Format::Female, &["女声"]),
-    (Format::Live, &["现场"]),
+    (Format::Live, &["现场版", "现场", "演唱会", "音乐会"]),
     (Format::Instrumental, &["纯音乐"]),
-    (Format::Backing, &["伴奏"]),
+    (Format::Backing, &["伴奏版", "伴奏"]),
     (Format::Quality, &["无损"]),
 ];
 
@@ -76,7 +101,7 @@ fn has(text: &str, literals: &[&str]) -> bool {
 }
 
 fn word_char(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
+    ch.is_ascii_alphanumeric() || ch == '_'
 }
 
 fn word_at(text: &str, index: usize, word: &str) -> Option<usize> {
@@ -165,46 +190,126 @@ fn after_within(text: &str, first: &str, limit: usize, second: impl Fn(&str) -> 
         .any(|(index, _)| starts_within(&text[index + first.len()..], limit, &second))
 }
 
-fn teach(text: &str) -> bool {
-    has(
-        text,
-        &[
-            "教学",
-            "教程",
-            "保姆级",
-            "教会",
-            "一节课",
-            "怎么学",
-            "如何弹",
-            "带练",
-            "讲解",
-            "学不会",
-            "学唱",
-            "和声分析",
-            "曲式分析",
-            "乐评",
-            "锐评",
-            "音高测量",
-            "逐帧拆解",
-            "编曲解析",
-        ],
-    ) || text.match_indices("零基础").any(|(i, key)| {
-        ["也能", "入门", "学", "自学"]
-            .iter()
-            .any(|suffix| text[i + key.len()..].starts_with(suffix))
-    }) || text.lines().any(|line| {
-        ["原速", "指法"].iter().any(|key| {
-            line.split_once(key)
-                .is_some_and(|(_, rest)| rest.contains("慢速"))
+// 只豁免落在曲名中的那一次命中，曲名之外的教学、曲谱和 Reaction 仍单独判断。
+fn song_use(text: &str, i: usize, marker: &str) -> bool {
+    let left = text[..i].trim_end();
+    let right = text[i + marker.len()..].trim_start();
+    let quoted = left.ends_with(['《', '「', '『']) && right.starts_with(['》', '」', '』']);
+    let separator = ['-', '–', '—'];
+    if marker == "reaction" {
+        if word_at(text, i, marker).is_none() {
+            return true;
+        }
+        // 英文多词曲名允许以 Reaction 结尾，单独的标签或 MV Reaction 仍过滤。
+        let prefix = left
+            .rsplit(['-', '–', '—', '《', '「', '『'])
+            .next()
+            .unwrap()
+            .trim();
+        return quoted
+            || (!prefix.is_empty()
+                && prefix.chars().all(|c| c.is_ascii_alphabetic() || c == ' ')
+                && !has(prefix, &["first time", "music video"])
+                && !word(prefix, "mv")
+                && !left.contains("reaction")
+                && (right.starts_with(separator)
+                    || right.starts_with(['》', '」', '』'])
+                    || (left.contains(separator)
+                        && (right.is_empty() || right.starts_with("(official")))));
+    }
+    if marker == "教会"
+        && right
+            .strip_prefix('我')
+            .is_some_and(|rest| !rest.starts_with(['弹', '唱', '学']))
+    {
+        return true;
+    }
+    quoted
+        || (left.is_empty() || left.ends_with(separator))
+            && (right.is_empty()
+                || right.starts_with(separator)
+                || right.starts_with("完整版")
+                || (marker == "学不会"
+                    && matches!(right, "现场" | "翻唱" | "伴奏" | "演唱" | "mv" | "官方mv")))
+}
+
+pub(super) fn negative_marker(text: &str, query: &str, markers: &[&str]) -> bool {
+    markers.iter().any(|&marker| {
+        text.match_indices(marker).any(|(i, _)| {
+            // 同名歌曲后面还可能另加一次 Reaction 标签。
+            if query.contains(marker)
+                && text.matches(marker).count() <= query.matches(marker).count()
+            {
+                return false;
+            }
+            match marker {
+                "解析" => !text[..i].ends_with('高'),
+                "学不会" | "教会" | "教你" | "八卦" | "采访" | "开箱" | "reaction" => {
+                    !song_use(text, i, marker)
+                }
+                _ => true,
+            }
         })
     })
 }
 
-fn nonmusic(text: &str) -> bool {
-    has(
+fn teach(text: &str, query: &str) -> bool {
+    negative_marker(text, query, super::NEGATIVE_TITLE_WORDS)
+        || negative_marker(
+            text,
+            query,
+            &[
+                "零基础也能",
+                "零基础学",
+                "零基础自学",
+                "乐理课",
+                "怎么学",
+                "教你",
+                "如何弹",
+                "带练",
+                "学不会",
+                "学唱",
+                "和声分析",
+                "曲式分析",
+                "锐评",
+                "音高测量",
+                "音高完整测量",
+                "逐帧拆解",
+            ],
+        )
+        || text.lines().any(|line| {
+            ["原速", "指法"].iter().any(|key| {
+                line.split_once(key)
+                    .is_some_and(|(_, rest)| rest.contains("慢速"))
+                    && !(query.contains(key) && query.contains("慢速"))
+            })
+        })
+}
+
+fn nonmusic(text: &str, query: &str) -> bool {
+    negative_marker(
         text,
+        query,
         &[
             "酥饼",
+            "reaction",
+            "听后感",
+            "热度排行",
+            "前瞻",
+            "乐器测评",
+            "歌曲盘点",
+            "采访",
+            "幕后花絮",
+            "游戏实况",
+            "游戏攻略",
+            "游戏流程",
+            "拍摄花絮",
+            "通关攻略",
+            "剧情分析",
+            "剧情向剪辑",
+            "抽卡记录",
+            "开箱",
+            "搞笑配音",
             "游戏解说",
             "统计截止",
             "粉红噪音",
@@ -218,9 +323,57 @@ fn nonmusic(text: &str) -> bool {
             "萌新回忆录",
         ],
     ) || text.lines().any(|line| {
-        line.split_once("盘点")
-            .is_some_and(|(_, rest)| has(rest, &["播放量", "观看次数"]))
+        line.split_once("盘点").is_some_and(|(_, rest)| {
+            ["播放量", "观看次数"].iter().any(|word| {
+                rest.contains(word) && !(query.contains("盘点") && query.contains(word))
+            })
+        })
     })
+}
+
+pub(crate) fn unsuitable_title(title: &str) -> bool {
+    let text = title.to_ascii_lowercase();
+    teach(&text, "") || nonmusic(&text, "") || has(&text, SHEET)
+}
+
+pub(crate) fn music_division(id: u64) -> bool {
+    matches!(id, 28 | 29 | 30 | 31 | 59 | 130 | 193 | 265 | 266 | 267)
+}
+
+pub(crate) fn music_title(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    has(
+        &text,
+        &[
+            "游戏音乐",
+            "动漫音乐",
+            "原声",
+            "印象曲",
+            "ep合集",
+            "原曲",
+            "伴奏",
+            "主题曲",
+            "片头曲",
+            "片尾曲",
+            "插曲",
+            "配乐",
+            "音乐视频",
+            "歌词",
+            "翻唱",
+            "演奏",
+            "纯音乐",
+            "原创曲",
+            "vocaloid",
+            "soundtrack",
+        ],
+    ) || text
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|word| {
+            matches!(
+                word,
+                "ep" | "ost" | "bgm" | "mv" | "mad" | "amv" | "op" | "ed" | "cover" | "lyrics"
+            )
+        })
 }
 
 fn format_matches(format: Format, text: &str) -> bool {
@@ -257,10 +410,16 @@ fn format_matches(format: Format, text: &str) -> bool {
                             .is_some_and(|rest| numbered_prefix(rest.trim_start(), "p").is_some())
                 })
         }
-        Format::Teach => teach(text) || has(text, &["解说", "测评", "分析"]),
+        Format::Teach => teach(text, "") || has(text, &["测评", "分析"]),
+        Format::Sheet => has(text, SHEET),
         Format::Piano => has(text, &["钢琴", "piano", "键盘"]),
         Format::Guitar => has(text, &["吉他", "指弹"]) || word(text, "guitar"),
-        Format::Cover => has(text, &["翻唱", "弹唱", "歌切", "女声版"]) || word(text, "cover"),
+        Format::Cover => {
+            has(
+                text,
+                &["翻唱", "翻弹", "弹唱", "歌切", "女声版", "歌ってみた"],
+            ) || word(text, "cover")
+        }
         Format::Female => has(text, &["女声", "女版", "甜美女音"]),
         Format::Live => {
             has(
@@ -286,7 +445,7 @@ fn format_matches(format: Format, text: &str) -> bool {
             ) || word(text, "bgm")
         }
         Format::Backing => {
-            has(text, &["伴奏", "和声", "karaoke", "卡拉ok"])
+            (!text.contains("无伴奏") && has(text, &["伴奏", "karaoke", "卡拉ok"]))
                 || word(text, "mmo")
                 || word(text, "mm0")
         }
@@ -315,7 +474,8 @@ fn single_character_phrase(display: &str, core: &str) -> bool {
                 .chars()
                 .next()
                 .is_some_and(|ch| "》」』】])".contains(ch) || ch.is_whitespace());
-        let beginning = before.is_empty() || before.trim_end().ends_with(['-', '–', '—']);
+        let beginning =
+            before.is_empty() || before.trim_end().ends_with(['-', '–', '—', '】', ']']);
         let after = after.trim_start();
         delimited
             || (beginning
@@ -413,6 +573,77 @@ fn format_score(
     hit
 }
 
+pub(super) struct Intent<'a> {
+    query: &'a str,
+    flags: Vec<Format>,
+    prefer_original: bool,
+}
+
+impl<'a> Intent<'a> {
+    pub(super) fn new(query: &'a str) -> Self {
+        let flags: Vec<_> = FORMATS
+            .iter()
+            .filter_map(|&(format, literals)| {
+                query
+                    .char_indices()
+                    .any(|(i, _)| query_marker(format, query, i, literals).is_some())
+                    .then_some(format)
+            })
+            .collect();
+        let prefer_original = flags.iter().all(|f| matches!(f, Format::Quality))
+            && !crate::lyrics::alternate_recording(query);
+        Self {
+            query,
+            flags,
+            prefer_original,
+        }
+    }
+
+    pub(super) fn penalty(&self, title: &str, id: Option<u64>, division: &str) -> f64 {
+        if nonmusic(title, self.query)
+            || (!self.flags.contains(&Format::Sheet)
+                && !self.flags.contains(&Format::Teach)
+                && (has(title, SHEET) || teach(title, self.query)))
+        {
+            return 0.35;
+        }
+        // 有明确版本时让标题证据优先，分区可能标错。
+        if self.flags.is_empty() {
+            if matches!(id, Some(243 | 244)) || matches!(division, "音乐教学" | "乐评盘点")
+            {
+                return 0.18;
+            }
+            if id.is_some_and(|id| !music_division(id) && id != 24) && !music_title(title) {
+                return 0.13;
+            }
+        }
+        if self.prefer_original {
+            if crate::lyrics::alternate_recording(title)
+                || negative_marker(
+                    title,
+                    self.query,
+                    &[
+                        "弹唱",
+                        "指弹",
+                        "女声版",
+                        "男声版",
+                        "饭拍",
+                        "改编版",
+                        "纯音乐版",
+                        "串烧",
+                    ],
+                )
+            {
+                return 0.10;
+            }
+            if matches!(id, Some(29 | 31 | 59)) {
+                return 0.06;
+            }
+        }
+        0.0
+    }
+}
+
 pub(super) fn rank(keyword: &str, raw: Vec<RawSearchVideo>) -> Vec<SearchVideo> {
     let entries: Vec<_> = raw
         .into_iter()
@@ -420,24 +651,20 @@ pub(super) fn rank(keyword: &str, raw: Vec<RawSearchVideo>) -> Vec<SearchVideo> 
             let tag = item.tag.take();
             let description = item.description.take();
             let typeid = item.typeid;
-            SearchVideo::from_raw(item).map(|video| (video, tag, description, typeid))
+            let division = item.typename.take().unwrap_or_default();
+            SearchVideo::from_raw(item).map(|video| (video, tag, description, typeid, division))
         })
         .collect();
     #[cfg(debug_assertions)]
     eprintln!("[search-diag] filtered result count={}", entries.len());
     let query = flat(keyword);
-    let flags: Vec<_> = FORMATS
-        .iter()
-        .filter_map(|&(format, literals)| {
-            query
-                .char_indices()
-                .any(|(i, _)| query_marker(format, &query, i, literals).is_some())
-                .then_some(format)
-        })
-        .collect();
+    let intent = Intent::new(&query);
+    let flags = &intent.flags;
     let mut core_text = query.clone();
     for &(format, literals) in FORMATS {
-        core_text = strip_marker(format, &core_text, literals);
+        if flags.contains(&format) {
+            core_text = strip_marker(format, &core_text, literals);
+        }
     }
     let mut terms: Vec<_> = core_text
         .split_whitespace()
@@ -451,24 +678,38 @@ pub(super) fn rank(keyword: &str, raw: Vec<RawSearchVideo>) -> Vec<SearchVideo> 
     let long = flags
         .iter()
         .any(|f| matches!(f, Format::Collection | Format::Loop | Format::Instrumental));
-    let teaching = flags.iter().any(|f| matches!(f, Format::Teach));
-    let live = flags.iter().any(|f| matches!(f, Format::Live));
-    let cover = flags.iter().any(|f| matches!(f, Format::Cover));
+    let live = flags.contains(&Format::Live);
+    let cover = flags.contains(&Format::Cover);
     let total = entries.len() as f64;
     let mut scored: Vec<_> = entries
         .into_iter()
         .enumerate()
-        .map(|(index, (video, tag, description, typeid))| {
+        .map(|(index, (video, tag, description, typeid, division))| {
             let display = flat(&video.title);
             let title = alphanumeric(&display);
-            let tag = flat(tag.as_deref().unwrap_or_default());
-            let desc = flat(description.as_deref().unwrap_or_default());
-            let metadata = alphanumeric(&tag) + &alphanumeric(&desc);
+            let description = description.as_deref().unwrap_or_default();
             let term_hit = terms
                 .iter()
                 .filter(|term| title.contains(term.as_str()))
                 .count() as f64
                 / terms.len() as f64;
+            // 标题命中且没指定版本时，不必再扫描标签和整段歌词。
+            let tag = if term_hit < 0.6 || !flags.is_empty() {
+                flat(tag.as_deref().unwrap_or_default())
+            } else {
+                String::new()
+            };
+            let desc = if term_hit < 0.6 {
+                flat(description)
+            } else if flags.is_empty() {
+                String::new()
+            } else {
+                flat(first_chars(description, 200))
+            };
+            let metadata_only = term_hit < 0.6 && {
+                let metadata = alphanumeric(&tag) + &alphanumeric(&desc);
+                terms.iter().any(|term| metadata.contains(term))
+            };
             let title_strength = if core.chars().count() == 1 {
                 f64::from(single_character_phrase(&display, &core))
             } else {
@@ -489,18 +730,23 @@ pub(super) fn rank(keyword: &str, raw: Vec<RawSearchVideo>) -> Vec<SearchVideo> 
                     )
                 })) / flags.len() as f64
             };
+            // 歌名和歌手可以前后互换，完整命中的词项不因拼接处缺一个二元组扣分。
+            let containment = if terms.len() > 1 && term_hit == 1.0 {
+                1.0
+            } else {
+                keyword_containment(&core, &title)
+            };
             let features = [
-                keyword_containment(&core, &title),
+                containment,
                 title_strength,
                 duration_score(video.duration_seconds, long),
                 1.0 - index as f64 / total,
                 modifier,
-                -f64::from(term_hit < 0.6 && terms.iter().any(|term| metadata.contains(term))),
-                -f64::from(teach(&display) && !teaching),
-                -f64::from(nonmusic(&display)),
+                -f64::from(metadata_only),
+                -intent.penalty(&display, typeid, &division),
                 f64::from((live && typeid == Some(29)) || (cover && typeid == Some(31))),
             ];
-            let weights = [0.55, 0.15, 0.20, 0.10, 0.25, 0.10, 0.12, 0.08, 0.05];
+            let weights = [0.55, 0.15, 0.20, 0.10, 0.25, 0.10, 1.0, 0.05];
             let score = sum_scores(
                 features
                     .into_iter()

@@ -92,6 +92,7 @@ fn reviewed_offline_search_rankings() {
                 thumbnail_url: String::new(),
                 play_count: None,
                 pubdate: None,
+                skip_channel: false,
             });
         }
         let raw = ids(&videos);
@@ -442,7 +443,7 @@ fn content_modes_meet_offline_acceptance() {
 }
 
 #[test]
-fn all_mode_matches_frozen_b_on_94_queries() {
+fn all_mode_improves_relevance_on_94_queries() {
     let fixture = evaluation_fixture();
     let history = fixture
         .legacy_queries
@@ -452,6 +453,7 @@ fn all_mode_matches_frozen_b_on_94_queries() {
     assert_eq!(fixture.all_mode_orders.len(), 94);
     assert_eq!(queries.clone().count(), 94);
     let mut totals = [[[0.0; 3]; 2]; 3];
+    let mut irrelevant = [0; 2];
     let mut protected_count = 0;
     let mut new_video_count = 0;
     for (index, (query, order)) in queries.zip(&fixture.all_mode_orders).enumerate() {
@@ -463,17 +465,17 @@ fn all_mode_matches_frozen_b_on_94_queries() {
             .iter()
             .map(|item| (item.raw_rank, item))
             .collect();
-        let expected: Vec<_> = order
-            .ranks
+        let current: Vec<_> = actual
             .iter()
-            .map(|rank| by_rank[rank].bvid.as_str())
+            .map(|video| {
+                query
+                    .items
+                    .iter()
+                    .find(|item| item.bvid == video.bvid)
+                    .unwrap()
+                    .raw_rank
+            })
             .collect();
-        assert_eq!(
-            ids(&actual),
-            expected,
-            "frozen B order changed for {}",
-            query.keyword
-        );
         let mut originals: Vec<_> = query.items.iter().map(|row| row.bvid.as_str()).collect();
         originals.sort_unstable();
         for mode in [SortMode::All, SortMode::Single, SortMode::Collection] {
@@ -488,6 +490,13 @@ fn all_mode_matches_frozen_b_on_94_queries() {
                 .as_ref()
                 .map_or(by_rank[&rank].relevance, |values| values[rank - 1])
         };
+        for (count, ranks) in irrelevant.iter_mut().zip([&order.ranks, &current]) {
+            *count += ranks
+                .iter()
+                .take(5)
+                .filter(|&&rank| relevance(rank) == 0)
+                .count();
+        }
         let dcg = |grades: &[usize]| {
             grades
                 .iter()
@@ -503,7 +512,7 @@ fn all_mode_matches_frozen_b_on_94_queries() {
         let protected = matches!(order.id.as_str(), "o05" | "o38" | "o39" | "o40");
         new_video_count += if new { query.items.len() } else { 0 };
         protected_count += usize::from(protected);
-        for (method, ranks) in [&order.prior_ranks, &order.ranks].into_iter().enumerate() {
+        for (method, ranks) in [&order.prior_ranks, &current].into_iter().enumerate() {
             let grades: Vec<_> = ranks.iter().copied().map(relevance).collect();
             let metrics = [
                 f64::from(grades.first() == Some(&2)),
@@ -519,6 +528,7 @@ fn all_mode_matches_frozen_b_on_94_queries() {
             }
         }
     }
+    assert!(irrelevant[1] * 2 <= irrelevant[0], "{irrelevant:?}");
     assert_eq!(new_video_count, 414);
     assert_eq!(protected_count, 4);
     let [new, combined, protected] =
@@ -558,7 +568,7 @@ fn all_mode_b_legacy_listening_benchmark() {
                 .count();
         }
     }
-    assert_eq!(hits, [370, 700]);
+    assert_eq!(hits, [385, 700]);
 }
 
 #[test]

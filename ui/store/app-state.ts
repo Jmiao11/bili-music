@@ -245,10 +245,10 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           const key = row?.bvid?.trim().toLowerCase();
           if (!key || seen.has(key)) continue;
           seen.add(key);
-          tracks.push(normalizeTrack(row));
+          if (!row.skipChannel) tracks.push(normalizeTrack(row));
         }
       }
-      return tracks;
+      return { tracks, received: seen.size - base.length };
     }
     function patchChannel(id: ChannelId, fields: Partial<HomeSnapshot["channels"][ChannelId]>) {
       const { channels } = home();
@@ -281,10 +281,10 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       const batches: CommandContract.SearchVideo[][] = [];
       let midRestriction = 0;
       try {
-        // 每次通常只请求一个关键词，从翻页最少的开始轮换。新曲目不足两批预览时才继续下一个，切走频道或受限时停止。
+        // 按过滤前新增的 BV 数判断是否补搜，避免跳过不适合推荐的曲目后增加请求。
         for (const index of queue) {
           if (batches.length > 0) {
-            if (home().channel !== id || mergeChannelBatches(base, batches).length - base.length >= CHANNEL_MIN_NEW_TRACKS) break;
+            if (home().channel !== id || mergeChannelBatches(base, batches).received >= CHANNEL_MIN_NEW_TRACKS) break;
             const restricted = searchCooldown.remaining();
             if (restricted > 0) { midRestriction = restricted; break; }
           }
@@ -298,15 +298,15 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           pages[index] = rows.length >= 20 ? pages[index] + 1 : 0;
         }
         if (midRestriction > 0) {
-          const partial = !append && previous.tracks.length === 0 && batches.length > 0 ? mergeChannelBatches([], batches) : null;
+          const partial = !append && previous.tracks.length === 0 && batches.length > 0 ? mergeChannelBatches([], batches).tracks : null;
           patchChannel(id, {
             ...(partial ? { tracks: partial, pages } : {}),
             busy: false, retry, retryOffset, error: searchRestrictionMessage(midRestriction),
           });
           return;
         }
-        const tracks = mergeChannelBatches(base, batches);
-        if (append && batches.length === queue.length && tracks.length === base.length) pages.fill(0);
+        const { tracks, received } = mergeChannelBatches(base, batches);
+        if (append && batches.length === queue.length && received === 0) pages.fill(0);
         patchChannel(id, {
           tracks, pages, busy: false, fetchedAt: append ? previous.fetchedAt : clock(),
           offset: append ? retryOffset ?? previous.offset : 0, retryOffset: undefined,
@@ -315,7 +315,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       } catch (error) {
         const seconds = searchRestrictionSeconds(error);
         const effective = seconds !== null ? searchCooldown.restrict(seconds) : null;
-        const partial = !append && previous.tracks.length === 0 && batches.length > 0 ? mergeChannelBatches([], batches) : null;
+        const partial = !append && previous.tracks.length === 0 && batches.length > 0 ? mergeChannelBatches([], batches).tracks : null;
         patchChannel(id, {
           ...(partial ? { tracks: partial, pages } : {}),
           busy: false, retry, retryOffset, error: effective !== null ? searchRestrictionMessage(effective) : "频道加载失败，请重试",

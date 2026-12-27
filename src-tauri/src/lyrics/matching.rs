@@ -510,6 +510,15 @@ fn speed_marker(value: &str) -> Option<(std::ops::Range<usize>, f64)> {
     None
 }
 
+// 搜索传入已折叠的标题。只比较会改变演唱或演奏的标记，忽略语种和音质。
+pub(crate) fn alternate_recording(text: &str) -> bool {
+    const ALTERNATE: u32 =
+        STRONG_VERSION_TAGS | TAG_BACKING | TAG_PIANO | TAG_GUITAR | TAG_ACOUSTIC;
+    VERSION_GROUPS.iter().any(|(tag, markers)| {
+        tag & ALTERNATE != 0 && markers.iter().any(|marker| contains_marker(text, marker))
+    })
+}
+
 pub(super) fn version_tags(value: &str) -> u32 {
     let folded = fold_text(value);
     let mut tags = 0_u32;
