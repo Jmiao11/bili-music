@@ -19,10 +19,12 @@ import { createDanmakuActions, initialDanmakuState } from "../features/danmaku/d
 import { createVideoActions, initialVideoState } from "../features/video/video-state.ts";
 import { createStateStore } from "./state-store.ts";
 import type { DeepReadonly, StoreOptions } from "./state-store.ts";
-import { normalizeTrack } from "../shared/track-utils.ts";
+import { normalizeTrack, songArtist } from "../shared/track-utils.ts";
+import { parseTimestampMs } from "../shared/timestamp.ts";
 import { createSearchActions, createSearchCooldown, DEFAULT_MUSIC_TIDS, initialSearchState, searchRestrictionMessage, searchRestrictionSeconds } from "../features/search/search-state.ts";
 import { createHeaderSearchActions, initialHeaderSearch } from "../features/search/header-search-state.ts";
 import { createLibraryActions, initialLibraryState } from "../features/library/library-state.ts";
+import { knownSongs, owns, type KnownSongs } from "../features/library/library-entry.ts";
 import { createCollectionActions, initialCollectionState } from "../features/collections/collection-state.ts";
 import type { LibraryCommand } from "../features/library/library-state.ts";
 
@@ -86,6 +88,7 @@ type HomeState = {
   channelDetail: boolean;
   recommendationOffset: number;
   spotlightBvid: string;
+  known: KnownSongs;
   /** 本次运行里播放失败的视频（BV 小写），首页不再推荐。 */
   unplayable: ReadonlySet<string>;
   feed: Record<FeedSource | "following", FeedView>;
@@ -182,6 +185,7 @@ function isHomePopular(home: HomeSnapshot): boolean {
 function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreOptions = {}) {
   const initial: { interactions: ReturnType<typeof initialInteractions>; account: ReturnType<typeof initialAccountState>; recent: ReturnType<typeof initialRecentState>; lyricsDisplay: ReturnType<typeof initialLyricsDisplayState>; playbackMessages: ReturnType<typeof initialPlaybackMessagesState>; playbackSession: PlaybackSessionState; playbackRequest: PlaybackRequestState; playbackQueue: ReturnType<typeof initialPlaybackQueueState>; playbackDisplay: ReturnType<typeof initialPlaybackDisplayState>; playbackSettings: ReturnType<typeof initialPlaybackSettingsState>; settings: ReturnType<typeof initialSettingsState>; pages: ReturnType<typeof initialPagesState>; home: HomeState; header: ReturnType<typeof initialHeaderSearch>; search: ReturnType<typeof initialSearchState>; library: ReturnType<typeof initialLibraryState>; collection: ReturnType<typeof initialCollectionState>; video: ReturnType<typeof initialVideoState>; danmaku: ReturnType<typeof initialDanmakuState>; stage: ReturnType<typeof initialStageState> } = { stage: initialStageState(), danmaku: initialDanmakuState(), video: initialVideoState(), interactions: initialInteractions(), account: initialAccountState(), recent: initialRecentState(), lyricsDisplay: initialLyricsDisplayState(), playbackMessages: initialPlaybackMessagesState(), collection: initialCollectionState(), home: {
     channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "", unplayable: new Set<string>(),
+    known: { videos: new Set(), recordings: new Set(), artists: new Set() },
     channels: hydrateChannels(adapter),
     update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "" },
     following: [], feed: {following: emptyFeed(),ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
@@ -192,6 +196,17 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
   return createStateStore(initial, (getState, commit) => {
     let recommendationRequestVersion = 0;
     const home = () => getState().home;
+    // 只在进入、刷新或首次读到资料库时重算，喜欢和播放不会改变眼前这一批。
+    function withKnownSongs({ home, library, recent }: ReturnType<typeof getState>, now = recent.now) {
+      const known = knownSongs(library, recent.items.filter(track => {
+        const played = parseTimestampMs(track.lastPlayedAt);
+        return track.count >= 3 || played !== null && played <= now && now - played <= 7 * 86400000;
+      }));
+      for (const track of recent.items) known.artists.add(songArtist(track).trim().toLowerCase());
+      const unseen = (tracks: HomeSnapshot["ranking"]) => tracks.some(t => owns(known, t))
+        ? tracks.filter(t => !owns(known, t)) : tracks;
+      return { ...home, known, forYou: unseen(home.forYou), recommendations: unseen(home.recommendations) };
+    }
     const update = (fields: Partial<HomeSnapshot>, view: Partial<HomeSnapshot["view"]> = {}) => {
       const current = getState();
       commit({ ...current, home: { ...current.home, ...fields, view: Object.keys(view).length ? { ...current.home.view, ...view } : current.home.view } });
@@ -441,7 +456,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           ...(isForYou ? {
             forYouAvailable: reply.available === true,
             forYouNoSeedsDate: section.noSeedsDate ?? "",
-            ...(accountIdentity(getState().account) || section.fetchedAt !== previous.fetchedAt ? { forYou: section.items.map(normalizeTrack), forYouSeeds: section.seeds ?? [] } : {}),
+            ...(accountIdentity(getState().account) || section.fetchedAt !== previous.fetchedAt ? { forYou: section.items.filter(t => !owns(home().known, t)).map(normalizeTrack), forYouSeeds: section.seeds ?? [] } : {}),
           } : {}),
           ...(isRanking ? { ranking, loaded: true, loading: false, error: ranking.length ? "" : notice } : {}),
         }, {
@@ -467,6 +482,10 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       const start = clock();
       if (forceRefresh && (cooldownUntil > start || Object.values(home().feed).some(section => section.busy))) return;
       const mode = cacheOnly ? "cache" : forceRefresh ? "refresh" : "auto";
+      if (home().loaded ? !cacheOnly : getState().library.view.rowsVersion !== null || getState().recent.items.length) {
+        const refreshed = withKnownSongs(getState(), start);
+        update(refreshed.feed.ranking.date === localDate(start) ? refreshed : { ...refreshed, spotlightBvid: "", recommendationOffset: 0 });
+      }
       const sources: FeedSource[] = isHomePopular(home()) ? ["ranking", "newSongs", "forYou"] : ["ranking", "newSongs"];
       const requests = sources.map(source => loadSection(source, mode, start));
       if (forceRefresh && accountIdentity(getState().account)) requests.push(loadFollowing("refresh"));
@@ -483,7 +502,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       });
       try {
         const saved = await adapter.invoke("get_saved_recommendations");
-        const recommendations = saved.items.map(normalizeTrack);
+        const recommendations = saved.items.filter(t => !owns(home().known, t)).map(normalizeTrack);
         if (version !== recommendationRequestVersion) return;
         update({ recommendations, generatedAt: saved.generated_at * 1000, description: saved.description ?? "", recommendationLoaded: true, recommendationLoading: false }, {
           status: recommendations.length > 0 ? `已加载 ${recommendations.length} 首上次推荐。` : "点击「生成推荐」获取你的专属推荐",
@@ -643,7 +662,11 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         view: view.section === "following" ? { ...view, section: null } : view,
       } });
     }, adapter);
-    const recent = createRecentActions(() => getState().recent, next => commit({ ...getState(), recent: next }), adapter);
+    const recent = createRecentActions(() => getState().recent, next => {
+      const current = getState(), state = { ...current, recent: next };
+      commit(current.home.aiHasKey !== null && !current.recent.items.length && next.items.length
+        ? { ...state, home: withKnownSongs(state) } : state);
+    }, adapter);
     const lyricsDisplay = createLyricsDisplayActions(() => getState().lyricsDisplay, next => commit({ ...getState(), lyricsDisplay: next }));
     const playbackSession = createPlaybackSessionActions(() => getState().playbackSession, next => commit({ ...getState(), playbackSession: next }));
     const playbackRequest = createPlaybackRequestActions(() => getState().playbackRequest, next => commit({ ...getState(), playbackRequest: next }));
@@ -668,6 +691,8 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     const library = createLibraryActions(() => getState().library, (next, disabledResult) => {
       const current = getState();
       commit({ ...current, library: next,
+        ...(current.home.aiHasKey !== null && current.library.view.rowsVersion === null && next.view.rowsVersion !== null
+          ? { home: withKnownSongs({ ...current, library: next }) } : {}),
         playbackMessages: next.view.playbackVersion !== current.library.view.playbackVersion && next.view.playbackStatus !== null
           ? messagesWithStatus(current.playbackMessages, next.view.playbackStatus) : current.playbackMessages,
         ...(disabledResult ? { pages: pagesWithDisabledError(current.pages, disabledResult.bvid, disabledResult.error) } : {}) });

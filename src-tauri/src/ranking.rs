@@ -163,7 +163,7 @@ fn popular_tracks(rows: Vec<RankingV2Item>) -> Vec<RankingTrack> {
         })
         .filter_map(RankingTrack::from_v2)
         .filter(|r| seen.insert(r.bvid.clone()))
-        .take(12)
+        .take(30)
         .collect()
 }
 
@@ -499,16 +499,16 @@ mod tests {
         }
     }
     #[test]
-    fn keeps_first_twelve_distinct_in_order() {
+    fn keeps_first_thirty_distinct_in_order() {
         let tracks = popular_tracks(
             [0, 0]
                 .into_iter()
-                .chain(1..16)
+                .chain(1..36)
                 .map(|i| candidate(i, serde_json::json!({})))
                 .collect(),
         );
-        assert_eq!(tracks.len(), 12);
-        assert_eq!(tracks[11].bvid, "BV0000000011");
+        assert_eq!(tracks.len(), 30);
+        assert_eq!(tracks[29].bvid, "BV0000000029");
     }
     #[test]
     fn maps_top_level_new_song() {

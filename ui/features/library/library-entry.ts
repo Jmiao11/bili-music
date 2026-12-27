@@ -1,5 +1,6 @@
-import { normalizeDisplayTitle, normalizeTrack } from "../../shared/track-utils.ts";
+import { normalizeDisplayTitle, normalizeTrack, recordingKey, songArtist } from "../../shared/track-utils.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
+import type { LibrarySnapshot } from "./library-state.ts";
 
 type Entry = DeepReadonly<CommandContract.LibraryEntry>;
 type CollectionEntry = Extract<Entry, { kind: "collection" }>;
@@ -124,3 +125,33 @@ function libraryTitleParts(title: string, terms: readonly string[]): readonly Ti
 
 export { libraryEntryMatch, libraryFilterTerms, libraryTitleParts, localLibraryArtwork, matchesLibraryTerms };
 export type { TitlePart };
+
+type Song = Pick<CommandContract.TrackSnapshot, "bvid" | "title" | "uploader" | "musicMetadata">;
+
+export type KnownSongs = { videos: ReadonlySet<string>; recordings: ReadonlySet<string>; artists: ReadonlySet<string> };
+
+function knownSongs(library: LibrarySnapshot, played: readonly Song[]) {
+  const videos = new Set<string>(), recordings = new Set<string>(), artists = new Set<string>();
+  function add(track: Song) {
+    const id = track.bvid.toLowerCase();
+    if (videos.has(id)) return;
+    videos.add(id);
+    const key = recordingKey(track);
+    if (key) recordings.add(key);
+    artists.add(songArtist(track).trim().toLowerCase());
+  }
+  for (const items of [library.favorites, ...library.playlists.map(p => p.items)]) {
+    for (const item of items) {
+      if (item.kind === "video") add(item.video);
+      else item.snapshot.items.forEach(add);
+    }
+  }
+  played.forEach(add);
+  return { videos, recordings, artists };
+}
+
+function owns({ videos, recordings }: KnownSongs, track: Song) {
+  return videos.has(track.bvid.toLowerCase()) || recordings.size > 0 && recordings.has(recordingKey(track));
+}
+
+export { knownSongs, owns };

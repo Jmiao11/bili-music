@@ -76,15 +76,19 @@ fn selects_recent_week_in_order_before_favorites_and_excludes_played_even_if_ine
             .collect::<Vec<_>>(),
         [bv(1), bv(4), bv(3)]
     );
-    let selection = select(
+    let mut selection = select(
         &recent,
         &[&favorites[0], &favorites[1]],
         &HashMap::new(),
         &[],
     )
     .unwrap();
-    assert!(selection.excluded.contains(&bv(1).to_ascii_lowercase()));
-    assert!(!selection.excluded.contains(&bv(2).to_ascii_lowercase()));
+    assert!(!selection
+        .excluded
+        .insert(&bv(1).to_ascii_lowercase(), "", ""));
+    assert!(selection
+        .excluded
+        .insert(&bv(2).to_ascii_lowercase(), "", ""));
     assert_eq!(seed_ids(selection), [bv(4), bv(3)]);
     let fallback = select(
         &recent[..2],
@@ -218,7 +222,7 @@ fn skips_previous_seeds_when_possible_and_deduplicates_bv_across_inputs() {
 }
 
 fn related(n: u32, mid: u32, edits: Value) -> RelatedVideo {
-    let mut data = json!({"bvid":bv(n), "title":"合成音乐", "duration":120, "pid_v2":1003, "owner":{"mid":mid,"name":"合成作者"}});
+    let mut data = json!({"bvid":bv(n), "title":format!("合成音乐{n}"), "duration":120, "pid_v2":1003, "owner":{"mid":mid,"name":"合成作者"}});
     for (key, value) in edits.as_object().unwrap() {
         data[key] = value.clone();
     }
@@ -298,10 +302,10 @@ fn linked_mix_keeps_two_local_then_one_account_and_all_caps() {
         &mixed[..6],
         &[bv(10), bv(11), bv(31), bv(12), bv(13), bv(33)]
     );
-    assert_eq!(mixed.len(), 20);
+    assert_eq!(mixed.len(), guest.len() + 6);
     assert_eq!(mixed.iter().filter(|id| *id >= &bv(31)).count(), 6);
-    assert_eq!(mixed.iter().collect::<HashSet<_>>().len(), 20);
-    assert_eq!(mix(&[], &account, &[], &[], NOW).len(), 20);
+    assert_eq!(mixed.iter().collect::<HashSet<_>>().len(), mixed.len());
+    assert_eq!(mix(&[], &account, &[], &[], NOW).len(), 32);
 }
 
 fn selection() -> Selection {
@@ -361,11 +365,39 @@ fn limits_each_uploader_across_both_batches() {
 }
 
 #[test]
-fn returns_at_most_twenty_tracks() {
-    let batch = (4..35).map(|n| related(n, n, json!({}))).collect();
+fn library_exclusions_keep_other_recordings() {
+    let mut liked = favorite(4, "唱片公司");
+    liked.title = "周杰伦《晴天》官方MV".into();
+    let mut frequent = played(6, WEEK_MS + 1, "歌手");
+    frequent.count = 3;
+    let playlist = library::playlists::Playlist {
+        id: "1".into(),
+        name: "歌单".into(),
+        created_at: NOW.to_string(),
+        items: vec![favorite(5, "歌手").into()],
+        source: None,
+        linked_source: None,
+    };
+    let mut songs = OwnedSongs::new(&[liked.into()], &[playlist], &[frequent]);
+    for n in 4..=6 {
+        assert!(!songs.insert(&bv(n), "不同的标题", "UP"));
+    }
+    assert!(!songs.insert(&bv(7), "【无损】晴天 - 周杰伦", "另一位UP"));
+    for (n, version) in ["现场", "翻唱", "重制版", "Remastered"].iter().enumerate() {
+        assert!(songs.insert(
+            &bv(8 + n as u32),
+            &format!("周杰伦《晴天》{version}"),
+            "唱片公司"
+        ));
+    }
+}
+
+#[test]
+fn keeps_up_to_32_tracks_for_later_batches() {
+    let batch = (4..44).map(|n| related(n, n, json!({}))).collect();
     assert_eq!(
         ids(selection().tracks(vec![batch])),
-        (4..24).map(bv).collect::<Vec<_>>()
+        (4..36).map(bv).collect::<Vec<_>>()
     );
 }
 

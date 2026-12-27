@@ -1,4 +1,8 @@
-use super::{duration_score, fold_math_latin, keyword_containment, RawSearchVideo, SearchVideo};
+use super::{
+    classify_search_content, duration_score, fold_math_latin, keyword_containment, ContentType,
+    RawSearchVideo, SearchVideo,
+};
+use crate::lyrics::normalize_song;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Format {
@@ -644,7 +648,120 @@ impl<'a> Intent<'a> {
     }
 }
 
-pub(super) fn rank(keyword: &str, raw: Vec<RawSearchVideo>) -> Vec<SearchVideo> {
+struct Artist {
+    name: String,
+    songs: Vec<String>,
+    counts: [usize; 3],
+}
+
+impl Artist {
+    fn detect<'a>(core: &str, videos: impl Iterator<Item = &'a SearchVideo>) -> Option<Self> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Seed {
+            artists: Vec<String>,
+            aliases: std::collections::HashMap<String, String>,
+            artist_songs: std::collections::HashMap<usize, Vec<String>>,
+        }
+        static SEED: std::sync::LazyLock<Seed> = std::sync::LazyLock::new(|| {
+            let mut seed: Seed =
+                serde_json::from_str(include_str!("../lyrics/musicLexiconSeed.json"))
+                    .expect("bundled artist lexicon");
+            for name in &mut seed.artists {
+                *name = normalize_song(name);
+            }
+            seed
+        });
+
+        if core.chars().count() < 2 {
+            return None;
+        }
+        let name = normalize_song(SEED.aliases.get(core).map_or(core, String::as_str));
+        let index = SEED.artists.iter().position(|s| *s == name);
+        let mut titles = std::collections::HashSet::new();
+        let mut same = 0;
+        for video in videos.filter(|v| super::SINGLE_SECONDS.contains(&v.duration_seconds)) {
+            if let Some((before, rest)) = video.title.split_once('《') {
+                if let Some((song, after)) = rest.split_once('》') {
+                    let song = normalize_song(song);
+                    if song.contains(&name) {
+                        same += 1;
+                    } else if !song.is_empty()
+                        && (normalize_song(before).ends_with(&name)
+                            || normalize_song(after).starts_with(&name))
+                    {
+                        titles.insert(song);
+                    }
+                }
+            } else if let Some((left, right)) = video.title.split_once(" - ") {
+                if normalize_song(left) == name {
+                    titles.insert(normalize_song(right));
+                }
+            }
+        }
+        // 同名曲占主导时仍按歌名排；词表外的名字需有多首不同的署名作品。
+        if (same >= 2 && same >= titles.len()) || (index.is_none() && titles.len() < 3) {
+            return None;
+        }
+        let songs = index
+            .and_then(|i| SEED.artist_songs.get(&i))
+            .into_iter()
+            .flatten()
+            .map(|s| normalize_song(s))
+            .collect();
+        Some(Self {
+            name,
+            songs,
+            counts: [0; 3],
+        })
+    }
+
+    fn adjustment(
+        &mut self,
+        display: &str,
+        title: &str,
+        kind: ContentType,
+        id: Option<u64>,
+        penalty: f64,
+    ) -> f64 {
+        if penalty > 0.10
+            || id == Some(31)
+            || format_matches(Format::Cover, display)
+            || format_matches(Format::Backing, display)
+        {
+            return -penalty;
+        }
+        let stage = id == Some(29) || format_matches(Format::Live, display);
+        let single = kind == ContentType::Single;
+        let representative = single && self.songs.iter().any(|song| title.contains(song));
+        let strong = if single {
+            representative
+                || display.contains('《')
+                || music_title(display)
+                || id == Some(193)
+                || display.contains(" - ")
+                || format_matches(Format::Quality, display)
+        } else {
+            kind == ContentType::Collection
+                || (stage && format_matches(Format::Collection, display))
+        };
+        if !strong || (penalty > 0.0 && !stage) {
+            return -penalty - 0.08;
+        }
+        // 按平台顺序对现场、单曲、合集分别递减加分，不给任何类型硬留名额。
+        let category = if stage && (single || self.counts[0] <= self.counts[2]) {
+            0
+        } else if single {
+            1
+        } else {
+            2
+        };
+        self.counts[category] += 1;
+        0.16 / self.counts[category] as f64 + f64::from(representative) * 0.08
+    }
+}
+
+pub(super) fn rank(keyword: &str, raw: Vec<RawSearchVideo>, mix_artists: bool) -> Vec<SearchVideo> {
     let entries: Vec<_> = raw
         .into_iter()
         .filter_map(|mut item| {
@@ -680,20 +797,52 @@ pub(super) fn rank(keyword: &str, raw: Vec<RawSearchVideo>) -> Vec<SearchVideo> 
         .any(|f| matches!(f, Format::Collection | Format::Loop | Format::Instrumental));
     let live = flags.contains(&Format::Live);
     let cover = flags.contains(&Format::Cover);
+    let mut artist = if mix_artists && flags.is_empty() {
+        Artist::detect(&core, entries.iter().map(|entry| &entry.0))
+    } else {
+        None
+    };
+    let (duration, position) = if artist.is_some() {
+        (0.10, 0.20)
+    } else {
+        (0.20, 0.10)
+    };
     let total = entries.len() as f64;
     let mut scored: Vec<_> = entries
         .into_iter()
         .enumerate()
         .map(|(index, (video, tag, description, typeid, division))| {
             let display = flat(&video.title);
-            let title = alphanumeric(&display);
+            let title = if artist.is_some() {
+                normalize_song(&display)
+            } else {
+                alphanumeric(&display)
+            };
             let description = description.as_deref().unwrap_or_default();
-            let term_hit = terms
-                .iter()
-                .filter(|term| title.contains(term.as_str()))
-                .count() as f64
-                / terms.len() as f64;
-            // 标题命中且没指定版本时，不必再扫描标签和整段歌词。
+            let term_hit = if artist.as_ref().is_some_and(|a| title.contains(&a.name)) {
+                1.0
+            } else {
+                terms
+                    .iter()
+                    .filter(|term| title.contains(term.as_str()))
+                    .count() as f64
+                    / terms.len() as f64
+            };
+            let penalty = intent.penalty(&display, typeid, &division);
+            let adjustment = match &mut artist {
+                Some(a) if term_hit == 1.0 => {
+                    let kind = classify_search_content(
+                        &video,
+                        description,
+                        tag.as_deref().unwrap_or_default(),
+                        typeid,
+                        &division,
+                    );
+                    a.adjustment(&display, &title, kind, typeid, penalty)
+                }
+                _ => -penalty,
+            };
+            // 普通歌曲标题命中且没指定版本时，不必再扫描标签和整段歌词。
             let tag = if term_hit < 0.6 || !flags.is_empty() {
                 flat(tag.as_deref().unwrap_or_default())
             } else {
@@ -731,7 +880,7 @@ pub(super) fn rank(keyword: &str, raw: Vec<RawSearchVideo>) -> Vec<SearchVideo> 
                 })) / flags.len() as f64
             };
             // 歌名和歌手可以前后互换，完整命中的词项不因拼接处缺一个二元组扣分。
-            let containment = if terms.len() > 1 && term_hit == 1.0 {
+            let containment = if (terms.len() > 1 || artist.is_some()) && term_hit == 1.0 {
                 1.0
             } else {
                 keyword_containment(&core, &title)
@@ -743,10 +892,10 @@ pub(super) fn rank(keyword: &str, raw: Vec<RawSearchVideo>) -> Vec<SearchVideo> 
                 1.0 - index as f64 / total,
                 modifier,
                 -f64::from(metadata_only),
-                -intent.penalty(&display, typeid, &division),
+                adjustment,
                 f64::from((live && typeid == Some(29)) || (cover && typeid == Some(31))),
             ];
-            let weights = [0.55, 0.15, 0.20, 0.10, 0.25, 0.10, 1.0, 0.05];
+            let weights = [0.55, 0.15, duration, position, 0.25, 0.10, 1.0, 0.05];
             let score = sum_scores(
                 features
                     .into_iter()

@@ -55,7 +55,8 @@ watch([() => props.active, () => Object.values(props.home.feed).map(feed => feed
   if (active) recentAtEntry.value = new Set(props.items.slice(0, RECENT).map(item => item.bvid.toLowerCase()));
 }, { immediate: true });
 const blocked = computed(() => new Set([...props.home.unplayable, ...props.library.unavailableBvids.keys()]));
-const content = computed(() => homeContent(props.home, recentAtEntry.value, blocked.value));
+const dayIndex = computed(() => Math.floor((props.day - new Date(props.day).getTimezoneOffset() * 60000) / 86400000));
+const content = computed(() => homeContent(props.home, recentAtEntry.value, blocked.value, dayIndex.value));
 
 const currentChannel = computed(() => musicChannels.find(item => item.id === props.home.channel) ?? musicChannels[0]);
 const extraSelected = computed(() => exploreTab.value === "channel" && extraChannels.some(item => item.id === props.home.channel));

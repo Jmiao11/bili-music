@@ -2,12 +2,14 @@ use super::{
     build_taste_profile, filter_known_bvids, generate_search_intents, order_videos_by_bvids,
     read_ai_config, rerank_candidates, AiConfig, SearchIntent,
 };
+use crate::home_feed::OwnedSongs;
 use crate::search::{
     is_search_restricted_error, SearchClient, SearchRequest, SearchSource, SearchVideo,
 };
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::time::{timeout_at, Instant};
 
@@ -26,6 +28,38 @@ const BUDGET: Budget = Budget {
     total: Duration::from_secs(75),
 };
 const INTENT_TIMEOUT: &str = "推荐关键词生成超时，请稍后重试。";
+
+#[derive(Default)]
+struct Preferences {
+    owned: OwnedSongs,
+    recent: Vec<String>,
+    explicit: bool,
+}
+
+// 五个关键词各一页，进程内只保留最近的 BV 号。
+static RECENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn recent_bvids() -> Result<Vec<String>, String> {
+    let saved: Vec<_> = super::get_saved_recommendations()?
+        .items
+        .into_iter()
+        .map(|v| v.bvid)
+        .collect();
+    let mut recent = RECENT.lock().expect("recommendation history poisoned");
+    // 重启或导入备份后，以新快照为准。
+    if saved.is_empty() || !recent.ends_with(&saved) {
+        *recent = saved;
+    }
+    Ok(recent.clone())
+}
+
+pub(super) fn remember(items: &[SearchVideo]) {
+    let mut recent = RECENT.lock().expect("recommendation history poisoned");
+    recent.retain(|old| !items.iter().any(|item| *old == item.bvid));
+    recent.extend(items.iter().map(|item| item.bvid.clone()));
+    let excess = recent.len().saturating_sub(100);
+    recent.drain(..excess);
+}
 
 // 只替代外部调用，测试和生产共用预算、候选收集、校验与降级流程。
 trait Dependencies: Sync {
@@ -82,26 +116,27 @@ pub(super) async fn generate(
 ) -> Result<Vec<SearchVideo>, String> {
     let started = Instant::now();
     let deadline = started + BUDGET.total;
-    let mut profile = build_taste_profile();
-    if let Some(hint) = user_hint
+    let hint = user_hint
         .as_deref()
         .map(str::trim)
-        .filter(|hint| !hint.is_empty())
-    {
-        if !profile.is_empty() {
-            profile.push('\n');
-        }
-        profile.push_str(&format!(
-            "【本次想听】{hint}（请优先按这个方向生成检索关键词）"
-        ));
-    }
+        .filter(|hint| !hint.is_empty());
+    let (profile, owned) = build_taste_profile(hint)?;
+    let preferences = Preferences {
+        owned,
+        recent: recent_bvids()?,
+        explicit: hint.is_some(),
+    };
     if profile.is_empty() {
-        return Ok(Vec::new());
+        let page = crate::home_feed::starter_songs()?;
+        let (mut items, _) = candidates(vec![(0, page.into_iter())], preferences);
+        items.truncate(12);
+        return Ok(items);
     }
     // 同一任务使用一个配置快照，避免两次 AI 调用中途切换服务商。
     let config = read_ai_config(&crate::storage::lock_storage()?)?;
     let result = generate_with_dependencies(
         &profile,
+        preferences,
         &RealDependencies {
             search,
             config,
@@ -120,8 +155,47 @@ pub(super) async fn generate(
     result
 }
 
+fn candidates(
+    mut pages: Vec<(usize, std::vec::IntoIter<SearchVideo>)>,
+    mut preferences: Preferences,
+) -> (Vec<SearchVideo>, HashMap<String, usize>) {
+    let rounds = pages.iter().map(|(_, page)| page.len()).max().unwrap_or(0);
+    let mut sources = HashMap::new();
+    let mut repeats = Vec::new();
+    let mut baseline = Vec::new();
+    'rounds: for _ in 0..rounds {
+        for (index, page) in &mut pages {
+            let Some(video) = page.next() else { continue };
+            if !preferences
+                .owned
+                .insert(&video.bvid, &video.title, &video.uploader)
+            {
+                continue;
+            }
+            if !preferences.explicit && *index >= 3 {
+                sources.insert(video.bvid.clone(), *index);
+            }
+            if preferences.recent.contains(&video.bvid) {
+                repeats.push(video);
+                continue;
+            }
+            baseline.push(video);
+            if baseline.len() == 30 {
+                break 'rounds;
+            }
+        }
+    }
+    if baseline.is_empty() {
+        repeats.sort_by_key(|video| preferences.recent.iter().position(|id| *id == video.bvid));
+        repeats.truncate(12);
+        baseline = repeats;
+    }
+    (baseline, sources)
+}
+
 async fn generate_with_dependencies(
     profile: &str,
+    preferences: Preferences,
     dependencies: &impl Dependencies,
     deadline: Instant,
     budget: Budget,
@@ -148,7 +222,7 @@ async fn generate_with_dependencies(
     let search_deadline = deadline.min(search_started + budget.search);
     let mut pages = Vec::new();
     let mut restriction = None;
-    for intent in intents.into_iter().take(5) {
+    for (index, intent) in intents.into_iter().take(5).enumerate() {
         if Instant::now() >= search_deadline {
             break;
         }
@@ -162,21 +236,10 @@ async fn generate_with_dependencies(
             Ok(Err(_)) => continue,
             Err(_) => break,
         };
-        pages.push(videos.into_iter());
+        pages.push((index, videos.into_iter()));
     }
-    let rounds = pages.iter().map(ExactSizeIterator::len).max().unwrap_or(0);
-    let mut seen = HashSet::new();
-    let mut baseline = Vec::new();
-    'rounds: for _ in 0..rounds {
-        for video in pages.iter_mut().filter_map(Iterator::next) {
-            if seen.insert(video.bvid.clone()) {
-                baseline.push(video);
-                if baseline.len() == 30 {
-                    break 'rounds;
-                }
-            }
-        }
-    }
+    let explicit = preferences.explicit;
+    let (mut baseline, sources) = candidates(pages, preferences);
     eprintln!(
         "[recommendation] stage=search elapsed_ms={} candidates={}",
         search_started.elapsed().as_millis(),
@@ -216,11 +279,29 @@ async fn generate_with_dependencies(
         rerank_started.elapsed().as_millis(),
         baseline.len()
     );
-    if ordered.is_empty() {
-        Ok(baseline)
+    order_videos_by_bvids(&mut baseline, &ordered);
+    let count = if ordered.is_empty() {
+        baseline.len()
+    } else if explicit {
+        ordered.len()
     } else {
-        Ok(order_videos_by_bvids(baseline, &ordered))
+        ordered.len().max(12).min(baseline.len())
+    };
+    if !sources.is_empty() {
+        // 每六首为第 4、5 个关键词各留一席，各来源内部保持模型排序。
+        let slots = [0, 0, 3, 0, 0, 4];
+        for i in 0..count {
+            let target = slots[i % slots.len()];
+            if let Some(offset) = baseline[i..]
+                .iter()
+                .position(|v| sources.get(&v.bvid).copied().unwrap_or(0) == target)
+            {
+                baseline[i..=i + offset].rotate_right(1);
+            }
+        }
     }
+    baseline.truncate(count);
+    Ok(baseline)
 }
 
 #[cfg(test)]
@@ -316,9 +397,22 @@ mod tests {
         }
     }
     fn run(fake: &Fake, budget: Budget) -> Result<Vec<SearchVideo>, String> {
+        run_with(fake, budget, Preferences::default())
+    }
+    fn run_with(
+        fake: &Fake,
+        budget: Budget,
+        prefs: Preferences,
+    ) -> Result<Vec<SearchVideo>, String> {
         tauri::async_runtime::block_on(async {
-            generate_with_dependencies("合成口味", fake, Instant::now() + budget.total, budget)
-                .await
+            generate_with_dependencies(
+                "合成口味",
+                prefs,
+                fake,
+                Instant::now() + budget.total,
+                budget,
+            )
+            .await
         })
     }
 
@@ -387,7 +481,7 @@ mod tests {
     #[test]
     fn one_keyword_cannot_monopolize_candidates() {
         let tied = |id: &str| SearchVideo {
-            title: "同名".into(),
+            title: format!("歌曲{id}"),
             ..video(id, 1)
         };
         let mut first: Vec<_> = (0..35).map(|i| tied(&format!("a{i}"))).collect();
@@ -429,6 +523,43 @@ mod tests {
             results.iter().map(|v| v.bvid.as_str()).collect::<Vec<_>>(),
             ["a7", "a0", "b", "a1", "a2", "a3", "a4", "a5", "a6", "a8", "a9", "a10"]
         );
+    }
+
+    #[test]
+    fn exploration_survives_reranking_except_for_explicit_requests() {
+        for explicit in [false, true] {
+            let pages = (0..5)
+                .map(|source| {
+                    Step::Ready(Ok((0..8)
+                        .map(|n| video(&format!("{source}x{n}"), n))
+                        .collect()))
+                })
+                .collect();
+            let ordered = (0..if explicit { 1 } else { 4 })
+                .flat_map(|n| (0..3).map(move |s| format!("{s}x{n}")))
+                .collect();
+            let fake = fake(pages, Step::Ready(Ok(ordered)));
+            let mut owned = OwnedSongs::default();
+            owned.insert("3x0", "收藏", "歌手");
+            let prefs = Preferences {
+                owned,
+                recent: vec!["4x0".into()],
+                explicit,
+            };
+            let results = run_with(&fake, BUDGET, prefs).unwrap();
+            assert_eq!(results.len(), if explicit { 3 } else { 12 });
+            for source in ['3', '4'] {
+                let count = results
+                    .iter()
+                    .filter(|v| v.bvid.starts_with(source))
+                    .count();
+                assert_eq!(count, if explicit { 0 } else { 2 });
+            }
+            assert!(results
+                .iter()
+                .all(|v| !matches!(v.bvid.as_str(), "3x0" | "4x0")));
+            assert_eq!(fake.search_calls.load(Ordering::SeqCst), 5);
+        }
     }
 
     #[test]
@@ -538,7 +669,14 @@ mod tests {
             Step::Pending,
         );
         let result = tauri::async_runtime::block_on(async {
-            generate_with_dependencies("合成口味", &fake, Instant::now(), budget()).await
+            generate_with_dependencies(
+                "合成口味",
+                Preferences::default(),
+                &fake,
+                Instant::now(),
+                budget(),
+            )
+            .await
         });
         assert_eq!(result.unwrap_err(), INTENT_TIMEOUT);
         assert!(fake.intent.lock().unwrap().is_some());

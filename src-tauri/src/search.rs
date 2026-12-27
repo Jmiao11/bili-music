@@ -1375,7 +1375,7 @@ fn discovery_page(
             .collect();
     }
     rows.retain(suitable);
-    all_mode::rank(keyword, rows)
+    all_mode::rank(keyword, rows, false)
 }
 
 // 「合集」「歌单」和版本词不能代替歌名或歌手。按词匹配，允许歌手与歌名交换顺序。
@@ -1499,7 +1499,7 @@ fn rank_search_response(
     sort_mode: SortMode,
 ) -> Vec<SearchVideo> {
     if enabled && sort_mode == SortMode::All {
-        return all_mode::rank(keyword, results);
+        return all_mode::rank(keyword, results, true);
     }
     let query = enabled.then(|| content_text(keyword));
     let intent = query.as_deref().map(all_mode::Intent::new);
@@ -2202,6 +2202,49 @@ mod tests {
             "description": description,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn artist_queries_mix_formats_but_repeated_song_titles_keep_the_original_first() {
+        for (query, artist) in [("Jay Chou", "周杰伦"), ("北河三号", "北河三号")] {
+            let rows = [
+                ("歌曲合集", 4200),
+                ("精选歌单", 3600),
+                ("经典专辑", 2400),
+                ("《晴天》", 210),
+                ("《发如雪》现场", 280),
+                ("《搁浅》", 240),
+                ("《晴天》钢琴教学", 220),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (title, duration))| {
+                raw_content_item(
+                    &format!("BV{i:010}"),
+                    &format!("{artist}{title}"),
+                    duration,
+                    "",
+                )
+            })
+            .collect();
+            let page = rank_search_response(query, rows, true, SortMode::All);
+            let first = &page[..3];
+            for title in ["合集", "《晴天》", "现场"] {
+                assert!(
+                    first.iter().any(|v| v.title.ends_with(title)),
+                    "{query}: {first:?}"
+                );
+            }
+        }
+
+        let rows = vec![
+            raw_content_item("BV0000000001", "五月天歌曲合集", 4200, ""),
+            raw_content_item("BV0000000002", "五月天精选歌单", 3600, ""),
+            raw_content_item("BV0000000003", "S.H.E《五月天》", 220, ""),
+            raw_content_item("BV0000000004", "《五月天》翻唱", 220, ""),
+        ];
+        let page = rank_search_response("五月天", rows, true, SortMode::All);
+        assert_eq!(page[0].title, "S.H.E《五月天》");
     }
 
     #[test]

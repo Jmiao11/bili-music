@@ -46,11 +46,11 @@ function songs(first: number, count: number) {
 test("home previews preserve spotlight rotation and source indices", () => {
   const input = { ...home, forYou: songs(1, 20), ranking: songs(21, 12), newSongs: songs(33, 12), spotlightBvid: song(34).bvid };
   const result = homeContent(input);
-  assert.deepEqual(result.spotlights, [{ source: "newSongs", index: 1, track: song(34) }, { source: "newSongs", index: 2, track: song(35) }]);
-  assert.deepEqual(result.nextSpotlight, { source: "newSongs", index: 3, track: song(36) });
-  assert.deepEqual(result.newSongs.map(row => row.index), [0, 3, 4, 5, 6, 7]);
+  assert.deepEqual(result.spotlights, [{ source: "newSongs", index: 1, track: song(34) }, { source: "forYou", index: 3, track: song(4) }]);
+  assert.deepEqual(result.nextSpotlight, { source: "ranking", index: 2, track: song(23) });
+  assert.deepEqual(result.newSongs.map(row => row.index), [0, 2, 3, 4, 5, 6]);
   assert.deepEqual(result.ranking.map(row => row.index), [0, 1, 2, 3, 4, 5]);
-  assert.deepEqual(result.recommended.rows.slice(0, 6), [song(1), song(27), song(41), song(2), song(28), song(42)]);
+  assert.deepEqual(result.recommended.rows.slice(0, 6), [song(1), song(40), song(2), song(3), song(27), song(5)]);
   assert.equal(result.recommended.rows.length, 12);
   assert.equal(result.recommended.canRotate, true);
   const next = homeContent({ ...input, recommendationOffset: result.recommended.next });
@@ -59,17 +59,18 @@ test("home previews preserve spotlight rotation and source indices", () => {
   assert.deepEqual(homeContent(home).recommended, { rows: [], next: 0, canRotate: false });
 });
 
-test("同一首歌在首页只出现一次，最近播放和热门榜保持原样，其他栏目让开", () => {
+test("精选可以展示热门榜前六名，其他栏目仍让开榜单、精选和最近播放", () => {
   const input = { ...home, ranking: songs(1, 12), forYou: songs(5, 20), newSongs: songs(3, 12), following: songs(8, 12),
     channels: { ...home.channels, acg: { ...home.channels.acg, tracks: songs(1, 40) } } };
   const recent = new Set([10, 11, 30].map(id => song(id).bvid.toLowerCase()));
   const content = homeContent(input, recent);
   assert.deepEqual(content.ranking.map(row => row.track), songs(1, 6));
-  const shown = [...content.spotlights, ...content.following, ...content.newSongs, ...content.ranking].map(row => row!.track)
+  assert.deepEqual(content.spotlights[0], content.ranking[0]);
+  const shown = [...content.spotlights.slice(1), ...content.following, ...content.newSongs, ...content.ranking].map(row => row!.track)
     .concat(content.recommended.rows, content.batch.rows).map(track => track.bvid.toLowerCase());
   assert.equal(new Set(shown).size, shown.length);
   assert.ok(shown.every(bvid => !recent.has(bvid)));
-  assert.deepEqual(content.following.map(row => row.index), [1, 4, 5, 6, 7, 8]);
+  assert.deepEqual(content.following.map(row => row.index), [0, 1, 4, 5, 6, 7]);
   // 播不了的不再推荐，榜单照常显示。
   const blocked = homeContent(input, recent, new Set([song(1), content.spotlights[0].track].map(track => track.bvid.toLowerCase())));
   assert.deepEqual(blocked.ranking, content.ranking);
@@ -87,9 +88,9 @@ test("soft title and uploader limits defer duplicates, never repeat BV or combin
   const result = homeContent({ ...home, forYou });
   assert.deepEqual(result.recommended.rows, [first, ...others, duplicate]);
   assert.equal(first.title, "【无损】歌手 - 夜曲");
-  const small = homeContent({ ...home, forYou: forYou.slice(0, 7), newSongs: [song(10, "Z"), song(11, "z"), song(12, "Z")] });
+  const small = homeContent({ ...home, forYou: forYou.slice(0, 7), newSongs: [song(0), song(10, "Z"), song(11, "z"), song(12, "Z")] });
   assert.deepEqual(small.recommended.rows, [first, song(12, "Z"), duplicate, song(3, "a")]);
-  assert.deepEqual(small.newSongs.map(row => row.index), [0, 1]);
+  assert.deepEqual(small.newSongs.map(row => row.index), [1, 2]);
 });
 
 test("channel reservations yield only for shortages and pagination uses the filtered pool", () => {
@@ -105,7 +106,7 @@ test("channel reservations yield only for shortages and pagination uses the filt
   assert.equal(result.batch.next, 1);
   const next = homeContent({ ...input, channels: { ...input.channels, acg: { ...channel, offset: 6 } } });
   assert.deepEqual(next.batch.rows[0], song(7));
-  const scarce = homeContent({ ...input, forYou: [song(0), song(99), song(1)], ranking: [song(3)] });
+  const scarce = homeContent({ ...input, forYou: [song(0), song(1)], ranking: [song(3)] });
   assert.deepEqual(scarce.recommended.rows, [song(1)]);
   assert.equal(scarce.available, 5);
 });
@@ -126,4 +127,27 @@ test("rotation disables dead clicks when only reserved tracks remain and advance
   assert.equal(firstBatch.recommended.next, 1);
   const secondBatch = homeContent({ ...home, forYou: [song(0), song(99), ...poolWithDeferred], recommendationOffset: firstBatch.recommended.next });
   assert.equal(secondBatch.recommended.rows[0].bvid, deferred.bvid);
+});
+
+test("每日精选轮换来源，推荐每批保留探索，候选用完前不重复也不补回已有歌曲", () => {
+  const owned = new Set([1, 101, 107, 201].map(id => song(id).bvid.toLowerCase()));
+  const input = { ...home, known: { ...home.known, videos: owned }, forYou: songs(1, 32), ranking: songs(101, 30), newSongs: songs(201, 8) };
+  const preview = (offset: number, day = 0) => homeContent({ ...input, recommendationOffset: offset }, undefined, undefined, day);
+  assert.deepEqual(preview(0).spotlights.map(entry => entry.track), [song(102), song(2)]);
+  assert.deepEqual(preview(0, 1).spotlights.map(entry => entry.source), ["newSongs", "forYou"]);
+  const seen = new Set<string>();
+  let offset = 0;
+  do {
+    const { rows, next } = preview(offset).recommended;
+    assert.equal(rows.filter(track => input.forYou.includes(track)).length, rows.length === 12 ? 7 : 2);
+    assert.ok(rows.some(track => input.ranking.includes(track)));
+    for (const track of rows) {
+      assert.ok(!owned.has(track.bvid.toLowerCase()) && !seen.has(track.bvid));
+      seen.add(track.bvid);
+    }
+    offset = next;
+  } while (offset);
+  assert.equal(seen.size, 55);
+  assert.equal(homeContent({ ...home, known: input.known, ranking: [song(101)] }).spotlights.length, 0);
+  assert.equal(homeContent({ ...input, forYou: [] }).recommended.rows.length, 12);
 });

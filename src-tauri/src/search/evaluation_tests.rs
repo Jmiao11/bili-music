@@ -569,7 +569,7 @@ fn all_mode_b_legacy_listening_benchmark() {
                 .count();
         }
     }
-    assert_eq!(hits, [385, 700]);
+    assert_eq!(hits, [386, 700]);
 }
 
 #[test]

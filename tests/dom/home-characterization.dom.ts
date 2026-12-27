@@ -793,9 +793,11 @@ test("首页预览按 BV 去重和限制同 UP 主，榜单保留排名，详情
   });
   await h.home.refreshAiKeyState();
   await h.store.actions.discovery.select("acg");
-  // 整页同一时刻看得到的歌不重复，榜单保留自己的名次。
+  // 热门榜和精选可以同时展示同一首；其他区域不重复。
   const shown = () => [...h.doc.querySelectorAll(".home-spotlight-title, .home-card strong, .home-song strong")].map(node => node.textContent);
-  assert.equal(new Set(shown()).size, shown().length);
+  const featured = h.doc.querySelector(".home-spotlight-title")?.textContent;
+  const duplicate = songs.slice(0, 6).some(song => song.title === featured);
+  assert.equal(new Set(shown()).size, shown().length - Number(duplicate));
   assert.ok(h.doc.querySelector("#home-for-you")!.textContent!.split("同一作者").length - 1 <= 2);
   await h.fire(h.doc.querySelector("#home-tab-newSongs")!, "click");
   assert.equal(new Set(shown()).size, shown().length);
@@ -848,16 +850,16 @@ test("今日精选跳过跨栏目重复的 BV，完整轮换并保持原始播�
   });
   await h.home.refreshAiKeyState();
   const title = () => h.doc.querySelector(".home-spotlight-title")?.textContent;
-  assert.equal(title(), a.title);
+  const rankingFirst = title() === d.title;
   // 两首一组，「换一组」接着往后走，走到头从头来。
   const titles = () => [...h.doc.querySelectorAll(".home-spotlight-title")].map(node => node.textContent);
-  assert.deepEqual(titles(), [a.title, b.title]);
-  for (const expected of [[c, a], [b, c]]) {
+  const groups = rankingFirst ? [[d, a], [c, b]] : [[c, b], [d, a]];
+  assert.deepEqual(titles(), groups[0].map(item => item.title));
+  for (const expected of [groups[1], groups[0]]) {
     await h.fire(h.doc.querySelector(".home-spotlight-next")!, "click");
     assert.deepEqual(titles(), expected.map(item => item.title));
   }
-  await h.fire(h.doc.querySelector(".home-spotlight-next")!, "click");
-  await h.fire(h.doc.querySelector(".home-spotlight-next")!, "click");
+  if (rankingFirst) await h.fire(h.doc.querySelector(".home-spotlight-next")!, "click");
   assert.equal(title(), c.title);
   const play = () => h.doc.querySelector<HTMLButtonElement>(".home-spotlight-play")!;
   assert.equal(play().textContent, "播放");
@@ -1082,11 +1084,12 @@ test("今日精选使用统一压缩图、避免背景双发竞争，并具备�
   });
 
   await h.home.refreshAiKeyState();
-  const spotlight = h.doc.querySelector<HTMLElement>(".home-spotlight")!;
+  const cards = [...h.doc.querySelectorAll<HTMLElement>(".home-spotlight")];
+  const spotlight = cards.find(card => card.querySelector(".home-spotlight-title")?.textContent === heroTrack.title)!;
   const coverImg = spotlight.querySelector<HTMLImageElement>(".home-spotlight-cover img")!;
   assert.equal(coverImg.getAttribute("src"), `${coverBase}@640w_400h_1c.webp`, "今日精选用 16:10 的大图");
   // 第二张卡片，测试 大图失败 -> 降级原图 -> 原图失败后有限重试 1 次 -> 仍失败展示音符占位而非破损图。
-  const nextSpotlight = h.doc.querySelectorAll<HTMLElement>(".home-spotlight")[1];
+  const nextSpotlight = cards.find(card => card !== spotlight)!;
   const secondImg = nextSpotlight.querySelector<HTMLImageElement>(".cover-strip-art:not(.cover-strip-leave-active) > .home-spotlight-cover img")!;
   assert.equal(secondImg.getAttribute("src"), `${brokenBase}@640w_400h_1c.webp`);
 
@@ -1172,8 +1175,11 @@ test("改版首页提供独立 AI 入口、精选快捷操作、推荐行操作�
     }
     if (command === "search_videos") return channelTracks(700, 6);
     if (command === "list_playlists") return [{ id: "pl-test", name: "测试歌单", items: [], createdAt: "1" }];
+    if (command === "list_favorites" || command === "list_unavailable_tracks") return [];
+    if (command === "toggle_favorite") return { favorited: true, items: [{ kind: "video", entryId: "liked", video: args.track }] };
     return base(command);
   });
+  await h.store.actions.library.loadLibrary();
   await h.home.refreshAiKeyState();
   await h.store.actions.discovery.select("cover");
 
@@ -1181,7 +1187,7 @@ test("改版首页提供独立 AI 入口、精选快捷操作、推荐行操作�
   const banner = h.doc.querySelector('.home-ai[data-feed="ai"]')!;
   assert.equal(h.doc.querySelectorAll('[data-feed="ai"]').length, 1);
   assert.equal(banner.querySelector(".home-ai-title")?.textContent, "深夜放松歌单");
-  assert.equal(h.doc.querySelector(".home-spotlight-source")?.textContent, "为你推荐");
+  assert.match(h.doc.querySelector(".home-spotlight-source")?.textContent ?? "", /^(音乐热门|新歌速递)$/);
   const spotlightAdd = h.doc.querySelector<HTMLButtonElement>('.home-spotlight .home-spotlight-actions [aria-label="加入歌单"]')!;
   assert.ok(spotlightAdd);
   const featured = h.doc.querySelector(".home-spotlight-title")?.textContent;
@@ -1205,8 +1211,11 @@ test("改版首页提供独立 AI 入口、精选快捷操作、推荐行操作�
   assert.equal(panel().getAttribute("aria-labelledby"), "home-tab-cover");
   assert.ok(panel().querySelector('.home-song [aria-label="喜欢"]'));
   const favCallsBefore = h.calls.filter(call => call.command === "toggle_favorite").length;
+  const liked = songTitle(h, "#home-for-you");
   await h.fire(pickFavorite, "click");
   assert.equal(h.calls.filter(call => call.command === "toggle_favorite").length, favCallsBefore + 1);
+  assert.equal(songTitle(h, "#home-for-you"), liked, "点击喜欢后推荐行不跳动");
+  assert.ok(h.doc.querySelector('#home-for-you .home-song [aria-label="取消喜欢"]'));
 
   // 侧栏导航项统一复用 Icon.vue（svg.ui-icon）。
   const navIcons = h.doc.querySelectorAll("#sidebar .nav-item svg.ui-icon");

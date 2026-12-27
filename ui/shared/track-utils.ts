@@ -346,6 +346,20 @@ function homeTrackThumbnail(url: string): string {
   return displayThumbnailUrl(url).replace(/^(https?:\/\/i\d+\.hdslb\.com\/[^?#]+)(?=[?#]|$)/i, "$1@64w_64h_1c.webp");
 }
 
+// 版本以视频标题为准，平台署名可能仍指向原唱。没有明确署名时，跨 UP 不合并。
+function recordingKey(track: Pick<CommandContract.TrackSnapshot, "title" | "uploader" | "musicMetadata">) {
+  const title = displaySongTitle(track.title);
+  const meta = track.musicMetadata;
+  let parts = [title, track.uploader];
+  if (!VERSION_RE.test(track.title) && !/重制|remaster/iu.test(track.title)) {
+    const credits = title.split(/[-—–《》丨｜|]/u).map(s => s.trim()).filter(Boolean);
+    if (meta?.artist && meta.title) parts = [meta.artist, meta.title];
+    else if (credits.length === 2) parts = credits;
+  }
+  if (!parts[1] || parts[1] === "未知 UP 主" || parts[1] === "Unknown UP") return "";
+  return parts.map(normalizeMatchKey).sort().join("\n");
+}
+
 function songTitle(track: Pick<CommandContract.TrackSnapshot, "title" | "musicMetadata"> & { uploader?: string }) {
   const full = track.musicMetadata?.title || track.title;
   const shown = displaySongTitle(full), song = withoutArtist(shown, track.musicMetadata?.artist || track.uploader || "");
@@ -472,4 +486,4 @@ function formatPubdate(value: unknown): string {
   ).padStart(2, "0")}`;
 }
 
-export { buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingIdentity, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, isVideoFault, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };
+export { recordingKey, buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingIdentity, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, isVideoFault, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };

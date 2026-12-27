@@ -1,3 +1,4 @@
+use super::OwnedSongs;
 use crate::library::{self, entries::LibraryEntry, history::PlayHistoryItem};
 use crate::lyrics::CachedVideoPages;
 use crate::ranking::{RankingTrack, RelatedVideo, MAX_SECONDS, MIN_SECONDS};
@@ -7,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 const WEEK_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const TRACKS_PER_OWNER: usize = 2;
-const MAX_TRACKS: usize = 20;
+const MAX_TRACKS: usize = 32;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub(super) struct Seed {
@@ -17,7 +18,7 @@ pub(super) struct Seed {
 
 pub(super) struct Selection {
     pub(super) seeds: Vec<Seed>,
-    excluded: HashSet<String>,
+    excluded: OwnedSongs,
 }
 
 struct Candidate<'a> {
@@ -77,9 +78,9 @@ impl<'a> Candidate<'a> {
 
 pub(super) fn plan(now: u64, previous: &[Seed]) -> Result<Option<Selection>, String> {
     let history = library::get_play_history()?;
-    let favorites = library::list_favorites()?;
+    let entries = library::list_favorites()?;
     let recent = recent_history(&history, now);
-    let favorites: Vec<_> = favorites
+    let favorites: Vec<_> = entries
         .iter()
         .filter_map(LibraryEntry::video)
         .filter(|favorite| {
@@ -96,7 +97,13 @@ pub(super) fn plan(now: u64, previous: &[Seed]) -> Result<Option<Selection>, Str
             .chain(favorites.iter().map(|item| item.bvid.clone()))
             .collect(),
     )?;
-    Ok(select(&recent, &favorites, &details, previous))
+    let Some(mut selection) = select(&recent, &favorites, &details, previous) else {
+        return Ok(None);
+    };
+    selection
+        .excluded
+        .extend_library(&entries, &library::list_playlists()?, &history);
+    Ok(Some(selection))
 }
 
 pub(super) fn recent_history(history: &[PlayHistoryItem], now: u64) -> Vec<&PlayHistoryItem> {
@@ -162,11 +169,13 @@ fn select(
     let seeds: Vec<_> = std::iter::once(first.seed)
         .chain(second.map(|item| item.seed))
         .collect();
-    let excluded = recent
-        .iter()
-        .map(|item| item.bvid.to_ascii_lowercase())
-        .chain(seeds.iter().map(|seed| seed.bvid.to_ascii_lowercase()))
-        .collect();
+    let mut excluded = OwnedSongs::default();
+    for item in recent {
+        excluded.insert(&item.bvid, &item.title, &item.uploader);
+    }
+    for seed in &seeds {
+        excluded.insert(&seed.bvid, &seed.title, "");
+    }
     Some(Selection { seeds, excluded })
 }
 
@@ -188,7 +197,9 @@ impl Selection {
                 .filter_map(RelatedVideo::into_track)
             {
                 let count = owners.entry(mid).or_insert(0);
-                if *count >= TRACKS_PER_OWNER || !seen.insert(track.bvid.to_ascii_lowercase()) {
+                if *count >= TRACKS_PER_OWNER
+                    || !seen.insert(&track.bvid, &track.title, &track.uploader)
+                {
                     continue;
                 }
                 result.push(track);

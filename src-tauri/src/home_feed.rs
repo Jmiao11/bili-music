@@ -5,8 +5,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 
 mod for_you;
+mod owned;
 pub(crate) mod personal;
 use for_you::{Seed, Selection};
+pub(crate) use owned::OwnedSongs;
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -94,6 +96,34 @@ fn read(guard: &crate::storage::StorageGuard, path: &Path) -> Result<Cache, Stri
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Cache::default()),
         Err(_) => Err("首页缓存读取失败".into()),
     }
+}
+
+// 没有口味和描述时只用已缓存的榜单与新歌，保持零网络请求。
+pub(crate) fn starter_songs() -> Result<Vec<crate::search::SearchVideo>, String> {
+    let path = crate::library::library_root()?.join("home_feed.json");
+    let cache = read(&crate::storage::lock_storage()?, &path)?;
+    let releases = cache.visible_new_songs();
+    let popular = cache.ranking.items;
+    Ok((0..popular.len().max(releases.len()))
+        .flat_map(|i| [popular.get(i), releases.get(i)])
+        .flatten()
+        .filter(|track| {
+            (crate::ranking::MIN_SECONDS..=crate::ranking::MAX_SECONDS)
+                .contains(&track.duration_seconds)
+                && !crate::search::unsuitable_title(&track.title)
+        })
+        .map(|track| crate::search::SearchVideo {
+            bvid: track.bvid.clone(),
+            title: track.title.clone(),
+            uploader: track.uploader.clone(),
+            thumbnail_url: track.thumbnail_url.clone(),
+            duration_seconds: track.duration_seconds,
+            play_count: track.play_count,
+            pubdate: track.pubdate,
+            skip_channel: false,
+            collection_rank: None,
+        })
+        .collect())
 }
 #[derive(Default)]
 struct Attempts {

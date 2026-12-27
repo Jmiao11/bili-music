@@ -78,6 +78,22 @@ test("home actions preserve saved read caching including an empty failed read", 
   assert.deepEqual(k.calls.map(call => call.command), ["get_ai_config", "get_music_ranking", "get_music_ranking", "get_music_ranking", "get_saved_recommendations"]);
 });
 
+test("已保存的 AI 推荐在资料库就绪后排除同一录音，保留现场、翻唱和重制", async () => {
+  const tracks = ["【无损】晴天 - 周杰伦", "周杰伦《晴天》现场", "周杰伦《晴天》翻唱", "周杰伦《晴天》重制版"]
+    .map((title, index) => ({ ...track, bvid: "BV000000000" + index, title }));
+  const h = fixture();
+  h.reply(async command => {
+    if (command === "get_ai_config") return { hasKey: true };
+    if (command === "get_saved_recommendations") return tracks;
+    if (command === "list_favorites") return [{ ...track, title: "周杰伦《晴天》官方MV", uploader: "唱片公司" }];
+    if (command === "list_disabled_pages") return {};
+    return [];
+  });
+  await h.store.actions.refreshAiKeyState();
+  await h.store.actions.library.loadLibrary();
+  assert.deepEqual(h.store.getState().home.recommendations.map(t => t.bvid), tracks.slice(1).map(t => t.bvid));
+});
+
 test("home actions generation trims hint and releases its timer and controls on success and timeout", async () => {
   const h = fixture();
   await h.store.actions.loadRecommendations({ userHint: "  安静  " });
