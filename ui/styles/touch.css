@@ -8,6 +8,7 @@
 
 /* 翻页时只移动外层。旧 WebView 每次移动查询容器都会重算整棵子树。 */
 #app .main-panel .view { container: none; }
+#app .main-panel .view[data-slide] { transition: none; }
 #app .view :is(.home-stage, .library-hero, #bili-favorites) { container: page / inline-size; }
 #app .view .track-surface { container-name: track-list-surface page; }
 
@@ -109,6 +110,16 @@
 
 /* 播放页内的内容栏。横屏放在歌词位置，竖屏由折叠后的播放器让出空间。 */
 :root #app #immersive-player.uses-panels {
+  /* 移动画框而不在每一帧重画裁剪路径。横滑时相邻封面仍能露出来。 */
+  & .immersive-art-box { opacity: 1; box-shadow: var(--ds-shadow-cover); }
+  &.is-folded:not(.has-video) .immersive-controls { animation: none; }
+  &:is(.is-moving, .is-shifting, .is-folded, .is-mobile-lyrics) .immersive-art-box {
+    overflow: hidden;
+    scale: 1;
+    transition: none;
+  }
+  &:is(.is-moving, .is-shifting, .is-folded, .is-mobile-lyrics) .immersive-art { border-radius: 0; }
+  &.is-moving .immersive-backdrop { overflow: hidden; border-radius: var(--ds-radius-xl); }
   & .player-panel:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
   &[data-tier="full"] .player-panel { display: none; }
   & .player-tabs { order: -1; display: flex; flex: none; align-items: center; gap: var(--ds-space-1); }
@@ -206,6 +217,7 @@
     & #immersive-add-playlist-button { display: none; }
     & .immersive-byline { white-space: nowrap; overflow: clip visible; }
     & .immersive-byline small { flex: none; color: var(--ds-text-2); }
+    & .immersive-art { border-radius: inherit; }
     & .immersive-art-box { grid-area: 2 / 1; align-self: center; justify-self: center; z-index: var(--ds-z-content); }
     & .immersive-art-box { width: min(100%, 53dvh, max(80px, (100dvh - var(--safe-top) - var(--safe-bottom) - var(--keys) - 300px) * 1.6)); aspect-ratio: 1.6; }
     &:is(.is-mobile-lyrics, .is-folded, .is-moving) .immersive-art-box { scale: 1; }

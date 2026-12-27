@@ -2,7 +2,7 @@
 import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
 import { computed, onUnmounted, useTemplateRef, watch } from "vue";
 import { playerSheet } from "../../immersive/player-sheet.ts";
-import { isNarrow } from "../../../platform/viewport.ts";
+import { isNarrow, isTouch, reducedMotion } from "../../../platform/viewport.ts";
 import { bindDrag, flung } from "../../../shared/drag.ts";
 import { createSpring } from "../../../shared/spring.ts";
 import { songArtist, songTitle as trackTitle } from "../../../shared/track-utils.ts";
@@ -40,6 +40,12 @@ const qualityAriaLabel = () => {
 const strip = useTemplateRef<HTMLElement>("strip");
 const neighbors = computed(() => props.mobile ? ([-1, 1] as const).map(side => ({ side, track: neighborTrack(props.queue, !props.controls.pagesHidden, side) })) : []);
 const slide = createSpring(value => { if (strip.value) strip.value.style.transform = value ? `translateX(${(value * 100).toFixed(2)}%)` : ""; }, () => {});
+function settleSwipe(speed: number): void {
+  const host = strip.value;
+  if (isTouch() && reducedMotion()) return slide.drag(0);
+  if (!isTouch() || !host?.animate) return slide.to(0, speed);
+  slide.to(0, speed, (values, options) => [host.animate(values.map(v => ({ transform: `translateX(${v * 100}%)` })), options)]);
+}
 function flick(velocity: number, width: number): void {
   const at = slide.value, side = Math.abs(velocity) > 320 ? velocity < 0 ? 1 : -1 : at < -.3 ? 1 : at > .3 ? -1 : 0;
   if (side && Math.sign(at) !== side) {
@@ -47,7 +53,7 @@ function flick(velocity: number, width: number): void {
     if (side < 0) { markBackwards(); props.callbacks.previous(); } else props.callbacks.next();
     if (known && props.queue.currentIndex !== before) slide.drag(at + side);
   }
-  slide.to(0, velocity / width);
+  settleSwipe(velocity / width);
 }
 let stopDrag: (() => void) | undefined;
 watch(() => props.mobile, on => {

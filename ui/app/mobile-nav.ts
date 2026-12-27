@@ -1,7 +1,7 @@
 import { isMobile, isNarrow, isTouch, reducedMotion, watchNarrow, watchResize } from "../platform/viewport.ts";
 import { syncTextScale } from "../platform/text-scale.ts";
 import { bindDrag, flung } from "../shared/drag.ts";
-import { SETTLE, createSpring, stepSpring } from "../shared/spring.ts";
+import { SETTLE, createSpring } from "../shared/spring.ts";
 import { homeFeeds, type HomeFeed } from "../features/home/home-view.ts";
 import { settingsCategories } from "../features/settings/settings-categories.ts";
 import { normalizeDisplayTitle } from "../shared/track-utils.ts";
@@ -18,7 +18,7 @@ type Page = { key: string; title: string; collection?: ApplicationSnapshot["coll
 /** 连同当时的宽和内容高度一起记，换了版式再回来按比例算。 */
 type Scroll = readonly [index: number, top: number, left: number, width: number, height: number];
 type MobilePresentation = Readonly<{ /** 宽版式：标签在侧边，内容用多列和分栏。 */ wide: boolean; settingsSplit: boolean; tab: MobileTab; depth: number; title: string; parent: string; /** 内容已经滚到返回栏下面。 */ scrolled: boolean; stuck: boolean }>;
-type Intent = Readonly<{ kind: "back" | "tab"; from?: number; speed?: number }>;
+type Intent = Readonly<{ kind: "back" | "tab"; speed?: number }>;
 
 const tabNames: Record<MobileTab, string> = { home: "首页", search: "搜索", library: "资料库", me: "我的" };
 const isTab = (key: string): key is MobileTab => Object.hasOwn(tabNames, key);
@@ -35,7 +35,7 @@ let stacks: Record<MobileTab, Page[]> = emptyStacks();
 /** 正显示着的那一页。换格和返回会先动页面栈，不能从栈顶推。 */
 let shownPage: Page | null = null;
 let shownKey = "", latestState: ApplicationSnapshot | null = null;
-let leavingPage: { page: Page; scroll: readonly Scroll[] } | null = null;
+let leavingPage: { page: Page; scroll: readonly Scroll[]; front?: HTMLElement; position: number } | null = null;
 let navIntent: Intent | null = null;
 let barStuck = false, barScrolled = false;
 let navView: MobilePresentation | null = null;
@@ -91,59 +91,55 @@ const categorySwap = (from: string, to: string): boolean => settingsSplit && fro
 const joined = (stack: readonly Page[]): boolean => settingsSplit && topOf(stack).key.startsWith("settings:") && stack.at(-2)?.key === "me";
 
 /* ---- 推入和返回：1 是上面那页完全盖住，0 是完全移开 ---- */
-/** bar 是返回栏：和没有返回栏的最上层之间来回时，它跟着手指淡入淡出。 */
-let pageMotion: { top: HTMLElement; under: HTMLElement | null; bar: HTMLElement | null } | null = null;
-const rootBar = (depth: number) => depth === 1 ? document.querySelector<HTMLElement>(".mobile-nav") : null;
+/** 底页容器的右缘贴着前页，内容反向平移保留视差，透明页面的文字不会重叠。 */
+function layers(top: HTMLElement, under: HTMLElement | null, depth: number) {
+  const parts = under ? [...under.children].filter((child): child is HTMLElement => child instanceof HTMLElement && !child.hidden) : [];
+  const bar = depth === 1 ? document.querySelector<HTMLElement>(".mobile-nav") : null;
+  return { top, under, parts, bar };
+}
+let pageMotion: ReturnType<typeof layers> | null = null;
+const shift = (value: number) => `translateX(${value * 100}%)`;
+// 横屏有侧栏，取 main-panel 的容器宽度。拖动不读排版。
+const counterShift = (value: number) => `translateX(${value * (1 - PARALLAX) * 100}${wide ? "cqw" : "vw"})`;
+const clamp = (value: number) => Math.min(1, Math.max(0, value));
 function paint(value: number): void {
   if (!pageMotion) return;
-  pageMotion.top.style.transform = `translateX(${((1 - value) * 100).toFixed(3)}%)`;
-  if (pageMotion.bar) pageMotion.bar.style.opacity = String(Math.max(0, value) ** 3);
+  const v = clamp(value);
+  pageMotion.top.style.transform = shift(1 - v);
+  if (pageMotion.bar) pageMotion.bar.style.opacity = String(v ** 3);
   if (!pageMotion.under) return;
-  // 页面没有自己的底色：下面那页只画没被盖住的部分，两页文字不会叠在一起。
-  const covered = Math.max(0, value);
-  pageMotion.under.style.transform = `translateX(${(-covered * PARALLAX * 100).toFixed(3)}%)`;
-  pageMotion.under.style.clipPath = `inset(0 ${(covered * (1 - PARALLAX) * 100).toFixed(3)}% 0 0)`;
-  pageMotion.under.style.opacity = String(1 - covered * .4);
+  pageMotion.under.style.transform = shift(-v);
+  pageMotion.under.style.opacity = String(1 - v * .4);
+  for (const part of pageMotion.parts) part.style.transform = counterShift(v);
 }
-let frames: Animation[] = [];
 let entering: Animation | undefined;
-function stopFrames(): void {
-  for (const frame of frames) frame.cancel();
-  frames = [];
-}
 function rest(): void {
   entering?.cancel();
   entering = undefined;
   if (!pageMotion) return;
-  stopFrames();
-  for (const page of [pageMotion.top, pageMotion.under, pageMotion.bar]) for (const property of ["transform", "clip-path", "opacity"]) page?.style.removeProperty(property);
+  slide.set(1);
+  for (const page of [pageMotion.top, pageMotion.under, pageMotion.bar]) for (const property of ["transform", "opacity"]) page?.style.removeProperty(property);
+  for (const part of pageMotion.parts) part.style.removeProperty("transform");
   pageMotion = null;
   releaseLayer();
 }
 const slide = createSpring(paint, rest, SETTLE);
 
-// 点击翻页把弹簧轨迹交给合成器，拖动和松手仍用可改道的实时弹簧。
-const duration = SETTLE.duration * 1.5 * 1000;
-const sample = (ms: number) => ms >= duration ? 1 : 1 - stepSpring(SETTLE, 1, 0, ms / 1000)[0];
-const samples = Math.ceil(duration * 60 / 1000);
-const progress = Array.from({ length: samples + 1 }, (_, i) => sample(duration * i / samples));
-function currentPosition(): number {
-  if (pageMotion?.top !== livePage()) return 1;
-  return frames.length ? sample(Number(frames[0].currentTime)) : slide.value;
-}
 function playSlide(to: 0 | 1, speed = 0): void {
-  if (!pageMotion || !isTouch() || !pageMotion.top.animate || speed || slide.value !== 1 - to) return slide.to(to, speed);
-  const { top, under, bar } = pageMotion;
-  const values = to ? progress : progress.map(value => 1 - value);
-  const options = { duration, fill: "both" as const };
-  const motion = top.animate(values.map(v => ({ transform: "translateX(" + (1 - v) * 100 + "%)" })), options);
-  frames.push(motion);
-  if (bar) frames.push(bar.animate(values.map(v => ({ opacity: v ** 3 })), options));
-  if (under) frames.push(under.animate(values.map(v => ({
-    transform: 'translateX(' + -v * PARALLAX * 100 + '%)',
-    clipPath: 'inset(0 ' + v * (1 - PARALLAX) * 100 + '% 0 0)', opacity: 1 - v * .4,
-  })), options));
-  motion.onfinish = () => { if (motion === frames[0]) { slide.set(to); rest(); } };
+  if (!pageMotion || reducedMotion() || slide.value === to) return rest();
+  const { top, under, bar, parts } = pageMotion;
+  if (!isTouch() || !top.animate) return slide.to(to, speed);
+  slide.to(to, speed, (samples, options) => {
+    const values = samples.map(clamp);
+    const frames = [top.animate(values.map(v => ({ transform: shift(1 - v) })), options)];
+    if (bar) frames.push(bar.animate(values.map(v => ({ opacity: v ** 3 })), options));
+    if (under) {
+      frames.push(under.animate(values.map(v => ({ transform: shift(-v), opacity: 1 - v * .4 })), options));
+      const counter = values.map(v => ({ transform: counterShift(v) }));
+      for (const part of parts) frames.push(part.animate(counter, options));
+    }
+    return frames;
+  });
 }
 
 // 不移动 Vue 节点。翻页期间只让离场页参与绘制，仍由 hidden 区分当前页。
@@ -170,8 +166,8 @@ function begin(top: HTMLElement | null, under: Page | null, from: number): void 
     applyScroll(previous, under.scroll);
   }
   if (layer === top) releaseLayer();
-  pageMotion = { top, under: layer, bar: rootBar(stacks[tab].length - 1) };
-  slide.drag(from);
+  pageMotion = layers(top, layer, stacks[tab].length - 1);
+  slide.set(from);
 }
 
 /** 记录离场页和滚动位置。先保留排版，避免下一次读尺寸时卸下整页。 */
@@ -186,10 +182,9 @@ function beforeMobileRender(state: ApplicationSnapshot): void {
     // 合集关掉以后内容就没了，留下离开那一刻的，不是刚打开时的。
     if (top.collection && before?.collection.active) top.collection = before.collection;
     if (page) {
-      const scroll = readScroll(page);
+      leavingPage = { page: top, scroll: readScroll(page), front: pageMotion?.top, position: clamp(slide.value) };
       rest();
       top.section = page.id;
-      leavingPage = { page: top, scroll };
       if (navIntent?.kind !== "tab" && !reducedMotion() && !categorySwap(top.key, key)) {
         const back = navIntent?.kind === "back" || stacks[tab].some(item => item.key === key);
         keepLayer(page, back ? "top" : isTab(top.key) ? "under" : "parent");
@@ -227,7 +222,7 @@ function settle(): void {
     if (top.key !== shownKey) Object.assign(top, newPage(shownKey, state));
     restored = top.scroll;
     if (page) applyScroll(page, restored);
-    if (!settingsSplit || !old.page.key.startsWith("settings:") || top.key !== "me") animateBack(page, how?.from ?? 1, how?.speed ?? 0);
+    if (!settingsSplit || !old.page.key.startsWith("settings:") || top.key !== "me") animateBack(page, old.front === layer || old.front === page ? old.position : 1, how?.speed ?? 0);
     else releaseLayer();
   } else if (shownKey === old.page.key) {
     releaseLayer();
@@ -253,8 +248,8 @@ function settle(): void {
       for (const body of page.querySelectorAll<HTMLElement>(".settings-body")) body.scrollTop = 0;
     } else if (page) {
       resetTop = true;
-      begin(page, stack.at(-2) ?? null, reducedMotion() ? 1 : 0);
-      if (reducedMotion()) rest(); else playSlide(1);
+      begin(page, stack.at(-2) ?? null, old.front === page ? old.position : 0);
+      playSlide(1);
     }
   }
   shownPage = topOf(stacks[tab]);
@@ -271,8 +266,8 @@ function animateBack(page: HTMLElement | null, from: number, speed: number): voi
     entering = page.animate?.([{ transform: "translateX(" + -from * PARALLAX * 100 + "%)", opacity: 1 - from * .4 }, { transform: "none", opacity: 1 }], { duration: 320, easing: "ease-out" });
     return;
   }
-  pageMotion = { top: layer, under: page, bar: rootBar(stacks[tab].length) };
-  slide.drag(from);
+  pageMotion = layers(layer, page, stacks[tab].length);
+  slide.set(from);
   playSlide(0, speed);
 }
 
@@ -284,19 +279,19 @@ function open(page: Page, how: Intent): void {
 }
 
 /** 返回上一页；已经在这一格的最上层时返回 false。 */
-function mobileBack(from = currentPosition(), speed = 0): boolean {
+function mobileBack(speed = 0): boolean {
   const stack = stacks[tab];
   if (!navActive) return false;
   const focus = document.activeElement;
   if (focus instanceof HTMLElement && focus.matches(".ai-help-trigger")) {
     focus.blur();
-    if (pageMotion) slide.to(1, 0);
+    if (pageMotion?.top === livePage()) playSlide(1);
     return true;
   }
   if (joined(stack)) stack.pop();
   if (stack.length < 2) return false;
   stack.pop();
-  open(topOf(stack), { kind: "back", from, speed });
+  open(topOf(stack), { kind: "back", speed });
   return true;
 }
 
@@ -382,18 +377,17 @@ function install(host: HTMLElement): () => void {
       width = host.clientWidth || 1;
       if (pageMotion?.top !== live) begin(live, stacks[tab].at(-2) ?? null, 1);
       gesture = pageMotion;
-      from = currentPosition();
-      if (frames.length) { stopFrames(); slide.drag(from); }
+      from = clamp(slide.value);
     },
-    move(delta) { if (gesture && gesture === pageMotion) slide.drag(Math.min(1, Math.max(0, from - delta / width))); },
+    move(delta) { if (gesture && gesture === pageMotion) slide.drag(clamp(from - delta / width)); },
     end(_delta, velocity) {
       if (!gesture || gesture !== pageMotion) return;
       const speed = -velocity / width;
-      if (flung(1 - slide.value, velocity)) mobileBack(slide.value, speed);
-      else slide.to(1, speed);
+      if (flung(1 - slide.value, velocity)) mobileBack(speed);
+      else playSlide(1, speed);
     },
     // 拖着的时候已经用别的办法离开了这一页，就不能再把它推回来。
-    cancel() { if (gesture && gesture === pageMotion) slide.to(1, 0); },
+    cancel() { if (gesture && gesture === pageMotion) playSlide(1); },
   });
   host.addEventListener("scroll", onScroll, { capture: true, passive: true });
   return () => { stop(); host.removeEventListener("scroll", onScroll, true); };

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { isTouch } from "../../../platform/viewport.ts";
 import DsEmpty from "../../../shared/DsEmpty.vue";
 import DsIconButton from "../../../shared/DsIconButton.vue";
 import DynamicBackground from "../../settings/components/DynamicBackground.vue";
@@ -44,6 +45,8 @@ const props = defineProps<{
   empty?: Readonly<InstanceType<typeof DsEmpty>["$props"]>;
 }>();
 
+// 触屏返回时旧页仍在滑出。留住原搜索栏的高度，避免整列歌曲先向上跳一行。
+const searchText = computed<string | undefined>(previous => props.filterActive ? props.filterDraft ?? "" : isTouch() ? previous : undefined);
 const sentinel = ref<HTMLElement | null>(null);
 const stuck = ref(false);
 let observer: IntersectionObserver | undefined;
@@ -78,8 +81,8 @@ const hasPagesColumn = computed(() => {
         <DsIconButton v-if="onPlayAll" label="播放" icon="play" :disabled="!model.rows.length" @click="onPlayAll" />
         <DsIconButton v-if="onShufflePlay" label="随机播放" icon="shuffle" :disabled="!model.rows.length" @click="onShufflePlay" />
         <LibraryFilterBar
-          v-if="filterActive && filterCallbacks && filterPlaceholder"
-          :draft="filterDraft ?? ''"
+          v-if="searchText !== undefined && filterCallbacks && filterPlaceholder"
+          :draft="searchText"
           :filtered="Boolean(filtering)"
           :count="filtering && filteredModel ? filteredModel.rows.length : model.rows.length"
           :placeholder="filterPlaceholder"

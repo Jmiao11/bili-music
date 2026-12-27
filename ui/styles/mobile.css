@@ -87,6 +87,8 @@ html:root {
   transition: opacity var(--ds-t-base) var(--ds-ease);
 }
 .mobile-nav.is-shown { opacity: 1; }
+/* 跟手时透明度由手指决定，不能再套一层过渡。 */
+:root[data-touch] .mobile-nav[style*="opacity"] { transition: none; }
 .mobile-nav.is-shown > .mobile-back { pointer-events: auto; }
 .mobile-back.ds-btn { justify-self: start; gap: 0; max-width: 100%; padding: 0 var(--ds-space-2) 0 0; background: none; color: var(--ds-text); font-size: var(--ds-font-body-strong); }
 .mobile-back.ds-btn:active { opacity: .5; }
@@ -338,7 +340,7 @@ html:root {
 :is(.tracklist, .queue-drawer-list):has([data-sorting]) :is(.track-row, .queue-parent):not([data-sorting]) { transition: transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
 
 /* ---- 搜索 ---- */
-#app #view-search { padding: var(--page-start) var(--page-inset) 0; }
+#app #view-search { padding: var(--page-start) var(--page-inset) 0; overflow-x: clip; }
 #app .search-head { flex-wrap: wrap; gap: var(--ds-space-3) 0; margin-bottom: var(--ds-space-4); }
 @media (max-width: 760px) {
   .search-head > .ds-page-head-copy { flex: 1 0 100%; transition: opacity var(--ds-t-base) var(--ds-ease); }

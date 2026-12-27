@@ -1,4 +1,4 @@
-import { createSpring } from "../../shared/spring.ts";
+import { createSpring, type SpringAnimation } from "../../shared/spring.ts";
 import type { StageTier } from "./stage-state.ts";
 
 /** 一块画面在页面上的位置、大小和圆角。 */
@@ -18,20 +18,16 @@ function poseBox(target: Box, box: Box) {
 }
 
 /** 画面从现在的样子走到新位置。中途改道时从当前位置接着走，并保留朝新方向的速度。 */
-function createPictureFlight(paint: (box: Box, target: Box) => void, rest: () => void, before: () => void = () => {}) {
-  let from: Box | null = null, target: Box | null = null, box: Box | null = null, moving = false, value = 0, pace = 0, at = 0;
+function createPictureFlight(paint: (box: Box, target: Box) => void, rest: () => void, before: () => void = () => {}, animate?: (from: Box, to: Box) => SpringAnimation | undefined) {
+  let from: Box | null = null, target: Box | null = null, box: Box | null = null, moving = false;
   const spring = createSpring(next => {
     if (!from || !target) return;
-    const now = performance.now();
-    if (now > at) pace = (next - value) / (now - at) * 1000;
-    value = next;
-    at = now;
     before();
     paint(box = mixBox(from, target, next), target);
   }, () => { moving = false; box = target; rest(); }, { duration: .46, bounce: .07 });
   const keys = ["x", "y", "w", "h"] as const;
   return {
-    get box(): Box | null { return box; },
+    get box(): Box | null { return moving && from && target ? mixBox(from, target, spring.value) : box; },
     get moving(): boolean { return moving; },
     /** 直接到位。 */
     set(next: Box): void {
@@ -42,24 +38,24 @@ function createPictureFlight(paint: (box: Box, target: Box) => void, rest: () =>
     },
     /** shift 是窗口自己挪动造成的偏移（例如进出系统全屏），画面在屏幕上的位置不变。 */
     to(next: Box, shift: Readonly<{ x: number; y: number }> = { x: 0, y: 0 }): void {
-      if (!box) { this.set(next); return; }
-      const start = { ...box, x: box.x + shift.x, y: box.y + shift.y }, before = moving && from && target ? { from, target } : null;
+      const current = this.box;
+      if (!current) { this.set(next); return; }
+      const start = { ...current, x: current.x + shift.x, y: current.y + shift.y }, before = moving && from && target ? { from, target } : null;
       const length = keys.reduce((sum, key) => sum + (next[key] - start[key]) ** 2, 0);
+      const pace = spring.velocity;
       const carried = before && length > 1 ? keys.reduce((sum, key) => sum + (before.target[key] - before.from[key]) * pace * (next[key] - start[key]), 0) / length : 0;
       from = start;
       target = next;
       moving = true;
-      value = pace = 0;
-      at = performance.now();
       spring.set(0);
-      spring.to(1, Math.min(12, Math.max(-6, carried)));
+      spring.to(1, Math.min(12, Math.max(-6, carried)), animate?.(start, next));
     },
     /** 记下现在的位置但不画，下一次从这里出发。 */
     place(next: Box): void { spring.set(1); box = next; moving = false; },
     /** 途中窗口自己挪了位置：现在这一帧就补回来，剩下的路上慢慢让掉。 */
     nudge(shift: Readonly<{ x: number; y: number }>): void {
       if (!moving || !from || !target) return;
-      const left = Math.max(.12, 1 - value);
+      const left = Math.max(.12, 1 - spring.value);
       from = { ...from, x: from.x + shift.x / left, y: from.y + shift.y / left };
     },
     stop(): void { spring.set(1); moving = false; },

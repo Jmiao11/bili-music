@@ -40,6 +40,31 @@ test("四格各自记住页面，返回逐层退出", async t => {
   assert.equal(h.at().back, "", "再点当前这一格回到最上层");
 });
 
+test("触屏翻页途中返回、再次进入，从当前位置反向，转屏清掉未完成的层", async t => {
+  const h = await phone(t, true);
+  await h.tap('[data-tab="library"]');
+  const slides: { x(index: number): number; onfinish?: () => void; cancelled: boolean }[] = [];
+  Object.defineProperty(h.window.HTMLElement.prototype, "animate", { value(this: HTMLElement, frames: Keyframe[], options: KeyframeAnimationOptions) {
+    const animation = {
+      currentTime: Number(options.duration) * 5 / (frames.length - 1), cancelled: false,
+      x: (index: number) => parseFloat(String(frames[index].transform).split("(")[1]),
+      cancel() { this.cancelled = true; },
+    };
+    if (this.id === "view-favorites") slides.push(animation);
+    return animation;
+  } });
+  await h.tap(".liked-card > .ds-hit");
+  await h.tap(".mobile-back");
+  assert.ok(slides[0].cancelled && Math.abs(slides[1].x(0) - slides[0].x(5)) < .001, "折返不跳到终点");
+  await h.tap(".liked-card > .ds-hit");
+  assert.ok(slides[1].cancelled && Math.abs(slides[2].x(0) - slides[1].x(5)) < .001, "再次进入不跳回起点");
+  slides[0].onfinish?.();
+  assert.equal(slides[2].cancelled, false, "迟到的结束不能取消新动画");
+  h.resize(1200); await h.microtasks();
+  assert.ok(slides[2].cancelled && !h.find("[data-slide]"));
+  assert.equal(h.at().page, "view-favorites");
+});
+
 test("每一格记住自己的滚动位置，新打开的页面从顶部开始", async t => {
   const h = await phone(t);
   Object.defineProperty(h.window.HTMLElement.prototype, "scrollTo", { configurable: true, value(this: HTMLElement, options: ScrollToOptions) { this.scrollTop = options.top ?? 0; } });
@@ -365,6 +390,33 @@ test("平板的队列只挂载可用的操作，旋转和切歌保留左滑移�
     assert.equal(h.doc.querySelectorAll(".queue-parent.is-current .row-swipe button").length, 1);
     queue.selectIndex(1, false, null);
   }
+});
+
+test("触屏收起中重新展开再转屏，旧合成动画不能隐藏新页面", async t => {
+  const h = await phone(t, true), { playbackDisplay, playbackQueue } = h.store.actions;
+  playbackQueue.replaceQueue(songs);
+  playbackQueue.selectIndex(0, false, null);
+  playbackDisplay.setCurrentTrack({ ...songs[0], hasCurrent: true }, songs[0]);
+  await nextDomEventTurn();
+  const host = h.find("#immersive-player")!, box = h.find(".immersive-art-box")!;
+  for (const node of [host, box]) Object.defineProperties(node, { offsetWidth: { value: 360 }, offsetHeight: { value: 220 } });
+  t.mock.method(h.find("#result")!, "getBoundingClientRect", () => ({ x: 8, y: 640, width: 360, height: 64 }));
+  const runs: { cancelled: boolean; onfinish?: () => void }[] = [];
+  Object.defineProperty(h.window.HTMLElement.prototype, "animate", { value(this: HTMLElement, frames: Keyframe[]) {
+    const run = { currentTime: 115, cancelled: false, cancel() { this.cancelled = true; } };
+    if (this.classList.contains("immersive-backdrop")) runs.push(run);
+    if (this === box) assert.ok(frames.every(frame => Object.keys(frame).every(key => key === "transform" || key === "opacity")));
+    return run;
+  } });
+  await h.tap("#open-immersive-button");
+  await h.tap("#close-immersive-button");
+  await h.tap("#open-immersive-button");
+  assert.equal(runs.length, 3);
+  assert.ok(runs[0].cancelled && runs[1].cancelled && !runs[2].cancelled);
+  h.resize(1200); await h.microtasks(); await nextDomEventTurn();
+  runs[1].onfinish?.();
+  assert.ok(runs[2].cancelled && !host.hidden && !host.classList.contains("is-moving"));
+  assert.equal(box.style.transform, "");
 });
 
 test("触屏小岛不跟踪播放键，播放成功后不重复弹提示", async t => {

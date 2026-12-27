@@ -12,6 +12,7 @@ const vueImports: Record<string, string[]> = {
   "ui/shared/DsSelect.vue": ["vue"],
   "ui/shared/DsButton.vue": ["vue"],
   "ui/app/components/Icon.vue": ["vue"],
+  "ui/app/components/MobileNavBar.vue": ["vue"],
   "ui/shared/DsIconButton.vue": ["vue"],
   "ui/shared/DsSwitch.vue": ["vue"],
   "ui/shared/DsSlider.vue": ["vue"],

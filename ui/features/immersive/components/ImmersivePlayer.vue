@@ -118,7 +118,10 @@ watch(originOpen, (open, _, cleanup) => {
   if (open && props.touch) cleanup(registerSheet(() => { originOpen.value = false; }));
 });
 
+const moving = shallowRef(false);
 const visible = computed(() => !props.display.presentation.immersiveHidden);
+// 触屏选歌后就准备常用按钮。视频、评论和邻曲封面仍只在打开时挂载。
+const prepared = computed(() => visible.value || props.embedded && !!bv.value);
 const timeline = computed(() => projectPlaybackProgress(props.display));
 const playingAttr = computed(() => props.display.view.buttonVersion ? String(props.display.buttonPlaying) : undefined);
 
@@ -225,7 +228,7 @@ function openDanmakuMenu(anchor: EventTarget | null): void {
 }
 const danmakuPlace = computed(() => {
   const { enabled, source, status } = props.videoMode;
-  if (!props.danmaku.enabled || !props.display.presentation.immersiveOpen || !props.videoMode.windowShown || props.mobile && (expanded.value || folded.value && !enabled)) return "";
+  if ((props.embedded && moving.value) || !props.danmaku.enabled || !props.display.presentation.immersiveOpen || !props.videoMode.windowShown || props.mobile && (expanded.value || folded.value && !enabled)) return "";
   return enabled && source ? "video" : enabled && status === "loading" ? "" : "page";
 });
 const danmakuItems = computed(() => props.danmaku.items), lyricLines = computed(() => props.lyrics.lines), hideLyrics = computed(() => props.danmaku.hideLyrics);
@@ -291,23 +294,14 @@ function settleField(id: number): void {
   if (fields.value.at(-1)?.id === id) fields.value = fields.value.slice(-1).map(field => ({ ...field, entering: false }));
 }
 
-/* 横屏只在飞行封面挂载、布局切换时量位置。桌面侧栏能同时移动，仍要实时跟踪。 */
-const moving = shallowRef(false);
-/** 桌面的封面放在独立图层里飞；手机上封面自己就是那一层。 */
-const flying = computed(() => !props.mobile && moving.value && covers.value.length > 0);
-let hero: HTMLElement | null = null;
+/* 桌面侧栏能同时移动，飞行封面仍要实时跟踪。触屏直接移动原画面。 */
+const flying = computed(() => !props.embedded && !props.mobile && moving.value && covers.value.length > 0);
 function drawFlight(value: number): void {
-  // 平板横屏：动画变量只给飞行封面，避免每帧让整篇歌词重新计算样式。
-  const tablet = props.touch && !props.mobile;
-  const host = tablet ? part(".immersive-hero") : root.value;
-  const measure = host && (!tablet || host !== hero);
-  const from = measure && document.getElementById("thumbnail")?.getBoundingClientRect();
-  const to = measure && art.value?.getBoundingClientRect();
-  if (tablet) paintTablet(value);
+  const host = root.value;
   if (!host) return;
+  const from = document.getElementById("thumbnail")?.getBoundingClientRect(), to = art.value?.getBoundingClientRect();
   host.style.setProperty("--imm-v", value.toFixed(5));
-  if (!from || !to || !from.width || !to.width) return;
-  if (tablet) hero = host;
+  if (!from?.width || !to?.width) return;
   for (const [name, box] of [["a", from], ["b", to]] as const) {
     host.style.setProperty(`--${name}x`, (box.x + box.width / 2).toFixed(2));
     host.style.setProperty(`--${name}y`, (box.y + box.height / 2).toFixed(2));
@@ -315,65 +309,67 @@ function drawFlight(value: number): void {
     host.style.setProperty(`--${name}h`, box.height.toFixed(2));
   }
 }
-function paintTablet(value: number | null): void {
-  const v = value ?? 0;
-  const fade = String(clamp((v - .48) / .52)), late = String(clamp((v - .66) / .34));
-  for (const selector of [".immersive-backdrop", ".immersive-header", ".lyrics-pane", ".player-panel", ".immersive-track", ".immersive-controls", ".immersive-art-box"]) {
-    const node = part(selector);
-    if (!node) continue;
-    const backdrop = selector === ".immersive-backdrop";
-    const delayed = selector === ".immersive-track" || selector === ".immersive-controls" || selector === ".immersive-art-box";
-    node.style.opacity = value === null ? "" : backdrop ? String(clamp(v / .48)) : delayed ? late : fade;
-    if (!backdrop && selector !== ".immersive-header" && selector !== ".immersive-art-box") node.style.transform = value === null ? "" : `translateY(${(1 - v) * 22}px)`;
-  }
-}
 function settleFlight(): void {
-  hero = null;
-  if (props.touch && !props.mobile) paintTablet(null);
   moving.value = false;
+  if (props.embedded) {
+    clearSheet();
+    if (geometry && props.display.presentation.immersiveOpen && tier.value !== "full") flight.set(geometry.crop);
+  }
   root.value?.style.removeProperty("--imm-v");
   props.callbacks.immersiveSettled();
 }
-const unbind = playerSheet.bind(value => props.mobile ? paintPhone() : drawFlight(value), settleFlight);
+const unbind = playerSheet.bind(value => {
+  if (props.embedded) touchSheet([value]);
+  else if (props.mobile) paintPhone();
+  else drawFlight(value);
+}, settleFlight, (values, options) => props.embedded && root.value?.animate && !reduced() ? touchSheet(values, options) : []);
 watch(() => props.display.presentation.immersiveOpen, open => {
   if (playerSheet.held) { moving.value = true; return; }
   const target = open ? 1 : 0;
-  if (props.mobile && !props.embedded) measurePhone();
+  if (props.mobile && !props.embedded) measureSheet();
   if (reduced()) {
     playerSheet.set(target);
-    if (props.mobile) paintPhone();
-    else if (props.touch) paintTablet(null);
+    if (props.embedded) clearSheet();
+    else if (props.mobile) paintPhone();
     moving.value = false;
     root.value?.style.removeProperty("--imm-v");
     return;
   }
   moving.value = true;
-  playerSheet.to(target);
+  if (!props.embedded) playerSheet.to(target);
 });
 onUnmounted(unbind);
 watch(() => props.display.presentation.immersiveOpen, open => {
+  // 展开前先让 Vue 落好最终布局。过程中不读排版。
+  if (props.embedded && moving.value && !playerSheet.held) {
+    if (open) sheetArt = null;
+    if (slide.value) slide.drag(0);
+    measureSheet();
+    playerSheet.to(open ? 1 : 0);
+  }
   if (open && !root.value?.contains(document.activeElement)) root.value?.querySelector<HTMLElement>(".immersive-sheet")?.focus({ preventScroll: true });
 }, { flush: "post" });
 
 /* ---- 手机 ----
    播放页只有一张封面，位置由两个进度决定：展开了多少（playerSheet）和歌词展开了多少（words）。
-   手指和点击都只改这两个值；几何只在开始时量一次，每帧只写 transform、opacity 和 clip-path。 */
+   触屏的歌词、评论、队列共用换档动画；电脑窄窗单独推 words。 */
 let geometry: Readonly<{ width: number; height: number; bar: Box; slot: Box; art: Box; crop: Box; small: Box; metaUp: number }> | null = null;
 /** 手机上封面现在的位置；全屏从这里开始展开。 */
-let phoneBox: Box | null = null;
+let phoneBox: Box | null = null, sheetArt: Box | null = null;
 const words = createSpring(paintPhone, paintPhone), slide = createSpring(paintPhone, paintPhone);
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 const part = (selector: string) => root.value?.querySelector<HTMLElement>(selector) ?? null;
 
 const neighbors = computed(() => props.touch && visible.value ? ([-1, 1] as const).map(side => ({ side, track: neighborTrack(props.queue, !props.controls.pagesHidden, side) })) : []);
 
-function measurePhone(): void {
+function measureSheet(): void {
   const host = root.value, box = part(".immersive-art-box"), track = part(".immersive-track"), header = part(".immersive-header");
   const bar = document.getElementById("result")?.getBoundingClientRect(), thumb = document.getElementById("thumbnail")?.parentElement?.getBoundingClientRect();
   if (!host?.offsetWidth || !box?.offsetWidth || !track || !header || !bar?.width || !thumb) return;
   const style = props.embedded ? getComputedStyle(box) : null;
-  const art = { x: box.offsetLeft, y: box.offsetTop, w: box.offsetWidth, h: box.offsetHeight, r: style ? parseFloat(style.borderTopLeftRadius) : 16 };
-  // 小封面也保留原图比例。只移动裁剪框，折叠时不会先跳到方形再缩小。
+  const art = props.mobile ? { x: box.offsetLeft, y: box.offsetTop, w: box.offsetWidth, h: box.offsetHeight, r: style ? parseFloat(style.borderTopLeftRadius) : 16 } : wideBox(host, box);
+  if (!art) return;
+  // 小封面保留原图比例，只改变裁剪框。
   const crop = style?.getPropertyValue("--square-art") ? { ...art, x: art.x + (art.w - art.h) / 2, w: art.h } : art;
   const small = { x: track.offsetLeft, y: header.offsetTop + header.offsetHeight + 6, w: 56, h: 56, r: 10 };
   geometry = {
@@ -383,12 +379,86 @@ function measurePhone(): void {
     metaUp: small.y + small.h / 2 - track.offsetTop - track.offsetHeight / 2,
   };
 }
+// 外框按两个方向分别变到目标大小，内部反向补偿，圆角裁切由 overflow 完成。封面和视频始终等比。
+function frameAt(box: Box, target: Box) {
+  const x = box.w / target.w, y = box.h / target.h, scale = Math.max(x, y);
+  return {
+    frame: `translate(${box.x - target.x + (box.w - target.w) / 2}px,${box.y - target.y + (box.h - target.h) / 2}px) scale(${x},${y})`,
+    content: `scale(${scale / x},${scale / y})`,
+  };
+}
+type Pose = { transform?: string; opacity?: number };
+// 同一组几何用于跟手和松手。跟手只有一个采样点，松手后不再逐帧写样式。
+function motion(options?: KeyframeAnimationOptions) {
+  const frames: Animation[] = [];
+  function apply(node: HTMLElement | null, poses: Pose[]) {
+    if (!node) return;
+    if (options) frames.push(node.animate(poses, options));
+    else {
+      const { transform, opacity } = poses[0];
+      if (transform !== undefined) node.style.transform = transform;
+      if (opacity !== undefined) node.style.opacity = String(opacity);
+    }
+  }
+  function picture(boxes: Box[], target: Box) {
+    const poses = boxes.map(box => frameAt(box, target));
+    apply(part(".immersive-art-box"), poses.map(pose => ({ transform: pose.frame })));
+    apply(art.value, poses.map(pose => ({ transform: pose.content })));
+  }
+  return { frames, apply, picture };
+}
+const panels = [".immersive-header", ".immersive-controls", ".immersive-track", ".lyrics-pane", ".player-panel"];
+const compact = [".immersive-timeline", ".immersive-keys", ".bili-actions"];
+function touchSheet(values: number[], options?: KeyframeAnimationOptions): Animation[] {
+  const g = geometry;
+  if (!g) return [];
+  const { frames, apply, picture } = motion(options);
+  const screen = { x: 0, y: 0, w: g.width, h: g.height, r: 0 };
+  apply(part(".immersive-backdrop"), values.map(v => props.mobile ? {
+    transform: frameAt(between(g.bar, screen, clamp(v)), screen).frame, opacity: clamp(v / .12),
+  } : { opacity: clamp(v / .48) }));
+  const content = values.map(v => ({
+    transform: `translateY(${(1 - clamp(v)) * (props.mobile ? g.bar.y : 22)}px)`,
+    opacity: props.mobile ? clamp((v - .3) / .45) : clamp((v - .48) / .52),
+  }));
+  for (const selector of folded.value ? [...panels, ...compact] : panels) {
+    if (props.mobile && selector === (folded.value ? ".lyrics-pane" : ".player-panel")) continue;
+    apply(part(selector), content);
+  }
+  if (tier.value !== "full") {
+    if (flight.moving) {
+      sheetArt = flight.box;
+      flight.stop();
+      shifting.value = false;
+    }
+    const boxes = values.map(v => between(g.slot, sheetArt ?? g.crop, v));
+    picture(boxes, g.art);
+    if (!options) phoneBox = boxes[0];
+  }
+  return frames;
+}
+function clearSheet(): void {
+  sheetArt = null;
+  for (const node of [...panels, ...compact, ".immersive-backdrop"].map(part)) {
+    node?.style.removeProperty("transform");
+    node?.style.removeProperty("opacity");
+  }
+  if (!flight.moving) restPicture();
+}
 function paintPhone(): void {
   const host = root.value, g = geometry, box = part(".immersive-art-box");
   // 横版左右滑切歌：画面跟着手指挪一点，松手弹回，新封面照常从那一侧进来。
-  if (!props.mobile && box) box.style.translate = slide.value ? `${(slide.value * box.offsetWidth).toFixed(1)}px` : "";
+  if (!props.mobile && box) box.style.transform = slide.value ? `translateX(${slide.value * 100}%)` : "";
   if (!props.mobile || !host || !g || !box) return;
-  const open = playerSheet.value, p = clamp(open), q = props.embedded ? 0 : words.value, wide = clamp(q), rise = Math.max(0, mix(g.bar.y, 0, open)), fade = clamp((p - .3) / .45);
+  if (props.embedded) {
+    if (tier.value === "full" || flight.moving || moving.value) return;
+    phoneBox = { ...g.crop, x: g.crop.x + slide.value * g.width };
+    if (slide.value || g.crop !== g.art) motion().picture([phoneBox], g.art);
+    else restPicture();
+    for (const ghost of host.querySelectorAll<HTMLElement>(".immersive-ghost")) ghost.style.visibility = slide.value ? "visible" : "hidden";
+    return;
+  }
+  const open = playerSheet.value, p = clamp(open), q = words.value, wide = clamp(q), rise = Math.max(0, mix(g.bar.y, 0, open)), fade = clamp((p - .3) / .45);
   // 面板从播放条的位置长成整屏，内容跟着面板的上边走。
   host.style.clipPath = open === 1 ? "" : `inset(${mix(g.bar.y, 0, open).toFixed(1)}px ${mix(g.bar.x, 0, open).toFixed(1)}px ${mix(g.height - g.bar.y - g.bar.h, 0, open).toFixed(1)}px round ${mix(g.bar.r, 0, p).toFixed(1)}px)`;
   host.style.opacity = String(clamp(p / .12));
@@ -402,26 +472,15 @@ function paintPhone(): void {
   place(".immersive-header", 0, fade);
   place(".immersive-controls", 0, fade);
   place(".immersive-track", g.metaUp * q, fade);
-  if (props.embedded) {
-    place(".lyrics-pane", 0, fade);
-    place(".player-panel", 0, fade);
-    if (folded.value) {
-      place(".immersive-timeline", 0, fade);
-      place(".immersive-keys", 0, fade);
-      place(".bili-actions", 0, fade);
-    }
-  } else {
-    place(".immersive-brief", -28 * wide, fade * clamp(1 - wide * 2.4));
-    place(".lyrics-pane", (1 - wide) * 44, fade * clamp((wide - .3) / .55));
-  }
+  place(".immersive-brief", -28 * wide, fade * clamp(1 - wide * 2.4));
+  place(".lyrics-pane", (1 - wide) * 44, fade * clamp((wide - .3) / .55));
   const copy = part(".immersive-track-copy");
   if (copy) copy.style.transform = wide ? `translateX(${((g.small.w + 12) * q).toFixed(1)}px) scale(${mix(1, .74, wide).toFixed(4)})` : "";
   // 全屏和进出全屏的途中，封面由 flight 决定。
   if (tier.value === "full" || flight.moving) return;
   const to = between(g.slot, q ? between(g.art, g.small, q) : g.crop, open);
   phoneBox = { ...to, x: to.x + slide.value * g.width * p };
-  if (props.embedded && open === 1 && !slide.value && g.crop === g.art) restPicture();
-  else posePicture(phoneBox, g.art);
+  posePicture(phoneBox, g.art);
   for (const ghost of host.querySelectorAll<HTMLElement>(".immersive-ghost")) ghost.style.visibility = slide.value ? "visible" : "hidden";
   const shade = part(".immersive-shade");
   if (shade) shade.style.opacity = String(p * mix(1, .35, wide));
@@ -431,41 +490,55 @@ function setWords(open: boolean): void {
   if (!open && props.lyrics.matchPanelOpen) props.callbacks.closeLyricsMatchPanel();
   wordsOpen.value = open;
   if (props.embedded) return;
-  measurePhone();
+  measureSheet();
   if (reduced()) words.drag(Number(open)); else words.to(Number(open));
 }
 function toggleWords(): void { if (!props.lyrics.matchPanelOpen && !(props.embedded && isCenteredMode.value)) setWords(!wordsOpen.value); }
 /** 松手后切歌：歌立刻切，封面从手指松开的位置接着滑完。 */
+function settleSwipe(speed: number): void {
+  const host = part(".immersive-art-box");
+  if (props.embedded && reduced()) return slide.drag(0);
+  if (!props.embedded || !host?.animate || !geometry) return slide.to(0, speed);
+  const unit = props.mobile ? "vw" : "%";
+  slide.to(0, speed, (values, options) => [host.animate(values.map(v => ({ transform: `translateX(${v * 100}${unit})` })), options)]);
+}
 function flick(velocity: number, width: number): void {
   const at = slide.value, speed = velocity / width;
   const side = Math.abs(velocity) > 320 ? velocity < 0 ? 1 : -1 : at < -.28 ? 1 : at > .28 ? -1 : 0;
-  if (!side || Math.sign(at) === side) { slide.to(0, speed); return; }
+  if (!side || Math.sign(at) === side) { settleSwipe(speed); return; }
   const known = neighbors.value.find(item => item.side === side)?.track, before = bv.value;
   swiped = Boolean(known);
   if (side < 0) { markBackwards(); props.callbacks.previousImmersive(); } else props.callbacks.nextImmersive();
   if (known && bv.value !== before) slide.drag(at + side);
   swiped = false;
-  slide.to(0, speed);
+  settleSwipe(speed);
 }
 // 列表在顶端时下拉只关闭这一栏，外层播放页不接管。
 const panel = useTemplateRef<HTMLElement>("panel");
 watch([panel, folded], ([node, active], _, cleanup) => {
   if (!node || !active) return;
-  let height = 0;
-  cleanup(bindDrag(node, {
+  let height = 0, from = 0;
+  const pull = createSpring(y => { node.style.transform = y ? `translateY(${y}px)` : ""; }, () => {});
+  const release = (speed: number) => {
+    if (reduced() || !node.animate) return pull.drag(0);
+    pull.to(0, speed, (values, options) => [node.animate(values.map(y => ({ transform: `translateY(${y}px)` })), options)]);
+  };
+  const unbindPanel = bindDrag(node, {
     axis: "y",
     start(_axis, delta, target) {
       if (delta < 0 || target.closest("[data-grip]")) return false;
       for (let el: Element | null = target; el && el !== node; el = el.parentElement) if (el.scrollTop > 0) return false;
       height = node.offsetHeight;
+      from = pull.value;
     },
-    move(delta) { node.style.translate = "0 " + Math.max(0, delta) + "px"; },
-    end(delta, velocity) {
-      if (flung(delta / height, velocity, .32)) closePanel();
-      node.style.translate = "";
+    move(delta) { pull.drag(Math.max(0, from + delta)); },
+    end(_delta, velocity) {
+      if (flung(pull.value / height, velocity, .32)) closePanel();
+      else release(velocity);
     },
-    cancel() { node.style.translate = ""; },
-  }));
+    cancel() { release(0); },
+  });
+  cleanup(() => { unbindPanel(); pull.drag(0); });
 }, { flush: "post" });
 let stopDrag: (() => void) | null = null;
 const PULL_SKIPS = ".player-panel, .bili-comments, .sheet-scrim, .lyrics-match, .lyrics-toolbar-row, .lyrics-calibration-tray";
@@ -477,7 +550,7 @@ function bindTouch(host: HTMLElement): void {
     axis: "xy",
     start(axis, delta, target) {
       if (tier.value === "full" || target.closest(PULL_SKIPS)) return false;
-      if (props.mobile) measurePhone();
+      if (props.mobile || props.embedded) measureSheet();
       if (axis === "x") {
         if (props.mobile && (expanded.value || folded.value) || !target.closest(".immersive-art-box, .immersive-track-copy")) return false;
         width = props.mobile ? host.offsetWidth || 1 : part(".immersive-art-box")?.offsetWidth || 1;
@@ -503,7 +576,7 @@ function bindTouch(host: HTMLElement): void {
       playerSheet.release(open ? 1 : 0, speed);
     },
     cancel(axis) {
-      if (axis === "x") slide.to(0, 0);
+      if (axis === "x") settleSwipe(0);
       else playerSheet.release(props.display.presentation.immersiveOpen ? 1 : 0, 0);
     },
   });
@@ -524,9 +597,8 @@ function clearPhone(): void {
 watch(() => props.touch, on => { unbindTouch(); if (on && root.value) bindTouch(root.value); }, { flush: "post" });
 // 开着播放页转屏：换成另一种版式，直接到位，歌、进度、档位和歌词都不动。
 watch(() => props.mobile, (on, before) => {
-  hero = null;
-  if (on && props.touch) paintTablet(null);
-  if (!on && before) clearPhone(); else if (on) part(".immersive-art-box")?.style.removeProperty("translate");
+  if (props.embedded && moving.value) finishSheet();
+  if (!on && before) clearPhone(); else if (on) slide.set(0);
   if (!visible.value || on === undefined) return;
   if (on && props.lyrics.matchPanelOpen) { wordsOpen.value = true; words.set(1); }
   if (on) restPicture();
@@ -554,6 +626,10 @@ const shifting = shallowRef(false);
 let changedAt = -Infinity, screenAt = { x: 0, y: 0 };
 
 function posePicture(box: Box, target: Box): void {
+  if (props.embedded) {
+    motion().picture([box], geometry && target === geometry.crop ? geometry.art : target);
+    return;
+  }
   const host = part(".immersive-art-box"), shade = part(".immersive-shade");
   const pose = poseBox(geometry && target === geometry.crop ? geometry.art : target, box);
   if (host) host.style.transform = pose.transform;
@@ -562,6 +638,7 @@ function posePicture(box: Box, target: Box): void {
 }
 function restPicture(): void {
   part(".immersive-art-box")?.style.removeProperty("transform");
+  art.value?.style.removeProperty("transform");
   art.value?.style.removeProperty("clip-path");
   const shade = part(".immersive-shade");
   for (const property of ["inset", "border-radius", "opacity"]) shade?.style.removeProperty(property);
@@ -570,7 +647,15 @@ const flight = createPictureFlight(posePicture, () => {
   shifting.value = false;
   if (props.mobile && tier.value !== "full") { paintPhone(); return; }
   restPicture();
-}, followWindow);
+}, followWindow, (from, to) => {
+  if (!props.embedded || !root.value?.animate) return;
+  const target = geometry && to === geometry.crop ? geometry.art : to;
+  return (values, options) => {
+    const { frames, picture } = motion(options);
+    picture(values.map(v => between(from, to, v)), target);
+    return frames;
+  };
+});
 /** Windows 进出全屏时先挪窗口再改大小，两步之间没有事件，所以途中每帧都核对。 */
 function followWindow(): void {
   const at = screenOrigin();
@@ -587,7 +672,10 @@ function pictureTarget(): Box | null {
     for (const [name, value] of [["x", next.x], ["y", next.y], ["w", next.w], ["h", next.h], ["r", next.r]] as const) box.style.setProperty(`--full-${name}`, `${value.toFixed(1)}px`);
     return next;
   }
-  if (props.mobile) { measurePhone(); return geometry?.crop ?? null; }
+  if (props.mobile) { measureSheet(); return geometry?.crop ?? null; }
+  return wideBox(host, box);
+}
+function wideBox(host: HTMLElement, box: HTMLElement): Box | null {
   let x = 0, y = 0;
   for (let node: Element | null = box; node instanceof HTMLElement; node = node.offsetParent) { x += node.offsetLeft; y += node.offsetTop; }
   host.style.setProperty("--picture-x", `${x}px`);
@@ -619,13 +707,18 @@ watch(tier, (now, before) => {
 // 先排好新布局，再把同一张画面从眼前的位置移过去。中途反向沿用飞行速度。
 watch([expanded, folded, isCenteredMode, () => props.videoMode.enabled, () => props.lyrics.matchPanelOpen], () => {
   if (!props.embedded || !props.mobile || !visible.value || tier.value === "full") return;
+  if (slide.value) slide.drag(0);
+  if (moving.value) {
+    if (!playerSheet.held) { measureSheet(); playerSheet.to(props.display.presentation.immersiveOpen ? 1 : 0); }
+    return;
+  }
   if (phoneBox && !flight.moving) flight.place(seenBox(phoneBox));
   movePicture(true);
   shifting.value = flight.moving;
-  if (!panelOpen.value && !props.lyrics.matchPanelOpen) props.callbacks.resumeLyricsAutoScroll();
+  // 歌词区大小变化由 ResizeObserver 直接对齐，别再给每一行启动一次换句动画。
+  if (!panelOpen.value && !props.lyrics.matchPanelOpen && props.lyrics.userScrolling) props.callbacks.resumeLyricsAutoScroll();
 }, { flush: "post" });
 watch(() => [tier.value, base.value, ratio.value, sharp.value, isCenteredMode.value, stageWords.value, props.videoMode.enabled, videoShown.value], () => {
-  hero = null;
   if (props.mobile && tier.value !== "full" && performance.now() - changedAt > 50 && (props.embedded || !flight.moving)) return;
   movePicture(true);
 }, { flush: "post" });
@@ -634,17 +727,27 @@ watch(tier, (now, before) => {
   if (before === "full" && now !== "full" && props.display.presentation.immersiveOpen) part(".immersive-picture-full")?.focus({ preventScroll: true });
 }, { flush: "post" });
 /** 进出系统全屏时窗口会突然变大并挪位置：画面在屏幕上的位置不变，从那里接着走。 */
+function finishSheet(): void {
+  playerSheet.set(props.display.presentation.immersiveOpen ? 1 : 0);
+  settleFlight();
+}
 function resized(): void {
-  hero = null;
   if (!visible.value) return;
+  if (props.embedded && moving.value && !playerSheet.held) finishSheet();
   const at = screenOrigin(), shift = { x: screenAt.x - at.x, y: screenAt.y - at.y }, changing = flight.moving || performance.now() - changedAt < 900;
   screenAt = at;
-  if (props.mobile && tier.value !== "full" && !flight.moving) { measurePhone(); paintPhone(); return; }
+  if (props.mobile && tier.value !== "full" && !flight.moving) { measureSheet(); paintPhone(); return; }
   movePicture(changing, changing ? shift : undefined);
   props.callbacks.resumeLyricsAutoScroll();
 }
 let stopResize: (() => void) | null = null;
-watch(visible, shown => { stopResize?.(); stopResize = shown ? watchResize(resized) : null; if (shown) movePicture(false); else flight.stop(); }, { flush: "post" });
+watch(visible, shown => {
+  stopResize?.();
+  stopResize = shown ? watchResize(resized) : null;
+  if (!shown) flight.stop();
+  else if (!props.embedded || !moving.value) movePicture(false);
+  else if (playerSheet.held) measureSheet();
+}, { flush: "post" });
 onUnmounted(() => { stopResize?.(); flight.stop(); clicks.cancel(); clearTimeout(quietTimer); });
 
 const clicks = createPictureClicks(() => tier.value, (next, back) => props.stageCallbacks.go(next, back), () => { props.stageCallbacks.retreat(); });
@@ -742,14 +845,14 @@ const vSync = {};
           <Icon name="collapse" />{{ embedded && mobile ? "" : "收起" }}
         </DsButton>
         <div v-if="embedded && mobile" class="player-source ds-caption">正在播放<strong v-if="sourceLabel">{{ sourceLabel }}</strong></div>
-        <DsIconButton v-if="embedded && mobile && visible" id="immersive-more-button" label="更多操作" aria-haspopup="menu" :disabled="!display.currentTrack.actionTrack" @click="openTrackContextMenu({ kind: 'player', title: primaryTitle, videoTitle: rawVideoTitle }, $event.currentTarget as HTMLElement)"><Icon name="more" size="xl" /></DsIconButton>
+        <DsIconButton v-if="embedded && mobile && prepared" id="immersive-more-button" label="更多操作" aria-haspopup="menu" :disabled="!display.currentTrack.actionTrack" @click="openTrackContextMenu({ kind: 'player', title: primaryTitle, videoTitle: rawVideoTitle }, $event.currentTarget as HTMLElement)"><Icon name="more" size="xl" /></DsIconButton>
       </header>
 
       <div class="immersive-content" :class="{ 'is-centered': isCenteredMode }">
         <div class="immersive-stage">
           <div class="immersive-slot">
           <div class="immersive-art-box" @click="pictureClicked">
-            <div v-if="mobile || visible" class="immersive-shade" aria-hidden="true"></div>
+            <div v-if="!embedded && (mobile || visible)" class="immersive-shade" aria-hidden="true"></div>
             <div v-for="{ side, track } in mobile && tier !== 'full' ? neighbors : []" :key="side" class="immersive-ghost" :class="side < 0 ? 'is-previous' : 'is-next'" aria-hidden="true"><CoverImage v-if="track" :src="track.thumbnailUrl" /></div>
             <div ref="art" class="immersive-art" :class="{ 'is-empty': !covers.length }">
               <img
@@ -771,7 +874,7 @@ const vSync = {};
               <VideoStage v-if="visible && videoMode.enabled" :video="videoMode" :callbacks="videoCallbacks" :display="display" :suspended="!!mobile && expanded" :fixed="!!mobile && tier !== 'full'" :mobile="!!mobile"
                 :danmaku="danmaku" :comments="danmakuPlace === 'video' ? danmakuComments : []" :reserve="tier === 'full' && stageWords && !mobile ? .27 : 0" @ratio="videoRatio = $event" />
             </div>
-            <div v-if="visible && !(mobile && expanded) && (!folded || videoMode.enabled) && tier !== 'full'" class="immersive-picture-tools">
+            <div v-if="prepared && !(mobile && expanded) && (!folded || videoMode.enabled) && tier !== 'full'" class="immersive-picture-tools">
               <DsIconButton v-if="!mobile" :label="tier === 'large' ? '缩回标准大小' : '大画面'" icon="stageLarge" :active="tier === 'large'" :aria-pressed="tier === 'large'" @click="stageCallbacks.go(tier === 'large' ? 'normal' : 'large')" />
               <DsIconButton class="immersive-picture-full" label="全屏" icon="stageFull" @click="stageCallbacks.go('full')" />
             </div>
@@ -784,7 +887,7 @@ const vSync = {};
               <div class="immersive-byline">
                 <p id="immersive-uploader"><span :key="primaryArtist" class="ds-slide-in">{{ primaryArtist }}</span></p>
                 <small v-if="embedded && mobile && (expanded || folded) && video?.plays != null" class="ds-caption">· {{ big(video.plays) }} 播放</small>
-                <template v-if="visible && !(embedded && mobile && (expanded || folded))">
+                <template v-if="prepared && !(embedded && mobile && (expanded || folded))">
                   <span v-if="group" class="ds-chip">合集 {{ group.memberIndex + 1 }}/{{ group.data.snapshot.items.length }}</span>
                   <button v-if="!controls.pagesHidden" type="button" class="ds-chip" title="查看分P" :aria-label="controls.pagesLabel" @click="callbacks.pages()">{{ controls.pagesText }}</button>
                   <button v-if="group || !controls.pagesHidden" type="button" class="ds-chip" title="跳过剩下的，播放下一首" aria-label="跳过剩下的，播放下一首" @click="callbacks.skip()"><Icon name="skipVideo" /></button>
@@ -861,22 +964,22 @@ const vSync = {};
               />
               <div class="immersive-time-row">
                 <span id="immersive-current-time">{{ timeline.currentTime }}</span>
-                <button v-if="visible" :ref="element => refs.immersiveQualityButton(element as HTMLButtonElement | null)" class="player-quality-button ds-micro" type="button" :aria-label="`音质：${qualityLabel}`" :title="display.audioQuality.isFallback ? compatibilityQualityHint : '当前音质'" aria-haspopup="menu" :aria-expanded="display.audioQualityMenu" :disabled="!display.currentTrack.hasCurrent" @click="callbacks.qualityToggle()" @keydown="callbacks.qualityKeydown($event)">{{ qualityLabel }}</button>
+                <button v-if="prepared" :ref="element => refs.immersiveQualityButton(element as HTMLButtonElement | null)" class="player-quality-button ds-micro" type="button" :aria-label="`音质：${qualityLabel}`" :title="display.audioQuality.isFallback ? compatibilityQualityHint : '当前音质'" aria-haspopup="menu" :aria-expanded="display.audioQualityMenu" :disabled="!display.currentTrack.hasCurrent" @click="callbacks.qualityToggle()" @keydown="callbacks.qualityKeydown($event)">{{ qualityLabel }}</button>
                 <DsButton v-if="visible && videoMode.enabled && videoMode.source" size="sm" variant="quiet" class="player-quality-button video-quality-button" :aria-label="`清晰度：${videoQualityLabel(videoMode)}`" title="当前清晰度" aria-haspopup="menu" :aria-expanded="videoMode.menu" @click="chooseVideoQuality($event.currentTarget)">{{ videoQualityLabel(videoMode) }}</DsButton>
-                <DsButton v-if="visible && (embedded || danmaku.enabled)" size="sm" variant="quiet" class="player-quality-button video-quality-button" aria-label="弹幕设置" title="弹幕设置" aria-haspopup="menu" :aria-expanded="danmaku.menu" @click="openDanmakuMenu($event.currentTarget)">{{ embedded ? '弹幕设置' : '弹幕' }}</DsButton>
+                <DsButton v-if="prepared && (embedded || danmaku.enabled)" size="sm" variant="quiet" class="player-quality-button video-quality-button" aria-label="弹幕设置" title="弹幕设置" aria-haspopup="menu" :aria-expanded="danmaku.menu" @click="openDanmakuMenu($event.currentTarget)">{{ embedded ? '弹幕设置' : '弹幕' }}</DsButton>
                 <span id="immersive-duration">{{ timeline.duration }}</span>
               </div>
             </div>
 
             <div class="immersive-keys" role="group" aria-label="沉浸播放控制">
-              <DsIconButton v-if="visible" class="immersive-mode" :class="{ 'is-active': controls.shuffle }" :aria-pressed="controls.shuffle" label="随机播放" icon="shuffle" :active="controls.shuffle" @click="callbacks.shuffle(!controls.shuffle)" />
+              <DsIconButton v-if="prepared" class="immersive-mode" :class="{ 'is-active': controls.shuffle }" :aria-pressed="controls.shuffle" label="随机播放" icon="shuffle" :active="controls.shuffle" @click="callbacks.shuffle(!controls.shuffle)" />
               <DsIconButton id="immersive-previous-button" class="immersive-step" label="上一首" @click="markBackwards(); callbacks.previousImmersive()"><Icon name="previous" :size="folded ? 'xl' : '3xl'" /></DsIconButton>
               <DsIconButton id="immersive-play-pause-button" class="immersive-play" :data-playing="playingAttr" :label="display.buttonPlaying ? '暂停' : '播放'" @click="callbacks.toggleImmersive()"><Icon :key="String(display.buttonPlaying)" name="play" :active="display.buttonPlaying" class="ds-icon-swap" :size="folded ? '2xl' : '4xl'" /></DsIconButton>
               <DsIconButton id="immersive-next-button" class="immersive-step" label="下一首" @click="callbacks.nextImmersive()"><Icon name="next" :size="folded ? 'xl' : '3xl'" /></DsIconButton>
-              <DsIconButton v-if="visible" class="immersive-mode" :class="{ 'is-active': controls.loopActive }" :label="controls.loopLabel ?? '循环方式'" @click="callbacks.loop()"><Icon :key="controls.loopMode" name="loop" :active="controls.loopMode === 'single'" class="ds-icon-swap" /></DsIconButton>
+              <DsIconButton v-if="prepared" class="immersive-mode" :class="{ 'is-active': controls.loopActive }" :label="controls.loopLabel ?? '循环方式'" @click="callbacks.loop()"><Icon :key="controls.loopMode" name="loop" :active="controls.loopMode === 'single'" class="ds-icon-swap" /></DsIconButton>
             </div>
 
-            <div v-if="visible && bv && (!mobile || embedded)" class="bili-actions" role="group" aria-label="B 站互动">
+            <div v-if="prepared && bv && (!mobile || embedded)" class="bili-actions" role="group" aria-label="B 站互动">
               <button type="button" v-bind="spoken(status?.liked ? '已点赞' : '点赞', counts.likes)" :aria-pressed="status?.liked" :disabled="blocked"
                 @click="account.interactions.write(bv, { kind: 'like', active: !status?.liked })">
                 <Icon :key="String(status?.liked)" name="like" class="ds-icon-swap" :active="status?.liked" />{{ big(counts.likes) || (status?.liked ? '已点赞' : '点赞') }}
@@ -913,7 +1016,7 @@ const vSync = {};
 
         <div v-if="!embedded && mobile && showing" class="sheet-scrim is-open" @click="comments(false)"></div>
         <div v-if="embedded" id="player-panel" ref="panel" class="player-panel" :hidden="mobile && !panelOpen">
-          <div v-if="visible" class="player-tabs" role="group" aria-label="播放内容">
+          <div v-if="prepared" class="player-tabs" role="group" aria-label="播放内容">
             <DsButton v-if="!mobile" variant="quiet" :aria-pressed="!panelOpen" @click="showLyrics">歌词</DsButton>
             <DsButton v-sync variant="quiet" :disabled="!bv" :aria-pressed="showing" @click="!showing && comments(true)">评论<small v-if="replies">{{ big(replies) }}</small></DsButton>
             <DsButton v-sync :id="!mobile ? 'immersive-queue-button' : undefined" variant="quiet" :aria-pressed="inQueue" :disabled="!queue.queue.length && !inQueue" @click="selectQueue">队列<small>{{ queue.queue.length }}</small></DsButton>
@@ -937,7 +1040,7 @@ const vSync = {};
       </div>
     </div>
 
-    <div v-if="flying" class="immersive-hero" aria-hidden="true" @vue:mounted="touch && drawFlight(playerSheet.value)">
+    <div v-if="flying" class="immersive-hero" aria-hidden="true">
       <div class="immersive-hero-shadow"></div>
       <img class="immersive-hero-cover" referrerpolicy="no-referrer" :src="covers.at(-1)?.url" alt="" />
     </div>

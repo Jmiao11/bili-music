@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createSpring, stepSpring } from "../ui/shared/spring.ts";
+import { createSpring, stepSpring, type SpringAnimation } from "../ui/shared/spring.ts";
 
 const smooth = { duration: .42, bounce: .16 };
 
@@ -29,5 +29,27 @@ test("中途反向从当前位置接着走，不跳也不停顿", t => {
   assert.ok(before > 0 && after > 0 && after < before, "反向后第一帧仍带着原来的速度");
   run(200);
   assert.equal(values.at(-1), 0);
+  assert.equal(rests, 1);
+});
+
+test("合成动画在两帧间反向，旧动画迟到的结束不能收起新动画", () => {
+  const motions: { values: number[]; cancelled: boolean; onfinish?: () => void }[] = [], painted: number[] = [];
+  const animate: SpringAnimation = (values, { duration }) => {
+    const motion = { values, currentTime: Number(duration) / (2 * (values.length - 1)), cancelled: false, cancel() { this.cancelled = true; } };
+    motions.push(motion);
+    return [motion as unknown as Animation];
+  };
+  let rests = 0;
+  const spring = createSpring(value => painted.push(value), () => rests++);
+  spring.to(1, 0, animate);
+  const midpoint = motions[0].values[1] / 2;
+  assert.ok(Math.abs(spring.value - midpoint) < 1e-9, "接手位置和浏览器线性插值一致");
+  spring.to(0, undefined, animate);
+  assert.ok(motions[0].cancelled && Math.abs(motions[1].values[0] - midpoint) < 1e-9);
+  assert.ok(motions[1].values[1] > midpoint, "反向保留原来的速度");
+  motions[0].onfinish!();
+  assert.ok(rests === 0 && !motions[1].cancelled && !painted.length);
+  motions[1].onfinish!();
+  assert.deepEqual(painted, [0]);
   assert.equal(rests, 1);
 });

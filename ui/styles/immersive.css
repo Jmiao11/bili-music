@@ -8,7 +8,7 @@
   --tone-light: var(--cover-tone-light);
 }
 /* 完全展开后底层不再绘制；窗口按钮和拖动区留在最上面。 */
-body:has(#immersive-player.is-open:not(.is-moving)) #app :is(.app-shell, #result) { opacity: 0; }
+:root:not([data-touch]) body:has(#immersive-player.is-open:not(.is-moving)) #app :is(.app-shell, #result) { opacity: 0; }
 /* 桌面抽屉与播放页互斥。 */
 @media (min-width: 761px) { body:has(#immersive-player.is-open:not(.is-moving)) #app #queue-drawer:not(.is-embedded) { visibility: hidden; } }
 body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
