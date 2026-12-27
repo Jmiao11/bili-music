@@ -1,5 +1,5 @@
 import type { HomeSnapshot } from "../../store/app-state.ts";
-import { songArtist, songTitle, splitTitleTags } from "../../shared/track-utils.ts";
+import { isSongPick, songArtist, songTitle, splitTitleTags } from "../../shared/track-utils.ts";
 import type { HomeFeed } from "./home-view.ts";
 import { owns } from "../library/library-entry.ts";
 
@@ -128,7 +128,7 @@ function homeContent(home: HomeSnapshot, recent: ReadonlySet<string> = new Set()
   const ranking = entries(home, "ranking").slice(0, PREVIEW.ranking);
   const used = new Set([...recent, ...blocked]);
   const use = (rows: readonly DiscoveryTrack[]) => { for (const { bvid } of rows) used.add(bvid.toLowerCase()); };
-  const eligible = (track: DiscoveryTrack) => !used.has(track.bvid.toLowerCase()) && !owns(home.known, track);
+  const eligible = (track: DiscoveryTrack) => !used.has(track.bvid.toLowerCase()) && isSongPick(track) && !owns(home.known, track);
   const featured = (source: HomeFeed) => {
     const rows = entries(home, source).filter(entry => eligible(entry.track));
     const start = rows.length ? day % Math.min(5, rows.length) : 0;

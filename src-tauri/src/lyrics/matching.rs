@@ -62,10 +62,33 @@ fn artist_key(value: &str) -> String {
     LEXICON.artists.get(&key).cloned().unwrap_or(key)
 }
 
-pub(super) fn credits(value: &str) -> HashSet<String> {
+// 逗号也可能分隔两位歌手，只有倒序命中词库、括号内外署名一致时才合并。
+fn credit_alias(value: &str) -> Option<&'static String> {
+    let lookup = |part: &str| {
+        if let Some((last, first)) = part.split_once(',') {
+            if !part.is_ascii() || first.contains(',') {
+                return None;
+            }
+            LEXICON.artists.get(&normalize(&format!("{first} {last}")))
+        } else {
+            LEXICON.artists.get(&normalize(part))
+        }
+    };
+    if let Some((name, alias)) = value
+        .trim()
+        .strip_suffix(')')
+        .and_then(|s| s.split_once('('))
+    {
+        let artist = lookup(name)?;
+        return (lookup(alias) == Some(artist)).then_some(artist);
+    }
+    lookup(value)
+}
+
+fn credits(value: &str) -> HashSet<String> {
     let folded = fold_text(value);
-    if LEXICON.artists.contains_key(&normalize(&folded)) {
-        return HashSet::from([artist_key(&folded)]);
+    if let Some(artist) = LEXICON.artists.get(&normalize(&folded)) {
+        return HashSet::from([artist.clone()]);
     }
     // An x between words or next to a Han character joins performers, not the x in EXO.
     let mut joined = folded.clone();
@@ -86,11 +109,28 @@ pub(super) fn credits(value: &str) -> HashSet<String> {
             }
         }
     }
-    joined
-        .split(['/', '、', ',', '&', '×', '+'])
-        .map(artist_key)
-        .filter(|key| !key.is_empty())
-        .collect()
+    let mut keys = HashSet::new();
+    for credit in joined.split(['/', '、', '&', '×', '+']) {
+        if let Some(artist) = credit_alias(credit) {
+            keys.insert(artist.clone());
+        } else {
+            keys.extend(credit.split(',').map(artist_key));
+        }
+    }
+    keys.remove("");
+    keys
+}
+
+// 合唱列在前面时，也不能把两位歌手各自的独唱认成同一首。
+pub(super) fn share_singer<'a>(rows: impl Iterator<Item = &'a Candidate>) -> bool {
+    let mut singers = rows.map(|row| credits(&row.singer));
+    let Some(mut common) = singers.next() else {
+        return true;
+    };
+    singers.all(|other| {
+        common.retain(|name| other.contains(name));
+        !common.is_empty()
+    })
 }
 
 // 「F4言承旭」「G.E.M.邓紫棋」把组合或外文名贴在中文名前面，核对歌手时中文名单独也算。
@@ -1676,14 +1716,11 @@ impl Identity {
     /// 裸曲名只查到一个来源时，够不够排除同名歌曲：同名的至少两条，而且都是同一位歌手。
     pub(super) fn sole_singer(&self, rows: &[Candidate]) -> bool {
         let title = primary_title(&self.pairs[0].0);
-        let mut singers = rows
+        let same_title: Vec<_> = rows
             .iter()
             .filter(|row| primary_title(&row.name) == title)
-            .map(|row| credits(&row.singer));
-        singers.next().is_some_and(|first| {
-            let mut others = singers.peekable();
-            others.peek().is_some() && others.all(|other| !first.is_disjoint(&other))
-        })
+            .collect();
+        same_title.len() >= 2 && share_singer(same_title.into_iter())
     }
 
     pub fn eligible(&self, row: &Candidate) -> Option<Eligibility> {
@@ -2038,6 +2075,24 @@ mod tests {
             primary_title("君の名は")
         );
         assert_eq!(clean_keyword("红豆 (Live (2024))"), "红豆");
+    }
+
+    #[test]
+    fn artist_aliases_must_agree_with_the_lexicon() {
+        let jay = credits("周杰伦");
+        for name in [
+            "Chou, Jay",
+            "周杰伦 (Jay Chou)",
+            "JAY CHOU（周杰倫）",
+            "周杰倫（Chou，Jay）",
+        ] {
+            assert_eq!(credits(name), jay, "{name}");
+        }
+        assert_eq!(credits("Chou, Jay & 梁心颐"), credits("周杰伦、梁心颐"));
+        assert_eq!(credits("Adele, Maxwell"), credits("Adele / Maxwell"));
+        for name in ["周杰伦 (Jay Park)", "Jay Park", "周杰伦 (未知歌手)"] {
+            assert!(credits(name).is_disjoint(&jay), "{name}");
+        }
     }
 
     #[test]

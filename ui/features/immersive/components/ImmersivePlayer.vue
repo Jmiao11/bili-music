@@ -173,16 +173,20 @@ const hasOriginDiff = computed(() =>
   ),
 );
 
-/* 左栏居中还是让出右栏：右侧有内容时马上让位；没有内容时，等歌词和字幕都有结论才居中，之前保持原样，不来回切。 */
+/* 触屏初次打开先居中，播放页内切歌沿用上一首的版式，等歌词和字幕有结论再变。 */
 const sideFilled = computed(() => panelOpen.value || props.lyrics.matchPanelOpen || props.lyrics.lines.length > 0 ||
   props.lyrics.plainLines.length > 0);
 const lyricsSettled = computed(() => !props.display.currentTrack.hasCurrent || props.lyrics.status === "blocked" ||
   props.lyrics.status !== "loading" && props.lyrics.status !== "idle" && props.lyrics.subtitles.checked);
 const layout = computed<Readonly<{ bvid: string; centered: boolean }>>(old => ({
   bvid: bv.value,
-  centered: !sideFilled.value && (lyricsSettled.value || Boolean(old?.centered) && (visible.value || old?.bvid === bv.value)),
+  centered: !sideFilled.value && (lyricsSettled.value || (props.embedded
+    ? !visible.value || (old?.centered ?? true)
+    : Boolean(old?.centered) && (visible.value || old?.bvid === bv.value))),
 }));
-const isCenteredMode = computed(() => layout.value.centered);
+// 横滑和松手后的弹簧都在移动同一张封面，等它停稳再应用新歌词的版式。
+const swipeCentered = shallowRef<boolean>();
+const isCenteredMode = computed(() => swipeCentered.value ?? layout.value.centered);
 const expanded = computed(() => wordsOpen.value && !folded.value && (!props.embedded || !isCenteredMode.value));
 
 /** 电脑窄窗保留当前句和下一句。 */
@@ -343,7 +347,7 @@ watch(() => props.display.presentation.immersiveOpen, open => {
   // 展开前先让 Vue 落好最终布局。过程中不读排版。
   if (props.embedded && moving.value && !playerSheet.held) {
     if (open) sheetArt = null;
-    if (slide.value) slide.drag(0);
+    resetSwipe();
     measureSheet();
     playerSheet.to(open ? 1 : 0);
   }
@@ -356,7 +360,7 @@ watch(() => props.display.presentation.immersiveOpen, open => {
 let geometry: Readonly<{ width: number; height: number; bar: Box; slot: Box; art: Box; crop: Box; small: Box; metaUp: number }> | null = null;
 /** 手机上封面现在的位置；全屏从这里开始展开。 */
 let phoneBox: Box | null = null, sheetArt: Box | null = null;
-const words = createSpring(paintPhone, paintPhone), slide = createSpring(paintPhone, paintPhone);
+const words = createSpring(paintPhone, paintPhone), slide = createSpring(paintPhone, () => { swipeCentered.value = undefined; });
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 const part = (selector: string) => root.value?.querySelector<HTMLElement>(selector) ?? null;
 
@@ -494,10 +498,14 @@ function setWords(open: boolean): void {
   if (reduced()) words.drag(Number(open)); else words.to(Number(open));
 }
 function toggleWords(): void { if (!props.lyrics.matchPanelOpen && !(props.embedded && isCenteredMode.value)) setWords(!wordsOpen.value); }
+function resetSwipe(): void {
+  if (slide.value || swipeCentered.value !== undefined) slide.drag(0);
+  swipeCentered.value = undefined;
+}
 /** 松手后切歌：歌立刻切，封面从手指松开的位置接着滑完。 */
 function settleSwipe(speed: number): void {
   const host = part(".immersive-art-box");
-  if (props.embedded && reduced()) return slide.drag(0);
+  if (props.embedded && reduced()) return resetSwipe();
   if (!props.embedded || !host?.animate || !geometry) return slide.to(0, speed);
   const unit = props.mobile ? "vw" : "%";
   slide.to(0, speed, (values, options) => [host.animate(values.map(v => ({ transform: `translateX(${v * 100}${unit})` })), options)]);
@@ -553,6 +561,7 @@ function bindTouch(host: HTMLElement): void {
       if (props.mobile || props.embedded) measureSheet();
       if (axis === "x") {
         if (props.mobile && (expanded.value || folded.value) || !target.closest(".immersive-art-box, .immersive-track-copy")) return false;
+        if (props.embedded) swipeCentered.value = isCenteredMode.value;
         width = props.mobile ? host.offsetWidth || 1 : part(".immersive-art-box")?.offsetWidth || 1;
         from = slide.value;
         return;
@@ -597,6 +606,7 @@ function clearPhone(): void {
 watch(() => props.touch, on => { unbindTouch(); if (on && root.value) bindTouch(root.value); }, { flush: "post" });
 // 开着播放页转屏：换成另一种版式，直接到位，歌、进度、档位和歌词都不动。
 watch(() => props.mobile, (on, before) => {
+  swipeCentered.value = undefined;
   if (props.embedded && moving.value) finishSheet();
   if (!on && before) clearPhone(); else if (on) slide.set(0);
   if (!visible.value || on === undefined) return;
@@ -707,7 +717,7 @@ watch(tier, (now, before) => {
 // 先排好新布局，再把同一张画面从眼前的位置移过去。中途反向沿用飞行速度。
 watch([expanded, folded, isCenteredMode, () => props.videoMode.enabled, () => props.lyrics.matchPanelOpen], () => {
   if (!props.embedded || !props.mobile || !visible.value || tier.value === "full") return;
-  if (slide.value) slide.drag(0);
+  resetSwipe();
   if (moving.value) {
     if (!playerSheet.held) { measureSheet(); playerSheet.to(props.display.presentation.immersiveOpen ? 1 : 0); }
     return;
@@ -719,6 +729,7 @@ watch([expanded, folded, isCenteredMode, () => props.videoMode.enabled, () => pr
   if (!panelOpen.value && !props.lyrics.matchPanelOpen && props.lyrics.userScrolling) props.callbacks.resumeLyricsAutoScroll();
 }, { flush: "post" });
 watch(() => [tier.value, base.value, ratio.value, sharp.value, isCenteredMode.value, stageWords.value, props.videoMode.enabled, videoShown.value], () => {
+  if (swipeCentered.value !== undefined && tier.value !== "full") return;
   if (props.mobile && tier.value !== "full" && performance.now() - changedAt > 50 && (props.embedded || !flight.moving)) return;
   movePicture(true);
 }, { flush: "post" });
@@ -1007,7 +1018,7 @@ const vSync = {};
               {{ entry.error }}
               <DsButton v-if="mid || !video" variant="quiet" @click="account.interactions.inspect(bv, true)">刷新状态</DsButton>
             </div>
-            <LyricsEmpty v-if="visible && isCenteredMode && !mobile" class="immersive-centered-footer" :model="lyrics" :callbacks="callbacks" visible />
+            <LyricsEmpty v-if="visible && isCenteredMode && !mobile" class="immersive-centered-footer" :model="lyrics" :callbacks="callbacks" :on-login="embedded ? account.open : undefined" visible />
           </div>
 
         </div>
@@ -1030,6 +1041,8 @@ const vSync = {};
         </Teleport>
         <LyricsDisplay
           :covered="panelOpen"
+          :compact="embedded && mobile"
+          :on-login="embedded ? account.open : undefined"
           :on-expand="embedded && mobile && !expanded && tier !== 'full' ? toggleWords : undefined"
           :draft-bindings="draftBindings"
           :model="lyrics"

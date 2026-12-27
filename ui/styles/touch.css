@@ -10,19 +10,58 @@
 #app .main-panel > .view[hidden][data-slide="prepare"], :root #app #immersive-player[hidden][data-slide="prepare"] { visibility: hidden; opacity: 0; pointer-events: none; }
 :root #app #immersive-player[hidden][data-slide="prepare"] { display: block !important; }
 
+/* Chromium 114 保留隐藏页排版会崩溃，旧内核沿用 hidden 的默认行为。 */
+@supports (field-sizing: content) {
+  #app :is(#view-home, #view-library)[hidden]:not([data-slide], .library-view) {
+    display: flex !important;
+    content-visibility: hidden;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
 /* 翻页时只移动外层。旧 WebView 每次移动查询容器都会重算整棵子树。 */
-#app .main-panel .view { container: none; }
-#app .main-panel .view[data-slide] { transition: none; }
+#app .main-panel .view { container: none; -webkit-mask-image: none; mask-image: none; transition: none; }
 #app .view :is(.home-stage, .library-hero, #bili-favorites) { container: page / inline-size; }
 #app .view .track-surface { container-name: track-list-surface page; }
 
+/* 放不下三个完整触控区时，把喜欢收进「更多」。 */
+@container page (width < 370px) {
+  .home-spotlight-actions > .ds-ib:not(:last-child) { display: none; }
+  .home-spotlight-actions { margin-inline-start: min(0px, calc(100% + var(--ds-space-3) - 2 * var(--ds-touch))); }
+}
+
 /* 图片、动态主题的播放条取悬浮面的不透明色。内容在条的上沿之前完全淡出。 */
-:root { --fade-tail: 0px; }
 :root:is([data-theme="image"], [data-theme="dynamic"]) #result { background-color: var(--ds-floating-base); }
 
-/* 纯色主题用两条窄渐变遮住边缘，不再把翻页中的两张整屏内容分别合成蒙版。 */
+/* 背景图和动态主题沿用吸顶栏的原位底图，只在固定的两条窄边上渐隐。 */
+#app .main-panel {
+  & > .library-sticky-backdrop {
+    z-index: var(--ds-z-catcher);
+    -webkit-mask-image: var(--page-mask);
+    mask-image: var(--page-mask);
+    /* 色场与整窗对齐，但混合层只分配窄边的高度。原图层四边各外扩 2px。 */
+    & .dynamic-background { position: absolute; left: auto; width: 100vw; }
+    & .dynamic-background-layer { background-size: 100% calc(100dvh + 4px); background-position: top; }
+  }
+  & > .page-edge-top {
+    --fade-top: var(--safe-top);
+    bottom: auto;
+    height: calc(var(--nav-end) + var(--ds-space-1));
+    --page-mask: linear-gradient(var(--ds-thumb) calc(var(--fade-top) - var(--ds-space-1)), transparent calc(var(--fade-top) + var(--ds-space-1)));
+  }
+  &.is-pushed:not(.is-scrolled) > .page-edge-top { --fade-top: 0px; }
+  &.is-pushed.is-scrolled > .page-edge-top { --fade-top: var(--nav-end); }
+  & > .page-edge-bottom {
+    top: auto;
+    height: calc(var(--player-height) + var(--ds-space-4));
+    --page-mask: linear-gradient(transparent, var(--ds-thumb) var(--ds-space-4));
+    & .dynamic-background-layer { background-position: bottom; }
+  }
+}
+
+/* 纯色主题直接画渐变。 */
 :root:not([data-theme="image"], [data-theme="dynamic"]) #app .main-panel {
-  & .view { -webkit-mask-image: none; mask-image: none; transition: none; }
   &::before, &::after {
     content: "";
     position: absolute;
@@ -45,6 +84,7 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  #app .page-edge-top { transition: --fade-top var(--ds-t-base) var(--ds-ease); }
   #app .main-panel::before { transition: transform var(--ds-t-base) var(--ds-ease); }
 }
 
@@ -84,6 +124,8 @@
 
 :root[data-theme="image"] body::before,
 :root[data-theme="image"] .library-sticky-image {
+  /* 缩小模糊后的图片边沿有透明像素，底图和吸顶副本都要垫实。 */
+  background-color: var(--ds-on-cover-dark);
   background-image: var(--touch-wallpaper, var(--app-background));
   filter: none;
 }
@@ -111,6 +153,9 @@
   backdrop-filter: none;
   background: var(--cover-tone-dark, var(--ds-scrim-strong));
 }
+
+/* 播放条只在横滑时露出相邻歌名，静止时省略号不能落进封面与歌名的间隙。 */
+.track-copy:not([style*="transform"]) .player-neighbor { visibility: hidden; }
 
 /* 播放页内的内容栏。横屏放在歌词位置，竖屏由折叠后的播放器让出空间。 */
 :root #app #immersive-player.uses-panels {
@@ -179,8 +224,9 @@
   & .lyrics-toolbar-row > .ds-menu-trigger { max-width: 100%; }
   & .lyrics-calibration-tray.is-open { inset-inline: 0; max-width: none; max-height: 45dvh; overflow-y: auto; }
   & .lyrics-pane.is-panel-open { overflow: hidden; }
-  & .lyrics-pane.is-panel-open .lyrics-controls { display: none; }
+  & .lyrics-pane.is-panel-open .lyrics-controls:not(.is-panel-source), & .is-panel-source .lyrics-toolbar-pills { display: none; }
   & .lyrics-match, & .lyrics-match-body { gap: var(--ds-space-2); }
+  & .lyrics-match-close { flex: none; }
   & .lyrics-match-body { overflow-y: auto; overscroll-behavior: contain; }
   & :is(.lyrics-candidates, .lyrics-manual-results) { flex: 1 0 auto; margin-inline: 0; overflow: visible; }
   & .lyrics-candidate-row { min-height: var(--ds-touch); }
@@ -221,9 +267,8 @@
     & .immersive-byline { white-space: nowrap; overflow: clip visible; }
     & .immersive-byline small { flex: none; color: var(--ds-text-2); }
     & .immersive-art { border-radius: inherit; }
-    & .immersive-art-box { grid-area: 2 / 1; align-self: center; justify-self: center; z-index: var(--ds-z-content); }
+    & .immersive-art-box { grid-area: 2 / 1; align-self: center; justify-self: center; z-index: var(--ds-z-content); scale: 1; }
     & .immersive-art-box { width: min(100%, 53dvh, max(80px, (100dvh - var(--safe-top) - var(--safe-bottom) - var(--keys) - 300px) * 1.6)); aspect-ratio: 1.6; }
-    &:is(.is-mobile-lyrics, .is-folded, .is-moving) .immersive-art-box { scale: 1; }
     & .immersive-picture-tools { right: var(--ds-space-2); bottom: var(--ds-space-2); }
     &:is(.is-moving, .is-shifting) .immersive-picture-tools { opacity: 0; pointer-events: none; transition-duration: var(--ds-t-fast); }
     & .immersive-ghost { visibility: hidden; position: absolute; top: 0; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
@@ -245,11 +290,20 @@
     &:not(.is-mobile-lyrics) :is(.lyrics-controls, .lyrics-status-banner) { display: none; }
     & .lyrics-resume-follow { right: 0; }
     & .lyrics-controls { margin: 0; padding: 0; }
-    & .lyrics-empty { flex-direction: column; }
+    & .lyrics-empty { flex-wrap: nowrap; justify-content: start; }
+    & .lyrics-placeholder { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--ds-font-caption); }
+    & .lyrics-empty-actions { flex: none; flex-wrap: nowrap; }
+    & .lyrics-empty-actions .ds-btn { padding-inline: var(--ds-space-1); min-height: var(--ds-touch); }
     & .is-centered .lyrics-pane:not(.is-panel-open) { overflow: auto; }
-    &.is-centered-mode:not(.is-mobile-lyrics, .is-folded) {
-      & .immersive-sheet { grid-template-rows: var(--ds-touch) minmax(0, 1fr) auto minmax(0, .6fr) auto; }
-      & .immersive-art-box { align-self: end; width: min(100%, max(72px, (100dvh - var(--safe-top) - var(--safe-bottom) - var(--keys) - 355px) * 1.15)); }
+    &:where(.is-centered-mode:not(.is-mobile-lyrics, .is-folded)) {
+      /* 空白按 2:1 分到封面上下，歌名和提示靠近进度条。 */
+      @media (min-height: 461px) {
+        & .immersive-sheet { grid-template-rows: var(--ds-touch) minmax(0, 1fr) auto minmax(0, .5fr) auto calc(var(--ds-touch) + var(--ds-space-6)) auto; }
+        & .immersive-art-box { grid-row: 3; width: min(100%, max(72px, (100dvh - var(--safe-top) - var(--safe-bottom) - var(--keys) - 355px) * 1.6)); }
+        & .immersive-track { grid-row: 5; }
+        & .lyrics-pane { grid-row: 6; }
+        & .immersive-controls { grid-row: 7; }
+      }
       & .immersive-track { margin-top: 0; }
       & .immersive-lyrics { justify-content: start; }
     }

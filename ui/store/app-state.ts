@@ -19,7 +19,7 @@ import { createDanmakuActions, initialDanmakuState } from "../features/danmaku/d
 import { createVideoActions, initialVideoState } from "../features/video/video-state.ts";
 import { createStateStore } from "./state-store.ts";
 import type { DeepReadonly, StoreOptions } from "./state-store.ts";
-import { normalizeTrack, songArtist } from "../shared/track-utils.ts";
+import { isSongPick, normalizeTrack, songArtist } from "../shared/track-utils.ts";
 import { parseTimestampMs } from "../shared/timestamp.ts";
 import { createSearchActions, createSearchCooldown, DEFAULT_MUSIC_TIDS, initialSearchState, searchRestrictionMessage, searchRestrictionSeconds } from "../features/search/search-state.ts";
 import { createHeaderSearchActions, initialHeaderSearch } from "../features/search/header-search-state.ts";
@@ -196,12 +196,18 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
   return createStateStore(initial, (getState, commit) => {
     let recommendationRequestVersion = 0;
     const home = () => getState().home;
+    let knownInputs: readonly object[] = [];
     // 只在进入、刷新或首次读到资料库时重算，喜欢和播放不会改变眼前这一批。
     function withKnownSongs({ home, library, recent }: ReturnType<typeof getState>, now = recent.now) {
-      const known = knownSongs(library, recent.items.filter(track => {
-        const played = parseTimestampMs(track.lastPlayedAt);
-        return track.count >= 3 || played !== null && played <= now && now - played <= 7 * 86400000;
-      }));
+      const played = recent.items.filter(track => {
+        const time = parseTimestampMs(track.lastPlayedAt);
+        return track.count >= 3 || time !== null && time <= now && now - time <= 7 * 86400000;
+      });
+      // 同一份记录也会跨过七天的界线，所以比较筛选后的条目，跳过整库的歌名归一化。
+      const inputs = [library.favorites, library.playlists, recent.items, home.forYou, home.recommendations, ...played];
+      if (inputs.length === knownInputs.length && inputs.every((value, i) => value === knownInputs[i])) return home;
+      knownInputs = inputs;
+      const known = knownSongs(library, played);
       for (const track of recent.items) known.artists.add(songArtist(track).trim().toLowerCase());
       const unseen = (tracks: HomeSnapshot["ranking"]) => tracks.some(t => owns(known, t))
         ? tracks.filter(t => !owns(known, t)) : tracks;
@@ -456,7 +462,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           ...(isForYou ? {
             forYouAvailable: reply.available === true,
             forYouNoSeedsDate: section.noSeedsDate ?? "",
-            ...(accountIdentity(getState().account) || section.fetchedAt !== previous.fetchedAt ? { forYou: section.items.filter(t => !owns(home().known, t)).map(normalizeTrack), forYouSeeds: section.seeds ?? [] } : {}),
+            ...(accountIdentity(getState().account) || section.fetchedAt !== previous.fetchedAt ? { forYou: section.items.filter(t => isSongPick(t) && !owns(home().known, t)).map(normalizeTrack), forYouSeeds: section.seeds ?? [] } : {}),
           } : {}),
           ...(isRanking ? { ranking, loaded: true, loading: false, error: ranking.length ? "" : notice } : {}),
         }, {
@@ -484,7 +490,8 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       const mode = cacheOnly ? "cache" : forceRefresh ? "refresh" : "auto";
       if (home().loaded ? !cacheOnly : getState().library.view.rowsVersion !== null || getState().recent.items.length) {
         const refreshed = withKnownSongs(getState(), start);
-        update(refreshed.feed.ranking.date === localDate(start) ? refreshed : { ...refreshed, spotlightBvid: "", recommendationOffset: 0 });
+        if (refreshed.feed.ranking.date !== localDate(start)) update({ ...refreshed, spotlightBvid: "", recommendationOffset: 0 });
+        else if (refreshed !== home()) update(refreshed);
       }
       const sources: FeedSource[] = isHomePopular(home()) ? ["ranking", "newSongs", "forYou"] : ["ranking", "newSongs"];
       const requests = sources.map(source => loadSection(source, mode, start));

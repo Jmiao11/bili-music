@@ -367,6 +367,16 @@ function songTitle(track: Pick<CommandContract.TrackSnapshot, "title" | "musicMe
   return song === shown ? full : full.includes(shown) ? full.replace(shown, () => song) : song;
 }
 
+// 只筛精选和推荐。遇到对战、反问或 AI 标题时，单有 MV 不足以判为歌曲。
+function isSongPick(track: Pick<CommandContract.TrackSnapshot, "title" | "musicMetadata">) {
+  if (track.musicMetadata?.title) return true;
+  const title = track.title.normalize("NFKC");
+  if (/鬼畜|整活|玩梗|恶搞/u.test(title)) return false;
+  const ambiguous = /\b(?:vs|ai(?:mv)?)\b|(?:在哪|哪里|哪儿|怎么|就你)[^?]*[的啊呢吧]\?/iu;
+  if (!ambiguous.test(title)) return true;
+  return /\S\s+[-—–]\s+\S|[\p{L}\d]\s*《[^《》]+》|翻唱|演唱|演奏|现场|原创曲|主题曲|原声|歌词|\b(?:ost|live|cover|remix|lyrics?)\b/iu.test(title);
+}
+
 function songArtist(track: Pick<CommandContract.TrackSnapshot, "uploader" | "musicMetadata">) {
   return track.musicMetadata?.artist || track.uploader;
 }
@@ -486,4 +496,4 @@ function formatPubdate(value: unknown): string {
   ).padStart(2, "0")}`;
 }
 
-export { recordingKey, buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingIdentity, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, isVideoFault, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };
+export { isSongPick, recordingKey, buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingIdentity, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, isVideoFault, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };

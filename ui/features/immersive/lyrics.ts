@@ -72,42 +72,44 @@ function certainNext({ playbackQueue, playbackSession }: ApplicationSnapshot) {
 }
 
 /** 快放完时替下一首把歌词和字幕找好，放进后端已有的缓存；开始播放时直接显示。 */
-function prepareNextLyrics(invoke: CommandInvoke, state: ApplicationSnapshot): Promise<void> {
+function prepareNextLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, stillCurrent: () => boolean = () => true): Promise<void> {
   const next = certainNext(state), { account, settings } = state;
   if (!next) return Promise.resolve();
   const prepare = async () => {
     const { bvid } = next;
     const pages = state.pages.videoPagesByBvid.get(bvid) ?? (await invoke("get_cached_video_pages", { bvids: [bvid] }))[bvid];
     // 只用已经读过的分 P 信息；多 P 要从哪一 P 开始还不知道。
-    if (!pages || pages.videos > 1 || pages.pages.length !== 1) return;
+    if (!pages || pages.videos > 1 || pages.pages.length !== 1 || !stillCurrent() || lyricsRequest) return;
     const suggested = state.home.recommendations.find(item => item.bvid === bvid);
     const { cid, ...page } = pages.pages[0], duration = "durationSeconds" in page ? page.durationSeconds : page.duration;
     const options = { vkeys: settings.lyrics.vkeys, lrclib: settings.lyrics.lrclib, autoAi: false, useAi: false, title: normalizeDisplayTitle(next.title).trim(),
       ...(next.musicMetadata ? { musicMetadata: next.musicMetadata } : {}),
       ...(suggested?.title ? { recommendation: { title: normalizeDisplayTitle(suggested.title).trim(), artist: "" } } : {}), part: "", duration: Math.round(duration || next.durationSeconds) };
+    let blocked = false;
     const captions = async () => {
       if (account.loggingOut || account.health === "restricted") return;
       const scope = { bvid, cid, generation: account.generation, loggedIn: account.status === "authenticated" };
       const { choices } = await invoke("list_subtitles", scope), choice = automaticSubtitle(choices, true, songHint(options.title));
       const chinese = choice && languageKey(choice.language) !== "zh" ? chineseSubtitle(choices, true) : undefined;
-      for (const row of [choice, chinese]) if (row) await invoke("get_subtitle_lines", { ...scope, language: row.language, ai: row.ai });
+      for (const row of [choice, chinese]) if (row && !blocked && stillCurrent()) await invoke("get_subtitle_lines", { ...scope, language: row.language, ai: row.ai });
     };
-    await Promise.allSettled([invoke("resolve_lyrics", { bvid, cid, force: false, options }), captions()]);
+    const lyrics = invoke("resolve_lyrics", { bvid, cid, force: false, options }).then(result => { blocked = result.status === "blocked"; });
+    await Promise.all([lyrics, captions()]);
   };
   return prepare().catch(error => { console.warn("提前准备下一首的歌词失败：", error); });
 }
 
-type LyricsRequests = Map<string, Promise<CommandContract.ResolveOutcome>>;
-let lyricsRequests: LyricsRequests | null = null;
-/** 沉浸页和小窗同时要同一首时只请求一次。 */
+// 后端只认最后一次请求。A → B → A 时不能复用第一次 A 的在途结果。
+let lyricsRequest: { key: string; result: Promise<CommandContract.ResolveOutcome> } | undefined;
 function requestLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, bvid: string, cid: number, force = false, useAi = false, more = false) {
-  const args = { bvid, cid, force, options: lyricsOptions(state, bvid, cid, useAi, more) }, key = JSON.stringify(args);
-  const requests: LyricsRequests = lyricsRequests ??= new Map();
-  let result = requests.get(key);
-  if (!result) {
-    result = invoke("resolve_lyrics", args).finally(() => requests.delete(key));
-    requests.set(key, result);
-  }
+  const options = lyricsOptions(state, bvid, cid, useAi, more);
+  if (!state.playbackDisplay.presentation.immersiveOpen && !miniLyricsOn) options.autoAi = false;
+  const args = { bvid, cid, force, options }, key = JSON.stringify(args);
+  if (lyricsRequest?.key === key) return lyricsRequest.result;
+  const result = invoke("resolve_lyrics", args).finally(() => {
+    if (lyricsRequest?.result === result) lyricsRequest = undefined;
+  });
+  lyricsRequest = { key, result };
   return result;
 }
 
@@ -153,6 +155,11 @@ function initializeLyrics() {
   let lyricsRequestVersion = 0;
   let lastTrackKey = "";
   let loadedTrackKey = "";
+  let firstProgress: { at: number; time: number } | null = null;
+  /** 当前曲目已开始静默匹配，开关播放页不再重启这次查询。 */
+  let silent = false;
+  let aiPending = false;
+  const foreground = () => document.visibilityState !== "hidden" && document.documentElement.dataset.windowHidden !== "true";
   let manualSearchVersion = 0;
   let bindingWriteQueue: Promise<void> = Promise.resolve();
   let aiRetryEligible = false;
@@ -192,16 +199,17 @@ function initializeLyrics() {
   let surfaceOpen = false;
   let lyricsTab = false;
   let lyricsSurface = false;
-  function syncSurface() {
-    const visible = surfaceOpen && document.visibilityState !== "hidden" && (!mobile?.matches || lyricsTab);
+  function syncSurface(event?: Event) {
+    const visible = surfaceOpen && foreground() && (!mobile?.matches || lyricsTab);
     if (visible === lyricsSurface) return;
     lyricsSurface = visible;
     if (visible) {
-      startSubtitles();
+      if (event?.type === "visibilitychange" && model().status === "idle") resolveCurrentTrack();
+      else startSubtitles();
       syncClock();
     } else {
       cancelFrame();
-      if (subtitles) resetAutomatic();
+      if (subtitles && !subtitles.restricted && (!silent || !foreground())) resetAutomatic();
     }
   }
   let subtitles: ReturnType<typeof createSubtitleSession> | null = null;
@@ -241,25 +249,34 @@ function initializeLyrics() {
   function labelMusic() {
     const hasMusic = Boolean(music.length || plain.length), source = matchInfo?.source;
     const platform = source === "vkeys" ? "QQ 音乐" : source === "lrclib" ? "LRCLIB" : source === "import" ? "导入" : "歌词";
-    const sync = plain.length ? "纯文本" : matchInfo?.sync === "word" ? "逐字" : "逐行";
+    const sync = plain.length ? (model().status === "untimed" ? "全文" : "纯文本") : matchInfo?.sync === "word" ? "逐字" : "逐行";
     display.subtitles({ musicLabel: hasMusic ? platform + " · " + sync : "", versionScale,
       ...(model().subtitles.active ? {} : { selected: hasMusic ? "music" : "" }) });
   }
 
+  // 歌词和字幕谁都可能先到。时间未核对时，等确认没有可用字幕再显示全文。
+  function showPlainIfReady(checked: boolean) {
+    const { status, subtitles, plainLines } = model();
+    if (plain.length && !plainLines.length && !subtitles.active && (status === "plain" || checked)) display.setPlainLines(plain);
+  }
+
+  function subtitlesChecked(reason?: string) {
+    showPlainIfReady(true);
+    display.subtitles({ checked: true, ...(reason && { reason }) });
+  }
+
   function startSubtitles(force = false) {
-    if (!invoke || !currentBvid || !lyricsSurface || !immersiveVisible() || model().status === "blocked" || model().status === "idle" || subtitles) return;
+    if (!invoke || !currentBvid || !foreground() || (!silent && (!lyricsSurface || !immersiveVisible())) ||
+        model().status === "blocked" || model().status === "idle" || subtitles) return;
     if (musicReady) labelMusic();
     const { account } = store.getState();
-    if (account.loggingOut) return display.subtitles({ checked: true });
-    if (account.health === "restricted") {
-      display.subtitles({ checked: true, reason: "账号请求受限" });
-      return;
-    }
+    if (account.loggingOut) return subtitlesChecked();
+    if (account.health === "restricted") return subtitlesChecked("账号请求受限");
     const scope = { bvid: currentBvid, cid: currentCid, generation: account.generation, loggedIn: account.status === "authenticated" };
     const revision = offsetRevision;
     const track = lyricsOptions(store.getState(), currentBvid, currentCid, false);
     const session = createSubtitleSession({
-      scope, invoke, display, shown: () => { const { active } = model().subtitles; return active ? choiceId(active) : ""; },
+      scope, invoke, display, checked: subtitlesChecked, shown: () => { const { active } = model().subtitles; return active ? choiceId(active) : ""; },
       music: () => ({ ready: musicReady, songId, source: matchInfo?.source ?? "unknown", versionScale, lines: music, hasMusic: Boolean(music.length || plain.length),
         candidates: pending, manualBinding: matchInfo?.evidence.includes("manualBinding") ?? false, allowAi: model().status !== "skip",
         hint: songHint(track.part || track.title, music.length ? music.map(line => line.text) : plain),
@@ -270,7 +287,13 @@ function initializeLyrics() {
       duration: audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : track.duration,
       enabled: force || store.getState().settings.lyrics.autoAlign,
       // 排除候选会让歌词请求过期，但不更换当前分 P 的字幕会话。
-      valid: () => session === subtitles && lyricsSurface && immersiveVisible() && currentBvid === scope.bvid && currentCid === scope.cid,
+      valid: () => {
+        if (session !== subtitles || currentBvid !== scope.bvid || currentCid !== scope.cid || trackSwitching()) return false;
+        if (foreground()) return silent || lyricsSurface && immersiveVisible();
+        // 静默查询中途退到后台，丢弃未完成的会话，回来才能继续取字幕。
+        if (!session.restricted) subtitles = null;
+        return false;
+      },
       canAlign: () => revision === offsetRevision && Boolean(songId) && !matchInfo?.userCalibrated && !matchInfo?.originalTiming,
       show(choice, rows) {
         if (!choice) {
@@ -308,6 +331,7 @@ function initializeLyrics() {
     songId = id;
     music = musicRows = rows;
     plain = [...text];
+    showPlainIfReady(model().subtitles.checked);
     versionScale = matchInfo?.timeScale ?? 1;
     musicReady = true;
     if (model().status === "blocked") {
@@ -321,7 +345,7 @@ function initializeLyrics() {
 
   /** 等到换句再把字幕换成歌词，不在一句中间跳。没在唱、停着或等太久就直接换。 */
   function nextLineChange(): Promise<void> {
-    if (!audio || audio.paused || audio.ended || lastActiveIndex < 0 || displayMode === "full" || document.visibilityState === "hidden") return Promise.resolve();
+    if (!audio || audio.paused || audio.ended || lastActiveIndex < 0 || displayMode === "full" || !lyricsSurface || !foreground()) return Promise.resolve();
     return new Promise(resolve => {
       const timer = window.setTimeout(() => lineWaiter?.(), 5000);
       lineWaiter?.();
@@ -604,16 +628,37 @@ function initializeLyrics() {
   }
 
   let preparedFor = "";
+  /** 用实际播放进度去抖。暂停、缓冲和快速切歌不启动查询。 */
+  function prepareCurrent() {
+    if (!audio || !currentBvid || silent || miniLyricsOn || model().status !== "idle") return;
+    if (!foreground() || audio.paused || audio.ended || audio.seeking || trackSwitching()) {
+      firstProgress = null;
+      return;
+    }
+    const time = audio.currentTime, at = performance.now();
+    if (!firstProgress || time < firstProgress.time) firstProgress = { at, time };
+    if (time > firstProgress.time && at - firstProgress.at >= 750) {
+      silent = !immersiveVisible();
+      startTrackResolve(++lyricsRequestVersion, currentBvid, currentCid);
+    }
+  }
+
   /** 最后 30 秒替下一首提前找，每首只做一次；没有地方显示歌词时不找。 */
   function prepareNext() {
     const left = audio ? audio.duration - audio.currentTime : 0, key = `${currentBvid}:${currentCid}`;
     // 后端只认最新一次匹配，当前这首还在找时先不打断它。
-    if (!invoke || !currentBvid || preparedFor === key || lyricsRequests?.size || !(left > 0 && left <= 30) || !(immersiveVisible() || miniLyricsOn)) return;
+    if (!invoke || !currentBvid || preparedFor === key || lyricsRequest || !(left > 0 && left <= 30) || !(immersiveVisible() || miniLyricsOn)) return;
+    if (!miniLyricsOn && model().status === "idle") return;
+    const version = lyricsRequestVersion, state = store.getState();
+    const current = () => version === lyricsRequestVersion && !trackSwitching() && (miniLyricsOn || foreground()) &&
+      model().status !== "blocked" && !subtitles?.restricted && state.account.generation === store.getState().account.generation &&
+      certainNext(state)?.bvid === certainNext(store.getState())?.bvid;
+    if (!current()) return;
     preparedFor = key;
-    void prepareNextLyrics(invoke, store.getState());
+    void prepareNextLyrics(invoke, state, current);
   }
 
-  function updateActiveLine() { prepareNext(); sampleClock(false); }
+  function updateActiveLine() { prepareCurrent(); prepareNext(); sampleClock(false); }
   function syncClock() { sampleClock(true); }
 
   async function restoreTiming(automatic: boolean, force = false) {
@@ -783,6 +828,7 @@ function initializeLyrics() {
   }
 
   function resetMatchUi() {
+    aiPending = false;
     disableMatchIdle();
     clearInteraction();
     resetSubtitles();
@@ -997,7 +1043,6 @@ function initializeLyrics() {
       else showNoLyrics(message, status !== "blocked");
       display.setMergedCandidates(merged, best);
       if (status === "untimed") setMatchHint(`已找到：${stripMvLabel(songName)}${singer ? ` - ${singer}` : ""}。时间未核对，选中后按歌词时间滚动`);
-      if (!keepLines) display.setPlainLines(plainText(result));
       return;
     }
     if (status === "skip") {
@@ -1010,11 +1055,6 @@ function initializeLyrics() {
     }
     display.setStatus("none");
     showNoLyrics("暂无歌词", true);
-  }
-
-  /** 不能跟唱、只能看的全文。 */
-  function plainText(result: LyricsOutcome | null | undefined): string[] {
-    return result?.status === "plain" ? splitPlainLyrics(result.lyrics?.plainText) : [];
   }
 
   function isCurrentRequest(version: number, bvid: string, cid: number) {
@@ -1044,16 +1084,26 @@ function initializeLyrics() {
     const { active, manual } = model().subtitles;
     const keep = Boolean(active) && (manual || !sure && !(result.status === "skip" && active?.ai));
     applyOutcome(result, revision, keep);
-    setMusic(result.song_id, confident ? rows : [], plainText(result));
+    const text = result.status === "untimed" ? rows.map(line => line.text)
+      : result.status === "plain" ? splitPlainLyrics(lyric?.plainText) : [];
+    setMusic(result.song_id, confident ? rows : [], text);
     if (swapping && !keep) settleSwap();
   }
 
   /** 后台补查：另一个来源更好的版本，或者自动 AI 识别。不挡显示，用户手动选过就不换。 */
   async function lookFurther(version: number, bvid: string, cid: number) {
-    if (!invoke) return;
+    if (!invoke || !isCurrentRequest(version, bvid, cid) || trackSwitching() || !foreground() ||
+        model().status === "blocked" || subtitles?.restricted || model().subtitles.manual || model().userCalibrated) return;
     try {
       const revision = offsetRevision, result = await requestLyrics(invoke, store.getState(), bvid, cid, false, false, true);
-      if (!isCurrentRequest(version, bvid, cid) || model().subtitles.manual) return;
+      if (!isCurrentRequest(version, bvid, cid)) return;
+      if (result.status === "blocked") {
+        subtitles?.halt();
+        display.setStatus("blocked");
+        setAiRetryEligible(false);
+        return;
+      }
+      if (model().subtitles.manual || revision !== offsetRevision) return;
       const known = Boolean(songId) && music.length > 0;
       // 已经在用歌词时还给出候选，说明查到了别的歌手的同名歌曲，刚才那份撤回。
       const doubted = known && result.status === "candidates";
@@ -1061,10 +1111,10 @@ function initializeLyrics() {
         : result.status === model().status && (result.status === "untimed" ? result.song_id === songId : !result.candidates?.length)) return;
       if (known && !model().subtitles.active) {
         await nextLineChange();
-        if (!isCurrentRequest(version, bvid, cid) || model().subtitles.manual) return;
+        if (!isCurrentRequest(version, bvid, cid) || model().subtitles.manual || revision !== offsetRevision) return;
       }
       await showResult(version, bvid, cid, result, revision);
-      if (known && !doubted) settleSwap();
+      if (known && !doubted && isCurrentRequest(version, bvid, cid)) settleSwap();
     } catch (error) {
       if (isCurrentRequest(version, bvid, cid)) console.warn("后台补查歌词失败：", error);
     }
@@ -1076,11 +1126,25 @@ function initializeLyrics() {
       const revision = offsetRevision;
       await flushOffsetSave();
       if (!isCurrentRequest(version, bvid, cid)) return;
+      if (!foreground()) {
+        if (model().status === "loading") {
+          silent = false;
+          display.setStatus("idle");
+        }
+        return;
+      }
       try {
+        const quiet = !immersiveVisible();
         const result = await requestLyrics(invoke, store.getState(), bvid, cid, force, useAi);
         if (!isCurrentRequest(version, bvid, cid)) return;
         await showResult(version, bvid, cid, result, revision);
-        if (result.more) void lookFurther(version, bvid, cid);
+        if (!isCurrentRequest(version, bvid, cid)) return;
+        // 静默首轮禁用 AI，后端不会为这些结果置 more。只在展开时补一次。
+        aiPending = quiet && ["none", "candidates", "error"].includes(result.status) && aiConfigured() && store.getState().settings.lyrics.autoAi;
+        if (result.more || aiPending && immersiveVisible()) {
+          aiPending = false;
+          void lookFurther(version, bvid, cid);
+        }
         return;
       } catch (error) {
         if (attempt === 0 && isCurrentRequest(version, bvid, cid) && String(error).includes("歌词绑定或校准已变化")) continue;
@@ -1147,8 +1211,12 @@ function initializeLyrics() {
   }
 
   function resolveCurrentTrack() {
-    if (!currentBvid || currentCid <= 0 || trackSwitching()) return;
-    if (loadedTrackKey === currentTrackKey()) return;
+    if (!currentBvid || currentCid <= 0 || trackSwitching() || !foreground()) return;
+    if (silent && aiPending) {
+      aiPending = false;
+      void lookFurther(lyricsRequestVersion, currentBvid, currentCid);
+    }
+    if (silent || loadedTrackKey === currentTrackKey()) return;
     const version = ++lyricsRequestVersion;
     startTrackResolve(version, currentBvid, currentCid);
   }
@@ -1164,8 +1232,11 @@ function initializeLyrics() {
     stopFrames();
     clearInteraction();
     keepMatchVisible();
-    ++lyricsRequestVersion;
-    if (subtitles) resetAutomatic();
+    if (!silent) {
+      ++lyricsRequestVersion;
+      if (subtitles && !subtitles.restricted) resetAutomatic();
+      if (model().status === "loading") display.setStatus("idle");
+    }
     ++manualSearchVersion;
     if (manualSearchButton) display.setManualBusy(false);
     void flushOffsetSave();
@@ -1178,6 +1249,8 @@ function initializeLyrics() {
         : "";
     const cid = Number(event?.detail?.cid);
     if (event.detail?.bvid === "" && cid === 0) {
+      silent = false;
+      firstProgress = null;
       void flushOffsetSave();
       ++lyricsRequestVersion;
       ++manualSearchVersion;
@@ -1195,6 +1268,8 @@ function initializeLyrics() {
 
     const trackKey = `${bvid}:${cid}`;
     if (trackKey === lastTrackKey) return;
+    silent = false;
+    firstProgress = null;
     void flushOffsetSave();
     lastTrackKey = trackKey;
     const version = ++lyricsRequestVersion;
@@ -1204,9 +1279,10 @@ function initializeLyrics() {
     offsetRevision++;
     loadedTrackKey = "";
     updateOffsetValue();
-    if (!immersiveVisible()) {
+    const { playbackDisplay, search } = store.getState();
+    if (!immersiveVisible() || !foreground() || search.playbackBusy || playbackDisplay.sessionState === "playing") {
       display.setStatus("idle");
-      showPlaceholder();
+      setPlaceholder("正在匹配歌词…");
       resetMatchUi();
       return;
     }
@@ -1450,13 +1526,16 @@ function initializeLyrics() {
     if (lastSources !== state.settings.lyrics) {
       const previous = lastSources;
       lastSources = state.settings.lyrics;
-      if (previous.autoAlign !== lastSources.autoAlign) {
+      if (previous.autoAlign !== lastSources.autoAlign && !subtitles?.restricted) {
         if (subtitles) resetAutomatic();
         startSubtitles();
       }
       if (previous.vkeys !== lastSources.vkeys || previous.lrclib !== lastSources.lrclib || previous.autoAi !== lastSources.autoAi) {
+        silent = false;
+        ++lyricsRequestVersion;
         loadedTrackKey = "";
         if (visible && lastVisible) resolveCurrentTrack();
+        else if (currentBvid && model().status !== "blocked") display.setStatus("idle");
       }
     }
     if (visible !== lastVisible) {

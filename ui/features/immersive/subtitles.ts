@@ -106,14 +106,20 @@ const checks = new Map<string, Promise<boolean>>();
  * 用字幕核对没把握的候选，对得上就由后端记成自动匹配，返回是否采用。
  * 只取候选歌词（和预览同一个接口），最多三条，出错或受限就停。沉浸页和小窗同时要时只核对一次。
  */
-function adoptByCaptions({ invoke, bvid, cid, duration, candidates, captions, valid }: {
+function adoptByCaptions({ invoke, bvid, cid, duration, candidates, captions, valid, onError }: {
   invoke: CommandInvoke; bvid: string; cid: number; duration: number; candidates: readonly Candidate[]; captions: readonly { time: number; text: string }[]; valid(): boolean;
+  onError?(error: unknown): void;
 }): Promise<boolean> {
   const rows = candidates.filter((row, index) => row.song_id && candidates.findIndex(other => other.song_id === row.song_id) === index).slice(0, 3);
   if (!rows.length || captions.length < 3) return Promise.resolve(false);
   const key = [bvid, cid, ...rows.map(row => row.song_id)].join(":");
+  const failed = (error: unknown) => {
+    onError?.(error);
+    console.warn("字幕核对歌词失败：", error);
+    return false;
+  };
   const running = checks.get(key);
-  if (running) return running;
+  if (running) return running.catch(failed);
   const cues = comparisonLines(captions);
   const result = (async () => {
     for (const candidate of rows) {
@@ -125,10 +131,9 @@ function adoptByCaptions({ invoke, bvid, cid, duration, candidates, captions, va
       if (await invoke("verify_lyrics_candidate", { bvid, cid, candidate, lyrics, captions: cues, duration })) return true;
     }
     return false;
-  })().catch(error => { console.warn("字幕核对歌词失败：", error); return false; })
-    .finally(() => checks.delete(key));
+  })().finally(() => checks.delete(key));
   checks.set(key, result);
-  return result;
+  return result.catch(failed);
 }
 
 const failures: Record<string, string> = {
@@ -144,7 +149,7 @@ type MusicState = Readonly<{
 
 function createSubtitleSession(options: {
   invoke: CommandInvoke; display: ReturnType<typeof createLyricsDisplayActions>; scope: CommandContract.SubtitleScope;
-  duration: number; /** 正式歌词目前的情况；字幕和它同时找，谁先到都行。 */ music(): MusicState; adopted(): void;
+  duration: number; /** 正式歌词目前的情况；字幕和它同时找，谁先到都行。 */ music(): MusicState; adopted(): void; checked(reason?: string): void;
   /** 正在显示的字幕。 */ shown(): string;
   enabled: boolean; valid(): boolean; canAlign(): boolean; show(choice: Choice | null, lines: Line[]): void;
   apply(result: CommandContract.LyricAlignment): void;
@@ -161,6 +166,8 @@ function createSubtitleSession(options: {
   }
   const requests = new Map<string, Promise<CommandContract.SubtitleCue[]>>();
   let choices: Choice[] = [];
+  // 自动选源、翻译和校准都跳过本次失败的字幕，菜单仍允许用户手动重选。
+  let available: Choice[] = [];
   let selection = 0;
   /** 正在显示的字幕。 */
   let showing: { choice: Choice; rows: Cue[] } | null = null;
@@ -170,13 +177,17 @@ function createSubtitleSession(options: {
   let listed = false;
   let force = false;
 
+  function stopIfRestricted(error: unknown) {
+    if (/受限|歌词服务拒绝请求/.test(String(error))) stopped = true;
+  }
+
   function cues(choice: Choice) {
     const id = choiceId(choice);
     const existing = requests.get(id);
     if (existing) return existing;
     const request = invoke("get_subtitle_lines", { ...scope, language: choice.language, ai: choice.ai }).catch(error => {
       requests.delete(id);
-      if (String(error).includes("受限")) stopped = true;
+      stopIfRestricted(error);
       throw error;
     });
     requests.set(id, request);
@@ -186,8 +197,8 @@ function createSubtitleSession(options: {
   function automaticChoice() {
     const { ready, lines, candidates, allowAi, hint } = options.music();
     // 能跟唱的正式歌词直接用；纯文本没有时间轴，不如字幕。
-    if (ready && lines.length && !candidates.length) return fallback;
-    return automaticSubtitle(choices, !ready || allowAi, hint);
+    if (ready && lines.length && !candidates.length && (!fallback || available.includes(fallback))) return fallback;
+    return automaticSubtitle(available, !ready || allowAi, hint);
   }
 
   async function verify() {
@@ -195,7 +206,7 @@ function createSubtitleSession(options: {
     if (!own || !candidates.length) return;
     const current = () => valid() && !stopped && !manualChoice && !saved && own === showing && candidates === options.music().candidates;
     if (!current()) return;
-    const adopted = await adoptByCaptions({ invoke, bvid: scope.bvid, cid: scope.cid, duration, candidates, captions: own.rows, valid: current });
+    const adopted = await adoptByCaptions({ invoke, bvid: scope.bvid, cid: scope.cid, duration, candidates, captions: own.rows, valid: current, onError: stopIfRestricted });
     if (adopted && current()) options.adopted();
   }
 
@@ -213,8 +224,10 @@ function createSubtitleSession(options: {
     if (!valid()) return;
     const current = ++selection;
     const manual = value !== "auto";
-    const choice = manual ? choices.find(c => choiceId(c) === value) : automaticChoice(), { hasMusic } = options.music();
+    let choice = manual ? choices.find(c => choiceId(c) === value) : automaticChoice();
     if (!choice) {
+      const { hasMusic } = options.music();
+      if (!persist && !hasMusic && !showing) return;
       if (manual && (value !== "music" || !hasMusic)) return;
       manualChoice = manual;
       if (persist) remember(value);
@@ -226,30 +239,38 @@ function createSubtitleSession(options: {
       }
       return;
     }
-    if (stopped) return;
+    if (stopped || !persist && !available.includes(choice)) return;
     const previous = manualChoice;
     manualChoice = manual;
-    try {
-      const lines = await cues(choice);
-      if (!valid() || current !== selection) return;
-      const origin = captionOrigin(lines, duration);
-      if (persist) remember(value);
-      display.subtitles({ selected: choiceId(choice), manual, active: choice, message: "" });
-      showing = { choice, rows: lines.map(({ time, end, text }) => ({ time: time - origin, end: end - origin, text })) };
-      options.show(choice, showing.rows.map(({ time, text }) => ({ time, text })));
-      void translate();
-      if (!manual && persist) void verify();
-    } catch {
-      if (!valid() || current !== selection) return;
-      manualChoice = previous;
-      display.subtitles({ message: stopped ? "字幕请求受限" : "字幕加载失败" });
+    let lines: Cue[], origin: number;
+    for (;;) {
+      try {
+        lines = await cues(choice);
+        origin = captionOrigin(lines, duration);
+        break;
+      } catch {
+        if (!valid() || current !== selection) return;
+        available = available.filter(c => c !== choice);
+        const next = !manual && !stopped && automaticChoice();
+        if (next) { choice = next; continue; }
+        manualChoice = previous;
+        display.subtitles({ message: stopped ? "字幕请求受限" : "字幕加载失败" });
+        return;
+      }
     }
+    if (!valid() || current !== selection || stopped) return;
+    if (persist) remember(value);
+    display.subtitles({ selected: choiceId(choice), manual, active: choice, message: "" });
+    showing = { choice, rows: lines.map(({ time, end, text }) => ({ time: time - origin, end: end - origin, text })) };
+    options.show(choice, showing.rows.map(({ time, text }) => ({ time, text })));
+    void translate();
+    if (!manual && persist) void verify();
   }
 
   /** 外语歌补中文：原文先显示，中文到了再加上，不重新渲染。只多取一条中文字幕，取不到就只有原文。 */
   async function translate() {
     const { ready, lines, allowAi, shownAt } = options.music(), own = showing, chosen = selection;
-    const chinese = chineseSubtitle(choices, !ready || allowAi);
+    const chinese = chineseSubtitle(available, !ready || allowAi);
     if (!chinese || stopped || !valid()) return;
     if (own ? languageKey(own.choice.language) === "zh"
       : !shownAt || lines.some(line => line.translation?.trim()) || ["", "zh"].includes(textLanguage(lines.map(line => line.text)))) return;
@@ -291,6 +312,7 @@ function createSubtitleSession(options: {
         let result = force ? null : await invoke("align_lyrics", args);
         if (!current()) return;
         if (!result) {
+          if (!available.includes(choice)) continue;
           const lines = await cues(choice);
           if (!current()) return;
           const captions = comparisonLines(lines);
@@ -306,7 +328,8 @@ function createSubtitleSession(options: {
         }
         if (result.reason !== "insufficient") return;
       }
-    } catch {
+    } catch (error) {
+      stopIfRestricted(error);
       if (valid() && options.canAlign()) display.subtitles({ reason: stopped ? "字幕请求受限" : "无法获取字幕或计算校准结果" });
     } finally {
       if (valid()) display.subtitles({ busy: false });
@@ -321,16 +344,18 @@ function createSubtitleSession(options: {
     try {
       const result = await invoke("list_subtitles", scope);
       if (!valid()) return;
-      choices = result.choices;
+      choices = available = result.choices;
       const reason = choices.length ? "" : result.needLogin ? "查看字幕需要登录" : "没有可用字幕";
-      display.subtitles({ choices, reason, message: result.needLogin && !choices.length ? reason : "" });
+      const needLogin = Boolean(result.needLogin && !choices.length);
+      display.subtitles({ choices, reason, message: needLogin ? reason : "", needLogin });
       listed = true;
       if (options.music().ready) return await settle();
       if (choices.length && !selection && saved !== "music") await select(savedChoice() ? saved : "auto", false);
     } catch (error) {
+      stopIfRestricted(error);
       listed = true;
-      choices = [];
-      if (valid()) display.subtitles({ checked: true, reason: String(error).includes("受限") ? "字幕请求受限" : "字幕列表获取失败" });
+      choices = available = [];
+      if (valid()) options.checked(stopped ? "字幕请求受限" : "字幕列表获取失败");
     }
   }
 
@@ -347,12 +372,12 @@ function createSubtitleSession(options: {
     void verify();
     // 校准之后歌词的时间才准，再配翻译。
     void calibrate().then(() => { if (!showing) return translate(); });
-    display.subtitles({ checked: true });
+    options.checked();
   }
 
   /** 受限后不再发任何请求，已经显示的留着。 */
   function halt() { stopped = true; }
-  return { start, settle, select, halt };
+  return { start, settle, select, halt, get restricted() { return stopped; } };
 }
 
 type Subtitles = LyricsDisplaySnapshot["subtitles"];

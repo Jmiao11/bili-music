@@ -69,6 +69,7 @@ const vSync = {};
     <slot name="notice" />
     <ul v-if="tracks.length" ref="strip" class="home-shelf" :class="{ 'is-wide': wide }" @scroll.passive="syncBounds">
       <li v-for="(track, index) in tracks" :key="track.bvid" class="home-card" :class="{ 'is-current': currentBvid === track.bvid }"
+        v-memo="[track, index, currentBvid === track.bvid, playing, detail?.(track, index)]"
         @contextmenu.prevent="onMenu(track, () => onPlay(index), { x: $event.clientX, y: $event.clientY })">
         <DsHit :label="`播放${songTitle(track)}`" :title="songTitle(track)" :current="currentBvid === track.bvid" @click="onPlay(index)" />
         <span class="home-cover">

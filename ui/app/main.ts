@@ -367,6 +367,8 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     // 播放页上的返回先处理可见层，不能被底下的列表选中项吃掉。
     if (isTouch() && getApplicationStore().getState().playbackDisplay.presentation.immersiveOpen) {
+      // 下拉菜单由 Reka 处理 Escape，系统返回已被 DsSelect 转成一次 Escape。
+      if (document.querySelector(".ds-listbox")) return;
       if (!event.defaultPrevented && closeTopLayer()) event.preventDefault();
       return;
     }

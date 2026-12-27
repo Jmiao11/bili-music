@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { settingsReply, syncConfig } from "./controls-settings-fixture.ts";
+import { openSelect, settingsReply, syncConfig } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 import { deferred, fixture, track } from "./tracks-fixture.ts";
 import { collection, collectionEntry, videoEntry } from "../helpers/collections.ts";
@@ -307,7 +307,7 @@ test("手机上直接播放 BV 号也会提示展开合集", async t => {
 });
 
 /** 和 MainActivity 问的一样：返回 true 表示网页关掉了一层，false 就退到后台。 */
-const backKey = (h: Awaited<ReturnType<typeof phone>>) => async () => {
+const backKey = (h: Awaited<ReturnType<typeof fixture>>) => async () => {
   const handled = !h.window.dispatchEvent(new h.window.Event("bili-back", { cancelable: true }));
   await h.microtasks(); await nextDomEventTurn();
   return handled;
@@ -344,6 +344,107 @@ test("竖屏返回键先关最上面一层，再退页面，最后退到后台",
   assert.equal(await back(), true);
   assert.deepEqual(h.at(), { tab: "home", page: "view-home", back: "" });
   assert.equal(await back(), false);
+});
+
+test("手机等歌词和字幕时保持封面居中，横滑期间来词要等回弹结束再让位", async t => {
+  const h = await phone(t, true), { playbackDisplay, lyricsDisplay } = h.store.actions;
+  playbackDisplay.setCurrentTrack({ ...songs[0], hasCurrent: true }, songs[0]);
+  const host = h.find("#immersive-player")!, box = h.find(".immersive-art-box")!;
+  for (const node of [host, box]) Object.defineProperties(node, { offsetWidth: { value: 390 }, offsetHeight: { value: 220 } });
+  t.mock.method(h.find("#result")!, "getBoundingClientRect", () => ({ x: 8, y: 640, width: 360, height: 64 }));
+  lyricsDisplay.setStatus("loading");
+  playbackDisplay.showImmersive();
+  playbackDisplay.setImmersiveOpen(true);
+  await h.microtasks(); await nextDomEventTurn();
+  for (let i = 0; i < 80; i++) { await h.advance(16); h.raf(performance.now()); }
+  assert.ok(host.classList.contains("is-centered-mode"));
+  const swipe = { currentTime: 100, cancel() {}, onfinish: () => {} };
+  Object.defineProperty(box, "animate", { value: () => swipe });
+  const send = (type: string, clientX: number) => box.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true }), { pointerId: 1, isPrimary: true, button: 0, clientX, clientY: 250 }));
+  send("pointerdown", 285); send("pointermove", 265); send("pointermove", 165);
+  const offset = box.style.transform;
+  assert.match(offset, /translate\(-/);
+  lyricsDisplay.showLines([{ time: 0, text: "横滑中返回的歌词" }]);
+  await h.microtasks(); await nextDomEventTurn();
+  assert.equal(box.style.transform, offset);
+  assert.ok(host.classList.contains("is-centered-mode"));
+  send("pointercancel", 165);
+  assert.ok(host.classList.contains("is-centered-mode"));
+  swipe.onfinish();
+  await h.microtasks(); await nextDomEventTurn();
+  assert.equal(host.classList.contains("is-centered-mode"), false);
+});
+
+test("手机播放页连续切有歌词的歌不换版式，切到无歌词时等字幕查完才居中一次", async t => {
+  const h = await fixture({ playback: true, lyrics: true, android: true, innerWidth: 385 });
+  t.after(h.dispose);
+  const { playbackDisplay } = h.store.actions, subtitles = deferred();
+  h.reply(async (command, args) => {
+    if (command === "list_subtitles") return args.cid === 3 ? subtitles.promise : { choices: [] };
+    if (command === "resolve_lyrics") return args.cid === 3 ? { status: "none" } :
+      { status: "auto", offset_ms: 0, lyrics: { hasLyric: true, lines: [{ time: 0, text: `歌词${args.cid}` }] } };
+    return settingsReply(command, args);
+  });
+  playbackDisplay.showImmersive();
+  playbackDisplay.setImmersiveOpen(true);
+  const centered = () => h.doc.querySelector("#immersive-player")!.classList.contains("is-centered-mode");
+  const seen = [centered()];
+  h.store.subscribe(() => { if (seen.at(-1) !== centered()) seen.push(centered()); });
+  for (const cid of [1, 2, 3]) {
+    const song = songs[cid - 1];
+    playbackDisplay.setCurrentTrack({ ...song, hasCurrent: true }, song);
+    await nextDomEventTurn();
+    h.window.dispatchEvent(new h.window.CustomEvent("bili-track-changed", { detail: { bvid: song.bvid, cid } }));
+    await h.microtasks();
+    assert.equal(h.doc.querySelector("#lyrics-lines")!.textContent, cid === 3 ? "" : `歌词${cid}`);
+    assert.deepEqual(seen, [true, false]);
+  }
+  subtitles.resolve({ choices: [] }); await h.microtasks();
+  assert.deepEqual(seen, [true, false, true]);
+});
+
+test("手机未登录时可从无歌词提示进入登录，匹配面板隐藏不可用来源", async t => {
+  const h = await fixture({ playback: true, lyrics: true, android: true, innerWidth: 360 });
+  t.after(h.dispose);
+  const { playbackDisplay, lyricsDisplay } = h.store.actions;
+  playbackDisplay.showImmersive();
+  playbackDisplay.setImmersiveOpen(true);
+  lyricsDisplay.setStatus("none");
+  lyricsDisplay.subtitles({ checked: true, needLogin: true, message: "查看字幕需要登录" });
+  await h.microtasks(); await nextDomEventTurn();
+  const login = h.doc.querySelector(".lyrics-empty .lyrics-login");
+  assert.ok(login);
+  await h.fire(login, "click");
+  assert.equal(h.store.getState().account.dialogOpen, true);
+  await h.fire(h.doc.querySelector("#close-account-dialog-button")!, "click");
+  await h.fire(h.doc.querySelector(".lyrics-empty .lyrics-find")!, "click");
+  assert.ok(h.doc.querySelector(".lyrics-pane.is-panel-open"));
+  assert.equal(h.doc.querySelector("#lyrics-source"), null);
+  await h.fire(h.doc.querySelector(".lyrics-match-close")!, "click");
+  lyricsDisplay.subtitles({ needLogin: false, message: "字幕加载失败" });
+  assert.equal(h.doc.querySelector(".lyrics-empty-message")?.textContent, "字幕加载失败");
+  assert.equal(h.doc.querySelector(".lyrics-empty .lyrics-login"), null);
+});
+
+test("手机无歌词时只留找歌词，匹配面板里仍可选择字幕", async t => {
+  const h = await fixture({ playback: true, lyrics: true, android: true, innerWidth: 390 });
+  t.after(h.dispose);
+  const { playbackDisplay, lyricsDisplay } = h.store.actions;
+  playbackDisplay.showImmersive();
+  playbackDisplay.setImmersiveOpen(true);
+  lyricsDisplay.setStatus("skip");
+  lyricsDisplay.subtitles({ checked: true, choices: [{ language: "ai-zh", label: "中文", ai: true }] });
+  await h.microtasks(); await nextDomEventTurn();
+  assert.equal(h.doc.querySelector(".lyrics-empty .ds-menu-trigger"), null);
+  await h.fire(h.doc.querySelector(".lyrics-empty .lyrics-find")!, "click");
+  const list = await openSelect(h, h.doc.querySelector<HTMLButtonElement>('.lyrics-pane.is-panel-open [aria-label="歌词来源"]')!);
+  assert.equal(list.querySelector('[data-value="ai:ai-zh"]')?.textContent, "B 站 AI 字幕 · 中文");
+  let escapes = 0;
+  h.window.addEventListener("keydown", event => { if (event.key === "Escape") escapes++; });
+  assert.equal(await backKey(h)(), true);
+  assert.equal(escapes, 1);
+  assert.equal(h.doc.querySelector(".ds-listbox"), null);
+  assert.equal(h.store.getState().lyricsDisplay.matchPanelOpen, true);
 });
 
 test("队列从播放条直接返回原页，播放页内切换评论和队列只退一层", async t => {

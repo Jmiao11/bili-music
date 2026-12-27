@@ -174,6 +174,10 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
           snapshot.home, snapshot.header, snapshot.search, snapshot.library, snapshot.recent, snapshot.collection, snapshot.settings, snapshot.account,
           snapshot.playbackSettings, currentBvid, snapshot.playbackDisplay.sessionState]"
         :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'is-pushed': mobile && mobile.depth > 1, 'is-scrolled': mobile?.scrolled, 'queue-drawer-sliding': !touchPlayer && !drawer.stage.hidden, 'queue-drawer-open': !touchPlayer && drawer.stage.open, 'queue-drawer-reserved': !touchPlayer && (drawer.stage.opening || drawer.stage.open) }" aria-labelledby="queue-heading">
+        <template v-if="touchPlayer && (snapshot.settings.theme === 'dynamic' || snapshot.settings.theme === 'image')">
+          <DynamicBackground sticky class="page-edge-top" :model="background" />
+          <DynamicBackground sticky class="page-edge-bottom" :model="background" />
+        </template>
         <section id="view-home" :ref="node => mainWindowRefs.homeViewport(node as HTMLElement | null)" class="view" :class="{ 'is-active': shell.currentView === 'home', 'library-view library-search-view': feed }" :hidden="shell.currentView !== 'home'" :data-home-mode="shell.homeMode" :onScroll="shell.libraryFilter.scope.startsWith('home:') && shell.libraryFilter.terms.length ? libraryFilterCallbacks.scroll : undefined">
           <div class="home-stage">
             <DsPageHead v-sync id="home-head" title-id="home-title" :title="shell.homeTitle" :meta="snapshot.home.aiHasKey !== null ? shell.homeGuestUpdated : shell.homeSubtitle" :hidden="snapshot.home.view.section !== null || snapshot.home.channelDetail">

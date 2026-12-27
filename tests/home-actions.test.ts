@@ -78,6 +78,29 @@ test("home actions preserve saved read caching including an empty failed read", 
   assert.deepEqual(k.calls.map(call => call.command), ["get_ai_config", "get_music_ranking", "get_music_ranking", "get_music_ranking", "get_saved_recommendations"]);
 });
 
+test("切回首页复用未变化的去重结果，播放记录超过七天后重算", async () => {
+  const h = fixture(), now = 1700000000000;
+  h.reply(async command => command === "get_play_history" ? [{ ...track, count: 1, lastPlayedAt: String(now - 7 * 86400000) }] : [track]);
+  await h.store.actions.recent.load(now);
+  await h.store.actions.loadHomeRanking();
+  const before = h.store.getState().home;
+  assert.ok(before.known.videos.has(track.bvid.toLowerCase()));
+  await h.store.actions.loadHomeRanking();
+  assert.equal(h.store.getState().home, before);
+  h.advance(1);
+  await h.store.actions.loadHomeRanking();
+  assert.equal(h.store.getState().home.known.videos.size, 0);
+});
+
+test("为你推荐的完整列表也排除对战，保留原声与带署名的歌", async () => {
+  const h = fixture();
+  const items = ["悟吉塔VS贝吉特！超长版！", "悟吉塔 VS 贝吉特 原声 OST", "AI - Story (官方 MV)", "你在哪里？"]
+    .map((title, i) => ({ ...track, bvid: "BV000000000" + i, title }));
+  h.reply(async () => ({ section: { date: "", fetchedAt: 1, items }, newSongs: [], sequence: 1, requestAt: null }));
+  await h.store.actions.loadAccountRecommendations();
+  assert.deepEqual(h.store.getState().home.forYou.map(t => t.title), items.slice(1).map(t => t.title));
+});
+
 test("已保存的 AI 推荐在资料库就绪后排除同一录音，保留现场、翻唱和重制", async () => {
   const tracks = ["【无损】晴天 - 周杰伦", "周杰伦《晴天》现场", "周杰伦《晴天》翻唱", "周杰伦《晴天》重制版"]
     .map((title, index) => ({ ...track, bvid: "BV000000000" + index, title }));

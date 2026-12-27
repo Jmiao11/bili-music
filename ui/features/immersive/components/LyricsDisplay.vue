@@ -19,6 +19,8 @@ const props = defineProps<{
   playing: boolean;
   /** 评论盖在歌词的位置。写在里面而不是在外面用 v-show：带指令的组件每次报时都会整个重画。 */
   covered: boolean;
+  compact?: boolean;
+  onLogin?: () => void;
   onExpand?: () => void;
 }>();
 
@@ -44,7 +46,12 @@ const offsetActive = computed(() => props.model.offsetMs !== 0);
 
 const subtitles = computed(() => props.model.subtitles);
 const sources = computed(() => lyricsSources(subtitles.value));
-const showSources = computed(() => props.visible && !isEmpty.value && !props.model.matchPanelOpen && sources.value.length > 0);
+const panelSource = computed(() => props.compact && isEmpty.value && props.model.matchPanelOpen && !props.model.preview && sources.value.some(source => !source.disabled));
+const showSources = computed(() => props.visible && (panelSource.value || !isEmpty.value && !props.model.matchPanelOpen) && sources.value.length > 0);
+function chooseSource(value: string) {
+  if (panelSource.value) props.callbacks.closeLyricsMatchPanel();
+  props.callbacks.chooseLyricsSource(value);
+}
 const timingSource = computed(() => {
   const { userCalibrated, matchInfo, timeScale } = props.model;
   if (userCalibrated) return "手动";
@@ -167,15 +174,15 @@ const vSync = {};
 
       <div v-if="hasPlainLyrics" class="lyrics-plain-view">
         <div class="lyrics-plain-header">
-          <span class="lyrics-plain-badge">纯文本歌词 · 仅支持阅读</span>
-          <DsButton size="sm" variant="quiet" v-if="visible" class="lyrics-banner-action" @click="callbacks.openLyricsMatchPanel(false)">切换匹配</DsButton>
+          <span class="lyrics-plain-badge">{{ model.status === "untimed" ? "时间未核对 · 仅显示全文" : "纯文本歌词 · 仅支持阅读" }}</span>
+          <DsButton v-sync size="sm" variant="quiet" v-if="visible" class="lyrics-banner-action" @click.stop="callbacks.openLyricsMatchPanel(false)">{{ model.status === "untimed" ? "找歌词" : "切换匹配" }}</DsButton>
         </div>
         <div class="lyrics-plain-scroll">
           <p v-for="(line, index) in model.plainLines" :key="index" class="lyrics-plain-line">{{ line }}</p>
         </div>
       </div>
 
-      <LyricsEmpty v-show="isEmpty" text-id="lyrics-placeholder" :model="model" :callbacks="callbacks" :visible="visible && isEmpty && !model.matchPanelOpen" />
+      <LyricsEmpty v-show="isEmpty" text-id="lyrics-placeholder" :model="model" :callbacks="callbacks" :compact="compact" :on-login="onLogin" :visible="visible && isEmpty && !model.matchPanelOpen" />
 
       <DsButton size="sm"
         v-if="visible && hasSyncedLyrics && !model.full && model.userScrolling && !model.matchPanelOpen"
@@ -191,6 +198,7 @@ const vSync = {};
       class="lyrics-controls"
       :class="{
         'is-visible-bar': hasSyncedLyrics || hasPlainLyrics || showSources,
+        'is-panel-source': panelSource,
         'is-calibration-open': model.calibrationOpen,
         'is-idle': model.idle && !model.calibrationOpen && !model.tapCalibrateMode && !model.matchPanelOpen,
       }"
@@ -247,7 +255,7 @@ const vSync = {};
 
       <div class="lyrics-toolbar-row">
         <DsSelect menu v-if="showSources" id="lyrics-source" aria-label="歌词来源" placeholder="选择歌词来源"
-          :value="subtitles.selected" :options="sources" @change="callbacks.chooseLyricsSource" @reselect="callbacks.chooseLyricsSource">
+          :value="subtitles.selected" :options="sources" @change="chooseSource" @reselect="chooseSource">
           <template #badge><small v-if="subtitles.selected && !subtitles.manual" class="lyrics-auto-badge">自动</small></template>
         </DsSelect>
         <div class="lyrics-toolbar-pills">

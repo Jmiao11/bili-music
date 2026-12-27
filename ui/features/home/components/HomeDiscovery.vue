@@ -52,7 +52,9 @@ const extraOptions = extraChannels.map(({ id, title }) => ({ value: id, label: t
 /* 去重只在进入首页和刷新后算一次，听歌时最近播放在变，别的栏目不跟着跳。 */
 const recentAtEntry = shallowRef<ReadonlySet<string>>(new Set());
 watch([() => props.active, () => Object.values(props.home.feed).map(feed => feed.fetchedAt).join(), () => props.items.length > 0], ([active]) => {
-  if (active) recentAtEntry.value = new Set(props.items.slice(0, RECENT).map(item => item.bvid.toLowerCase()));
+  if (!active) return;
+  const ids = props.items.slice(0, RECENT).map(item => item.bvid.toLowerCase());
+  if (ids.length !== recentAtEntry.value.size || ids.some(id => !recentAtEntry.value.has(id))) recentAtEntry.value = new Set(ids);
 }, { immediate: true });
 const blocked = computed(() => new Set([...props.home.unplayable, ...props.library.unavailableBvids.keys()]));
 const dayIndex = computed(() => Math.floor((props.day - new Date(props.day).getTimezoneOffset() * 60000) / 86400000));

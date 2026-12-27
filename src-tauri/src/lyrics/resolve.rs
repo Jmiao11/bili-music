@@ -487,26 +487,26 @@ impl Plan {
 
 /// 裸曲名同名异人时，仅接受两个来源共同指向的同一录音，且其他歌手不能也在近邻。
 fn corroborated_recording(identity: &Identity, rows: &[Candidate]) -> Option<Candidate> {
-    let close = |row: &&Candidate| {
-        identity.selection(row).is_some() && matching::delta(identity.seconds, row) <= 3
-    };
-    let mut near = rows.iter().filter(close);
-    let first = near.next()?;
-    if first.singer.trim().is_empty()
-        || !near.any(|row| {
-            Source::of(&row.song_id) != Source::of(&first.song_id)
-                && matching::same_recording(first, row)
+    let mut near: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            matching::delta(identity.seconds, row) <= 8 && identity.selection(row).is_some()
         })
-    {
+        .collect();
+    if !matching::share_singer(near.iter().copied()) {
         return None;
     }
-    let credits = matching::credits(&first.singer);
-    rows.iter()
-        .filter(|row| {
-            identity.selection(row).is_some() && matching::delta(identity.seconds, row) <= 8
+    near.retain(|row| matching::delta(identity.seconds, row) <= 3);
+    near.sort_unstable_by_key(|row| (matching::delta(identity.seconds, row), &row.song_id));
+    near.iter()
+        .copied()
+        .find(|row| {
+            near.iter().any(|other| {
+                Source::of(&row.song_id) != Source::of(&other.song_id)
+                    && matching::same_recording(row, other)
+            })
         })
-        .all(|row| !credits.is_disjoint(&matching::credits(&row.singer)))
-        .then(|| first.clone())
+        .cloned()
 }
 
 /// 两个来源同时查。一般先到先用，`more` 时等都查完再挑质量最好的。
@@ -571,16 +571,6 @@ async fn find(
             })
         })
         .collect();
-    // 不同歌手的同名歌曲，需要等两边的结果一起判断。
-    let ambiguous = |rows: &[Candidate]| {
-        let mut singers = rows
-            .iter()
-            .filter(|row| identity.selection(row).is_some())
-            .map(|row| matching::credits(&row.singer));
-        singers
-            .next()
-            .is_some_and(|first| singers.any(|other| first.is_disjoint(&other)))
-    };
     let enough = |rows: &[Candidate]| {
         !decisive
             && !options.more
@@ -597,7 +587,12 @@ async fn find(
     )
     .await?;
     if !decisive && !gathered.instrumental && !state.blocked {
-        state.ambiguous = ambiguous(&gathered.rows);
+        state.ambiguous = !matching::share_singer(
+            gathered
+                .rows
+                .iter()
+                .filter(|row| identity.selection(row).is_some()),
+        );
         if state.ambiguous {
             if let Some(recording) = corroborated_recording(identity, &gathered.rows) {
                 gathered
@@ -1254,6 +1249,46 @@ mod tests {
                 trusted.then(|| "甲".into()),
                 "{name}"
             );
+        }
+    }
+
+    #[test]
+    fn bare_title_corroboration_checks_all_neighbors_in_any_order() {
+        let options = LyricsOptions {
+            title: "枫".into(),
+            duration: 274,
+            ..Default::default()
+        };
+        let id = Identity::new(&options.input(), None);
+        let mut rows = vec![
+            row("1", "枫", "周杰伦", 275),
+            row("lrclib-2", "枫", "周杰伦", 275),
+            row("3", "枫", "Chou, Jay", 277),
+            row("4", "枫", "周杰伦", 270),
+            row("5", "枫", "周杰伦", 279),
+            row("6", "枫 (Live)", "杨搏", 280),
+        ];
+        let selected = |rows: &[Candidate]| corroborated_recording(&id, rows).map(|r| r.song_id);
+        assert!(matching::share_singer(
+            rows.iter().filter(|r| id.selection(r).is_some())
+        ));
+        assert_eq!(selected(&rows).as_deref(), Some("1"));
+        // 271 秒也在近邻，但与两边印证的 275 秒录音相差四秒。
+        rows[1].singer = "周杰伦 (Jay Chou)".into();
+        rows.push(row("7", "枫", "周杰伦", 271));
+        rows.push(row("8", "枫", "另一位歌手", 285));
+        for _ in 0..rows.len() {
+            rows.rotate_left(1);
+            assert_eq!(selected(&rows).as_deref(), Some("1"));
+        }
+        rows.push(row("9", "枫", "另一位歌手", 274));
+        assert!(selected(&rows).is_none());
+        rows.push(row("lrclib-10", "枫", "另一位歌手", 274));
+        rows.push(row("11", "枫", "周杰伦、另一位歌手", 274));
+        for _ in 0..rows.len() {
+            rows.rotate_left(1);
+            assert!(!id.sole_singer(&rows));
+            assert!(selected(&rows).is_none());
         }
     }
 

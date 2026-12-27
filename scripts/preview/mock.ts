@@ -14,13 +14,18 @@ const now = Date.now(), HOUR = 3_600_000, DAY = 24 * HOUR;
 
 const bvid = (index: number) => `BV1${String(index).padStart(9, "0")}`;
 const thumbnail = (index: number) => songs[index % songs.length][0] === "没有封面的歌" ? "" : `${location.origin}/__preview/cover/${index % songs.length}.svg`;
-const library: readonly Track[] = Array.from({ length: many ? 400 : songs.length }, (_, index) => {
-  const [title, artist, uploader, seconds] = songs[index % songs.length];
+const tracks: readonly Track[] = songs.map(([title, artist, uploader, seconds], index) => {
   return {
     bvid: bvid(index), title: `【${["4K", "无损", "LIVE", "Hi-Res"][index % 4]}】${title}${artist ? ` - ${artist}` : ""}`, uploader,
     ...(artist ? { musicMetadata: { title, artist } } : {}), thumbnailUrl: thumbnail(index), durationSeconds: seconds,
     addedAt: String(now - index * 7 * HOUR), playCount: 1_286_000 - index * 21_000, pubdate: Math.round((now - index * 9 * DAY) / 1000),
   };
+});
+// 资料库只用前 28 首，400 首模式也留出没听过的歌供精选和推荐。
+const saved = 28;
+const library = Array.from({ length: many ? 400 : saved }, (_, i) => {
+  const index = i % saved;
+  return { ...tracks[index], bvid: bvid(Math.floor(i / saved) * songs.length + index) };
 });
 const indexOf = (id: string) => Number(id.slice(3)) % songs.length;
 const pagesOf = (index: number): CommandContract.VideoPage[] => {
@@ -131,12 +136,12 @@ const handlers: Handlers = {
   restore_play_history: ({ items }) => history = [...history, ...items].sort((a, b) => Number(b.lastPlayedAt) - Number(a.lastPlayedAt)),
   get_cached_video_pages: ({ bvids }) => Object.fromEntries(bvids.map(id => [id, { videos: pagesOf(indexOf(id)).length, cached_at: now, owner: { mid: 9 }, pages: pagesOf(indexOf(id)).map(page => ({ ...page, duration: page.durationSeconds })) }])) as unknown as Commands["get_cached_video_pages"]["result"],
   get_video_pages: ({ bvId }) => pagesOf(indexOf(bvId)),
-  get_video_meta: ({ bvid: id }) => { const index = indexOf(id), pages = pagesOf(index); return { title: library[index].title, desc: "合成数据，仅供预览。", duration: songs[index][3], videos: pages.length, bgm_name: null, pages: pages.map(page => ({ ...page, duration: page.durationSeconds })), collection: index >= 12 && index < 19 ? { id: 31, title: collection.title, total: 7 } : null } as unknown as CommandContract.VideoMeta; },
+  get_video_meta: ({ bvid: id }) => { const index = indexOf(id), pages = pagesOf(index); return { title: tracks[index].title, desc: "合成数据，仅供预览。", duration: songs[index][3], videos: pages.length, bgm_name: null, pages: pages.map(page => ({ ...page, duration: page.durationSeconds })), collection: index >= 12 && index < 19 ? { id: 31, title: collection.title, total: 7 } : null } as unknown as CommandContract.VideoMeta; },
   get_collection_page: async () => { await wait(300); return { items: collection.snapshot.items.map(item => ({ ...item, playCount: 1, pubdate: 1 })), total: 7, hasMore: false, snapshot: collection } as unknown as CommandContract.CollectionPage; },
   prepare_audio: async ({ bvId }) => {
     await wait(offline ? 600 : 160);
     if (offline) throw new Error("网络连接失败");
-    const track = library[indexOf(bvId)];
+    const track = tracks[indexOf(bvId)];
     return { audioUrl: `${location.origin}/__preview/audio.wav?s=${track.durationSeconds}`, audioId: 30280, isFallback: false, availableAudioIds: [30280, 30232, 30216], title: track.title, uploader: track.uploader, thumbnailUrl: track.thumbnailUrl, durationSeconds: track.durationSeconds };
   },
   prepare_video: ({ quality }) => {
@@ -168,7 +173,7 @@ const handlers: Handlers = {
   account_qr_generate: () => ({ key: "preview", qrSize: 21, qrPath: "M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM9 9h3v3H9zM14 14h3v3h-3z" }), account_qr_poll: () => ({ status: "waiting", message: "", account: null }),
   get_music_ranking: async ({ source }) => {
     await wait(300);
-    const items = library.slice(source === "newSongs" ? 6 : 0, 28);
+    const items = tracks.slice(source === "newSongs" ? 6 : 0);
     return { section: { date: "2026-12-25", fetchedAt: now, items: offline ? [] : items }, newSongs: [], sequence: 1, restricted: false, error: offline ? "网络连接失败" : null, requestAt: now, available: true } as unknown as Commands["get_music_ranking"]["result"];
   },
   get_following_music_feed: () => ({ status: guest ? "guest" : "ok", items: guest || empty ? [] : library.slice(5, 20), fetchedAt: now, error: null }) as unknown as CommandContract.FollowingMusicFeedResponse,

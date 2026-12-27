@@ -59,6 +59,17 @@ test("home previews preserve spotlight rotation and source indices", () => {
   assert.deepEqual(homeContent(home).recommended, { rows: [], next: 0, canRotate: false });
 });
 
+test("精选和推荐跳过对战、反问和 AI 梗，保留歌曲、原榜单及播放索引", () => {
+  const ranking = ["做题王 你这招在哪学的？", "就你小子叫胖虎啊？【AI音乐MV】", "郭海皇vs皮克",
+    "晴天", "歌手《你好吗？》现场", "【AI翻唱】夜曲", "悟吉塔VS贝吉特！超长版！", "甲 vs 乙 - 夏夜 (Remix)", "小猫又生气了【AI MV】", "【AI MV】《郭海皇vs皮克》太昂贵了"]
+    .map((title, i) => song(i, undefined, title));
+  const content = homeContent({ ...home, ranking });
+  assert.deepEqual(content.ranking.map(row => row.track), ranking.slice(0, 6));
+  assert.deepEqual(content.spotlights.map(row => row.index), [3, 4]);
+  assert.equal(content.nextSpotlight?.index, 5);
+  assert.deepEqual(content.recommended.rows, [ranking[7]]);
+});
+
 test("精选可以展示热门榜前六名，其他栏目仍让开榜单、精选和最近播放", () => {
   const input = { ...home, ranking: songs(1, 12), forYou: songs(5, 20), newSongs: songs(3, 12), following: songs(8, 12),
     channels: { ...home.channels, acg: { ...home.channels.acg, tracks: songs(1, 40) } } };
