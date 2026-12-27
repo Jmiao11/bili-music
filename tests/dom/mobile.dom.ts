@@ -49,7 +49,9 @@ test("每一格记住自己的滚动位置，新打开的页面从顶部开始",
   await h.tap('[data-tab="library"]');
   assert.equal(cloneHome.mock.callCount(), 0, "切换标签只留滚动位置，不复制整页");
   assert.equal(top("#view-library"), 0, "不能带着首页的位置");
-  h.find("#view-library")!.scrollTop = 120;
+  const library = h.find("#view-library")!, favorites = h.find("#view-favorites")!;
+  const cloneLibrary = t.mock.method(library, "cloneNode"), cloneFavorites = t.mock.method(favorites, "cloneNode");
+  library.scrollTop = 120;
   await h.tap(".liked-card > .ds-hit");
   assert.equal(top("#view-favorites"), 0);
   h.find("#view-favorites")!.scrollTop = 500;
@@ -59,6 +61,9 @@ test("每一格记住自己的滚动位置，新打开的页面从顶部开始",
   assert.equal(top("#view-favorites"), 500);
   await h.tap(".mobile-back");
   assert.equal(top("#view-library"), 120);
+  assert.equal(cloneLibrary.mock.callCount() + cloneFavorites.mock.callCount(), 0, "推入和返回都不复制页面");
+  assert.ok(!library.inert && !library.hasAttribute("data-slide"), "当前页可以操作");
+  assert.equal(h.doc.querySelectorAll("#favorites-list").length, 1);
 });
 
 test("从别处打开的页面也进当前这一格的栈，合集切走再回来不重新请求", async t => {

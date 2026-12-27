@@ -38,6 +38,7 @@ pub(crate) enum ApiError {
     Private,
     Restricted,
     Failed,
+    NotSent,
     Invalid,
     Signature,
 }
@@ -63,6 +64,7 @@ impl ApiError {
             Self::Private | Self::Denied => "没有权限访问该来源",
             Self::Restricted => "请求受限，请稍后再试",
             Self::Invalid => "来源响应不完整，已保留原有内容",
+            Self::NotSent => "未能连接 B 站，操作未提交，请检查网络后重试",
             Self::Failed | Self::Signature => "获取来源失败，请稍后再试",
         }
         .into()
@@ -77,7 +79,13 @@ pub(super) async fn response_data(
     request: reqwest::RequestBuilder,
     write: bool,
 ) -> Result<Value, ApiError> {
-    let response = request.send().await.map_err(|_| ApiError::Failed)?;
+    let response = request.send().await.map_err(|error| {
+        if write && (error.is_connect() || error.is_builder()) {
+            ApiError::NotSent
+        } else {
+            ApiError::Failed
+        }
+    })?;
     let status = response.status();
     if matches!(status.as_u16(), 412 | 429) {
         return Err(ApiError::Restricted);

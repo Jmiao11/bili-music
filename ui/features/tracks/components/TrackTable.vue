@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import DsEmpty from "../../../shared/DsEmpty.vue";
 import DsIconButton from "../../../shared/DsIconButton.vue";
 import DynamicBackground from "../../settings/components/DynamicBackground.vue";
@@ -61,14 +61,14 @@ function isEmpty(): boolean {
   return Boolean(props.empty) && !props.filtering && !props.model.skeleton && !props.model.rows.length;
 }
 
-function hasPagesColumn(): boolean {
+const hasPagesColumn = computed(() => {
   return [props.model, props.filteredModel].some(model => model?.kind === "tracks" && model.rows.some(row => Boolean(row.collection) || row.pageCount > 1));
-}
+});
 </script>
 <template>
   <div
     class="track-surface"
-    :class="[surfaceClass, { 'has-uploader-column': columns.includes('uploader'), 'has-added-column': columns.includes('added'), 'has-plays-column': columns.includes('plays'), 'has-pubdate-column': columns.includes('pubdate'), 'has-pages-column': hasPagesColumn(), 'is-library-filtering': filtering, 'is-empty': isEmpty() }]"
+    :class="[surfaceClass, { 'has-uploader-column': columns.includes('uploader'), 'has-added-column': columns.includes('added'), 'has-plays-column': columns.includes('plays'), 'has-pubdate-column': columns.includes('pubdate'), 'has-pages-column': hasPagesColumn, 'is-library-filtering': filtering, 'is-empty': isEmpty() }]"
   >
     <span ref="sentinel" class="library-sticky-sentinel" aria-hidden="true"></span>
     <div v-if="sticky" class="library-sticky-header" :class="{ 'is-stuck': stuck }">
@@ -90,7 +90,7 @@ function hasPagesColumn(): boolean {
       <TrackColumns
         :list="listId"
         :columns="columns"
-        :show-pages="hasPagesColumn()"
+        :show-pages="hasPagesColumn"
         :plays-label="playsLabel"
         :widths="columnWidths"
         :drag="columnDrag"
@@ -101,7 +101,7 @@ function hasPagesColumn(): boolean {
       v-else
       :list="listId"
       :columns="columns"
-      :show-pages="hasPagesColumn()"
+      :show-pages="hasPagesColumn"
       :plays-label="playsLabel"
       :widths="columnWidths"
       :drag="columnDrag"

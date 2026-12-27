@@ -8,7 +8,7 @@ import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/roo
 import { clearTrackSelection, installTrackSelection, readTrackSelection } from "../features/tracks/track-selection.ts";
 import { readApplicationStore } from "../store/application-store.ts";
 import {finishPagesTransition} from "../features/pages/pages-view.ts";
-import { isTouch } from "../platform/viewport.ts";
+import { isAndroid, isTouch } from "../platform/viewport.ts";
 import { closeTopLayer, initializeMobileRoutes } from "./mobile-routes.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
 import { installSettingsCallbacks, installSyncCompletedCallback } from "../features/settings/root-settings.ts";
@@ -401,7 +401,9 @@ window.addEventListener("bilibili-music-viewchange", (event) => {
     stopChannelObserver();
   }
   if (["favorites", "playlists"].includes(event.detail?.view)) {
-    loadLibrary();
+    // 安卓的资料变更、同步和播放日志合并都会刷新列表，切页不再重读整库。
+    const store = getApplicationStore(), { library } = store.getState();
+    if (!isAndroid() || library.view.rowsVersion === null || library.loadError) loadLibrary();
   }
   if (event.detail?.view === "search") enterSearchView();
   else closeSearchHistory();

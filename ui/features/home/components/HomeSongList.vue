@@ -24,7 +24,9 @@ function plays(track: DiscoveryTrack): string {
 </script>
 <template>
   <ol class="home-songs" :class="{ 'is-ranked': ranked }">
-    <li v-for="(track, index) in tracks" :key="track.bvid" class="home-song" :class="{ 'is-current': currentBvid === track.bvid }"
+    <li v-for="(track, index) in tracks" :key="track.bvid"
+      v-memo="[track, index, ranked, currentBvid === track.bvid, playing, favorites.has(track.bvid.toLowerCase())]"
+      class="home-song" :class="{ 'is-current': currentBvid === track.bvid }"
       @contextmenu.prevent="onMenu(track, () => onPlay(index), { x: $event.clientX, y: $event.clientY })">
       <DsHit :label="`播放${songTitle(track)}`" :title="songTitle(track)" :current="currentBvid === track.bvid" @click="onPlay(index)" />
       <span v-if="ranked" class="home-rank">{{ index + 1 }}</span>

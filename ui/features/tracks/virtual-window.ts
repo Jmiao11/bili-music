@@ -43,11 +43,11 @@ function computeVirtualRange(host: HTMLElement, container: HTMLElement, total: n
     : Math.max(0, container.getBoundingClientRect().top - host.getBoundingClientRect().top);
   const visibleCount = Math.max(12, Math.ceil(viewportHeight / rowHeight));
   // 触屏保留较小的窗口，仍然每六行换一批，避免每次滑动都挂载新行。
-  const touch = isTouch(), buffer = touch ? 10 : OVERSCAN;
+  const touch = isTouch(), buffer = touch ? 8 : OVERSCAN;
   const step = touch ? 6 : 1;
   const first = Math.floor(offset / rowHeight / step) * step;
   const start = Math.max(0, Math.min(total - 1, first - buffer));
-  const end = Math.min(total, start + visibleCount + buffer * 2);
+  const end = Math.min(total, touch ? first + visibleCount + buffer : start + visibleCount + buffer * 2);
   return { start, end, rowHeight };
 }
 
@@ -69,10 +69,11 @@ function bindVirtualWindow(
       }
       return;
     }
-    container = findScrollContainer(host);
     // 隐藏时高度为 0，保留原范围，避免把整表全部渲染出来。
     const next = host.closest("[hidden]")
-      ? last ?? { start: 0, end: 48, rowHeight: DESKTOP_ROW_HEIGHT }
+      ? last ?? (isTouch()
+        ? { start: 0, end: Math.ceil(window.innerHeight / MOBILE_ROW_HEIGHT) + 8, rowHeight: MOBILE_ROW_HEIGHT }
+        : { start: 0, end: 48, rowHeight: DESKTOP_ROW_HEIGHT })
       : container ? computeVirtualRange(host, container, total) : null;
     if (last?.start === next?.start && last?.end === next?.end && last?.rowHeight === next?.rowHeight) return;
     last = next;

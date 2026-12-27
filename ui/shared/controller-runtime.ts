@@ -69,7 +69,7 @@ const observedPageCountTargets = new Map();
 
 const visiblePageCountTargets = new Map();
 
-const pageCountLookupQueue: string[] = [];
+const pageCountLookupQueue = new Set<string>();
 
 const PAGE_COUNT_LOOKUP_CONCURRENCY: number = 2;
 

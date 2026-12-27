@@ -636,8 +636,8 @@ test("guest has no following section, login loads a full feed, logout clears acc
   assert.ok(h.doc.querySelector("#account-dialog"));
 });
 
-test("安卓竖屏互动失败可刷新，转载投币弹窗说明一枚限制", async t => {
-  const h = await fixture({ playback: true, android: true, innerWidth: 753 });
+for (const android of [true, false]) test((android ? "安卓竖屏" : "电脑版") + "互动失败可刷新，转载投币弹窗说明一枚限制", async t => {
+  const h = await fixture({ playback: true, android, innerWidth: android ? 753 : 1200 });
   t.after(h.dispose);
   let reads = 0;
   h.reply(async command => {

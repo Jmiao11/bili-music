@@ -37,13 +37,11 @@ function collectNativeWrites(root:string):NativeWrite[] {
   return writes;
 }
 const allowedWrites:Readonly<Record<string,string>>={
-  "ui/app/mobile-nav.ts:copy.inert = true": "手机翻页：旧页面的静态副本，不在 Vue 树里",
-  "ui/app/mobile-nav.ts:copyHost()?.append(under.copy)": "手机翻页：旧页面的静态副本，不在 Vue 树里",
-  "ui/app/mobile-nav.ts:copyHost()?.replaceChildren()": "手机翻页：旧页面的静态副本，不在 Vue 树里",
-  "ui/app/mobile-nav.ts:host.append(old.copy)": "手机翻页：旧页面的静态副本，不在 Vue 树里",
-  "ui/app/mobile-nav.ts:input.value = typed[index].value": "手机翻页：旧页面的静态副本，不在 Vue 树里",
-  "ui/app/mobile-nav.ts:old.copy.classList.add(\"is-top\")": "手机翻页：旧页面的静态副本，不在 Vue 树里",
-  "ui/app/mobile-nav.ts:old.copy.style.removeProperty(property)": "手机翻页：旧页面的静态副本，不在 Vue 树里",
+  "ui/app/mobile-nav.ts:previous.inert = true": "拖动时底层页面不能接收焦点",
+  "ui/app/mobile-nav.ts:layer.inert = true": "翻页期间阻止焦点进入离场页",
+  "ui/app/mobile-nav.ts:layer.inert = false": "翻页结束归还页面焦点能力",
+  'ui/app/mobile-nav.ts:page.setAttribute("data-slide", role)': "翻页只保留离场页排版",
+  'ui/app/mobile-nav.ts:layer.removeAttribute("data-slide")': "翻页结束释放离场页排版",
   "ui/app/mobile-nav.ts:page.scrollTop = 0": "手机推入新页面从顶部开始",
   "ui/app/mobile-nav.ts:body.scrollTop = 0": "平板横屏换一个设置分类，右边从顶部开始",
   "ui/app/page-anchor.ts:scroller.scrollTop += top - lineOf(page)": "换版式后把读到的地方放回原来的高度",

@@ -196,8 +196,7 @@ struct AccountInternalState {
     epoch: u64,
     personal: Arc<PersonalCache>,
     subtitles: subtitles::Cache,
-    #[cfg(any(target_os = "android", test))]
-    coins: std::sync::Mutex<std::collections::BTreeMap<u64, interactions::CoinReceipt>>,
+    coins: interactions::CoinReceipts,
     search: Arc<SearchSession>,
 }
 
@@ -214,10 +213,7 @@ impl AccountInternalState {
         self.status = AccountAuthStatus::Expired;
         self.clear_personal();
         // 单个业务接口拒绝登录态时仍要保留防重记录，直到确认账号过期。
-        #[cfg(any(target_os = "android", test))]
-        {
-            self.coins = Default::default();
-        }
+        self.coins = Default::default();
         self.health = AccountSyncHealth::Ok;
         self.notice = Some(format!("登录已过期，请{RELOGIN}"));
     }

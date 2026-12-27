@@ -98,7 +98,7 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 `interaction_video` 按 BV 读取公开稿件信息和真实作者，并带回同一响应里的播放、点赞、投币、收藏、评论数和发布时间（秒）。缺失或异常的数值为 `null`，前端不显示。`interaction_status`、`interaction_balance`、`interaction_folders` 使用账号代际查询互动状态、余额和自建收藏夹中的选中位置。`interaction_comments` 按登录状态、视频、排序、页码与可选根评论读取。视频、作者、评论和收藏夹 ID 均为十进制字符串。
 
-`interaction_write` 接收账号代际、BV、稿件 ID 和单一操作。Rust 复核目标、使用当前凭据提交一次。投币成功时返回接口提供的附加点赞结果（布尔值），无此字段及其余操作成功时返回 null。验证挑战立即停止，结果不明时只回查。安卓在当前登录会话内按稿件记录已确认投币数，关系接口滞后时沿用成功回执。未核实的投币会阻止再次提交，直到服务端计数确认。退出或换号时清除内存记录。评论文本不解析 HTML，`open_comment_link` 仅允许不含凭据的 HTTP(S) 网页。命令字段见 [CommandMap](../types/command-contract.d.ts)。
+`interaction_write` 接收账号代际、BV、稿件 ID 和单一操作。Rust 复核目标、使用当前凭据提交一次。投币成功时返回接口提供的附加点赞结果（布尔值），无此字段及其余操作成功时返回 null。验证挑战立即停止，结果不明时只回查。电脑和安卓都按当前登录会话、稿件记录已确认的投币数，关系接口滞后时沿用成功回执。连接未建立或明确拒绝时释放占位，其他接口刷新个人缓存不影响结算。超时、取消或响应不完整时不重发。关系接口确认已投后按新计数显示。尚未达到预期枚数时，至少等 15 秒再重新打开投币窗口或刷新互动状态。关系与稿件投币明细都确认当前枚数且不低于已确认值时，用户可以按剩余额度重新提交。迟到的明细可上调已确认枚数，不能解除新一笔提交的占位。计时结束本身不解锁，核实失败或受限仍拦截。退出、账号过期或换号时清除内存记录。评论文本不解析 HTML，`open_comment_link` 仅允许不含凭据的 HTTP(S) 网页。命令字段见 [CommandMap](../types/command-contract.d.ts)。
 
 ## fixture 生成与更新
 

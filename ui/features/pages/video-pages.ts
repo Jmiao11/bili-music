@@ -102,16 +102,14 @@ function schedulePageCountLookups(): void {
     return;
   }
 
-  while (pageCountLookupQueue.length > 0) {
-    const bvid = pageCountLookupQueue[0];
+  for (const bvid of pageCountLookupQueue) {
     if (
       getPagesSnapshot().videoPageCounts.has(bvid) ||
       getPagesSnapshot().queries.get(bvid)?.phase === "failed" ||
       getPagesSnapshot().queries.get(bvid)?.phase === "active" ||
       !hasVisiblePageCountTarget(bvid)
     ) {
-      pageCountLookupQueue.shift();
-      getPagesActions().dropQueued(bvid, performance.now());
+      pageCountLookupQueue.delete(bvid);
       continue;
     }
 
@@ -125,7 +123,7 @@ function schedulePageCountLookups(): void {
       return;
     }
 
-    pageCountLookupQueue.shift();
+    pageCountLookupQueue.delete(bvid);
     getPagesActions().query(bvid, "active", performance.now());
     activePageCountLookups += 1;
     lastPageCountLookupStartedAt = performance.now();
@@ -139,13 +137,13 @@ function queuePageCountLookup(bvid: string): void {
   if (
     getPagesSnapshot().videoPageCounts.has(bvid) ||
     getPagesSnapshot().queries.get(bvid)?.phase === "failed" ||
-    getPagesSnapshot().queries.get(bvid)?.phase === "queued" ||
+    pageCountLookupQueue.has(bvid) ||
     getPagesSnapshot().queries.get(bvid)?.phase === "active"
   ) {
     return;
   }
-  getPagesActions().query(bvid, "queued", performance.now());
-  pageCountLookupQueue.push(bvid);
+  // 排队只是观察器的调度状态。快速滚过的行不需要逐条提交给整棵界面。
+  pageCountLookupQueue.add(bvid);
   schedulePageCountLookups();
 }
 

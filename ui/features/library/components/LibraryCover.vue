@@ -5,15 +5,11 @@ import { coverWindow } from "../cover-art.ts";
 import StackedCover from "./StackedCover.vue";
 
 const props = defineProps<{ rows: readonly TrackRowModel[]; shown: boolean; localArtwork?: boolean }>();
-let coverKey = "", coverTracks: ReturnType<typeof coverWindow> = [];
+let coverTracks: ReturnType<typeof coverWindow> = [];
 const tracks = computed(() => {
   const active = props.rows.findIndex(row => row.active);
-  const nextKey = `${active}|${props.rows.map(row => row.key + "\u0001" + row.video.thumbnailUrl).join("\u0002")}`;
-  if (nextKey !== coverKey) {
-    coverKey = nextKey;
-    coverTracks = coverWindow(props.rows, active,
-      row => ({ key: row.key, url: row.video.thumbnailUrl }));
-  }
+  const next = coverWindow(props.rows, active, row => ({ key: row.key, url: row.video.thumbnailUrl }));
+  if (next.length !== coverTracks.length || next.some(({ key, url }, i) => key !== coverTracks[i].key || url !== coverTracks[i].url)) coverTracks = next;
   return coverTracks;
 });
 </script>

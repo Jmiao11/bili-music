@@ -306,6 +306,7 @@ test("触屏长列表在缓冲区内滚动不会逐行重新挂载", async t => 
     assert.ok(range.start <= row && range.end >= row + 12);
   }
   assert.ok(ranges.length < 6);
+  assert.ok(ranges[0]!.end <= 20, "触屏列表在顶部只需要下方缓冲");
 });
 
 test("a long list first bound while hidden follows its own scroll container once shown", async t => {

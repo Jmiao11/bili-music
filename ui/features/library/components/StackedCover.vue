@@ -3,14 +3,29 @@ import { computed, reactive, ref, watch } from "vue";
 import { localLibraryArtwork } from "../library-entry.ts";
 import Icon from "../../../app/components/Icon.vue";
 import { folderMask } from "../../../shared/icons.ts";
+import { isTouch } from "../../../platform/viewport.ts";
 import { measureCoverTier } from "../../../platform/cover-size.ts";
 import { coverCandidates, coverSlots, isCoverFailed, isCoverLoaded, markCoverFailed, markCoverLoaded, type CoverTrack } from "../cover-art.ts";
 
 const folder = { "--folder": folderMask };
 const props = defineProps<{ tracks: readonly CoverTrack[]; shown: boolean; localArtwork?: boolean; nominalSide: number; wash?: boolean }>();
 const tier = ref(0);
-function measure(box: HTMLElement) { tier.value = measureCoverTier(props.shown ? box : null, props.nominalSide); }
-const vArtworkSize = { mounted: measure, updated: measure };
+let observer: ResizeObserver | undefined;
+function measure(box: HTMLElement) {
+  if (!observer) tier.value = measureCoverTier(props.shown ? box : null, props.nominalSide);
+}
+const vArtworkSize = {
+  mounted(box: HTMLElement) {
+    if (!isTouch() || typeof ResizeObserver !== "function") return measure(box);
+    tier.value = measureCoverTier(null, props.nominalSide);
+    observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width) tier.value = measureCoverTier(null, entry.contentRect.width);
+    });
+    observer.observe(box);
+  },
+  updated: measure,
+  unmounted() { observer?.disconnect(); },
+};
 const candidates = computed(() => {
   const tracks = tier.value ? coverCandidates(props.tracks, tier.value, true) : [];
   return props.localArtwork ? tracks.filter(({ url }) => localLibraryArtwork(url) || isCoverLoaded(url)) : tracks;

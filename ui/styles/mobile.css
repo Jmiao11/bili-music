@@ -48,8 +48,8 @@ html:root {
 }
 .view::-webkit-scrollbar { display: none; }
 /* 滚起来以后，内容从返回栏下沿淡出；没滚时页头的颜色一直铺到顶。 */
-.is-pushed > .view { --page-start: calc(var(--nav-end) + var(--ds-space-2)); --fade-top: 0px; }
-.is-pushed.is-scrolled > .view { --fade-top: var(--nav-end); }
+.is-pushed > .view:not([hidden]), .view:is([data-slide="top"], [data-slide="parent"]) { --page-start: calc(var(--nav-end) + var(--ds-space-2)); --fade-top: 0px; }
+.is-pushed.is-scrolled > .view:not([hidden]) { --fade-top: var(--nav-end); }
 #app .view:is(.library-search-view, .mobile-page, #view-home, #view-settings) {
   scrollbar-gutter: auto;
   overflow: hidden auto;
@@ -94,14 +94,11 @@ html:root {
 .mobile-nav > strong { overflow: hidden; color: var(--ds-text); text-align: center; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transform: translateY(6px); transition: opacity var(--ds-t-fast) var(--ds-ease), transform var(--ds-spring-snappy-t) var(--ds-spring-snappy); }
 .mobile-nav.is-stuck > strong { opacity: 1; transform: none; }
 
-/* 逐层推进时的旧页面副本，和真页面叠在同一个位置。 */
-.main-panel > .view { position: absolute; inset: 0; z-index: var(--ds-z-content); height: 100%; }
-.main-panel > .view[hidden] { display: none; }
-.page-copies { display: contents; }
-.page-copies > .view { position: absolute; inset: 0; height: 100%; pointer-events: none; }
-/* 副本先盖在下面；返回时离开的那页要盖在上面。 */
-.main-panel > .view, .page-copies > .view { will-change: auto; }
-.page-copies > .view.is-top { z-index: var(--ds-z-drag); }
+/* 翻页只临时显示非交互的旧页。 */
+.main-panel > .view { position: absolute; inset: 0; height: 100%; will-change: auto; }
+.main-panel > .view:not([hidden]) { z-index: var(--ds-z-content); }
+.main-panel > .view[hidden][data-slide] { display: flex !important; pointer-events: none; }
+.main-panel > .view[hidden][data-slide="top"] { z-index: var(--ds-z-drag); }
 
 /* 窄窗通知。触屏系统的位置和小岛外观在 touch.css。 */
 #app .window-titlebar { position: fixed; z-index: var(--ds-z-window); inset: auto 0 calc(var(--player-height) + var(--ds-space-1)); display: grid; grid-template-columns: minmax(0, 1fr); height: auto; margin: 0; padding: 0 var(--ds-space-4); pointer-events: none; }

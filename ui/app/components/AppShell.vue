@@ -164,15 +164,16 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
     <ResizeHotspots />
     <!-- 触屏上进度只更新播放条和播放页，下面的各页按自己用到的投影更新。 -->
     <div class="app-shell"
-      v-memo="[touchPlayer ? null : shell, covered, mobile, lists, background, foreground, sidebar, shell.libraryFilter, shell.homeDay, shell.searchRestored,
-        snapshot.home, snapshot.header, snapshot.search, snapshot.library, snapshot.recent, snapshot.collection, snapshot.settings, snapshot.account,
-        snapshot.playbackSettings, currentBvid, snapshot.playbackDisplay.sessionState]"
       :inert="!touchPlayer && snapshot.playbackDisplay.presentation.immersiveOpen"
       :aria-hidden="covered || undefined" :onFocusCapture="covered ? focusPlayer : undefined"
       :class="{'immersive-open':snapshot.playbackDisplay.presentation.immersiveOpen}">
       <Sidebar :wide="mobile?.wide" :data-image-region-scheme="foreground?.regions.sidebar" :model="sidebar" :current-view="shell.currentView" :playlists="snapshot.library.playlists" :selected-playlist-id="snapshot.library.selectedPlaylistId" :playlist-detail="snapshot.library.view.playlistDetail" :on-playlist="pageCallbacks.playlist" :on-folders="pageCallbacks.browseFolders" :folders-open="snapshot.library.view.biliFavoritesOpen" :sync="shell.sync" :on-sync="settingsCallbacks.syncNow" :account="snapshot.account" :on-account="accountCallbacks.open" />
 
-      <main :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'is-pushed': mobile && mobile.depth > 1, 'is-scrolled': mobile?.scrolled, 'queue-drawer-sliding': !touchPlayer && !drawer.stage.hidden, 'queue-drawer-open': !touchPlayer && drawer.stage.open, 'queue-drawer-reserved': !touchPlayer && (drawer.stage.opening || drawer.stage.open) }" aria-labelledby="queue-heading">
+      <main
+        v-memo="[touchPlayer ? null : shell, mobile?.wide, mobile?.settingsSplit, (mobile?.depth ?? 0) > 1, mobile?.scrolled, lists, background, foreground, shell.libraryFilter, shell.homeDay, shell.searchRestored,
+          snapshot.home, snapshot.header, snapshot.search, snapshot.library, snapshot.recent, snapshot.collection, snapshot.settings, snapshot.account,
+          snapshot.playbackSettings, currentBvid, snapshot.playbackDisplay.sessionState]"
+        :data-image-region-scheme="foreground?.regions.content" class="main-panel panel" :class="{ 'is-pushed': mobile && mobile.depth > 1, 'is-scrolled': mobile?.scrolled, 'queue-drawer-sliding': !touchPlayer && !drawer.stage.hidden, 'queue-drawer-open': !touchPlayer && drawer.stage.open, 'queue-drawer-reserved': !touchPlayer && (drawer.stage.opening || drawer.stage.open) }" aria-labelledby="queue-heading">
         <section id="view-home" :ref="node => mainWindowRefs.homeViewport(node as HTMLElement | null)" class="view" :class="{ 'is-active': shell.currentView === 'home', 'library-view library-search-view': feed }" :hidden="shell.currentView !== 'home'" :data-home-mode="shell.homeMode" :onScroll="shell.libraryFilter.scope.startsWith('home:') && shell.libraryFilter.terms.length ? libraryFilterCallbacks.scroll : undefined">
           <div class="home-stage">
             <DsPageHead v-sync id="home-head" title-id="home-title" :title="shell.homeTitle" :meta="snapshot.home.aiHasKey !== null ? shell.homeGuestUpdated : shell.homeSubtitle" :hidden="snapshot.home.view.section !== null || snapshot.home.channelDetail">
@@ -489,7 +490,11 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
           />
         </section>
 
-        <section id="view-settings" class="view settings-view" :class="{'is-active':shell.currentView === 'settings'}" :hidden="shell.currentView !== 'settings'">
+        <section id="view-settings"
+          v-memo="[shell.currentView === 'settings', mobile?.wide, mobile?.settingsSplit, snapshot.settings, settingsControls,
+            shell.appearanceStatus, shell.purgeBusy, snapshot.playbackSettings, snapshot.home.update, snapshot.home.aiHasKey, snapshot.account,
+            background, snapshot.library.favorites.length, snapshot.library.playlists.length, snapshot.recent.items.length, snapshot.recent.cached.size, shell.sync]"
+          class="view settings-view" :class="{'is-active':shell.currentView === 'settings'}" :hidden="shell.currentView !== 'settings'">
           <SettingsPanel :surface-visible="snapshot.settings.session.panelOpen" :draft-bindings="draftBindings" :appearance-status="shell.appearanceStatus" :purge-busy="shell.purgeBusy" :state="snapshot.settings" :model="settingsControls" :callbacks="settingsCallbacks" :normalization="snapshot.playbackSettings.normalizationEnabled" :normalization-version="snapshot.playbackSettings.view.enabledVersion" :update="snapshot.home.update" :ai-configured="snapshot.home.aiHasKey === true" :account="snapshot.account" :split="mobile?.settingsSplit" :dynamic="background">
             <template v-if="mobile" #mobile><MobileMe :wide="mobile.wide" :selected="mobile.settingsSplit ? snapshot.settings.session.activeCategory : undefined" :snapshot="snapshot" :sync="shell.sync" :callbacks="pageCallbacks" :settings="settingsCallbacks" :on-account="accountCallbacks.open" /></template>
           </SettingsPanel>
@@ -499,7 +504,6 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
           <section id="view-library" class="view mobile-page" :class="{ 'is-active': shell.currentView === 'library' }" :hidden="shell.currentView !== 'library'">
             <MobileLibrary :library="snapshot.library" :recent="snapshot.recent" :lists="lists" :shown="shell.currentView === 'library'" :logged-in="!!accountMid(snapshot.account)" :light="snapshot.settings.theme === 'light'" :current-bvid="currentBvid" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :callbacks="pageCallbacks" />
           </section>
-          <div class="page-copies" aria-hidden="true"></div>
         </template>
       </main>
       <MobileNavBar v-if="mobile" :nav="mobile" :on-back="() => { mobileBack(); }" />
