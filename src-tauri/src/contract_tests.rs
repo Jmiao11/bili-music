@@ -348,6 +348,7 @@ mod tests {
                     play_count: some.then_some(42),
                     pubdate: some.then_some(1700000000),
                     skip_channel: some,
+                    collection_rank: some.then_some(1),
                 },
             );
             assert_fixture(

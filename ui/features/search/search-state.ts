@@ -33,6 +33,9 @@ type SearchCooldownPort = {
   tick: (startedEpoch: number, currentRemaining: number) => { remaining: number; epoch: number };
 };
 type SearchAdapter = {
+  pageCounts: () => ReadonlyMap<string, number>;
+  setTimeout: (callback: () => void, delay: number) => number;
+  clearTimeout: (id: number) => void;
   invoke: <K extends "search_videos" | "record_search_history">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
   report: (level: "warn" | "error", message: string, error: unknown) => void;
   cooldown?: SearchCooldownPort;
@@ -119,6 +122,61 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   const rows = () => (read().view.rowsVersion ?? 0) + 1;
   const closedHistory = { historyOpen: false, historyIndex: -1 };
   let countdownEpoch = 0;
+  // 仅首屏、交互前允许合并一次补查结果。页数始终由 pages 切片持有。
+  let orderVersion = -1;
+  let orderTimer: number | undefined;
+  let pending: Set<string> | undefined;
+  function freezePageOrder() {
+    orderVersion = -1;
+    pending = undefined;
+    if (orderTimer !== undefined) adapter.clearTimeout(orderTimer);
+    orderTimer = undefined;
+  }
+  function isPageOrderOpen() {
+    const s = read();
+    return orderVersion === s.requestVersion && s.page === 1 && !s.searchBusy && !s.restricted && !s.isLoadingMore;
+  }
+  function byPages<T extends Readonly<CommandContract.SearchVideo>>(videos: readonly T[]): readonly T[] {
+    const { sortMode, rerank } = read();
+    if (!rerank || (sortMode !== "single" && sortMode !== "collection")) return videos;
+    const counts = adapter.pageCounts();
+    const rank = (video: T) => {
+      const multiple = (counts.get(video.bvid) ?? 0) > 1;
+      if (sortMode === "single") return Number(multiple);
+      return multiple && video.collectionRank !== undefined ? video.collectionRank : Number.MAX_SAFE_INTEGER;
+    };
+    return [...videos].sort((a, b) => rank(a) - rank(b));
+  }
+  function refinePageOrder() {
+    if (!isPageOrderOpen()) return;
+    const current = read().results;
+    const results = byPages(current);
+    if (results.some((row, i) => row !== current[i])) updateSearch({ results }, { rowsVersion: rows() });
+  }
+  function pageCacheReady(bvids: readonly string[]): void {
+    if (!isPageOrderOpen() || pending || !read().results.some(row => bvids.includes(row.bvid))) return;
+    refinePageOrder();
+    if (read().sortMode === "single") { freezePageOrder(); return; }
+    const counts = adapter.pageCounts();
+    const parts = /分集|多p|分p|(?:^|[^a-z0-9])(?:[2-9]|[1-9]\d|[12]\d\d|300)\s*p\b/i;
+    const candidates = read().results.filter(row => row.collectionRank !== undefined && bvids.includes(row.bvid)
+      && !counts.has(row.bvid) && (row.durationSeconds >= 600 || parts.test(row.title) || /串烧|组曲/.test(row.title)));
+    candidates.sort((a, b) => Number(parts.test(b.title)) - Number(parts.test(a.title)));
+    pending = new Set(candidates.slice(0, 6).map(row => row.bvid));
+    if (!pending.size) freezePageOrder();
+  }
+  function pageCountOrder(visible: ReadonlySet<string>): ReadonlySet<string> {
+    if (!pending || !isPageOrderOpen()) return visible;
+    // 优先级只调整可见行的查询顺序，不额外查询屏幕外的候选。
+    const first = [...pending].filter(bvid => visible.has(bvid));
+    return first.length ? new Set([...first, ...visible]) : visible;
+  }
+  function pageCountReady(bvid: string) {
+    if (pending?.delete(bvid) && !pending.size) {
+      refinePageOrder();
+      freezePageOrder();
+    }
+  }
   // 游客与其他入口共享等待时间，账号搜索独立计时。
   const cooldown = () => read().account ? undefined : adapter.cooldown;
 
@@ -177,6 +235,8 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
     const trimmed = userKeyword.trim();
     const limit = account ? undefined : adapter.cooldown;
     const version = read().requestVersion + 1;
+    freezePageOrder();
+    if (trimmed && ["single", "collection"].includes(read().sortMode)) orderVersion = version;
     updateSearch({ account, ...(account ? { cooldownRemaining: 0 } : {}), userKeyword: trimmed, requestKeyword: trimmed || MUSIC_HOT_KEYWORD, order: trimmed ? null : "click", rerank: !!trimmed,
       ...closedHistory, restoredAt: null, loadMoreFailed: false, restricted: false,
       page: 1, hasMore: false, isLoadingMore: false, requestVersion: version, searchBusy: true }, {
@@ -210,12 +270,20 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       if (read().userKeyword) saveKeyword?.(read().userKeyword);
       const modeLabel = read().userKeyword ? "" : "（分区热门）";
       const found = videos.length ? `找到 ${videos.length} 个普通视频${modeLabel}。${hasMore ? "" : "没有更多了"}` : accountError ? `没有找到普通视频。用账号再搜时：${accountError}` : "没有找到普通视频。";
-      updateSearch({ account: withAccount, results: videos.map(normalizeTrack), hasMore, searchBusy: false, loadMoreFailed: false, cooldownRemaining: activeCooldown }, {
+      const results = byPages(videos).map(video => video.collectionRank === undefined
+        ? normalizeTrack(video) : { ...normalizeTrack(video), collectionRank: video.collectionRank });
+      if (orderVersion === version) orderTimer = adapter.setTimeout(() => {
+        if (orderVersion !== version) return;
+        refinePageOrder();
+        freezePageOrder();
+      }, 2500);
+      updateSearch({ account: withAccount, results, hasMore, searchBusy: false, loadMoreFailed: false, cooldownRemaining: activeCooldown }, {
         rowsVersion: rows(), resultVisible: true, buttonDisabled: false, buttonSource: "search",
         status: found, alert: null,
       });
       if (read().requestVersion === version) savePage(1, read().results, saveResult);
     } catch (error) {
+      if (orderVersion === version) freezePageOrder();
       const restricted = searchRestrictionSeconds(error);
       const effective = restricted !== null ? (limit?.restrict(restricted) ?? restricted) : null;
       if (version !== read().requestVersion) return;
@@ -242,6 +310,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       updateSearch({ isLoadingMore: false, loadMoreFailed: true, restricted: true, cooldownRemaining: activeRestriction }, { status, alert: status });
       return;
     }
+    freezePageOrder();
     const nextPage = start.page + 1;
     const version = start.requestVersion;
     updateSearch({ isLoadingMore: true, loadMoreFailed: false, restricted: false }, { status: `正在加载第 ${nextPage} 页…`, alert: null });
@@ -261,7 +330,8 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       }
       const page = { page: nextPage, responseLength: videos.length, cooldownRemaining: activeCooldown };
       const count = read().results.length;
-      if (appendPage) appendPage(videos, page); else appendResults(videos, undefined, page);
+      const ranked = byPages(videos);
+      if (appendPage) appendPage(ranked, page); else appendResults(ranked, undefined, page);
       if (count < 100 && read().requestVersion === version && read().page === nextPage) {
         savePage(nextPage, read().results.slice(count), saveResult);
       }
@@ -374,7 +444,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   function refreshSort(): void { updateSearch({}, { sortVersion: (read().view.sortVersion ?? 0) + 1 }); }
   function chooseDivision(tids: number): void { updateSearch({ tids, loadMoreFailed: false }, { musicVersion: (read().view.musicVersion ?? 0) + 1, alert: null }); }
   function chooseSort(sortMode: string): void { updateSearch({ sortMode: read().sortMode === sortMode ? "all" : sortMode, loadMoreFailed: false }, { sortVersion: (read().view.sortVersion ?? 0) + 1, alert: null }); }
-  return { appendResults, chooseDivision, chooseSort, closeHistory, loadMoreSearchResults: loadNextPage, moveHistory, recognizeBv, refreshDivision, refreshResults, refreshSort, resetAccount, resetForBv, restoreResult, runSearch: searchNow, setHistory, setPlaybackBusy: playbackButtonBusy, showHistory, showRestrictionNotice, syncSharedCooldown, tickCooldown, updateMetadata };
+  return { freezePageOrder, isPageOrderOpen, pageCacheReady, pageCountOrder, pageCountReady, appendResults, chooseDivision, chooseSort, closeHistory, loadMoreSearchResults: loadNextPage, moveHistory, recognizeBv, refreshDivision, refreshResults, refreshSort, resetAccount, resetForBv, restoreResult, runSearch: searchNow, setHistory, setPlaybackBusy: playbackButtonBusy, showHistory, showRestrictionNotice, syncSharedCooldown, tickCooldown, updateMetadata };
 }
 
 export { DEFAULT_MUSIC_TIDS, createSearchActions, createSearchCooldown, initialSearchState, matchingSearchHistory, searchRestrictionMessage, searchRestrictionSeconds };

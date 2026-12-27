@@ -462,7 +462,7 @@ fn format_matches(format: Format, text: &str) -> bool {
     }
 }
 
-fn single_character_phrase(display: &str, core: &str) -> bool {
+pub(super) fn single_character_phrase(display: &str, core: &str) -> bool {
     display.match_indices(core).any(|(i, _)| {
         let before = &display[..i];
         let after = &display[i + core.len()..];

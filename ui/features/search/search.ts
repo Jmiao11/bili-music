@@ -179,6 +179,10 @@ function enterSearchView(): void {
   if (!resizeTrackingStarted) {
     resizeTrackingStarted = true;
     window.addEventListener("resize", syncSearchScroll);
+    const freeze = getSearchActions().freezePageOrder;
+    for (const type of ["pointerdown", "focusin", "keydown", "wheel", "touchstart", "click"]) {
+      searchResults.addEventListener(type, freeze, { capture: true, passive: true });
+    }
     document.addEventListener("click", event => closeSearchHistoryFromOutside(event.target));
   }
 }
@@ -186,6 +190,7 @@ function enterSearchView(): void {
 function onSearchScroll(): void {
   const state = getApplicationStore().getState();
   if (state.settings.session.currentView !== "search" || state.search.loadMoreFailed) return;
+  if (searchResults.scrollTop !== scrollSample.top) getSearchActions().freezePageOrder();
   const previous = scrollSample;
   syncSearchScroll();
   const { top, width, height } = scrollSample;

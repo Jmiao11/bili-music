@@ -248,6 +248,8 @@ pub struct SearchVideo {
     pub pubdate: Option<u64>,
     #[serde(skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) skip_channel: bool,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub(crate) collection_rank: Option<usize>,
 }
 
 pub(crate) enum SearchAttemptError {
@@ -701,6 +703,7 @@ impl SearchVideo {
             play_count: raw.play,
             pubdate: raw.pubdate,
             skip_channel: false,
+            collection_rank: None,
         })
     }
 }
@@ -731,7 +734,7 @@ struct SearchData {
     result: Vec<RawSearchVideo>,
 }
 
-fn has_search_restriction(body: &Value) -> bool {
+pub(crate) fn has_search_restriction(body: &Value) -> bool {
     if matches!(
         body.get("code").and_then(Value::as_i64),
         Some(-412 | -352 | -509)
@@ -1375,6 +1378,120 @@ fn discovery_page(
     all_mode::rank(keyword, rows)
 }
 
+// 「合集」「歌单」和版本词不能代替歌名或歌手。按词匹配，允许歌手与歌名交换顺序。
+fn collection_terms(keyword: &str) -> Vec<String> {
+    let mut text = content_text(keyword);
+    for marker in ["歌曲合集", "多p", "分p", "专辑"]
+        .iter()
+        .chain(COLLECTION_MARKERS)
+    {
+        text = text.replace(marker, " ");
+    }
+    let mut terms: Vec<_> = text
+        .split_whitespace()
+        .filter(|term| {
+            !matches!(
+                *term,
+                "单曲循环" | "一小时" | "hi-res" | "live" | "钢琴版" | "纯音乐"
+            )
+        })
+        .map(crate::lyrics::normalize_song)
+        .filter(|s| !s.is_empty())
+        .collect();
+    // 只搜「纯音乐」等词时，它本身就是主题。
+    if terms.is_empty() && !text.trim().is_empty() {
+        terms.push(crate::lyrics::normalize_song(&text));
+    }
+    terms
+}
+
+// 只对完整的主题词放宽匹配，不能从歌名或歌手名里截取风格词。
+fn matches_topic(term: &str, title: &str, tags: &str) -> bool {
+    let subject = term
+        .strip_prefix("经典")
+        .or_else(|| term.strip_prefix("怀旧"))
+        .unwrap_or(term);
+    let subject = [
+        "老歌",
+        "歌曲",
+        "金曲",
+        "经典",
+        "纯音乐",
+        "轻音乐",
+        "音乐",
+        "曲",
+    ]
+    .iter()
+    .find_map(|suffix| subject.strip_suffix(suffix))
+    .unwrap_or(subject);
+    let has = |words: &[&str]| contains_any(title, words) || contains_any(tags, words);
+    match subject {
+        "粤语" | "港乐" | "广东歌" => has(&["粤语", "港乐", "广东歌"]),
+        "华语" | "国语" | "日语" | "英语" | "韩语" | "摇滚" | "民谣" | "爵士" | "古风" | "古典"
+        | "钢琴"
+            if subject != term =>
+        {
+            has(&[subject])
+        }
+        "学习" | "自习" | "专注" | "读书" | "工作" if subject != term => {
+            let study = has(&[
+                "学习",
+                "自习",
+                "读书",
+                "阅读",
+                "写作业",
+                "看书",
+                "考研",
+                "专注",
+                "备考",
+                "工作",
+            ]);
+            let instrumental = has(&[
+                "纯音乐",
+                "轻音乐",
+                "钢琴",
+                "小提琴",
+                "古典",
+                "lofi",
+                "无歌词",
+            ]);
+            (study && (instrumental || has(&["学习音乐", "背景音乐"])))
+                || (instrumental && contains_any(title, &["合集", "歌单", "playlist"]))
+        }
+        _ => false,
+    }
+}
+
+fn matches_collection(terms: &[String], title: &str, uploader: &str, tags: &str) -> bool {
+    if unsuitable_title(title) {
+        return false;
+    }
+    let name = crate::lyrics::normalize_song(title);
+    let author = crate::lyrics::normalize_song(uploader);
+    terms.iter().all(|term| {
+        if term.chars().count() == 1 {
+            return author == *term || all_mode::single_character_phrase(title, term);
+        }
+        if author == *term || name.contains(term) {
+            return true;
+        }
+        // 长译名允许「的」位置不同，短歌名保留完整匹配。
+        let compact = term.replace('的', "");
+        (compact.chars().count() >= 6 && name.replace('的', "").contains(&compact))
+            || matches_topic(term, &name, tags)
+            || (term == "游戏原声"
+                && (name.contains("游戏ost") || contains_any(tags, &["游戏音乐", "游戏原声"])))
+    })
+}
+
+fn medley_title(title: &str) -> bool {
+    title.matches(" + ").count() + title.matches(" & ").count() >= 2
+        || title
+            .split_once('《')
+            .and_then(|(_, s)| s.split_once('》'))
+            .is_some_and(|(name, _)| name.contains('+'))
+}
+
 fn rank_search_response(
     keyword: &str,
     results: Vec<RawSearchVideo>,
@@ -1386,6 +1503,7 @@ fn rank_search_response(
     }
     let query = enabled.then(|| content_text(keyword));
     let intent = query.as_deref().map(all_mode::Intent::new);
+    let terms = (enabled && sort_mode == SortMode::Collection).then(|| collection_terms(keyword));
     let mut content_types = Vec::new();
     let items: Vec<_> = results
         .into_iter()
@@ -1397,17 +1515,23 @@ fn rank_search_response(
             let video = SearchVideo::from_raw(raw)?;
             if let Some(intent) = &intent {
                 let division = typename.as_deref().unwrap_or_default();
-                let penalty = intent.penalty(&content_text(&video.title), typeid, division);
-                content_types.push((
-                    classify_search_content(
-                        &video,
-                        description.as_deref().unwrap_or_default(),
-                        tag.as_deref().unwrap_or_default(),
-                        typeid,
-                        division,
-                    ),
-                    penalty,
-                ));
+                let display = content_text(&video.title);
+                let penalty = intent.penalty(&display, typeid, division);
+                let tags = tag.as_deref().unwrap_or_default();
+                let mut kind = classify_search_content(
+                    &video,
+                    description.as_deref().unwrap_or_default(),
+                    tags,
+                    typeid,
+                    division,
+                );
+                let eligible = terms.as_ref().is_some_and(|terms| {
+                    matches_collection(terms, &display, &video.uploader, tags)
+                });
+                if eligible && video.duration_seconds >= 420 && medley_title(&display) {
+                    kind = ContentType::Collection;
+                }
+                content_types.push((kind, penalty, eligible));
             }
             Some(video)
         })
@@ -1464,7 +1588,7 @@ fn score_search_results_with_types(
     enabled: bool,
     sort_mode: SortMode,
     penalize_titles: bool,
-    content_types: &[(ContentType, f64)],
+    content_types: &[(ContentType, f64, bool)],
 ) -> Vec<SearchVideo> {
     #[cfg(debug_assertions)]
     eprintln!("[search-diag] rerank sort_mode={sort_mode:?}");
@@ -1490,7 +1614,7 @@ fn score_search_results_with_types(
             };
             let phrase_match = exact_phrase_match_score(keyword, &normalized_title);
             let original_position = 1.0 - index as f64 / total_items as f64;
-            let penalty = if let Some((_, penalty)) = content_types.get(index) {
+            let penalty = if let Some((_, penalty, _)) = content_types.get(index) {
                 *penalty
             } else if penalize_titles
                 && all_mode::negative_marker(&item.title, keyword, NEGATIVE_TITLE_WORDS)
@@ -1519,8 +1643,23 @@ fn score_search_results_with_types(
 
     stable_sort_scored_results(&mut scored);
     if !content_types.is_empty() {
-        // Stable grouping preserves each mode's existing score and tie order within a type.
-        scored.sort_by_key(|entry| content_types[entry.original_index].0.priority(sort_mode));
+        if sort_mode == SortMode::Collection {
+            for (index, entry) in scored.iter_mut().enumerate() {
+                if content_types[entry.original_index].2 {
+                    entry.item.collection_rank = Some(index + 1);
+                }
+            }
+            scored.sort_by_key(|entry| {
+                let kind = content_types[entry.original_index].0;
+                if entry.item.collection_rank.is_none() {
+                    4
+                } else {
+                    kind.priority(sort_mode)
+                }
+            });
+        } else {
+            scored.sort_by_key(|entry| content_types[entry.original_index].0.priority(sort_mode));
+        }
     }
     #[cfg(debug_assertions)]
     for (final_index, entry) in scored.iter().enumerate() {
@@ -2308,6 +2447,20 @@ mod tests {
     }
 
     #[test]
+    fn collection_topics_keep_artist_and_title_constraints() {
+        let matches = |query, title| {
+            super::matches_collection(&super::collection_terms(query), title, "", "")
+        };
+        assert!(matches("粤语老歌合集", "港乐经典 70 首"));
+        assert!(matches("经典粤语歌曲精选", "精选粤语金曲"));
+        assert!(matches("学习纯音乐 一小时", "专注自习室 | 轻音乐歌单"));
+        assert!(!matches("粤语老歌合集", "华语老歌精选"));
+        assert!(!matches("学习纯音乐 一小时", "考研学习计划"));
+        assert!(!matches("王菲 粤语老歌", "陈奕迅粤语金曲"));
+        assert!(!matches("夜的钢琴曲", "钢琴曲合集"));
+    }
+
+    #[test]
     fn soft_type_order_keeps_every_result_and_existing_in_class_rank() {
         let raw = || {
             vec![
@@ -2329,9 +2482,17 @@ mod tests {
         );
         for (mode, order) in [
             (SortMode::Single, [2, 5, 4, 1, 3, 0]),
-            (SortMode::Collection, [0, 1, 3, 2, 5, 4]),
+            (SortMode::Collection, [3, 2, 5, 0, 1, 4]),
         ] {
-            let after = bvids(rank_search_response("晴天", raw(), true, mode));
+            let ranked = rank_search_response("晴天", raw(), true, mode);
+            if mode == SortMode::Collection {
+                assert!(ranked[0].collection_rank.is_some());
+                assert!(
+                    ranked[3].collection_rank.is_none(),
+                    "无关合集不能靠多 P 提前"
+                );
+            }
+            let after = bvids(ranked);
             let mut actual = after.clone();
             actual.sort_unstable();
             let mut expected = original.clone();
@@ -2355,6 +2516,7 @@ mod tests {
             play_count: None,
             pubdate: None,
             skip_channel: false,
+            collection_rank: None,
         }
     }
 

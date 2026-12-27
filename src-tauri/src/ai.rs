@@ -174,6 +174,7 @@ impl<'de> Deserialize<'de> for RecommendationsFile {
                     play_count: video.play_count,
                     pubdate: video.pubdate,
                     skip_channel: false,
+                    collection_rank: None,
                 })
                 .collect(),
             generated_at: stored.generated_at,
@@ -1099,6 +1100,7 @@ mod tests {
             play_count: Some(100),
             pubdate: Some(1_700_000_000),
             skip_channel: false,
+            collection_rank: None,
         }];
 
         let result = RecommendationsFile {
@@ -1183,6 +1185,7 @@ mod tests {
                 play_count: Some(100),
                 pubdate: None,
                 skip_channel: false,
+                collection_rank: None,
             },
             SearchVideo {
                 bvid: "BV1yy411c7mD".to_owned(),
@@ -1193,6 +1196,7 @@ mod tests {
                 play_count: Some(50),
                 pubdate: None,
                 skip_channel: false,
+                collection_rank: None,
             },
         ];
         let ordered = filter_known_bvids(

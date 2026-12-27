@@ -18,6 +18,7 @@ let activePageCountLookups = 0;
 let lastPageCountLookupStartedAt = Number.NEGATIVE_INFINITY;
 let pageCountLookupTimer: ReturnType<typeof window.setTimeout> | null = null;
 let pageCacheLookupScheduled = false;
+let restrictedVersion = -1;
 const suspendedRowLookups = new WeakSet<HTMLElement>();
 let pagesMounted = false;
 let modalPlayCallback: ((selection: Required<PageSelection>) => void) | null = null;
@@ -43,6 +44,8 @@ async function loadCachedVideoPagesBatch(): Promise<void> {
   pageCacheLookupScheduled = false;
   const batch = new Map(pendingPageCacheTargets);
   pendingPageCacheTargets.clear();
+  const store = getApplicationStore();
+  const version = store.getState().search.requestVersion;
   const bvids = [...batch.keys()].filter((bvid) => !getPagesSnapshot().videoPageCounts.has(bvid));
   let cached: CommandMap["get_cached_video_pages"]["result"] = {};
   if (bvids.length > 0) {
@@ -53,6 +56,9 @@ async function loadCachedVideoPagesBatch(): Promise<void> {
     }
   }
   getPagesActions().rememberAll([...batch.keys()].flatMap(bvid => cached?.[bvid] ? [[bvid, cached[bvid]] as const] : []));
+  if (version === store.getState().search.requestVersion) {
+    store.actions.search.pageCacheReady([...batch.keys()]);
+  }
   for (const [bvid, targets] of batch) {
     if (cached?.[bvid]) {
       stopObservingPageCountBvid(bvid);
@@ -102,7 +108,9 @@ function schedulePageCountLookups(): void {
     return;
   }
 
-  for (const bvid of pageCountLookupQueue) {
+  const store = getApplicationStore();
+  const { search } = store.getState();
+  for (const bvid of store.actions.search.pageCountOrder(pageCountLookupQueue)) {
     if (
       getPagesSnapshot().videoPageCounts.has(bvid) ||
       getPagesSnapshot().queries.get(bvid)?.phase === "failed" ||
@@ -127,7 +135,7 @@ function schedulePageCountLookups(): void {
     getPagesActions().query(bvid, "active", performance.now());
     activePageCountLookups += 1;
     lastPageCountLookupStartedAt = performance.now();
-    void fetchPageCount(bvid);
+    void fetchPageCount(bvid, search.requestVersion);
     schedulePageCountLookups();
     return;
   }
@@ -135,6 +143,7 @@ function schedulePageCountLookups(): void {
 
 function queuePageCountLookup(bvid: string): void {
   if (
+    restrictedVersion === getApplicationStore().getState().search.requestVersion ||
     getPagesSnapshot().videoPageCounts.has(bvid) ||
     getPagesSnapshot().queries.get(bvid)?.phase === "failed" ||
     pageCountLookupQueue.has(bvid) ||
@@ -144,15 +153,25 @@ function queuePageCountLookup(bvid: string): void {
   }
   // 排队只是观察器的调度状态。快速滚过的行不需要逐条提交给整棵界面。
   pageCountLookupQueue.add(bvid);
-  schedulePageCountLookups();
 }
 
-async function fetchPageCount(bvid: string): Promise<void> {
+function stopRestrictedLookups(error: unknown, version: number): void {
+  const store = getApplicationStore();
+  if (version !== store.getState().search.requestVersion) return;
+  if (/HTTP (?:412|429)\b|code -(?:412|352|509)\b|视频元数据请求受限|v_voucher/.test(String(error))) {
+    restrictedVersion = version;
+    pageCountLookupQueue.clear();
+    store.actions.search.freezePageOrder();
+  }
+}
+
+async function fetchPageCount(bvid: string, version: number): Promise<void> {
   let data: CommandContract.VideoMeta | null = null;
   try { data = await invoke("get_video_meta", { bvid }); }
-  catch { data = null; }
+  catch (error) { stopRestrictedLookups(error, version); }
   finally {
     getPagesActions().finishLookup(bvid, data, performance.now());
+    getApplicationStore().actions.search.pageCountReady(bvid);
     stopObservingPageCountBvid(bvid);
     activePageCountLookups -= 1;
     schedulePageCountLookups();
@@ -166,6 +185,7 @@ function observePageCount(item: HTMLElement, bvid: string): void {
   if (pageCountObserver === undefined) {
     pageCountObserver = typeof window.IntersectionObserver === "function"
       ? new window.IntersectionObserver((entries: IntersectionObserverEntry[]) => {
+          let entered = false;
           for (const entry of entries) {
             const targetBvid = observedPagesBvid(entry.target as HTMLElement);
             if (!targetBvid || !observedPageCountTargets.get(targetBvid)?.has(entry.target as HTMLElement)) {
@@ -186,6 +206,7 @@ function observePageCount(item: HTMLElement, bvid: string): void {
               }
               visibleTargets.add(entry.target as HTMLElement);
               queuePageCountLookup(targetBvid);
+              entered = true;
             } else {
               visibleTargets?.delete(entry.target as HTMLElement);
               if (visibleTargets?.size === 0) {
@@ -197,6 +218,7 @@ function observePageCount(item: HTMLElement, bvid: string): void {
               }
             }
           }
+          if (entered) schedulePageCountLookups();
         }, { threshold: 0.01 })
       : null;
   }
@@ -224,6 +246,7 @@ async function loadVideoPagesForModal(video: CommandContract.TrackSnapshotInput,
     return;
   }
   const requestVersion = getPagesActions().beginModalQuery(getPlaybackMessages().status);
+  const searchVersion = getApplicationStore().getState().search.requestVersion;
   renderPagesTrigger(trigger, requestVersion, true);
   try {
     const data = await invoke("get_video_meta", { bvid: video.bvid });
@@ -231,6 +254,7 @@ async function loadVideoPagesForModal(video: CommandContract.TrackSnapshotInput,
     if (data.videos > 1) { modalPlayCallback = onPlay; preparePagesModal(trigger); }
     getPagesActions().finishModalQuery(requestVersion, video, data);
   } catch (error) {
+    stopRestrictedLookups(error, searchVersion);
     if (requestVersion !== getPagesSnapshot().requestVersion) return;
     console.warn(`get_video_meta failed for ${video.bvid}:`, error);
     getPagesActions().finishModalQuery(requestVersion, video, null);

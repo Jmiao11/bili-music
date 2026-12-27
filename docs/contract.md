@@ -214,7 +214,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `get_cached_video_pages` | `Record<string, CachedVideoPages>` | Record 值；`cached-video-pages.json`；不需要额外 fixture |
 | `cancel_prepare_audio` | `null` | null；不需要额外 fixture |
 | `debug_register_local_stream` | `string` | 基本类型；不需要额外 fixture |
-| `search_videos` | `SearchVideo[]` | 数组元素见 `search-video-none.json`、`search-video-some.json`。仅 `source=channel` 时，不适合推荐的结果带 `skipChannel: true`，仍计入补搜和分页判断，合并频道列表时跳过。可选参数 `source`、`manual`、`account` 与错误串见[搜索状态](design/search-state.md) |
+| `search_videos` | `SearchVideo[]` | 数组元素见 `search-video-none.json`、`search-video-some.json`。仅 `source=channel` 时，不适合推荐的结果带 `skipChannel: true`，仍计入补搜和分页判断，合并频道列表时跳过。仅「合集」模式下符合搜索意图且适合听歌的结果带 `collectionRank`，表示当页分组前的相关性名次，从 1 开始。该字段仅供输出，读取搜索快照时忽略。可选参数 `source`、`manual`、`account` 与错误串见[搜索状态](design/search-state.md) |
 | `get_music_ranking` | 每来源缓存、获取时间、更新状态及去重后的新歌 | 曲目元素；`ranking-track-none.json`, `ranking-track-some.json`；不需要额外 fixture |
 | `get_stream_source` | `string` | 基本类型；不需要额外 fixture |
 | `get_yt_dlp_availability` | `YtDlpAvailability` | DTO；`yt-dlp-availability.json`；不需要额外 fixture |

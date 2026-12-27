@@ -377,7 +377,7 @@ pub struct ScoredCandidate {
     pub score: f64,
 }
 
-pub(super) fn normalize(value: &str) -> String {
+pub(crate) fn normalize(value: &str) -> String {
     super::simplify(value)
         .chars()
         .map(|character| fold_math_alphanumeric(to_halfwidth(character)))

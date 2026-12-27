@@ -289,6 +289,7 @@ mod tests {
             play_count: Some(plays),
             pubdate: None,
             skip_channel: false,
+            collection_rank: None,
         }
     }
     fn fake(searches: Vec<Step<Vec<SearchVideo>>>, order: Step<Vec<String>>) -> Fake {

@@ -30,6 +30,66 @@ test("pages visible queries keep concurrency two interval 300ms and deduplicate 
     gates[1].resolve(meta); gates[2].resolve(meta); await h.flush(); assert.equal(b.badges?.children[0].textContent, "2P");
   } finally { h.dispose(); }
 });
+test("合集只查可见且未缓存的行，离屏候选不发请求", async () => {
+  const h = await fixture(); try {
+    const cache = deferred();
+    const rows = [track(1), ...[2, 3, 4].map(i => ({ ...track(i), durationSeconds: 1200, collectionRank: i }))];
+    h.reply(async command => command === "search_videos" ? rows : command === "get_cached_video_pages" ? cache.promise : meta);
+    h.store.actions.settings.navigate("search");
+    h.store.actions.search.chooseSort("collection");
+    await h.store.actions.search.runSearch({ userKeyword: "合集" });
+    await h.advance(0);
+    const requests = () => h.calls.filter(call => call.command === "get_video_meta");
+    assert.equal(requests().length, 0);
+    cache.resolve({ [track(2).bvid]: meta });
+    await h.flush();
+    assert.equal(requests().length, 0);
+    const list = h.doc.querySelectorAll("#search-results .track-row");
+    assert.equal(list.length, rows.length);
+    assert.equal(list[0].querySelector(".page-count-badge")?.textContent, "2P");
+    h.visible(list[2]);
+    h.visible(list[2]);
+    await h.advance(1200);
+    assert.deepEqual(requests().map(call => call.args.bvid), [track(3).bvid]);
+    assert.equal(list[2].querySelector(".page-count-badge")?.textContent, "2P");
+  } finally { h.dispose(); }
+});
+test("排序固定后继续查可见行的分P并更新角标", async () => {
+  const h = await fixture(); try {
+    const rows = [track(1), { ...track(2), durationSeconds: 1200, collectionRank: 1 }];
+    h.reply(async command => command === "search_videos" ? rows : command === "get_cached_video_pages" ? {} : meta);
+    h.store.actions.settings.navigate("search");
+    h.store.actions.search.chooseSort("collection");
+    await h.store.actions.search.runSearch({ userKeyword: "合集" });
+    await h.advance(0);
+    const list = h.doc.querySelectorAll("#search-results .track-row");
+    h.visible(list[1]);
+    h.store.actions.search.freezePageOrder();
+    h.visible(list[0]);
+    await h.advance(1200);
+    assert.deepEqual(h.calls.filter(call => call.command === "get_video_meta").map(call => call.args.bvid), [track(2).bvid, track(1).bvid]);
+    for (const row of list) assert.equal(row.querySelector(".page-count-badge")?.textContent, "2P");
+    assert.deepEqual(h.store.getState().search.results.map(row => row.bvid), rows.map(row => row.bvid));
+  } finally { h.dispose(); }
+});
+test("详情风控停止本轮分P查询，新搜索后可继续", async () => {
+  const h = await fixture(); try {
+    const blocked = deferred();
+    h.reply(async command => command === "get_cached_video_pages" ? {} : command === "get_video_meta" ? blocked.promise : []);
+    const a = h.row(1), b = h.row(2), c = h.row(3);
+    await h.advance(0);
+    h.visible(a.item); h.visible(b.item);
+    blocked.reject(Error("视频元数据请求失败：HTTP 429 Too Many Requests"));
+    await h.flush();
+    h.visible(c.item); await h.advance(900);
+    const requests = () => h.calls.filter(call => call.command === "get_video_meta");
+    assert.equal(requests().length, 1);
+    h.reply(async command => command === "get_video_meta" ? meta : []);
+    await h.store.actions.search.runSearch({ userKeyword: "新歌" });
+    h.visible(c.item); await h.advance(300);
+    assert.deepEqual(requests().map(call => call.args.bvid), [track(1).bvid, track(3).bvid]);
+  } finally { h.dispose(); }
+});
 test("pages cached metadata precedes visibility lookup and opens without another request", async () => {
   const h = await fixture(); try {
     h.reply(async command => command === "get_cached_video_pages" ? { [track(1).bvid]: meta } : []); const row = h.row(1); await h.advance(0);

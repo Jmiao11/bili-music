@@ -647,7 +647,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     const lyricsDisplay = createLyricsDisplayActions(() => getState().lyricsDisplay, next => commit({ ...getState(), lyricsDisplay: next }));
     const playbackSession = createPlaybackSessionActions(() => getState().playbackSession, next => commit({ ...getState(), playbackSession: next }));
     const playbackRequest = createPlaybackRequestActions(() => getState().playbackRequest, next => commit({ ...getState(), playbackRequest: next }));
-    const search = createSearchActions(() => getState().search, next => commit({ ...getState(), search: next }), { ...adapter, cooldown: searchCooldown });
+    const search = createSearchActions(() => getState().search, next => commit({ ...getState(), search: next }), { ...adapter, cooldown: searchCooldown, pageCounts: () => getState().pages.videoPageCounts });
     const header = createHeaderSearchActions(() => getState().header, next => commit({ ...getState(), header: next }), {
       now: clock,
       setTimeout: adapter.setTimeout,

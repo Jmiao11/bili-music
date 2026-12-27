@@ -331,3 +331,70 @@ test("clicking the active search sidebar item during cooldown only refreshes the
   await h.fire(sidebar, "click");
   assert.equal(h.calls.filter(call => call.command === "search_videos").length, count + 1);
 });
+
+test("合集先显示，100 毫秒后移入列表仍复用缓存并合并优先查询结果", async t => {
+  const h = await realFixture({ playback: true }); t.after(h.dispose);
+  const base = responses();
+  const videos = batch().map((row, i) => ({ ...row, durationSeconds: i < 9 ? 900 : 180, collectionRank: i + 1 }));
+  const counts = (videos: number) => ({ videos, pages: [] });
+  const calls: string[] = [];
+  h.reply(async (command, args) => {
+    if (command === "search_videos") return videos;
+    if (command === "get_cached_video_pages") return { [track(4).bvid]: counts(3) };
+    if (command === "get_video_meta") {
+      calls.push(String(args.bvid));
+      return counts(args.bvid === track(2).bvid ? 4 : 1);
+    }
+    return base(command);
+  });
+  await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
+  h.nodes.searchKeyword.value = "曲目";
+  await h.fire(h.doc.querySelector('[data-sort-mode="collection"]')!, "click");
+  const ids = () => h.store.getState().search.results.slice(0, 3).map(v => v.bvid);
+  assert.deepEqual(ids(), [1, 2, 3].map(i => track(i).bvid));
+  await h.advance(0);
+  assert.deepEqual(ids(), [4, 1, 2].map(i => track(i).bvid));
+  const first = h.doc.querySelectorAll("#search-results .track-row");
+  for (const i of [1, 7, 2, 3, 4, 5, 6]) h.visible(first[i]);
+  await h.advance(100);
+  await nextDomEventTurn();
+  await h.fire(first[1], "pointerover");
+  assert.equal(h.store.actions.search.isPageOrderOpen(), true);
+  await h.advance(1399);
+  assert.equal(ids()[0], track(4).bvid);
+  await h.advance(1);
+  assert.deepEqual(ids(), [2, 4, 1].map(i => track(i).bvid));
+  assert.deepEqual(calls, [1, 2, 3, 5, 6, 7].map(i => track(i).bvid));
+  await h.advance(300);
+  assert.deepEqual(calls, [1, 2, 3, 5, 6, 7, 8].map(i => track(i).bvid));
+});
+
+test("按下合集行后顺序固定，当前页和翻页仍显示分P角标", async t => {
+  const h = await realFixture({ playback: true }); t.after(h.dispose);
+  const base = responses();
+  const videos = batch().map((row, i) => ({ ...row, durationSeconds: 900, collectionRank: i + 1 }));
+  h.reply(async (command, args) => {
+    if (command === "search_videos") return args.page === 2 ? [track(21)] : videos;
+    if (command === "get_cached_video_pages") return {};
+    if (command === "get_video_meta") return { videos: 5, pages: [] };
+    return base(command);
+  });
+  await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
+  h.nodes.searchKeyword.value = "曲目";
+  await h.fire(h.doc.querySelector('[data-sort-mode="collection"]')!, "click");
+  const rows = () => h.doc.querySelectorAll("#search-results .track-row");
+  await nextDomEventTurn();
+  await h.fire(rows()[7], "pointerdown");
+  assert.equal(h.store.actions.search.isPageOrderOpen(), false);
+  await h.advance(0);
+  h.visible(rows()[7]);
+  await h.advance(3000);
+  assert.equal(rows()[7].querySelector(".page-count-badge")?.textContent, "5P");
+  assert.deepEqual(h.store.getState().search.results.map(row => row.bvid), videos.map(row => row.bvid));
+  await h.search.loadMoreSearchResults();
+  await h.advance(0);
+  h.visible(rows()[20]);
+  await h.advance(300);
+  assert.equal(rows()[20].querySelector(".page-count-badge")?.textContent, "5P");
+  assert.deepEqual(h.calls.filter(call => call.command === "get_video_meta").map(call => call.args.bvid), [track(8).bvid, track(21).bvid]);
+});

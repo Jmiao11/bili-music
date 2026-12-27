@@ -406,7 +406,10 @@ window.addEventListener("bilibili-music-viewchange", (event) => {
     if (!isAndroid() || library.view.rowsVersion === null || library.loadError) loadLibrary();
   }
   if (event.detail?.view === "search") enterSearchView();
-  else closeSearchHistory();
+  else {
+    getApplicationStore().actions.search.freezePageOrder();
+    closeSearchHistory();
+  }
 });
 window.addEventListener("ai-config-updated", refreshAiKeyState);
 

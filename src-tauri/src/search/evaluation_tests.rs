@@ -93,6 +93,7 @@ fn reviewed_offline_search_rankings() {
                 play_count: None,
                 pubdate: None,
                 skip_channel: false,
+                collection_rank: None,
             });
         }
         let raw = ids(&videos);

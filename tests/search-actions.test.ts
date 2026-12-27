@@ -332,3 +332,15 @@ test("账号身份变化丢弃在途账号搜索并回到游客", async () => {
   h.reply(async () => page); await h.actions.runSearch({ userKeyword: "歌曲" });
   assert.equal(h.actions.resetAccount(), h.read(), "游客搜索不受账号变化影响");
 });
+
+test("只有相关多 P 提前，单曲模式仅后移已知多 P，全部保留原序", async () => {
+  const h = fixture();
+  const videos = [track(1), { ...track(2), collectionRank: 1 }, { ...track(3), collectionRank: 2 }, track(4)];
+  h.reply(async () => videos);
+  for (const n of [1, 3]) h.store.actions.pages.remember(track(n).bvid, { videos: 4, pages: [] });
+  for (const [mode, ids] of [["collection", [3, 1, 2, 4]], ["single", [2, 4, 1, 3]], ["all", [1, 2, 3, 4]]] as const) {
+    h.actions.chooseSort(mode);
+    await h.actions.runSearch({ userKeyword: "曲目" });
+    assert.deepEqual(h.read().results.map(row => row.bvid), ids.map(i => track(i).bvid));
+  }
+});

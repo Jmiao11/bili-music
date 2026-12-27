@@ -216,6 +216,7 @@ mod tests {
                     play_count: None,
                     pubdate: None,
                     skip_channel: false,
+                    collection_rank: None,
                 })
                 .collect(),
             page: number,

@@ -2,7 +2,7 @@ mod alignment;
 mod lines;
 pub mod match_info;
 mod matching;
-pub(crate) use matching::alternate_recording;
+pub(crate) use matching::{alternate_recording, normalize as normalize_song};
 mod sources;
 pub(crate) mod timing;
 mod traditional;
@@ -532,7 +532,7 @@ async fn fetch_video_meta_url(client: &reqwest::Client, url: &str) -> Result<Vid
     let response = loop {
         match video_detail_request(client, url).send().await {
             Ok(response) if response.status().is_success() => {
-                match response.json::<ViewDetailResponse>().await {
+                match response.json::<serde_json::Value>().await {
                     Ok(response) => break response,
                     Err(error)
                         if !retried
@@ -552,7 +552,17 @@ async fn fetch_video_meta_url(client: &reqwest::Client, url: &str) -> Result<Vid
             Err(error) => return Err(format!("视频元数据请求失败：{error}")),
         }
     };
-    video_meta_from_response(response)
+    let restricted = crate::search::has_search_restriction(&response);
+    let detail = serde_json::from_value::<ViewDetailResponse>(response);
+    // 已知风控码沿用原错误。仅返回验证字段或详情残缺时也要停止后台查询。
+    if restricted
+        && !detail
+            .as_ref()
+            .is_ok_and(|meta| matches!(meta.code, Some(-412 | -352 | -509)))
+    {
+        return Err("视频元数据请求受限，请稍后再试".to_owned());
+    }
+    video_meta_from_response(detail.map_err(|error| format!("视频元数据响应解析失败：{error}"))?)
 }
 
 pub async fn fetch_collection(
@@ -613,6 +623,7 @@ fn collection_from_response(
                 play_count: episode.arc.stat.and_then(|stat| stat.view),
                 pubdate: episode.arc.pubdate,
                 skip_channel: false,
+                collection_rank: None,
             })
         })
         .collect();
