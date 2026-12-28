@@ -117,61 +117,56 @@ function dynamicField(pixel: (x: number, y: number) => number[], scheme: "main" 
   });
 }
 
-test("主界面底图保留封面左右的颜色，但不出现高饱和、亮斑和硬边", () => {
-  for (const [left, right] of [[[230, 56, 84], [32, 168, 224]], [[255, 20, 175], [0, 240, 255]], [[255, 255, 255], [0, 0, 0]]]) {
-    const field = dynamicField(x => x < GRID_WIDTH / 2 ? left : right), row = 48 * MAIN_FIELD.width;
-    if (left[0] !== left[1]) {
-      assert.ok(colors.hueDistance(field[row + 14].hue, field[row + MAIN_FIELD.width - 15].hue) >= 45);
-      assert.ok(colors.hueDistance(field[row + 14].hue, oklch(left).hue) < 15);
-      assert.ok(colors.hueDistance(field[row + MAIN_FIELD.width - 15].hue, oklch(right).hue) < 15);
-    }
-    assert.ok(Math.max(...field.map(({ chroma }) => chroma)) <= .085);
-    for (let i = 1; i < field.length; i++) if (i % MAIN_FIELD.width) assert.ok(Math.abs(field[i].lightness - field[i - 1].lightness) < .012);
-  }
-});
+const SCHEMES = ["main", "dynamic"] as const;
+const half = (left: number[], right: number[]) => (x: number) => x < GRID_WIDTH / 2 ? left : right;
 
-test("彩色区域向大片灰白自然淡出，明暗和色相交界都没有硬边", () => {
-  const { width, height } = MAIN_FIELD;
-  for (const scheme of ["main", "dynamic"] as const) {
-    const field = dynamicField((x, y) => x < 9 ? [227, 36, 89] : y < 6 ? [38, 152, 240] : [245, 245, 245], scheme);
-    assert.ok(field[(height - 1) * width].chroma > .05);
-    assert.ok(field[width - 1].chroma > .04);
-    assert.ok(field[field.length - 1].chroma < .005);
-    for (let i = 0; i < field.length; i++) {
-      const { a, b } = field[i];
+test("封面左右各有主色时，两边的光保留各自的颜色，任何封面都没有硬边", () => {
+  const { width } = MAIN_FIELD, row = 10 * width, red = [230, 56, 84], blue = [32, 110, 224];
+  for (const [left, right] of [[red, blue], [blue, red]]) {
+    const field = dynamicField(half(left, right)), near = field[row + 14].hue, far = field[row + width - 15].hue;
+    assert.ok(colors.hueDistance(near, oklch(left).hue) < 32 && colors.hueDistance(far, oklch(right).hue) < 32, `${near} / ${far}`);
+    assert.ok(colors.hueDistance(near, far) >= 55);
+  }
+  for (const scheme of SCHEMES) for (const pixel of [half([255, 20, 175], [0, 240, 255]), half([255, 255, 255], [0, 0, 0]), half([227, 36, 89], [245, 245, 245]), half([40, 190, 200], [250, 150, 60])]) {
+    const points = dynamicField(pixel, scheme);
+    points.forEach(({ lightness, a, b, chroma }, i) => {
+      assert.ok(chroma < .16, `${scheme}: ${chroma}`);
       for (const j of [i % width ? i - 1 : i, i >= width ? i - width : i]) {
-        assert.ok(Math.hypot(a - field[j].a, b - field[j].b) < .012, `${scheme}: ${i} → ${j}`);
+        assert.ok(Math.hypot(lightness - points[j].lightness, a - points[j].a, b - points[j].b) < .016, `${scheme}: ${i} → ${j}`);
       }
+    });
+  }
+});
+
+test("纯色和黑白封面也有光感：光心和暗处拉开，暗处不发黑", () => {
+  for (const pixel of [half([0, 0, 0], [255, 255, 255]), () => [80, 160, 205], () => [250, 200, 40]]) {
+    const levels = dynamicField(pixel).map(({ rgb }) => luminance(rgb));
+    assert.ok(Math.max(...levels) / Math.min(...levels) > 2.2, String(pixel));
+    assert.ok(Math.min(...levels) > .022);
+  }
+});
+
+test("黑白封面用靛蓝到藕紫，零星的肤色和字幕不会把它染成灰褐", () => {
+  const portrait = (x: number, y: number) => x > 16 && x < 19 && y > 6 && y < 17 ? [205, 160, 135] : x < 12 ? [225, 224, 222] : [60, 59, 60];
+  for (const pixel of [half([0, 0, 0], [255, 255, 255]), () => [128, 128, 128], portrait]) for (const scheme of SCHEMES) {
+    for (const { hue, chroma } of dynamicField(pixel, scheme)) assert.ok(hue > 250 && hue < 325 && chroma > .02 && chroma < .08, `${hue} ${chroma}`);
+  }
+});
+
+test("橙、黄、棕封面换成酒红，黄绿换成墨绿，不出现土黄、橄榄和灰褐", () => {
+  for (const scheme of SCHEMES) {
+    for (const rgb of [[250, 120, 30], [250, 200, 40], [255, 255, 0], [120, 90, 60], [200, 160, 110]]) for (const { hue, chroma } of dynamicField(() => rgb, scheme)) {
+      assert.ok(hue > 280 || hue < 30, `${rgb}: ${hue}`);
+      assert.ok(chroma > .03, `${rgb}: ${chroma}`);
     }
+    for (const rgb of [[152, 218, 64], [70, 140, 60]]) assert.ok(dynamicField(() => rgb, scheme).every(({ hue }) => hue > 150 && hue < 260), String(rgb));
   }
 });
 
-test("纯色和黑白封面也有明暗层次，四角不发黑，灰阶不染色", () => {
-  for (const neutral of [true, false]) {
-    const field = dynamicField(x => neutral ? (x < GRID_WIDTH / 2 ? [0, 0, 0] : [255, 255, 255]) : [80, 160, 205]);
-    const levels = field.map(p => p.lightness);
-    assert.ok(Math.max(...levels) - Math.min(...levels) > .05);
-    for (const i of [0, MAIN_FIELD.width - 1, field.length - MAIN_FIELD.width, field.length - 1]) assert.ok(levels[i] > .255);
-    if (neutral) assert.ok(field.every(({ rgb }) => rgb[0] === rgb[1] && rgb[1] === rgb[2]));
-  }
-});
-
-test("黄色封面压暗后偏橙棕，不发绿", () => {
-  for (const rgb of [[250, 200, 40], [255, 255, 0]]) for (const { hue, chroma } of dynamicField(() => rgb)) {
-    assert.ok(hue > 40 && hue < 75, String(hue));
-    assert.ok(chroma < .06, String(chroma));
-  }
-});
-
-test("黄绿色封面不会被当成黄色转成橙棕", () => {
-  const green = [152, 218, 64], original = oklch(green).hue;
-  const field = dynamicField(() => green);
-  assert.ok(field.every(({ hue }) => colors.hueDistance(hue, original) < 10));
-});
-
-test("任何封面上正文对比度都不低于 7:1", () => {
-  for (const color of [[255, 252, 248], [0, 0, 0], [0, 0, 255], [230, 40, 40], [0, 255, 200], [250, 200, 40]]) {
-    for (const { rgb } of dynamicField(x => x % 9 < 5 ? color : [255 - color[0], color[1], color[2]])) assert.ok(contrast([247, 249, 252], rgb) >= 7, String(color));
+test("任何封面的光心都亮得起来，又不超过文字看得清的上限", () => {
+  for (const scheme of SCHEMES) for (const color of [[255, 252, 248], [0, 0, 0], [0, 0, 255], [230, 40, 40], [0, 255, 200], [90, 220, 60], [250, 200, 40]]) {
+    const peak = Math.max(...dynamicField(x => x % 9 < 5 ? color : [255 - color[0], color[1], color[2]], scheme).map(({ rgb }) => luminance(rgb)));
+    assert.ok(peak > .06 && peak < .106, `${scheme} ${color}: ${peak}`);
   }
 });
 

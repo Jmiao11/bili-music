@@ -99,8 +99,8 @@ function oklabToLinearRgb(lightness: number, a: number, b: number): [number, num
   ];
 }
 
-/** 界面用的代表色：明度固定，只取封面的色相，彩度封顶。四项依次为明度、彩度倍率、彩度上限。 */
-const TONE_RANGE = { light: [.955, .55, .02], dark: [.285, .62, .038], glowLight: [.885, .8, .046], glowDark: [.46, .95, .095] } as const;
+/** 界面用的代表色：明度固定，只取封面的色相，彩度封顶。三项依次为明度、彩度倍率、彩度上限。deep 两项给动态主题，和背景一样鲜。 */
+const TONE_RANGE = { light: [.955, .55, .02], dark: [.285, .62, .038], deep: [.34, .85, .08], glowLight: [.885, .8, .046], glowDark: [.46, .95, .095], glowDeep: [.46, 1.1, .11] } as const;
 function averageOklab(pixels: Uint8ClampedArray): readonly [number, number] {
   let a = 0, b = 0;
   for (let i = 0; i < pixels.length; i += 4) {
@@ -239,9 +239,8 @@ function fieldLab(grid: Uint8ClampedArray): Float32Array[] {
   return lab;
 }
 
-/** 把 OKLab 小网格平滑放大成像素，带一点抖动，避免大面积渐变出现色带。 */
-function paintField(lab: readonly Float32Array[], from: FieldSize, to: FieldSize, output: Uint8ClampedArray): void {
-  const smooth = (value: number) => value * value * (3 - 2 * value);
+/** 把 OKLab 小网格平滑放大成像素，带一点抖动，避免大面积渐变出现色带。已经化得很开的底图用线性插值，免得每格都有一小段平台。 */
+function paintField(lab: readonly Float32Array[], from: FieldSize, to: FieldSize, output: Uint8ClampedArray, smooth = easeUnit): void {
   let noise = 91;
   for (let y = 0; y < to.height; y++) {
     const gridY = y / (to.height - 1) * (from.height - 1), top = Math.min(from.height - 2, Math.floor(gridY)), ty = smooth(gridY - top);
@@ -259,35 +258,112 @@ function paintField(lab: readonly Float32Array[], from: FieldSize, to: FieldSize
   }
 }
 
-/** 整张封面共用一个彩度倍率，彩色自然淡到灰色，不在低彩度区域重新归一化。 */
-function paintDynamicField(grid: Uint8ClampedArray, size: FieldSize, output: Uint8ClampedArray, to: FieldSize, immersive = false): void {
-  const radius = Math.max(1, Math.round(size.width / 9)), vertical = Math.max(1, Math.round(size.height / 8));
-  const blur = (channel: Float32Array) => blurField(channel, size, radius, vertical);
-  const [levels, a, b] = fieldLab(grid).map(channel => blur(blur(blur(channel))));
-  const min = Math.min(...levels), span = Math.max(...levels) - min;
-  let peak = 0;
-  for (let i = 0; i < levels.length; i++) peak = Math.max(peak, Math.hypot(a[i], b[i]));
-  // 灰阶转到 OKLab 有浮点残差。给 sRGB 取整和抖动留一点余量。
-  const gain = peak < 1e-6 ? 0 : Math.min(2.2, .082 / peak);
-  for (let i = 0; i < levels.length; i++) {
-    const y = Math.floor(i / size.width) / (size.height - 1);
-    // 纯色图也留出由上到下的明暗层次，正常封面沿用原本的明暗分布。
-    const l = (levels[i] - min + Math.max(0, .2 - span) * (1 - y)) / Math.max(.2, span);
-    levels[i] = immersive ? .315 + .107 * l : .289 + .067 * l;
-    // 黄色压暗后容易偏绿。以金黄和柠檬黄之间为中心平滑转暖，向橙、绿两侧衰减。
-    const hue = Math.atan2(b[i], a[i]);
-    const warmth = Math.max(0, 1 - ((hue * 180 / Math.PI - 100) / 34) ** 2) ** 2;
-    const angle = hue - warmth * Math.PI / 4;
-    const chroma = Math.hypot(a[i], b[i]) * gain * (1 - .46 * warmth);
-    a[i] = Math.cos(angle) * chroma;
-    b[i] = Math.sin(angle) * chroma;
+const DEGREES = 57.29577951308232;
+function hueGap(a: number, b: number): number { return ((a - b + 540) % 360) - 180; }
+function clampTo(value: number, min = 0, max = 1): number { return Math.max(min, Math.min(max, value)); }
+function easeUnit(value: number): number { return value * value * (3 - 2 * value); }
+type HueStops = readonly (readonly number[])[];
+/** 按色相在各档之间平滑取值。 */
+function alongHue(stops: HueStops, hue: number): number[] {
+  let i = 1;
+  while (i < stops.length - 1 && hue > stops[i][0]) i++;
+  const from = stops[i - 1], to = stops[i], k = easeUnit(clampTo((hue - from[0]) / (to[0] - from[0])));
+  return from.slice(1).map((value, index) => value + (to[index + 1] - value) * k);
+}
+/** 橙、黄压暗后发土，换成玫瑰和莓红；草木的黄绿换成翠绿。依次为原色相、目标色相、彩度倍率，104 度处直接分开。 */
+const DEEP_HUE: HueStops = [[0, 0, 1], [30, 4, 1], [60, 6, 1], [90, -4, 1], [104, -10, .85], [104, 150, .75], [130, 162, .95], [160, 175, .95], [200, 214, 1], [260, 262, 1], [300, 300, 1], [360, 360, 1]];
+/** 同是黄绿色相，亮的是阳光和字幕，按黄算；暗的是草木，按绿算。 */
+function deepHue(level: number, a: number, b: number): number[] {
+  const hue = (Math.atan2(b, a) * DEGREES + 360) % 360;
+  return alongHue(DEEP_HUE, level > .84 && hue > 90 && hue < 116 ? 90 : hue);
+}
+/** 封面只有一种颜色时，另一侧偏向相邻色。 */
+const SIDE_HUE: HueStops = [[0, -40], [40, -52], [150, 40], [210, 48], [262, 40], [300, 40], [345, -40], [360, -40]];
+type CoverLights = Readonly<{ hue: number; side: number; chroma: number; left: boolean }>;
+const INK: CoverLights = { hue: 268, side: 44, chroma: .058, left: true };
+
+/** 找出封面的主色、副色和主色在哪一侧。互补色不当副色，避免混成灰褐。 */
+function coverLights([levels, a, b]: readonly Float32Array[], width: number): CoverLights {
+  const count = levels.length, bins = new Float64Array(36), hues = new Float32Array(count), weights = new Float32Array(count);
+  let vivid = 0, total = 0;
+  for (let i = 0; i < count; i++) {
+    const chroma = Math.hypot(a[i], b[i]);
+    const [angle, keep] = deepHue(levels[i], a[i], b[i]);
+    hues[i] = (angle + 360) % 360;
+    if (chroma < .035 || levels[i] < .16) continue;
+    weights[i] = (chroma * keep) ** 1.3 * Math.min(1, levels[i] / .4);
+    vivid++; total += chroma;
+    for (let k = -2; k <= 2; k++) bins[(Math.floor(hues[i] / 10) + k + 36) % 36] += weights[i] * [1, .7, .3][Math.abs(k)];
   }
-  paintField([levels, a, b], size, to, output);
+  // 黑白封面零星的肤色和字幕压暗后只剩灰褐，不取色，换成沉静的靛蓝到藕紫。
+  if (vivid < count * .05) return INK;
+  const peak = Math.max(...bins), main = bins.indexOf(peak) * 10 + 5;
+  let second = main, best = 0;
+  bins.forEach((value, i) => { if (value > best && Math.abs(hueGap(i * 10 + 5, main)) >= 30) { best = value; second = i * 10 + 5; } });
+  const apart = Math.abs(hueGap(second, main));
+  const use = apart < 24 ? 0 : clampTo((best / peak - .15) / .35) * clampTo((170 - apart) / 25);
+  const side = alongHue(SIDE_HUE, main)[0] * (1 - use) + clampTo(hueGap(second, main), -110, 110) * use;
+  const centre = (target: number) => {
+    let x = 0, sum = 1e-9;
+    for (let i = 0; i < count; i++) { const near = Math.exp(-((hueGap(hues[i], target) / 30) ** 2)) * weights[i]; x += near * (i % width) / (width - 1); sum += near; }
+    return x / sum;
+  };
+  return {
+    hue: main, side, left: use ? centre(main) <= centre(second) : centre(main) <= .55,
+    chroma: .086 + .034 * clampTo((total / vivid - .05) / .1),
+  };
+}
+
+/**
+ * 封面做高斯模糊打底：留住它自己的色块和明暗，再压到文字看得清的亮度。
+ * 模糊只在取色时算一次，存成小图，运行时没有滤镜。
+ */
+function paintDynamicField(grid: Uint8ClampedArray, size: FieldSize, output: Uint8ClampedArray, to: FieldSize): void {
+  const { width, height } = size, count = width * height, lab = fieldLab(grid), lights = coverLights(lab, width), { hue, side, chroma, left } = lights;
+  // 逐点换色在模糊之前做，相邻的颜色才能自然混开。
+  for (let i = 0; i < count; i++) {
+    const [angle, keep] = deepHue(lab[0][i], lab[1][i], lab[2][i]), strength = lights === INK ? 0 : Math.hypot(lab[1][i], lab[2][i]) * keep;
+    lab[1][i] = Math.cos(angle / DEGREES) * strength;
+    lab[2][i] = Math.sin(angle / DEGREES) * strength;
+  }
+  // 三次盒式模糊接近高斯。
+  const blur = (channel: Float32Array) => blurField(channel, size, 3, 2);
+  const [levels, coverA, coverB] = lab.map(channel => blur(blur(blur(channel))));
+  const sorted = Float32Array.from(levels).sort(), dark = sorted[Math.floor(count * .04)], span = Math.max(.1, sorted[Math.floor(count * .96)] - dark);
+  const mean = (channel: Float32Array) => channel.reduce((sum, value) => sum + value, 0) / count, midA = mean(coverA), midB = mean(coverB);
+  const peak = Math.max(.03, ...coverA.map((value, i) => Math.hypot(value, coverB[i])));
+  // 纯色封面自己没有层次，越平就越多地借用斜着透下来的光和邻近色。
+  const plain = 1 - clampTo((span - .1 + 5 * mean(coverA.map((value, i) => Math.hypot(value - midA, coverB[i] - midB)))) / .2);
+  for (let i = 0; i < count; i++) {
+    const x = i % width / (width - 1), y = Math.floor(i / width) / (height - 1), drift = left ? x : 1 - x;
+    const tint = (hue + side * (drift * .7 + y * .3) * (.35 + .65 * plain)) / DEGREES;
+    let a = coverA[i] / peak, b = coverB[i] / peak;
+    // 红绿相接会混出橄榄和棕色，这一段换成主色；没什么颜色的地方也补一点主色，不露灰。
+    const muddy = Math.max(0, 1 - (hueGap(Math.atan2(b, a) * DEGREES, 68) / 48) ** 2), borrow = .45 * (1 - Math.hypot(a, b)) + plain;
+    a += (Math.cos(tint) * .6 - a) * muddy + Math.cos(tint) * borrow;
+    b += (Math.sin(tint) * .6 - b) * muddy + Math.sin(tint) * borrow;
+    const beam = Math.exp(-(((drift - .15 - y * .25) / .5) ** 2 + (y / .75) ** 2)) + .75 * Math.exp(-(((drift - .95) / .4) ** 2 + ((y - .45) / .42) ** 2));
+    const rise = clampTo((levels[i] - dark) / Math.max(.18, span) * .7 * (1 - plain) + beam * (.22 + .72 * plain) + .08);
+    const reach = Math.hypot(a, b) || 1, strength = chroma * 1.2 * Math.min(1, reach) ** .4 * (.74 + .26 * rise);
+    const level = .285 + .18 * rise, cell = [level, a / reach * strength, b / reach * strength] as const;
+    // 同样的明度下绿和青更亮。按同一亮度的灰来定，文字对比度就和封面颜色无关。
+    const [red, green, blue] = oklabToLinearRgb(...cell).map(value => clampTo(value)), even = Math.cbrt(level ** 3 / (.2126 * red + .7152 * green + .0722 * blue));
+    cell.forEach((value, channel) => { lab[channel][i] = value * even; });
+  }
+  paintField(lab, size, to, output, value => value);
+}
+
+/** 动态主题里播放栏和浮层的代表色，和背景同一个主色。 */
+function coverTone(grid: Uint8ClampedArray, width: number): readonly [number, number] {
+  const { hue, side, chroma } = coverLights(fieldLab(grid), width), strength = chroma * .8;
+  // 播放栏在画面下方，跟那里的光一样偏向副色一点。
+  const angle = (hue + side * .4) / DEGREES;
+  return [Math.cos(angle) * strength, Math.sin(angle) * strength];
 }
 
 function renderCoverField(grid: Uint8ClampedArray, scheme: FieldScheme, output: Uint8ClampedArray, to: FieldSize): void {
   const count = GRID_WIDTH * GRID_HEIGHT, size = { width: GRID_WIDTH, height: GRID_HEIGHT };
-  if (scheme === "main" || scheme === "dynamic") return paintDynamicField(grid, size, output, to, scheme === "dynamic");
+  if (scheme === "main" || scheme === "dynamic") return paintDynamicField(grid, size, output, to);
   const lab = fieldLab(grid).map(channel => blurField(blurField(blurField(channel, size, 4), size, 4), size, 4));
   const [low, high, gain, cap] = FIELD_RANGE[scheme], warmth = FIELD_WARMTH[scheme];
   const darkest = Math.min(...lab[0]), span = Math.max(.12, Math.max(...lab[0]) - darkest);
@@ -728,4 +804,4 @@ export { prepareImageTheme };
 export { relativeLuminance, imageMaskOpacity, effectiveImageMask, imageScheme, readImageScheme, regionForeground, sampleRegion, readImageForegroundPresentation };
 export type { ImageScheme, ImageForegroundPresentation };
 
-export { averageOklab, linearToSrgb, toneColor };
+export { averageOklab, coverTone, linearToSrgb, toneColor };

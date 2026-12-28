@@ -6,6 +6,7 @@
   --tone-dark: var(--cover-tone-dark);
   --tone-light: var(--cover-tone-light);
 }
+:root[data-theme="dynamic"] { --tone-dark: var(--cover-tone-deep); }
 :root[data-theme="image"] {
   --tone-dark: var(--wall-tone-dark);
   --tone-light: var(--wall-tone-light);

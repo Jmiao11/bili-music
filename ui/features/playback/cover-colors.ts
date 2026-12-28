@@ -1,6 +1,6 @@
 import { isTouch } from "../../platform/viewport.ts";
 import { coverCandidates } from "../library/cover-art.ts";
-import { averageOklab, blurField, fieldLab, GRID_HEIGHT, GRID_WIDTH, paintField, renderCoverField, toneColor, type FieldScheme, type FieldSize } from "../settings/dynamic-background.ts";
+import { averageOklab, blurField, coverTone, fieldLab, GRID_HEIGHT, GRID_WIDTH, paintField, renderCoverField, toneColor, type FieldScheme, type FieldSize } from "../settings/dynamic-background.ts";
 
 /** 延伸底图和它上面该用的字色。 */
 type CoverStrip = Readonly<{ url: string; ink: "light" | "dark" }>;
@@ -84,12 +84,12 @@ async function sampleCover(url: string): Promise<CoverColors | null> {
   if (!context) return null;
   context.imageSmoothingQuality = "high";
   context.drawImage(image, 0, 0, GRID_WIDTH, GRID_HEIGHT);
-  const grid = context.getImageData(0, 0, GRID_WIDTH, GRID_HEIGHT).data, average = averageOklab(grid);
+  const grid = context.getImageData(0, 0, GRID_WIDTH, GRID_HEIGHT).data, average = averageOklab(grid), deep = coverTone(grid, GRID_WIDTH);
   const fields: Partial<Record<FieldScheme, string>> = {}, strips: Partial<Record<StripTone, CoverStrip>> = {};
   return {
     vars: {
-      "--cover-tone-light": toneColor(average, "light"), "--cover-tone-dark": toneColor(average, "dark"),
-      "--cover-glow-light": toneColor(average, "glowLight"), "--cover-glow-dark": toneColor(average, "glowDark"),
+      "--cover-tone-light": toneColor(average, "light"), "--cover-tone-dark": toneColor(average, "dark"), "--cover-tone-deep": toneColor(deep, "deep"),
+      "--cover-glow-light": toneColor(average, "glowLight"), "--cover-glow-dark": toneColor(average, "glowDark"), "--cover-glow-deep": toneColor(deep, "glowDeep"),
     },
     field(scheme) {
       const size = isTouch() ? { width: 210, height: 134 } : IMMERSIVE_FIELD;
@@ -151,7 +151,7 @@ async function showCoverColors(url: string): Promise<void> {
   shown = url;
   const colors = url ? await readCoverColors(url) : null;
   if (url !== shown) return;
-  for (const name of ["--cover-tone-light", "--cover-tone-dark", "--cover-glow-light", "--cover-glow-dark"]) {
+  for (const name of ["--cover-tone-light", "--cover-tone-dark", "--cover-tone-deep", "--cover-glow-light", "--cover-glow-dark", "--cover-glow-deep"]) {
     document.documentElement.style.setProperty(name, colors?.vars[name] ?? "");
   }
 }

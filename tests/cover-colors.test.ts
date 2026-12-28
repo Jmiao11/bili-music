@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { STRIP, STRIP_GRID, renderCoverStrip } from "../ui/features/playback/cover-colors.ts";
 import {
-  averageOklab, effectiveImageMask, GRID_HEIGHT, GRID_WIDTH, linearToSrgb, MAIN_FIELD, oklabToLinearRgb, relativeLuminance, renderCoverField, rgbToOklab, toneColor,
+  averageOklab, coverTone, effectiveImageMask, GRID_HEIGHT, GRID_WIDTH, linearToSrgb, MAIN_FIELD, oklabToLinearRgb, relativeLuminance, renderCoverField, rgbToOklab, toneColor,
 } from "../ui/features/settings/dynamic-background.ts";
 import { ACCENT_COLORS, initialSettingsState } from "../ui/features/settings/settings-state.ts";
 
@@ -36,6 +36,17 @@ const covers: Rgb[] = [];
 for (let r = 0; r <= 255; r += 85) for (let g = 0; g <= 255; g += 85) for (let b = 0; b <= 255; b += 85) covers.push([r, g, b]);
 const solid = (cover: Rgb, count: number) => new Uint8ClampedArray(Array.from({ length: count }, () => [...cover, 255]).flat());
 const tone = (cover: Rgb, scheme: "light" | "dark") => channels(toneColor(averageOklab(solid(cover, 1)), scheme));
+/** 动态主题的播放栏和浮层。 */
+const deepTone = (cover: Rgb) => channels(toneColor(coverTone(solid(cover, GRID_WIDTH * GRID_HEIGHT), GRID_WIDTH), "deep"));
+/** 正文三档在底图和两级卡片上都够清楚；强调色和错误提示在底图上同样够，在最亮处的卡片上略低。 */
+function assertDynamicReadable(field: Rgb, label: string): void {
+  assertReadable("dynamic", field, label);
+  for (const paper of ["paper", "paper-2"]) {
+    const surface = over(raw(paper, "dynamic"), field);
+    for (const name of ["text", "text-2", "text-3"]) assert.ok(contrast(over(raw(name, "dynamic"), surface), surface) >= 4.5, `${label} ${paper} ${name}`);
+    for (const ink of accents("dynamic")) assert.ok(contrast(ink, surface) >= (paper === "paper" ? 3.9 : 3.5), `${label} ${paper} ink ${ink}`);
+  }
+}
 
 /** 强调色文字：深色和动态由 accent 提亮，浅色用预设值。 */
 const accents = (theme: Theme): Rgb[] => Object.values(ACCENT_COLORS).map(({ accent, ink }) => {
@@ -65,8 +76,8 @@ test("body text keeps 4.5:1 over any cover in the dynamic theme and over any ima
   for (const cover of covers) {
     const pixels = new Uint8ClampedArray(MAIN_FIELD.width * MAIN_FIELD.height * 4);
     renderCoverField(solid(cover, GRID_WIDTH * GRID_HEIGHT), "main", pixels, MAIN_FIELD);
-    const field = [...pixels.slice(0, 3)];
-    for (const surface of [field, over(raw("paper", "dynamic"), field), tone(cover, "dark")]) assertReadable("dynamic", surface, `dynamic ${cover}`);
+    for (let index = 0; index < pixels.length; index += 4 * 97) assertDynamicReadable([...pixels.slice(index, index + 3)], `dynamic ${cover}`);
+    assertReadable("dynamic", deepTone(cover), `dynamic floating ${cover}`);
   }
   const { backgroundDim } = initialSettingsState();
   for (const [scheme, theme, mask, worst] of [["dark", "dynamic", 12, 255], ["light", "light", 250, 0]] as const) {
@@ -80,16 +91,16 @@ test("the immersive field keeps its lightness range and text contrast whatever t
   const split = (first: Rgb, second: Rgb) => new Uint8ClampedArray(Array.from({ length: GRID_WIDTH * GRID_HEIGHT },
     (_, index) => [...(index % GRID_WIDTH < GRID_WIDTH / 2 ? first : second), 255]).flat());
   for (const grid of [split([0, 0, 0], [255, 255, 255]), split([255, 0, 0], [0, 0, 255]), split([255, 240, 0], [0, 255, 200]), solid([255, 255, 255], GRID_WIDTH * GRID_HEIGHT)]) {
-    for (const [scheme, low, high] of [["light", .905, .95], ["dark", .29, .43], ["main", .289, .356], ["dynamic", .315, .422]] as const) {
+    for (const [scheme, low, high] of [["light", .905, .95], ["dark", .29, .43], ["main", .285, .465], ["dynamic", .285, .465]] as const) {
       const pixels = new Uint8ClampedArray(MAIN_FIELD.width * MAIN_FIELD.height * 4);
       renderCoverField(grid, scheme, pixels, MAIN_FIELD);
       for (let index = 0; index < pixels.length; index += 4 * 97) {
-        const surface = [...pixels.slice(index, index + 3)], [lightness] = rgbToOklab(surface[0], surface[1], surface[2]);
+        const surface = [...pixels.slice(index, index + 3)];
+        // 动态主题按亮度定光强，换算成同样亮的灰再比。
+        const lightness = scheme === "main" || scheme === "dynamic" ? Math.cbrt(relativeLuminance(surface[0], surface[1], surface[2])) : rgbToOklab(surface[0], surface[1], surface[2])[0];
         assert.ok(lightness > low - .015 && lightness < high + .015, `${scheme} ${lightness}`);
-        if (scheme === "main") {
-          assertReadable("dynamic", surface, "field main");
-          assertReadable("dynamic", over(raw("paper-2", "dynamic"), surface), "field main paper-2");
-        } else assertReadable(scheme, surface, `field ${scheme}`, ["immersive-text-2", "immersive-text-3"]);
+        if (scheme === "main") assertDynamicReadable(surface, "field main");
+        else assertReadable(scheme, surface, `field ${scheme}`, ["immersive-text-2", "immersive-text-3"]);
       }
     }
   }
