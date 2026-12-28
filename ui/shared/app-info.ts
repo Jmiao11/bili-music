@@ -6,7 +6,7 @@ interface ThirdPartyNotice {
 
 const APP_NAME = "Bili Music";
 const APP_VERSION = typeof __APP_VERSION__ === "string" && __APP_VERSION__ ? __APP_VERSION__ : "2.0.0";
-const APP_TAGLINE = "轻量、安静的 B 站桌面音频播放器";
+const APP_TAGLINE = "音乐，不止于屏幕";
 
 const APP_LICENSE = {
   name: "MIT License",
