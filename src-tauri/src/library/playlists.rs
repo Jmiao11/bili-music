@@ -4,9 +4,9 @@ use super::entries::{
 };
 use super::linked::{LinkedSource, LinkedTrackDecision};
 use super::sync::meta::{
-    normalize_timestamp_str, playlist_item_key, playlist_item_pos_key, playlist_key,
-    playlist_name_key, playlist_pos_key, playlist_prefix, playlist_source_key, read_sync_meta_at,
-    sync_meta_path_beside, write_sync_meta_at,
+    commit_with_meta, normalize_timestamp_str, playlist_item_key, playlist_item_pos_key,
+    playlist_key, playlist_name_key, playlist_pos_key, playlist_prefix, playlist_source_key,
+    read_sync_meta_at, sync_meta_path_beside,
 };
 use super::sync::pos::{generate_initial_positions, needs_rebalance, pos_after, pos_between};
 use super::{
@@ -103,7 +103,7 @@ impl TryFrom<PlaylistsWire> for PlaylistsFile {
             version: wire.version,
             playlists,
             times: wire.times,
-            positions: wire.positions,
+            positions: super::sync::pos::valid_positions(wire.positions),
         })
     }
 }
@@ -387,7 +387,7 @@ fn reorder_playlist_at(
     }
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     ensure_playlist_order_positions(&mut file);
     let playlist = file.playlists.remove(from_index);
     let moved_id = playlist.id.clone();
@@ -414,8 +414,7 @@ fn reorder_playlist_at(
         _ => rebalance_playlist_order_positions(&mut file, ts),
     }
     sort_playlists_by_pos(&mut file);
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_playlists(guard, path, &file)?, &meta)?;
     Ok(file.playlists)
 }
 
@@ -442,11 +441,10 @@ fn create_playlist_at(
     let name = normalize_playlist_name(&name)?;
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     let id = insert_empty_playlist(&mut file, name, ts);
     meta.remove_tombstone(&playlist_key(&id));
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_playlists(guard, path, &file)?, &meta)?;
     Ok(file.playlists)
 }
 pub(super) fn insert_empty_playlist(file: &mut PlaylistsFile, name: String, ts: u64) -> String {
@@ -500,10 +498,9 @@ fn rename_playlist_at(
     playlist.name = name;
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     file.times.insert(playlist_name_key(&id), ts);
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_playlists(guard, path, &file)?, &meta)?;
     Ok(file.playlists)
 }
 
@@ -527,7 +524,7 @@ fn delete_playlist_at(
     }
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     let pl_key = playlist_key(&id);
     let prefix = playlist_prefix(&id);
     file.times
@@ -535,8 +532,7 @@ fn delete_playlist_at(
     file.positions
         .retain(|key, _| key != &pl_key && !key.starts_with(&prefix));
     meta.record_tombstone(pl_key, ts);
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_playlists(guard, path, &file)?, &meta)?;
     Ok(file.playlists)
 }
 
@@ -556,7 +552,7 @@ fn add_to_playlist_at(
     let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     let snapshot = snapshot_from_input_at(track, ts.to_string())?;
     let playlist = find_playlist_mut(&mut file, &id)?;
     if playlist
@@ -571,8 +567,7 @@ fn add_to_playlist_at(
     let item_key = playlist_item_key(&id, &entry.key());
     append_playlist_entry(&mut file, &id, entry, ts)?;
     meta.remove_tombstone(&item_key);
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_playlists(guard, path, &file)?, &meta)?;
     Ok(file.playlists)
 }
 
@@ -605,7 +600,7 @@ fn remove_from_playlist_at(
     }
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     for entry_key in removed {
         file.record_decision(&id, &entry_key, LinkedTrackDecision::Excluded, ts);
         let item_key = playlist_item_key(&id, &entry_key);
@@ -614,8 +609,7 @@ fn remove_from_playlist_at(
         file.positions.remove(&item_key);
         meta.record_tombstone(item_key, ts);
     }
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_playlists(guard, path, &file)?, &meta)?;
     Ok(file.playlists)
 }
 
@@ -647,12 +641,11 @@ fn reorder_playlist_item_at(
     }
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     ensure_playlist_item_positions(&mut file, id);
     let item = find_playlist_mut(&mut file, id)?.items.remove(from_index);
     insert_playlist_item_at(&mut file, id, to_index, item, ts)?;
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_playlists(guard, path, &file)?, &meta)?;
     Ok(file.playlists)
 }
 
@@ -710,7 +703,7 @@ fn restore_playlist_items_at(
     let mut file: PlaylistsFile = read_json_or_default(guard, path)?;
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     ensure_playlist_item_positions(&mut file, id);
     for (index, entry) in restored {
         let entry_key = entry.key();
@@ -728,8 +721,7 @@ fn restore_playlist_items_at(
             file.record_decision(id, &entry_key, LinkedTrackDecision::Manual, ts);
         }
     }
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_playlists(guard, path, &file)?, &meta)?;
     Ok(file.playlists)
 }
 
@@ -809,7 +801,7 @@ fn create_imported_playlist_at(
     }
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     let ts_str = ts.to_string();
     let source = parsed_source.map(|(media_id, url)| PlaylistSource {
         kind: "bili-fav".to_owned(),
@@ -870,8 +862,7 @@ fn create_imported_playlist_at(
     };
     file.playlists.push(playlist.clone());
     sort_playlists_by_pos(&mut file);
-    write_playlists(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_playlists(guard, path, &file)?, &meta)?;
     Ok(playlist)
 }
 

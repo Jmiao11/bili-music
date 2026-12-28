@@ -321,7 +321,7 @@
       & .immersive-controls, & .immersive-time-row { display: contents; }
       & .immersive-track { padding-right: 92px; }
       & :is(.immersive-mode, .immersive-dock, .player-quality-button, #immersive-favorite-button, #immersive-previous-button) { display: none; }
-      & .immersive-keys { grid-area: 2 / 1; justify-self: end; align-self: center; margin: 0 -8px 0 0; height: var(--ds-touch); }
+      & .immersive-keys { position: relative; grid-area: 2 / 1; justify-self: end; align-self: center; margin: 0 -8px 0 0; height: var(--ds-touch); }
       & .immersive-keys .ds-ib { width: var(--ds-touch); height: var(--ds-touch); }
       & .immersive-timeline { grid-area: 3 / 1; display: flex; align-items: center; gap: var(--ds-space-3); font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; }
       & #immersive-current-time { order: -1; }

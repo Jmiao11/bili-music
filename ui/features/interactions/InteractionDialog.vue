@@ -25,7 +25,7 @@ const liked = ref(false);
 const changed = ref<string[]>([]);
 const limit = computed(() => Math.max(0, Math.min(Math.floor(props.dialog.balance ?? 0),
   (entry.value.video?.limit ?? 0) - (entry.value.status?.coins ?? 0))));
-const full = computed(() => props.dialog.kind === "coin" && !!entry.value.video && (entry.value.status?.coins ?? 0) >= entry.value.video.limit);
+const full = computed(() => props.dialog.kind === "coin" && !!entry.value.video?.limit && (entry.value.status?.coins ?? 0) >= entry.value.video.limit);
 const disabled = computed(() => entry.value.busy || !!props.dialog.error ||
   (props.dialog.kind === "coin" && !limit.value) || (props.dialog.kind === "save" && !changed.value.length));
 function submit() {
@@ -57,7 +57,7 @@ function submit() {
           </div>
           <label class="coin-like"><span>同时点赞</span><DsSwitch :checked="liked" :on-change="v => liked = v" /></label>
         </template>
-        <p v-else>{{ full ? '这个视频已经投满了，谢谢支持。' : dialog.balance < 1 ? '硬币余额不足' : '此视频已无法继续投币' }}</p>
+        <p v-else>{{ full ? '这个视频已经投满了，谢谢支持。' : entry.video?.limit !== 0 && dialog.balance < 1 ? '硬币余额不足' : '此视频已无法继续投币' }}</p>
       </template>
       <ul v-else-if="dialog.folders?.length" class="pick-list">
         <li v-for="f in dialog.folders" :key="f.mediaId">

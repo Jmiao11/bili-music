@@ -148,8 +148,8 @@ test("search history filters the focused draft and supports keyboard, delete, cl
 });
 
 test("search restart renders cached filters and rows with zero requests, then resumes its cursor", async t => {
-  const saved = savedSearch(Date.now());
-  const h = await realFixture({ playback: true, saved: "旧草稿", searchState: { version: 1, history: [], lastResult: saved } });
+  const saved = savedSearch(new Date(2026, 11, 27, 12).getTime());
+  const h = await realFixture({ playback: true, epoch: saved.savedAt, saved: "旧草稿", searchState: { version: 1, history: [], lastResult: saved } });
   t.after(h.dispose);
   h.reply(async (command, args) => command === "search_videos" ? (args.page === 4 ? [track(2)] : [track(10)]) : null);
   const list = h.nodes.searchResults;

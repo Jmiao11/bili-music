@@ -567,3 +567,19 @@ test("小窗恢复上次的大小并收进范围，拖边缘调大小，停下�
     assert.equal(fresh.windowApi.size, undefined);
   }
 });
+
+test("小窗启动读取 localStorage 属性受限也应完成握手", async () => {
+  const dom = new JSDOM(readFileSync(path.join(import.meta.dirname, "../../ui/mini.html"), "utf8"), { url: "http://localhost/mini.html" });
+  const runtime = await loadMiniFactory(dom.window.document);
+  closeWindows.push(runtime.restore, () => dom.window.close());
+  const calls: string[] = [];
+  Object.defineProperty(dom.window, "localStorage", { get() { throw new DOMException("访问受限", "SecurityError"); } });
+  Object.assign(dom.window, { __TAURI__: {
+    core: { invoke: async (name: string) => { calls.push(name); } },
+    event: { listen: async () => () => {}, emit: async () => {} },
+    window: { getCurrentWindow: () => ({ onMoved: async () => () => {} }), availableMonitors: async () => [] },
+  } });
+  runtime.start();
+  await settle();
+  assert.ok(calls.includes("mini_player_ready"));
+});

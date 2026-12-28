@@ -12,15 +12,16 @@
 2. 时间键格式：
    - 收藏：`fav/<entryKey>`、`fav/<entryKey>/@pos`
    - 歌单：`pl/<id>`、`pl/<id>/@name`、`pl/<id>/@source`、`pl/<id>/@link`、`pl/<id>/link/<linkId>/{seen,decision}/<entryKey>`、`pl/<id>/@pos`、`pl/<id>/item/<entryKey>`、`pl/<id>/item/<entryKey>/@pos`
-   - 听歌记录：`hist/@clearedAt`（清空时间）；单条删除墓碑 `hist/video:<小写BV>`
+   - 听歌记录：`hist/@clearedAt`（清空时间）；单条删除的墓碑和撤销、导入的恢复时间均用 `hist/video:<小写BV>`，分别存在同步元数据的 `tombstones` 和听歌记录的 `times` 中
    - 条目稳定键：`video:<小写BV>`、`collection:<id>`。
 3. **时间戳校验与规范化（`parse_timestamp_ms` / `validate_ts_ms`）**：
    - 有效时间：13 位十进制毫秒，范围 `[2015-01-01T00:00:00Z, 2100-01-01T00:00:00Z)`（具名常量 `MIN_VALID_TS_MS = 1_420_070_400_000`、`MAX_VALID_TS_MS = 4_102_444_800_000`）；
    - 14 位 `YYYYMMDDHHmmss`：按 UTC+8 换算为毫秒并校范围，读取数据文件时在内存规范化为 13 位毫秒并在下次正常保存写回；
    - 其他格式或超范围值一律视为无效：不推高 `clock`、合并时视为最旧（永不胜出）、排序中置后。
-4. **混合时钟**：每次写入修改时间或墓碑时取 `max(now_ms, valid_clock + 1)` 并写回 `sync-meta.json` 的 `clock`；合并远端状态后将 `clock` 推进至 `max(local_clock, max_timestamp_in_state(merged))`。即使对端设备时钟超前（如快 1 小时），同步后本机接下来的任何修改或删除仍会严格大于对端时间戳并胜出。
+4. **混合时钟**：系统时间在有效范围内时取 `max(now_ms, valid_clock + 1)` 并写回 `sync-meta.json` 的 `clock`。系统时间越界时沿有效时钟递增。没有有效基线又无法取得有效时间，或时钟递增将越界时，停止本次分阶段提交并提示检查时间。合并远端状态后将 `clock` 推进至 `max(local_clock, max_timestamp_in_state(merged))`。即使对端设备时钟超前（如快 1 小时），同步后本机接下来的任何修改或删除仍会严格大于对端时间戳并胜出。
 5. **每条目分数索引位置键（`pos.rs`）**：
    - 列表顺序固定按 `(pos, 条目键/歌单ID)` 升序写出，使界面显示与原本地行为完全一致；
+   - 读取时丢弃空串、全零或含非 ASCII 字母数字的位置值，按缺少该位置处理。其余位置和条目保留。
    - **追加到末尾**（歌单加歌、新建歌单）：`pos_after(max_pos)`；
    - **插入到最前**（收藏单曲/合集）：`pos_before(min_pos)`；
    - **指定位置插入/拖拽排序**：只为被移动条目生成 `pos_between(prev, next)`，并仅更新被移动条目的 `@pos` 时间；
@@ -46,7 +47,7 @@
    - **c. 墓碑判定**：若 `tombstone.at >= exist_time` 则删除条目并保留该墓碑；否则保留条目并丢弃该墓碑；
    - **d. 时间不变性**：合并过程中绝不修改任何时间戳；
    - **e. 每条目位置键**：每个条目/歌单的 `pos` 与其它字段一样按各自 `@pos` 时间键独立取较新者（同时间按规则 b），最终结果按 `(pos, 稳定键)` 升序排序输出；
-   - **f. 听歌记录（`merge_history`）**：先用 `max(hist/<key> 墓碑时间, hist/@clearedAt)` 过滤两侧已删除/已清空的旧记录（`last_played_at <= delete_threshold`）；存活记录按小写 `bvid` 对齐，不整条替换：`count` 取最大值，`lastPlayedAt`、`title`、`lastCid`、`lastPage`、`lastPartName` 等字段跟随有效 `lastPlayedAt` 较大一方（同时间比较不含 `count` 的规范化 JSON）；输出按 `lastPlayedAt` 降序、`bvid` 升序排列，只保留与本地相同的前 200 条；
+   - **f. 听歌记录（`merge_history`）** 按小写 BV 对齐。用播放时间与恢复时间中的较晚者对比单条墓碑和清空时间，删除时间相同或更晚就删除。遇到不同恢复时间，保留最近一次操作对应的记录，避免旧副本覆盖恢复的内容。没有恢复键或恢复时间相同时，播放次数取最大值，其他字段跟随较新的实际播放，同刻比较不含次数的规范化 JSON。显示和排序仍用真实 `lastPlayedAt`，同刻按 BV 升序，只保留前 200 条。再次播放、删除或淘汰条目时移除对应恢复键。
    - 合并结果中不会出现重复稳定键或重复 `entryId`（同 `collection:<id>` 对齐二选一；不同稳定键若意外碰撞同一 `entryId` 则确定性消歧）。
    - **g. 关联来源与持久排除（8a-2）**：按 `pl/<id>/@link` 合并关联态（时间较大胜，同刻解除 `None` 优先，再按规范 JSON 决胜）；同 `linkId` 合并时 `lastRefreshedAt` 取有效时间戳最大值，`sourceTracks`（`seen/<key>`，同刻 `active` 胜）与 `trackDecisions`（`decision/<key>`，同刻 `excluded` 胜）均按并集逐键取最大且缺值不投票。合并后凡 `trackDecisions[k] == excluded` 的条目一律从歌单 `items` 与 `positions` 中过滤移除，避免另一台离线设备并发刷新复活已排除曲目；该排除记录保存在歌单内而非 `sync-meta.json` 墓碑中，不受 180 天墓碑清理影响。
 
@@ -77,8 +78,9 @@
 - 导入备份恢复资料库时，在同一次 `StorageGuard` 临界区内：
   - 将备份中的条目与歌单字段刷新为新混合时钟时间，按备份顺序分配递增 `pos` 与 `@pos` 时间，并仅移除这些键的墓碑；
   - 对导入前存在但备份中没有的条目与歌单写入删除墓碑；
+  - 撤销删除和导入听歌记录时清除相应本地墓碑并记录恢复时间，保留真实播放时间和次数。旧客户端仍能读取文件，但忽略恢复键，可能按旧播放时间再次删除恢复的记录，回写也可能丢掉该键。
   - 与本次导入无关的其他墓碑保持原样。
-- 多文件写入统一经 `storage::staged_commit_with_replacer` / `staged_commit`：先写并 `sync_all` 全部临时文件，再落盘带 SHA-256 校验和的 `.staged-commit.manifest`，随后逐个替换目标文件，最后删清单；替换报错时立即删除清单与临时文件，不留给下次启动重放；启动阶段自动调用 `recover_staged_commit` 补完半截提交或清理无效残留，同时导入失败沿用 `.import-rollback-*` 完整回滚。
+- 多文件提交与备份导入共用 [存储层的分阶段提交与恢复规则](../storage.md#云同步时间记录元数据与多文件分阶段提交sy-1a)。
 
 ## 7. SY-1b 必须遵守的约定
 
@@ -127,7 +129,7 @@ pub(crate) trait CredentialStore: Send + Sync {
   - 远端已有 ETag：带 `If-Match: <etag>`；
   - 远端不存在（404）：先按目录层级 `MKCOL`，再带 `If-None-Match: *` 新建；
   - 远端存在但没有 ETag：不带条件头，直接覆盖。
-  - 200/201/204 视为成功，412 作为“前置条件失败”交由调度重试。
+  - 200/201/204 的空响应和普通正文视为成功。若响应正文以明显的 HTML 文档标记开头，报告无法确认上传结果，保留旧同步时间，下一轮重新 GET。412 作为“前置条件失败”交由调度重试。
 - **MKCOL**：逐级创建远端目录；200/201/204 与 405（`Method Not Allowed`，视为目录已存在）都算成功。
 - **PROPFIND**：`Depth: 0` 请求 `getetag`、`getcontentlength`、`getlastmodified`。连接测试请求目录，自动检查请求 `bili-music-sync.json`。404 表示请求的资源不存在，200/207 解析元数据。
 - **XML 解析**：不依赖命名空间前缀与标签大小写——取标签名最后一个 `:` 之后的本地名并做大小写不敏感比较；ETag 值解码 HTML 实体。

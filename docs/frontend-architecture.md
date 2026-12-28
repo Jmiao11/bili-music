@@ -8,6 +8,8 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 
 ## 启动与同步边界
 
+启动时主题、音量和背景滑块通过 `readSettingsPreference` 读取。本地存储受限时沿用默认值，主窗按原顺序完成同步初始化后只发一次 ready。迷你窗在读写时才访问 `window.localStorage`，即使属性本身不可用，也能按默认位置、尺寸和歌词开关完成握手。
+
 `index.html` 中的 audio 在 `#app` 外。`app.ts` 第一个静态导入是 `app/root-mount.ts`：启动适配先应用平台与侧栏宽度，组合模块创建唯一 store、立即安装根订阅、读取快照，用公开 `render(h(App, props), host)` 完成首屏；之后其他控制器才求值；原 main-window-dom.ts 已删除，读取/事件节点由组件类型化ref回传到 platform/main-window-refs.ts。业务订阅不能抢在根订阅之前，尤其不能在嵌套提交后让外层旧快照成为最后一帧。
 
 每次提交都同步走根投影，组件收到完整只读快照中的切片、稳定显示模型与稳定转交回调。业务回调在原控制器阶段安装，提前存在的组件事件不会提前开展业务。主入口直接调用首页的 `getApplicationStore()`，保持首次订阅与首投影时机。首页根据 Key 状态投影推荐或发现音乐的两个数据源。主路径无 nextTick/watch/RAF 合批；RAF 只用于原有动画、焦点阶段、主题同步及音量过渡等平台行为。
@@ -29,6 +31,10 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 
 ## 浮层及原生部分
 
+资料库读取失败时保留最近一次成功的列表和索引，喜欢和删除仍只提交单项命令。重读期间已更新的集合不被旧结果覆盖。歌单弹窗的异步回调按会话版本更新界面，旧请求完成时不能关闭新弹窗。
+
+创建歌单后，在返回列表中只识别本次请求前没有、且名称与提交值一致的歌单。同名时选创建时间最新的一个。无法确认时提示失败，不执行后续加入操作。
+
 - PagesList 与 LibraryModalBody 已由 AppShell 的 VNode 子树生成，不再创建独立 renderer 或同步区域。外壳始终存在；内容由实际 modal/session 决定。generic 资料库内容序列化为空；关闭保留既有内容，重新打开才按 session.version 替换。同session输入与primary复用，忙态同步。
 - 分P的 modal 投影变化生成新key，整批行替换。根在patch前记录焦点是否落在旧行或恢复按钮上，patch后同步转移到关闭按钮；首次打开的RAF仍由原控制器选择当前行/首行/关闭按钮。
 - 设置、沉浸页和歌词隐藏时继续投影。打开/关闭的hidden、is-open、aria-hidden、RAF、transitionend、焦点与返回焦点保持，未用Vue Transition改变阶段。
@@ -38,7 +44,8 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 - 动态背景由 features/settings/components/DynamicBackground.vue 显示双层位图，切歌时进行500ms交叉淡化。设置浮层、资料库吸顶栏及迷你窗复用已生成的位图。dynamic-background.ts 的 `renderCoverField` 把封面缩成 36×23 网格，在 OKLab 里模糊、压进固定明度，再放大成位图；动态主题的主界面（`main`）和沉浸页（`light`、`dark`）共用它，只是范围不同。主色彩度达到0.08时，遮罩后恢复适量彩度并保持线性亮度。
 - 资料库吸顶栏使用 DynamicBackground.vue 的 sticky 包装提供视口对齐的背景。支持 CSS scroll-state 时只在吸顶状态显示背板及分隔线；不支持时始终覆盖同位背景，分隔线隐藏。布局及显示均由 Vue 和 CSS 负责。
 - appearance-status只有SettingsPanel写入；shell投影按原settings文本实际变化与后续purgeStatus写入的先后保留可见值。重复相同外观文案不覆盖后来出现的清理结果，这与旧实现一致。
-- 长列表所在视图隐藏时高度为 0，`virtual-window.ts` 保留原有范围，不得退回整表渲染。分P缓存按批一次写入 store 并统一刷新一次，不逐行触发根渲染。
+- 长列表所在视图隐藏时高度为 0，`virtual-window.ts` 保留原有范围，不得退回整表渲染。滚动期间按缓存的行高和列表起点计算范围，不写滚动位置。滚动区、列表或上方页头尺寸变化时重新测量。
+- 分 P 缓存按批一次写入 store。仅数量变化时，`projectRows` 按批次和 BV 更新对应行，同一视频出现多次也一起更新。隐藏的列表错过多批变化后，恢复时按最新快照重新投影。
 - `<html data-window-hidden>` 只由 `window-controls.ts` 写入，来源是主窗最小化和迷你窗开关；WebView2 在这两种情况下 `document.hidden` 仍为 false，持续动画和逐帧任务须看这个标志。
 - 分P请求忙态与观察器data标记由pages-ui-state.ts保存节点关联的本地显示值，再进入稳定行props；每次仅受影响行变化。bindTrackActivation仍保留原生事件接线兼容接口，旧badge原生增删路径与注册表已删除；相关测试挂载真实TrackRow。
 

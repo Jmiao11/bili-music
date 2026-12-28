@@ -51,7 +51,7 @@ class LibraryNode {
 function deferred() { let resolve: (value: unknown) => void = () => {}; let reject: (error: unknown) => void = () => {}; const promise = new Promise<unknown>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 const track = (i: number) => ({ bvid: "BV" + String(i).padStart(10, "0"), title: "曲目" + i, uploader: "作者", thumbnailUrl: "", durationSeconds: 60, addedAt: "2026-01-01" });
 const actions = ["previous", "playPause", "next", "volumeUp", "volumeDown"];
-async function fixture(saved: [string, string][] = []) {
+async function fixture(saved: [string, string][] = [], denyStorage = false) {
   const source = path.join(import.meta.dirname, "../ui"), rootPath = fs.mkdtempSync(path.join(os.tmpdir(), "bili-settings-characterization-"));
   const nodes = new Map<string, LibraryNode>(), writes: [string, string | null][] = [], reads: string[] = [], storage = new Map(saved), frames: (() => void)[] = [], timers = new Map<number, { callback: () => void; delay: number }>(); let serial = 0;
   const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new LibraryNode(selector === "#audio" ? "audio" : "div")); return nodes.get(selector)!; };
@@ -72,7 +72,7 @@ async function fixture(saved: [string, string][] = []) {
   const setTimer = (callback: () => void, delay: number) => { const id = ++serial; timers.set(id, { callback, delay }); return id; };
   install("document", doc); install("HTMLElement", LibraryNode); install("MutationObserver", class { constructor(callback: () => void) { mutations.push(callback); } observe() {} });
   install("window", { __TAURI__: { core: { invoke }, event: { listen: () => new Promise(() => {}) } }, matchMedia: () => ({ matches:false, addEventListener() {} }), addEventListener: win.addEventListener.bind(win), removeEventListener(type: string, callback: unknown) { win.listeners.set(type, (win.listeners.get(type) ?? []).filter(h => h.callback !== callback)); }, dispatchEvent(event: { type: string; detail?: unknown }) { events.push(event); return true; }, setTimeout: setTimer, clearTimeout: (id: number) => timers.delete(id), recordPlaybackDiag() {} });
-  install("localStorage", { getItem(key: string) { reads.push(key); return storage.get(key) ?? null; }, setItem(key: string, value: string) { writes.push([key, value]); storage.set(key, value); }, removeItem(key: string) { writes.push([key, null]); storage.delete(key); } });
+  install("localStorage", { getItem(key: string) { if (denyStorage) throw new DOMException("访问受限", "SecurityError"); reads.push(key); return storage.get(key) ?? null; }, setItem(key: string, value: string) { writes.push([key, value]); storage.set(key, value); }, removeItem(key: string) { writes.push([key, null]); storage.delete(key); } });
   install("sessionStorage", { getItem: () => null }); install("setTimeout", setTimer); install("clearTimeout", (id: number) => timers.delete(id)); install("requestAnimationFrame", (callback: () => void) => { frames.push(callback); return frames.length; }); install("navigator", {});
   const warn = console.warn; console.warn = () => {};
   const dispose = () => { console.warn = warn; for (const [name, descriptor] of globals) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); } fs.rmSync(rootPath, { recursive: true, force: true }); };
@@ -96,7 +96,7 @@ async function fixture(saved: [string, string][] = []) {
       reply(next: typeof reply) { reply = next; }, async flush() { for (let i = 0; i < 80; i++) await Promise.resolve(); while (frames.length) frames.shift()?.(); mutations.forEach(callback => callback()); },
       async fireWindow(type: string, fields: Record<string, unknown> = {}) { return win.fire(type, fields); }, async expire() { for (const [id, timer] of [...timers]) if (timer.delay === 3000) { timers.delete(id); timer.callback(); } await h.flush(); }
     }; await h.flush(); return h;
-  } catch (error) { dispose(); throw error; }
+  } catch (error) { await new Promise(setImmediate); dispose(); throw error; }
 }
 const k = (name: string) => "bilibili-music." + name;
 async function open(h: Awaited<ReturnType<typeof fixture>>) { await h.node("#open-settings-button").fire("click"); await h.flush(); }
@@ -175,4 +175,9 @@ test("settings navigation dispatches exact viewchange and panel keeps transition
     for (const button of h.nav) { await button.fire("click"); assert.equal(h.node("#view-"+button.dataset.view).hidden, false); assert.deepEqual(h.events.at(-1)?.detail, { view: button.dataset.view }); }
     await open(h); assert.equal(h.node("#settings-modal").classList.contains("is-open"), true); h.node("#settings-modal").append(h.node("#close-settings-button")); h.node("#close-settings-button").focus(); await h.node("#close-settings-button").fire("click"); assert.equal(h.doc.activeElement, h.node("#open-settings-button")); assert.equal(h.node("#settings-modal").classList.contains("is-open"), false); assert.equal(h.node("#settings-modal").hidden, true);
   } finally { h.dispose(); }
+});
+test("禁用本地存储时外观初始化仍可完成", async () => {
+  const h = await fixture([], true);
+  try { assert.equal(h.doc.documentElement.dataset.theme, "dark"); }
+  finally { h.dispose(); }
 });

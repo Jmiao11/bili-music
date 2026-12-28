@@ -50,6 +50,7 @@
 #app .home-song { height: var(--ds-row-mobile); }
 #app .home-spotlight { height: 152px; }
 #app .home-spotlight-actions > .ds-btn { font-size: var(--button-text); }
+.home-spotlight-actions.hide-like .home-spotlight-play { min-width: var(--ds-touch); }
 .home-spotlight-title { font-size: var(--ds-font-title-sm); line-height: 23px; }
 @container page (width <= 700px) { #app .home-spotlights { margin-inline: calc(-1 * var(--page-inset)); padding-inline: var(--page-inset); scroll-padding-inline: var(--page-inset); } }
 .liked-card { grid-template-columns: minmax(0, 1fr) 196px; min-height: 184px; padding: var(--ds-space-5) var(--ds-space-6); }
@@ -112,7 +113,8 @@
   #sidebar .sidebar-playlist {
     grid-template-columns: var(--ds-space-10) minmax(0, 1fr);
     align-items: center;
-    height: calc(var(--ds-touch) + var(--ds-space-1));
+    height: auto;
+    min-height: calc(var(--ds-touch) + var(--ds-space-1));
   }
   #sidebar .sidebar-art { width: var(--ds-space-10); height: auto; aspect-ratio: 16 / 10; }
   #sidebar .playlist-name { font-size: var(--ds-font-body); line-height: 1.25; }

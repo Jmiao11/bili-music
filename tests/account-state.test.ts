@@ -558,3 +558,15 @@ test("confirmed interactions survive stale reads, follow races, folder deltas an
   await account.logout();
   assert.deepEqual(state().videos, {});
 });
+
+test("收藏夹响应缺少订阅列表时显示可重试错误", async () => {
+  const store = createApplicationStore({
+    setTimeout: () => 0, clearTimeout() {}, report() {},
+    invoke: (async () => ({ created: [] })) as never,
+  });
+  store.actions.account.applyView(sampleView({ status: "authenticated", profile: sampleProfile(), generation: 1 }));
+  await store.actions.library.browseFolders();
+  const { folderBusy, folderError } = store.getState().library.view;
+  assert.equal(folderBusy, false);
+  assert.match(folderError, /重试/);
+});

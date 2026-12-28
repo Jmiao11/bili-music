@@ -137,6 +137,14 @@ async fn sync_rounds(
     Err("云端文件连续发生冲突，请重新同步。".to_owned().into())
 }
 
+fn local_write_error(message: String) -> String {
+    if message.contains("稍后会自动完成") {
+        "本地提交尚未完成，稍后会自动完成，请重新同步。".into()
+    } else {
+        LOCAL_WRITE_FAILED.into()
+    }
+}
+
 fn encode_local_file(name: &str, value: &impl Serialize) -> Result<(String, Vec<u8>), String> {
     let bytes = serde_json::to_vec(value).map_err(|_| LOCAL_WRITE_FAILED.to_owned())?;
     Ok((name.to_owned(), bytes))
@@ -186,7 +194,7 @@ fn commit_merge(
     meta.advance_clock(max_timestamp_in_state(&merged));
     meta.advance_clock(remote_clock);
     if validate_ts_ms(meta.clock).is_none() {
-        meta.tick();
+        meta.checked_tick()?;
     }
     meta.tombstones.clone_from(&merged.tombstones);
     if local.snapshot.favorites.version == 1 && merged.snapshot.favorites.version == 2 {
@@ -204,7 +212,7 @@ fn commit_merge(
     let content_changed = local.snapshot.favorites.items != merged.snapshot.favorites.items
         || local.snapshot.playlists.playlists != merged.snapshot.playlists.playlists
         || local.snapshot.history.items != merged.snapshot.history.items;
-    storage::staged_commit(&guard, root, &files).map_err(|_| LOCAL_WRITE_FAILED.to_owned())?;
+    storage::staged_commit(&guard, root, &files).map_err(local_write_error)?;
     Ok((merged, meta.clock, content_changed))
 }
 
@@ -230,7 +238,7 @@ fn finish_sync(
         config.staged_file()?,
         encode_local_file(SYNC_META_FILE, &meta)?,
     ];
-    storage::staged_commit(&guard, root, &files).map_err(|_| LOCAL_WRITE_FAILED.to_owned())
+    storage::staged_commit(&guard, root, &files).map_err(local_write_error)
 }
 
 fn record_error(root: &Path, account: &str, message: &str) -> Result<(), String> {

@@ -606,7 +606,7 @@ async fn prepare(
         } => {
             if !(1..=2).contains(&amount)
                 || id(&video.uid)? == session.uid
-                || previous.saturating_add(amount.into()) > video.limit.into()
+                || previous.saturating_add(amount.into()) > u64::from(video.limit)
                 || status(account, session, aid, false).await?.coins != previous
             {
                 return Err(ApiError::Denied);

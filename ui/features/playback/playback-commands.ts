@@ -14,6 +14,8 @@ type PlaybackCommandPorts = {
   observe(): { paused: boolean; duration: number; currentTime: number };
   switchIntent?(): { position: number; duration: number; playing: boolean } | null;
   syncPlaybackIntent?(): void;
+  setRecoveryIntent?(playing: boolean): void;
+  waitingForNetwork?(): boolean;
   setSeeking(value: boolean): void;
   syncPosition(): void;
   diagnostic(kind: string, message: string): void;
@@ -35,7 +37,7 @@ function createPlaybackCommands(ports: PlaybackCommandPorts) {
     hasPendingResume,
     isPaused() {
       const intent = ports.switchIntent?.();
-      return intent ? !intent.playing : ports.observe().paused;
+      return intent ? !intent.playing : !ports.waitingForNetwork?.() && ports.observe().paused;
     },
     async togglePlayPause() {
       if (hasPendingResume()) { ports.resume(); return; }
@@ -51,10 +53,16 @@ function createPlaybackCommands(ports: PlaybackCommandPorts) {
         ports.status("请先从队列中选择一首歌曲。");
         return;
       }
-      if (media.getObservation().paused) {
+      const play = !ports.waitingForNetwork?.() && media.getObservation().paused;
+      ports.setRecoveryIntent?.(play);
+      if (play) {
         ports.diagnostic("play-pause-button", "play");
+        const source = media.getCurrentSource();
         try { await media.play(); }
-        catch { ports.status("音频暂时无法播放，请稍后重试。"); }
+        catch (error) {
+          if (media.getCurrentSource() !== source || (error instanceof DOMException && error.name === "AbortError")) return;
+          ports.status("音频暂时无法播放，请稍后重试。");
+        }
       } else {
         ports.diagnostic("play-pause-button", "pause");
         media.pause();

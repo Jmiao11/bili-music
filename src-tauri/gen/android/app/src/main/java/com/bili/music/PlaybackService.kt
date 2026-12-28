@@ -8,6 +8,9 @@ import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
@@ -79,7 +82,10 @@ class PlaybackService : MediaSessionService() {
   private val sample get() = result.getJSONObject("state")
   private val wanted get() = sample.getBoolean("playWhenReady")
   private val phase get() = sample.getString("phase")
+  private val waiting get() = phase == "offline" && wanted
   private var closed = false
+  private var visibleController: MediaSession.ControllerInfo? = null
+  private var cachePending = false
   private val likeCommand = SessionCommand("playback.like", Bundle.EMPTY)
   private var liked: Boolean? = null
   private var likeToken = -1L
@@ -139,9 +145,7 @@ class PlaybackService : MediaSessionService() {
       val success = try { output?.close(); complete } catch (_: IOException) { false }
       output = null
       if (PlaybackCore.cacheFinish(file, success)) main.post {
-        if (!closed) session.broadcastCustomCommand(stateCommand, Bundle().apply {
-          putString("state", JSONObject(sample.toString()).put("cacheUpdated", true).toString())
-        })
+        if (!closed) publishState(cacheUpdated = true)
       }
     }
 
@@ -204,6 +208,23 @@ class PlaybackService : MediaSessionService() {
 
   private val audio by lazy { getSystemService(AudioManager::class.java) }
   private var focus: AudioFocusRequest? = null
+  private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+  private var networkRegistered = false
+  private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+    private var validated = false
+    private fun available() {
+      if (!closed && waiting) event(if (audio.isMusicActive) "otherAudio" else "networkAvailable")
+    }
+    override fun onAvailable(network: Network) {
+      validated = false
+      available()
+    }
+    override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+      val ready = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+      if (ready && !validated) available()
+      validated = ready
+    }
+  }
   // 耳机在换歌空档断开时，解码器还没有媒体项，也要撤销待播请求。
   private val noisy = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -275,7 +296,14 @@ class PlaybackService : MediaSessionService() {
     ContextCompat.registerReceiver(this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
     transport = Transport()
     val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-    session = MediaSession.Builder(this, transport).setSessionActivity(open).setCallback(Callback()).build()
+    session = MediaSession.Builder(this, transport).setSessionActivity(open)
+      .setPeriodicPositionUpdateEnabled(false).setCallback(Callback()).build()
+    try {
+      connectivity.registerDefaultNetworkCallback(networkCallback, main)
+      networkRegistered = true
+    } catch (_: SecurityException) {
+      dispatch("networkCallbackDenied", -1)
+    }
     @Suppress("DEPRECATION")
     val observer = object : FileObserver(filesDir.resolve("bili-music").path, FileObserver.MOVED_TO or FileObserver.DELETE) {
       override fun onEvent(event: Int, path: String?) {
@@ -303,6 +331,14 @@ class PlaybackService : MediaSessionService() {
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
+  private fun publishState(cacheUpdated: Boolean = false) {
+    if (cacheUpdated) cachePending = true
+    val controller = visibleController ?: return
+    val state = if (cachePending) JSONObject(sample.toString()).put("cacheUpdated", true) else sample
+    session.sendCustomCommand(controller, stateCommand, Bundle().apply { putString("state", state.toString()) })
+    cachePending = false
+  }
+
   private inner class Callback : MediaSession.Callback {
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
       // 系统媒体键只走标准播放控制，队列和快照只对自己的界面开放。
@@ -314,13 +350,18 @@ class PlaybackService : MediaSessionService() {
       if (controller.packageName != packageName) return super.onConnect(session, controller)
       return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
         .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
-          .buildUpon().add(remoteCommand).add(cacheCommand).add(snapshotCommand).add(stateCommand).build()).build()
+          .buildUpon().add(remoteCommand).add(cacheCommand).add(snapshotCommand).add(stateCommand).add(hiddenCommand).build()).build()
     }
 
     override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
       if (controller.packageName == packageName && !session.isMediaNotificationController(controller)) {
-        session.sendCustomCommand(controller, stateCommand, Bundle().apply { putString("state", sample.toString()) })
+        visibleController = if (controller.connectionHints.getBoolean("hidden")) null else controller
+        publishState()
       }
+    }
+
+    override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+      if (controller == visibleController) visibleController = null
     }
 
     override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
@@ -336,6 +377,10 @@ class PlaybackService : MediaSessionService() {
       }
       if (controller.packageName != packageName) return reject("无权访问播放服务")
       val response = when (command) {
+        hiddenCommand -> {
+          if (controller == visibleController) visibleController = null
+          Bundle.EMPTY
+        }
         remoteCommand -> {
           if (!send(unpack(args))) return reject("播放指令格式不正确")
           Bundle.EMPTY
@@ -375,7 +420,7 @@ class PlaybackService : MediaSessionService() {
   private fun command(kind: String) = send("""{"kind":"$kind"}""")
 
   private val tick = object : Runnable {
-    override fun run() { event("position") }
+    override fun run() { event(if (waiting && audio.isMusicActive) "otherAudio" else "position") }
   }
 
   private var fetching = 0L
@@ -395,13 +440,19 @@ class PlaybackService : MediaSessionService() {
   }
 
   private fun dispatch(data: String, id: Long): String? {
+    val elapsed = SystemClock.elapsedRealtime()
+    // 快照和喜欢命令不经过引擎的常规事件处理，先结算可能跨过的等待期限。
+    if (elapsed >= result.optLong("waitUntil", Long.MAX_VALUE) &&
+        (data == "snapshot" || data == "like" || data == "unlike" || data == "accountUnavailable")) {
+      event("position")
+    }
     val advanced = decoder.currentMediaItemIndex > 0
     val position = when {
       listener == null -> -1L
       advanced -> sample.getLong("durationMs")
       else -> decoder.currentPosition
     }
-    return PlaybackCore.dispatch(data, id, position, if (advanced) -1 else decoder.duration, SystemClock.elapsedRealtime())
+    return PlaybackCore.dispatch(data, id, position, if (advanced) -1 else decoder.duration, elapsed)
   }
 
   private val nextUri get() = if (decoder.mediaItemCount > 1) decoder.getMediaItemAt(1).localConfiguration?.uri else null
@@ -423,6 +474,7 @@ class PlaybackService : MediaSessionService() {
     for (i in 0 until effects.length()) {
       val effect = effects.getJSONObject(i)
       when (effect.getString("kind")) {
+        "discardCache" -> cachePending = true
         "unload" -> unload(reuse && preloadError == null)
         "fetch" -> {
           val request = effect.getLong("id")
@@ -431,6 +483,7 @@ class PlaybackService : MediaSessionService() {
             val resolved = PlaybackCore.resolve(request)
             main.post {
               if (fetching == request) fetching = 0L
+              if (resolved && !closed && waiting && audio.isMusicActive) event("otherAudio")
               if (resolved) send("resolved", request)
             }
           }
@@ -446,7 +499,7 @@ class PlaybackService : MediaSessionService() {
         }
         "load" -> {
           if (preloadError != null) {
-            main.post { reportError(preloadError, current) }
+            main.post { reportError(preloadError, current, next?.scheme == "file") }
             continue
           }
           val position = effect.getLong("positionMs")
@@ -474,9 +527,9 @@ class PlaybackService : MediaSessionService() {
         "publish" -> {
           updateLike()
           transport.publish()
-          session.broadcastCustomCommand(stateCommand, Bundle().apply { putString("state", sample.toString()) })
+          publishState()
           main.removeCallbacks(tick)
-          if (active) main.postDelayed(tick, 1000)
+          if (active || !result.isNull("waitUntil")) main.postDelayed(tick, 1000)
         }
       }
     }
@@ -488,13 +541,15 @@ class PlaybackService : MediaSessionService() {
     return true
   }
 
-  private fun reportError(error: PlaybackException, id: Long) {
+  private fun reportError(error: PlaybackException, id: Long, local: Boolean = decoder.currentMediaItem?.localConfiguration?.uri?.scheme == "file") {
     val http = generateSequence<Throwable>(error) { it.cause }
       .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
     if (http != null) {
       send(PlaybackCore.http(http.responseCode, http.responseBody.copyOf(minOf(4096, http.responseBody.size))), id)
     } else {
-      val failure = when (error.errorCode) {
+      val failure = if (local && (error.errorCode in 2000..3999 || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED)) {
+        "cacheFile"
+      } else when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
         PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> "network"
@@ -566,7 +621,7 @@ class PlaybackService : MediaSessionService() {
       val row = MediaItemData.Builder(token).setMediaItem(item).setIsSeekable(true)
         .setDurationUs(if (duration > 0) duration * 1000 else C.TIME_UNSET).build()
       return builder.setPlaylist(listOf(row)).setCurrentMediaItemIndex(0)
-        .setPlaybackState(if (phase == "loading" || phase == "buffering") STATE_BUFFERING else STATE_READY)
+        .setPlaybackState(if (phase == "loading" || phase == "buffering" || waiting) STATE_BUFFERING else STATE_READY)
         .setPlayWhenReady(wanted, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         .setPlaybackSuppressionReason(if (phase == "interrupted") PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS else PLAYBACK_SUPPRESSION_REASON_NONE)
         .setContentPositionMs(sample.getLong("positionMs")).build()
@@ -600,6 +655,7 @@ class PlaybackService : MediaSessionService() {
     favoritesObserver.stopWatching()
     accountObserver.stopWatching()
     unregisterReceiver(noisy)
+    if (networkRegistered) connectivity.unregisterNetworkCallback(networkCallback)
     main.removeCallbacksAndMessages(null)
     worker.shutdownNow()
     session.release()

@@ -40,6 +40,7 @@ function createControllerContext(seed: vm.Context, options?: vm.CreateContextOpt
   seed.getApplicationStore=()=>store;
   seed.readApplicationStore=seed.getApplicationStore;
   seed.getQualitySwitchIntent ??= () => null;
+  seed.setRecoveryIntent ??= () => {};
   seed.remote ??= () => false;
   seed.isAndroid ??= () => false;
   seed.getQueueSnapshot=()=>queueStore.getState(); seed.getQueueActions=()=>queueStore.actions;

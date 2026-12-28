@@ -3,7 +3,7 @@ use super::entries::{
     normalize_entry_timestamps, LibraryEntry, RestoredEntry,
 };
 use super::sync::meta::{
-    fav_entry_key, fav_pos_key, read_sync_meta_at, sync_meta_path_beside, write_sync_meta_at,
+    commit_with_meta, fav_entry_key, fav_pos_key, read_sync_meta_at, sync_meta_path_beside,
 };
 use super::sync::pos::{
     generate_initial_positions, needs_rebalance, pos_after, pos_before, pos_between,
@@ -52,7 +52,7 @@ impl TryFrom<FavoritesWire> for FavoritesFile {
             version: wire.version,
             items,
             times: wire.times,
-            positions: wire.positions,
+            positions: super::sync::pos::valid_positions(wire.positions),
         })
     }
 }
@@ -77,12 +77,21 @@ pub(super) fn write_favorites(
     path: &Path,
     file: &FavoritesFile,
 ) -> Result<(), String> {
+    encode_favorites(guard, path, file)?;
+    super::write_json_atomic(guard, path, file)
+}
+
+pub(super) fn encode_favorites(
+    guard: &crate::storage::StorageGuard,
+    path: &Path,
+    file: &FavoritesFile,
+) -> Result<Vec<u8>, String> {
     let bytes = serde_json::to_vec(file).map_err(|_| "无法编码收藏资料库。")?;
     validate_import_json("favorites.json", &bytes)?;
     if entries_version(&file.items) == 2 {
         backup_before_v2(guard, path)?;
     }
-    super::write_json_atomic(guard, path, file)
+    Ok(bytes)
 }
 
 impl Default for FavoritesFile {
@@ -188,10 +197,9 @@ fn toggle_favorite_at(
     let bvid = normalize_bvid(&track.bvid)?;
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     let favorited = apply_toggle(&mut file, &mut meta, &bvid, track, ts)?;
-    write_favorites(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_favorites(guard, path, &file)?, &meta)?;
     Ok(FavoriteToggleResult {
         favorited,
         items: file.items,
@@ -246,12 +254,11 @@ fn reorder_favorite_at(
     }
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     ensure_favorite_positions(&mut file);
     let item = file.items.remove(from_index);
     insert_favorite_at(&mut file, to_index, item, ts);
-    write_favorites(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_favorites(guard, path, &file)?, &meta)?;
     Ok(file.items)
 }
 
@@ -292,7 +299,7 @@ fn restore_favorites_at(
     let mut file: FavoritesFile = read_json_or_default(guard, path)?;
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     ensure_favorite_positions(&mut file);
     for (index, entry) in restored {
         let key = entry.key();
@@ -304,8 +311,7 @@ fn restore_favorites_at(
         file.times.insert(fav_entry_key(&key), ts);
         meta.remove_tombstone(&fav_entry_key(&key));
     }
-    write_favorites(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(guard, path, encode_favorites(guard, path, &file)?, &meta)?;
     Ok(file.items)
 }
 
@@ -392,6 +398,27 @@ mod tests {
             thumbnail_url: "https://example.com/cover.jpg".to_owned(),
             duration_seconds: 120,
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_meta_replace_keeps_favorite() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (path, original) = favorite_fixture();
+        let guard = crate::storage::lock_storage().unwrap();
+        let meta = super::sync_meta_path_beside(&path);
+        fs::write(&meta, br#"{"version":1,"clock":1700000000000}"#).unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(meta)
+            .unwrap();
+        let result = toggle_favorite_at(&guard, &path, favorite_input("BV1rW4y1Q7o7"));
+        drop(held);
+        let after: FavoritesFile = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        cleanup_fixture(&path);
+        assert!(result.is_err());
+        assert_eq!(after.items.len(), original.items.len());
     }
 
     #[test]

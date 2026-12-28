@@ -89,6 +89,10 @@ async function load(state: ApplicationSnapshot): Promise<void> {
       bvId: track.bvid, cid: currentPages[state.playbackQueue.currentPageIndex]?.cid ?? null, quality: video().preference, codecs: codecs(),
     });
     if (mine !== videoRequest) return;
+    if (typeof source?.videoUrl !== "string" || !source.videoUrl.trim() || !Number.isFinite(source.qualityId)
+      || !Array.isArray(source.qualities) || source.qualities.some(option => !Number.isFinite(option?.id) || typeof option.label !== "string")) {
+      throw Error("画面信息不完整");
+    }
     videoFetchedAt = Date.now();
     update({ source });
   } catch (error) {

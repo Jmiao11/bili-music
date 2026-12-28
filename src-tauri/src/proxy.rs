@@ -661,9 +661,12 @@ pub(crate) fn validate_cdn_url(url: &reqwest::Url) -> Result<(), String> {
     Ok(())
 }
 
+const UPSTREAM_READ_TIMEOUT: Duration = Duration::from_secs(15);
+
 pub(crate) fn build_proxy_client() -> Result<reqwest::Client, reqwest::Error> {
     crate::http::client_builder()
         .connect_timeout(Duration::from_secs(15))
+        .read_timeout(UPSTREAM_READ_TIMEOUT)
         .redirect(Policy::none())
         .build()
 }
@@ -1079,6 +1082,55 @@ mod tests {
             .to_ascii_lowercase()
             .contains("\r\nrange: bytes=1-2\r\n"));
         upstream.join().unwrap();
+    }
+
+    async fn partial_upstream() -> (tokio::net::TcpStream, axum::body::Body) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/audio", upstream.local_addr().unwrap());
+        let proxy = tokio::spawn(super::proxy_audio(
+            axum::extract::State(test_proxy_state(&url, false)),
+            axum::extract::Path("test-token".into()),
+            axum::http::Request::new(axum::body::Body::empty()),
+        ));
+        let (mut socket, _) = upstream.accept().await.unwrap();
+        socket.read_exact(&mut [0; 4]).await.unwrap();
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\na")
+            .await
+            .unwrap();
+        let response = proxy.await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        (socket, response.into_body())
+    }
+
+    #[tokio::test]
+    async fn upstream_body_stall_ends_the_response() {
+        let (_socket, body) = partial_upstream().await;
+        let read = axum::body::to_bytes(body, 4);
+        assert!(
+            tokio::time::timeout(super::UPSTREAM_READ_TIMEOUT + Duration::from_secs(5), read)
+                .await
+                .expect("proxy did not end a stalled read")
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn downstream_pause_between_reads_does_not_expire_the_stream() {
+        use axum::body::HttpBody;
+        use tokio::io::AsyncWriteExt;
+        let (mut socket, mut body) = partial_upstream().await;
+        let first = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx))
+            .await
+            .unwrap()
+            .unwrap()
+            .into_data()
+            .unwrap();
+        assert_eq!(&first[..], b"a");
+        tokio::time::sleep(super::UPSTREAM_READ_TIMEOUT + Duration::from_secs(1)).await;
+        socket.write_all(b"bcd").await.unwrap();
+        assert_eq!(&axum::body::to_bytes(body, 3).await.unwrap()[..], b"bcd");
     }
 
     #[test]

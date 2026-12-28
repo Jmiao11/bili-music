@@ -749,35 +749,47 @@ fn merge_history(
 ) -> PlayHistoryFile {
     let cleared_a = valid_time_from_map(&a.times, HIST_CLEARED_AT_KEY);
     let cleared_b = valid_time_from_map(&b.times, HIST_CLEARED_AT_KEY);
-    let cleared_at = match (cleared_a, cleared_b) {
-        (Some(x), Some(y)) => Some(x.max(y)),
-        (Some(x), None) | (None, Some(x)) => Some(x),
-        (None, None) => None,
-    };
+    let cleared_at = cleared_a.max(cleared_b);
 
-    let mut map: HashMap<String, PlayHistoryItem> = HashMap::new();
-    let clear_threshold = cleared_at.unwrap_or(0);
-    for item in a.items.iter().chain(b.items.iter()) {
-        let key = item.bvid.to_ascii_lowercase();
-        let mut normalized = item.clone();
-        normalized.last_played_at = normalize_timestamp_str(&normalized.last_played_at);
-        let item_ts = ts_or_zero(&normalized.last_played_at);
-        let tomb_key = hist_entry_key(&normalized.bvid);
-        let tomb_at = tombstones.get(&tomb_key).copied().unwrap_or(0);
-        let delete_threshold = tomb_at.max(clear_threshold);
-        if delete_threshold > 0 && item_ts <= delete_threshold {
-            continue;
+    // 恢复前的旧副本不能改写备份里的播放次数和曲目信息。
+    let mut map: HashMap<String, (u64, PlayHistoryItem)> = HashMap::new();
+    for file in [a, b] {
+        for item in &file.items {
+            let key = hist_entry_key(&item.bvid);
+            let played = ts_or_zero(&item.last_played_at);
+            let restored = valid_time_from_map(&file.times, &key)
+                .filter(|&t| t >= played)
+                .unwrap_or(0);
+            let threshold = tombstones.get(&key).copied().max(cleared_at);
+            if threshold.is_some_and(|t| played.max(restored) <= t) {
+                continue;
+            }
+            let mut normalized = item.clone();
+            normalized.last_played_at = normalize_timestamp_str(&normalized.last_played_at);
+            let next = match map.remove(&key) {
+                None => (restored, normalized),
+                Some((old, existing)) if old == restored => {
+                    (old, pick_history_item(existing, normalized))
+                }
+                Some((old, existing))
+                    if (old.max(ts_or_zero(&existing.last_played_at)), old)
+                        > (played.max(restored), restored) =>
+                {
+                    (old, existing)
+                }
+                Some(_) => (restored, normalized),
+            };
+            map.insert(key, next);
         }
-        let next = match map.remove(&key) {
-            Some(existing) => pick_history_item(existing, normalized),
-            None => normalized,
-        };
-        map.insert(key, next);
     }
 
+    let mut times = BTreeMap::new();
     let mut items = Vec::with_capacity(map.len());
-    for (_, item) in map {
-        tombstones.remove(&hist_entry_key(&item.bvid));
+    for (key, (restored, item)) in map {
+        tombstones.remove(&key);
+        if restored > 0 {
+            times.insert(key, restored);
+        }
         items.push(item);
     }
 
@@ -790,9 +802,10 @@ fn merge_history(
                     .cmp(&y.bvid.to_ascii_lowercase())
             })
     });
-    items.truncate(MAX_PLAY_HISTORY_ITEMS);
+    for item in items.drain(MAX_PLAY_HISTORY_ITEMS.min(items.len())..) {
+        times.remove(&hist_entry_key(&item.bvid));
+    }
 
-    let mut times = BTreeMap::new();
     if let Some(c) = cleared_at {
         times.insert(HIST_CLEARED_AT_KEY.to_owned(), c);
     }
@@ -1757,6 +1770,13 @@ mod tests {
         for bvid in BVID_POOL {
             if rng.range(2) == 0 {
                 let step = rng.range(10) as u64;
+                if step % 3 == 0 {
+                    state
+                        .snapshot
+                        .history
+                        .times
+                        .insert(hist_entry_key(bvid), BASE_TS + step * 10 + 15);
+                }
                 state.snapshot.history.items.push(PlayHistoryItem {
                     bvid: bvid.to_owned(),
                     title: format!("H{}", rng.range(4)),
@@ -1773,6 +1793,13 @@ mod tests {
             }
         }
 
+        if rng.0 % 2 == 0 {
+            insert_tombstone(
+                &mut state.tombstones,
+                hist_entry_key(BVID_POOL[(rng.0 as usize) % BVID_POOL.len()]),
+                BASE_TS + (rng.0 % 10) * 10,
+            );
+        }
         for _ in 0..rng.range(4) {
             let key = if rng.range(2) == 0 {
                 fav_entry_key(&format!(

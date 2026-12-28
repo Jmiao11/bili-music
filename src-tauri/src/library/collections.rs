@@ -1,14 +1,14 @@
 use super::entries::{LibraryCollection, LibraryEntry};
 use super::favorites::{
-    favorites_path, prepend_favorite_entry, read_favorites, write_favorites, FavoriteToggleResult,
+    encode_favorites, favorites_path, prepend_favorite_entry, read_favorites, FavoriteToggleResult,
 };
 use super::playlists::{
-    append_playlist_entries, append_playlist_entry, playlists_path, read_playlists,
-    write_playlists, Playlist,
+    append_playlist_entries, append_playlist_entry, encode_playlists, playlists_path,
+    read_playlists, Playlist,
 };
 use super::sync::meta::{
-    fav_entry_key, fav_pos_key, playlist_item_key, playlist_item_pos_key, read_sync_meta_at,
-    sync_meta_path_beside, write_sync_meta_at,
+    commit_with_meta, fav_entry_key, fav_pos_key, playlist_item_key, playlist_item_pos_key,
+    read_sync_meta_at, sync_meta_path_beside,
 };
 use serde::Serialize;
 
@@ -22,7 +22,7 @@ pub fn toggle_collection_favorite(
     let meta_path = sync_meta_path_beside(&path);
     let mut file = read_favorites(&guard)?;
     let mut meta = read_sync_meta_at(&guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     let key = format!("collection:{}", collection.collection_id);
     let time_key = fav_entry_key(&key);
     let favorited = if let Some(index) = file
@@ -42,8 +42,12 @@ pub fn toggle_collection_favorite(
         meta.remove_tombstone(&time_key);
         true
     };
-    write_favorites(&guard, &path, &file)?;
-    write_sync_meta_at(&guard, &meta_path, &meta)?;
+    commit_with_meta(
+        &guard,
+        &path,
+        encode_favorites(&guard, &path, &file)?,
+        &meta,
+    )?;
     Ok(FavoriteToggleResult {
         favorited,
         items: file.items,
@@ -61,7 +65,7 @@ pub fn add_collection_to_playlist(
     let meta_path = sync_meta_path_beside(&path);
     let mut file = read_playlists(&guard)?;
     let mut meta = read_sync_meta_at(&guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     let playlist = file
         .playlists
         .iter_mut()
@@ -78,8 +82,12 @@ pub fn add_collection_to_playlist(
     let item_key = playlist_item_key(&id, &entry.key());
     append_playlist_entry(&mut file, &id, entry, ts)?;
     meta.remove_tombstone(&item_key);
-    write_playlists(&guard, &path, &file)?;
-    write_sync_meta_at(&guard, &meta_path, &meta)?;
+    commit_with_meta(
+        &guard,
+        &path,
+        encode_playlists(&guard, &path, &file)?,
+        &meta,
+    )?;
     Ok(file.playlists)
 }
 
@@ -102,7 +110,7 @@ pub fn add_collection_videos_to_playlist(
     let meta_path = sync_meta_path_beside(&path);
     let mut file = read_playlists(&guard)?;
     let mut meta = read_sync_meta_at(&guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     let ts_str = ts.to_string();
     let mut new_entries = Vec::new();
     let mut duplicates = 0;
@@ -138,8 +146,12 @@ pub fn add_collection_videos_to_playlist(
             meta.remove_tombstone(&item_key);
         }
         append_playlist_entries(&mut file, &id, new_entries, ts)?;
-        write_playlists(&guard, &path, &file)?;
-        write_sync_meta_at(&guard, &meta_path, &meta)?;
+        commit_with_meta(
+            &guard,
+            &path,
+            encode_playlists(&guard, &path, &file)?,
+            &meta,
+        )?;
     }
     Ok(BatchAddResult {
         playlists: file.playlists,
@@ -201,10 +213,14 @@ pub fn update_collection_entry(
         let changed = replace_snapshot(entry, &entry_id, collection)?;
         if changed {
             let mut meta = read_sync_meta_at(&guard, &meta_path)?;
-            let ts = meta.tick();
+            let ts = meta.checked_tick()?;
             file.times.insert(playlist_item_key(&id, &key), ts);
-            write_playlists(&guard, &path, &file)?;
-            write_sync_meta_at(&guard, &meta_path, &meta)?;
+            commit_with_meta(
+                &guard,
+                &path,
+                encode_playlists(&guard, &path, &file)?,
+                &meta,
+            )?;
         }
         Ok(changed)
     } else {
@@ -222,10 +238,14 @@ pub fn update_collection_entry(
         let changed = replace_snapshot(entry, &entry_id, collection)?;
         if changed {
             let mut meta = read_sync_meta_at(&guard, &meta_path)?;
-            let ts = meta.tick();
+            let ts = meta.checked_tick()?;
             file.times.insert(fav_entry_key(&key), ts);
-            write_favorites(&guard, &path, &file)?;
-            write_sync_meta_at(&guard, &meta_path, &meta)?;
+            commit_with_meta(
+                &guard,
+                &path,
+                encode_favorites(&guard, &path, &file)?,
+                &meta,
+            )?;
         }
         Ok(changed)
     }
@@ -256,7 +276,7 @@ pub fn remove_collection_entry(
         remove(&mut playlist.items);
         if before != playlist.items.len() {
             let mut meta = read_sync_meta_at(&guard, &meta_path)?;
-            let ts = meta.tick();
+            let ts = meta.checked_tick()?;
             if let Some(key) = removed_key {
                 let item_key = playlist_item_key(&id, &key);
                 file.times.remove(&item_key);
@@ -264,8 +284,12 @@ pub fn remove_collection_entry(
                 file.positions.remove(&item_key);
                 meta.record_tombstone(item_key, ts);
             }
-            write_playlists(&guard, &path, &file)?;
-            write_sync_meta_at(&guard, &meta_path, &meta)?;
+            commit_with_meta(
+                &guard,
+                &path,
+                encode_playlists(&guard, &path, &file)?,
+                &meta,
+            )?;
         }
     } else {
         let path = favorites_path(&guard)?;
@@ -280,7 +304,7 @@ pub fn remove_collection_entry(
         remove(&mut file.items);
         if before != file.items.len() {
             let mut meta = read_sync_meta_at(&guard, &meta_path)?;
-            let ts = meta.tick();
+            let ts = meta.checked_tick()?;
             if let Some(key) = removed_key {
                 let time_key = fav_entry_key(&key);
                 file.times.remove(&time_key);
@@ -288,8 +312,12 @@ pub fn remove_collection_entry(
                 file.positions.remove(&key);
                 meta.record_tombstone(time_key, ts);
             }
-            write_favorites(&guard, &path, &file)?;
-            write_sync_meta_at(&guard, &meta_path, &meta)?;
+            commit_with_meta(
+                &guard,
+                &path,
+                encode_favorites(&guard, &path, &file)?,
+                &meta,
+            )?;
         }
     }
     Ok(())

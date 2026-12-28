@@ -111,7 +111,7 @@
 .header-preview-videos strong { font-size: var(--ds-font-caption); font-weight: var(--ds-weight-500); }
 .header-preview-footer { color: var(--ds-text-3); font-size: var(--ds-font-micro); }
 .header-preview-chips { display: flex; align-items: center; gap: var(--ds-space-1); min-width: 0; overflow: hidden; }
-.header-preview-chips button { overflow: hidden; max-width: 14ch; height: 24px; padding-inline: var(--ds-space-2); border: 0; border-radius: var(--ds-radius-pill); background: none; color: var(--ds-text-2); font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.header-preview-chips button { overflow: hidden; max-width: 14ch; min-height: 24px; padding-inline: var(--ds-space-2); border: 0; border-radius: var(--ds-radius-pill); background: none; color: var(--ds-text-2); font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .header-preview-chips button:hover { background: var(--ds-hover); color: var(--ds-text); }
 .header-preview-keys { flex: none; margin-inline-start: auto; }
 

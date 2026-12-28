@@ -164,7 +164,8 @@ test("manual candidate binding keeps the latest selection and renders nested can
 });
 
 test("song credits override video labels in discovery, favorites and the queue without altering the track", async t => {
-  const h = await playbackFixture(); t.after(h.dispose);
+  // 首页精选按本地日期轮换。
+  const h = await playbackFixture({ epoch: new Date(2026, 11, 27, 12).getTime() }); t.after(h.dispose);
   const song = { ...track(1), title: "『4K中字』SOLITAIRE - Alan Walker", uploader: "字幕组", musicMetadata: { title: "SOLITAIRE", artist: "Alan Walker" } };
   const other = { ...track(2), title: "未命名视频", uploader: "未知 UP 主", musicMetadata: { title: "晴天", artist: "周杰伦" } };
   h.reply(async (command, args) => {

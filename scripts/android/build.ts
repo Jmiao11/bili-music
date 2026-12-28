@@ -7,6 +7,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { checkAndroidInputs, writeAndroidVersion } from "./inputs.ts";
 
 const root = path.join(import.meta.dirname, "../.."), project = path.join(root, "src-tauri/gen/android"), windows = process.platform === "win32";
 const known = ["--emulator", "--debuggable", "--dev"], unknown = process.argv.slice(2).filter(argument => !known.includes(argument));
@@ -22,6 +23,7 @@ const bin = path.join(ndk, "toolchains/llvm/prebuilt", fs.readdirSync(path.join(
 const clang = path.join(bin, `${target}${MIN_SDK}-clang`), script = windows ? ".cmd" : "", executable = windows ? ".exe" : "", key = target.replaceAll("-", "_");
 const generated = path.join(project, "app/src/main/java/com/bili/music/generated");
 fs.mkdirSync(generated, { recursive: true });
+writeAndroidVersion(project);
 const env = {
   ...process.env,
   [`CC_${key}`]: clang + script, [`CXX_${key}`]: clang + "++" + script, [`AR_${key}`]: path.join(bin, "llvm-ar" + executable),
@@ -36,6 +38,8 @@ const run = (command: string, args: string[], cwd = root) => { console.log(`> ${
 if (!dev) run(process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
 // custom-protocol 决定页面从安装包里读还是从 devUrl 加载。
 run("cargo", ["build", "--locked", ...(debug ? [] : ["--release"]), "-p", "bili-music", "--lib", "--target", target, ...(dev ? [] : ["--features", "tauri/custom-protocol"])]);
+// 共用 Cargo 缓存时构建脚本可能没在当前目录生成文件，缺少保留规则也能打出无法启动的包。
+checkAndroidInputs(project, generated);
 // 只留这次的架构，免得上次的旧库混进安装包。
 const libraries = path.join(project, "app/src/main/jniLibs");
 fs.rmSync(libraries, { recursive: true, force: true });

@@ -34,14 +34,21 @@ function estimatedRowHeightPx(host?: HTMLElement | null): number {
   return measured >= 44 ? measured : isNarrow() ? MOBILE_ROW_HEIGHT : DESKTOP_ROW_HEIGHT;
 }
 
-function computeVirtualRange(host: HTMLElement, container: HTMLElement, total: number): VirtualWindowRange | null {
-  if (total <= virtualThreshold()) return null;
-  const viewportHeight = container.clientHeight;
-  if (viewportHeight <= 0) return null;
-  const rowHeight = estimatedRowHeightPx(host);
+function measureWindow(host: HTMLElement, container: HTMLElement) {
   const offset = container === host
     ? container.scrollTop
     : container.getBoundingClientRect().top - host.getBoundingClientRect().top;
+  return { viewportHeight: container.clientHeight, rowHeight: estimatedRowHeightPx(host), offset, scrollTop: container.scrollTop };
+}
+
+function computeVirtualRange(host: HTMLElement, container: HTMLElement, total: number): VirtualWindowRange | null {
+  if (total <= virtualThreshold()) return null;
+  const { viewportHeight, rowHeight, offset } = measureWindow(host, container);
+  return windowRange(total, viewportHeight, rowHeight, offset);
+}
+
+function windowRange(total: number, viewportHeight: number, rowHeight: number, offset: number): VirtualWindowRange | null {
+  if (viewportHeight <= 0) return null;
   const touch = isTouch();
   const visibleCount = Math.max(touch ? 1 : 12, Math.ceil(viewportHeight / rowHeight));
   // 触屏保留较小的窗口，仍然每六行换一批，避免每次滑动都挂载新行。
@@ -60,7 +67,8 @@ function bindVirtualWindow(
   onChange: (range: VirtualWindowRange | null) => void,
 ): () => void {
   let last: VirtualWindowRange | null = null;
-  let container: HTMLElement | null = null;
+  const container = findScrollContainer(host);
+  let geometry: ReturnType<typeof measureWindow> | undefined;
   let resizeObserver: ResizeObserver | null = null;
 
   const update = () => {
@@ -73,34 +81,40 @@ function bindVirtualWindow(
       return;
     }
     // 隐藏时高度为 0，保留原范围，避免把整表全部渲染出来。
-    const next = host.closest('[hidden]:not([data-slide="prepare"])')
-      ? last ?? (isTouch()
+    let next: VirtualWindowRange | null = null;
+    if (host.closest('[hidden]:not([data-slide="prepare"])')) {
+      geometry = undefined;
+      next = last ?? (isTouch()
         ? { start: 0, end: Math.ceil(window.innerHeight / MOBILE_ROW_HEIGHT) + TOUCH_BUFFER, rowHeight: MOBILE_ROW_HEIGHT }
-        : { start: 0, end: 48, rowHeight: DESKTOP_ROW_HEIGHT })
-      : container ? computeVirtualRange(host, container, total) : null;
+        : { start: 0, end: 48, rowHeight: DESKTOP_ROW_HEIGHT });
+    } else if (container) {
+      if (!geometry || !resizeObserver) geometry = measureWindow(host, container);
+      const { viewportHeight, rowHeight, offset, scrollTop } = geometry;
+      next = windowRange(total, viewportHeight, rowHeight, offset + (container.scrollTop - scrollTop));
+    }
     if (last?.start === next?.start && last?.end === next?.end && last?.rowHeight === next?.rowHeight) return;
     last = next;
     onChange(next);
   };
 
-  const attach = () => {
-    container = findScrollContainer(host);
-    if (!container) return;
+  if (container) {
     container.addEventListener("scroll", update, { passive: true });
     if (typeof ResizeObserver === "function") {
-      resizeObserver = new ResizeObserver(update);
+      resizeObserver = new ResizeObserver(() => { geometry = undefined; update(); });
       resizeObserver.observe(container);
+      // 列表总高度反映字号变化，页头和列标题改变列表在滚动区里的起点。
+      if (host !== container) resizeObserver.observe(host);
+      for (let node: Element | null = host; node && node !== container; node = node.parentElement) {
+        for (let head = node.previousElementSibling; head; head = head.previousElementSibling) resizeObserver.observe(head);
+      }
     }
-  };
+  }
 
-  attach();
   update();
 
   return () => {
     container?.removeEventListener("scroll", update);
     resizeObserver?.disconnect();
-    resizeObserver = null;
-    container = null;
   };
 }
 

@@ -41,9 +41,11 @@ function sourceUnloadable(media: Pick<HTMLMediaElement, "error">, cause: unknown
 function environmentFailure(error: unknown): string {
   const message = String(error);
   if (/rejected the cookie \(HTTP 412\)|v_voucher/.test(message)) return playbackFailureMessage(error);
-  if (/HTTP 412|failed with code -(?:412|352)\b/.test(message)) return "B 站暂时限制了访问";
-  // 收到了 HTTP 响应说明网络可用。
+  if (/HTTP 412|failed with code -(?:412|352)\b|failed with code -403: 受限/.test(message)) return "B 站暂时限制了访问";
+  // CDN 业务响应沿用歌曲级失败，接口异常保留断点。
   if (message.includes("probe returned")) return "";
+  if (message.includes("HTTP 429")) return "B 站暂时限制了访问";
+  if (/Bilibili (?:view|playurl) returned HTTP 5\d\d|invalid (?:Bilibili (?:view|playurl)|WBI key) response|rejected the refreshed WBI signature|WBI key response has no data/.test(message)) return "音频源暂时连不上";
   return /request failed|failed to (?:request|fetch WBI keys|read (?:audio probe bytes|Bilibili playurl response body))|getaddrinfo|name resolution|failed to resolve|timed out|connection (?:refused|reset|aborted)|unreachable/i.test(message)
     ? "音频源暂时连不上" : "";
 }

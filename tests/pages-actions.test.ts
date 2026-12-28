@@ -28,6 +28,16 @@ test("pages actions keep query phases timestamps failure deduplication and singl
   h.pages.finishLookup(video.bvid, meta, 600); assert.equal(commits, 3); assert.equal(h.read().queries.has(video.bvid), false); assert.equal(h.read().videoPageCounts.get(video.bvid), 2);
   h.pages.finishLookup("bad", null, 900); const failed = h.read(); h.pages.query("bad", null, 950); assert.deepEqual(h.read().queries.get("bad"), { phase: "failed", changedAt: 900 }); assert.equal(failed.queries.get("bad")?.phase, "failed");
 });
+test("批量回填只发布分 P 数量变化的 BV，重复回填保留计数引用", () => {
+  const h = fixture();
+  h.pages.remember(video.bvid, meta);
+  const one = h.read();
+  h.pages.rememberAll([[video.bvid, meta]]);
+  assert.equal(h.read().videoPageCounts, one.videoPageCounts);
+  h.pages.rememberAll([[video.bvid, meta], ["BV0000000002", { videos: 3, pages: [] }]]);
+  assert.deepEqual(h.read().countChange.bvids, ["BV0000000002"]);
+  assert.equal(one.videoPageCounts.size, 1);
+});
 test("pages modal actions discard stale queries and restore the first captured status in one phase", () => {
   const h = fixture(); const first = h.pages.beginModalQuery("最初"), second = h.pages.beginModalQuery("后来"); const before = h.read();
   h.pages.finishModalQuery(first, video, meta); assert.equal(h.read(), before); assert.equal(h.read().videoPageCounts.size, 0);

@@ -17,6 +17,15 @@ fn char_digit(byte: u8) -> Option<u32> {
     }
 }
 
+pub(crate) fn valid_positions(
+    mut positions: std::collections::BTreeMap<String, String>,
+) -> std::collections::BTreeMap<String, String> {
+    positions.retain(|_, p| {
+        p.bytes().all(|b| b.is_ascii_alphanumeric()) && p.bytes().any(|b| b != b'0')
+    });
+    positions
+}
+
 fn encode_fixed_4(val: u32) -> String {
     let mut buf = [b'0'; INITIAL_WIDTH];
     let mut v = val;

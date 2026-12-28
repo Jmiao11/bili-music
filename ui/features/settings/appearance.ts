@@ -16,7 +16,7 @@ import { readShuffleCollectionPrefs } from "../playback/playback-policy.ts";
 import { clearPlaybackNotice } from "../playback/playback-notice.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { choosePlaylistAndAdd } from "../library/library-ui.ts";
-import { advancePageWithinCurrentBv, clearPendingResume, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, holdPlaybackState, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
+import { advancePageWithinCurrentBv, clearPendingResume, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, holdPlaybackState, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, setRecoveryIntent, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import { cancelDynamicThemePreparation, prepareDynamicTheme, prepareImageTheme } from "./dynamic-background.ts";
 import { finishSettingsPanelTransition, prepareSettingsPanel, renderSettingsSnapshot } from "./settings-view.ts";
@@ -309,6 +309,8 @@ function getPlaybackCommands() {
     media: getPlaybackMedia, observe: readPlaybackMediaSnapshot, switchIntent: getQualitySwitchIntent,
     setSeeking: value => getPlaybackDisplayActions().setSeeking(value), syncPosition: syncMediaSessionPosition,
     syncPlaybackIntent: updatePlayPauseButton,
+    setRecoveryIntent,
+    waitingForNetwork: () => getPlaybackDisplaySnapshot().waitingForNetwork,
     diagnostic: (kind, message) => window.recordPlaybackDiag?.(kind, message),
     status: message => { setPlaybackStatus(message); },
   });
@@ -515,11 +517,7 @@ function setActiveView(view: string) {
 }
 
 function readAccentColor() {
-  try {
-    return normalizeSettingsAccent(readSettingsPreference(ACCENT_COLOR_KEY));
-  } catch {
-    return "pink";
-  }
+  return normalizeSettingsAccent(readSettingsPreference(ACCENT_COLOR_KEY));
 }
 
 function applyAccentColor(value: unknown, persist = true) { getSettingsActions().setAccent(value, root.dataset.theme, persist); }
@@ -874,6 +872,7 @@ installSettingsCallbacks({exportDiagnostics: async () => {
   }
 }});
 
+let importPendingRestart = false;
 installSettingsCallbacks({importData: async () => {
   const syncConfigured = getSettingsSnapshot().sync.configured;
   const queue = isAndroid() ? "" : "播放队列、";
@@ -882,7 +881,7 @@ installSettingsCallbacks({importData: async () => {
     : `导入会用所选备份覆盖当前的收藏、歌单、听歌记录、${queue}AI 配置与背景，且不可撤销。确定继续？`);
   if (!ok) return;
   getSettingsActions().setDataBusy("backupImport", true);
-  holdPlaybackState(true);
+  await holdPlaybackState(true);
   try {
     const result = await invokeAppearance("import_data");
     if (result) {
@@ -898,9 +897,11 @@ installSettingsCallbacks({importData: async () => {
     }
     getSettingsActions().setNotice("");
   } catch (error) {
-    getSettingsActions().setNotice(String(error));
+    const message = String(error);
+    if (message.includes("稍后会自动完成")) importPendingRestart = true;
+    getSettingsActions().setNotice(importPendingRestart ? `${message} 请重新打开应用。` : message);
   }
-  holdPlaybackState(false);
+  if (!importPendingRestart) holdPlaybackState(false);
   getSettingsActions().setDataBusy("backupImport", false);
 }});
 
@@ -1014,7 +1015,7 @@ initializeShortcutSettings();
 getSettingsActions().restoreAudioQuality();
 getSettingsActions().restoreLyricsPreferences();
 applyTheme(readSettingsPreference(THEME_KEY), false);
-applyVolume(localStorage.getItem(VOLUME_KEY), false);
+applyVolume(readSettingsPreference(VOLUME_KEY), false);
 initializeLoudnessNormalization();
 updateProgress(0);
 updatePlayPauseButton();

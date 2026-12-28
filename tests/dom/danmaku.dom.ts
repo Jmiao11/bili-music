@@ -1,3 +1,4 @@
+import { nextDomEventTurn } from "./event-turn.ts";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { playbackFixture, track } from "./playback-ui-fixture.ts";
@@ -72,4 +73,35 @@ test("遇到风控安静地停下，不再请求，也不碰声音", async t => 
   assert.equal(sound(), before);
   await h.press("#immersive-next-button"); await h.hear();
   assert.deepEqual(h.asked(), [11], "别的歌也不再请求");
+});
+
+test("旧弹幕请求悬挂时切歌并重新开启仍能加载", async t => {
+  const h = await player(t, async cid => cid === 11 ? new Promise<never>(() => {}) : line("第二首"));
+  await nextDomEventTurn();
+  await h.press("#immersive-danmaku-button");
+  assert.deepEqual(h.asked(), [11]);
+  await nextDomEventTurn();
+  await h.press("#immersive-next-button");
+  await h.hear();
+  await nextDomEventTurn();
+  await h.press("#immersive-danmaku-button");
+  await nextDomEventTurn();
+  await h.press("#immersive-danmaku-button");
+  assert.deepEqual(h.asked(), [11, 22]);
+  assert.deepEqual(h.items(), ["第二首"]);
+});
+
+test("弹幕超时后加载下一首，迟到的结果不覆盖当前歌曲", async t => {
+  const late = deferred();
+  const h = await player(t, async cid => cid === 11 ? late.promise : line("第二首"));
+  await nextDomEventTurn();
+  await h.press("#immersive-danmaku-button");
+  await nextDomEventTurn();
+  await h.press("#immersive-next-button");
+  await h.hear();
+  await h.advance(30_000);
+  assert.deepEqual(h.asked(), [11, 22]);
+  late.resolve(line("第一首"));
+  await h.microtasks();
+  assert.deepEqual(h.items(), ["第二首"]);
 });

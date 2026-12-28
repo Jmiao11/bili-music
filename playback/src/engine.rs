@@ -144,6 +144,8 @@ pub enum Event {
     Suppressed,
     Gain,
     Position,
+    NetworkAvailable,
+    OtherAudio,
     Retry,
 }
 
@@ -191,6 +193,11 @@ pub enum Effect {
         measure: bool,
     },
     TryNext,
+    DiscardCache {
+        bvid: String,
+        cid: u64,
+        audio_id: i64,
+    },
     Fetch {
         id: u64,
     },
@@ -280,9 +287,26 @@ struct Stream {
     available_audio_ids: Vec<i64>,
 }
 
+const OFFLINE_LIMIT_MS: u64 = 5 * 60_000;
+// 第 0 档只给网络回调。若回调来得太早，下一次心跳会补试。
+const RETRY_DELAYS: [u64; 5] = [2_000, 5_000, 15_000, 30_000, 60_000];
+
+#[derive(Clone, Debug)]
+struct NetworkWait {
+    since: u64,
+    last: u64,
+    step: usize,
+    notice_id: u64,
+    other_audio: Option<(u64, u64)>,
+}
+
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Engine {
+    #[serde(skip)]
+    elapsed: u64,
+    #[serde(skip)]
+    wait: Option<NetworkWait>,
     #[serde(skip)]
     stream: Stream,
     #[serde(skip)]
@@ -331,6 +355,10 @@ pub struct Engine {
     retry_pending: bool,
     #[serde(skip)]
     resuming: bool,
+    #[serde(skip)]
+    refreshed_http: bool,
+    #[serde(skip)]
+    pub(crate) online_only: bool,
     #[serde(skip)]
     failures: u8,
     #[serde(skip)]
@@ -425,8 +453,63 @@ impl Engine {
         false
     }
     pub fn heartbeat(&mut self, elapsed: u64) {
-        self.heartbeat =
-            (self.wanted && self.phase != Phase::Interrupted).then_some((elapsed, self.position));
+        self.heartbeat = (self.wanted && self.phase != Phase::Interrupted && self.wait.is_none())
+            .then_some((elapsed, self.position));
+    }
+    pub fn wait_deadline(&self) -> Option<u64> {
+        self.wait.as_ref().map(|w| w.since + OFFLINE_LIMIT_MS)
+    }
+    pub(crate) fn update_clock(&mut self, elapsed: u64, out: &mut Vec<Effect>) {
+        self.elapsed = elapsed;
+        if self.wait_deadline().is_some_and(|end| elapsed >= end) {
+            self.stop(Phase::Offline, out);
+            self.message(
+                if self.position == 0 {
+                    "音频源暂时连不上，已停在当前歌曲，点击播放重试。"
+                } else {
+                    "音频源暂时连不上，已保留播放进度，点击播放重试。"
+                },
+                true,
+            );
+        }
+    }
+    fn wait_for_network(&mut self, out: &mut Vec<Effect>) {
+        if self.wait.is_none() {
+            self.message("网络断开，恢复后会自动接着放。", true);
+            self.wait = Some(NetworkWait {
+                since: self.elapsed,
+                last: self.elapsed,
+                step: 1,
+                notice_id: self.notice_id,
+                other_audio: None,
+            });
+        }
+        self.token += 1;
+        self.loaded = false;
+        self.phase = Phase::Offline;
+        self.retry_pending = true;
+        out.push(Effect::Unload);
+    }
+    fn retry_offline(&mut self, out: &mut Vec<Effect>) {
+        if self.phase != Phase::Offline || !self.retry_pending {
+            return;
+        }
+        let wait = self.wait.as_mut().unwrap();
+        if self.elapsed.saturating_sub(wait.last) < RETRY_DELAYS[wait.step] {
+            return;
+        }
+        wait.last = self.elapsed;
+        wait.step = (wait.step + 1).min(RETRY_DELAYS.len() - 1);
+        self.resolve(out);
+    }
+    fn clear_wait(&mut self) {
+        if self
+            .wait
+            .take()
+            .is_some_and(|w| w.notice_id == self.notice_id)
+        {
+            self.notice = None;
+        }
     }
     pub fn snapshot(&self, at: u64) -> Value {
         json!({"state":self.state(at),"queue":self.queue,"pages":self.pages,"pagesBvid":if self.pages.is_empty(){""}else{self.bvid()}})
@@ -466,6 +549,9 @@ impl Engine {
     }
     fn account_changed(&mut self, out: &mut Vec<Effect>) {
         self.previous = None;
+        if self.phase == Phase::Offline && self.wanted && self.cid().is_some() {
+            self.retry_pending = true;
+        }
         if self.switching
             || (!self.loaded
                 && !self.retry_pending
@@ -483,7 +569,11 @@ impl Engine {
         self.stable_seconds = 0;
         self.resuming = false;
         if self.phase != Phase::Interrupted {
-            self.phase = Phase::Loading;
+            self.phase = if self.wait.is_some() {
+                Phase::Offline
+            } else {
+                Phase::Loading
+            };
         }
         self.wanted = true;
         self.retry_pending = false;
@@ -519,6 +609,9 @@ impl Engine {
         self.revision += 1;
         self.stream = Stream::default();
         self.position = 0;
+        self.clear_wait();
+        self.refreshed_http = false;
+        self.online_only = false;
         self.duration = 0;
         self.start = start;
 
@@ -631,6 +724,8 @@ impl Engine {
         }
     }
     fn stop(&mut self, phase: Phase, out: &mut Vec<Effect>) {
+        self.wait = None;
+        self.online_only = false;
         self.switching = false;
         self.previous = None;
         self.stream = Stream::default();
@@ -647,6 +742,7 @@ impl Engine {
         if !self.wanted {
             return;
         }
+        self.clear_wait();
         self.stable_seconds = 0;
         if self.loaded {
             self.ended_while_interrupted = false;
@@ -658,12 +754,22 @@ impl Engine {
         }
     }
     fn play(&mut self, out: &mut Vec<Effect>) {
-        if self.wanted || self.queue.current_index < 0 {
+        if (self.wanted && self.phase != Phase::Offline) || self.queue.current_index < 0 {
             return;
         }
         self.wanted = true;
         self.retries = 0;
         self.failures = 0;
+        self.refreshed_http = false;
+        if let Some(wait) = &mut self.wait {
+            wait.since = self.elapsed;
+            wait.last = self.elapsed;
+            wait.step = 1;
+            if self.retry_pending && wait.other_audio.is_none() {
+                self.resolve(out);
+            }
+            return;
+        }
         self.notice = None;
         if self.loaded {
             self.resuming = true;
@@ -679,6 +785,7 @@ impl Engine {
             out.push(Effect::Unload);
         }
         self.loaded = true;
+        self.online_only = false;
         let play = self.wanted && self.phase != Phase::Interrupted;
         if play {
             self.phase = Phase::Buffering;
@@ -693,9 +800,26 @@ impl Engine {
     }
     fn fail(&mut self, class: Failure, random: &mut dyn FnMut() -> f64, out: &mut Vec<Effect>) {
         self.switching = false;
-        if self.loaded && class == Failure::Decode && self.stream.audio_id == Some(HIRES_AUDIO_ID) {
-            self.hires_unsupported = true;
-            self.message("设备无法解码 Hi-Res，已改用 AAC", false);
+        let broken_file =
+            self.loaded && self.stream.url.starts_with("file://") && class == Failure::CacheFile;
+        if broken_file {
+            out.push(Effect::DiscardCache {
+                bvid: self.bvid().into(),
+                cid: self.cid().unwrap(),
+                audio_id: self.stream.audio_id.unwrap(),
+            });
+        }
+        if (broken_file && self.previous.is_none())
+            || (self.loaded
+                && class == Failure::Decode
+                && self.stream.audio_id == Some(HIRES_AUDIO_ID))
+        {
+            if broken_file {
+                self.online_only = true;
+            } else {
+                self.hires_unsupported = true;
+                self.message("设备无法解码 Hi-Res，已改用 AAC", false);
+            }
             let wanted = self.wanted;
             self.resolve(out);
             self.wanted = wanted;
@@ -725,14 +849,25 @@ impl Engine {
             out.push(Effect::Unload);
         } else if !self.wanted || self.phase == Phase::Interrupted {
             self.stop(Phase::Paused, out);
-        } else if self.loaded && class == Failure::Http && self.resuming {
+        } else if self.loaded
+            && class == Failure::Http
+            && (self.resuming || self.played)
+            && !self.refreshed_http
+        {
+            self.refreshed_http = true;
             self.resolve(out);
         } else if self.loaded && !self.played && matches!(class, Failure::Http | Failure::Network) {
             self.loaded = false;
             self.token += 1;
-            self.phase = Phase::Loading;
+            self.phase = if self.wait.is_some() {
+                Phase::Offline
+            } else {
+                Phase::Loading
+            };
             out.push(Effect::Unload);
             out.push(Effect::TryNext);
+        } else if class == Failure::Network && self.wait.is_some() {
+            self.wait_for_network(out);
         } else if self.retries < 2 && self.played && class == Failure::Network {
             self.retries += 1;
             self.retry_pending = true;
@@ -742,15 +877,7 @@ impl Engine {
             out.push(Effect::Unload);
             out.push(Effect::ScheduleRetry { token: self.token });
         } else if class == Failure::Network {
-            self.message(
-                if self.position == 0 {
-                    "音频源暂时连不上，已停在当前歌曲，点击播放重试。"
-                } else {
-                    "音频源暂时连不上，已保留播放进度，点击播放重试。"
-                },
-                true,
-            );
-            self.stop(Phase::Offline, out);
+            self.wait_for_network(out);
         } else if self.played || matches!(class, Failure::Other | Failure::Decode) {
             self.message("播放中断，请稍后重试", true);
             self.stop(Phase::Failed, out);
@@ -984,6 +1111,7 @@ impl Engine {
         use Command::*;
         match cmd {
             Dismiss => {
+                self.clear_wait();
                 self.stop(Phase::Paused, out);
                 self.position = 0;
                 self.played = false;
@@ -1267,6 +1395,9 @@ impl Engine {
                 self.switching = false;
                 self.message("切换音质失败，继续使用当前音质", false);
             }
+            Resolved { .. } if self.wait.as_ref().is_some_and(|w| w.other_audio.is_some()) => {
+                self.wait_for_network(out);
+            }
             Resolved {
                 url,
                 measured_lufs,
@@ -1291,6 +1422,7 @@ impl Engine {
             }
             Ready => self.previous = None,
             Playing if self.wanted && self.phase != Phase::Interrupted => {
+                self.clear_wait();
                 self.previous = None;
                 self.phase = Phase::Playing;
                 if !self.played {
@@ -1316,6 +1448,13 @@ impl Engine {
             }
             Suppressed if self.wanted => {
                 self.stable_seconds = 0;
+                if let Some(wait) = &mut self.wait {
+                    wait.other_audio = None;
+                    self.token += 1;
+                    self.loaded = false;
+                    self.retry_pending = true;
+                    out.push(Effect::Unload);
+                }
                 self.phase = Phase::Interrupted;
                 out.push(Effect::Pause);
             }
@@ -1324,6 +1463,10 @@ impl Engine {
                     self.phase = Phase::Loading;
                     self.advance(true, false, false, random, out);
                 } else if self.retry_pending {
+                    if let Some(wait) = &mut self.wait {
+                        wait.other_audio = None;
+                        wait.last = self.elapsed;
+                    }
                     self.phase = Phase::Loading;
                     self.resolve(out);
                 } else if self.loaded {
@@ -1335,12 +1478,36 @@ impl Engine {
                 }
             }
             Error { class } => self.fail(class, random, out),
+            NetworkAvailable if self.phase == Phase::Offline && self.wanted => {
+                let wait = self.wait.as_mut().unwrap();
+                wait.step = 0;
+                if wait.other_audio.is_none() {
+                    self.retry_offline(out);
+                }
+            }
+            Position if self.phase == Phase::Offline && self.wanted => {
+                self.wait.as_mut().unwrap().other_audio = None;
+                self.retry_offline(out);
+            }
+            OtherAudio if self.phase == Phase::Offline && self.wanted => {
+                let wait = self.wait.as_mut().unwrap();
+                // 冻结期间没有心跳，不能算作连续出声。
+                let since = wait
+                    .other_audio
+                    .filter(|(_, last)| self.elapsed.saturating_sub(*last) <= 1500)
+                    .map_or(self.elapsed, |(start, _)| start);
+                wait.other_audio = Some((since, self.elapsed));
+                if self.elapsed.saturating_sub(since) >= 5000 {
+                    self.pause(out);
+                }
+            }
             Retry if self.phase == Phase::Loading && self.retry_pending => self.resolve(out),
             Position if self.phase == Phase::Playing => {
                 self.stable_seconds = self.stable_seconds.saturating_add(1);
                 if self.stable_seconds >= 30 {
                     self.retries = 0;
                     self.resuming = false;
+                    self.refreshed_http = false;
                 }
             }
             _ => {}
@@ -2124,6 +2291,115 @@ mod tests {
             let mut e = playlist();
             event(&mut e, Event::Error { class });
             assert_eq!((e.phase, e.queue.current_index), (phase, 0));
+        }
+    }
+    #[test]
+    fn expired_url_while_seeking_reloads_once() {
+        let mut e = playlist();
+        pages(&mut e);
+        playing(&mut e);
+        for _ in 0..60 {
+            event(&mut e, Event::Position);
+        }
+        e.handle(Input::Command(Command::Seek {
+            position_ms: 90_000,
+        }));
+        let out = error(&mut e, Failure::Http);
+        assert!(
+            out.iter()
+                .any(|fx| matches!(fx, Effect::Resolve { cid: Some(1), .. })),
+            "{:?} {:?}",
+            e.phase,
+            e.notice
+        );
+        assert_eq!((e.position, e.wanted), (90_000, true));
+        playing(&mut e);
+        for _ in 0..30 {
+            event(&mut e, Event::Position);
+        }
+        assert!(error(&mut e, Failure::Http)
+            .iter()
+            .any(|fx| matches!(fx, Effect::Resolve { .. })));
+        playing(&mut e);
+        error(&mut e, Failure::Http);
+        assert!(!e.wanted);
+    }
+    #[test]
+    fn replay_after_a_second_long_pause_refreshes_again() {
+        let mut e = playlist();
+        pages(&mut e);
+        playing(&mut e);
+        for _ in 0..2 {
+            event(&mut e, Event::Paused);
+            e.handle(Input::Command(Command::Play));
+            assert!(error(&mut e, Failure::Http)
+                .iter()
+                .any(|fx| matches!(fx, Effect::Resolve { .. })));
+            playing(&mut e);
+            for _ in 0..10 {
+                event(&mut e, Event::Position);
+            }
+        }
+    }
+
+    #[test]
+    fn device_failures_keep_the_cached_file() {
+        for class in [Failure::Decode, Failure::Other] {
+            let mut e = playlist();
+            pages(&mut e);
+            event(
+                &mut e,
+                Event::Resolved {
+                    url: "file:///cache/test.m4a".into(),
+                    measured_lufs: None,
+                    audio_id: Some(30280),
+                    available_audio_ids: vec![30280],
+                },
+            );
+            let out = error(&mut e, class);
+            assert!(!out
+                .iter()
+                .any(|fx| matches!(fx, Effect::DiscardCache { .. })));
+            assert!(!e.wanted);
+        }
+    }
+
+    #[test]
+    fn broken_cache_file_falls_back_online() {
+        for class in [Failure::Decode, Failure::Other] {
+            let mut e = playlist();
+            pages(&mut e);
+            event(
+                &mut e,
+                Event::Resolved {
+                    url: "file:///cache/0123456789abcdef.m4a".into(),
+                    measured_lufs: None,
+                    audio_id: Some(30280),
+                    available_audio_ids: vec![30280],
+                },
+            );
+            e.position = 12345;
+            let out = error(&mut e, Failure::CacheFile);
+            assert!(matches!(
+                out[0],
+                Effect::DiscardCache {
+                    cid: 1,
+                    audio_id: 30280,
+                    ..
+                }
+            ));
+            assert!(e.online_only);
+            assert!(
+                out.iter().any(|fx| matches!(fx, Effect::Resolve { .. })),
+                "{:?} {:?}",
+                e.phase,
+                e.notice
+            );
+            playing(&mut e);
+            assert_eq!(e.position, 12345);
+            assert!(!e.online_only);
+            error(&mut e, class);
+            assert!(!e.wanted);
         }
     }
 }

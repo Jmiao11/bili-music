@@ -670,6 +670,28 @@ for (const android of [true, false]) test((android ? "安卓竖屏" : "电脑版
   assert.ok(!h.calls.some(call => call.command === "interaction_write"));
 });
 
+test("投币上限为零时提示无法继续投币", async t => {
+  const h = await fixture({ playback: true });
+  t.after(h.dispose);
+  h.reply(async command => {
+    if (command === "interaction_video") return { aid: "123", uid: "98", name: "作者", limit: 0 };
+    if (command === "interaction_status") return { coins: 0, liked: false, saved: false, following: false };
+    if (command === "interaction_balance") return 8;
+    return responses()(command);
+  });
+  const { playbackDisplay: display, account } = h.store.actions;
+  account.applyView(vipView());
+  display.setCurrentTrack({ ...track(1), hasCurrent: true }, track(1));
+  display.showImmersive();
+  display.setImmersiveOpen(true);
+  await h.microtasks();
+  await h.fire(h.doc.querySelector<HTMLButtonElement>(".bili-actions button:nth-child(2)")!, "click");
+  await h.microtasks();
+  const dialog = h.doc.querySelector("#interaction-dialog")!;
+  assert.match(dialog.textContent!, /此视频已无法继续投币/);
+  assert.equal(dialog.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled, true);
+});
+
 test("visible interaction targets, folder delta, comment replies and time links stay bound to the current video", async t => {
   const h = await playbackFixture();
   t.after(h.dispose);

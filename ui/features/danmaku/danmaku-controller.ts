@@ -12,7 +12,8 @@ const MAX_KEPT_ITEMS = 150_000;
 const update = (patch: Partial<DanmakuSnapshot>) => readApplicationStore().actions.danmaku.update(patch);
 /** 每个分 P 只取一次。null 是取过但没有结果，这次打开期间不再取。 */
 const fetched = new Map<number, DanmakuSnapshot["items"] | null>();
-let danmakuCid = 0, danmakuBusy = false, danmakuBlocked = false;
+let danmakuCid = 0, danmakuBlocked = false, requestVersion = 0;
+let requestTimer: number | null = null;
 
 function currentCid({ playbackQueue, playbackSession }: ApplicationSnapshot): number {
   return activeQueueTrack(playbackQueue) ? playbackSession.currentPages[playbackQueue.currentPageIndex]?.cid ?? 0 : 0;
@@ -30,16 +31,27 @@ function keep(cid: number, items: DanmakuSnapshot["items"] | null): void {
 }
 
 async function load(cid: number): Promise<void> {
-  danmakuBusy = true;
+  const version = ++requestVersion;
+  requestTimer = window.setTimeout(() => {
+    requestVersion++;
+    requestTimer = null;
+    keep(cid, null);
+    reconcile();
+  }, 30_000);
   try {
-    keep(cid, await invoke("get_danmaku", { cid }));
+    const items = await invoke("get_danmaku", { cid });
+    if (version === requestVersion) keep(cid, items);
   } catch (error) {
+    if (version !== requestVersion) return;
     // 取不到就安静地不显示。遇到风控这次打开期间都不再请求，关掉再打开才会再试。
     keep(cid, null);
     if (/HTTP 412|restricted response|v_voucher|code -(?:412|352)\b/.test(String(error))) danmakuBlocked = true;
   } finally {
-    danmakuBusy = false;
-    reconcile();
+    if (version === requestVersion) {
+      window.clearTimeout(requestTimer);
+      requestTimer = null;
+      reconcile();
+    }
   }
 }
 
@@ -54,7 +66,7 @@ function reconcile(): void {
   if (!danmaku.enabled || !cid || !playbackDisplay.presentation.immersiveOpen || !video.windowShown || !heard(state)) return;
   const known = fetched.get(cid);
   if (known) update({ items: known });
-  else if (known === undefined && video.online && !danmakuBusy && !danmakuBlocked) void load(cid);
+  else if (known === undefined && video.online && requestTimer === null && !danmakuBlocked) void load(cid);
 }
 
 function save(): void {
@@ -68,6 +80,10 @@ function initializeDanmaku(): void {
       if (!enabled) {
         danmakuBlocked = false;
         for (const [cid, items] of fetched) if (!items) fetched.delete(cid);
+      } else if (requestTimer !== null) {
+        requestVersion++;
+        window.clearTimeout(requestTimer);
+        requestTimer = null;
       }
       // 全屏时开关在菜单里，关了还能马上再打开。
       update({ enabled: !enabled, menu: menu && stage.tier === "full" });

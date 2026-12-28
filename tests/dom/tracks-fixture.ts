@@ -36,7 +36,7 @@ type Modules = {
   nodes: import("./application-nodes.ts").ApplicationNodes & { status: HTMLParagraphElement }; store: Store; appearance: { setNormalizationGain(gain: unknown): void };
 };
 
-async function fixture(options: { /** 按安卓系统启动，和宽度无关。 */ android?: boolean; /** 窗口宽度，不传就是桌面。 */ innerWidth?: number; coverCounters?: boolean; queueLifecycle?: boolean; queueCounters?: boolean; updateReply?: Promise<unknown>; trackColumns?: string; nativeWrites?: boolean; homeSpy?: boolean; saved?: string; searchState?: CommandContract.SavedSearchState; draft?: string; legacySortTabs?: boolean; playback?: boolean; lyrics?: boolean; settingsPrivacy?: boolean; displayCounters?: boolean; shortcutReply?: Promise<unknown>; normalizationFailure?: boolean; rootRenderProbe?: RootRenderProbe; initialSync?: CommandContract.SyncConfigView } = {}) {
+async function fixture(options: { /** 按安卓系统启动，和宽度无关。 */ android?: boolean; /** 窗口宽度，不传就是桌面。 */ innerWidth?: number; coverCounters?: boolean; queueLifecycle?: boolean; queueCounters?: boolean; updateReply?: Promise<unknown>; trackColumns?: string; nativeWrites?: boolean; homeSpy?: boolean; saved?: string; searchState?: CommandContract.SavedSearchState; draft?: string; legacySortTabs?: boolean; playback?: boolean; lyrics?: boolean; settingsPrivacy?: boolean; displayCounters?: boolean; shortcutReply?: Promise<unknown>; normalizationFailure?: boolean; rootRenderProbe?: RootRenderProbe; initialSync?: CommandContract.SyncConfigView; epoch?: number } = {}) {
   const project = path.resolve(import.meta.dirname, "../.."), source = path.join(project, "ui");
   const tracked = execFileSync("git", ["ls-files", "-z", "--", "ui"], { cwd: project, encoding: "utf8" }).split("\0").filter(Boolean);
   const renderCounts: Record<string, number> = { TrackList: 0, TrackRow: 0, PlaylistList: 0 };
@@ -88,7 +88,7 @@ async function fixture(options: { /** 按安卓系统启动，和宽度无关。
   const mutations: MutationObserver[] = [];
   class NativeMutationObserver extends window.MutationObserver { constructor(callback: MutationCallback) { super(callback); mutations.push(this); } }
   let serial = 0, now = 0;
-  const epoch = Date.now();
+  const epoch = options.epoch ?? Date.now();
   Object.defineProperty(window,"Date",{value:class extends Date { static override now() { return epoch+now; } }});
   const played: unknown[][] = [];
   let queueUpdates = 0;

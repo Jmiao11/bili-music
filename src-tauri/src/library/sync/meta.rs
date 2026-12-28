@@ -147,7 +147,7 @@ pub fn normalize_timestamp_str(raw: &str) -> String {
 
 pub(crate) fn next_clock_value(now_ms: u64, current_clock: u64) -> u64 {
     let valid_clock = validate_ts_ms(current_clock).unwrap_or(0);
-    now_ms.max(valid_clock.saturating_add(1))
+    validate_ts_ms(now_ms).unwrap_or(0).max(valid_clock + 1)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -202,6 +202,17 @@ impl SyncMetaFile {
         self.tick_at(now_millis_u64())
     }
 
+    pub(crate) fn checked_tick_at(&mut self, now_ms: u64) -> Result<u64, String> {
+        let next = next_clock_value(now_ms, self.clock);
+        self.clock =
+            validate_ts_ms(next).ok_or("无法生成有效的资料修改时间，请检查系统日期和同步时钟。")?;
+        Ok(next)
+    }
+
+    pub(crate) fn checked_tick(&mut self) -> Result<u64, String> {
+        self.checked_tick_at(now_millis_u64())
+    }
+
     /// 仅当时间戳在有效范围 [2015-01-01, 2100-01-01) 内时才推进 clock。
     pub(crate) fn advance_clock(&mut self, ts: u64) {
         if let Some(valid) = validate_ts_ms(ts) {
@@ -233,6 +244,28 @@ pub(crate) fn sync_meta_path_beside(data_path: &Path) -> PathBuf {
 
 pub(crate) fn read_sync_meta_at(guard: &StorageGuard, path: &Path) -> Result<SyncMetaFile, String> {
     read_json_or_default(guard, path)
+}
+
+pub(crate) fn commit_with_meta(
+    guard: &StorageGuard,
+    path: &Path,
+    bytes: Vec<u8>,
+    meta: &SyncMetaFile,
+) -> Result<(), String> {
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("资料文件名无效。")?;
+    let files = [
+        (name.to_owned(), bytes),
+        (
+            SYNC_META_FILE.to_owned(),
+            serde_json::to_vec(meta).map_err(|_| "无法编码同步记录。")?,
+        ),
+    ];
+    crate::storage::staged_commit(guard, path.parent().unwrap(), &files)?;
+    notify_library_dirty();
+    Ok(())
 }
 
 pub(crate) fn write_sync_meta_at(

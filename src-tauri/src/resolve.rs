@@ -236,6 +236,30 @@ impl PrepareDependencies for RealPrepareDependencies {
     }
 }
 
+// 接口暂时不可用时停在当前歌曲，不能让 yt-dlp 的通用退出码覆盖原因。
+fn api_outage(error: &str) -> bool {
+    [
+        "Bilibili view returned HTTP ",
+        "Bilibili playurl returned HTTP ",
+        "Bilibili rejected the WBI key request with HTTP ",
+    ]
+    .iter()
+    .any(|prefix| {
+        error.strip_prefix(prefix).is_some_and(|status| {
+            status.starts_with('5') || status.starts_with("412") || status.starts_with("429")
+        })
+    }) || [
+        "invalid Bilibili view response",
+        "invalid Bilibili playurl response",
+        "invalid WBI key response",
+        "WBI key response has no data",
+        "failed to fetch WBI keys: HTTP 5",
+        "Bilibili rejected the refreshed WBI signature",
+    ]
+    .iter()
+    .any(|prefix| error.starts_with(prefix))
+}
+
 // 断网或访问受限，与视频本身无关；前端对应的判断在 playback-policy.ts 的 environmentFailure。
 fn environment_failure(error: &str) -> bool {
     [
@@ -393,7 +417,7 @@ async fn prepare_audio_with_dependencies(
                         {
                             return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
                         }
-                        if guest_error == crate::guest_playurl::PLAYURL_RESTRICTED || guest_error == "Bilibili playurl returned HTTP 412" {
+                        if api_outage(&guest_error) {
                             return Err(guest_error);
                         }
                         log_failure!(
@@ -1129,6 +1153,27 @@ mod prepare_tests {
             let response = prepare(&state, &dependencies).await.unwrap();
             assert_eq!(dependencies.calls(), ["cache", "guest", "yt-dlp"]);
             assert_remote_response(&state, response).await;
+        });
+    }
+
+    #[test]
+    fn api_outages_do_not_turn_into_ytdlp_business_errors() {
+        tauri::async_runtime::block_on(async {
+            for reason in [
+                "Bilibili view returned HTTP 503 Service Unavailable",
+                "Bilibili playurl returned HTTP 429 Too Many Requests",
+                "invalid WBI key response: empty",
+                "Bilibili rejected the refreshed WBI signature: code -403",
+            ] {
+                let state = app_state(StreamSource::Auto);
+                let dependencies = FakeDependencies::new();
+                *dependencies.guest_result.lock().unwrap() = Some(Err(reason.into()));
+                assert_eq!(
+                    prepare(&state, &dependencies).await.err().as_deref(),
+                    Some(reason)
+                );
+                assert_eq!(dependencies.calls(), ["cache", "guest"]);
+            }
         });
     }
 

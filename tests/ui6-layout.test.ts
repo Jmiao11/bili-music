@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "./helpers/module-syntax.ts";
 import { TRACK_COLUMN_DEFAULTS, TRACK_COLUMN_LIMITS, TRACK_COLUMNS_KEY, parseTrackColumnWidths, resizeTrackColumn } from "../ui/features/tracks/track-column-state.ts";
 import { effectiveImageMask } from "../ui/features/settings/dynamic-background.ts";
+import { spotlightActions } from "../ui/features/home/discover-content.ts";
 import { touchMedia, touchSelector } from "../ui/platform/touch-styles.ts";
 
 test("long lists skip offscreen row painting without containing focus rings or insertion lines", () => {
@@ -154,6 +155,44 @@ test("list rows overlay hover actions on the title and never on another column",
   assert.match(css,/\.track-row:is\(:hover, :focus-within\) \.track-action \{ opacity: 1; \}/);
   assert.match(css,/\.track-row:is\(:hover, :focus-within\) \.track-title-cell \{ padding-inline-end: calc\(2 \* var\(--ds-control-sm\) \+ var\(--ds-space-1\)\); \}/);
 });
+test("今日精选按文字区收起加入和喜欢，播放与更多始终完整可见", () => {
+  for (const [width, play, icon, gap, margin, expected] of [
+    [91, 44, 44, 0, 0, 2], [107, 44, 44, 0, 0, 2], [122, 44, 44, 0, 0, 2],
+    [132, 44, 44, 0, 0, 3], [176, 80, 44, 2, 4, 3],
+    [124, 80, 34, 2, 4, 2], [198, 80, 34, 2, 4, 4], [198, 90, 34, 2, 4, 3],
+  ]) {
+    const count = spotlightActions(width, play, icon, gap, margin);
+    assert.equal(count, expected);
+    let right = play + margin;
+    for (const shown of [count >= 3, count === 4, true]) if (shown) {
+      right += gap + icon;
+      assert.ok(right <= width);
+    }
+  }
+});
+
+test("今日精选的歌手和时长随字号保留一行，换行的标签仍隐藏", () => {
+  const home = readFileSync(new URL("../ui/styles/home.css", import.meta.url), "utf8");
+  const facts = home.match(/\.home-spotlight-facts \{([^}]+)\}/)?.[1] ?? "";
+  assert.match(facts, /height: 1lh;/);
+  assert.match(facts, /flex-wrap: wrap;/);
+  assert.match(facts, /overflow: hidden;/);
+});
+
+test("队列分段标题保留虚拟列表的半行高度，避免二次放大行高", () => {
+  const queue = readFileSync(new URL("../ui/styles/queue.css", import.meta.url), "utf8");
+  const section = queue.match(/\.queue-section \{([^}]+)\}/)?.[1] ?? "";
+  assert.match(section, /height: var\(--queue-half\);/);
+  assert.match(section, /line-height: calc\(var\(--queue-half\) \/ var\(--text-scale, 1\)\);/);
+});
+
+test("即时搜索的历史按钮和横屏平板歌单行能随文字长高", () => {
+  const search = readFileSync(new URL("../ui/styles/search.css", import.meta.url), "utf8");
+  const tablet = readFileSync(new URL("../ui/styles/tablet.css", import.meta.url), "utf8");
+  assert.match(search, /\.header-preview-chips button \{[^}]*min-height: 24px;/);
+  assert.match(tablet, /#sidebar \.sidebar-playlist \{[^}]*height: auto;[^}]*min-height: calc\(var\(--ds-touch\) \+ var\(--ds-space-1\)\);/);
+});
+
 test("悬浮播放栏优先保证歌曲信息宽度，主滚动区末项可完整滚动到渐隐与播放栏上方", () => {
   const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
   const shell = read("../ui/styles/shell.css"), css = read("../ui/styles.css");
@@ -216,6 +255,8 @@ test("横屏启动时尚未加载的样式表也按各自的触屏分界换算",
 });
 
 test("phone layout uses four tabs, one stylesheet and tokens for touch sizes", () => {
+  const touch = readFileSync(new URL("../ui/styles/touch.css", import.meta.url), "utf8");
+  assert.match(touch, /&\.is-folded \{(?:[^{}]|\{[^{}]*\})*?& \.immersive-keys \{[^}]*position: relative;/, "折叠时播放按钮应在歌名区的透明留白之上");
   const mobile = readFileSync(new URL("../ui/styles/mobile.css", import.meta.url), "utf8");
   assert.match(mobile, /\.mobile-tabs \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
   assert.match(mobile, /--safe-top: env\(safe-area-inset-top, 0px\);\s*--safe-bottom: env\(safe-area-inset-bottom, 0px\);/);

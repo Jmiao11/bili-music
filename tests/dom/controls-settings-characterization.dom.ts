@@ -146,6 +146,73 @@ test("controls real DOM import cancel is confirmed while clearing search history
   assert.equal(h.node<HTMLButtonElement>("export-data-button").disabled, false);
 });
 
+test("backup import waits for the active clear and replaces the dropped clear once on cancel", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose);
+  h.window.confirm = () => true;
+  let release!: () => void;
+  const clearing = new Promise<void>(resolve => { release = resolve; });
+  h.reply(async command => {
+    if (command === "clear_playback_state") return clearing;
+    if (command === "import_data") return null;
+    return settingsReply(command);
+  });
+  h.core.savePlaybackState();
+  h.core.savePlaybackState();
+  const order = () => h.calls.filter(call => ["clear_playback_state", "import_data"].includes(call.command)).map(call => call.command);
+  await h.fire(h.node("import-data-button"), "click");
+  assert.deepEqual(order(), ["clear_playback_state"]);
+  release();
+  await h.microtasks();
+  assert.deepEqual(order(), ["clear_playback_state", "import_data", "clear_playback_state"]);
+  await h.fire(h.node("import-data-button"), "click");
+  assert.deepEqual(order(), ["clear_playback_state", "import_data", "clear_playback_state", "import_data"]);
+});
+
+test("R02 待自动完成的备份导入不会补存旧队列或在关窗时覆盖它", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose);
+  h.window.confirm = () => true;
+  h.store.actions.playbackQueue.replaceQueue([{ bvid: "BV1xx411c7mD", title: "旧队列", uploader: "作者", thumbnailUrl: "", durationSeconds: 60 }]);
+  h.reply(async command => {
+    if (command !== "import_data") return settingsReply(command);
+    h.core.savePlaybackState();
+    throw "已保留提交记录，稍后会自动完成：写入失败";
+  });
+  await h.fire(h.node("import-data-button"), "click");
+  h.core.savePlaybackState();
+  h.core.savePlaybackStateOnUnload();
+  await h.microtasks();
+  assert.equal(h.calls.some(call => /^(save|clear)_playback_state$/.test(call.command)), false);
+  assert.match(h.node("appearance-status").textContent!, /重新打开应用/);
+});
+
+test("failed backup import saves only the latest queue when writes were held", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose);
+  h.window.confirm = () => true;
+  let writtenDuringImport = false;
+  h.reply(async command => {
+    if (command !== "import_data") return settingsReply(command);
+    h.core.savePlaybackState();
+    h.store.actions.playbackQueue.replaceQueue([{ bvid: "BV1xx411c7mD", title: "新队列", uploader: "作者", thumbnailUrl: "", durationSeconds: 60 }]);
+    h.core.savePlaybackState();
+    writtenDuringImport = h.calls.some(call => /^(save|clear)_playback_state$/.test(call.command));
+    throw new Error("导入失败");
+  });
+  await h.fire(h.node("import-data-button"), "click");
+  assert.equal(writtenDuringImport, false);
+  const writes = h.calls.filter(call => /^(save|clear)_playback_state$/.test(call.command));
+  assert.deepEqual(writes.map(call => call.command), ["save_playback_state"]);
+  assert.equal((writes[0].args.state as CommandContract.PlaybackState).queue[0].bvid, "BV1xx411c7mD");
+});
+
+test("cancelled backup import without missed writes leaves the queue file alone", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose);
+  h.window.confirm = () => true;
+  h.reply(async command => command === "import_data" ? null : settingsReply(command));
+  await h.fire(h.node("import-data-button"), "click");
+  assert.equal(h.calls.filter(call => call.command === "import_data").length, 1);
+  assert.equal(h.calls.some(call => /^(save|clear)_playback_state$/.test(call.command)), false);
+});
+
 test("controls real DOM import keeps the restored playback state from being overwritten on reload", async t => {
   const h = await controlsSettingsFixture(); t.after(h.dispose);
   let prompt = "", restored: string | null = null, duringImport = () => {};

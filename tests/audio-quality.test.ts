@@ -7,6 +7,7 @@ import { createApplicationStore } from "../ui/store/app-state.ts";
 import { createControllerContext } from "./helpers/controller-context.ts";
 import { sourceSlice } from "./helpers/source-slice.ts";
 import { shouldRecoverAudio } from "../ui/features/playback/playback-policy.ts";
+import { createMediaAdapter } from "../ui/platform/media-adapter.ts";
 
 test("audio quality defaults, restores and persists only its own preference without changing active media", () => {
   const values = new Map<string, string>();
@@ -122,7 +123,7 @@ function qualityFixture({ audioId = 30280 as number | null, fallback = false } =
   });
   Object.defineProperty(audio, "currentSrc", { get: () => audio.src });
   const context = createControllerContext({
-    audio, Event, DOMException, HTMLMediaElement: { HAVE_METADATA: 1 }, MAX_AUDIO_RECOVERIES: 2,
+    audio, Event, DOMException, createMediaAdapter, HTMLMediaElement: { HAVE_METADATA: 1 }, MAX_AUDIO_RECOVERIES: 2,
     playerState: { requestVersion: 7, activeAudioVersion: 7, activeAudioUrl: oldUrl, audioActivatedAt: 0, currentIndex: 0, queue: [{ bvid: "BV1xx411c7mD" }] },
     recoveryVersion: 7, recoveryAttempts: 1, playingAudioVersion: 7,
     playRecordedForCurrentTrack: true, cacheRequestedForCurrentTrack: true, loudnessAnalyzedForCurrentTrack: true,
@@ -319,6 +320,18 @@ for (const restored of [true, false]) {
     assert.equal(h.store.getState().playbackSession.recoveryAttempts, 1);
   });
 }
+
+test("audit: late metadata after both quality timeouts does not lose the paused position", async () => {
+  const h = qualityFixture();
+  const position = h.audio.currentTime;
+  const switching = h.choose("64k");
+  h.calls[0].resolve(qualityInfo(30216)); await h.flush();
+  h.expire(); await h.flush();
+  h.expire(); await switching;
+  h.metadata();
+  await h.toggle();
+  assert.equal(h.audio.currentTime, position);
+});
 
 test("a newer switch takes over a handoff that times out without inheriting its failure notice", async () => {
   const h = qualityFixture();

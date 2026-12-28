@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -30,6 +31,8 @@ internal val remoteCommand = SessionCommand("playback.remote", Bundle.EMPTY)
 internal val cacheCommand = SessionCommand("playback.cache", Bundle.EMPTY)
 internal val snapshotCommand = SessionCommand("playback.snapshot", Bundle.EMPTY)
 internal val stateCommand = SessionCommand("playback.state", Bundle.EMPTY)
+internal val hiddenCommand = SessionCommand("playback.hidden", Bundle.EMPTY)
+private const val TIMEOUT_MS = 10_000L
 
 // Binder 的 1 MiB 还要装下 Media3 的事务头。
 internal fun pack(text: String): Bundle? {
@@ -50,10 +53,12 @@ class WatchArgs {
 @UnstableApi
 @TauriPlugin
 class PlaybackPlugin(private val host: Activity) : Plugin(host) {
-  private var connection: ListenableFuture<MediaController>? = null
+  private val main = Handler(host.mainLooper)
+  private var connection: Connection? = null
+  private var bound: MediaController? = null
   private var channel: Channel? = null
   private var visible = false
-  private var pending: JSObject? = null
+  private var cachePending = false
 
   // 后台不唤醒 WebView 查歌词和刷新资料。回前台只补最新状态，日志按序号统一归并。
   init {
@@ -61,29 +66,38 @@ class PlaybackPlugin(private val host: Activity) : Plugin(host) {
       (host as AppCompatActivity).lifecycle.addObserver(object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
           visible = true
-          if (connection == null && channel != null) connectService()
-          else pending?.let { channel?.send(it) }
-          pending = null
+          if (channel != null || connection != null) connectService()
         }
 
-        override fun onStop(owner: LifecycleOwner) { visible = false }
+        override fun onStop(owner: LifecycleOwner) {
+          visible = false
+          bound?.sendCustomCommand(hiddenCommand, Bundle.EMPTY)
+        }
       })
     }
   }
 
-  private val listener: MediaController.Listener = object : MediaController.Listener {
+  private inner class Connection : MediaController.Listener {
+    val future = MediaController.Builder(host, SessionToken(host, ComponentName(host, PlaybackService::class.java)))
+      .setConnectionHints(Bundle().apply { putBoolean("hidden", !visible) })
+      .setListener(this).buildAsync()
+
     override fun onCustomCommand(controller: MediaController, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
       if (command == stateCommand) {
         val state = JSObject(args.getString("state")!!)
-        if (visible) channel?.send(state) else {
-          if (pending?.optBoolean("cacheUpdated") == true) state.put("cacheUpdated", true)
-          pending = state
+        if (state.optBoolean("cacheUpdated")) cachePending = true
+        if (visible && connection === this && channel != null) {
+          if (cachePending) state.put("cacheUpdated", true)
+          channel?.send(state)
+          cachePending = false
         }
       }
       return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
     }
 
     override fun onDisconnected(controller: MediaController) {
+      if (bound === controller) bound = null
+      if (connection !== this) return
       connection = null
       if (!visible || channel == null || host.isFinishing || host.isDestroyed) return
       // 仅播放进程被系统回收时，界面还在，必须重新接收暂停位置。
@@ -121,26 +135,65 @@ class PlaybackPlugin(private val host: Activity) : Plugin(host) {
     request(invoke, remoteCommand, args)
   }
 
-  private fun connectService() = MediaController.Builder(host, SessionToken(host, ComponentName(host, PlaybackService::class.java)))
-    .setListener(listener).buildAsync().also { connection = it }
+  private fun connectService(): Connection {
+    val next = Connection()
+    connection = next
+    val future = next.future
+    val timeout = Runnable { if (!future.isDone) future.cancel(false) }
+    main.postDelayed(timeout, TIMEOUT_MS)
+    future.addListener({
+      main.removeCallbacks(timeout)
+      if (connection !== next) {
+        MediaController.releaseFuture(future)
+        return@addListener
+      }
+      val controller = try { if (future.isCancelled) null else future.get() }
+        catch (_: java.util.concurrent.ExecutionException) { null }
+      if (controller == null || !controller.isConnected) {
+        connection = null
+        return@addListener
+      }
+      // 暂停时旧控制器是服务唯一的绑定，必须等新连接可用才能释放。
+      val previous = bound
+      bound = controller
+      if (!visible) controller.sendCustomCommand(hiddenCommand, Bundle.EMPTY)
+      previous?.release()
+    }, host.mainExecutor)
+    return next
+  }
 
   private fun connect(invoke: Invoke, action: (MediaController) -> Unit) {
     host.runOnUiThread {
-      val future = connection ?: connectService()
+      val link = connection ?: connectService()
+      val future = link.future
       future.addListener({
-        if (future.isCancelled) return@addListener invoke.reject("界面已关闭")
+        if (future.isCancelled) return@addListener invoke.reject("播放服务连接超时或已关闭")
         val controller = try { future.get() } catch (_: java.util.concurrent.ExecutionException) {
-          connection = null
           return@addListener invoke.reject("无法连接播放服务")
         }
-        if (controller.isConnected) action(controller) else invoke.reject("播放服务已断开")
+        if (connection === link && controller.isConnected) action(controller) else invoke.reject("播放服务已断开")
       }, host.mainExecutor)
     }
   }
 
   private fun request(invoke: Invoke, command: SessionCommand, args: Bundle) = connect(invoke) { controller ->
     val result = controller.sendCustomCommand(command, args)
+    val link = connection
+    var timedOut = false
+    val timeout = Runnable {
+      if (result.isDone) return@Runnable
+      timedOut = true
+      if (connection === link) {
+        connection = null
+        bound = null
+        controller.release()
+      }
+      invoke.reject("播放指令超时，请重试")
+    }
+    main.postDelayed(timeout, TIMEOUT_MS)
     result.addListener({
+      main.removeCallbacks(timeout)
+      if (timedOut) return@addListener
       if (result.isCancelled) return@addListener invoke.reject("播放指令已取消")
       val response = try { result.get() } catch (_: java.util.concurrent.ExecutionException) {
         return@addListener invoke.reject("播放服务没有响应")
@@ -155,7 +208,10 @@ class PlaybackPlugin(private val host: Activity) : Plugin(host) {
 
   override fun onDestroy(activity: AppCompatActivity) {
     channel = null
-    connection?.let(MediaController::releaseFuture)
+    val latest = connection
     connection = null
+    latest?.future?.cancel(false)
+    bound?.release()
+    bound = null
   }
 }

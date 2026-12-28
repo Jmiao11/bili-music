@@ -28,6 +28,18 @@ test("playback commands use media adapter and preserve currentSrc rather than as
   assert.deepEqual(h.calls, ["请先从队列中选择一首歌曲。"]);
 });
 
+test("audit: an interrupted play promise cannot overwrite a newer track's status", async () => {
+  const h = fixture();
+  h.target.play = async () => {
+    await Promise.resolve();
+    throw new DOMException("interrupted by load", "AbortError");
+  };
+  const toggle = h.commands.togglePlayPause();
+  h.target.src = h.target.currentSrc = "next";
+  await toggle;
+  assert.deepEqual(h.calls, []);
+});
+
 test("playback commands intercept both recovery states before media actions", async () => {
   const h = fixture(); h.session.pendingResume = { positionSeconds: 5 }; await h.commands.togglePlayPause();
   h.session.pendingResume = null; h.session.resumeInProgress = true; await h.commands.togglePlayPause();

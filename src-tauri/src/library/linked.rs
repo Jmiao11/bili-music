@@ -236,7 +236,7 @@ fn edit_library<T>(
     let path = playlists_path(&guard)?;
     let mut file = read_playlists(&guard)?;
     let mut meta = read_sync_meta_at(&guard, &sync_meta_path_beside(&path))?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     let result = edit(&mut file, &mut meta, ts)?;
     let files = [
         (

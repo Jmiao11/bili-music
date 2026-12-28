@@ -427,6 +427,7 @@ async fn first_working_audio_url<'a>(
                 );
                 return Ok(candidate);
             }
+            Err(error) if error == PLAYURL_RESTRICTED => return Err(error),
             Err(error) => {
                 #[cfg(debug_assertions)]
                 eprintln!(
@@ -492,6 +493,7 @@ async fn first_working_muxed_url(
                 }
                 last_error = Some("durl stream is not MP4 (unsupported container)".to_owned());
             }
+            Err(error) if error == PLAYURL_RESTRICTED => return Err(error),
             Err(error) => {
                 #[cfg(debug_assertions)]
                 eprintln!(
@@ -981,11 +983,15 @@ where
     let body = response.bytes().await.map_err(|error| {
         WbiAttemptError::Fatal(format!("invalid Bilibili view response: {error}"))
     })?;
-    if let Ok(value) = serde_json::from_slice(&body) {
-        if video && restricted_response(&value) {
+    if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&body) {
+        let voucher = guest_voucher(&value);
+        if !video && value["data"]["v_voucher"].is_string() {
+            value["data"]["v_voucher"].take();
+        }
+        if restricted_response(&value) {
             return Err(WbiAttemptError::Fatal(PLAYURL_RESTRICTED.into()));
         }
-        if guest_voucher(&value) {
+        if voucher {
             return Err(WbiAttemptError::Fatal(GUEST_VOUCHER.into()));
         }
         if let Some(reason) = wbi_refresh_reason(&value) {
@@ -1078,6 +1084,23 @@ pub(crate) const GUEST_VOUCHER: &str = "Bilibili asked the guest for v_voucher v
 
 pub(crate) fn restricted_response(body: &serde_json::Value) -> bool {
     use serde_json::Value;
+    if let Some(message) = body["message"].as_str() {
+        let message = message.to_lowercase();
+        if [
+            "验证码",
+            "请完成验证",
+            "请求过于频繁",
+            "访问频繁",
+            "风控",
+            "captcha",
+            "geetest",
+        ]
+        .iter()
+        .any(|s| message.contains(s))
+        {
+            return true;
+        }
+    }
     [body, &body["data"]].iter().any(|part| {
         matches!(part["code"].as_i64(), Some(-412 | -352))
             || ["v_voucher", "captcha", "geetest", "ga_data"]
@@ -1418,32 +1441,25 @@ async fn probe_media_url(
         return Err(format!("audio URL probe returned HTTP {status}"));
     }
     // 部分线路忽略 Range 并返回整个视频，只取探测所需的前缀。
-    let bytes = if video {
-        let mut prefix = Vec::new();
-        while prefix.len() < 4096 {
-            let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|error| error.without_url().to_string())?
-            else {
-                break;
-            };
-            prefix.extend_from_slice(&chunk[..chunk.len().min(4096 - prefix.len())]);
-        }
-        if serde_json::from_slice(&prefix).is_ok_and(|body| restricted_response(&body)) {
+    let mut bytes = Vec::new();
+    while bytes.len() < 4096 {
+        let Some(chunk) = response.chunk().await.map_err(|error| {
+            format!("failed to read audio probe bytes: {}", error.without_url())
+        })?
+        else {
+            break;
+        };
+        bytes.extend_from_slice(&chunk[..chunk.len().min(4096 - bytes.len())]);
+    }
+    if let Ok(value) = serde_json::from_slice(&bytes) {
+        if restricted_response(&value) {
             return Err(PLAYURL_RESTRICTED.into());
         }
-        prefix.into()
-    } else {
-        response.bytes()
-        .await
-        .map_err(|error| {
-            let error = error.without_url();
-            #[cfg(debug_assertions)]
-            eprintln!("[stream-diag] probe host={} elapsed_ms={} bytes=<unknown> Content-Length={} Content-Range={} error=failed to read audio probe bytes: {error}", stream_diag_host(audio_url), started.elapsed().as_millis(), content_length, content_range);
-            format!("failed to read audio probe bytes: {error}")
-        })?
-    };
+        return Err("audio URL probe returned JSON".into());
+    }
+    if bytes.trim_ascii_start().starts_with(b"<") {
+        return Err("audio URL probe returned HTML".into());
+    }
     #[cfg(debug_assertions)]
     eprintln!("[stream-diag] probe host={} HTTP={} elapsed_ms={} bytes={} Content-Length={} Content-Range={}", stream_diag_host(audio_url), status.as_u16(), started.elapsed().as_millis(), bytes.len(), content_length, content_range);
     if bytes.is_empty() {
@@ -2133,6 +2149,13 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn audit_audio_view_challenge_is_restricted_before_business_errors() {
+        let body = serde_json::json!({"code":-403,"message":"受限","geetest":{"challenge":"test"}});
+        let (result, _, _) = wbi_http_case("view", &[body], None, false, false).await;
+        assert_eq!(result, Err(super::PLAYURL_RESTRICTED.to_owned()));
+    }
+
+    #[tokio::test]
     async fn guest_ordinary_business_error_never_refreshes() {
         for endpoint in ["view", "playurl"] {
             let body = serde_json::json!({"code":-403,"message":"权限不足"});
@@ -2374,6 +2397,47 @@ mod tests {
 
         let error = select_muxed_durl(Some(&data)).unwrap_err();
         assert!(error.contains("no data.durl"));
+    }
+
+    async fn audit_audio_probe(body: &[u8], length: usize) -> Result<ProbeResult, String> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/audio", listener.local_addr().unwrap());
+        let client = super::build_client().unwrap();
+        let request =
+            tokio::spawn(async move { super::probe_media_url(&client, &url, false).await });
+        let (mut socket, _) = listener.accept().await.unwrap();
+        socket.read_exact(&mut [0; 4]).await.unwrap();
+        let headers = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
+        socket.write_all(headers.as_bytes()).await.unwrap();
+        socket.write_all(body).await.unwrap();
+        request.await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn audit_audio_probe_stops_at_requested_prefix_when_range_is_ignored() {
+        let mut prefix = [0; 4096];
+        prefix[4..8].copy_from_slice(b"ftyp");
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            audit_audio_probe(&prefix, 1_000_000),
+        )
+        .await
+        .expect("probe waited for bytes beyond the requested range");
+        assert!(result.unwrap().looks_mp4());
+    }
+
+    #[tokio::test]
+    async fn audit_audio_probe_rejects_challenge_body() {
+        let body = br#"{"code":-352}"#;
+        let result = audit_audio_probe(body, body.len()).await;
+        assert_eq!(result.err().as_deref(), Some(super::PLAYURL_RESTRICTED));
+    }
+
+    #[tokio::test]
+    async fn audit_audio_probe_rejects_html_instead_of_selecting_the_bad_mirror() {
+        let body = b"<!doctype html><html>upstream error</html>";
+        assert!(audit_audio_probe(body, body.len()).await.is_err());
     }
 
     #[test]

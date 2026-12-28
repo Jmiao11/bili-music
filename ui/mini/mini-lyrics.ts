@@ -123,6 +123,7 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
 function startMiniLyrics({ invoke, window, send, readStore = getApplicationStore, find = findMiniLyrics }: {
   invoke: CommandInvoke; window: Window; send(payload: MiniLyrics): void; readStore?: typeof getApplicationStore; find?: typeof findMiniLyrics;
 }): { setEnabled(enabled: boolean): void; stop(): void } {
+  const storage = { getItem: (key: string) => window.localStorage.getItem(key) };
   let version = 0, enabled = false, shown = false, lyricTrack = { bvid: "", cid: 0 };
   async function load(): Promise<void> {
     const mine = ++version, { bvid, cid } = lyricTrack;
@@ -130,7 +131,7 @@ function startMiniLyrics({ invoke, window, send, readStore = getApplicationStore
     if (!enabled || !bvid || cid <= 0) return;
     const valid = () => mine === version;
     try {
-      await find({ invoke, storage: window.localStorage, readStore, bvid, cid, valid, emit(lyrics) {
+      await find({ invoke, storage, readStore, bvid, cid, valid, emit(lyrics) {
         if (!valid() || !lyrics && !shown) return;
         shown = Boolean(lyrics);
         send(lyrics);
@@ -152,7 +153,7 @@ function startMiniLyrics({ invoke, window, send, readStore = getApplicationStore
   const { playbackDisplay, playbackSession, playbackQueue } = readStore().getState();
   lyricTrack = { bvid: playbackDisplay.currentTrack.bvid, cid: playbackSession.currentPages[playbackQueue.currentPageIndex]?.cid ?? 0 };
   window.addEventListener("bili-track-changed", changed);
-  setEnabled(readStored(window.localStorage, MINI_LYRICS_KEY) !== "false");
+  setEnabled(readStored(storage, MINI_LYRICS_KEY) !== "false");
   return { setEnabled, stop() { version++; setMiniLyricsOn(false); window.removeEventListener("bili-track-changed", changed); } };
 }
 

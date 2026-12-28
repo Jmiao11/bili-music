@@ -345,9 +345,6 @@ pub(crate) fn lookup_cached_file(
     audio_id: Option<i64>,
     scope: CacheScope,
 ) -> Result<Option<CachedAudio>, String> {
-    if cid.is_none() {
-        return Ok(None);
-    }
     let _lock = AUDIO_CACHE_INDEX_LOCK
         .lock()
         .map_err(|_| "音频缓存索引锁异常。")?;
@@ -460,11 +457,46 @@ fn lookup_cached_file_at(
     audio_id: Option<i64>,
     scope: CacheScope,
 ) -> Result<Option<CachedAudio>, String> {
-    if cid.is_none() {
-        return Ok(None);
-    }
     let path = dir.join(INDEX_FILE);
     let mut index = read_index_at(&path)?;
+    let mut cid = cid;
+    if cid.is_none() && index.enabled {
+        // 分 P 表缺失时只认一个可用 CID，仍由下方的音轨和身份检查决定是否命中。
+        for item in &index.items {
+            let mut parts = item.key.split(':');
+            if parts.next() != Some(bvid)
+                || item.is_private()
+                    && (!scope.allow_hires
+                        || scope.auth_uid.is_none()
+                        || scope.auth_uid != index.account_memo_uid)
+            {
+                continue;
+            }
+            let Some(candidate) = parts
+                .next()
+                .and_then(|n| n.parse::<u64>().ok())
+                .filter(|&n| n > 0)
+            else {
+                continue;
+            };
+            if !parts
+                .next()
+                .and_then(|id| id.parse::<i64>().ok())
+                .is_some_and(|id| PLAYABLE_AUDIO_IDS.contains(&id))
+                || parts.next().is_some()
+            {
+                continue;
+            }
+            validate_cache_file_name(&item.file_name)?;
+            if !is_complete_file(&dir.join(&item.file_name), item.bytes) {
+                continue;
+            }
+            if cid.is_some_and(|id| id != candidate) {
+                return Ok(None);
+            }
+            cid = Some(candidate);
+        }
+    }
     match inspect_cached_file_at(
         dir,
         &index,
@@ -1020,6 +1052,37 @@ fn now_millis() -> u128 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_single_page_uses_unique_cached_cid() {
+        let temp = TempDir::new();
+        crate::storage::set_test_root(temp.path().to_owned());
+        let dir = cache_dir().unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        quality_cache(&dir, &[30280]);
+        let lookup = |cid| {
+            lookup_cached_file(
+                "BV1xx411c7mD",
+                cid,
+                AudioQuality::Highest,
+                None,
+                CacheScope::default(),
+            )
+            .unwrap()
+            .map(|file| file.key)
+        };
+        let expected = lookup(Some(42)).unwrap();
+        assert_eq!(lookup(None), Some(expected));
+        let mut index = read_index_at(&dir.join(INDEX_FILE)).unwrap();
+        let second = "BV1xx411c7mD:43:30280";
+        let name = cache_file_name(second);
+        fs::write(dir.join(&name), b"audio").unwrap();
+        record_item(&mut index, second, &name, 5, 1, metadata());
+        write_index_at(&dir.join(INDEX_FILE), &index).unwrap();
+        assert_eq!(lookup(None), None);
+        assert_eq!(lookup(Some(43)).as_deref(), Some(second));
+        assert_eq!(lookup(Some(44)), None);
+    }
 
     #[test]
     fn cached_bvids_lists_complete_files_without_writing() {

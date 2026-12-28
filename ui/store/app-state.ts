@@ -534,11 +534,11 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     async function refreshKey(cacheOnly = false): Promise<void> {
       const version = ++keyVersion;
       ++recommendationRequestVersion;
-      let aiHasKey: boolean | null;
+      let aiHasKey = false;
       try {
         aiHasKey = !!(await adapter.invoke("get_ai_config")).hasKey;
       } catch {
-        aiHasKey = null;
+        adapter.report("warn", "无法读取 AI 配置，继续加载发现音乐。", null);
       }
       if (version !== keyVersion) return;
       ++recommendationRequestVersion;
@@ -546,7 +546,6 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         section: home().view.section === "ai" && !aiHasKey ? null : home().view.section,
         hintDisabled: false, hintText: "生成推荐",
       });
-      if (aiHasKey === null) return;
       await Promise.all([loadRanking({cacheOnly}), ...(aiHasKey ? [loadSavedRecommendations()] : [])]);
     }
 
@@ -598,7 +597,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     }
 
     function changeHint(userHint: string): void { update({ userHint }); }
-    let updateChecked = false;
+    let updateChecked = false, updateVersion = 0;
     async function checkForUpdate(options: { manual?: boolean } = {}): Promise<void> {
       const manual = options.manual === true;
       if (!manual) {
@@ -619,8 +618,10 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         if (home().update.checking) return;
         update({ update: { ...home().update, checking: true, checkError: "" } });
       }
+      const version = ++updateVersion;
       try {
         const result = await adapter.invoke("check_for_update");
+        if (version !== updateVersion) return;
         const versionFound = typeof result?.version === "string" && result.version ? result.version : null;
         if (versionFound) {
           update({ update: { ...home().update, version: versionFound, opening: false, error: false, checking: false, checked: true, checkError: "" } });
@@ -636,6 +637,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           }
         }
       } catch (error) {
+        if (version !== updateVersion) return;
         if (manual) {
           update({ update: { ...home().update, checking: false, checked: true, checkError: "检查更新失败，请稍后重试" } });
         }

@@ -32,11 +32,33 @@ const transfer = (): Transfer => ({ effectAllowed: "", dropEffect: "", setData()
 test("library reads favorites playlists and indexes without writing back after read failures", async () => {
   const h = await fixture(); try {
     await seed(h); assert.equal(h.state().favoriteBvids.has(track(1).bvid.toLowerCase()), true); assert.equal(h.state().selectedPlaylistId, "a"); assert.equal(h.nodes.favoritesCount.textContent, "2 首 · 2 分钟");
+    const before = h.state();
     h.reply(async command => { if (command === "list_favorites") throw Error("坏文件"); return command === "list_disabled_pages" ? {} : []; });
-    await h.library.loadLibrary(); assert.match(h.state().loadError, /坏文件/); assert.equal(h.state().favorites.length, 0); assert.equal(h.state().playlists.length, 0);
+    await h.library.loadLibrary(); assert.match(h.state().loadError, /坏文件/);
+    assert.deepEqual(h.state().favorites, before.favorites);
+    assert.deepEqual([...h.state().favoriteBvids], [...before.favoriteBvids]);
+    assert.deepEqual(h.state().playlists, before.playlists);
+    assert.equal(h.state().selectedPlaylistId, before.selectedPlaylistId);
     assert.deepEqual(h.calls.map(c => c.command).sort(), ["list_disabled_pages", "list_favorites", "list_playlists", "list_unavailable_tracks"].sort());
     await seed(h); assert.equal(h.state().loadError, ""); assert.equal(h.state().favorites.length, 2);
   } finally { h.dispose(); }
+});
+test("资料库重读失败后喜欢和删除仍只提交单项命令", async t => {
+  const h = await fixture(); t.after(h.dispose);
+  await seed(h);
+  h.reply(async command => { if (command === "list_playlists") throw Error("读取失败"); return []; });
+  await h.library.loadLibrary();
+  assert.match(h.state().loadError, /读取失败/);
+  h.calls.length = 0;
+  const { addedAt, ...song } = track(3);
+  h.reply(async command => command === "toggle_favorite" ? { items: [{ ...song, addedAt }], favorited: true } : [playlist("b")]);
+  await h.library.toggleFavorite(song);
+  h.store.actions.library.showDelete();
+  await h.store.actions.library.submitDelete();
+  assert.deepEqual(h.calls, [
+    { command: "toggle_favorite", args: { track: song } },
+    { command: "delete_playlist", args: { id: "a" } },
+  ]);
 });
 test("library favorite add remove and failure publish existing mini events only after results", async () => {
   const h = await fixture(); try {

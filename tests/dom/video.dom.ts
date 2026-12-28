@@ -256,3 +256,14 @@ test("安卓平板竖屏已出画面，反复展开歌词再还原后能收起�
   assert.equal(h.doc.querySelector("#immersive-player.is-open, .app-shell.immersive-open"), null);
   assert.ok(h.doc.querySelector("#view-home:not([hidden])"));
 });
+
+test("画面接口返回空值后退出加载并给出重试", async t => {
+  const h = await player(t, async () => null);
+  await h.hear();
+  await nextDomEventTurn();
+  await h.press("#immersive-video-button");
+  await h.microtasks();
+  assert.equal(h.count("prepare_video"), 1);
+  assert.equal(h.store.getState().video.status, "failed");
+  assert.ok(h.doc.querySelector(".video-hint button"));
+});

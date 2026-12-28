@@ -869,6 +869,118 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
   assert.equal(h.calls.some(call => /prepare_audio|save_playback_state|clear_playback_state|record_play|cache_track_audio|update_playback_progress/.test(call.command)), false, "电脑版的播放文件由播放服务另写，界面不碰");
 });
 
+async function playbackConnection(t: import("node:test").TestContext, merge: () => number, timeout = false) {
+  const h = await phone(t, true);
+  const state = { queueRevision: 1, journalSeq: 1, phase: "playing", playWhenReady: true, positionMs: 20_000, durationMs: 120_000, at: Date.now(), speed: 1, bvid: songs[0].bvid, cid: 7, notice: null, frozenAt: null, audioId: 30280, availableAudioIds: [30280] } as const;
+  const queue = { ...h.store.getState().playbackQueue, queue: songs, queueSource: "favorites", currentIndex: 0 };
+  h.reply(async (command, args) => {
+    if (timeout && command === "playback_watch") throw "连接超时";
+    if (command === "playback_snapshot") return { state, queue, pages: [], pagesBvid: state.bvid };
+    if (command === "merge_playback_journal") return { merged: merge() };
+    return settingsReply(command, args);
+  });
+  const counts = { trackchange: 0, play: 0, pause: 0 };
+  const audio = h.doc.querySelector("audio")!;
+  h.window.addEventListener("bilibili-music-trackchange", () => counts.trackchange++);
+  for (const type of ["play", "pause"] as const) audio.addEventListener(type, () => counts[type]++);
+  const commands = () => h.calls.filter(c => c.command === "playback_remote").map(c => c.args.command as CommandContract.RemotePlaybackCommand);
+  const push = async (change: Partial<CommandContract.RemotePlaybackState> = {}) => {
+    h.ipcListeners.get("playback-remote")!({payload: {...state, ...change}});
+    await h.microtasks();
+  };
+  try { await h.core.restorePlaybackState(); }
+  catch (error) { assert.equal(timeout, true); assert.equal(String(error), "连接超时"); }
+  await h.microtasks();
+  return { ...h, commands, push, counts, audio };
+}
+
+test("R06 首次监听超时后收到状态补发配置且只订阅一次", async t => {
+  const h = await playbackConnection(t, () => 0, true);
+  await h.push(); await h.push();
+  assert.equal(h.store.getState().playbackQueue.queue.length, songs.length);
+  h.store.actions.playbackSettings.setNormalizationEnabled(true);
+  await h.microtasks();
+  assert.deepEqual(h.commands().filter(c => c.kind === "configure").map(c => c.normalization), [false, true]);
+});
+
+test("R07 播放日志归并同一序号失败只补试一次，新序号可再试", async t => {
+  let attempts = 0;
+  const h = await playbackConnection(t, () => {
+    if (++attempts !== 2) throw "资料库恢复记录损坏，已隔离";
+    return 1;
+  });
+  await h.push(); await h.push();
+  assert.equal(attempts, 2);
+  assert.match(h.store.getState().playbackMessages.notice.text, /已隔离/);
+  h.notice.clearPlaybackNotice();
+  for (const journalSeq of [2, 2, 2, 3, 3, 3]) await h.push({ journalSeq });
+  assert.equal(attempts, 6);
+  assert.equal(h.store.getState().playbackMessages.notice.visible, false);
+});
+
+test("R08 等网络时显示暂停，取消后能播放，进度和媒体时钟保持暂停", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const waiting = { phase: "offline", playWhenReady: true, at: Date.now() - 30000,
+    notice: { id: 1, kind: "error", text: "网络断开，恢复后会自动接着放。" } } as const;
+  await h.push(waiting);
+  const label = () => h.find("#play-pause-button")!.getAttribute("aria-label");
+  const first = label(), notice = h.store.getState().playbackMessages.notice;
+  assert.equal(notice.kind, "error");
+  await h.push(waiting);
+  assert.equal(h.store.getState().playbackMessages.notice, notice);
+  assert.equal(h.audio.paused, true);
+  assert.equal(h.audio.currentTime, 20);
+  await h.tap("#play-pause-button");
+  await h.push({ phase: "paused", playWhenReady: false });
+  assert.equal(h.store.getState().playbackMessages.notice.visible, false);
+  assert.equal(label(), "播放");
+  await h.tap("#play-pause-button");
+  await h.push();
+  t.diagnostic(JSON.stringify(h.counts));
+  assert.deepEqual(h.commands().filter(c => c.kind !== "configure").map(c => c.kind), ["pause", "play"]);
+  assert.equal(first, "暂停");
+  assert.deepEqual(h.counts, { trackchange: 1, play: 2, pause: 1 });
+  await h.push({ phase: "interrupted" });
+  assert.equal(label(), "播放");
+});
+
+test("R08 等待期间重取后又断流不闪提示，出声后收起", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const waiting = { phase: "offline", playWhenReady: true,
+    notice: { id: 7, kind: "error", text: "网络断开，恢复后会自动接着放。" } } as const;
+  await h.push(waiting);
+  const notice = h.store.getState().playbackMessages.notice;
+  for (const phase of ["buffering", "offline", "buffering"] as const) {
+    await h.push({ ...waiting, phase });
+    assert.equal(h.store.getState().playbackMessages.notice, notice);
+  }
+  await h.push();
+  assert.equal(h.store.getState().playbackMessages.notice.visible, false);
+});
+
+test("播放记录归并失败按提示文字只显示一次", async t => {
+  const h = await phone(t, true);
+  const state = { queueRevision: 1, journalSeq: 0, phase: "paused", playWhenReady: false, positionMs: 0, durationMs: 0, at: 1, speed: 1, bvid: songs[0].bvid, cid: null, notice: null, frozenAt: null, audioId: null, availableAudioIds: [] } as const;
+  const queue = { ...h.store.getState().playbackQueue, queue: songs, queueSource: "favorites", currentIndex: 0 };
+  let error = "资料库恢复记录损坏，已隔离";
+  h.reply(async (command, args) => {
+    if (command === "playback_snapshot") return { state, queue, pages: [], pagesBvid: "" };
+    if (command === "merge_playback_journal") throw error;
+    return settingsReply(command, args);
+  });
+  await h.core.restorePlaybackState();
+  await h.microtasks();
+  assert.equal(h.store.getState().playbackMessages.notice.text, error);
+  h.notice.clearPlaybackNotice();
+  for (const journalSeq of [1, 2, 3]) {
+    error = journalSeq === 2 ? "磁盘写满" : "资料库恢复记录损坏，已隔离";
+    h.ipcListeners.get("playback-remote")?.({ payload: { ...state, journalSeq } });
+    await h.microtasks();
+    assert.equal(h.store.getState().playbackMessages.notice.visible, journalSeq === 2);
+    h.notice.clearPlaybackNotice();
+  }
+});
+
 test("取快照的时候队列又变了，取完再补取一次", async t => {
   const h = await phone(t, true);
   const state = { queueRevision: 0, journalSeq: 0, phase: "paused", playWhenReady: false, positionMs: 0, durationMs: 0, at: 1, speed: 1, bvid: songs[0].bvid, cid: null, notice: null, frozenAt: null, audioId: null, availableAudioIds: [] } as const;

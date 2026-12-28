@@ -7,6 +7,7 @@ function initialPlaybackDisplayState() {
   const audioQuality: Pick<CommandContract.AudioResponse, "audioId" | "availableAudioIds" | "isFallback" | "measuredLufs"> & { preference: CommandContract.AudioQuality } =
     { preference: "highest", audioId: null, isFallback: false, availableAudioIds: [] };
   return { currentTime: 0, duration: NaN, paused: true, ended: false, playbackRate: 1, isPlaying: false, buttonPlaying: false, isSeeking: false,
+    waitingForNetwork: false,
     audioQuality, audioQualityMenu: false, renderedTrack: { title: "尚未播放", uploader: "—", thumbnailUrl: "", videoTitle: "", actionTrack: null as CommandContract.TrackSnapshotInput | null },
     currentTrack: { bvid: "", title: "尚未播放", uploader: "—", thumbnailUrl: "", durationSeconds: 0, hasCurrent: false, actionTrack: null as CommandContract.TrackSnapshotInput | null },
     progress: { position: 0, duration: 0 }, track: null as PlaybackSessionTrack | null,
@@ -76,7 +77,13 @@ function createPlaybackDisplayActions(read: () => PlaybackDisplaySnapshot, commi
     },
     observePlaying(media: PlaybackMediaObservation) {
       const state = observed(media);
-      commit({ ...state, buttonPlaying: state.isPlaying, view: { ...state.view, buttonVersion: state.view.buttonVersion + 1 } });
+      commit({ ...state, buttonPlaying: state.waitingForNetwork || state.isPlaying, view: { ...state.view, buttonVersion: state.view.buttonVersion + 1 } });
+    },
+    setWaitingForNetwork(waitingForNetwork: boolean) {
+      const state = read();
+      if (state.waitingForNetwork === waitingForNetwork) return;
+      commit({ ...state, waitingForNetwork, buttonPlaying: waitingForNetwork || state.isPlaying,
+        view: { ...state.view, buttonVersion: state.view.buttonVersion + 1 } });
     },
     setTrack(track: PlaybackSessionTrack | null | undefined) {
       const state = read();

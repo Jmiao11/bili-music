@@ -109,6 +109,10 @@ fn valid_change(change: &Change) -> bool {
 #[cfg(any(target_os = "android", test))]
 pub(crate) fn merge(root: &std::path::Path) -> Result<usize, String> {
     let guard = &storage::lock_storage()?;
+    #[cfg(target_os = "android")]
+    if let Some(warning) = storage::STARTUP_WARNING.lock().unwrap().take() {
+        return Err(warning);
+    }
     storage::recover_staged_commit(guard, root)?;
     let records = store::unmerged(root, library::now_millis_u64(), valid_change)
         .map_err(|_| "无法读取播放日志")?;
@@ -126,6 +130,8 @@ pub(crate) fn merge(root: &std::path::Path) -> Result<usize, String> {
     let mut marks = false;
     let io = |_: std::io::Error| "无法暂存失效视频标记".to_owned();
     for record in &records {
+        // 设备校时后，旧日志中的越界时间不能一直阻塞归并。
+        let recorded_at = meta::validate_ts_ms(record.at).unwrap_or_else(library::now_millis_u64);
         if matches!(
             record.change,
             Change::Played { .. } | Change::Favorite { .. }
@@ -149,7 +155,7 @@ pub(crate) fn merge(root: &std::path::Path) -> Result<usize, String> {
                     let input = serde_json::from_value(serde_json::json!(track))
                         .map_err(|_| "无效的收藏记录")?;
                     let clock = clock.as_mut().unwrap();
-                    let ts = clock.tick_at(record.at);
+                    let ts = clock.checked_tick_at(recorded_at)?;
                     favorites::apply_toggle(file, clock, &track.bvid, input, ts)?;
                 }
             }
@@ -168,7 +174,11 @@ pub(crate) fn merge(root: &std::path::Path) -> Result<usize, String> {
                     library::normalize_bvid(&track.bvid)?,
                     input,
                     (Some(page.cid), Some(page.page), Some(page.part.clone())),
-                    clock.as_mut().unwrap().tick_at(record.at).to_string(),
+                    clock
+                        .as_mut()
+                        .unwrap()
+                        .checked_tick_at(recorded_at)?
+                        .to_string(),
                 );
             }
             Change::Loudness { key, lufs } => {
@@ -479,6 +489,16 @@ pub(crate) mod android {
             for effect in effects {
                 match effect {
                     Effect::Journal { change } => self.service.record(change, now()),
+                    Effect::DiscardCache {
+                        ref bvid,
+                        cid,
+                        audio_id,
+                    } => {
+                        if let Err(error) = super::cache::discard(bvid, cid, audio_id) {
+                            log_failure!("[audio-cache] {error}");
+                        }
+                        player.push(effect);
+                    }
                     Effect::Save => save = true,
                     other => player.push(other),
                 }
@@ -537,7 +557,7 @@ pub(crate) mod android {
         } else {
             None
         };
-        json!({"token":engine.token,"state":engine.state(now()),"effects":effects,
+        json!({"token":engine.token,"state":engine.state(now()),"effects":effects,"waitUntil":engine.wait_deadline(),
             "title":title.or_else(||track.map(|t|t.title.as_str())).unwrap_or_default(),
             "artist":track.map(|t|t.uploader.as_str()).unwrap_or_default(),
             "cover":track.map(|t|t.thumbnail_url.as_str()).unwrap_or_default()})
@@ -585,6 +605,10 @@ pub(crate) mod android {
         elapsed: i64,
     ) -> jstring {
         let data = String::from(env.get_string(&data).unwrap());
+        if data == "networkCallbackDenied" {
+            log_failure!("[playback] 无法注册网络回调，改用心跳重试");
+            return std::ptr::null_mut();
+        }
         let mut service = SERVICE.lock().unwrap();
         let Some(playback) = service.as_mut() else {
             return std::ptr::null_mut();
@@ -803,6 +827,44 @@ mod tests {
         thread,
         time::Duration,
     };
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_cursor_replace_does_not_recount_play() {
+        use std::{fs, os::windows::fs::OpenOptionsExt};
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let (mut service, _) = store::Service::open(&root, 123).unwrap();
+        service.record(
+            Change::Played {
+                track: Track {
+                    bvid: "BV1234567890".into(),
+                    title: "合成".into(),
+                    ..Default::default()
+                },
+                page: VideoPage {
+                    page: 1,
+                    cid: 2,
+                    ..Default::default()
+                },
+            },
+            1_790_000_000_000,
+        );
+        service.save(&root).unwrap();
+        let cursor = root.join(store::MERGED);
+        fs::write(&cursor, br#"{"seq":0}"#).unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(cursor)
+            .unwrap();
+        assert!(merge(&root).unwrap_err().contains(store::MERGED));
+        drop(held);
+        merge(&root).unwrap();
+        let history: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("play-history.json")).unwrap()).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(history["items"][0]["count"], 1);
+    }
 
     #[test]
     fn measured_loudness_survives_restart_and_merge_by_exact_audio_id() {

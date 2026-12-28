@@ -65,6 +65,9 @@ type Projection = {
   unavailable: Snapshot["library"]["unavailableBvids"];
   play: Play;
   sessions: Map<string, RowSession>;
+  pageRows: Map<string, RowSession[]>;
+  pageVersion: number;
+  rows: readonly TrackRowModel[];
   visibleKeys: string[];
   rowsByKey: Map<string, { video: Readonly<CommandContract.TrackSnapshotInput>; entry?: Entry; playlistId: string }>;
 };
@@ -97,7 +100,7 @@ function isTouchOrNarrow(): boolean {
 }
 
 function createProjection(state: Snapshot, source: string, play: Play): Projection {
-  return { inputs: [], generation: 0, videos: [], source, skeleton: false, unavailable: state.library.unavailableBvids, play, sessions: new Map(), visibleKeys: [], rowsByKey: new Map() };
+  return { inputs: [], generation: 0, videos: [], source, skeleton: false, unavailable: state.library.unavailableBvids, play, sessions: new Map(), pageRows: new Map(), pageVersion: 0, rows: [], visibleKeys: [], rowsByKey: new Map() };
 }
 
 function selectionScopeFor(target: TrackListTarget, projection: Projection, state: Snapshot): string {
@@ -202,6 +205,30 @@ function channelIndex(videos: Videos, queue: Snapshot["playbackQueue"]): number 
   return current ? videos.findIndex(video => video.bvid === current) : -1;
 }
 
+function heardPart(recent: Projection["recent"], index: number, video: RowSession["video"], pageCount: number) {
+  const heard = recent?.items[index], part = heard?.lastPartName?.trim();
+  return part && part !== video.title && (pageCount > 1 || (heard?.lastPage ?? 0) > 1) ? `听到 ${part}` : undefined;
+}
+
+function patchPageCounts(target: TrackListTarget, projection: Projection, pages: Snapshot["pages"]): void {
+  let rows: TrackRowModel[] | undefined;
+  for (const bvid of pages.countChange.bvids) {
+    for (const session of projection.pageRows.get(bvid) ?? []) {
+      const pageCount = pages.videoPageCounts.get(bvid) ?? 0;
+      if (session.pageCount === pageCount) continue;
+      rows ??= projection.rows.slice();
+      const { visiblePos, index, video } = session;
+      session.pageCount = pageCount;
+      rows[visiblePos] = session.model = { ...rows[visiblePos], pageCount, partText: heardPart(projection.recent, index, video, pageCount) };
+    }
+  }
+  projection.pageVersion = pages.countChange.version;
+  if (rows) {
+    projection.rows = rows;
+    setRootTrackList(target, rows, projection.skeleton, projection.cross?.total);
+  }
+}
+
 function projectRows(target: TrackListTarget, projection: Projection, state: Snapshot, search: boolean): void {
   const queue = state.playbackQueue;
   const filter = readLibraryFilter(state);
@@ -235,11 +262,18 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     ? state.library.playlists.find(playlist => playlist.id === projection.library?.playlistId)?.linkedSource : undefined;
   const inputs = [
     linkedSource, projection.videos, projection.source, projection.generation, projection.skeleton, projection.unavailable, activeIndex,
-    state.pages.videoPageCounts, state.library.favoriteBvids, state.library.favorites, pagesUiVersion(),
+    state.library.favoriteBvids, state.library.favorites, pagesUiVersion(),
     projection.library?.playlistId, projection.library?.visual, projection.recent, state.recent.cached, homeFeed, terms, lookup,
     projection.cross, crossActive, crossActive && queue.playlistId, selection, state.playbackDisplay.sessionState,
   ];
-  if (inputs.length === projection.inputs.length && inputs.every((value, index) => Object.is(value, projection.inputs[index]))) return;
+  const version = state.pages.countChange.version;
+  if (inputs.length === projection.inputs.length && inputs.every((value, index) => Object.is(value, projection.inputs[index]))) {
+    if (projection.pageVersion === version) return;
+    if (projection.pageVersion + 1 === version) return patchPageCounts(target, projection, state.pages);
+    // 隐藏的筛选结果可能错过多批回填，恢复时按最新快照重算。
+  }
+  projection.pageVersion = version;
+  projection.pageRows.clear();
   projection.inputs = inputs;
   const searchTerms = target === "search" && !isBvId(state.search.userKeyword.trim()) ? libraryFilterTerms(state.search.userKeyword) : noTerms;
   const duplicates = new Map<string, number>();
@@ -427,6 +461,11 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
       ? Boolean(crossActive && queue.playlistId === playlistId && (crossActive.entryId ? crossActive.entryId === entry?.entryId : crossActive.bvid.toLowerCase() === video.bvid.toLowerCase()))
       : index === activeIndex;
     const pageCount = collection ? 0 : state.pages.videoPageCounts.get(video.bvid) ?? 0;
+    if (!collection) {
+      const matches = projection.pageRows.get(video.bvid);
+      if (matches) matches.push(session);
+      else projection.pageRows.set(video.bvid, [session]);
+    }
     const favorited = collection ? state.library.favorites.some(entry => entry.kind === "collection" && entry.collectionId === collection.collectionId) : state.library.favoriteBvids.has(video.bvid.toLowerCase());
     const removedFromSource = Boolean(entry && (hit?.playlist.linkedSource ?? linkedSource)?.sourceTracks?.[entry.entryId] === "removed");
     const unavailableReason = collection ? collection.sourceStatus === "invalid" ? "合集来源已失效" : "" : search ? "" : projection.unavailable.get(video.bvid.toLowerCase()) ?? "";
@@ -442,8 +481,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
     const { recent } = projection;
     const groupAt = (at: number) => recent ? playedGroup(recent.items[at].lastPlayedAt, recent.now) : undefined;
     const group = !terms.length && (!index || groupAt(index) !== groupAt(index - 1)) ? groupAt(index) : undefined;
-    const heard = recent?.items[index], part = heard?.lastPartName?.trim();
-    const partText = part && part !== video.title && (pageCount > 1 || (heard?.lastPage ?? 0) > 1) ? `听到 ${part}` : undefined;
+    const partText = heardPart(recent, index, video, pageCount);
     const durationText = homeFeed ? formatHomeTrackDuration(video.durationSeconds) : undefined;
     const thumbnailSrc = homeFeed ? homeTrackThumbnail(video.thumbnailUrl) : undefined;
     const selected = selection.keys.has(key);
@@ -478,6 +516,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
       favorited, unavailableReason, removedFromSource, ...session.callbacks,
     });
   }
+  projection.rows = rows;
   projection.visibleKeys = visibleKeys;
   projection.rowsByKey = rowsByKey;
   const isFilteredTarget = target.endsWith("Filtered");

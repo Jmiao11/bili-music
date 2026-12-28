@@ -1,4 +1,4 @@
-pub use bili_playback::source::{gen_mixin_key, key_from_url, sign_parameters};
+pub use bili_playback::source::{gen_mixin_key, key_from_url, should_refresh_wbi, sign_parameters};
 use bilibili_music_core::{BILIBILI_REFERER, DESKTOP_USER_AGENT};
 use reqwest::header::{ACCEPT_ENCODING, COOKIE, REFERER, USER_AGENT};
 use serde::Deserialize;
@@ -9,14 +9,6 @@ use std::time::Duration;
 
 const NAV_URL: &str = "https://api.bilibili.com/x/web-interface/nav";
 pub const WBI_CACHE_TTL: Duration = Duration::from_secs(60 * 60);
-
-pub(crate) fn should_refresh_wbi(code: i64, message: &str, has_v_voucher: bool) -> bool {
-    if code != 0 {
-        message.to_ascii_lowercase().contains("wbi") || message.contains("签名")
-    } else {
-        has_v_voucher
-    }
-}
 
 pub async fn fetch_mixin_key(
     client: &reqwest::Client,
@@ -52,13 +44,29 @@ async fn fetch_mixin_key_inner(
         .map_err(|error| {
             crate::guest_playurl::format_send_error(error, "failed to fetch WBI keys")
         })?;
-    if response.status().as_u16() == 412 {
-        return Err("Bilibili rejected the WBI key request with HTTP 412".to_owned());
+    decode_nav(response).await
+}
+
+async fn decode_nav(response: reqwest::Response) -> Result<String, String> {
+    let status = response.status();
+    if matches!(status.as_u16(), 412 | 429) {
+        return Err(format!(
+            "Bilibili rejected the WBI key request with HTTP {}",
+            status.as_u16()
+        ));
+    }
+    if status.is_server_error() {
+        return Err(format!("failed to fetch WBI keys: HTTP {status}"));
     }
 
-    let envelope: NavEnvelope = response
+    let body: serde_json::Value = response
         .json()
         .await
+        .map_err(|error| format!("invalid WBI key response: {error}"))?;
+    if crate::guest_playurl::restricted_response(&body) {
+        return Err(crate::guest_playurl::PLAYURL_RESTRICTED.into());
+    }
+    let envelope: NavEnvelope = serde_json::from_value(body)
         .map_err(|error| format!("invalid WBI key response: {error}"))?;
     if envelope.code != 0 && envelope.code != -101 {
         return Err(format!(
@@ -96,6 +104,30 @@ struct NavWbiImage {
 #[cfg(test)]
 mod tests {
     use super::{gen_mixin_key, sign_parameters, BTreeMap};
+
+    #[tokio::test]
+    async fn nav_outage_and_challenge_keep_their_reason() {
+        for (status, body, reason) in [
+            (429, "", "HTTP 429"),
+            (502, "<html>", "failed to fetch WBI keys: HTTP 502"),
+            (200, "", "invalid WBI key response"),
+            (200, "<html>", "invalid WBI key response"),
+            (
+                200,
+                r#"{"code":-403,"geetest":{"challenge":"verify"}}"#,
+                "HTTP 412",
+            ),
+        ] {
+            let reply = axum::http::Response::builder()
+                .status(status)
+                .body(body)
+                .unwrap();
+            assert!(super::decode_nav(reply.into())
+                .await
+                .unwrap_err()
+                .contains(reason));
+        }
+    }
 
     #[test]
     fn refresh_wbi_predicate_table() {

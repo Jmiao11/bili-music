@@ -259,9 +259,18 @@ fn get_playback_state_from(
     guard: &crate::storage::StorageGuard,
     path: &Path,
 ) -> Result<Option<PlaybackState>, String> {
-    let mut state: PlaybackState = match read_json_or_default(guard, path) {
-        Ok(state) => state,
-        Err(_) => return Ok(None),
+    let bytes = match crate::storage::read(guard, path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("无法读取播放队列，请检查文件占用和权限后重试。".into()),
+    };
+    let mut state = match serde_json::from_slice::<PlaybackState>(&bytes) {
+        Ok(state) if state.ensure_supported_version(path).is_ok() => state,
+        _ => {
+            crate::storage::isolate_corrupt(path)
+                .map_err(|_| "播放队列损坏或版本不受支持，无法隔离原文件，请检查占用和权限。")?;
+            return Err("播放队列损坏或版本不受支持，已保留原文件，将从空队列开始。".into());
+        }
     };
     if state.queue.is_empty() {
         return Ok(None);
@@ -278,6 +287,7 @@ pub(super) fn save_playback_state_to(
     if state.queue.is_empty() {
         return clear_playback_state_at(guard, path);
     }
+    check_existing_queue(guard, path)?;
     let len = state.queue.len();
     let start = if state.current_index < len {
         state
@@ -313,10 +323,17 @@ pub(super) fn save_playback_state_to(
     write_json_atomic(guard, path, &state)
 }
 
+fn check_existing_queue(guard: &crate::storage::StorageGuard, path: &Path) -> Result<(), String> {
+    read_json_or_default::<PlaybackState>(guard, path)
+        .map(|_| ())
+        .map_err(|_| "无法读取原播放队列，未覆盖或删除原文件。请检查文件占用、权限和版本。".into())
+}
+
 fn clear_playback_state_at(
     guard: &crate::storage::StorageGuard,
     path: &Path,
 ) -> Result<(), String> {
+    check_existing_queue(guard, path)?;
     match crate::storage::remove_file(guard, path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -328,6 +345,74 @@ fn clear_playback_state_at(
 mod tests {
     use super::super::test_support::{test_path, track};
     use super::*;
+
+    #[test]
+    fn damaged_or_future_queue_is_preserved_before_automatic_save() {
+        let guard = crate::storage::lock_storage().unwrap();
+        let mut future = video_queue(2, 1);
+        future.version = 99;
+        let cases = [
+            serde_json::to_vec(&future).unwrap(),
+            vec![],
+            b"{".to_vec(),
+            vec![0; 64],
+            br#"{"version":1,"queue":false}"#.to_vec(),
+        ];
+        for bytes in cases {
+            let dir = test_path();
+            fs::create_dir(&dir).unwrap();
+            let path = dir.join(PLAYBACK_STATE_FILE);
+            fs::write(&path, &bytes).unwrap();
+            assert!(save_playback_state_to(&guard, &path, video_queue(1, 0)).is_err());
+            assert!(clear_playback_state_at(&guard, &path).is_err());
+            assert!(get_playback_state_from(&guard, &path)
+                .unwrap_err()
+                .contains("已保留原文件"));
+            assert!(get_playback_state_from(&guard, &path).unwrap().is_none());
+            let backup = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+            assert!(backup
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("playback-state.json.corrupt-"));
+            assert_eq!(fs::read(&backup).unwrap(), bytes);
+            save_playback_state_to(&guard, &path, video_queue(1, 0)).unwrap();
+            assert_eq!(
+                get_playback_state_from(&guard, &path)
+                    .unwrap()
+                    .unwrap()
+                    .queue
+                    .len(),
+                1
+            );
+            assert_eq!(fs::read(backup).unwrap(), bytes);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unreadable_queue_is_not_isolated_or_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let guard = crate::storage::lock_storage().unwrap();
+        let path = test_path();
+        let bytes = serde_json::to_vec(&video_queue(2, 1)).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(6)
+            .open(&path)
+            .unwrap();
+        let read = get_playback_state_from(&guard, &path);
+        let saved = save_playback_state_to(&guard, &path, video_queue(1, 0));
+        let cleared = clear_playback_state_at(&guard, &path);
+        drop(held);
+        assert!(read.unwrap_err().contains("无法读取"));
+        assert!(saved.is_err() && cleared.is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn clamps_out_of_bounds_playback_index() {

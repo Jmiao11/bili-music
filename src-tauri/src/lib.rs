@@ -92,8 +92,19 @@ pub fn run() {
     );
     if let Ok(root) = library::library_root() {
         if let Ok(guard) = storage::lock_storage() {
-            if let Err(error) = storage::recover_staged_commit(&guard, &root) {
-                log_failure!("[storage] staged commit recovery failed: {error}");
+            if let Err(error) = storage::startup(&guard, &root) {
+                #[cfg(desktop)]
+                std::thread::spawn(move || {
+                    rfd::MessageDialog::new()
+                        .set_title("资料库恢复")
+                        .set_description(error)
+                        .set_level(rfd::MessageLevel::Warning)
+                        .show();
+                });
+                #[cfg(target_os = "android")]
+                {
+                    *storage::STARTUP_WARNING.lock().unwrap() = Some(error);
+                }
             }
         }
     }

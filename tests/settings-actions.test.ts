@@ -103,3 +103,35 @@ test("background dim accepts zero and restores legacy forty without rewriting it
   h.storage.set(key("background-dim"),"40");h.actions.setTheme("image",false);
   assert.equal(h.read().backgroundDim,40);assert.equal(h.storage.get(key("background-dim")),"40");
 });
+
+test("启动时迟到的图片不能撤销恢复默认", async () => {
+  const h = fixture(), pending = gate();
+  h.storage.set(key("background-path"), "old.png");
+  h.reply(() => pending.promise);
+  const restoring = h.actions.restoreBackground();
+  h.actions.resetBackground();
+  pending.resolve({ path: "old.png", displayName: "旧背景", width: 2, height: 3, dataUrl: "data:image/png;base64,AA" });
+  await restoring;
+  assert.equal(h.read().background, null);
+});
+
+test("清空缓存后不再显示之前查询到的用量", async () => {
+  const h = fixture(), pending = gate();
+  h.reply(() => pending.promise);
+  const loading = h.actions.refreshCacheUsage();
+  h.reply(async command => command === "clear_audio_cache" ? 1 : { bytes: 0, items: 0 });
+  await h.actions.clearCache();
+  const empty = h.read().view.cache.usageText;
+  assert.match(empty!, /0 首/);
+  pending.resolve({ bytes: 1048576, items: 1 });
+  await loading;
+  assert.equal(h.read().view.cache.usageText, empty);
+});
+
+test("存储配额耗尽仍可切换主题并说明未保存", () => {
+  const h = fixture();
+  h.storage.set = () => { throw new DOMException("空间已满", "QuotaExceededError"); };
+  h.actions.setTheme("light");
+  assert.equal(h.read().theme, "light");
+  assert.match(h.read().view.notice?.text ?? "", /保存|空间/);
+});

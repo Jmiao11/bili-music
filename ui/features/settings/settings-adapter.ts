@@ -1,7 +1,11 @@
 import { normalizeShuffleCollectionPrefs } from "../pages/page-selection.ts";
 import type { SettingsPlatform } from "./settings-state.ts";
 function readSettingsPreference(key: string): string | null {
-  return localStorage.getItem(key);
+  try { return localStorage.getItem(key); }
+  catch {
+    console.warn("无法读取本地设置，使用默认值。");
+    return null;
+  }
 }
 function readSettingsCollectionPrefs(): ReturnType<typeof normalizeShuffleCollectionPrefs> {
   try {
@@ -13,7 +17,7 @@ function readSettingsCollectionPrefs(): ReturnType<typeof normalizeShuffleCollec
 function createSettingsPlatform(): SettingsPlatform {
   let noticeTimer: ReturnType<typeof window.setTimeout> | null = null;
   return {
-    getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value), removeItem: key => localStorage.removeItem(key), cancelCacheNotice() {
+    getItem: readSettingsPreference, setItem: (key, value) => localStorage.setItem(key, value), removeItem: key => localStorage.removeItem(key), cancelCacheNotice() {
       if (noticeTimer !== null) clearTimeout(noticeTimer);
       noticeTimer = null;
     }, scheduleCacheNotice(callback) {

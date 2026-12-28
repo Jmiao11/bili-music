@@ -175,7 +175,7 @@ test("playlist navigation separates sidebar details and overview and returns aft
   const a = { id: "a", name: "清晨", items: [track(1)], createdAt: "0" };
   const b = { id: "b", name: "夜晚", items: [track(2)], createdAt: "0" };
   let playlists = [a, b];
-  h.reply(async command => command === "list_playlists" ? playlists : command === "delete_playlist" ? (playlists = [a]) : command === "create_playlist" ? (playlists = [a, b]) : command === "list_favorites" || command === "list_unavailable_tracks" ? [] : command === "list_disabled_pages" ? {} : responses()(command));
+  h.reply(async command => command === "list_playlists" ? playlists : command === "delete_playlist" ? (playlists = [a]) : command === "create_playlist" ? (playlists = [a, { ...b, name: "新歌单" }]) : command === "list_favorites" || command === "list_unavailable_tracks" ? [] : command === "list_disabled_pages" ? {} : responses()(command));
   await h.store.actions.library.loadLibrary();
   const detail = h.doc.querySelector<HTMLElement>(".playlist-detail")!;
   const directory = h.doc.querySelector<HTMLElement>(".playlist-directory-surface")!;
@@ -526,6 +526,47 @@ test("next wins over a late manual quality result without cancelling the next re
   assert.equal(cache.args.audioId, 30216);
   assert.equal(cache.args.audioUrl, info("second", 30216).audioUrl);
 });
+
+for (const action of ["先播放再暂停", "只暂停", "没有操作"]) {
+  test(`R03 换源等元数据期间${action}，按最后的意图恢复`, async t => {
+    const h = await playbackFixture(); t.after(h.dispose);
+    const item = track(1);
+    let ready = 1, error: { code: number } | null = null, urls = 0;
+    Object.defineProperties(h.audio, {
+      currentSrc: { get: () => h.audio.src },
+      readyState: { get: () => ready },
+      error: { get: () => error },
+      load: { value: () => {
+        error = null;
+        if (urls !== 2) return;
+        ready = 0; h.media.currentTime = 0;
+        if (action !== "只暂停") { h.media.paused = true; h.dispatch(h.audio, "pause"); }
+        h.dispatch(h.audio, "emptied");
+      } },
+      play: { value: async () => { h.media.paused = false; h.dispatch(h.audio, "play"); } },
+      pause: { value: () => { if (!h.media.paused) { h.media.paused = true; h.dispatch(h.audio, "pause"); } } },
+    });
+    h.reply(async command => command === "prepare_audio"
+      ? { ...item, audioUrl: `http://127.0.0.1/audio/${++urls}`, audioId: 30280 }
+      : responses([item])(command));
+    h.core.playListItem("ranking", [item], 0); await h.microtasks();
+    await h.fire(h.audio, "playing");
+    h.media.duration = 300; h.media.currentTime = 122;
+    error = { code: 2 };
+    await h.fire(h.audio, "error"); await h.microtasks();
+    assert.equal(ready, 0);
+    const button = h.node("play-pause-button");
+    if (action === "先播放再暂停") await h.fire(button, "click");
+    if (action !== "没有操作") {
+      assert.equal(button.getAttribute("aria-label"), "暂停");
+      await h.fire(button, "click");
+    }
+    ready = 1;
+    await h.fire(h.audio, "loadedmetadata"); await h.microtasks();
+    assert.equal(h.media.currentTime, 122);
+    assert.equal(h.media.paused, action !== "没有操作");
+  });
+}
 
 test("a quality change waits for a drag and applies the last seek and pause during metadata loading", async t => {
   const h = await playbackFixture(); t.after(h.dispose);

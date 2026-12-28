@@ -175,7 +175,14 @@ impl<'a> WebDav<'a> {
         match response.status() {
             StatusCode::OK | StatusCode::CREATED | StatusCode::NO_CONTENT => {
                 let mut metadata = self.metadata(&response);
-                bounded_body(response).await?;
+                let body = bounded_body(response).await?;
+                if html_response(&body) {
+                    return Err(
+                        "WebDAV 返回了网页，无法确认上传结果，请检查登录状态后重新同步。"
+                            .to_owned()
+                            .into(),
+                    );
+                }
                 metadata.size = Some(size);
                 Ok(PutResult::Ok(metadata))
             }
@@ -272,6 +279,46 @@ fn header_length(response: &Response) -> Option<u64> {
         .ok()?
         .parse()
         .ok()
+}
+
+fn html_response(bytes: &[u8]) -> bool {
+    let body = bytes
+        .strip_prefix(&[0xef, 0xbb, 0xbf])
+        .unwrap_or(bytes)
+        .trim_ascii_start();
+    [b"<!doctype html".as_slice(), b"<html", b"<head", b"<body"]
+        .iter()
+        .any(|tag| {
+            body.get(..tag.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(tag))
+                && body
+                    .get(tag.len())
+                    .is_some_and(|b| *b == b'>' || b.is_ascii_whitespace())
+        })
+}
+
+#[cfg(test)]
+#[test]
+fn only_obvious_html_is_rejected() {
+    for body in [
+        "",
+        "   ",
+        "OK",
+        "{}",
+        "<header>ok</header>",
+        "<multistatus/>",
+        "plain html",
+    ] {
+        assert!(!html_response(body.as_bytes()), "{body}");
+    }
+    for body in [
+        "<html>",
+        "  <!DOCTYPE HTML>",
+        "<HTML lang='zh'>",
+        "\u{feff}\n<body>",
+    ] {
+        assert!(html_response(body.as_bytes()), "{body}");
+    }
 }
 
 async fn bounded_body(mut response: Response) -> Result<Vec<u8>, String> {

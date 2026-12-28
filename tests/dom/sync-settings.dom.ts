@@ -366,3 +366,19 @@ test("frontend timestamp normalization renders — for invalid timestamps and so
   assert.match(recentRows[1].textContent ?? "", /无效时间/);
   assert.match(recentRows[1].textContent ?? "", /—/);
 });
+
+test("迟到的配置读取不能覆盖新的同步状态事件", async t => {
+  const h = await controlsSettingsFixture({ privacy: true, initialSync: connectedSync });
+  t.after(h.dispose);
+  await nextDomEventTurn();
+  await h.fire(h.doc, "DOMContentLoaded");
+  const pending = deferred();
+  h.reply(async (command, args) => command === "get_sync_config" ? pending.promise : settingsReply(command, args));
+  const loading = h.store.actions.settings.restoreSync();
+  const receive = h.ipcListeners.get("sync-status-changed")!;
+  receive({ payload: { view: { ...connectedSync, status: "syncing" }, libraryUpdated: false } });
+  assert.equal(h.store.getState().settings.sync.status, "syncing");
+  pending.resolve(connectedSync);
+  await loading;
+  assert.equal(h.store.getState().settings.sync.status, "syncing");
+});

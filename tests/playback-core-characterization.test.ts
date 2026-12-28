@@ -122,6 +122,65 @@ function setup({ manual = [] }: { manual?: string[] } = {}) {
   return { context, ...context.states, get searchState() { return context.getSearchSnapshot(); }, audio, calls, request, notices, events, warnings, metadataRequested };
 }
 
+test("backup hold drains the in-flight save and drops queued old snapshots", async () => {
+  const h = setup({ manual: ["save_playback_state"] });
+  h.context.seedQueue({ queue: [track("BV0000000001")], currentIndex: 0 });
+  h.context.savePlaybackState();
+  h.context.savePlaybackState();
+  let done = false;
+  const held = Promise.resolve(h.context.holdPlaybackState(true)).then(() => { done = true; });
+  const first = await h.request("save_playback_state");
+  assert.equal(done, false);
+  first.resolve();
+  await held;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.calls.filter((c: Call) => c.command === "save_playback_state").length, 1);
+});
+
+test("a queued snapshot superseded by a close save does not need a post-import save", async () => {
+  const h = setup({ manual: ["save_playback_state"] });
+  h.context.seedQueue({ queue: [track("BV0000000001")], currentIndex: 0 });
+  h.context.savePlaybackState();
+  h.context.savePlaybackState();
+  h.context.savePlaybackStateOnUnload();
+  const held = h.context.holdPlaybackState(true);
+  const writes = () => h.calls.filter((c: Call) => c.command === "save_playback_state");
+  assert.equal(writes().length, 2);
+  for (const write of writes()) write.resolve?.();
+  await held;
+  h.context.holdPlaybackState(false);
+  assert.equal(writes().length, 2);
+});
+
+test("R01 removing a newly selected track before its first save is an explicit empty queue", async () => {
+  const h = setup();
+  const restoring = h.context.restorePlaybackState();
+  (await h.request("get_playback_state")).reject(new Error("busy"));
+  await restoring;
+  const queue = h.context.getQueueActions();
+  queue.replaceQueue([track("BV0000000001")]);
+  queue.selectIndex(0, false, null);
+  queue.removeCurrentEntry(() => 0);
+  h.context.savePlaybackStateOnUnload();
+  assert.equal(h.calls.filter((c: Call) => c.command === "clear_playback_state").length, 1);
+});
+
+test("queue read failure warns once even when later saves are rejected", async () => {
+  const h = setup({ manual: ["save_playback_state"] });
+  const restoring = h.context.restorePlaybackState();
+  (await h.request("get_playback_state")).reject(new Error("bad file"));
+  await restoring;
+  assert.equal(h.notices.length, 1);
+  assert.match(h.notices[0], /播放队列/);
+  h.context.seedQueue({ queue: [track("BV0000000001")], currentIndex: 0 });
+  for (let i = 0; i < 2; i++) {
+    h.context.savePlaybackState();
+    (await h.request("save_playback_state", i)).reject(new Error("read only"));
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.notices.length, 1);
+});
+
 for (const outcome of ["resolve", "reject"]) {
   test(`ordinary loading ignores an old ${outcome} after a newer prepare starts`, async () => {
     const h = setup();

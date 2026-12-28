@@ -122,6 +122,15 @@ test("only permanent playback failures produce an unavailable-track reason", () 
   assert.equal(unavailableReason("audio CDN host is not allowed: example.com"), "");
 });
 
+test("API outages keep the queue while ordinary CDN responses stay track-specific", () => {
+  for (const status of [429, 503]) {
+    assert.equal(environmentFailure(`audio URL probe returned HTTP ${status}`), "");
+    assert.ok(environmentFailure(`Bilibili view returned HTTP ${status}`));
+  }
+  assert.match(environmentFailure("Bilibili rejected the WBI key request with HTTP 429"), /限制/);
+  assert.match(environmentFailure("invalid WBI key response: empty"), /连不上/);
+});
+
 test("environment failures are separated from failures of the song itself", () => {
   for (const error of ["Bilibili view returned HTTP 412", "audio URL probe returned HTTP 412 Precondition Failed", "Bilibili view failed with code -412: 请求被拦截",
     "Bilibili asked the guest for v_voucher verification", "Bilibili rejected the cookie (HTTP 412). Export a fresh cookies.txt while logged in.",

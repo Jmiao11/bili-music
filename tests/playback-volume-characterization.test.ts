@@ -15,7 +15,7 @@ const code = sourceSlice(appearance, "ui/features/settings/appearance.ts", "cons
   + sourceSlice(appearance, "ui/features/settings/appearance.ts", "function applyVolume(", "function startAppearance()", { endAfterStart: true })
   + sourceSlice(policy, "ui/features/playback/playback-policy.ts", "// 与 src-tauri/", "\n}", { endAfterStart: true, includeEnd: true })
   + sourceSlice(core, "ui/features/playback/playback-core.ts", "function refreshTrackLoudness(", "function analyzeCurrentTrackAtThreshold(");
-const startup = sourceSlice(appearance, "ui/features/settings/appearance.ts", "applyVolume(localStorage.getItem(VOLUME_KEY), false);", "updateProgress(0);", { endAfterStart: true });
+const startup = sourceSlice(appearance, "ui/features/settings/appearance.ts", "applyVolume(readSettingsPreference(VOLUME_KEY), false);", "updateProgress(0);", { endAfterStart: true });
 const volumeKey = "bilibili-music.volume", enabledKey = "bilibili-music.loudness-normalization";
 function fixture(saved: [string, string][] = []) {
   const stored = new Map(saved), writes: [string, string][] = [], frames = new Map<number, (time: number) => void>(), cancelled: number[] = [];
@@ -24,6 +24,7 @@ function fixture(saved: [string, string][] = []) {
   const playerState = { requestVersion: 1, queue: [{ bvid: "BV1GF4X6MEb1" }], currentIndex: 0, currentPages: [{ cid: 1 }] };
   const audio = { volume: 1 };
   const context = createQueueContext({ playerAudio: audio, playerState, volumeSlider: { value: "" }, loudnessNormalizationToggle: { checked: false },
+    readSettingsPreference: (key: string) => stored.get(key) ?? null,
     localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem(key: string, value: string) { stored.set(key, value); writes.push([key, value]); } },
     currentVideoPage: () => playerState.currentPages[0], updateRangeProgress() {}, console: { warn() {} },
     // src-tauri/src/library/loudness_store.rs:53-71: Option<f64> serializes to a number or null, never an object.

@@ -70,8 +70,13 @@ fn atomic(root: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 fn isolate(root: &Path, name: &str, now: u64) -> io::Result<()> {
     let mut stamp = now;
     loop {
-        let backup = root.join(format!("{name}.corrupt-{stamp}.backup"));
+        let filename = format!("{name}.corrupt-{stamp}.backup");
+        let backup = root.join(&filename);
         if !backup.try_exists()? {
+            // 日志修复失败或再次被杀时，完整行仍须留在原位。
+            if name == JOURNAL {
+                return atomic(root, &filename, &fs::read(root.join(name))?);
+            }
             return fs::rename(root.join(name), backup);
         }
         stamp += 1;
@@ -319,6 +324,32 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn interrupted_journal_repair_keeps_complete_prefix() {
+        let root = std::env::temp_dir().join(format!("pb-journal-repair-{}", std::process::id()));
+        let (mut service, _) = Service::open(&root, 1).unwrap();
+        for at in 2..=3 {
+            service.record(Change::ClearProgress, at);
+            service.save(&root).unwrap();
+        }
+        let journal = root.join(JOURNAL);
+        let mut rows = fs::read(&journal).unwrap();
+        rows.truncate(rows.len() - 2);
+        fs::write(&journal, rows).unwrap();
+        // 修复时新日志无法落盘，原日志中的完整行仍可恢复。
+        let blocked = root.join(format!("{JOURNAL}.tmp"));
+        fs::create_dir(&blocked).unwrap();
+        assert!(Service::open(&root, 4).is_err());
+        assert_eq!(
+            fs::read(&journal).unwrap(),
+            fs::read(root.join(format!("{JOURNAL}.corrupt-4.backup"))).unwrap()
+        );
+        fs::remove_dir(blocked).unwrap();
+        let (_, pending) = Service::open(&root, 5).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(pending.iter().map(|r| r.seq).collect::<Vec<_>>(), [1, 2]);
+    }
+
     #[test]
     fn legacy_snapshot_uses_null_and_freeze_time_survives_restart() {
         let root = std::env::temp_dir().join(format!("pb-frozen-{}", std::process::id()));

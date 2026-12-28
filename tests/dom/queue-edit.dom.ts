@@ -346,6 +346,25 @@ test("加载提前返回后清除恢复标记，播放按钮仍可恢复", async
   assert.ok(h.calls.some(call => call.command === "prepare_audio"));
 });
 
+test("R01 启动读不到队列后自动保存和关窗不会删原件，主动清空后恢复写入", async t => {
+  const h = await fixture({ playback: true }); t.after(h.dispose);
+  h.reply(async command => {
+    if (command === "get_playback_state") throw "文件暂时被占用";
+    return responses()(command);
+  });
+  await h.core.restorePlaybackState();
+  const clears = () => h.calls.filter(call => call.command === "clear_playback_state").length;
+  h.core.savePlaybackState();
+  await h.fire(h.window, "beforeunload");
+  assert.equal(clears(), 0);
+  h.core.clearPlaybackQueue();
+  await h.microtasks();
+  assert.equal(clears(), 1);
+  h.core.playListItem("ranking", [track(1)], 0);
+  await h.microtasks();
+  assert.ok(h.calls.some(call => call.command === "save_playback_state"));
+});
+
 test("关窗保存立即发出，后续清除等待全部在途保存", async t => {
   const h = await fixture({ playback: true }); t.after(h.dispose);
   const first = deferred(), close = deferred();

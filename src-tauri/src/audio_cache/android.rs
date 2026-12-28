@@ -147,11 +147,13 @@ fn save_pages(bvid: &str, pages: &mut Vec<VideoPage>) -> Result<(), String> {
     for page in pages.iter() {
         cached.remove(&page.cid);
     }
+    let used: BTreeSet<_> = pages.iter().map(|page| page.page).collect();
+    let mut free = (1..=u32::MAX).filter(|number| !used.contains(number));
     if let Some(previous) = index.pages.get(bvid) {
         for page in previous {
             if cached.remove(&page.cid) {
                 pages.push(VideoPage {
-                    page: pages.len() as u32 + 1,
+                    page: free.next().unwrap(),
                     ..page.clone()
                 });
             }
@@ -162,7 +164,7 @@ fn save_pages(bvid: &str, pages: &mut Vec<VideoPage>) -> Result<(), String> {
     }
     for cid in cached {
         pages.push(VideoPage {
-            page: pages.len() as u32 + 1,
+            page: free.next().unwrap(),
             cid,
             ..Default::default()
         });
@@ -175,6 +177,22 @@ fn save_pages(bvid: &str, pages: &mut Vec<VideoPage>) -> Result<(), String> {
     index.pages.retain(|bv, _| saved.contains(bv.as_str()));
     index.pages.insert(bvid.into(), pages.to_vec());
     write_index_at(&path, &index)
+}
+
+pub(crate) fn discard(bvid: &str, cid: u64, audio_id: i64) -> Result<(), String> {
+    let key = audio_cache_key(bvid, Some(cid), Some(audio_id)).ok_or("无效的音频缓存键")?;
+    let _lock = AUDIO_CACHE_INDEX_LOCK.lock().unwrap();
+    let dir = cache_dir()?;
+    let path = dir.join(INDEX_FILE);
+    let mut index = read_index_at(&path)?;
+    if let Some(item) = index.items.iter().find(|item| item.key == key).cloned() {
+        if item.file_name != cache_file_name(&key) {
+            return Err("音频缓存文件名与缓存键不符".into());
+        }
+        delete_items_at(&dir, &mut index, vec![item])?;
+        write_index_at(&path, &index)?;
+    }
+    Ok(())
 }
 
 fn local(
@@ -230,6 +248,7 @@ pub(crate) async fn fetch(
         cid,
         quality,
         allow_hires,
+        online_only,
         requested_cid,
         ..
     } = job
@@ -267,11 +286,13 @@ pub(crate) async fn fetch(
         }
         return Ok(result);
     };
-    if let Some(hit) = local(bvid, cid, quality, None, scope) {
-        return Ok(hit);
+    if !online_only {
+        if let Some(hit) = local(bvid, cid, quality, None, scope) {
+            return Ok(hit);
+        }
     }
     let mut result = match job.clone().fetch(source, alternatives, cookie).await {
-        Err(Failure::Network) => {
+        Err(Failure::Network) if !online_only => {
             let scope = if source.expired {
                 CacheScope::default()
             } else {
@@ -520,6 +541,20 @@ Connection: close
         ));
         task.join().unwrap();
         assert_eq!(cached_pages(bvid, None).unwrap(), Some(pages));
+        let mut sparse = vec![
+            VideoPage {
+                cid: 8,
+                page: 1,
+                ..Default::default()
+            },
+            VideoPage {
+                cid: 9,
+                page: 3,
+                ..Default::default()
+            },
+        ];
+        save_pages(bvid, &mut sparse).unwrap();
+        assert_eq!(sparse.iter().map(|p| p.page).collect::<Vec<_>>(), [1, 3, 2]);
         assert_eq!(fs::read(dir.join(name)).unwrap(), b"audio");
         fs::remove_dir_all(root).unwrap();
     }
@@ -565,6 +600,7 @@ Connection: close
             quality: AudioQuality::Highest,
             allow_hires: false,
             switching: false,
+            online_only: false,
             requested_cid: None,
         };
         let new_source = || Source::new(reqwest::Client::builder().no_proxy().build().unwrap());
@@ -651,6 +687,7 @@ Connection: close
             quality: AudioQuality::Highest,
             allow_hires: true,
             switching: false,
+            online_only: false,
             requested_cid: None,
         };
         assert!(
@@ -660,6 +697,16 @@ Connection: close
             matches!(fetch(job(Some(7)),&mut source,Candidates::default(),None,None).await.unwrap().0,Event::Resolved{url,..} if url.starts_with("file:"))
         );
         let dir = cache_dir().unwrap();
+        assert!(finish(&file(7, 30216), true).unwrap());
+        discard(bvid, 7, 30216).unwrap();
+        let bad = audio_cache_key(bvid, Some(7), Some(30216)).unwrap();
+        assert!(!dir.join(cache_file_name(&bad)).exists());
+        let index = read_index_at(&dir.join(INDEX_FILE)).unwrap();
+        assert_eq!(index.items.len(), 1);
+        assert_eq!(
+            index.items[0].key,
+            audio_cache_key(bvid, Some(7), Some(30280)).unwrap()
+        );
         let orphan = dir.join(cache_file_name("interrupted"));
         let unrelated = dir.join("unknown.m4a");
         fs::write(&orphan, b"audio").unwrap();

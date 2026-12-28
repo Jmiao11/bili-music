@@ -80,7 +80,7 @@ test("library name validation create rename add and duplicate actions preserve c
   const h = fixture(); await h.actions.loadLibrary(() => {}); h.calls.length = 0;
   h.actions.showName("create"); await h.actions.submitName("  "); await h.actions.submitName(" A ");
   assert.equal(h.calls.length, 0); assert.match(h.read().session.status, /同名/);
-  h.reply(async command => command === "create_playlist" ? [playlist("a"), playlist("new", [])] : [playlist("a"), playlist("new")]);
+  h.reply(async command => [playlist("a"), { ...playlist("new", command === "create_playlist" ? [] : [track(1)]), name: "新建" }]);
   h.actions.showName("create", null, track(1)); await h.actions.submitName(" 新建 ");
   assert.deepEqual(h.calls.map(c => c.command), ["create_playlist", "add_to_playlist"]); assert.deepEqual(h.calls[0].args, { name: "新建" });
   assert.equal(h.read().selectedPlaylistId, "new"); assert.match(h.read().view.playbackStatus!, /已加入歌单/);
@@ -159,7 +159,7 @@ for (const kind of ["favorites", "playlistItems", "playlists"] as const) {
 test("library modal actions publish complete CRUD preview and failure phases", async () => {
   const h = fixture(); await h.actions.loadLibrary(() => {}); const phases: LibrarySnapshot[] = [];
   h.store.subscribe(state => phases.push(state.library)); h.actions.showName("create"); phases.length = 0;
-  h.reply(async () => [playlist("a"), playlist("new")]); await h.actions.submitName("新歌单");
+  h.reply(async () => [playlist("a"), { ...playlist("new"), name: "新歌单" }]); await h.actions.submitName("新歌单");
   assert.equal(phases.length, 2); assert.equal(phases[0].session.busy, true); assert.equal(phases[1].session.busy, false); assert.equal(phases[1].session.open, false);
   h.actions.showName("rename", h.read().playlists[0]); phases.length = 0;
   h.reply(async () => { throw Error("失败"); }); await h.actions.submitName("改名");
@@ -180,4 +180,77 @@ test("library purge read failure never writes and explicit success reloads throu
   h.calls.length = 0; await h.actions.submitPurge(() => {});
   assert.equal(h.calls.filter(c => c.command === "purge_unavailable_tracks").length, 1); assert.equal(h.calls.length, 5);
   assert.equal(h.read().session.open, false); assert.equal(h.read().session.busy, false); assert.equal(h.read().loadError, ""); assert.match(h.read().view.purgeStatus!, /已清理 1 首/);
+});
+
+test("重读歌单失败保留已加载的收藏和歌单", async () => {
+  const h = fixture();
+  await h.actions.loadLibrary();
+  const before = h.read();
+  h.reply(async command => {
+    if (command === "list_playlists") throw Error("读取失败");
+    return command === "list_favorites" ? [track(1)] : [];
+  });
+  await h.actions.loadLibrary();
+  assert.match(h.read().loadError, /读取失败/);
+  assert.equal(h.read().favorites.length, before.favorites.length);
+  assert.equal(h.read().playlists.length, before.playlists.length);
+});
+
+test("较早的资料库读取不能撤销刚完成的喜欢", async () => {
+  const h = fixture(), pending = deferred<unknown>();
+  await h.actions.loadLibrary();
+  h.reply(async command => {
+    if (command === "list_playlists") return pending.promise;
+    if (command === "list_favorites") return [track(1)];
+    if (command === "toggle_favorite") return { favorited: true, items: [track(2), track(1)] };
+    return command === "list_disabled_pages" ? {} : [];
+  });
+  const loading = h.actions.loadLibrary();
+  await h.actions.toggleFavorite(track(2));
+  assert.ok(h.read().favoriteBvids.has(track(2).bvid.toLowerCase()));
+  pending.resolve([playlist("a"), playlist("b")]);
+  await loading;
+  assert.ok(h.read().favoriteBvids.has(track(2).bvid.toLowerCase()));
+});
+
+test("旧的改名成功后不关闭新建歌单弹窗", async () => {
+  const h = fixture(), pending = deferred<unknown>();
+  await h.actions.loadLibrary();
+  h.reply(() => pending.promise);
+  h.actions.showName("rename", h.read().playlists[0]);
+  const saving = h.actions.submitName("改后");
+  h.actions.closeModal();
+  h.actions.showName("create");
+  h.actions.setModalName("第二份草稿");
+  pending.resolve([{ ...playlist("a"), name: "改后" }, playlist("b")]);
+  await saving;
+  assert.equal(h.read().playlists[0].name, "改后");
+  assert.equal(h.read().session.open, true);
+  assert.equal(h.read().session.data.name, "第二份草稿");
+});
+
+test("云同步带来其他歌单后，新建并加入仍写入本次创建的歌单", async () => {
+  const h = fixture();
+  await h.actions.loadLibrary();
+  h.actions.showName("create", null, track(2));
+  const updated = [playlist("a"), playlist("b"), playlist("cloud", []), playlist("new", [])];
+  h.reply(async () => updated);
+  await h.actions.submitName("new");
+  assert.deepEqual(h.calls.find(c => c.command === "add_to_playlist")?.args, {
+    id: "new", track: track(2),
+  });
+});
+
+test("新建并加入只选新增的同名歌单中创建时间最新的一个", async () => {
+  const h = fixture();
+  await h.actions.loadLibrary();
+  const { addedAt: _, ...song } = track(2);
+  h.actions.showChoose(song);
+  h.reply(async () => [
+    { ...playlist("a", []), name: "新建", createdAt: "1760000000000" },
+    { ...playlist("cloud", []), name: "新建", createdAt: "1700000000000" },
+    { ...playlist("new", []), name: "新建", createdAt: "1710000000000" },
+  ]);
+  await h.actions.createAndAdd(" 新建 ");
+  assert.deepEqual(h.calls.at(-1), { command: "add_to_playlist", args: { id: "new", track: song } });
 });

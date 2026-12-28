@@ -95,7 +95,8 @@
   height: var(--queue-half);
   margin: 0;
   overflow: hidden;
-  line-height: var(--queue-half);
+  /* 半行高度已随系统字号变化，抵消 WebView 对行高的再次放大。 */
+  line-height: calc(var(--queue-half) / var(--text-scale, 1));
   color: var(--ds-text-3);
   font-size: var(--ds-font-caption);
   font-weight: var(--ds-weight-500);

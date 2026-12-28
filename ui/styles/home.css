@@ -47,12 +47,14 @@
 .home-spotlight.is-current .home-spotlight-source { color: var(--ds-text); }
 .home-spotlight-source .eq span { background: var(--ds-text); }
 /* 只留一行的高度：放不下的标签换到第二行，整个藏起来。 */
-.home-spotlight-facts { display: flex; flex-wrap: wrap; align-items: center; height: 18px; overflow: hidden; color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
+.home-spotlight-facts { display: flex; flex-wrap: wrap; align-items: center; height: 1lh; overflow: hidden; color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
 .home-spotlight-facts > span:first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-spotlight-title { display: -webkit-box; overflow: hidden; color: var(--ds-text); font-size: var(--ds-font-title-sm); font-weight: var(--ds-weight-700); line-height: 21px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
 .home-spotlight .home-tag { margin: 1px 0 1px 6px; }
 .home-spotlight-actions { display: flex; align-items: center; gap: 2px; margin-top: 6px; pointer-events: auto; }
 .home-spotlight-actions > .ds-btn--solid { margin-inline-end: var(--ds-space-1); }
+.home-spotlight-actions.hide-add .home-spotlight-add,
+.home-spotlight-actions.hide-like > .ds-ib:not(:last-child) { display: none; }
 .home-tag { flex: none; padding-inline: 5px; border-radius: var(--ds-space-1); background: var(--ds-hover); color: var(--ds-text-2); line-height: 16px; }
 
 /* ---- 分区标题 ---- */

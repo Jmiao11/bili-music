@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { bindVirtualWindow, type VirtualWindowRange } from "../../ui/features/tracks/virtual-window.ts";
 import { fixture, seed, track, playlist, transfer, videoMeta } from "./library-lists-fixture.ts";
 import { deferred, fixture as realApp, track as sampleTrack, responses } from "./tracks-fixture.ts";
+import { nextDomEventTurn } from "./event-turn.ts";
 
 type Harness = Awaited<ReturnType<typeof fixture>>;
 type App = Awaited<ReturnType<typeof realApp>>;
@@ -319,4 +320,59 @@ test("a long list first bound while hidden follows its own scroll container once
   view.hidden = false; Object.defineProperty(list, "clientHeight", { value: 480 });
   list.scrollTop = 4400; list.dispatchEvent(new h.window.Event("scroll"));
   assert.deepEqual(ranges.at(-1), { start: 88, end: 124, rowHeight: 44 });
+});
+
+test("长列表连续滚动复用行高和页头偏移，重新测量不改滚动位置", async t => {
+  const h = await realApp(); t.after(h.dispose);
+  const view = h.doc.createElement("section"), header = h.doc.createElement("header");
+  const list = h.doc.createElement("ul"), row = h.doc.createElement("li");
+  row.className = "track-row"; list.append(row);
+  view.className = "library-search-view"; view.append(header, list); h.doc.body.append(view);
+  Object.defineProperty(view, "clientHeight", { value: 480 });
+  let reads = 0, offset = 88, height = 44;
+  const rowRect = row.getBoundingClientRect(), listRect = list.getBoundingClientRect();
+  Object.defineProperty(rowRect, "height", { get: () => height });
+  Object.defineProperty(listRect, "top", { get: () => offset - view.scrollTop });
+  row.getBoundingClientRect = () => { reads++; return rowRect; };
+  list.getBoundingClientRect = () => { reads++; return listRect; };
+  const targets = new Set<Element>();
+  let resize!: () => void;
+  globalThis.ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) { resize = () => callback([], this); }
+    observe(node: Element) { targets.add(node); }
+    unobserve(node: Element) { targets.delete(node); }
+    disconnect() { targets.clear(); }
+  };
+  const ranges: (VirtualWindowRange | null)[] = [];
+  const stop = bindVirtualWindow(list, () => 1000, range => ranges.push(range));
+  const initial = reads;
+  await nextDomEventTurn();
+  for (const top of [4400, 8800, 4488]) {
+    view.scrollTop = top;
+    view.dispatchEvent(new h.window.Event("scroll"));
+  }
+  assert.equal(reads, initial);
+  assert.equal(ranges.at(-1)?.start, 88);
+  assert.ok(targets.has(header));
+  offset = 168; height = 54; resize();
+  assert.deepEqual(ranges.at(-1), { start: 68, end: 104, rowHeight: 54 });
+  assert.equal(view.scrollTop, 4488);
+  stop(); assert.equal(targets.size, 0);
+});
+
+test("分 P 数量回填只更新命中 BV 的各个列表行", async t => {
+  const h = await realApp({ playback: true }); t.after(h.dispose);
+  libraryReplies(h, [{ id: "one", name: "歌单", items: demoEntries, createdAt: "1700000000000" }]);
+  await h.store.actions.library.loadLibrary();
+  const { bvid } = demoTracks[2];
+  const start = h.rowRenders.length;
+  h.store.actions.pages.rememberAll([[bvid, { videos: 3, pages: [] }]]);
+  const changed = h.rowRenders.slice(start);
+  assert.deepEqual(changed.map(r => r.list).sort(), ["favorites-list", "playlist-tracks"]);
+  assert.ok(changed.every(r => r.bvid === bvid));
+  for (const list of ["favorites-list", "playlist-tracks"]) {
+    assert.equal(h.doc.querySelector(`#${list} .page-count-badge`)?.textContent, "3P");
+  }
+  h.store.actions.pages.remember(bvid, { videos: 1, pages: [] });
+  assert.equal(h.doc.querySelector("#favorites-list .page-count-badge"), null);
 });

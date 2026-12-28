@@ -17,6 +17,9 @@ thread_local! {
 pub(crate) struct StorageGuard {
     _lock: MutexGuard<'static, ()>,
     _not_send: PhantomData<Rc<()>>,
+    retry_until: Cell<Option<std::time::Instant>>,
+    #[cfg(test)]
+    injecting: Cell<bool>,
 }
 
 #[cfg(test)]
@@ -64,10 +67,21 @@ pub(crate) fn lock_storage() -> Result<StorageGuard, String> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     HELD.with(|held| held.set(true));
-    Ok(StorageGuard {
+    let guard = StorageGuard {
         _lock: guard,
         _not_send: PhantomData,
-    })
+        retry_until: Cell::new(None),
+        #[cfg(test)]
+        injecting: Cell::new(false),
+    };
+    if let Some(root) = UI_ROOT.get() {
+        ensure_ready(&guard, root)?;
+    }
+    #[cfg(test)]
+    if let Some(root) = test_root() {
+        ensure_ready(&guard, &root)?;
+    }
+    Ok(guard)
 }
 
 impl Drop for StorageGuard {
@@ -87,10 +101,11 @@ where
 }
 
 pub(crate) fn write_json_atomic<T: Serialize>(
-    _: &StorageGuard,
+    guard: &StorageGuard,
     path: &Path,
     value: &T,
 ) -> Result<(), String> {
+    before_write(guard, path).map_err(|e| e.to_string())?;
     write_json_impl(path, value)
 }
 
@@ -120,20 +135,23 @@ pub(crate) fn read_to_string(_: &StorageGuard, path: impl AsRef<Path>) -> std::i
     fs::read_to_string(path)
 }
 pub(crate) fn rename(
-    _: &StorageGuard,
+    guard: &StorageGuard,
     from: impl AsRef<Path>,
     to: impl AsRef<Path>,
 ) -> std::io::Result<()> {
+    before_write(guard, to.as_ref())?;
     fs::rename(from, to)
 }
 pub(crate) fn copy(
-    _: &StorageGuard,
+    guard: &StorageGuard,
     from: impl AsRef<Path>,
     to: impl AsRef<Path>,
 ) -> std::io::Result<u64> {
+    before_write(guard, to.as_ref())?;
     fs::copy(from, to)
 }
-pub(crate) fn remove_file(_: &StorageGuard, path: impl AsRef<Path>) -> std::io::Result<()> {
+pub(crate) fn remove_file(guard: &StorageGuard, path: impl AsRef<Path>) -> std::io::Result<()> {
+    before_write(guard, path.as_ref())?;
     fs::remove_file(path)
 }
 #[cfg(test)]
@@ -141,7 +159,8 @@ pub(crate) fn create_file(_: &StorageGuard, path: impl AsRef<Path>) -> std::io::
     File::create(path)
 }
 
-pub(crate) fn backup_once(_: &StorageGuard, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn backup_once(guard: &StorageGuard, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    before_write(guard, path)?;
     let mut file = match fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -198,10 +217,11 @@ fn replace_file_bytes(target: &Path, tmp: &Path, chunks: &[&[u8]]) -> Result<(),
 }
 
 pub(crate) fn write_bytes_atomic(
-    _: &StorageGuard,
+    guard: &StorageGuard,
     target: &Path,
     bytes: &[u8],
 ) -> std::io::Result<()> {
+    before_write(guard, target)?;
     replace_file_bytes(target, &atomic_temp_path(target), &[bytes])
         .map_err(AtomicWriteError::into_io)
 }
@@ -261,7 +281,6 @@ pub(crate) struct StagedManifest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RecoveryOutcome {
     NoManifest,
-    CleanedInvalidManifest,
     AlreadyCompleted,
     CompletedRemaining,
 }
@@ -342,6 +361,7 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 
 fn is_safe_file_name(name: &str) -> bool {
     !name.is_empty()
+        && !name.contains(':')
         && !name.contains('/')
         && !name.contains('\\')
         && !name.contains('\0')
@@ -388,10 +408,7 @@ fn cleanup_orphan_stage_files(root: &Path) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if name.contains(".stage-tmp-")
-            || name.ends_with(".stage-bak")
-            || name == STAGED_MANIFEST_TMP_FILE
-        {
+        if stage_file(name) {
             let _ = fs::remove_file(path);
         }
     }
@@ -436,7 +453,7 @@ fn stage_temp_files(
 }
 
 fn write_staged_manifest(
-    _: &StorageGuard,
+    guard: &StorageGuard,
     root: &Path,
     manifest: &StagedManifest,
 ) -> Result<(), String> {
@@ -454,10 +471,173 @@ fn write_staged_manifest(
                 format!("无法写入提交清单临时文件：{error}")
             })?;
     }
-    fs::rename(&manifest_tmp, &manifest_path).map_err(|error| {
+    replace(&manifest_tmp, &manifest_path, guard).map_err(|error| {
         let _ = fs::remove_file(&manifest_tmp);
         format!("无法落盘提交清单：{error}")
     })?;
+    sync_parent_dir(root);
+    Ok(())
+}
+
+const ROLLBACK_DIR: &str = ".staged-rollback";
+const ROLLBACK_TMP: &str = ".staged-rollback.tmp";
+#[cfg(target_os = "android")]
+pub(crate) static STARTUP_WARNING: Mutex<Option<String>> = Mutex::new(None);
+static UI_ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+pub(crate) fn startup(guard: &StorageGuard, root: &Path) -> Result<(), String> {
+    // 安卓播放进程不运行界面入口，只读资料库，不能代替界面进程恢复。
+    UI_ROOT.get_or_init(|| root.to_owned());
+    recover_staged_commit(guard, root)
+        .map(|_| ())
+        .map_err(|error| {
+            log_failure!("[storage] staged commit recovery failed: {error}");
+            if error == ISOLATED_WARNING {
+                error
+            } else {
+                "上次资料库写入尚未恢复。请检查存储空间和文件权限，关闭占用文件的程序后重试。"
+                    .into()
+            }
+        })
+}
+
+fn ensure_ready(guard: &StorageGuard, root: &Path) -> Result<(), String> {
+    for name in [ROLLBACK_DIR, STAGED_MANIFEST_FILE] {
+        if root
+            .join(name)
+            .try_exists()
+            .map_err(|e| format!("无法检查资料库恢复状态：{e}"))?
+        {
+            recover_staged_commit(guard, root)?;
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn before_write(guard: &StorageGuard, path: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if guard.injecting.get() {
+        return Ok(());
+    }
+    if let Some(root) = path.parent() {
+        ensure_ready(guard, root).map_err(std::io::Error::other)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn isolate_corrupt(path: &Path) -> std::io::Result<()> {
+    let mut stamp = crate::library::now_millis_u64();
+    loop {
+        let mut backup = path.as_os_str().to_owned();
+        backup.push(format!(".corrupt-{stamp}.backup"));
+        if !Path::new(&backup).try_exists()? {
+            return fs::rename(path, backup);
+        }
+        stamp += 1;
+    }
+}
+
+fn stage_file(name: &str) -> bool {
+    !name.ends_with(".backup")
+        && (name.contains(".stage-tmp-")
+            || name.ends_with(".stage-bak")
+            || name == STAGED_MANIFEST_TMP_FILE)
+}
+
+const ISOLATED_WARNING: &str =
+    "资料库恢复记录损坏，已隔离保留，现有文件未被覆盖。请核对资料后重试。";
+
+fn quarantine(root: &Path) -> Result<RecoveryOutcome, String> {
+    let isolate = || -> std::io::Result<()> {
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            if stage_file(&entry.file_name().to_string_lossy()) {
+                isolate_corrupt(&entry.path())?;
+            }
+        }
+        for name in [STAGED_MANIFEST_FILE, ROLLBACK_DIR] {
+            let path = root.join(name);
+            if path.try_exists()? {
+                isolate_corrupt(&path)?;
+            }
+        }
+        Ok(())
+    };
+    isolate().map_err(|e| format!("恢复资料损坏，无法隔离，请检查文件占用和权限：{e}"))?;
+    Err(ISOLATED_WARNING.into())
+}
+
+fn cleanup_rollback(tmp: &Path) -> std::io::Result<()> {
+    if !fs::symlink_metadata(tmp)?.file_type().is_dir() {
+        return Err(std::io::Error::other("回滚暂存路径不是目录"));
+    }
+    cleanup_orphan_stage_files(tmp);
+    remove_if_present(&tmp.join(STAGED_MANIFEST_FILE))?;
+    fs::remove_dir(tmp)
+}
+
+fn remove_if_present(path: &Path) -> std::io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+fn replace(from: &Path, to: &Path, guard: &StorageGuard) -> std::io::Result<()> {
+    use std::time::{Duration, Instant};
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                // 从首次共享冲突起，清单、所有目标和回滚共用同一截止时间。
+                let now = Instant::now();
+                let until = guard
+                    .retry_until
+                    .get()
+                    .unwrap_or_else(|| now + Duration::from_millis(200));
+                if now >= until {
+                    return Err(e);
+                }
+                guard.retry_until.set(Some(until));
+                std::thread::sleep((until - now).min(Duration::from_millis(10)));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn previous(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// 回滚目录发布前，原清单和未替换的暂存文件仍能补完提交。
+fn publish_rollback(
+    guard: &StorageGuard,
+    root: &Path,
+    old: Vec<(String, Option<Vec<u8>>)>,
+) -> Result<(), String> {
+    let tmp = root.join(ROLLBACK_TMP);
+    fs::create_dir(&tmp).map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    let mut missing = Vec::new();
+    for (name, bytes) in old {
+        match bytes {
+            Some(bytes) => files.push((name, bytes)),
+            None => missing.push(StagedFileEntry {
+                target: name,
+                temp: String::new(),
+                sha256: String::new(),
+            }),
+        }
+    }
+    let mut manifest = stage_temp_files(guard, &tmp, &files)?;
+    manifest.entries.extend(missing);
+    write_staged_manifest(guard, &tmp, &manifest)?;
+    replace(&tmp, &root.join(ROLLBACK_DIR), guard).map_err(|e| e.to_string())?;
     sync_parent_dir(root);
     Ok(())
 }
@@ -467,174 +647,187 @@ pub(crate) fn staged_commit(
     root: &Path,
     files: &[(String, Vec<u8>)],
 ) -> Result<(), String> {
+    commit(guard, root, files, |from, to, _| replace(from, to, guard))
+}
+
+#[cfg(test)]
+pub(crate) fn staged_commit_with_replacer(
+    guard: &StorageGuard,
+    root: &Path,
+    files: &[(String, Vec<u8>)],
+    mut write: impl FnMut(&StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
+    commit(guard, root, files, |from, to, bytes| {
+        guard.injecting.set(true);
+        let result = write(guard, to, bytes);
+        guard.injecting.set(false);
+        result?;
+        fs::remove_file(from)
+    })
+}
+
+fn commit(
+    guard: &StorageGuard,
+    root: &Path,
+    files: &[(String, Vec<u8>)],
+    mut apply: impl FnMut(&Path, &Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
     if files.is_empty() {
         return Ok(());
+    }
+    ensure_ready(guard, root)?;
+    let mut old = Vec::with_capacity(files.len());
+    for (name, _) in files {
+        if !is_safe_file_name(name) {
+            return Err(format!("非法提交文件名：{name}"));
+        }
+        let bytes =
+            previous(&root.join(name)).map_err(|e| format!("无法读取原文件 {name}：{e}"))?;
+        old.push((name.clone(), bytes));
     }
     let manifest = stage_temp_files(guard, root, files)?;
     if let Err(error) = write_staged_manifest(guard, root, &manifest) {
         let _ = cleanup_staged_temps(root, &manifest.entries);
         return Err(error);
     }
-    for entry in &manifest.entries {
-        if let Err(error) = fs::rename(root.join(&entry.temp), root.join(&entry.target)) {
-            // 残留清单会在下次启动时用这批旧内容覆盖之后的写入。
-            let _ = fs::remove_file(root.join(STAGED_MANIFEST_FILE));
-            let _ = cleanup_staged_temps(root, &manifest.entries);
-            return Err(format!("分阶段替换 {} 失败：{error}", entry.target));
-        }
-    }
-    fs::remove_file(root.join(STAGED_MANIFEST_FILE))
-        .map_err(|error| format!("分阶段提交完成，但无法删除提交清单：{error}"))?;
-    sync_parent_dir(root);
-    Ok(())
-}
-
-pub(crate) fn staged_commit_with_replacer(
-    guard: &StorageGuard,
-    root: &Path,
-    files: &[(String, Vec<u8>)],
-    mut write_file: impl FnMut(&StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
-) -> Result<(), (Vec<String>, String, std::io::Error)> {
-    if files.is_empty() {
-        return Ok(());
-    }
-    let manifest = match stage_temp_files(guard, root, files) {
-        Ok(manifest) => manifest,
-        Err(message) => return Err((Vec::new(), String::new(), std::io::Error::other(message))),
-    };
-    if let Err(message) = write_staged_manifest(guard, root, &manifest) {
-        let _ = cleanup_staged_temps(root, &manifest.entries);
-        return Err((Vec::new(), String::new(), std::io::Error::other(message)));
-    }
-    let mut attempted = Vec::with_capacity(files.len());
-    for (entry, (_, bytes)) in manifest.entries.iter().zip(files.iter()) {
-        attempted.push(entry.target.clone());
+    for (i, entry) in manifest.entries.iter().enumerate() {
         let target = root.join(&entry.target);
-        if let Err(error) = write_file(guard, &target, bytes) {
-            let _ = cleanup_staged_temps(root, &manifest.entries);
-            let _ = fs::remove_file(root.join(STAGED_MANIFEST_FILE));
-            return Err((attempted, entry.target.clone(), error));
-        }
-        let temp = root.join(&entry.temp);
-        if temp.exists() {
-            if let Err(error) = fs::remove_file(&temp) {
-                let _ = cleanup_staged_temps(root, &manifest.entries);
-                let _ = fs::remove_file(root.join(STAGED_MANIFEST_FILE));
-                return Err((attempted, entry.target.clone(), error));
+        if let Err(error) = apply(&root.join(&entry.temp), &target, &files[i].1) {
+            let name = &entry.target;
+            // 原子改名失败不会改动目标；测试也覆盖写入半截后才报错的替换器。
+            let unchanged = previous(&target).is_ok_and(|value| value == old[i].1);
+            old.truncate(i + usize::from(!unchanged));
+            if let Err(reason) = publish_rollback(guard, root, old) {
+                return Err(format!("写入 {name} 失败，无法暂存回滚资料（{reason}）。已保留提交记录，稍后会自动完成：{error}"));
             }
+            if let Err(reason) = recover_staged_commit(guard, root) {
+                return Err(format!(
+                    "回滚未完成（快照保留在 {}）：{reason}；原错误：{error}",
+                    root.join(ROLLBACK_DIR).display()
+                ));
+            }
+            return Err(format!("写入 {name} 失败并已回滚：{error}"));
         }
     }
     if let Err(error) = fs::remove_file(root.join(STAGED_MANIFEST_FILE)) {
-        return Err((attempted, STAGED_MANIFEST_FILE.to_owned(), error));
+        log_failure!("[storage] 文件已提交，无法清理提交清单：{error}");
     }
     sync_parent_dir(root);
     Ok(())
 }
 
 pub(crate) fn recover_staged_commit(
-    _: &StorageGuard,
+    guard: &StorageGuard,
     root: &Path,
 ) -> Result<RecoveryOutcome, String> {
-    if !root.exists() {
-        return Ok(RecoveryOutcome::NoManifest);
-    }
-    let manifest_path = root.join(STAGED_MANIFEST_FILE);
-    if !manifest_path.exists() {
-        cleanup_orphan_stage_files(root);
-        return Ok(RecoveryOutcome::NoManifest);
-    }
-    let raw = match fs::read(&manifest_path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return Err(format!("无法读取残留提交清单：{error}"));
-        }
-    };
-    let manifest: StagedManifest = match serde_json::from_slice::<StagedManifest>(&raw) {
-        Ok(parsed)
-            if parsed.version == STAGED_MANIFEST_VERSION
-                && parsed
-                    .entries
-                    .iter()
-                    .all(|e| is_safe_file_name(&e.target) && is_safe_file_name(&e.temp)) =>
-        {
-            parsed
-        }
-        _ => {
-            cleanup_orphan_stage_files(root);
-            fs::remove_file(&manifest_path)
-                .map_err(|error| format!("无法删除无效提交清单：{error}"))?;
-            return Ok(RecoveryOutcome::CleanedInvalidManifest);
-        }
-    };
-
-    enum EntryState {
-        Ready,
-        AlreadyApplied,
-        Missing,
-        CorruptTemp,
-    }
-
-    let mut states = Vec::with_capacity(manifest.entries.len());
-    for entry in &manifest.entries {
-        let temp = root.join(&entry.temp);
-        let target = root.join(&entry.target);
-        if temp.is_file() {
-            let bytes = fs::read(&temp)
-                .map_err(|error| format!("无法读取残留临时文件 {}：{error}", entry.temp))?;
-            if sha256_hex(&bytes) == entry.sha256 {
-                states.push(EntryState::Ready);
-            } else {
-                states.push(EntryState::CorruptTemp);
-            }
-        } else if target.is_file() {
-            let bytes = fs::read(&target)
-                .map_err(|error| format!("无法读取目标文件 {}：{error}", entry.target))?;
-            if sha256_hex(&bytes) == entry.sha256 {
-                states.push(EntryState::AlreadyApplied);
-            } else {
-                states.push(EntryState::Missing);
-            }
-        } else {
-            states.push(EntryState::Missing);
-        }
-    }
-
-    if states
-        .iter()
-        .any(|state| matches!(state, EntryState::CorruptTemp))
+    let rollback = root.join(ROLLBACK_DIR);
+    let pending = rollback
+        .try_exists()
+        .map_err(|e| format!("无法检查回滚资料：{e}"))?;
+    if pending
+        && !fs::symlink_metadata(&rollback)
+            .map_err(|e| format!("无法检查回滚目录：{e}"))?
+            .file_type()
+            .is_dir()
     {
-        return Err("分阶段恢复中止：临时文件校验和不匹配，现有目标文件未被覆盖。".to_owned());
+        return quarantine(root);
     }
-
-    let any_ready = states
-        .iter()
-        .any(|state| matches!(state, EntryState::Ready));
-    let any_missing = states
-        .iter()
-        .any(|state| matches!(state, EntryState::Missing));
-
-    if !any_ready {
-        cleanup_orphan_stage_files(root);
-        fs::remove_file(&manifest_path)
-            .map_err(|error| format!("无法删除已完成提交的残留清单：{error}"))?;
-        return Ok(RecoveryOutcome::AlreadyCompleted);
-    }
-
-    if any_missing {
-        return Err("分阶段恢复中止：部分临时文件缺失，现有目标文件未被覆盖。".to_owned());
-    }
-
-    for (entry, state) in manifest.entries.iter().zip(states.iter()) {
-        if matches!(state, EntryState::Ready) {
-            fs::rename(root.join(&entry.temp), root.join(&entry.target))
-                .map_err(|error| format!("分阶段恢复替换 {} 失败：{error}", entry.target))?;
+    let source = if pending { rollback.as_path() } else { root };
+    let manifest_path = source.join(STAGED_MANIFEST_FILE);
+    let tmp = root.join(ROLLBACK_TMP);
+    if tmp.is_dir() {
+        if let Err(e) = cleanup_rollback(&tmp) {
+            log_failure!("[storage] 无法清理未生效的回滚材料：{e}");
         }
     }
-    cleanup_orphan_stage_files(root);
-    fs::remove_file(&manifest_path)
-        .map_err(|error| format!("分阶段恢复完成，但无法删除提交清单：{error}"))?;
+    let raw = match previous(&manifest_path).map_err(|e| format!("无法读取恢复清单：{e}"))?
+    {
+        Some(bytes) => bytes,
+        None if pending => return quarantine(root),
+        None => {
+            cleanup_orphan_stage_files(root);
+            return Ok(RecoveryOutcome::NoManifest);
+        }
+    };
+    let Ok(manifest) = serde_json::from_slice::<StagedManifest>(&raw) else {
+        return quarantine(root);
+    };
+    if manifest.version != STAGED_MANIFEST_VERSION {
+        return quarantine(root);
+    }
+    let mut ready = Vec::new();
+    let mut targets = std::collections::HashSet::new();
+    for entry in &manifest.entries {
+        if !is_safe_file_name(&entry.target)
+            || entry.target.starts_with('.')
+            || !targets.insert(&entry.target)
+        {
+            return quarantine(root);
+        }
+        if pending && entry.temp.is_empty() && entry.sha256.is_empty() {
+            ready.push(entry);
+            continue;
+        }
+        if !is_safe_file_name(&entry.temp)
+            || !(entry
+                .temp
+                .starts_with(&format!("{}.stage-tmp-", entry.target))
+                || entry.temp == format!(".stage-{}", entry.target))
+        {
+            return quarantine(root);
+        }
+        let temp = source.join(&entry.temp);
+        let read = |path: &Path| {
+            previous(path).map_err(|e| format!("无法读取恢复文件 {}：{e}", entry.target))
+        };
+        if let Some(bytes) = read(&temp)? {
+            if sha256_hex(&bytes) != entry.sha256 {
+                return quarantine(root);
+            }
+            ready.push(entry);
+        } else if !read(&root.join(&entry.target))?
+            .is_some_and(|bytes| sha256_hex(&bytes) == entry.sha256)
+        {
+            return quarantine(root);
+        }
+    }
+    if pending {
+        remove_if_present(&root.join(STAGED_MANIFEST_FILE))
+            .map_err(|e| format!("无法停用提交清单：{e}"))?;
+        cleanup_orphan_stage_files(root);
+    }
+    for entry in &ready {
+        let target = root.join(&entry.target);
+        let temp = source.join(&entry.temp);
+        #[cfg(test)]
+        notify_read(&temp);
+        let result = if entry.temp.is_empty() {
+            remove_if_present(&target)
+        } else {
+            replace(&temp, &target, guard)
+        };
+        result.map_err(|e| {
+            format!(
+                "{}: 无法恢复文件，请检查占用和权限后重试。{e}",
+                entry.target
+            )
+        })?;
+    }
+    if pending {
+        replace(&rollback, &tmp, guard).map_err(|e| format!("无法结束回滚：{e}"))?;
+        if let Err(e) = cleanup_rollback(&tmp) {
+            log_failure!("[storage] 已回滚，无法清理快照：{e}");
+        }
+    } else {
+        fs::remove_file(&manifest_path).map_err(|e| format!("无法删除已完成提交的清单：{e}"))?;
+        cleanup_orphan_stage_files(root);
+    }
     sync_parent_dir(root);
-    Ok(RecoveryOutcome::CompletedRemaining)
+    Ok(if ready.is_empty() {
+        RecoveryOutcome::AlreadyCompleted
+    } else {
+        RecoveryOutcome::CompletedRemaining
+    })
 }
 
 #[cfg(test)]
@@ -655,6 +848,163 @@ mod tests {
             }
         }
         files
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn recovery_retry_preserves_later_write() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let guard = lock_storage().unwrap();
+        let files = [
+            (
+                "favorites.json".into(),
+                br#"{"version":1,"items":[]}"#.to_vec(),
+            ),
+            (
+                "playlists.json".into(),
+                br#"{"version":1,"playlists":[]}"#.to_vec(),
+            ),
+        ];
+        let manifest = stage_temp_files(&guard, &root, &files).unwrap();
+        write_staged_manifest(&guard, &root, &manifest).unwrap();
+        let first = root.join("favorites.json");
+        fs::write(&first, &files[0].1).unwrap();
+        fs::write(root.join("playlists.json"), &files[1].1).unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(first)
+            .unwrap();
+        assert!(recover_staged_commit(&guard, &root).is_err());
+        assert!(write_bytes_atomic(&guard, &root.join("other.json"), b"new").is_err());
+        assert!(!root.join("other.json").exists());
+        drop(held);
+        drop(guard);
+        set_test_root(root.clone());
+        let saved = crate::library::playlists::create_playlist("new".into());
+        recover_staged_commit(&lock_storage().unwrap(), &root).unwrap();
+        let preserved = crate::library::list_playlists()
+            .unwrap()
+            .iter()
+            .any(|p| p.name == "new");
+        fs::remove_dir_all(root).unwrap();
+        saved.unwrap();
+        assert!(preserved);
+    }
+
+    #[test]
+    fn crash_before_import_rollback_recovers_one_generation() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&root).unwrap();
+        let guard = lock_storage().unwrap();
+        let old = br#"{"version":1,"items":[]}"#;
+        let files = [
+            ("search-history.json".into(), br#"{"version":1,"items":[{"keyword":"test","searchedAt":"1700000000000","count":1}]}"#.to_vec()),
+            ("favorites.json".into(), br#"{"version":1,"items":[{"bvid":"BV1234567890","title":"test","uploader":"u","thumbnailUrl":"","durationSeconds":1,"addedAt":"1700000000000"}]}"#.to_vec()),
+        ];
+        for (name, _) in &files {
+            fs::write(root.join(name), old).unwrap();
+        }
+        let result = staged_commit_with_replacer(&guard, &root, &files, |guard, path, bytes| {
+            if path.ends_with("favorites.json") {
+                return Err(std::io::Error::other("disk full"));
+            }
+            write_bytes_atomic(guard, path, bytes)
+        });
+        assert!(result.is_err());
+        // 失败后重启不能重放这批提交。
+        recover_staged_commit(&guard, &root).unwrap();
+        let values = files.map(|(name, _)| fs::read(root.join(name)).unwrap() == old);
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(values[0], values[1]);
+        assert_eq!(values, [true, true]);
+    }
+
+    #[test]
+    fn interrupted_rollback_restores_existing_and_removes_created_files() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let guard = lock_storage().unwrap();
+        let files = ["a.json", "b.json", "c.json"].map(|name| (name.to_owned(), b"new".to_vec()));
+        let forward = stage_temp_files(&guard, &root, &files).unwrap();
+        write_staged_manifest(&guard, &root, &forward).unwrap();
+        for e in forward.entries {
+            fs::rename(root.join(e.temp), root.join(e.target)).unwrap();
+        }
+        publish_rollback(
+            &guard,
+            &root,
+            vec![
+                ("a.json".into(), Some(b"old".to_vec())),
+                ("b.json".into(), Some(b"old".to_vec())),
+                ("c.json".into(), None),
+            ],
+        )
+        .unwrap();
+        let dir = root.join(ROLLBACK_DIR);
+        let manifest: StagedManifest =
+            serde_json::from_slice(&fs::read(dir.join(STAGED_MANIFEST_FILE)).unwrap()).unwrap();
+        // 已完成一次还原，再被杀。
+        fs::remove_file(root.join(STAGED_MANIFEST_FILE)).unwrap();
+        fs::rename(dir.join(&manifest.entries[0].temp), root.join("a.json")).unwrap();
+        write_bytes_atomic(&guard, &root.join("later.json"), b"later").unwrap();
+        for name in ["a.json", "b.json"] {
+            assert_eq!(fs::read(root.join(name)).unwrap(), b"old");
+        }
+        assert!(!root.join("c.json").exists());
+        assert!(!dir.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn cannot_publish_rollback_keeps_forward_commit_recoverable() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let guard = lock_storage().unwrap();
+        let files = ["a.json", "b.json"].map(|name| (name.to_owned(), b"new".to_vec()));
+        let err = commit(&guard, &root, &files, |from, to, _| {
+            if to.ends_with("b.json") {
+                fs::write(root.join(ROLLBACK_TMP), b"blocked")?;
+                return Err(std::io::Error::other("disk full"));
+            }
+            fs::rename(from, to)
+        })
+        .unwrap_err();
+        assert!(err.contains("稍后会自动完成"));
+        fs::remove_file(root.join(ROLLBACK_TMP)).unwrap();
+        recover_staged_commit(&guard, &root).unwrap();
+        for (name, data) in files {
+            assert_eq!(fs::read(root.join(name)).unwrap(), data);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn damaged_manifest_is_isolated_once_and_next_write_succeeds() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let guard = lock_storage().unwrap();
+        stage_temp_files(&guard, &root, &[("a.json".into(), b"new".to_vec())]).unwrap();
+        fs::write(root.join(STAGED_MANIFEST_FILE), b"{").unwrap();
+        let target = root.join("a.json");
+        fs::write(&target, b"old").unwrap();
+        assert!(write_json_atomic(&guard, &target, &1)
+            .unwrap_err()
+            .contains("已隔离"));
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+        write_json_atomic(&guard, &target, &2).unwrap();
+        recover_staged_commit(&guard, &root).unwrap();
+        assert_eq!(
+            fs::read_dir(&root)
+                .unwrap()
+                .filter(|e| e
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".backup"))
+                .count(),
+            2
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

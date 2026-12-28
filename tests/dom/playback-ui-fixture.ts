@@ -1,6 +1,6 @@
 import { fixture, responses, track } from "./tracks-fixture.ts";
 
-async function playbackFixture(options: { displayCounters?: boolean } = {}) {
+async function playbackFixture(options: { displayCounters?: boolean; epoch?: number } = {}) {
   const h = await fixture({ playback: true, lyrics: true, ...options });
   const audio = h.doc.querySelector<HTMLAudioElement>("#audio")!;
   const media = { currentTime: 0, duration: 100, paused: true, ended: false, playbackRate: 1 };

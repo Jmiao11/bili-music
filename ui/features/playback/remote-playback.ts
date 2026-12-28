@@ -46,6 +46,8 @@ const remoteHeard = (bvid: string, cid: number): boolean => heardSource === sour
 /** 队列和播放状态以播放服务为准，这里只搬到 store 和 #audio 上。 */
 async function connectRemotePlayback(host: RemoteHost): Promise<void> {
   const store = readApplicationStore(), applyAudio = attachRemoteAudio(audio, remote);
+  const journalErrors = new Set<string>();
+  let waitingNotice = false;
   let revision = -1, pulling = false, outdated = false, noticeId = 0, journal = -1, sentPreferences = "", phase: CommandContract.RemotePlaybackPhase = "idle";
 
   async function pull(): Promise<void> {
@@ -73,11 +75,17 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
       store.actions.playbackDisplay.setAudioQuality({ preference: settings.audioQuality, audioId, availableAudioIds, isFallback: false });
     }
     if (state.phase === "playing") heardSource = sourceOf(state);
+    const waiting = state.phase === "offline" && state.playWhenReady;
+    if (waiting) store.actions.playbackDisplay.setWaitingForNetwork(true);
     applyAudio(state);
+    if (!waiting) store.actions.playbackDisplay.setWaitingForNetwork(false);
+    // 重取到地址后仍可能断流，保留服务给出的同一条等待提示。
+    const keepNotice = waitingNotice && (waiting || state.phase === "buffering") && state.notice?.id === noticeId;
     if (state.phase !== phase) {
-      if (stuck.has(phase)) clearPlaybackNotice();
+      if ((stuck.has(phase) || waitingNotice) && !keepNotice) clearPlaybackNotice();
       host.phase(phase = state.phase);
     }
+    waitingNotice = waiting || keepNotice;
     if (state.notice && state.notice.id !== noticeId) {
       noticeId = state.notice.id;
       showPlaybackNotice(state.notice.text, { kind: state.notice.kind, persistent: stuck.has(state.phase) });
@@ -85,8 +93,19 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     noteFrozen(state.frozenAt);
     if (state.journalSeq !== journal) {
       journal = state.journalSeq;
-      void invoke("merge_playback_journal").then(({ merged }) => { if (merged) host.merged(); }, error => { console.warn("merge playback journal failed:", error); });
+      mergeJournal(journal, true);
     }
+  }
+  function mergeJournal(sequence: number, retry: boolean): void {
+    void invoke("merge_playback_journal").then(({ merged }) => { if (merged) host.merged(); }, error => {
+      console.warn("merge playback journal failed:", error);
+      const message = error instanceof Error ? error.message : String(error);
+      if (!journalErrors.has(message)) {
+        journalErrors.add(message);
+        showPlaybackNotice(message);
+      }
+      if (retry && sequence === journal) mergeJournal(sequence, false);
+    });
   }
   let preferenceInputs: readonly unknown[] = [];
   function sendPreferences(): void {
@@ -102,11 +121,19 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     remote(command);
   }
 
-  await window.__TAURI__.event.listen("playback-remote", ({ payload }) => receive(payload));
-  await invoke("playback_watch");
+  function startPreferences() {
+    if (sentPreferences) return;
+    store.subscribe(sendPreferences);
+    sendPreferences();
+  }
+  await window.__TAURI__.event.listen("playback-remote", ({ payload }) => {
+    startPreferences();
+    receive(payload);
+  });
+  try { await invoke("playback_watch"); }
+  catch (error) { console.warn("playback watch failed:", error); return; }
   await pull();
-  store.subscribe(sendPreferences);
-  sendPreferences();
+  startPreferences();
 }
 
 export { closeFrozen, connectRemotePlayback, remote, remoteHeard };

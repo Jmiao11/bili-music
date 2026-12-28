@@ -3,6 +3,7 @@ import { normalizeVideoPage } from "../../shared/track-utils.ts";
 
 type PagesState = {
   videoPageCounts: Map<string, number>;
+  countChange: { version: number; bvids: string[] };
   videoPagesByBvid: Map<string, { videos: number; pages: CommandContract.VideoPage[] }>;
   queries: Map<string, { phase: "queued" | "active" | "failed"; changedAt: number }>;
   requestVersion: number;
@@ -11,15 +12,24 @@ type PagesState = {
   view: { badges: { bvid: string } | null; status: { text: string | null } | null };
 };
 type PagesSnapshot = DeepReadonly<PagesState>;
-function initialPagesState(): PagesState { return { videoPageCounts: new Map(), videoPagesByBvid: new Map(), queries: new Map(), requestVersion: 0, statusBeforeLoad: null, modal: null, view: { badges: null, status: null } }; }
+function initialPagesState(): PagesState { return { videoPageCounts: new Map(), countChange: { version: 0, bvids: [] }, videoPagesByBvid: new Map(), queries: new Map(), requestVersion: 0, statusBeforeLoad: null, modal: null, view: { badges: null, status: null } }; }
 function pagesWithDisabledError(state: PagesSnapshot, bvid: string, error: string | null): PagesSnapshot {
   return state.modal?.video.bvid.toLowerCase() === bvid.toLowerCase() ? { ...state, modal: { ...state.modal, error: error ?? state.modal.error } } : state;
 }
 function createPagesActions(read: () => PagesSnapshot, commit: (next: PagesSnapshot) => void) {
-  const update = (fields: Partial<PagesSnapshot>, view: Partial<PagesSnapshot["view"]> = {}) => commit({ ...read(), ...fields, view: Object.keys(view).length ? { ...read().view, ...view } : read().view });
-  function metadata(bvid: string, value: Pick<CommandContract.VideoMeta, "videos" | "pages">) {
+  const update = (fields: Partial<PagesSnapshot>, view: Partial<PagesSnapshot["view"]> = {}, bvids = view.badges ? [view.badges.bvid] : []) => {
+    const current = read();
+    const countChange = fields.videoPageCounts && fields.videoPageCounts !== current.videoPageCounts
+      ? { version: current.countChange.version + 1, bvids } : current.countChange;
+    commit({ ...current, ...fields, countChange, view: Object.keys(view).length ? { ...current.view, ...view } : current.view });
+  };
+  function normalize(value: Pick<CommandContract.VideoMeta, "videos" | "pages">) {
     const videos = Math.max(0, Math.round(Number(value?.videos) || 0));
     const pages = (Array.isArray(value?.pages) ? value.pages : []).map(normalizeVideoPage).filter(page => page.cid > 0);
+    return { videos, pages };
+  }
+  function metadata(bvid: string, value: Pick<CommandContract.VideoMeta, "videos" | "pages">) {
+    const { videos, pages } = normalize(value);
     let videoPageCounts = read().videoPageCounts, videoPagesByBvid = read().videoPagesByBvid;
     if (videoPageCounts.get(bvid) !== videos) { const counts = new Map(videoPageCounts); counts.set(bvid, videos); videoPageCounts = counts; }
     if (videos >= 1 && pages.length) { const cache = new Map(videoPagesByBvid); cache.set(bvid, { videos, pages }); videoPagesByBvid = cache; }
@@ -28,9 +38,18 @@ function createPagesActions(read: () => PagesSnapshot, commit: (next: PagesSnaps
   function remember(bvid: string, value: Pick<CommandContract.VideoMeta, "videos" | "pages">) { const data = metadata(bvid, value); update({ videoPageCounts: data.videoPageCounts, videoPagesByBvid: data.videoPagesByBvid }, { badges: { bvid } }); return { videos: data.videos, pages: data.pages }; }
   function rememberAll(entries: readonly (readonly [string, Pick<CommandContract.VideoMeta, "videos" | "pages">])[]): void {
     if (!entries.length) return;
-    const counts = new Map(read().videoPageCounts), cache = new Map(read().videoPagesByBvid);
-    for (const [bvid, value] of entries) { const data = metadata(bvid, value); counts.set(bvid, data.videos); if (data.videos >= 1 && data.pages.length) cache.set(bvid, { videos: data.videos, pages: data.pages }); }
-    update({ videoPageCounts: counts, videoPagesByBvid: cache });
+    const { videoPageCounts, videoPagesByBvid } = read();
+    const counts = new Map(videoPageCounts), cache = new Map(videoPagesByBvid);
+    const changed: string[] = [];
+    for (const [bvid, value] of entries) {
+      const data = normalize(value);
+      if (counts.get(bvid) !== data.videos) {
+        changed.push(bvid);
+        counts.set(bvid, data.videos);
+      }
+      if (data.videos >= 1 && data.pages.length) cache.set(bvid, data);
+    }
+    update({ videoPageCounts: changed.length ? counts : videoPageCounts, videoPagesByBvid: cache }, {}, changed);
   }
   function query(bvid: string, phase: "queued" | "active" | "failed" | null, now: number): void {
     const queries = new Map(read().queries); if (phase) queries.set(bvid, { phase, changedAt: now }); else if (queries.get(bvid)?.phase !== "failed") queries.delete(bvid); update({ queries });

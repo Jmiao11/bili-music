@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { fixture, track } from "./library-lists-fixture.ts";
+import { deferred, fixture, track } from "./library-lists-fixture.ts";
 
 const tracks = Array.from({ length: 7 }, (_, index) => track(index + 1));
 const page = { page: 1, cid: 11, part: "P1", durationSeconds: 7200 };
@@ -275,4 +275,161 @@ test("after an interruption the capsule offers to continue and the queue drawer 
   await h.fire(h.doc.querySelector("#queue-drawer .queue-parent.is-current button")!, "click"); await h.microtasks();
   assert.equal(h.prepared().length, 3);
   assert.equal(h.media.position, 30);
+});
+
+for (const error of [
+  "Bilibili view returned HTTP 503 Service Unavailable",
+  "Bilibili playurl returned HTTP 429 Too Many Requests",
+  "invalid Bilibili view response: error decoding response body",
+  "invalid Bilibili playurl response: EOF while parsing a value at line 1 column 0; content-encoding=<none>; first-bytes-hex=; first-text=",
+  "Bilibili rejected the refreshed WBI signature: code -403: 签名失效; first error: code -403: wbi expired",
+]) test(`audit: transient API failure preserves the selected track: ${error}`, async t => {
+  const h = await harness(t);
+  h.prepare.error = error;
+  h.core.playListItem("favorites", tracks, 1);
+  await h.microtasks();
+  assert.equal(h.core.getQueueSnapshot().currentIndex, 1);
+  assert.equal(h.core.getRequestSnapshot().consecutiveResolveFailures, 0);
+});
+
+test("audit: a transient view error during retry keeps the interrupted position", async t => {
+  const h = await harness(t);
+  await h.start();
+  h.media.position = 95;
+  h.prepare.error = offline;
+  await h.fail(2);
+  assert.equal(h.core.getSessionSnapshot().pendingResume?.positionSeconds, 95);
+  h.prepare.error = "Bilibili view returned HTTP 503 Service Unavailable";
+  await h.toggle();
+  h.prepare.error = null;
+  await h.toggle();
+  assert.deepEqual([h.core.getQueueSnapshot().currentIndex, h.media.position], [0, 95]);
+});
+
+for (const number of [2, null]) test(`retry keeps an explicit CID without page lists, page=${number}`, async t => {
+  const h = await harness(t);
+  h.reply(async command => {
+    if (command === "get_playback_state") return { version: 1, queue: tracks, currentIndex: 0, page: number, cid: 22, positionSeconds: 0, savedAt: 0 };
+    if (command === "get_video_pages") throw offline;
+    if (command === "get_cached_video_pages") return {};
+    if (command === "prepare_audio") return { audioUrl: "http://127.0.0.1/audio/retry", title: "曲目", uploader: "作者", thumbnailUrl: "", durationSeconds: 7200 };
+    return null;
+  });
+  await h.core.restorePlaybackState();
+  await h.toggle();
+  const { cid, page, cacheCid } = h.prepared()[0];
+  assert.deepEqual([cid, page, cacheCid], [22, number ?? 1, 22]);
+});
+
+test("audit: pausing while a replacement URL is pending prevents automatic restart", async t => {
+  const h = await harness(t);
+  await h.start();
+  h.media.position = 95;
+  const recovery = deferred();
+  h.reply(async command => {
+    if (command !== "prepare_audio") return null;
+    await recovery.promise;
+    return { audioUrl: "http://127.0.0.1/audio/recovery", audioId: 30280 };
+  });
+  await h.fail(2);
+  h.audio.pause();
+  assert.equal(h.core.getSessionSnapshot().playbackIntended, false);
+  recovery.resolve(null);
+  await h.microtasks();
+  assert.equal(h.media.position, 95);
+  assert.equal(h.media.paused, true);
+});
+
+test("proxy read timeout reported by the media element retries at the interrupted position", async t => {
+  const h = await harness(t);
+  await h.start();
+  h.media.position = 123;
+  await h.fire(h.audio, "waiting");
+  await h.advance(15_000);
+  await h.fail(2);
+  assert.equal(h.prepared().length, 2);
+  assert.equal(h.media.position, 123);
+  assert.equal(h.media.paused, false);
+  assert.equal(h.search.getSearchSnapshot().playbackBusy, false);
+});
+
+function trackUpdates(h: Awaited<ReturnType<typeof harness>>) {
+  const counts = { trackchange: 0, cover: 0, title: 0 };
+  h.window.addEventListener("bilibili-music-trackchange", () => counts.trackchange++);
+  const observer = new h.window.MutationObserver(records => {
+    for (const record of records) {
+      if (record.attributeName === "src") counts.cover++;
+      if (record.attributeName === "title") counts.title++;
+    }
+  });
+  for (const selector of ["#thumbnail", "#title"]) observer.observe(h.doc.querySelector(selector)!, { attributes: true });
+  return counts;
+}
+
+for (const interrupted of [false, true]) test(`track updates on next, interrupted=${interrupted}`, async t => {
+  const h = await harness(t);
+  const songs = tracks.map((song, index) => ({ ...song, thumbnailUrl: `http://127.0.0.1/cover/${index}` }));
+  h.reply(async (command, args) => {
+    if (command === "get_video_pages") return [page];
+    if (command !== "prepare_audio") return null;
+    if (interrupted && args.bvId === songs[1].bvid) throw offline;
+    return { ...songs.find(s => s.bvid === args.bvId), audioUrl: `http://127.0.0.1/audio/${args.bvId}` };
+  });
+  h.core.playListItem("favorites", songs, 0);
+  await h.microtasks();
+  const counts = trackUpdates(h);
+  h.core.playNext();
+  await h.microtasks();
+  t.diagnostic(JSON.stringify(counts));
+  assert.deepEqual(counts, { trackchange: interrupted ? 1 : 2, cover: 1, title: 1 });
+});
+
+test("audit: shuffle previous clears the interrupted page before playing its history", async t => {
+  const h = await harness(t);
+  h.window.localStorage.setItem("bilibili-music.shuffle-collection-limit", "all");
+  h.reply(async command => {
+    if (command === "get_video_pages") return [page, { ...page, cid: 22, page: 2, part: "P2" }];
+    if (command === "prepare_audio") {
+      if (h.prepare.error) throw h.prepare.error;
+      return { audioUrl: `http://127.0.0.1/audio/${h.prepared().length}`, title: "曲目", uploader: "作者", thumbnailUrl: "", durationSeconds: 7200 };
+    }
+    return null;
+  });
+  await h.start();
+  h.store.actions.playbackQueue.changeShuffle(true, () => 0);
+  assert.equal(h.core.advancePageWithinCurrentBv(), true);
+  await h.microtasks();
+  await h.fire(h.audio, "playing");
+  h.media.position = 95;
+  h.prepare.error = offline;
+  await h.fail(2);
+  assert.equal(h.core.getSessionSnapshot().pendingResume?.cid, 22);
+  h.prepare.error = null;
+  const counts = trackUpdates(h);
+  h.core.playPrevious();
+  await h.microtasks();
+  t.diagnostic(JSON.stringify(counts));
+  assert.deepEqual(counts, { trackchange: 1, cover: 0, title: 1 });
+  assert.equal(h.prepared().at(-1)!.cid, 11);
+  assert.equal(h.media.paused, false);
+  assert.equal(h.core.getSessionSnapshot().pendingResume, null);
+});
+
+test("audit: a challenged view must not mark songs unavailable", async t => {
+  const h = await harness(t);
+  h.prepare.error = "Bilibili view failed with code -403: 受限";
+  h.core.playListItem("favorites", tracks, 0);
+  await h.microtasks();
+  assert.equal(h.calls.filter(call => call.command === "mark_track_unavailable").length, 0);
+});
+
+test("audit: going offline on next keeps bar actions on the song awaiting retry", async t => {
+  const h = await harness(t);
+  await h.start();
+  h.prepare.error = offline;
+  h.core.playNext();
+  await h.microtasks();
+  assert.equal(h.core.getQueueSnapshot().currentIndex, 1);
+  assert.ok(h.core.getSessionSnapshot().pendingResume);
+  assert.equal(h.store.getState().playbackDisplay.renderedTrack.actionTrack?.bvid, tracks[1].bvid);
 });

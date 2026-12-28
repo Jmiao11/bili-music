@@ -7,9 +7,8 @@ plugins {
 
 val tauriProperties = Properties().apply {
     val propFile = file("tauri.properties")
-    if (propFile.exists()) {
-        propFile.inputStream().use { load(it) }
-    }
+    check(propFile.isFile) { "缺少 app/tauri.properties，请先运行 npm run build:android。" }
+    propFile.inputStream().use { load(it) }
 }
 
 android {
@@ -20,8 +19,8 @@ android {
         // 28 起系统才支持 appComponentFactory，旧 WebView 的提示页靠它。
         minSdk = 28
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = checkNotNull(tauriProperties.getProperty("tauri.android.versionCode")).toInt()
+        versionName = checkNotNull(tauriProperties.getProperty("tauri.android.versionName")).also { check(it.isNotBlank()) }
     }
     buildTypes {
         getByName("debug") {

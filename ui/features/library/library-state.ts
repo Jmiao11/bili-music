@@ -2,6 +2,7 @@ import type { AccountSnapshot } from "../account/account-state.ts";
 import { accountMid } from "../account/account-state.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
 import { snapshotForLibrary } from "../../shared/track-utils.ts";
+import { compareTimestampsDesc } from "../../shared/timestamp.ts";
 import { normalizeLibraryEntry, libraryVideos, libraryVideoBvids, sameCollection, collectionInput } from "./library-entry.ts";
 
 type VideoLibraryCommand = "list_favorites" | "list_playlists" | "list_unavailable_tracks" | "list_disabled_pages" | "toggle_favorite" | "create_playlist" | "rename_playlist" | "delete_playlist" | "add_to_playlist" | "remove_from_playlist" | "reorder_favorite" | "reorder_playlist_item" | "reorder_playlist" | "read_public_favorite_page" | "create_imported_playlist" | "purge_unavailable_tracks" | "set_page_disabled" | "clear_disabled_pages" | "open_bilibili_favorite";
@@ -74,23 +75,36 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     if (!result.ok) { modal({ status: result.message, data: { ...read().session.data, focusName: (read().session.data.focusName ?? 0) + 1 } }); }
     return result;
   }
+  let loadVersion = 0;
   async function readLibrary(onDisabledPages: (pages: CommandMap["list_disabled_pages"]["result"]) => void = () => {}): Promise<Partial<LibrarySnapshot>> {
+    const version = ++loadVersion, before = read();
     try {
       const [favorites, playlists, unavailable, disabled] = await Promise.all([
         adapter.invoke("list_favorites"), adapter.invoke("list_playlists"),
-        adapter.invoke("list_unavailable_tracks").catch(error => { adapter.report("warn", "unavailable tracks load failed:", error); return []; }),
-        adapter.invoke("list_disabled_pages").catch(error => { adapter.report("warn", "disabled pages load failed:", error); return {}; }),
+        adapter.invoke("list_unavailable_tracks").catch(error => { adapter.report("warn", "unavailable tracks load failed:", error); return null; }),
+        adapter.invoke("list_disabled_pages").catch(error => { adapter.report("warn", "disabled pages load failed:", error); return null; }),
       ]);
+      if (version !== loadVersion) return {};
+      const current = read();
+      const fields = {
+        ...(before.favorites === current.favorites && { favorites: favorites.map(normalizeLibraryEntry) }),
+        ...(before.playlists === current.playlists && { playlists: playlists.map(p => ({ ...p, items: (p.items ?? []).map(normalizeLibraryEntry) })) }),
+        ...(unavailable && before.unavailableBvids === current.unavailableBvids && { unavailableBvids: new Map(unavailable.map(t => [t.bvid.toLowerCase(), t.reason])) }),
+        loadError: "",
+      };
+      if (!disabled || before.disabledPages !== current.disabledPages) return fields;
+      const disabledPages = new Map(Object.entries(disabled).map(([bvid, cids]) => [bvid.toLowerCase(), new Set(cids)]));
       onDisabledPages(disabled);
-      const items = favorites.map(normalizeLibraryEntry);
-      return { disabledPages: new Map(Object.entries(disabled).map(([bvid, cids]) => [bvid.toLowerCase(), new Set(cids)])), favorites: items, favoriteBvids: libraryVideoBvids(items), playlists: playlists.map(p => ({ ...p, items: (p.items ?? []).map(normalizeLibraryEntry) })), unavailableBvids: new Map(unavailable.map(t => [t.bvid.toLowerCase(), t.reason])), loadError: "" };
+      return { ...fields, disabledPages };
     } catch (error) {
-      onDisabledPages({});
       adapter.report("error", "library load failed:", error);
-      return { disabledPages: new Map(), favorites: [], favoriteBvids: new Set(), playlists: [], unavailableBvids: new Map(), loadError: `本地资料库读取失败：${error}` };
+      return version === loadVersion ? { loadError: `本地资料库读取失败：${error}` } : {};
     }
   }
-  async function load(onDisabledPages: Parameters<typeof readLibrary>[0] = () => {}): Promise<void> { update(await readLibrary(onDisabledPages), refreshFields()); }
+  async function load(onDisabledPages: Parameters<typeof readLibrary>[0] = () => {}): Promise<void> {
+    const fields = await readLibrary(onDisabledPages);
+    if (fields.loadError !== undefined) update(fields, refreshFields());
+  }
   async function toggle(video: CommandContract.TrackSnapshotInput | null) {
     const track = video ? snapshotForLibrary(video) : null;
     if (!track?.bvid) { update({}, { playbackStatus: "请先选择一首歌曲。" }); return null; }
@@ -116,6 +130,7 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     update({}, { ...closedFolders, playlistDetail: false, biliFavoritesOpen: true, folderBusy: true });
     try {
       const folders = await adapter.invoke("list_account_favorite_folders");
+      if (!Array.isArray(folders?.created) || !Array.isArray(folders.collected)) throw Error("收藏夹列表不完整");
       if (version === folderVersion) update({}, { folders, folderBusy: false });
     } catch {
       if (version === folderVersion) update({}, { folderBusy: false, folderError: "收藏夹加载失败，请重试。" });
@@ -214,21 +229,34 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   function showName(mode: string, playlist: LibrarySnapshot["playlists"][number] | null = null, track: LibrarySnapshot["session"]["data"]["track"] = null): void {
     open("name", mode === "rename" ? "重命名歌单" : "新建歌单", mode === "rename" ? "换一个清晰的名字，方便之后找到。" : "创建后可以继续加入当前歌曲。", { mode, playlist, track, name: mode === "rename" ? playlist?.name ?? "" : "" });
   }
+  async function createPlaylist(name: string) {
+    const known = new Set(read().playlists.map(p => p.id));
+    const playlists = await adapter.invoke("create_playlist", { name });
+    const created = playlists.filter(p => !known.has(p.id) && p.name === name)
+      .sort((a, b) => compareTimestampsDesc(a.createdAt, b.createdAt))[0];
+    if (!created) throw Error("无法确认新建的歌单，请刷新歌单列表。");
+    return { playlists, created };
+  }
   async function submitName(name: string): Promise<void> {
     const { mode, playlist, track } = read().session.data; const rename = mode === "rename";
     const validation = validateModalName(name, playlist?.id); if (!validation.ok) return;
     const version = read().session.version; modal({ busy: true, status: rename ? "正在保存…" : "正在创建…" });
     try {
-      if (rename) { if (!playlist) return; finish({ playlists: await adapter.invoke("rename_playlist", { id: playlist.id, name: validation.name }) }); }
-      else {
-        const known = new Set(read().playlists.map(p => p.id)); const playlists = await adapter.invoke("create_playlist", { name: validation.name });
-        const created = playlists.find(p => !known.has(p.id)) ?? playlists.at(-1);
-        if (created && track) {
-          update({ playlists, selectedPlaylistId: created.id });
-          finish({ playlists: await adapter.invoke("add_to_playlist", { id: created.id, track }) }, { playlistDetail: true, playbackStatus: `已加入歌单“${created.name}”。` });
-        } else finish({ playlists, ...(created ? { selectedPlaylistId: created.id } : {}) }, created ? { playlistDetail: true } : {});
+      if (rename) {
+        if (!playlist) return;
+        const playlists = await adapter.invoke("rename_playlist", { id: playlist.id, name: validation.name });
+        if (read().session.version === version) finish({ playlists });
+        else update({ playlists }, refreshFields("playlists"));
+      } else {
+        const { playlists, created } = await createPlaylist(validation.name);
+        if (read().session.version !== version) return update({ playlists }, refreshFields("playlists"));
+        if (!track) return finish({ playlists, selectedPlaylistId: created.id }, { playlistDetail: true });
+        update({ playlists, selectedPlaylistId: created.id });
+        const added = await adapter.invoke("add_to_playlist", { id: created.id, track });
+        if (read().session.version === version) finish({ playlists: added }, { playlistDetail: true, playbackStatus: `已加入歌单“${created.name}”。` });
+        else update({ playlists: added }, refreshFields("playlists"));
       }
-    } catch (error) { modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `${rename ? "改名" : "新建"}失败：${error}` }); }
+    } catch (error) { if (read().session.version === version) modal({ busy: false, status: `${rename ? "改名" : "新建"}失败：${error}` }); }
     finally { if (read().session.busy && (read().session.version === version || !read().session.open)) modal({ busy: false }); }
   }
   function showDelete(): void { const p = read().playlists.find(p => p.id === read().selectedPlaylistId); if (p) open("delete", "删除歌单", `确认删除“${p.name}”？歌曲本身不会被删除。`, { playlist: p }); }
@@ -311,8 +339,13 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   }
   async function addTrack(playlist: LibrarySnapshot["playlists"][number], track: CommandContract.TrackSnapshotInput, playlists?: LibrarySnapshot["playlists"], version = read().session.version): Promise<void> {
     update({ ...(playlists ? { playlists } : {}), session: { ...read().session, status: `正在加入“${playlist.name}”…` } });
-    try { finish({ playlists: await adapter.invoke("add_to_playlist", { id: playlist.id, track }), selectedPlaylistId: playlist.id }, { playbackStatus: `已加入歌单“${playlist.name}”。` }); }
-    catch (error) { modal({ ...(playlists && (read().session.version === version || !read().session.open) ? { busy: false } : {}), status: String(error).includes("歌曲已在歌单") ? `${error}` : `加入歌单失败：${error}` }); }
+    try {
+      const added = await adapter.invoke("add_to_playlist", { id: playlist.id, track });
+      if (read().session.version === version) finish({ playlists: added, selectedPlaylistId: playlist.id }, { playbackStatus: `已加入歌单“${playlist.name}”。` });
+      else update({ playlists: added }, refreshFields("playlists"));
+    } catch (error) {
+      if (read().session.version === version) modal({ ...(playlists ? { busy: false } : {}), status: String(error).includes("歌曲已在歌单") ? `${error}` : `加入歌单失败：${error}` });
+    }
   }
   async function submitChoose(id: string): Promise<void> {
     if (read().session.busy) return;
@@ -339,14 +372,12 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     const track = read().session.data.track; if (!track && !batch?.length) return; const validation = validateModalName(name); if (!validation.ok) return;
     const version = read().session.version; modal({ busy: true, status: "正在创建…" });
     try {
-      const known = new Set(read().playlists.map(p => p.id));
-      const playlists = await adapter.invoke("create_playlist", { name: validation.name });
-      const p = playlists.find(p => !known.has(p.id)) ?? playlists.at(-1);
-      if (p && batch?.length) await addBatchToPlaylist(p, batch, playlists, version);
-      else if (p && track) await addTrack(p, track, playlists, version);
-      else update({ playlists, session: { ...read().session, busy: false } });
+      const { playlists, created } = await createPlaylist(validation.name);
+      if (read().session.version !== version) return update({ playlists }, refreshFields("playlists"));
+      if (batch?.length) await addBatchToPlaylist(created, batch, playlists, version);
+      else if (track) await addTrack(created, track, playlists, version);
     }
-    catch (error) { modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `新建歌单失败：${error}` }); }
+    catch (error) { if (read().session.version === version) modal({ busy: false, status: `新建歌单失败：${error}` }); }
     finally { if (read().session.version === version || !read().session.open) modal({ busy: false }); }
   }
   async function removeTrack(id: string, bvid: string): Promise<void> { try { update({ playlists: await adapter.invoke("remove_from_playlist", { id, bvid }) }, refreshFields()); } catch (error) { update({}, { playlistsStatus: `移除失败：${error}` }); } }
@@ -493,11 +524,11 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   }
   async function createCollectionPlaylist(name: string): Promise<void> {
     const validation = validateModalName(name); if (!validation.ok) return;
-    const version = read().session.version, known = new Set(read().playlists.map(p => p.id)); modal({ busy: true, status: "正在创建…" });
+    const version = read().session.version; modal({ busy: true, status: "正在创建…" });
     try {
-      const playlists = await adapter.invoke("create_playlist", { name: validation.name });
-      const created = playlists.find(p => !known.has(p.id)); update({ playlists });
-      if (created && read().session.version === version) await addCollectionChoice(created.id, version);
+      const { playlists, created } = await createPlaylist(validation.name);
+      update({ playlists });
+      if (read().session.version === version) await addCollectionChoice(created.id, version);
     } catch (error) { if (read().session.version === version) modal({ busy: false, status: `新建并加入失败：${error}` }); }
     finally { if (read().session.version === version && read().session.busy) modal({ busy: false }); }
   }

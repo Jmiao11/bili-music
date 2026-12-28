@@ -15,6 +15,19 @@ function fixture() {
   return { store, calls, reply(next: typeof reply) { reply = next; }, open(snapshot = collection()) { store.actions.collection.open({ kind: "collection", bvid: snapshot.anchorBvid, id: snapshot.collectionId }, snapshot.title, snapshot.videoCount, "favorites", 117, snapshot); } };
 }
 
+test("新建歌单加入合集时无法确认同名新歌单就停下并提示", async () => {
+  const h = fixture(), { library } = h.store.actions;
+  await library.loadLibrary();
+  library.showCollectionChoose(collection());
+  h.reply(async () => [{ id: "cloud", name: "同步歌单", items: [], createdAt: "1700000000000" }]);
+  await library.createAndAdd("本地新建");
+  assert.equal(h.calls.at(-1)?.command, "create_playlist");
+  const { session } = h.store.getState().library;
+  assert.equal(session.open, true);
+  assert.equal(session.busy, false);
+  assert.match(session.status, /失败/);
+});
+
 test("collection open refreshes explicitly, coalesces concurrent id requests and ignores the closed view", async () => {
   const h = fixture(), gate = deferred(); h.reply(async () => gate.promise);
   assert.equal(h.calls.length, 0); h.open(); h.store.actions.collection.close(); h.open();

@@ -190,3 +190,10 @@ test("只在开关打开时匹配；切歌先清空，迟到的结果不送出",
   session.stop(); waiting[2].resolve("停了以后"); change("BV4"); await new Promise(setImmediate);
   assert.equal(waiting.length, 3); assert.equal(sent.at(-1), null);
 });
+
+test("localStorage 属性拒绝访问时仍可启动小窗歌词", () => {
+  const h = setup(), target = new EventTarget();
+  Object.defineProperty(target, "localStorage", { get() { throw new DOMException("访问受限", "SecurityError"); } });
+  const session = startMiniLyrics({ invoke: h.invoke, window: target as unknown as Window, readStore: () => h.store, send() {} });
+  session.stop();
+});

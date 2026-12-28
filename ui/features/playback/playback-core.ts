@@ -2,6 +2,7 @@ import {revealPlaybackBar} from "../../app/shell-stages.ts";
 import { recentPage } from "../recent/recent-state.ts";
 import { installPageCallbacks } from "../../app/root-controls.ts";
 import { readSearchDraft } from "../../platform/draft-ports.ts";
+import { createMediaAdapter } from "../../platform/media-adapter.ts";
 import { installPlaybackCallbacks } from "./root-playback.ts";
 import { findEnabledPageIndex, isPageDisabled, pickRandomEnabledPageIndex } from "../pages/page-selection.ts";
 import { buildDisplayTrack, displaySongTitle, displayThumbnailUrl, formatDuration, isBvId, isVideoFault, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, songTitle, unavailableTrackReason } from "../../shared/track-utils.ts";
@@ -102,10 +103,9 @@ function hasMultipleCurrentPages() {
 }
 
 function currentVideoPage() {
-  if (!hasMultipleCurrentPages()) {
-    return null;
-  }
-  return getSessionSnapshot().currentPages[getQueueSnapshot().currentPageIndex] ?? null;
+  const page = getSessionSnapshot().currentPages[getQueueSnapshot().currentPageIndex];
+  // 按已知 CID 补出的单项仍是显式选择，不能只用它做缓存键。
+  return page && (hasMultipleCurrentPages() || "fromHint" in page) ? page : null;
 }
 
 function currentAudioCacheCid() {
@@ -136,7 +136,9 @@ async function loadPagesForCurrentVideo(video: CommandContract.TrackSnapshotInpu
     } catch { /* 磁盘缓存不可用时继续尝试已知分P。 */ }
     if (getRequestActions().isCurrent(requestVersion)) {
       if (!fallback.length && knownPage?.cid) {
-        fallback = [normalizeVideoPage({ cid: knownPage.cid, page: knownPage.page ?? 1, part: knownPage.part ?? video.title, durationSeconds: knownPage.durationSeconds ?? video.durationSeconds }, 0)];
+        const page = normalizeVideoPage({ cid: knownPage.cid, page: knownPage.page ?? 1, part: knownPage.part ?? video.title, durationSeconds: knownPage.durationSeconds ?? video.durationSeconds }, 0);
+        const selected = { ...page, fromHint: true };
+        fallback = [selected];
       }
       if (fallback.length) {
         getSessionActions().setCurrentPages(fallback);
@@ -197,7 +199,11 @@ let pendingPlaybackClears = 0;
 let closeSaveVersion = 0;
 function enqueuePlaybackStateWrite(write: () => Promise<unknown>, errorMessage: string, immediate = false) {
   const previous = playbackStateWrite;
-  const operation = previous && !immediate ? previous.then(write) : write();
+  const version = closeSaveVersion;
+  const operation = previous && !immediate ? previous.then(() => {
+    if (version !== closeSaveVersion || deferPlaybackStateWrite()) return;
+    return write();
+  }) : write();
   const handled = operation.then(
     () => {}, error => console.warn(errorMessage, error),
   );
@@ -232,15 +238,30 @@ function savePlaybackStateOnUnload() {
 
 // 导入备份期间保留磁盘上的播放状态；成功后页面随即刷新，当前队列不能再写回。
 let playbackStateHeld = false;
+let playbackStateMissed = false;
+// 只保护读失败时那份空队列。主动清空或替换队列都会生成新数组。
+let unreadQueue: ReturnType<typeof getQueueSnapshot>["queue"] | undefined;
+function deferPlaybackStateWrite() {
+  if (!playbackStateHeld) return false;
+  playbackStateMissed = true;
+  return true;
+}
+
 function holdPlaybackState(held: boolean) {
   playbackStateHeld = held;
+  if (!held && playbackStateMissed) {
+    playbackStateMissed = false;
+    savePlaybackState();
+  }
+  return playbackStateWrite ?? Promise.resolve();
 }
 
 function persistPlaybackState(onUnload: boolean) {
   // 安卓由播放服务保存自己的队列和进度。
-  if (playbackStateHeld || isAndroid()) return;
+  if (isAndroid() || deferPlaybackStateWrite()) return;
   getSessionActions().setLastSavedAt(Date.now());
   if (getQueueSnapshot().queue.length === 0) {
+    if (getQueueSnapshot().queue === unreadQueue) return;
     pendingPlaybackClears++;
     void enqueuePlaybackStateWrite(() => invoke("clear_playback_state"), "clear playback state failed:")
       .then(() => { pendingPlaybackClears--; });
@@ -265,11 +286,7 @@ function persistPlaybackState(onUnload: boolean) {
   };
   const immediate = onUnload && pendingPlaybackClears === 0;
   if (immediate) closeSaveVersion++;
-  const version = closeSaveVersion;
-  enqueuePlaybackStateWrite(async () => {
-    // An immediate close save supersedes snapshots still waiting to be sent.
-    if (version === closeSaveVersion) await invoke("save_playback_state", { state });
-  }, "save playback state failed:", immediate);
+  enqueuePlaybackStateWrite(() => invoke("save_playback_state", { state }), "save playback state failed:", immediate);
 }
 
 function renderPlaybackTrack(track: Pick<CommandContract.TrackSnapshotInput, "title" | "uploader" | "thumbnailUrl">) {
@@ -374,6 +391,9 @@ async function restorePlaybackState() {
     emitCurrentTrackChanged();
   } catch (error) {
     console.warn("restore playback state failed:", error);
+    if (!getRequestActions().isCurrent(version)) return;
+    if (!getQueueSnapshot().queue.length) unreadQueue = getQueueSnapshot().queue;
+    showPlaybackNotice("无法读取上次的播放队列，已保留原文件。", { persistent: true });
   }
 }
 
@@ -524,6 +544,12 @@ async function replaceAudioAndSeek(
   return isCurrent() ? null : "after play";
 }
 
+// 换源触发的 pause 不代表用户点了暂停。等元数据时只接收显式播放命令。
+let recoveryIntent: { version: number; playing: boolean } | null = null;
+function setRecoveryIntent(playing: boolean) {
+  if (recoveryIntent && getRequestActions().isCurrent(recoveryIntent.version)) recoveryIntent.playing = playing;
+}
+
 async function recoverCurrentAudio(version: number, sourceUrl: string, position: number, wasPlaying: boolean) {
   if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl) {
     window.recordPlaybackDiag("audio-recovery", "abandoned before prepare_audio");
@@ -561,7 +587,9 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
       }
       return;
     }
-    const abandoned = await replaceAudioAndSeek(version, info, quality.preference, () => ({ position, playing: wasPlaying }));
+    const intent = { version, playing: wasPlaying && (!audio.paused || getSessionSnapshot().playbackIntended) };
+    recoveryIntent = intent;
+    const abandoned = await replaceAudioAndSeek(version, info, quality.preference, () => ({ position, playing: intent.playing }));
     if (abandoned) {
       refundRecoveryAttempt(version);
       window.recordPlaybackDiag("audio-recovery", `abandoned ${abandoned}`);
@@ -580,6 +608,8 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
     window.recordPlaybackDiag("audio-recovery", `failed: ${error}`);
     holdForRetry(position);
     showPlaybackNotice(`${playbackFailureMessage(error)}，播放已中断。`, { persistent: true });
+  } finally {
+    if (recoveryIntent?.version === version) recoveryIntent = null;
   }
 }
 
@@ -757,6 +787,8 @@ async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) 
         // 原音源也连不上，不能认定是解码失败。
         if (hiresFailed) hiresRuntimeUnsupported = false;
         if (ownsSource() && audio.error) holdForRetry(swap.intent.position);
+        // 元数据超时后仍可能到达。HAVE_NOTHING 时设置的是下次播放的起点。
+        else if (ownsSource() && swap.waitingForPosition) createMediaAdapter(audio).setCurrentTime(swap.intent.position);
         if (ownsSource() && choice === qualityChoice) showPlaybackNotice("切换音质失败，播放已中断。", { persistent: true });
       }
     } finally {
@@ -1122,7 +1154,9 @@ async function loadCurrentTrack({
       const position = reached || (resumePosition ?? 0);
       holdForRetry(position);
       const message = `${reason}，${position > 0 ? "已保留播放进度" : "已停在当前歌曲"}，点击播放重试。`;
-      setPlaybackStatus(message);
+      if (getRequestSnapshot().activeAudioVersion !== requestVersion && resumePosition === null) {
+        renderRestoredPlaybackUi(buildDisplayTrack(video, video, currentVideoPage()) ?? video, position, message);
+      } else setPlaybackStatus(message);
       showPlaybackNotice(message, { persistent: true });
       return;
     }
@@ -1560,7 +1594,9 @@ function playPrevious() {
     showPlaybackNotice("暂无可播放的歌曲", { kind: "info" }); return;
   }
   if (navigation.kind === "page") {
-     loadCurrentTrack({ keepPage: true }); return;
+    clearPendingResume();
+    clearPlaybackNotice();
+    loadCurrentTrack({ keepPage: true }); return;
   }
   if (navigation.kind === "queue") {
     playQueueIndex(navigation.index, { recordCurrent: false, ...("cid" in navigation ? { historyCid: navigation.cid, historySelection: true } : {}) }); return;
@@ -1741,4 +1777,4 @@ installPlaybackCallbacks({
 }
 
 
-export { moveQueueEntry, extendRemoteQueue, appendVideosToQueue, removeQueueEntries, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };
+export { moveQueueEntry, extendRemoteQueue, appendVideosToQueue, removeQueueEntries, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, setRecoveryIntent, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };

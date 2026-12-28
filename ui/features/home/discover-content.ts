@@ -173,5 +173,10 @@ function sortedChannel({ order, tracks }: HomeSnapshot["channels"][HomeSnapshot[
   return order === "default" ? tracks : [...tracks].sort((a, b) => (b[order] ?? 0) - (a[order] ?? 0));
 }
 
-export { feedTracks, homeContent, parseDisplayTitle, sortedChannel };
+function spotlightActions(width: number, play: number, icon: number, gap: number, margin: number): number {
+  const room = width - play - margin;
+  return room >= 3 * (icon + gap) ? 4 : room >= 2 * (icon + gap) ? 3 : 2;
+}
+
+export { feedTracks, homeContent, parseDisplayTitle, sortedChannel, spotlightActions };
 export type { DiscoveryEntry, DiscoveryTrack, DisplayTitle };

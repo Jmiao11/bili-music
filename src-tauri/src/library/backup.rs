@@ -1,7 +1,7 @@
 use super::sync::meta::{
-    fav_entry_key, fav_pos_key, notify_library_dirty, parse_timestamp_ms, playlist_item_key,
-    playlist_item_pos_key, playlist_key, playlist_name_key, playlist_pos_key, playlist_source_key,
-    read_sync_meta_at, validate_ts_ms, HIST_CLEARED_AT_KEY,
+    fav_entry_key, fav_pos_key, hist_entry_key, notify_library_dirty, parse_timestamp_ms,
+    playlist_item_key, playlist_item_pos_key, playlist_key, playlist_name_key, playlist_pos_key,
+    playlist_source_key, read_sync_meta_at,
 };
 use super::sync::pos::generate_initial_positions;
 use super::{
@@ -151,6 +151,26 @@ pub(super) fn export_data_at<W: Write + Seek>(root: &Path, output: W) -> Result<
         let guard = crate::storage::lock_storage()?;
         export_snapshot(&guard, root)?
     };
+    let mut total = 0;
+    for (name, bytes) in &files {
+        total += bytes.len() as u64;
+        if bytes.len() as u64 > MAX_IMPORT_ENTRY_BYTES || total > MAX_IMPORT_TOTAL_BYTES {
+            return Err(format!("备份条目 {name} 超过大小上限。"));
+        }
+        if name.ends_with(".json") {
+            if name == AI_CONFIG_FILE {
+                let mut value: serde_json::Value = serde_json::from_slice(bytes)
+                    .map_err(|_| format!("备份条目 {name} 的 JSON 格式损坏。"))?;
+                value["api_key"] = serde_json::json!("");
+                validate_backup_json(
+                    name,
+                    &serde_json::to_vec(&value).map_err(|e| e.to_string())?,
+                )?;
+            } else {
+                validate_backup_json(name, bytes)?;
+            }
+        }
+    }
     let mut zip = zip::ZipWriter::new(output);
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     for (name, bytes) in files {
@@ -191,10 +211,10 @@ fn export_snapshot(
                 .map_err(|error| format!("无法读取数据文件 {}：{error}", path.display()))?;
             if file_name == AI_CONFIG_FILE {
                 let mut config: serde_json::Value = serde_json::from_slice(&bytes)
-                    .map_err(|error| format!("AI 配置格式损坏：{error}"))?;
+                    .map_err(|error| format!("ai-config.json 配置格式损坏：{error}"))?;
                 let fields = config
                     .as_object_mut()
-                    .ok_or_else(|| "AI 配置不是 JSON 对象。".to_owned())?;
+                    .ok_or_else(|| "ai-config.json 不是 JSON 对象。".to_owned())?;
                 fields.remove("api_key");
                 bytes = serde_json::to_vec(&config)
                     .map_err(|error| format!("无法写入备份条目 {file_name}：{error}"))?;
@@ -214,7 +234,7 @@ fn import_data_blocking(path: &Path) -> Result<ImportResult, String> {
         )
     })?;
     let describe = |error: String| {
-        if error.starts_with("回滚未完成") || error.starts_with("文件已导入") {
+        if error.starts_with("回滚未完成") || error.contains("稍后会自动完成") {
             format!("导入失败：{error}")
         } else {
             format!("导入失败，现有数据未被修改：{error}")
@@ -223,7 +243,10 @@ fn import_data_blocking(path: &Path) -> Result<ImportResult, String> {
     #[cfg(target_os = "android")]
     return import_android_data_at(&root, file).map_err(describe);
     #[cfg(not(target_os = "android"))]
-    import_data_at(&root, file, crate::storage::write_bytes_atomic)
+    read_import_files(file)
+        .and_then(|(files, skipped)| {
+            commit_import(&root, files, skipped, crate::storage::staged_commit)
+        })
         .map(|(imported, skipped)| {
             format!("导入了 {imported} 个文件，跳过了 {skipped} 个不认识的条目。")
         })
@@ -328,34 +351,39 @@ fn import_android_data_at<R: Read + Seek>(
         }
     }
     crate::playback_android::merge(root)?;
-    let (imported, skipped) =
-        commit_import(root, files, skipped, crate::storage::write_bytes_atomic)?;
+    let (imported, skipped) = commit_import(root, files, skipped, crate::storage::staged_commit)?;
     Ok(AndroidImportResult {
         message: format!("导入了 {imported} 个文件，跳过了 {skipped} 个不适用的条目。"),
         background_path: background,
     })
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(all(test, not(target_os = "android")))]
 pub(super) fn import_data_at<R: Read + Seek>(
     root: &Path,
     input: R,
     write_file: impl FnMut(&crate::storage::StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
 ) -> Result<(usize, usize), String> {
     let (files, skipped) = read_import_files(input)?;
-    commit_import(root, files, skipped, write_file)
+    commit_import(root, files, skipped, |guard, root, files| {
+        crate::storage::staged_commit_with_replacer(guard, root, files, write_file)
+    })
 }
 
 fn commit_import(
     root: &Path,
     mut files: Vec<(String, Vec<u8>)>,
     skipped: usize,
-    write_file: impl FnMut(&crate::storage::StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
+    commit: impl FnOnce(
+        &crate::storage::StorageGuard,
+        &Path,
+        &[(String, Vec<u8>)],
+    ) -> Result<(), String>,
 ) -> Result<(usize, usize), String> {
     let guard = crate::storage::lock_storage()?;
     complete_ai_key(&guard, root, &mut files)?;
     let imports_ai = files.iter().any(|(name, _)| name == AI_CONFIG_FILE);
-    let result = import_files_at(&guard, root, files, skipped, write_file)?;
+    let result = import_files_at(&guard, root, files, skipped, commit)?;
     if imports_ai {
         crate::ai::invalidate_recommendations(&guard);
     }
@@ -440,7 +468,8 @@ fn prepare_sync_import(
     let meta_path = root.join(SYNC_META_FILE);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
 
-    if let Some((_, bytes)) = files.iter().find(|(name, _)| name == PLAY_HISTORY_FILE) {
+    let ts = if let Some((_, bytes)) = files.iter_mut().find(|(name, _)| name == PLAY_HISTORY_FILE)
+    {
         let history: super::history::PlayHistoryFile =
             serde_json::from_slice(bytes).map_err(|_| "无法解析备份中的播放历史。".to_owned())?;
         for item in &history.items {
@@ -448,14 +477,25 @@ fn prepare_sync_import(
                 meta.advance_clock(ms);
             }
         }
-        if let Some(&cleared) = history.times.get(HIST_CLEARED_AT_KEY) {
-            if let Some(valid) = validate_ts_ms(cleared) {
-                meta.advance_clock(valid);
-            }
+        for &time in history.times.values() {
+            meta.advance_clock(time);
         }
-    }
-
-    let ts = meta.tick();
+        let ts = meta.checked_tick()?;
+        if !history.items.is_empty() {
+            // 只补恢复键，保留旧历史原有字段，包括缺省的分 P 信息。
+            let mut json: serde_json::Value =
+                serde_json::from_slice(bytes).map_err(|_| "无法解析备份中的播放历史。")?;
+            for item in history.items {
+                let key = hist_entry_key(&item.bvid);
+                meta.remove_tombstone(&key);
+                json["times"][key] = ts.into();
+            }
+            *bytes = serde_json::to_vec(&json).map_err(|_| "无法编码播放历史。")?;
+        }
+        ts
+    } else {
+        meta.checked_tick()?
+    };
 
     if let Some((_, bytes)) = files.iter_mut().find(|(name, _)| name == FAVORITES_FILE) {
         let existing_path = root.join(FAVORITES_FILE);
@@ -605,7 +645,11 @@ fn import_files_at(
     root: &Path,
     mut files: Vec<(String, Vec<u8>)>,
     skipped: usize,
-    write_file: impl FnMut(&crate::storage::StorageGuard, &Path, &[u8]) -> std::io::Result<()>,
+    commit: impl FnOnce(
+        &crate::storage::StorageGuard,
+        &Path,
+        &[(String, Vec<u8>)],
+    ) -> Result<(), String>,
 ) -> Result<(usize, usize), String> {
     let imported_count = files.len();
     for (name, _) in &files {
@@ -638,72 +682,9 @@ fn import_files_at(
     if let Some(meta_bytes) = sync_meta {
         files.push((SYNC_META_FILE.to_owned(), meta_bytes));
     }
-    let snapshot = root.join(format!(".import-rollback-{}", Uuid::new_v4()));
-    fs::create_dir(&snapshot).map_err(|error| format!("无法创建回滚快照：{error}"))?;
-    let mut existed = HashSet::new();
-    for (name, _) in &files {
-        let target = root.join(name);
-        if target.exists() {
-            if let Err(error) = crate::storage::copy(guard, &target, snapshot.join(name)) {
-                let _ = fs::remove_dir_all(&snapshot);
-                return Err(format!("无法保存 {name} 的回滚快照：{error}"));
-            }
-            existed.insert(name.clone());
-        }
-    }
-    if let Err((written, name, error)) =
-        crate::storage::staged_commit_with_replacer(guard, root, &files, write_file)
-    {
-        let mut rollback_errors = Vec::new();
-        for written_name in written {
-            let target = root.join(&written_name);
-            let restored = if existed.contains(&written_name) {
-                // 安卓的快照就在同一文件系统，磁盘写满后也能原地恢复。
-                if cfg!(target_os = "android") {
-                    crate::storage::rename(guard, snapshot.join(&written_name), &target)
-                } else {
-                    crate::storage::copy(guard, snapshot.join(&written_name), &target).map(|_| ())
-                }
-            } else {
-                crate::storage::remove_file(guard, &target).or_else(|remove_error| {
-                    if remove_error.kind() == std::io::ErrorKind::NotFound {
-                        Ok(())
-                    } else {
-                        Err(remove_error)
-                    }
-                })
-            };
-            if let Err(restore_error) = restored {
-                rollback_errors.push(format!("{written_name}: {restore_error}"));
-            }
-        }
-        if !rollback_errors.is_empty() {
-            return Err(format!(
-                "回滚未完成（快照保留在 {}）：{}；原错误：{error}",
-                snapshot.display(),
-                rollback_errors.join("；")
-            ));
-        }
-        fs::remove_dir_all(&snapshot).map_err(|cleanup_error| {
-            format!(
-                "回滚已完成，但无法删除快照 {}：{cleanup_error}",
-                snapshot.display()
-            )
-        })?;
-        return Err(format!("写入 {name} 失败并已回滚：{error}"));
-    }
+    commit(guard, root, &files)?;
     if library_updated {
         notify_library_dirty();
-    }
-    if let Err(error) = fs::remove_dir_all(&snapshot) {
-        if cfg!(target_os = "android") {
-            log_failure!("[backup] 文件已导入，但无法删除回滚快照：{error}");
-        } else {
-            return Err(format!(
-                "文件已导入，但无法删除回滚快照 {}：{error}",
-                snapshot.display()
-            ));
-        }
     }
     Ok((imported_count, skipped))
 }
@@ -712,6 +693,7 @@ fn import_files_at(
 mod backup_tests {
     use super::super::sync::bundle::REMOTE_SYNC_FILE;
     use super::super::sync::config::SYNC_CONFIG_FILE;
+    use super::super::sync::meta::validate_ts_ms;
     use super::super::PLAYBACK_PROGRESS_FILE;
     use super::*;
     use std::collections::BTreeMap;
@@ -770,6 +752,98 @@ mod backup_tests {
             }
         }
         names
+    }
+
+    #[test]
+    fn export_invalid_history_keeps_restorable_zip() {
+        let root = temp_root();
+        let path = root.join("backup.zip");
+        fs::write(root.join(PLAY_HISTORY_FILE), imported_history()).unwrap();
+        export_to_path(&root, &path).unwrap();
+        read_import_files(File::open(&path).unwrap()).unwrap();
+        fs::write(root.join(PLAY_HISTORY_FILE), b"{").unwrap();
+        let failed = export_to_path(&root, &path).is_err();
+        let usable = read_import_files(File::open(&path).unwrap()).is_ok();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!((failed, usable), (true, true));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn committed_import_reports_success_when_manifest_is_busy() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = temp_root();
+        let old = br#"{"version":1,"items":[]}"#;
+        fs::write(root.join(PLAY_HISTORY_FILE), old).unwrap();
+        let history = imported_history();
+        let mut held = None;
+        let result = import_data_at(
+            &root,
+            backup(&[(PLAY_HISTORY_FILE, &history)]),
+            |guard, target, bytes| {
+                if held.is_none() {
+                    held = Some(
+                        File::options()
+                            .read(true)
+                            .share_mode(1)
+                            .open(root.join(crate::storage::STAGED_MANIFEST_FILE))?,
+                    );
+                }
+                crate::storage::write_bytes_atomic(guard, target, bytes)
+            },
+        );
+        drop(held);
+        let mut restored: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join(PLAY_HISTORY_FILE)).unwrap()).unwrap();
+        check_restore_time(&mut restored);
+        assert_eq!(
+            restored,
+            serde_json::from_slice::<serde_json::Value>(&history).unwrap()
+        );
+        fs::remove_dir_all(root).unwrap();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn imported_history_survives_sync_after_local_delete() {
+        use super::super::sync::merge::{merge, SyncState};
+        let root = temp_root();
+        let path = root.join(PLAY_HISTORY_FILE);
+        let mut history: super::super::history::PlayHistoryFile =
+            serde_json::from_slice(&imported_history()).unwrap();
+        history.items[0].last_played_at = "1700000000000".into();
+        let bytes = serde_json::to_vec(&history).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        super::super::history::delete_play_history_at(
+            &crate::storage::lock_storage().unwrap(),
+            &path,
+            &[history.items[0].bvid.clone()],
+        )
+        .unwrap();
+        import_data_at(
+            &root,
+            backup(&[(PLAY_HISTORY_FILE, &bytes)]),
+            crate::storage::write_bytes_atomic,
+        )
+        .unwrap();
+        let mut local = SyncState::default();
+        local.snapshot.history = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        local.tombstones = read_sync_meta_at(
+            &crate::storage::lock_storage().unwrap(),
+            &root.join(SYNC_META_FILE),
+        )
+        .unwrap()
+        .tombstones;
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(local.snapshot.history.items.len(), 1);
+        assert_eq!(
+            merge(&local, &SyncState::default())
+                .snapshot
+                .history
+                .items
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -891,6 +965,15 @@ mod backup_tests {
         fs::remove_dir_all(target).unwrap();
     }
 
+    fn check_restore_time(value: &mut serde_json::Value) {
+        let times = value.as_object_mut().unwrap().remove("times").unwrap();
+        assert_eq!(times.as_object().unwrap().len(), 1);
+        assert!(times["hist/video:bv1gf4x6meb1"]
+            .as_u64()
+            .and_then(validate_ts_ms)
+            .is_some());
+    }
+
     #[test]
     fn every_backup_json_file_round_trips() {
         let source = temp_root();
@@ -969,6 +1052,9 @@ mod backup_tests {
                 value.as_object_mut().unwrap().remove("times");
                 value.as_object_mut().unwrap().remove("positions");
             }
+            if name == PLAY_HISTORY_FILE {
+                check_restore_time(&mut restored);
+            }
             assert_eq!(restored, value, "{name}");
         }
         assert!(target.join(SYNC_META_FILE).is_file());
@@ -985,7 +1071,7 @@ mod backup_tests {
         let root = temp_root();
         let target = root.join(AI_CONFIG_FILE);
         let secret = "sk-backup-residual-test-secret";
-        let config = serde_json::json!({"version": 1, "api_key": secret, "model": "test"});
+        let config = serde_json::json!({"version": 1, "base_url":"https://example.test","api_key": secret, "model": "test"});
         fs::write(&target, serde_json::to_vec(&config).unwrap()).unwrap();
         let tmp = crate::library::atomic_temp_path(&target);
         let bak = root.join("ai-config.json.bak-1-2");
@@ -1022,7 +1108,7 @@ mod backup_tests {
         let root = temp_root();
         let output = temp_root();
         let zip = output.join("bili-music-backup.zip");
-        fs::write(root.join(FAVORITES_FILE), b"{}").unwrap();
+        fs::write(root.join(FAVORITES_FILE), br#"{"version":1,"items":[]}"#).unwrap();
         export_to_path(&root, &zip).unwrap();
         let previous = fs::read(&zip).unwrap();
         fs::write(root.join(AI_CONFIG_FILE), b"{ broken").unwrap();
@@ -1046,7 +1132,7 @@ mod backup_tests {
             "home_feed.json",
             "search_state.json",
         ] {
-            fs::write(root.join(name), b"{}").unwrap();
+            fs::write(root.join(name), br#"{"version":1,"items":[]}"#).unwrap();
         }
         let output = export_data_at(&root, Cursor::new(Vec::new())).unwrap();
         let archive = zip::ZipArchive::new(output).unwrap();
@@ -1077,7 +1163,7 @@ mod backup_tests {
             br#"{"version":1,"base_url":"https://example.test","model":"m","api_key":"secret"}"#,
         )
         .unwrap();
-        fs::write(root.join(FAVORITES_FILE), b"{}").unwrap();
+        fs::write(root.join(FAVORITES_FILE), br#"{"version":1,"items":[]}"#).unwrap();
         fs::write(root.join("ai-config.json.bak-stale"), b"secret").unwrap();
         let output = export_data_at(&root, Cursor::new(Vec::new())).unwrap();
         let mut archive = zip::ZipArchive::new(output).unwrap();
@@ -1093,7 +1179,7 @@ mod backup_tests {
             .unwrap()
             .read_to_string(&mut favorites)
             .unwrap();
-        assert_eq!(favorites, "{}");
+        assert_eq!(favorites, r#"{"version":1,"items":[]}"#);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1207,23 +1293,27 @@ mod backup_tests {
         let error = import_data_at(&root, zip, |_guard, path, bytes| {
             writes += 1;
             if writes == 2 {
-                let snapshot = fs::read_dir(&root)?
-                    .map(|entry| entry.unwrap().path())
-                    .find(|path| {
-                        path.file_name()
-                            .unwrap()
-                            .to_string_lossy()
-                            .starts_with(".import-rollback-")
-                    })
-                    .unwrap();
-                fs::remove_file(snapshot.join(FAVORITES_FILE))?;
+                crate::storage::after_read(|file| {
+                    if !file
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with("favorites.json.stage-tmp-")
+                    {
+                        return false;
+                    }
+                    fs::rename(file, file.with_file_name("held")).unwrap();
+                    true
+                });
                 return Err(Error::other("injected write failure"));
             }
             fs::write(path, bytes)
         })
         .unwrap_err();
         assert!(error.starts_with("回滚未完成（快照保留在 "));
-        assert!(error.contains(".import-rollback-"));
+        let snapshot = root.join(".staged-rollback");
+        assert!(snapshot.is_dir());
+        assert!(error.contains(&snapshot.display().to_string()));
         assert!(error.contains("favorites.json:"));
         assert!(error.contains("原错误：injected write failure"));
         let partial_fav: serde_json::Value =

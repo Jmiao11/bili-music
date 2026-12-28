@@ -11,6 +11,14 @@ const MIXIN_KEY_ENC_TAB: [usize; 64] = [
     54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52,
 ];
 
+pub fn should_refresh_wbi(code: i64, message: &str, has_v_voucher: bool) -> bool {
+    if code != 0 {
+        message.to_ascii_lowercase().contains("wbi") || message.contains("签名")
+    } else {
+        has_v_voucher
+    }
+}
+
 pub fn sign_parameters(mut params: BTreeMap<String, String>, mixin_key: &str, wts: u64) -> String {
     params.insert("wts".to_owned(), wts.to_string());
     let query = params
@@ -126,6 +134,7 @@ pub enum Failure {
     NoAudio,
     Disabled,
     Decode,
+    CacheFile,
     Other,
 }
 
@@ -251,17 +260,24 @@ impl Source {
         if matches!(status, 412 | 429) {
             return Err(Failure::Restricted);
         }
+        if (500..600).contains(&status) {
+            return Err(Failure::Network);
+        }
         let body = response.bytes().await.map_err(|_| Failure::Network)?;
-        let v: Value = serde_json::from_slice(&body).map_err(|_| Failure::Other)?;
+        let v: Value = serde_json::from_slice(&body).map_err(|_| Failure::Network)?;
         if challenge(&v) {
             return Err(Failure::Restricted);
         }
         if status != 200 {
             return Err(Failure::Other);
         }
+        Ok(v)
+    }
+
+    fn checked(v: Value, path: &str, authenticated: bool) -> Result<Value, Failure> {
         match v["code"].as_i64() {
             Some(0) => Ok(v),
-            Some(-101) if path == "web-interface/nav" || cookie.is_some() => Ok(v),
+            Some(-101) if path == "web-interface/nav" || authenticated => Ok(v),
             Some(87007 | 87008) => Err(Failure::Paid),
             Some(-10403) => Err(Failure::Region),
             Some(-404 | 62002 | 62004 | 62012 | -403) if path != "web-interface/nav" => {
@@ -277,26 +293,37 @@ impl Source {
         params: BTreeMap<String, String>,
         cookie: Option<&str>,
     ) -> Result<Value, Failure> {
-        let at = now();
-        if !self.key.as_ref().is_some_and(|(_, expiry)| *expiry > at) {
-            let nav = self.api("web-interface/nav", None).await?;
-            let wbi = &nav["data"]["wbi_img"];
-            let key = |name: &str| {
-                key_from_url(wbi[name].as_str().ok_or(Failure::Other)?).map_err(|_| Failure::Other)
-            };
-            self.key = Some((
-                gen_mixin_key(&(key("img_url")? + &key("sub_url")?)).map_err(|_| Failure::Other)?,
-                at + 3600,
-            ));
+        for _ in 0..2 {
+            let at = now();
+            if !self.key.as_ref().is_some_and(|(_, expiry)| *expiry > at) {
+                let path = "web-interface/nav";
+                let nav = Self::checked(self.api(path, None).await?, path, false)?;
+                let wbi = &nav["data"]["wbi_img"];
+                let key = |name: &str| {
+                    key_from_url(wbi[name].as_str().ok_or(Failure::Other)?)
+                        .map_err(|_| Failure::Other)
+                };
+                self.key = Some((
+                    gen_mixin_key(&(key("img_url")? + &key("sub_url")?))
+                        .map_err(|_| Failure::Other)?,
+                    at + 3600,
+                ));
+            }
+            let query = sign_parameters(params.clone(), &self.key.as_ref().unwrap().0, at);
+            let v = self.api(&format!("{path}?{query}"), cookie).await?;
+            if !v["code"].as_i64().is_some_and(|code| {
+                should_refresh_wbi(code, v["message"].as_str().unwrap_or_default(), false)
+            }) {
+                return Self::checked(v, path, cookie.is_some());
+            }
+            self.key = None;
         }
-        let query = sign_parameters(params, &self.key.as_ref().unwrap().0, at);
-        self.api(&format!("{path}?{query}"), cookie).await
+        Err(Failure::Network)
     }
 
     pub async fn collection(&self, bvid: &str, id: u64) -> Result<LibraryCollection, Failure> {
-        let v = self
-            .api(&format!("web-interface/view/detail?bvid={bvid}"), None)
-            .await?;
+        let path = format!("web-interface/view/detail?bvid={bvid}");
+        let v = Self::checked(self.api(&path, None).await?, &path, false)?;
         let view = &v["data"]["View"];
         let season = &view["ugc_season"];
         if season["id"].as_u64() != Some(id) {
@@ -398,10 +425,7 @@ impl Source {
             || data["videos"]
                 .as_u64()
                 .is_some_and(|n| n != pages.len() as u64)
-            || pages
-                .iter()
-                .enumerate()
-                .any(|(i, p)| p.page as usize != i + 1 || !cids.insert(p.cid))
+            || pages.iter().any(|p| !cids.insert(p.cid))
         {
             Err(Failure::Other)
         } else if pages.is_empty() {
@@ -797,5 +821,101 @@ mod tests {
             .unwrap()
             .ends_with("/ok"));
         task.join().unwrap();
+    }
+    fn serve(replies: Vec<(u16, String)>) -> (Source, std::thread::JoinHandle<usize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut source = Source::new(Client::builder().no_proxy().build().unwrap());
+        source.loopback(listener.local_addr().unwrap().port());
+        listener.set_nonblocking(true).unwrap();
+        let task = std::thread::spawn(move || {
+            let mut served = 0;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            for (status, body) in replies {
+                let mut socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(_) if std::time::Instant::now() > deadline => return served,
+                        Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                    }
+                };
+                socket.set_nonblocking(false).unwrap();
+                let _ = socket.read(&mut [0; 4096]).unwrap();
+                write!(
+                    socket,
+                    "HTTP/1.1 {status} t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+                served += 1;
+            }
+            served
+        });
+        (source, task)
+    }
+    fn nav() -> String {
+        let key = "0123456789abcdef0123456789abcdef.png";
+        json!({"code":-101,"data":{"wbi_img":{"img_url":key,"sub_url":key}}}).to_string()
+    }
+    fn view(pages: serde_json::Value) -> String {
+        json!({"code":0,"data":{"title":"t","pages":pages}}).to_string()
+    }
+    #[tokio::test]
+    async fn expired_wbi_key_is_refreshed_not_marked_unavailable() {
+        let (mut source, task) = serve(vec![
+            (
+                200,
+                json!({"code":-403,"message":"wbi expired"}).to_string(),
+            ),
+            (200, nav()),
+            (200, view(json!([{"cid":12,"page":1}]))),
+        ]);
+        source.key = Some(("stale".into(), u64::MAX));
+        let result = source.pages("BV1234567890").await.map(|(p, _)| p[0].cid);
+        assert_eq!((result, task.join().unwrap()), (Ok(12), 3));
+    }
+    #[tokio::test]
+    async fn page_numbers_with_a_gap_still_play() {
+        let (mut source, _task) = serve(vec![(
+            200,
+            view(json!([{"cid":12,"page":1},{"cid":13,"page":3}])),
+        )]);
+        source.key = Some(("k".into(), u64::MAX));
+        assert_eq!(
+            source
+                .pages("BV1234567890")
+                .await
+                .map(|(p, _)| p.iter().map(|p| (p.cid, p.page)).collect::<Vec<_>>()),
+            Ok(vec![(12, 1), (13, 3)])
+        );
+    }
+    #[tokio::test]
+    async fn server_error_counts_as_environment() {
+        for status in [200, 500, 502, 503, 504] {
+            let (mut source, _task) = serve(vec![(status, "bad gateway".into())]);
+            source.key = Some(("k".into(), u64::MAX));
+            assert_eq!(
+                source.pages("BV1234567890").await.map(|_| ()),
+                Err(Failure::Network),
+                "{status}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn repeated_signature_failure_keeps_the_track_and_stops_after_one_refresh() {
+        let rejection = json!({"code":-403,"message":"签名失效"}).to_string();
+        let (mut source, task) = serve(vec![
+            (200, rejection.clone()),
+            (200, nav()),
+            (200, rejection),
+        ]);
+        source.key = Some(("stale".into(), u64::MAX));
+        assert_eq!(
+            source
+                .audio("BV1234567890", 12, AudioQuality::Highest, None)
+                .await,
+            Err(Failure::Network)
+        );
+        assert_eq!(task.join().unwrap(), 3);
     }
 }

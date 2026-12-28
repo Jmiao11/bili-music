@@ -434,3 +434,27 @@ test("update check reuses no-update cache within 6 hours, rechecks after expiry 
   assert.equal(calls, 3);
   assert.equal(s4.getState().home.update.version, null);
 });
+
+test("AI 配置读取失败仍展示发现音乐", async () => {
+  const h = fixture();
+  h.reply(async command => {
+    if (command === "get_ai_config") throw Error("读取失败");
+    return [track];
+  });
+  await h.store.actions.refreshAiKeyState(true);
+  assert.equal(isHomePopular(h.store.getState().home), true);
+  assert.ok(h.calls.some(call => call.command === "get_music_ranking"));
+});
+
+test("启动检查的结果不能提前解锁手动检查更新", async () => {
+  const h = fixture(), requests: ((value: unknown) => void)[] = [];
+  h.reply(() => new Promise(resolve => requests.push(resolve)));
+  const auto = h.store.actions.checkForUpdate();
+  const manual = h.store.actions.checkForUpdate({ manual: true });
+  requests[0]({ version: "9.9.9" });
+  await auto;
+  const retry = h.store.actions.checkForUpdate({ manual: true });
+  for (const resolve of requests.slice(1)) resolve({ version: "9.9.9" });
+  await Promise.all([manual, retry]);
+  assert.ok(h.calls.length <= 2, "仍有手动检查正在执行");
+});

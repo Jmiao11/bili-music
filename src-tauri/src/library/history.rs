@@ -1,8 +1,8 @@
 #[cfg(test)]
 use super::sync::meta::HIST_CLEARED_AT_KEY;
 use super::sync::meta::{
-    hist_entry_key, normalize_timestamp_str, parse_timestamp_ms, read_sync_meta_at,
-    sync_meta_path_beside, write_sync_meta_at,
+    commit_with_meta, hist_entry_key, normalize_timestamp_str, parse_timestamp_ms,
+    read_sync_meta_at, sync_meta_path_beside,
 };
 use super::{
     clean_text, library_file_path, normalize_bvid, now_string, read_json_or_default,
@@ -231,11 +231,15 @@ fn record_play_with_page_at(
     let bvid = normalize_bvid(&track.bvid)?;
     let meta_path = sync_meta_path_beside(&read_path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     apply_play(&mut file, bvid, track, position, ts.to_string());
     let write_path = path()?;
-    write_json_atomic(guard, &write_path, &file)?;
-    write_sync_meta_at(guard, &sync_meta_path_beside(&write_path), &meta)
+    commit_with_meta(
+        guard,
+        &write_path,
+        serde_json::to_vec(&file).map_err(|_| "无法编码播放记录。")?,
+        &meta,
+    )
 }
 
 pub(crate) fn apply_play(
@@ -245,6 +249,7 @@ pub(crate) fn apply_play(
     position: (Option<u64>, Option<u32>, Option<String>),
     now: String,
 ) {
+    file.times.remove(&hist_entry_key(&bvid));
     if let Some(index) = file
         .items
         .iter()
@@ -282,8 +287,15 @@ pub(crate) fn apply_play(
         );
     }
 
-    if file.items.len() > MAX_PLAY_HISTORY_ITEMS {
-        file.items.truncate(MAX_PLAY_HISTORY_ITEMS);
+    trim_history(file);
+}
+
+fn trim_history(file: &mut PlayHistoryFile) {
+    for item in file
+        .items
+        .drain(MAX_PLAY_HISTORY_ITEMS.min(file.items.len())..)
+    {
+        file.times.remove(&hist_entry_key(&item.bvid));
     }
 }
 #[tauri::command]
@@ -345,12 +357,18 @@ pub(crate) fn delete_play_history_at(
     }
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     for item in &removed {
-        meta.record_tombstone(hist_entry_key(&item.bvid), ts);
+        let key = hist_entry_key(&item.bvid);
+        file.times.remove(&key);
+        meta.record_tombstone(key, ts);
     }
-    write_json_atomic(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    commit_with_meta(
+        guard,
+        path,
+        serde_json::to_vec(&file).map_err(|_| "无法编码播放记录。")?,
+        &meta,
+    )?;
     Ok(file.items)
 }
 
@@ -370,7 +388,7 @@ fn restore_play_history_at(
     let mut file = read_play_history_at(guard, path)?;
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    meta.tick();
+    let ts = meta.checked_tick()?;
     for mut item in items {
         item.bvid = normalize_bvid(&item.bvid)?;
         let key = hist_entry_key(&item.bvid);
@@ -382,6 +400,7 @@ fn restore_play_history_at(
         {
             continue;
         }
+        file.times.insert(key, ts);
         let played = parse_timestamp_ms(&item.last_played_at);
         let index = file
             .items
@@ -390,9 +409,13 @@ fn restore_play_history_at(
             .unwrap_or(file.items.len());
         file.items.insert(index, item);
     }
-    file.items.truncate(MAX_PLAY_HISTORY_ITEMS);
-    write_json_atomic(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)?;
+    trim_history(&mut file);
+    commit_with_meta(
+        guard,
+        path,
+        serde_json::to_vec(&file).map_err(|_| "无法编码播放记录。")?,
+        &meta,
+    )?;
     Ok(file.items)
 }
 
@@ -404,11 +427,16 @@ pub(crate) fn clear_play_history_at(
     let mut file = read_play_history_at(guard, path)?;
     let meta_path = sync_meta_path_beside(path);
     let mut meta = read_sync_meta_at(guard, &meta_path)?;
-    let ts = meta.tick();
+    let ts = meta.checked_tick()?;
     file.items.clear();
+    file.times.clear();
     file.times.insert(HIST_CLEARED_AT_KEY.to_owned(), ts);
-    write_json_atomic(guard, path, &file)?;
-    write_sync_meta_at(guard, &meta_path, &meta)
+    commit_with_meta(
+        guard,
+        path,
+        serde_json::to_vec(&file).map_err(|_| "无法编码播放记录。")?,
+        &meta,
+    )
 }
 
 fn normalize_search_keyword(value: &str) -> Result<String, String> {

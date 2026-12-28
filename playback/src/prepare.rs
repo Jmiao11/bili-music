@@ -15,6 +15,7 @@ pub enum Request {
         quality: AudioQuality,
         allow_hires: bool,
         switching: bool,
+        online_only: bool,
         requested_cid: Option<u64>,
     },
     RefreshPages {
@@ -38,6 +39,7 @@ impl Request {
                 quality: engine.request_quality(),
                 allow_hires: !engine.hires_unsupported && !engine.config.account_expired,
                 switching: engine.switching,
+                online_only: engine.online_only,
                 requested_cid: if cid.is_none() {
                     engine.requested_page().and_then(|p| p.cid)
                 } else {
@@ -269,8 +271,9 @@ impl Preparation {
 
     pub fn handle(&mut self, engine: &mut Engine, input: Option<Input>, at: u64) -> Vec<Effect> {
         let mut out = Vec::new();
+        engine.update_clock(at, &mut out);
         let mut save = false;
-        let mut publish = false;
+        let mut publish = !out.is_empty();
         if self.cache.iter().any(|e| at - e.at >= TTL) {
             self.cache.retain(|e| at - e.at < TTL);
             self.planned = false;
@@ -483,6 +486,392 @@ mod tests {
                 Request::Resolve { bvid, cid: c, .. } if bvid == &format!("BV000000000{index}") && *c == cid));
         }
     }
+    fn waiting() -> Run {
+        let mut r = Run::new(1);
+        r.at = 42_000;
+        r.command(Command::Next);
+        r.finish(Event::Error {
+            class: Failure::Network,
+        });
+        assert_eq!(
+            (r.e.phase, r.e.wanted, r.e.queue.current_index),
+            (Phase::Offline, true, 1)
+        );
+        r
+    }
+
+    #[test]
+    fn offline_backoff_is_silent_and_resumes_the_latest_position() {
+        let mut r = waiting();
+        let notice = r.e.notice.clone();
+        assert_eq!(notice.as_ref().unwrap()["kind"], "error");
+        assert_eq!(
+            notice.as_ref().unwrap()["text"],
+            "网络断开，恢复后会自动接着放。"
+        );
+        r.command(Command::Seek {
+            position_ms: 12_345,
+        });
+        for delay in [5, 15, 30, 60, 60] {
+            r.at += delay * 1000 - 1;
+            no_fetch(&r.event(Event::Position));
+            r.at += 1;
+            r.event(Event::Position);
+            r.expect(1, None);
+            no_fetch(&r.event(Event::Position));
+            r.finish(Event::Error {
+                class: Failure::Network,
+            });
+            assert_eq!(r.e.phase, Phase::Offline);
+            assert_eq!(r.e.notice, notice);
+        }
+        r.command(Command::Play);
+        r.finish(pages(1));
+        assert_eq!(r.e.phase, Phase::Offline);
+        loaded(&r.finish(resolved("新地址")), "新地址", 12345);
+        assert_eq!(r.e.phase, Phase::Buffering);
+        r.event(Event::Playing);
+        r.at += 300_000;
+        r.event(Event::Position);
+        assert_eq!(r.e.phase, Phase::Playing);
+        assert!(r.e.notice.is_none());
+    }
+
+    #[test]
+    fn offline_callback_throttles_and_stops_on_restriction() {
+        let mut r = waiting();
+        r.at += 3000;
+        r.event(Event::NetworkAvailable);
+        r.expect(1, None);
+        no_fetch(&r.event(Event::NetworkAvailable));
+        r.finish(Event::Error {
+            class: Failure::Network,
+        });
+        r.at += 500;
+        no_fetch(&r.event(Event::NetworkAvailable));
+        r.at += 3000;
+        r.event(Event::NetworkAvailable);
+        r.finish(Event::Error {
+            class: Failure::Restricted,
+        });
+        assert_eq!((r.e.phase, r.e.wanted), (Phase::Restricted, false));
+        r.at += 60_000;
+        no_fetch(&r.event(Event::NetworkAvailable));
+        no_fetch(&r.event(Event::Position));
+    }
+
+    #[test]
+    fn offline_cancel_rejects_late_results_and_callbacks() {
+        for reason in [
+            "pause",
+            "stop",
+            "unplug",
+            "focusLoss",
+            "otherAudio",
+            "dismiss",
+            "clear",
+        ] {
+            let mut r = waiting();
+            r.command(Command::Play);
+            let token = r.e.token;
+            r.at += 3000;
+            match reason {
+                "pause" | "stop" => r.command(Command::Pause),
+                "unplug" | "focusLoss" => r.event(Event::Paused),
+                "otherAudio" => {
+                    for _ in 0..5 {
+                        no_fetch(&r.event(Event::OtherAudio));
+                        assert!(r.e.wanted);
+                        r.at += 1000;
+                    }
+                    r.event(Event::OtherAudio)
+                }
+                "dismiss" => r.command(Command::Dismiss),
+                "clear" => r.command(Command::Clear),
+                _ => unreachable!(),
+            };
+            assert!(!r.e.wanted, "{reason}");
+            assert!(r.e.notice.is_none(), "{reason}");
+            assert_eq!(r.p.pending_id(), 0);
+            assert!(r.e.handle(player(token, resolved("过期"))).is_empty());
+            r.at += 60_000;
+            no_fetch(&r.event(Event::NetworkAvailable));
+            no_fetch(&r.event(Event::Position));
+            assert!(!r.e.wanted);
+        }
+    }
+
+    #[test]
+    fn offline_deadline_precedes_late_success_and_is_not_a_freeze() {
+        let mut r = waiting();
+        r.e.heartbeat(r.at);
+        r.command(Command::Seek {
+            position_ms: 41_000,
+        });
+        r.command(Command::Play);
+        r.finish(pages(1));
+        r.at += 300_000;
+        assert!(!r.e.check_freeze(r.at, None, 99));
+        let effects = r.finish(resolved("迟到"));
+        assert!(!effects.iter().any(|e| matches!(e, Effect::Load { .. })));
+        assert_eq!(
+            (r.e.wanted, r.e.phase, r.e.position),
+            (false, Phase::Offline, 41_000)
+        );
+        assert_eq!(
+            r.e.notice.as_ref().unwrap()["text"],
+            "音频源暂时连不上，已保留播放进度，点击播放重试。"
+        );
+        assert!(r.e.notice.as_ref().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("点击播放重试"));
+        no_fetch(&r.event(Event::NetworkAvailable));
+        r.command(Command::Play);
+        r.expect(1, Some(1));
+    }
+
+    #[test]
+    fn offline_call_cancels_the_request_and_only_resumes_before_deadline() {
+        for expired in [false, true] {
+            let mut r = waiting();
+            r.event(Event::OtherAudio);
+            assert!(r.e.wanted);
+            r.command(Command::Play);
+            r.event(Event::Suppressed);
+            assert_eq!(r.e.phase, Phase::Interrupted);
+            assert_eq!(r.p.pending_id(), 0);
+            r.at += if expired { 300_000 } else { 1000 };
+            no_fetch(&r.event(Event::NetworkAvailable));
+            r.event(Event::Gain);
+            assert_eq!(r.e.wanted, !expired);
+            assert_eq!(r.p.pending_id() != 0, !expired);
+            assert_eq!(r.e.phase, Phase::Offline);
+        }
+    }
+
+    #[test]
+    fn offline_next_replaces_the_wait_and_new_song_can_wait_again() {
+        let mut r = waiting();
+        r.at += 290_000;
+        r.command(Command::Next);
+        r.expect(2, None);
+        assert_eq!(r.e.phase, Phase::Loading);
+        r.finish(Event::Error {
+            class: Failure::Network,
+        });
+        r.at += 12_000;
+        r.event(Event::Position);
+        r.expect(2, None);
+        assert!(r.e.wanted);
+    }
+
+    #[test]
+    fn offline_after_playing_preserves_progress_and_expires_during_buffering() {
+        let mut r = Run::new(1);
+        r.at = 1000;
+        r.event(Event::Error {
+            class: Failure::Network,
+        });
+        for _ in 0..2 {
+            assert_eq!(r.e.phase, Phase::Loading);
+            r.event(Event::Retry);
+            r.finish(Event::Error {
+                class: Failure::Network,
+            });
+        }
+        assert_eq!(
+            (r.e.phase, r.e.wanted, r.e.position),
+            (Phase::Offline, true, 70_000)
+        );
+        let saved: Engine = serde_json::from_value(serde_json::to_value(&r.e).unwrap()).unwrap();
+        assert!(!saved.wanted && saved.wait_deadline().is_none());
+        r.at += 5000;
+        r.event(Event::Position);
+        loaded(&r.finish(resolved("恢复")), "恢复", 70_000);
+        r.at += 295_000;
+        let effects = r.event(Event::Playing);
+        assert!(effects.iter().any(|e| matches!(e, Effect::Unload)));
+        assert_eq!(
+            (r.e.phase, r.e.wanted, r.e.position),
+            (Phase::Offline, false, 70_000)
+        );
+    }
+
+    #[test]
+    fn offline_validation_retries_after_dns_race_even_at_max_backoff() {
+        for validated_early in [false, true] {
+            let mut r = waiting();
+            for delay in [5000, 15000, 30000] {
+                r.at += delay;
+                r.event(Event::Position);
+                r.finish(Event::Error {
+                    class: Failure::Network,
+                });
+            }
+            r.at += 3000;
+            r.event(Event::NetworkAvailable);
+            r.expect(1, None);
+            r.at += 500;
+            if validated_early {
+                no_fetch(&r.event(Event::NetworkAvailable));
+            }
+            r.finish(Event::Error {
+                class: Failure::Network,
+            });
+            r.at += if validated_early { 1500 } else { 4500 };
+            r.event(Event::Position);
+            r.expect(1, None);
+            r.finish(pages(1));
+            loaded(&r.finish(resolved("重连")), "重连", 0);
+            r.event(Event::Playing);
+            assert_eq!(r.e.phase, Phase::Playing);
+        }
+    }
+
+    #[test]
+    fn offline_first_read_tries_backups_before_waiting_again() {
+        let mut r = waiting();
+        r.command(Command::Play);
+        r.finish(pages(1));
+        r.finish(resolved("首选"));
+        r.event(Event::Error {
+            class: Failure::Network,
+        });
+        assert_eq!(r.e.phase, Phase::Offline);
+        assert!(matches!(
+            r.p.pending.as_ref().map(|p| &p.request),
+            Some(Request::TryNext)
+        ));
+        loaded(&r.finish(resolved("备选")), "备选", 0);
+        r.event(Event::Error {
+            class: Failure::Network,
+        });
+        r.finish(Event::Error {
+            class: Failure::Network,
+        });
+        assert_eq!(
+            (r.e.phase, r.e.wanted, r.p.pending_id()),
+            (Phase::Offline, true, 0)
+        );
+    }
+
+    #[test]
+    fn offline_manual_play_restarts_the_deadline_and_backoff() {
+        let mut r = waiting();
+        r.at += 290_000;
+        r.command(Command::Play);
+        no_fetch(&r.command(Command::Play));
+        r.finish(Event::Error {
+            class: Failure::Network,
+        });
+        assert_eq!(r.e.wait_deadline(), Some(r.at + 300_000));
+        r.at += 5000;
+        r.event(Event::Position);
+        r.expect(1, None);
+    }
+
+    #[test]
+    fn offline_short_sound_rejects_the_url_without_cancelling_wait() {
+        let mut r = waiting();
+        r.command(Command::Play);
+        r.finish(pages(1));
+        r.event(Event::OtherAudio);
+        let out = r.finish(resolved("提示音期间"));
+        assert!(!out.iter().any(|e| matches!(e, Effect::Load { .. })));
+        assert_eq!((r.e.phase, r.e.wanted), (Phase::Offline, true));
+        r.at += 5000;
+        r.event(Event::Position);
+        r.expect(1, Some(1));
+        loaded(&r.finish(resolved("提示音结束")), "提示音结束", 0);
+    }
+
+    #[test]
+    fn review_gain_accepts_the_new_stream_after_a_short_sound() {
+        let mut r = waiting();
+        for delay in [5000, 15000, 30000] {
+            r.at += delay;
+            r.event(Event::Position);
+            r.finish(Event::Error {
+                class: Failure::Network,
+            });
+        }
+        r.event(Event::OtherAudio);
+        r.event(Event::Suppressed);
+        r.at = r.e.wait_deadline().unwrap() - 10_000;
+        r.event(Event::Gain);
+        r.finish(pages(1));
+        loaded(&r.finish(resolved("恢复")), "恢复", 0);
+        r.event(Event::Playing);
+        assert_eq!(r.e.phase, Phase::Playing);
+    }
+
+    #[test]
+    fn review_bad_cache_during_quality_switch_restores_previous_without_network() {
+        let mut r = Run::new(1);
+        r.command(Command::Next);
+        r.finish(pages(1));
+        let old = "file:///cache/old.m4a";
+        r.finish(resolved(old));
+        r.event(Event::Playing);
+        r.e.position = 20_000;
+        r.command(Command::Configure(crate::engine::Config {
+            quality: AudioQuality::Aac64,
+            ..Default::default()
+        }));
+        r.finish(Event::Resolved {
+            url: "file:///cache/broken.m4a".into(),
+            measured_lufs: None,
+            audio_id: Some(30216),
+            available_audio_ids: vec![30280, 30216],
+        });
+        let out = r.event(Event::Error {
+            class: Failure::CacheFile,
+        });
+        let discarded: Vec<_> = out
+            .iter()
+            .filter_map(|fx| match fx {
+                Effect::DiscardCache { cid, audio_id, .. } => Some((*cid, *audio_id)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(discarded, [(1, 30216)]);
+        loaded(&out, old, 20_000);
+        assert_eq!(r.e.audio_id(), Some(30280));
+        assert_eq!(
+            r.e.notice.as_ref().unwrap()["text"],
+            "切换音质失败，已恢复原音质"
+        );
+    }
+
+    #[test]
+    fn cached_hires_without_a_decoder_retries_aac_and_keeps_the_file() {
+        let mut r = Run::new(1);
+        r.command(Command::Next);
+        r.finish(pages(1));
+        r.finish(Event::Resolved {
+            url: "file:///cache/hires.m4a".into(),
+            measured_lufs: None,
+            audio_id: Some(30251),
+            available_audio_ids: vec![30251, 30280],
+        });
+        let out = r.event(Event::Error {
+            class: Failure::Decode,
+        });
+        assert!(!out
+            .iter()
+            .any(|fx| matches!(fx, Effect::DiscardCache { .. })));
+        assert!(matches!(
+            r.p.pending.as_ref().unwrap().request,
+            Request::Resolve {
+                allow_hires: false,
+                online_only: false,
+                ..
+            }
+        ));
+        loaded(&r.finish(resolved("AAC")), "AAC", 0);
+    }
+
     fn no_fetch(out: &[Effect]) {
         assert!(!out.iter().any(|e| matches!(
             e,

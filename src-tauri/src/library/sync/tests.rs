@@ -492,6 +492,137 @@ fn expected_keys(bvids: &[&str]) -> Vec<String> {
     result
 }
 
+#[test]
+fn bad_remote_position_must_not_panic_on_merge() {
+    let now = now_millis_u64();
+    let mut remote = one_favorite(A, "one".into(), now);
+    *remote
+        .snapshot
+        .favorites
+        .positions
+        .values_mut()
+        .next()
+        .unwrap() = "!".into();
+    remote
+        .snapshot
+        .favorites
+        .items
+        .extend(one_favorite(B, "two".into(), now).snapshot.favorites.items);
+    let bytes = SyncBundle::encode(remote, "test", now, now).unwrap();
+    let (decoded, _) = SyncBundle::decode(&bytes).unwrap();
+    assert!(decoded.snapshot.favorites.positions.is_empty());
+    let merged = super::merge::merge(&SyncState::default(), &decoded);
+    assert_eq!(merged.snapshot.favorites.items.len(), 2);
+}
+
+#[tokio::test]
+async fn html_put_does_not_mark_favorites_synced() {
+    let app = axum::Router::new().fallback(|method: Method| async move {
+        match method {
+            Method::GET => StatusCode::NOT_FOUND.into_response(),
+            Method::PUT => axum::response::Html("<html>Login</html>").into_response(),
+            _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+        }
+    });
+    let (url, task) = serve(app).await;
+    let server = DavServer {
+        url,
+        task,
+        state: Default::default(),
+    };
+    let device = Device::new(&server);
+    device.toggle_favorite(A);
+    let result = device.sync().await;
+    let meta = device.meta();
+    assert_eq!(
+        (
+            result.is_err(),
+            meta.last_synced_at.is_none(),
+            meta.has_pending_changes()
+        ),
+        (true, true, true)
+    );
+}
+
+#[tokio::test]
+async fn undo_history_survives_already_uploaded_delete() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    crate::storage::set_test_root(device.root.clone());
+    let history = json!({"version":1,"items":[{
+        "bvid": A, "title":"song","uploader":"u","thumbnailUrl":"",
+        "durationSeconds":10,"lastPlayedAt":"1700000000000","count":4
+    }]});
+    device.write_bytes(PLAY_HISTORY_FILE, history.to_string().as_bytes());
+    let items = crate::library::history::get_play_history().unwrap();
+    crate::library::history::delete_play_history(vec![A.to_owned()]).unwrap();
+    device.sync().await.unwrap();
+    let deleted = server.remote_state().await;
+    assert_eq!(deleted.tombstones.len(), 1);
+    assert_eq!(
+        crate::library::history::restore_play_history(items)
+            .unwrap()
+            .len(),
+        1
+    );
+    device.sync().await.unwrap();
+    assert_eq!(
+        device.read(PLAY_HISTORY_FILE)["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let restored = server.remote_state().await;
+    let key = super::meta::hist_entry_key(A);
+    let at = restored.snapshot.history.times[&key];
+    assert!(at > deleted.tombstones[0].at);
+    assert_eq!(
+        restored.snapshot.history.items[0].last_played_at,
+        "1700000000000"
+    );
+    assert_eq!(restored.snapshot.history.items[0].count, 4);
+    let mut later = deleted;
+    later.tombstones[0].at = at + 1;
+    let removed = super::merge::merge(&restored, &later);
+    assert!(removed.snapshot.history.items.is_empty());
+    assert!(!removed.snapshot.history.times.contains_key(&key));
+}
+
+#[test]
+fn missing_or_exhausted_clock_rejects_invalid_date() {
+    let mut meta = SyncMetaFile::default();
+    assert!(meta.checked_tick_at(0).is_err());
+    assert_eq!(meta.clock, 0);
+    meta.clock = super::meta::MAX_VALID_TS_MS - 1;
+    assert!(meta.checked_tick_at(now_millis_u64()).is_err());
+    assert_eq!(meta.clock, super::meta::MAX_VALID_TS_MS - 1);
+}
+
+#[test]
+fn out_of_range_wall_time_keeps_deletion_pending() {
+    let mut meta = SyncMetaFile {
+        clock: 1_790_000_000_000,
+        last_synced_at: Some(1_790_000_000_000),
+        ..Default::default()
+    };
+    let at = meta.checked_tick_at(super::meta::MAX_VALID_TS_MS).unwrap();
+    let remote = one_favorite(A, "song".into(), 1_790_000_000_000);
+    meta.record_tombstone(fav_entry_key(&remote.snapshot.favorites.items[0].key()), at);
+    let local = SyncState {
+        tombstones: meta.tombstones.clone(),
+        ..Default::default()
+    };
+    let merged = super::merge::merge(&local, &remote);
+    assert_eq!(
+        (
+            meta.has_pending_changes(),
+            merged.snapshot.favorites.items.len()
+        ),
+        (true, 0)
+    );
+}
+
 #[tokio::test]
 async fn favorite_added_while_put_is_paused_is_uploaded_next_time() {
     let server = DavServer::start().await;

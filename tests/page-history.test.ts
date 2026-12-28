@@ -76,6 +76,7 @@ test("previous accepts numeric history, restores a page in place, and forwards m
   };
   const context = createQueueContext({
     playerState: state, randomPageRound: inputRound,
+    clearPlaybackNotice() {},
     playQueueIndex: (index: number, options: { historyCid: number | null }) => calls.push({ index, options }),
     loadCurrentTrack: (options: { keepPage: boolean }) => calls.push({ load: options }),
   });

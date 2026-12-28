@@ -266,7 +266,11 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       setSlider("blur", adapter.settings?.getItem(key("glass-blur")), false);
       setSlider("dim", adapter.settings?.getItem(key("background-dim")), false);
     }
-    if (persist) adapter.settings?.setItem(key("theme"), theme);
+    if (persist) try {
+      adapter.settings?.setItem(key("theme"), theme);
+    } catch {
+      notice("主题已切换，但未能保存设置。");
+    }
   }
   function setAccent(value: unknown, theme: string | null | undefined, persist = true): void {
     const accentColor = normalizeSettingsAccent(value);
@@ -320,13 +324,15 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   async function restoreSettingsBackground(): Promise<void> {
     const path = adapter.settings?.getItem(key("background-path"));
     if (!path) return;
+    const version = read().view.backgroundVersion;
     notice("正在恢复背景…");
     try {
-      applyImage(await adapter.invoke("load_background_image", {
-        path
-      }));
+      const image = await adapter.invoke("load_background_image", { path });
+      if (version !== read().view.backgroundVersion) return;
+      applyImage(image);
       notice("");
     } catch (error) {
+      if (version !== read().view.backgroundVersion) return;
       resetSettingsBackground();
       notice(`背景已回退为默认：${error}`);
     }
@@ -502,20 +508,21 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       });
     }
   }
+  let usageVersion = 0;
   async function refreshCacheUsage(): Promise<void> {
+    const version = ++usageVersion;
     cacheView({
       usageText: "读取中…"
     });
     try {
-      const {
-        bytes, items
-      }
-      = await adapter.invoke("get_audio_cache_usage");
+      const { bytes, items } = await adapter.invoke("get_audio_cache_usage");
+      if (version !== usageVersion) return;
       const size = bytes === 0 ? "0 MB" : bytes < 1048576 ? "不足 1 MB" : `${(bytes / 1048576).toFixed(1)} MB`;
       cacheView({
         usageText: `${size} · ${items} 首`
       });
     } catch (error) {
+      if (version !== usageVersion) return;
       cacheView({
         usageText: `读取失败：${error}`
       });
@@ -777,7 +784,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       apiFormat
     });
   }
-  function formatSyncStatus(config: CommandContract.SyncConfigView): string {
+  function formatSyncStatus(config: Omit<CommandContract.SyncConfigView, "deviceId">): string {
     const timeLabel = formatLocalDateTime(config.lastSyncedAt);
     if (!config.configured) return config.lastResult === "error" && config.lastError ? `同步失败：${config.lastError}` : "尚未配置云同步";
     if (config.status === "syncing") return "同步中…";
@@ -804,7 +811,9 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       exitSyncing: config.configured && read().sync.exitSyncing,
     };
   }
+  let syncStatusVersion = 0;
   function applySyncStatus(config: CommandContract.SyncConfigView): void {
+    syncStatusVersion++;
     syncView(read().sync.request === "idle" ? { statusText: formatSyncStatus(config) } : {}, publicSync(config));
   }
   function setExitSyncing(active: boolean): void {
@@ -829,16 +838,18 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   async function restoreSync(): Promise<void> {
     if (read().sync.request !== "idle") return;
+    const version = syncStatusVersion;
     syncView({ statusText: "正在读取云同步配置…" }, { request: "loading" });
     try {
       const config = await adapter.invoke("get_sync_config");
+      const current = version === syncStatusVersion ? publicSync(config) : read().sync;
       syncView({
         fieldsVersion: read().view.sync.fieldsVersion + 1,
         clearPasswordVersion: read().view.sync.clearPasswordVersion + 1,
-        statusText: formatSyncStatus(config),
-      }, { ...publicSync(config), request: "idle" });
+        statusText: formatSyncStatus(current),
+      }, { ...current, request: "idle" });
     } catch (error) {
-      syncView({ statusText: `云同步配置读取失败：${error}` }, { request: "idle" });
+      syncView({ statusText: version === syncStatusVersion ? `云同步配置读取失败：${error}` : formatSyncStatus(read().sync) }, { request: "idle" });
     }
   }
   async function saveSync(input: SyncInput): Promise<boolean> {

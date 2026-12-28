@@ -417,7 +417,10 @@ function startMiniPlayerWindow() {
     availableMonitors: tauri.window.availableMonitors,
     dpi: tauri.dpi,
     document,
-    storage: window.localStorage,
+    storage: {
+      getItem: key => window.localStorage.getItem(key),
+      setItem: (key, value) => window.localStorage.setItem(key, value),
+    },
     window,
     console,
   });
