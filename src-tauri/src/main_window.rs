@@ -109,6 +109,9 @@ fn startup_log_root() -> Result<std::path::PathBuf, String> {
     }
     #[cfg(all(desktop, not(debug_assertions)))]
     {
+        if crate::is_nsis() {
+            return crate::library::library_root();
+        }
         std::env::current_exe()
             .map_err(|error| error.to_string())?
             .parent()

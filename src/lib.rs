@@ -66,6 +66,39 @@ fn platform_user_data_base(
     }
 }
 
+// 桌面端取得单实例锁后传入资料目录和打包类型，核心库不依赖 Tauri。
+static DESKTOP_RESOURCES: OnceLock<(PathBuf, bool)> = OnceLock::new();
+
+pub fn set_desktop_resources(root: PathBuf, installed: bool) {
+    DESKTOP_RESOURCES
+        .set((root, installed))
+        .expect("桌面资源目录只能初始化一次");
+}
+
+fn desktop_resource(name: &str, override_path: Option<std::ffi::OsString>) -> PathBuf {
+    let dir = env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_owned))
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    if let Some(path) = override_path {
+        return dir.join(path);
+    }
+    let Some((root, installed)) = DESKTOP_RESOURCES.get() else {
+        return dir.join(name);
+    };
+    select_resource(&dir, root, *installed, name)
+}
+
+fn select_resource(dir: &Path, root: &Path, installed: bool, name: &str) -> PathBuf {
+    let local = dir.join(name);
+    let shared = root.join(name);
+    if local.is_file() || (!installed && !shared.is_file()) {
+        local
+    } else {
+        shared
+    }
+}
+
 pub fn bilibili_cookie_path() -> PathBuf {
     if IS_MOBILE {
         return user_data_base().unwrap_or_default().join("cookies.txt");
@@ -74,11 +107,7 @@ pub fn bilibili_cookie_path() -> PathBuf {
         return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cookies.txt");
     }
 
-    let executable_directory = env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_owned))
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
-    executable_directory.join("cookies.txt")
+    desktop_resource("cookies.txt", None)
 }
 
 pub fn yt_dlp_path() -> PathBuf {
@@ -98,20 +127,7 @@ pub fn yt_dlp_path() -> PathBuf {
             .join(executable_name);
     }
 
-    let executable_directory = env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_owned))
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
-    if let Some(path) = env::var_os("YT_DLP_PATH") {
-        let path = PathBuf::from(path);
-        return if path.is_absolute() {
-            path
-        } else {
-            executable_directory.join(path)
-        };
-    }
-
-    executable_directory.join(executable_name)
+    desktop_resource(executable_name, env::var_os("YT_DLP_PATH"))
 }
 
 #[derive(Debug)]
@@ -668,6 +684,40 @@ mod tests {
             } else {
                 "yt-dlp"
             })
+        );
+    }
+
+    #[test]
+    fn desktop_resources_prefer_adjacent_files_and_use_the_right_missing_path() {
+        let root = std::env::temp_dir().join(format!("bili-resources-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let dir = root.join("bin");
+        std::fs::create_dir(&dir).unwrap();
+        for name in ["cookies.txt", "yt-dlp.exe"] {
+            let shared = root.join(name);
+            let local = dir.join(name);
+            let resolve = |installed| super::select_resource(&dir, &root, installed, name);
+            assert_eq!(resolve(false), local);
+            assert_eq!(resolve(true), shared);
+            std::fs::write(&shared, b"shared").unwrap();
+            assert_eq!(resolve(false), shared);
+            assert_eq!(resolve(true), shared);
+            std::fs::write(&local, b"local").unwrap();
+            assert_eq!(resolve(false), local);
+            assert_eq!(resolve(true), local);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn yt_dlp_override_keeps_absolute_paths_and_resolves_relative_to_exe() {
+        let exe = std::env::current_exe().unwrap();
+        let resolve = |path| super::desktop_resource("yt-dlp.exe", Some(path));
+        let absolute = std::env::temp_dir().join("custom-tool");
+        assert_eq!(resolve(absolute.clone().into_os_string()), absolute);
+        assert_eq!(
+            resolve("custom-tool".into()),
+            exe.parent().unwrap().join("custom-tool")
         );
     }
 

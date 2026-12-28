@@ -55,6 +55,14 @@ use resolve::ResolveCoordinator;
 use search::SearchClient;
 use state::{AppState, StreamSource};
 
+#[cfg(desktop)]
+fn is_nsis() -> bool {
+    matches!(
+        tauri::utils::platform::bundle_type(),
+        Some(tauri::utils::config::BundleType::Nsis)
+    )
+}
+
 /// 桌面从 main.rs 进来，手机由系统加载动态库后调用。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -87,6 +95,11 @@ pub fn run() {
         client: proxy.client.clone(),
         streams: Default::default(),
     };
+    let root = library::library_root();
+    #[cfg(desktop)]
+    if let Ok(root) = &root {
+        bilibili_music_core::set_desktop_resources(root.clone(), is_nsis());
+    }
     let cookie_path = bilibili_cookie_path();
     let yt_dlp = yt_dlp_path();
     eprintln!(
@@ -97,7 +110,7 @@ pub fn run() {
         cookie_path.display(),
         yt_dlp.display()
     );
-    if let Ok(root) = library::library_root() {
+    if let Ok(root) = root {
         if let Ok(guard) = storage::lock_storage() {
             if let Err(error) = storage::startup(&guard, &root) {
                 #[cfg(desktop)]

@@ -12,6 +12,7 @@ name: Release
 #
 # 产物（命名沿用既有发布规范）：
 # - Bili-Music-v{版本}-windows-x64.zip（zip 根目录单个 bili-music.exe，与 v0.3.4 实测形态一致）
+# - Bili-Music-v{版本}-windows-x64-setup.exe（当前用户安装）
 # - Bili-Music-v{版本}-macos-arm64.dmg（Apple Silicon）
 # - Bili-Music-v{版本}-macos-x64.dmg（Intel）
 #
@@ -113,13 +114,14 @@ jobs:
         run: |
           set -euo pipefail
           cat > release-notes.md <<'NOTES'
-          > 本 Release 由 CI 自动构建，产物清单见下方；发布前请核对三份产物完整性。
+          > 本 Release 由 CI 自动构建，产物清单见下方；发布前请核对四份产物完整性。
 
           ## 下载
 
           | 平台 | 文件 |
           | --- | --- |
           | Windows x64（免安装） | `Bili-Music-v__VERSION__-windows-x64.zip` |
+          | Windows x64（安装版） | `Bili-Music-v__VERSION__-windows-x64-setup.exe` |
           | macOS Apple Silicon（M1/M2/M3/M4） | `Bili-Music-v__VERSION__-macos-arm64.dmg` |
           | macOS Intel | `Bili-Music-v__VERSION__-macos-x64.dmg` |
 
@@ -201,13 +203,25 @@ jobs:
           Compress-Archive -Path $exe -DestinationPath $zip -Force
           Write-Host "已生成 $zip"
 
+      - name: 构建 Windows 安装版
+        run: tauri build --bundles nsis
+
+      - name: 整理 NSIS 安装包
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem -LiteralPath "target/release/bundle/nsis" -Filter "*-setup.exe" -File)
+          if ($setup.Count -ne 1) { throw "应当只生成一份 Windows 安装包，实际有 $($setup.Count) 份" }
+          Copy-Item -LiteralPath $setup[0].FullName -Destination "Bili-Music-v$env:VERSION-windows-x64-setup.exe"
+
       - name: 上传到 Draft Release
         if: needs.release-metadata.outputs.allow_upload == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ needs.release-metadata.outputs.tag_name }}
-          ASSET: Bili-Music-v${{ needs.release-metadata.outputs.version }}-windows-x64.zip
-        run: gh release upload "$env:TAG_NAME" "$env:ASSET" --repo "$env:GITHUB_REPOSITORY" --clobber
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: gh release upload "$env:TAG_NAME" "Bili-Music-v$env:VERSION-windows-x64.zip" "Bili-Music-v$env:VERSION-windows-x64-setup.exe" --repo "$env:GITHUB_REPOSITORY" --clobber
 
   build-macos:
     name: macOS ${{ matrix.label }}

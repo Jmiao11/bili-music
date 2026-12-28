@@ -11,6 +11,10 @@
 - 显示灰阶「发现新版本 vX.Y.Z ↗」，点击后调用无 URL 参数的 `open_update_download`，复用系统浏览器助手打开固定 `https://github.com/Jmiao11/bili-music/releases/latest`。不读取响应中的外链，不自动下载、安装或替换文件。
 - 打开过程中防止重复点击，系统跳转助手返回错误时原位提供重试。安卓由系统处理打开网页的请求，电脑沿用原有子进程。跳转成功只代表系统接收了请求。
 
+## Windows 安装与升级
+
+发布时先用 `tauri build --no-bundle` 把单个 `bili-music.exe` 放入免安装 ZIP，再构建 `Bili-Music-v{version}-windows-x64-setup.exe`。NSIS 使用简体中文，仅为当前用户安装，缺少 WebView2 时下载引导程序。运行时以 `bundle_type()` 的 `Nsis` 标记识别安装版。两版[共用资料](../storage.md#windows-安装版与免安装版)，新版提示仍检查 ZIP。
+
 从 v1.1.0 升级时，请先退出旧版。它不识别[资料目录锁](../storage.md#全局锁与令牌)。Windows 正式版启动时检测到未标记的同名进程会提示并默认退出，仅当确认对方使用不同资料时才可继续。旧版改名或在新版之后启动时无法检测。
 
 替换程序前请等待[桌面退出流程](../backend-architecture.md#桌面托盘与退出)完成。Windows 缩到托盘时程序仍在运行，可右键单击托盘图标选择「退出」。
