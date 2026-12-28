@@ -27,6 +27,7 @@ function normalizeSettingsNumber(value: unknown, min: number, max: number, fallb
 }
 type SettingsCommand = "get_yt_dlp_availability" | "get_stream_source" | "set_stream_source" | "choose_background_image" | "load_background_image" | "get_audio_cache_settings" | "set_audio_cache_settings" | "get_audio_cache_usage" | "clear_audio_cache" | "get_shortcuts" | "set_shortcuts" | "get_ai_config" | "set_ai_config" | "delete_ai_key" | "test_ai_connection" | "get_sync_config" | "save_sync_config" | "set_sync_auto_settings" | "test_sync_connection" | "sync_now" | "clear_sync_credentials";
 type SettingsPlatform = {
+  backgroundUrl?(data: string): string;
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
@@ -118,10 +119,7 @@ type SettingsState = {
     }
     | null;
     backgroundVersion: number;
-    notice: {
-      text: string
-    }
-    | null;
+    notice: { text: string; kind: "success" | "progress" | "error" | "restart"; path?: boolean } | null;
     chooseDisabled: boolean;
     shortcuts: {
       action: ShortcutAction
@@ -220,12 +218,8 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       ...read().view, ...view
     } : read().view
   });
-  const notice = (text: string) => update({
-  }, {
-    notice: {
-      text
-    }
-  });
+  const notice = (text: string, kind: NonNullable<SettingsSnapshot["view"]["notice"]>["kind"] = "error", path = false) =>
+    update({}, { notice: { text, kind, path } });
   const cacheView = (fields: Partial<SettingsSnapshot["view"]["cache"]>, state: Partial<SettingsSnapshot> = {
   }) => update(state, {
     cache: {
@@ -306,22 +300,24 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   function applyImage(image: CommandContract.BackgroundImage): void {
     update({
       background: {
-        ...image
+        ...image, dataUrl: adapter.settings?.backgroundUrl?.(image.dataUrl) ?? image.dataUrl
       }
     }, {
       backgroundVersion: read().view.backgroundVersion + 1
     });
   }
+  let backgroundRequest = 0;
   function resetSettingsBackground({
     clearStorage = true
   }
   = {
   }): void {
+    backgroundRequest++;
     update({
       background: null
     }, {
       backgroundVersion: read().view.backgroundVersion + 1, notice: {
-        text: ""
+        text: "", kind: "success"
       }
     });
     if (clearStorage) adapter.settings?.removeItem(key("background-path"));
@@ -329,28 +325,29 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   async function restoreSettingsBackground(): Promise<void> {
     const path = adapter.settings?.getItem(key("background-path"));
     if (!path) return;
-    const version = read().view.backgroundVersion;
-    notice("正在恢复背景…");
+    const request = ++backgroundRequest;
+    notice("正在恢复背景…", "progress");
     try {
       const image = await adapter.invoke("load_background_image", { path });
-      if (version !== read().view.backgroundVersion) return;
+      if (request !== backgroundRequest) return;
       applyImage(image);
       notice("");
     } catch (error) {
-      if (version !== read().view.backgroundVersion) return;
+      if (request !== backgroundRequest) return;
       resetSettingsBackground();
       notice(`背景已回退为默认：${error}`);
     }
   }
   async function chooseBackground(switchToImage: () => void | Promise<void> = () => setTheme("image")): Promise<void> {
-    update({
-    }, {
+    const request = ++backgroundRequest;
+    update({}, {
       chooseDisabled: true, notice: {
-        text: "正在处理图片…"
+        text: "正在处理图片…", kind: "progress"
       }
     });
     try {
       const image = await adapter.invoke("choose_background_image");
+      if (request !== backgroundRequest) return;
       if (!image) {
         notice("");
         return;
@@ -358,9 +355,9 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       applyImage(image);
       adapter.settings?.setItem(key("background-path"), image.path);
       await switchToImage();
-      notice("背景已保存。");
+      if (request === backgroundRequest && read().view.notice?.kind === "progress") notice("背景已保存。", "success");
     } catch (error) {
-      notice(`背景设置失败：${error}`);
+      if (request === backgroundRequest) notice(`背景设置失败：${error}`);
     } finally {
       update({
       }, {
@@ -637,7 +634,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       shortcuts: {
         action
       }, notice: {
-        text: ""
+        text: "", kind: "success"
       }
     });
   }
@@ -667,7 +664,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
         shortcuts: {
           action
         }, notice: {
-          text: "快捷键已保存。"
+          text: "快捷键已保存。", kind: "success"
         }
       });
     } catch (error) {
@@ -1028,8 +1025,11 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
 export { ACCENT_COLORS, SHORTCUT_TITLES, SETTINGS_CATEGORIES, accentChannels, accentValues, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
 export type { AiInput, CloseAction, LyricsPreference, SettingsCategory, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
 
-let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">) => void) | undefined;
+let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">, publish: () => void) => void) | undefined;
 function installImageForegroundPort(port: NonNullable<typeof imageForegroundPort>): void { imageForegroundPort = port; }
 function normalizeBackgroundDim(value: unknown): number { return normalizeSettingsNumber(value, 0, 95, 90); }
-function projectImageForeground(state: SettingsSnapshot): void { imageForegroundPort?.(state); }
+function projectImageForeground(state: SettingsSnapshot, publish: () => void): void {
+  if (imageForegroundPort) imageForegroundPort(state, publish);
+  else publish();
+}
 export { installImageForegroundPort, projectImageForeground };

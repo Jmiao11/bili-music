@@ -3,6 +3,8 @@ package com.bili.music
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
@@ -18,6 +20,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 @InvokeArg
 class BarsArgs {
@@ -45,6 +48,13 @@ class DocumentArgs {
   lateinit var mime: String
   var title: String? = null
   var limit: Long = 0
+}
+
+@InvokeArg
+class WallpaperArgs {
+  lateinit var file: String
+  var edge = 0
+  var quality = 0
 }
 
 @InvokeArg
@@ -104,6 +114,38 @@ class SystemPlugin(private val activity: Activity) : Plugin(activity) {
     val found = JSObject()
     result.data?.let { data -> LoginActivity.names.forEach { name -> data.getStringExtra(name)?.let { found.put(name, it) } } }
     invoke.resolve(found)
+  }
+
+  private val wallpaperWork = Executors.newSingleThreadExecutor()
+
+  @Command
+  fun decodeWallpaper(invoke: Invoke) {
+    val args = invoke.parseArgs(WallpaperArgs::class.java)
+    wallpaperWork.execute {
+      try {
+        require(args.file.matches(Regex("document-[a-f0-9]{32}[.]img")))
+        val file = File(activity.cacheDir, args.file)
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+          decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+          val size = info.size
+          val scale = args.edge.toDouble() / maxOf(size.width, size.height)
+          if (scale < 1) decoder.setTargetSize(
+            (size.width * scale).roundToInt().coerceAtLeast(1),
+            (size.height * scale).roundToInt().coerceAtLeast(1)
+          )
+        }
+        try {
+          file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, args.quality, it)) }
+        } finally {
+          bitmap.recycle()
+        }
+        invoke.resolve()
+      } catch (_: OutOfMemoryError) {
+        invoke.reject("内存不足，请选择尺寸较小的背景图")
+      } catch (_: Exception) {
+        invoke.reject("无法处理背景图，请检查图片是否损坏或换一张图片")
+      }
+    }
   }
 
   private var pickingDocument = false

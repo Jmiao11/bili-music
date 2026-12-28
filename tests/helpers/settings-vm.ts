@@ -14,6 +14,7 @@ function attachSettingsVm(context: vm.Context): void {
     if(!min) throw Error("Missing real settings input min: "+id);
     context[name].min ??= min;
   }
+  Object.assign(context, { URL, Blob, atob });
   context.cancelShortcutRecording ??= () => {};
   context.root.style.setProperty ??= () => {};
   context.root.style.removeProperty ??= () => {};
@@ -27,6 +28,7 @@ let settingsForTest = initialSettingsState();
     if (typeof shortcutBindings !== "undefined") settingsForTest.shortcutBindings = { ...settingsForTest.shortcutBindings, ...shortcutBindings };
     const settingsActionsForTest = createSettingsActions(() => settingsForTest, next => { const previous = settingsForTest; settingsForTest = next; renderSettingsControlsForTest(next); renderSettingsSnapshot(next, previous, getSettingsDomForTest()); }, {
       invoke: (...args) => invokeAppearance(...args), report() {}, settings: {
+        backgroundUrl,
         getItem: key => localStorage.getItem(key),
         setItem: (key, value) => localStorage.setItem(key === "bilibili-music.theme" && typeof THEME_KEY !== "undefined" ? THEME_KEY : key, value),
         removeItem: key => localStorage.removeItem(key),

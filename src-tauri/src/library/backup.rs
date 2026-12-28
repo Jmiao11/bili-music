@@ -345,6 +345,9 @@ fn import_android_data_at<R: Read + Seek>(
             if background.is_some() {
                 return Err("备份中有多张背景图。".to_owned());
             }
+            #[cfg(target_os = "android")]
+            crate::appearance::decode_android(bytes)?;
+            #[cfg(not(target_os = "android"))]
             crate::appearance::decode_background(Path::new(name), bytes)?;
             *name = "background.img".to_owned();
             background = Some(root.join(name));

@@ -33,6 +33,10 @@
 
 安卓发现播放被系统冻结过时，用 `PlaybackFrozenDialog` 说明一次并给出「去系统设置」，关掉后一周内不再出现。
 
+## 设置页操作结果
+
+背景图、快捷键、搜索历史、备份与诊断、清理失效曲目共用设置页的 `#appearance-status`。成功提示显示 4 秒，带导出路径的成功提示显示 8 秒。进行中提示由结果替换，失败提示保留到下次切分类、改设置或点按钮。要求重新打开应用的提示持续显示。新提示替换旧提示时取消旧计时，同一位置只显示一条，保留礼貌播报，不抢焦点。
+
 ## 当前统一入口
 
 播放器域的唯一入口是 `ui/features/playback/playback-notice.ts` 中的 `showPlaybackNotice()`，复用已有 `#playback-notice`，不新建第二套 toast。边界和普通成功反馈**必须**显式传入 `showPlaybackNotice(message, { kind: "info" })`；该函数默认 `kind: "error"`，不得依赖默认值发送普通提示。

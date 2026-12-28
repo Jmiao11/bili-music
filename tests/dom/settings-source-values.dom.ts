@@ -80,5 +80,5 @@ test("settings background preserves Rust JPEG data URL metadata and Unicode path
   const image = { path: path.join(os.tmpdir(), "背景 图片.jpg"), displayName: "背景 图片.jpg", dataUrl: "data:image/jpeg;base64,/9j/2Q==", width: 2, height: 3 };
   const css = new Map<string, string>(), h = setup(); h.root.style.setProperty = (name: string, value: string) => css.set(name, value);
   h.getSettingsActions().applyImage(image);
-  assert.equal(css.get("--app-background"), `url("${image.dataUrl}")`); assert.equal(h.backgroundName.title, image.path); assert.equal(h.backgroundName.textContent, "背景 图片.jpg · 2×3");
+  assert.match(css.get("--app-background")!, /^url\("blob:/); assert.equal(h.backgroundName.title, image.path); assert.equal(h.backgroundName.textContent, "背景 图片.jpg · 2×3");
 });

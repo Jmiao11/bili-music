@@ -115,6 +115,19 @@ test("启动时迟到的图片不能撤销恢复默认", async () => {
   assert.equal(h.read().background, null);
 });
 
+test("恢复默认会丢弃还在选择器中的结果和提示", async () => {
+  const h = fixture(), pending = gate();
+  h.reply(() => pending.promise);
+  const choosing = h.actions.chooseBackground();
+  h.actions.resetBackground();
+  pending.resolve({ path: "late.png", displayName: "迟到", width: 2, height: 3, dataUrl: "data:image/png;base64,AA" });
+  await choosing;
+  assert.equal(h.read().background, null);
+  assert.equal(h.read().view.notice?.text, "");
+  assert.equal(h.read().view.chooseDisabled, false);
+  assert.equal(h.storage.has(key("background-path")), false);
+});
+
 test("清空缓存后不再显示之前查询到的用量", async () => {
   const h = fixture(), pending = gate();
   h.reply(() => pending.promise);

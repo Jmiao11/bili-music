@@ -24,7 +24,7 @@ function createShellProjection() {
     playlistSource: null as DeepReadonly<CommandContract.PlaylistSource | CommandContract.LinkedSource> | null,
     linkPaused: false,
     playlistSourceFeedback: null as { readonly text: string; readonly fallback: boolean; readonly version: number } | null,
-    libraryTitle:"加入歌单",librarySubtitle:"选择一个歌单，或新建后加入。",libraryStatus:"",appearanceStatus:"",purgeBusy:false,pagesTitle:"选择分P",pagesSub:"",pagesStatus:"",restoreHidden:true,restoreDisabled:false,restoreText:"全部恢复",
+    libraryTitle:"加入歌单",librarySubtitle:"选择一个歌单，或新建后加入。",libraryStatus:"",appearanceStatus:null as ApplicationSnapshot["settings"]["view"]["notice"],purgeBusy:false,pagesTitle:"选择分P",pagesSub:"",pagesStatus:"",restoreHidden:true,restoreDisabled:false,restoreText:"全部恢复",
     currentView:"home", sync: { configured: false, text: "", busy: false }};
   return (snapshot:ApplicationSnapshot, now: number, libraryFilter: ReturnType<typeof readLibraryFilter>) => {
     const {home,search,library,pages,settings}=snapshot;
@@ -84,7 +84,7 @@ function createShellProjection() {
     if(session.status !== prior?.status || session.open && session.version !== prior?.version) view.libraryStatus=session.status;
     if(library.view.playlistsStatus !== null && library.view.playlistsStatus !== previous?.library.view.playlistsStatus) view.playlistsStatus=library.view.playlistsStatus;
     // The root used to project settings first; the later library subscriber could overwrite it.
-    if(settings.view.notice && settings.view.notice !== previous?.settings.view.notice && settings.view.notice.text !== (previous?.settings.view.notice?.text ?? "")) view.appearanceStatus=settings.view.notice.text;
+    if(settings.view.notice && settings.view.notice !== previous?.settings.view.notice && (settings.view.notice.text !== previous?.settings.view.notice?.text || view.appearanceStatus === previous?.settings.view.notice || settings.view.notice.kind !== "error")) view.appearanceStatus=settings.view.notice;
     if(library.view.purgeStatus !== null && library.view.purgeStatus !== previous?.library.view.purgeStatus) view.appearanceStatus=library.view.purgeStatus;
     if(library.view.purgeBusy !== null) view.purgeBusy=library.view.purgeBusy;
     if (settings.sync !== previous?.settings.sync) {

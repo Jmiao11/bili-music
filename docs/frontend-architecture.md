@@ -180,7 +180,9 @@ G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-instal
 
 ### UI-6b 图片整窗方案端口
 
-settings-view.ts 沿既有回调将外观状态交给 dynamic-background.ts，不新增启动监听、store字段或存储。复用96px离屏采样，仅图片变更时计算裁剪后整图Lavg并按.50/.42滞回选方案（首次.46）；滑块只更新显示模式和有效遮罩。整窗方案与低/高档模式投影到documentElement的imageScheme/imageMode两个data端口，精确登记native-writes并配宿主写入反例。低于55%时保留四区缓存自适应，Vue只在该阶段绑定data-image-region-scheme；高档不绑定区域属性。光晕计算与属性已删除。presentation旁路仍沿FIX-1现有入口，不修改根渲染循环。
+`settings-adapter.ts` 将命令返回的 data URL 转换为 Blob 地址，store 仅保留该地址和元数据。`settings-view.ts` 把外观状态交给 `dynamic-background.ts`，复用已解码的原图和 96px 离屏采样。触屏小图用 `toBlob` 异步编码。两种图都先解码再替换 CSS 地址，随后释放旧地址，迟到结果直接释放。恢复默认同时清除代表色、亮度滞回和区域前景。
+
+滑块的临时预览由设置组件按帧合并，按[界面规则](ui-spec.md#设置与浮层)提交最终值。仅拖动期间监听结束和离开事件，不新增启动监听。整窗方案和模式通过根节点 `imageScheme`、`imageMode` 投影，区域前景由 Vue 绑定，阈值见[背景图整窗方案](ui-spec.md#背景图整窗方案与低档适配)。
 
 迷你窗复用既有主题同步通道，在image主题负载增加非持久化imageScheme。图片解码完成后通知既有背景订阅者，方案变更仍由原帧合并发送，不新增通道/监听。迷你窗Vue根按负载绑定方案与显示档位，和主窗使用同一专用前景/遮罩公式；非image负载结构不变。离屏读图失败和迟到结果仍受版本号保护。
 

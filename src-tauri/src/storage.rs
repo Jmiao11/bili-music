@@ -134,6 +134,7 @@ pub(crate) fn read(_: &StorageGuard, path: impl AsRef<Path>) -> std::io::Result<
 pub(crate) fn read_to_string(_: &StorageGuard, path: impl AsRef<Path>) -> std::io::Result<String> {
     fs::read_to_string(path)
 }
+#[cfg(not(target_os = "android"))]
 pub(crate) fn rename(
     guard: &StorageGuard,
     from: impl AsRef<Path>,

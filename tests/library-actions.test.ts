@@ -174,12 +174,12 @@ test("library purge read failure never writes and explicit success reloads throu
   const h = fixture(); await h.actions.loadLibrary(() => {}); const before = h.read(); h.calls.length = 0;
   h.reply(async () => { throw Error("读取失败"); }); await h.actions.showPurge();
   assert.deepEqual(h.calls.map(c => c.command), ["list_unavailable_tracks"]); assert.equal(h.read().favorites, before.favorites);
-  assert.equal(h.read().session.open, false); assert.equal(h.read().view.purgeBusy, false); assert.match(h.read().view.purgeStatus!, /读取失败/);
+  assert.equal(h.read().session.open, false); assert.equal(h.read().view.purgeBusy, false); assert.match(h.read().view.purgeStatus!.text, /读取失败/);
   h.reply(async command => command === "purge_unavailable_tracks" ? { clearedMarks: 1 } : command === "list_disabled_pages" ? {} : []);
   await h.actions.showPurge(); assert.equal(h.read().session.kind, "purge"); assert.equal(h.read().session.open, true);
   h.calls.length = 0; await h.actions.submitPurge(() => {});
   assert.equal(h.calls.filter(c => c.command === "purge_unavailable_tracks").length, 1); assert.equal(h.calls.length, 5);
-  assert.equal(h.read().session.open, false); assert.equal(h.read().session.busy, false); assert.equal(h.read().loadError, ""); assert.match(h.read().view.purgeStatus!, /已清理 1 首/);
+  assert.equal(h.read().session.open, false); assert.equal(h.read().session.busy, false); assert.equal(h.read().loadError, ""); assert.match(h.read().view.purgeStatus!.text, /已清理 1 首/);
 });
 
 test("重读歌单失败保留已加载的收藏和歌单", async () => {

@@ -194,6 +194,34 @@ pub(crate) mod android {
         }
     }
 
+    // 系统解码只改私有暂存文件，原图和备份快照不交给插件写。
+    pub(crate) fn decode_wallpaper(
+        bytes: &[u8],
+        edge: u32,
+        quality: u8,
+    ) -> Result<Vec<u8>, String> {
+        let document = Document::new()?;
+        crate::storage::write_bytes_atomic(&crate::storage::lock_storage()?, &document.0, bytes)
+            .map_err(|_| "无法暂存背景图")?;
+        process_wallpaper(&document.0, edge, quality)
+    }
+
+    pub(crate) fn process_wallpaper(
+        path: &std::path::Path,
+        edge: u32,
+        quality: u8,
+    ) -> Result<Vec<u8>, String> {
+        call::<()>(
+            "decodeWallpaper",
+            serde_json::json!({
+                "file": path.file_name().and_then(|name| name.to_str()),
+                "edge": edge, "quality": quality,
+            }),
+        )?;
+        crate::storage::read(&crate::storage::lock_storage()?, path)
+            .map_err(|_| "无法读取处理后的背景图".to_owned())
+    }
+
     pub(crate) async fn open_document<T: Send + 'static>(
         mime: &str,
         limit: u64,

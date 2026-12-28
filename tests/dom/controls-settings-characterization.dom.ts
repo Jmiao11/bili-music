@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { nextDomEventTurn } from "./event-turn.ts";
 import { controlsSettingsFixture, controlsStructure, openSelect, selectKey, selectValue, settingsReply } from "./controls-settings-fixture.ts";
 
 const baseline = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures/controls-settings-baseline.json"), "utf8"));
@@ -110,6 +111,85 @@ test("controls real DOM sliders persist every input and project while settings s
   assert.equal(h.node("view-settings").hidden, true);
   const normalization = h.node<HTMLInputElement>("loudness-normalization-toggle"); normalization.checked = true;
   await h.fire(normalization, "change"); assert.equal(h.store.getState().playbackSettings.normalizationEnabled, true);
+});
+
+test("图片滑块每帧预览最新值，松手、暂停、切后台、退出和关闭设置都保存最后一步", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose); await h.open();
+  await h.fire(h.doc.querySelector('[data-theme-option="image"]')!, "click");
+  const slider = h.node("glass-blur-slider"), key = "bilibili-music.glass-blur";
+  const input = async (value: number) => { await nextDomEventTurn(); await h.input(slider.id, String(value)); };
+  const commits: number[] = [];
+  let previous = h.store.getState().settings.view.sliders;
+  h.store.subscribe(state => {
+    if (state.settings.view.sliders !== previous) commits.push(state.settings.glassBlur);
+    previous = state.settings.view.sliders;
+  });
+  await input(11); await input(12); await input(13);
+  assert.equal(h.node("glass-blur-value").textContent, "40px");
+  h.raf(); await h.microtasks();
+  assert.equal(h.node("glass-blur-value").textContent, "13px");
+  assert.equal(h.window.localStorage.getItem(key), null);
+  await input(14); await h.fire(slider, "change");
+  assert.deepEqual(commits, [14]);
+  assert.equal(h.window.localStorage.getItem(key), "14");
+  await input(15); await h.advance(200);
+  assert.equal(h.window.localStorage.getItem(key), "15");
+  await input(16); await h.fire(h.doc, "visibilitychange");
+  assert.equal(h.window.localStorage.getItem(key), "16");
+  await input(17); await h.fire(h.window, "beforeunload");
+  assert.equal(h.window.localStorage.getItem(key), "17");
+  await input(18); await h.fire(h.node("close-settings-button"), "click");
+  assert.equal(h.window.localStorage.getItem(key), "18");
+  h.raf(); await h.microtasks();
+  assert.deepEqual(commits, [14, 15, 16, 17, 18]);
+});
+
+test("浅色图片恢复默认后，根节点样式、属性和区域前景与第一次进入图片主题相同", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose); await h.open();
+  const root = h.doc.documentElement;
+  Object.defineProperty(Object.getPrototypeOf(h.doc.createElement("img")), "decode", { value: async () => {} });
+  Object.defineProperty(Object.getPrototypeOf(h.doc.createElement("canvas")), "getContext", { value: () => ({
+    fillRect() {}, drawImage() {},
+    getImageData(_x: number, _y: number, width: number, height: number) {
+      return { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
+    },
+  }) });
+  await h.fire(h.doc.querySelector('[data-theme-option="image"]')!, "click");
+  h.raf(); h.raf(); await h.microtasks();
+  const snapshot = () => ({
+    style: Object.fromEntries(Array.from(root.style, key => [key, root.style.getPropertyValue(key)])),
+    dataset: { ...root.dataset },
+    regions: [...h.doc.querySelectorAll("[data-image-region-scheme]")].map(node => node.id),
+  });
+  const initial = snapshot();
+  await h.fire(h.node("choose-background-button"), "click");
+  assert.equal(root.dataset.imageScheme, "light");
+  assert.match(h.store.getState().settings.background!.dataUrl, /^blob:/);
+  await h.fire(h.node("reset-background-button"), "click");
+  assert.deepEqual(snapshot(), initial);
+});
+
+test("设置提示按结果计时，后来的失败保留到下次操作，重启提示保留", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose); await h.open();
+  const status = () => h.node("appearance-status").textContent;
+  const settings = h.store.actions.settings;
+  settings.setNotice("完成", "success");
+  await h.advance(3999); assert.equal(status(), "完成");
+  await h.advance(1); assert.equal(status(), "");
+  settings.setNotice("导出路径", "success", true);
+  await h.advance(7999); assert.equal(status(), "导出路径");
+  await h.advance(1); assert.equal(status(), "");
+  settings.setNotice("处理中", "progress");
+  await h.advance(10000); assert.equal(status(), "处理中");
+  settings.setNotice("完成", "success");
+  settings.setNotice("失败");
+  await h.advance(10000); assert.equal(status(), "失败");
+  await h.fire(h.node("settings-tab-data"), "click"); assert.equal(status(), "");
+  settings.setNotice("失败");
+  await h.fire(h.node("settings-tab-data"), "click"); assert.equal(status(), "");
+  settings.setNotice("请重新打开应用", "restart");
+  await h.fire(h.node("settings-tab-appearance"), "click");
+  await h.advance(10000); assert.equal(status(), "请重新打开应用");
 });
 
 test("controls real DOM AI restore test save and format preserve draft and key clearing timing", async t => {
@@ -239,10 +319,12 @@ test("controls real DOM import keeps the restored playback state from being over
   assert.equal(writes(), 1);
 });
 
-test("controls real DOM background and cache keep data URL and settings commands", async t => {
+test("controls real DOM background uses a Blob URL and keeps cache and settings commands", async t => {
   const h = await controlsSettingsFixture(); t.after(h.dispose); await h.open();
+  Object.defineProperty(Object.getPrototypeOf(h.doc.createElement("img")), "decode", { value: async () => {} });
+  Object.defineProperty(Object.getPrototypeOf(h.doc.createElement("canvas")), "getContext", { value: () => null });
   await h.fire(h.node("choose-background-button"), "click");
-  assert.equal(h.doc.documentElement.style.getPropertyValue("--app-background"), 'url("data:image/jpeg;base64,/9j/2Q==")');
+  assert.match(h.doc.documentElement.style.getPropertyValue("--app-background"), /^url\("blob:/);
   assert.equal(h.window.localStorage.getItem("bilibili-music.background-path"), "X:/test/背景.jpg");
   await selectValue(h, h.node<HTMLButtonElement>("audio-cache-capacity"), "1073741824");
   assert.equal(h.calls.filter(call => call.command === "set_audio_cache_settings").at(-1)?.args.maxBytes, 1073741824);

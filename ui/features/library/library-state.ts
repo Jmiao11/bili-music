@@ -28,7 +28,7 @@ type LibraryState = {
     biliFavoritesOpen: boolean; folders: CommandContract.AccountFavoriteFoldersResponse | null;
     folderBusy: boolean; folderError: string; linking: boolean; linkError: string;
     linkFeedback: Record<string, LinkFeedback>;
-    playlistDetail: boolean; rowsVersion: number | null; rowsKind: "all" | "playlists"; playbackVersion: number; playbackStatus: string | null; playlistsStatus: string | null; purgeStatus: string | null; purgeBusy: boolean | null; sourceFeedback: { playlistId: string; text: string; fallback: boolean; version: number } | null };
+    playlistDetail: boolean; rowsVersion: number | null; rowsKind: "all" | "playlists"; playbackVersion: number; playbackStatus: string | null; playlistsStatus: string | null; purgeStatus: { text: string; kind: "success" | "error" } | null; purgeBusy: boolean | null; sourceFeedback: { playlistId: string; text: string; fallback: boolean; version: number } | null };
 };
 type LibrarySnapshot = DeepReadonly<LibraryState>;
 function initialLibraryState(): LibraryState {
@@ -493,7 +493,7 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   async function showPurge(): Promise<void> {
     update({}, { purgeBusy: true }); let unavailable;
     try { unavailable = await adapter.invoke("list_unavailable_tracks"); }
-    catch (error) { update({}, { purgeBusy: false, purgeStatus: `读取失效曲目失败：${error}` }); return; }
+    catch (error) { update({}, { purgeBusy: false, purgeStatus: { text: `读取失效曲目失败：${error}`, kind: "error" } }); return; }
     update({ session: openedSession("purge", "清理失效曲目", "以下歌曲已无法播放，确认后会从收藏和所有歌单中移除。", { unavailable }) }, { purgeBusy: false });
   }
   async function toggleCollectionFavorite(collection: DeepReadonly<CommandContract.LibraryCollection>): Promise<void> {
@@ -551,7 +551,7 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   }
   async function submitPurge(onDisabledPages: Parameters<typeof load>[0] = () => {}): Promise<void> {
     const version = read().session.version; modal({ busy: true, status: "正在清理…" });
-    try { const result = await adapter.invoke("purge_unavailable_tracks"); const fields = await readLibrary(onDisabledPages); update({ ...fields, session: finishedSession() }, { ...refreshFields(), purgeStatus: `已清理 ${result.clearedMarks} 首失效曲目。` }); }
+    try { const result = await adapter.invoke("purge_unavailable_tracks"); const fields = await readLibrary(onDisabledPages); update({ ...fields, session: finishedSession() }, { ...refreshFields(), purgeStatus: { text: `已清理 ${result.clearedMarks} 首失效曲目。`, kind: "success" } }); }
     catch (error) { modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `清理失效曲目失败：${error}` }); }
   }
   function startDrag(kind: LibraryDragKind, index: number, playlistId?: string): boolean {

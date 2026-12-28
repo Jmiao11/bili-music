@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { shallowRef, watch } from "vue";
+import { scheduleSettingsNotice } from "../settings-adapter.ts";
 import { isTouch } from "../../../platform/viewport.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { HomeSnapshot } from "../../../store/app-state.ts";
@@ -23,7 +24,7 @@ import SettingsAboutSection from "./SettingsAboutSection.vue";
 const props = defineProps<{
   draftBindings: typeof draftBindings;
   surfaceVisible?: boolean;
-  appearanceStatus: string;
+  appearanceStatus: SettingsSnapshot["view"]["notice"];
   purgeBusy: boolean;
   state: SettingsSnapshot;
   model: SettingsControls;
@@ -44,7 +45,18 @@ function currentCategory(): SettingsCategory {
 
 // 例如选完壁纸后切到 AI 页，不能在另一份表单下面继续显示「背景已保存」。
 const noticeCategory = shallowRef<SettingsCategory>();
-if (isTouch()) watch(() => props.appearanceStatus, () => { noticeCategory.value = currentCategory(); }, { flush: "sync" });
+const notice = shallowRef(props.appearanceStatus);
+watch(() => props.appearanceStatus, (next, _, cleanup) => {
+  notice.value = next;
+  if (isTouch()) noticeCategory.value = currentCategory();
+  if (next?.text && next.kind === "success") {
+    cleanup(scheduleSettingsNotice(() => { notice.value = null; }, next.path));
+  }
+}, { flush: "sync", immediate: true });
+function dismissError() {
+  if (notice.value?.kind === "error") notice.value = null;
+}
+watch(currentCategory, dismissError, { flush: "sync" });
 
 function currentMeta() {
   return categories.find(item => item.id === currentCategory()) ?? categories[0];
@@ -75,7 +87,8 @@ function onCategoryNavKey(event: KeyboardEvent): void {
 }
 </script>
 <template>
-  <div class="settings-page" :class="{ 'is-mobile-detail': state.session.mobileDetailOpen, 'is-split': split }">
+  <div class="settings-page" :class="{ 'is-mobile-detail': state.session.mobileDetailOpen, 'is-split': split }"
+    v-on="notice?.kind === 'error' && notice.text ? { clickCapture: dismissError, inputCapture: dismissError, changeCapture: dismissError } : {}">
     <div v-if="$slots.mobile && (split || !state.session.mobileDetailOpen)" class="settings-me"><slot name="mobile" /></div>
     <header class="settings-page-head">
       <div class="settings-page-head-start">
@@ -244,7 +257,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
           <SettingsAboutSection :update="update" :callbacks="callbacks" />
         </section>
 
-        <p id="appearance-status" class="appearance-status ds-caption" role="status" aria-live="polite" :hidden="!appearanceStatus || (noticeCategory !== undefined && noticeCategory !== currentCategory())">{{ appearanceStatus }}</p>
+        <p id="appearance-status" class="appearance-status ds-caption" role="status" aria-live="polite" :hidden="!notice?.text || (noticeCategory !== undefined && noticeCategory !== currentCategory())">{{ notice?.text }}</p>
       </div>
     </div>
   </div>

@@ -831,14 +831,14 @@ installSettingsCallbacks({ lyricsSource: (name, value) => getSettingsActions().s
 
 installSettingsCallbacks({clearHistory: async () => {
   getSettingsActions().setDataBusy("history", true);
-  getSettingsActions().setNotice("正在清空搜索历史…");
+  getSettingsActions().setNotice("正在清空搜索历史…", "progress");
   try {
     const items = await invokeAppearance("clear_search_history");
     await clearSavedSearchHistory(items.length ? async () => {
       await invokeAppearance("restore_search_history", { items });
-      getSettingsActions().setNotice("搜索历史已恢复。");
+      getSettingsActions().setNotice("搜索历史已恢复。", "success");
     } : undefined);
-    getSettingsActions().setNotice("搜索历史已清空。");
+    getSettingsActions().setNotice("搜索历史已清空。", "success");
   } catch (error) {
     getSettingsActions().setNotice(`清空搜索历史失败：${error}`);
   } finally {
@@ -850,7 +850,7 @@ installSettingsCallbacks({exportData: async () => {
   getSettingsActions().setDataBusy("backupExport", true);
   try {
     const saved = await invokeAppearance("export_data");
-    getSettingsActions().setNotice(saved ? `已导出到：${saved}` : "");
+    getSettingsActions().setNotice(saved ? `已导出到：${saved}` : "", "success", true);
   } catch (error) {
     getSettingsActions().setNotice(`导出失败：${error}`);
   } finally {
@@ -864,7 +864,7 @@ installSettingsCallbacks({exportDiagnostics: async () => {
   exportingDiagnostics = true;
   try {
     const saved = await invokeAppearance("export_diagnostics");
-    getSettingsActions().setNotice(saved ? `已导出到：${saved}` : "");
+    getSettingsActions().setNotice(saved ? `已导出到：${saved}` : "", "success", true);
   } catch (error) {
     getSettingsActions().setNotice(`导出失败：${error}`);
   } finally {
@@ -891,7 +891,7 @@ installSettingsCallbacks({importData: async () => {
         catch { message += " 背景已导入，但未能保存显示设置。"; }
       }
       try { sessionStorage.setItem("bili-music-import-result", message); } catch {}
-      getSettingsActions().setNotice(`${message} 正在刷新…`);
+      getSettingsActions().setNotice(`${message} 正在刷新…`, "progress");
       window.location.reload();
       return;
     }
@@ -899,7 +899,7 @@ installSettingsCallbacks({importData: async () => {
   } catch (error) {
     const message = String(error);
     if (message.includes("稍后会自动完成")) importPendingRestart = true;
-    getSettingsActions().setNotice(importPendingRestart ? `${message} 请重新打开应用。` : message);
+    getSettingsActions().setNotice(importPendingRestart ? `${message} 请重新打开应用。` : message, importPendingRestart ? "restart" : "error");
   }
   if (!importPendingRestart) holdPlaybackState(false);
   getSettingsActions().setDataBusy("backupImport", false);
@@ -1029,7 +1029,7 @@ void backgroundRestoration.finally(() => {
     const importResult = sessionStorage.getItem("bili-music-import-result");
     if (importResult) {
       sessionStorage.removeItem("bili-music-import-result");
-      getSettingsActions().setNotice(importResult);
+      getSettingsActions().setNotice(importResult, importResult.includes("未能保存显示设置") ? "error" : "success");
     }
   } catch {}
 });

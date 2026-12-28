@@ -608,7 +608,7 @@ function sampleRegion(pixels: Uint8ClampedArray, width: number, height: number, 
 }
 function createImageForeground() {
   const selectors = { sidebar: "#sidebar", content: ".main-panel", bar: "#result", titlebar: ".window-titlebar" };
-  let source = "", version = 0, active = false, dim = 90;
+  let source = "", displayed = "", active = false, dim = 90;
   let image: HTMLImageElement | null = null, raster: ImageData | null = null;
   let aspect = 0, geometry = "", averageLuminance = 0;
   let queueGeometry = "", queueMean = 0;
@@ -617,14 +617,20 @@ function createImageForeground() {
   let presentation: ImageForegroundPresentation | null = null;
   let preparedTheme = false;
   let paintedBlur = "";
+  let wallpaperUrl = "", paintVersion = 0, published = 0;
+  function publishWallpaper(url: string): void {
+    const wallpaper = url ? `url("${url}")` : "";
+    document.documentElement.style.setProperty("--touch-wallpaper", wallpaper);
+    if (wallpaperUrl) URL.revokeObjectURL(wallpaperUrl);
+    wallpaperUrl = url;
+  }
   /** 原比例小图由两处共用，转屏仍交给 cover 居中裁剪，零模糊保留原图。 */
-  function projectWallpaper(): void {
+  function projectWallpaper(preview?: number): void {
     if (!isTouch()) return;
-    const style = document.documentElement.style;
-    const blur = image ? style.getPropertyValue("--glass-blur") : "";
+    const blur = !image ? "" : preview === undefined ? document.documentElement.style.getPropertyValue("--glass-blur") : preview + "px";
     if (blur === paintedBlur) return;
     paintedBlur = blur;
-    let wallpaper = "";
+    const ticket = ++paintVersion;
     if (image && parseFloat(blur) > 0) {
       const canvas = document.createElement("canvas");
       const scale = 256 / Math.max(image.naturalWidth, image.naturalHeight);
@@ -634,10 +640,25 @@ function createImageForeground() {
         const radius = parseFloat(blur) * Math.min(canvas.width / window.innerWidth, canvas.height / window.innerHeight);
         context.filter = `blur(${radius}px)`;
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        wallpaper = `url("${canvas.toDataURL()}")`;
+        canvas.toBlob(async blob => {
+          // 编码可能慢于拖动。只丢弃已经被更新画面取代的结果，避免一直等到松手。
+          if (ticket <= published) return;
+          if (!blob) return console.warn("无法生成背景图预览");
+          const url = URL.createObjectURL(blob);
+          try {
+            await createDecodeImage(url);
+            if (ticket > published) {
+              published = ticket;
+              return publishWallpaper(url);
+            }
+          } catch (error) { console.warn("背景图预览解码失败", error); }
+          URL.revokeObjectURL(url);
+        });
+        return;
       }
     }
-    document.documentElement.style.setProperty("--touch-wallpaper", wallpaper);
+    published = ticket;
+    publishWallpaper("");
   }
   function projectScheme(): void {
     const root = document.documentElement;
@@ -666,60 +687,83 @@ function createImageForeground() {
     aspect = height / width; geometry = ""; queueGeometry = "";
     return raster;
   }
-  function createDecodeImage(next: string): HTMLImageElement {
+  let decoding: Promise<HTMLImageElement> | undefined;
+  async function createDecodeImage(next: string): Promise<HTMLImageElement> {
     const decoded = new window.Image();
     decoded.src = next;
+    await decoded.decode();
     return decoded;
   }
 
   async function prepare(next: string): Promise<(nextDim: number) => void> {
-    let decoded: HTMLImageElement | null = null;
-    if (next) {
-      try { decoded = createDecodeImage(next); await decoded.decode(); }
+    let decoded = next === displayed ? image : null;
+    if (next && !decoded) {
+      try { decoded = await (decoding ??= createDecodeImage(next)); }
       catch { decoded = null; /* An unreadable local image uses the dark fallback. */ }
     }
     return nextDim => {
-      version++;
-      active = preparedTheme = true;
+      active = true;
+      preparedTheme = !!decoded;
       dim = nextDim;
-      source = next;
+      if (image === decoded && raster) {
+        readImageForegroundPresentation();
+        return;
+      }
       image = decoded;
-      paintedBlur = "";
       raster = null;
       samples = {}; regions = {}; presentation = null;
       const sampled = decoded && sampleImage(decoded);
       averageLuminance = sampled ? sampleRegion(sampled.data,sampled.width,sampled.height,[0,0,1,1]).mean : 0;
-      lastImageScheme = sampled ? imageScheme(lastImageScheme,averageLuminance) : "dark";
+      lastImageScheme = sampled ? imageScheme(lastImageScheme,averageLuminance) : null;
       readImageForegroundPresentation();
     };
   }
 
-  async function updateImageForeground(state: ImageAppearance): Promise<void> {
+  async function updateImageForeground(state: ImageAppearance, publish?: () => void): Promise<void> {
     const changed = active !== (state.theme === "image") || dim !== state.backgroundDim;
     active = state.theme === "image"; dim = state.backgroundDim;
-    if (!active) preparedTheme = false;
+    const next = state.background?.dataUrl ?? "";
     projectScheme();
-    const next = active ? state.background?.dataUrl ?? "" : "";
-    if (next === source) { projectWallpaper(); if (changed) refreshPresentation(); return; }
+    if (next === source) {
+      if (active) projectWallpaper();
+      if (changed) refreshPresentation();
+      return;
+    }
+    published = paintVersion;
     source = next;
-    const ticket = ++version;
-    image = null; raster = null; preparedTheme = false; samples = {}; regions = {}; presentation = null;
-    projectWallpaper();
-    refreshPresentation();
-    if (!next) return;
-    try {
-      const decoded = createDecodeImage(next);
-      await decoded.decode();
-      if (ticket !== version) return;
-      image = decoded;
+    decoding = next ? createDecodeImage(next) : undefined;
+    let decoded: HTMLImageElement | null = null;
+    if (decoding) {
+      try { decoded = await decoding; }
+      catch (error) { console.warn("背景图解码失败", error); }
+      if (next !== source || !decoded) {
+        if (next.startsWith("blob:")) URL.revokeObjectURL(next);
+        return;
+      }
+    }
+    publish?.();
+    if (displayed.startsWith("blob:")) URL.revokeObjectURL(displayed);
+    displayed = next;
+    image = decoded;
+    raster = null; preparedTheme = false; samples = {}; regions = {}; presentation = null;
+    if (!next) {
+      lastImageScheme = null;
+      for (const property of ["--wall-tone-light", "--wall-tone-dark"]) document.documentElement.style.removeProperty(property);
+    }
+    paintedBlur = "";
+    if (!image || !active) {
+      published = paintVersion;
+      if (wallpaperUrl) publishWallpaper("");
+    } else {
       projectWallpaper();
-      const sampled = sampleImage(decoded);
-      if (!sampled) return;
-      averageLuminance = sampleRegion(sampled.data,sampled.width,sampled.height,[0,0,1,1]).mean;
-      lastImageScheme = imageScheme(lastImageScheme,averageLuminance);
-      projectScheme(); refreshPresentation();
-      for (const listener of backgroundListeners ?? []) listener();
-    } catch { /* Keep the last scheme when the image cannot be read. */ }
+      const sampled = sampleImage(image);
+      if (sampled) {
+        averageLuminance = sampleRegion(sampled.data,sampled.width,sampled.height,[0,0,1,1]).mean;
+        lastImageScheme = imageScheme(lastImageScheme,averageLuminance);
+      }
+    }
+    projectScheme(); refreshPresentation();
+    for (const listener of backgroundListeners ?? []) listener();
   }
   function readImageForegroundPresentation(queueOpen = false): ImageForegroundPresentation | null {
     if (!active || (!raster && !preparedTheme)) return null;
@@ -758,8 +802,19 @@ function createImageForeground() {
     }
     return presentation;
   }
-  installImageForegroundPort(state => { void updateImageForeground(state); });
-  return { read: readImageForegroundPresentation, prepare };
+  function preview(kind: "blur" | "dim", value: number) {
+    if (kind === "blur") {
+      projectWallpaper(value);
+      return isTouch() ? "" : `:root[data-theme="image"] body::before, :root[data-theme="image"] .library-sticky-image { --glass-blur: ${value}px }`;
+    }
+    const adaptive = dim < 40 || value < 40;
+    dim = value;
+    projectScheme();
+    if (adaptive && raster) refreshPresentation();
+    return `:root[data-theme="image"] .window-background-overlay { --image-mask: ${effectiveImageMask(dim, readImageScheme())} }`;
+  }
+  installImageForegroundPort((state, publish) => { void updateImageForeground(state, publish); });
+  return { read: readImageForegroundPresentation, prepare, preview };
 }
 let imageForeground: ReturnType<typeof createImageForeground> | undefined;
 function readImageForegroundPresentation(queueOpen = false): ImageForegroundPresentation | null {
@@ -768,7 +823,10 @@ function readImageForegroundPresentation(queueOpen = false): ImageForegroundPres
 function prepareImageTheme(source: string) {
   return (imageForeground ??= createImageForeground()).prepare(source);
 }
-export { prepareImageTheme };
+function previewImageSlider(kind: "blur" | "dim", value: number) {
+  return (imageForeground ??= createImageForeground()).preview(kind, value);
+}
+export { prepareImageTheme, previewImageSlider };
 export { relativeLuminance, imageMaskOpacity, effectiveImageMask, imageScheme, readImageScheme, regionForeground, sampleRegion, readImageForegroundPresentation };
 export type { ImageScheme, ImageForegroundPresentation };
 

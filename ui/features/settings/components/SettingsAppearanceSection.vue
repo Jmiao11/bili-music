@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Icon from "../../../app/components/Icon.vue";
-import type { ObjectDirective } from "vue";
+import { onBeforeUnmount, shallowRef, watch, type ObjectDirective } from "vue";
 import { isTouch, isWindows } from "../../../platform/viewport.ts";
 import DsButton from "../../../shared/DsButton.vue";
 import DsSelect from "../../../shared/DsSelect.vue";
@@ -11,6 +11,8 @@ import type { SettingsControl, SettingsControls } from "../settings-controls.ts"
 import { ACCENT_COLORS, type SettingsSnapshot } from "../settings-state.ts";
 import type { SettingsCallbacks } from "../root-settings.ts";
 import { settingsThemes } from "../settings-categories.ts";
+import { previewImageSlider } from "../dynamic-background.ts";
+import { trackSlider } from "../settings-adapter.ts";
 
 const props = defineProps<{
   state: SettingsSnapshot;
@@ -21,6 +23,36 @@ const props = defineProps<{
 }>();
 
 const touch = isTouch();
+type Slider = "blur" | "dim";
+const preview = shallowRef<{ kind: Slider; value: number; css: string }>();
+let drag: { kind: Slider; value: string; events: ReturnType<typeof trackSlider> } | undefined;
+let frame = 0;
+
+function finishSlider() {
+  if (!drag) return;
+  const { kind, value, events } = drag;
+  drag = undefined;
+  events.stop();
+  cancelAnimationFrame(frame);
+  frame = 0;
+  preview.value = undefined;
+  props.callbacks.slider(kind, value);
+}
+
+function slide(kind: Slider, value: string, event: Event) {
+  if (!props.surfaceVisible || props.state.theme !== "image") return props.callbacks.slider(kind, value);
+  if (drag && drag.kind !== kind) finishSlider();
+  drag ??= { kind, value, events: trackSlider(event.target!, finishSlider) };
+  drag.value = value;
+  drag.events.delay();
+  if (!frame) frame = requestAnimationFrame(() => {
+    frame = 0;
+    const next = Number(drag!.value);
+    preview.value = { kind, value: next, css: previewImageSlider(kind, next) };
+  });
+}
+watch(() => props.surfaceVisible, visible => { if (!visible) finishSlider(); });
+onBeforeUnmount(finishSlider);
 const empty: SettingsControl = {};
 const field = (name: string) => props.model[name] ?? empty;
 const vSync = {};
@@ -84,6 +116,7 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
         </div>
 
         <div id="texture-settings" class="image-only settings-slider-group" :class="{ 'is-disabled': state.view.themeVersion > 0 && state.theme !== 'image' }">
+          <component :is="'style'" v-if="preview?.css">{{ preview.css }}</component>
           <DsSlider
             id="glass-blur-slider"
             output-id="glass-blur-value"
@@ -91,9 +124,9 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
             description="背景图的虚化强度"
             :min="0"
             :max="80"
-            :value="state.glassBlur"
-            :value-text="field('glassBlurValue').text ?? '40px'"
-            :on-input="value => callbacks.slider('blur', value)"
+            :value="preview?.kind === 'blur' ? preview.value : state.glassBlur"
+            :value-text="preview?.kind === 'blur' ? preview.value + 'px' : field('glassBlurValue').text ?? '40px'"
+            :on-input="(value, event) => slide('blur', value, event)"
           />
           <DsSlider
             id="background-dim-slider"
@@ -102,9 +135,9 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
             description="提高遮罩可增强文字对比度"
             :min="0"
             :max="95"
-            :value="state.backgroundDim"
-            :value-text="field('backgroundDimValue').text ?? '90%'"
-            :on-input="value => callbacks.slider('dim', value)"
+            :value="preview?.kind === 'dim' ? preview.value : state.backgroundDim"
+            :value-text="preview?.kind === 'dim' ? preview.value + '%' : field('backgroundDimValue').text ?? '90%'"
+            :on-input="(value, event) => slide('dim', value, event)"
           />
         </div>
       </div>

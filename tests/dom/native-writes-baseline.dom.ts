@@ -71,6 +71,8 @@ test("native artwork decode exception rejects another image source write", () =>
     assert.throws(() => checkNativeWrites(root), /Native UI write:.*generatedArtwork.src = "other"/);
     fs.writeFileSync(path.join(settings, "dynamic-background.ts"), 'declare const host: HTMLElement, wallpaper: string; host.style.setProperty("--touch-wallpaper", wallpaper);');
     assert.throws(() => checkNativeWrites(root), /Native UI write:.*host\.style\.setProperty/);
+    fs.writeFileSync(path.join(settings, "dynamic-background.ts"), 'declare const host: HTMLElement; host.style.removeProperty("--wall-tone-light");');
+    assert.throws(() => checkNativeWrites(root), /Native UI write:.*host\.style\.removeProperty/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -208,8 +210,11 @@ test("interactive theme stages publish the root and four image regions in one DO
   await advanceFrame(); await advanceFrame();
   assert.deepEqual(batches,[]);
 
+  const previousDecode = imageDecoded;
+  h.store.actions.settings.applyImage({ path:"X:/next.jpg", displayName:"next", dataUrl:"data:image/jpeg;base64,/9j/2Q==", width:96, height:96 });
   await choose("image");
   const finishOldDecode = imageDecoded;
+  assert.notEqual(finishOldDecode, previousDecode);
   await choose("light");
   finishOldDecode();
   await advanceFrame(); await advanceFrame();

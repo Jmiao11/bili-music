@@ -14,12 +14,11 @@ function renderSettingsSnapshot(state:SettingsSnapshot,previous:SettingsSnapshot
     if(kind === "all" || kind === "blur") dom.root.style.setProperty("--glass-blur",state.glassBlur+"px");
     if(kind === "all" || kind === "dim") dom.root.style.setProperty("--background-dim",String(state.backgroundDim/100));
   }
-  if(view.backgroundVersion && view.backgroundVersion !== before?.backgroundVersion) {
-    if(state.background) dom.root.style.setProperty("--app-background",'url("'+state.background.dataUrl+'")');
-    else dom.root.style.removeProperty("--app-background");
-  }
   if (!previous || state.theme !== previous.theme || state.background !== previous.background || state.backgroundDim !== previous.backgroundDim || state.glassBlur !== previous.glassBlur) {
-    projectImageForeground(state);
+    projectImageForeground(state, () => {
+      if(state.background) dom.root.style.setProperty("--app-background",'url("'+state.background.dataUrl+'")');
+      else dom.root.style.removeProperty("--app-background");
+    });
   }
   if (view.accent && (view.accent !== before?.accent || state.theme !== previous?.theme)) {
     const theme = dom.root.dataset.theme;
