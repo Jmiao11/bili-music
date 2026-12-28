@@ -117,6 +117,15 @@ fn open_mini(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+pub(crate) fn set_tray_visible(app: &AppHandle, visible: bool) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Err(error) = tray.set_visible(visible) {
+            log_failure!("[tray] 设置托盘图标可见性失败（{visible}）：{error}");
+        }
+    }
+}
+
 fn has_tray(_app: &AppHandle) -> bool {
     #[cfg(windows)]
     return _app.tray_by_id(TRAY_ID).is_some_and(|tray| {

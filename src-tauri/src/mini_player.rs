@@ -160,6 +160,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mini_window_cannot_download_or_install_updates() {
+        for command in [
+            "download_update",
+            "cancel_update_download",
+            "install_update",
+        ] {
+            assert!(!command_allowed(MINI_WINDOW_LABEL, command));
+            assert!(command_allowed(MAIN_WINDOW_LABEL, command));
+        }
+    }
+
+    #[test]
     fn mini_window_cannot_control_desktop_exit() {
         for command in [
             "close_request_seen",

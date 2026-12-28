@@ -101,7 +101,7 @@ const folder = (title: string, count: number, index: number, isPrivate = false):
 } as CommandContract.AccountFavoriteFolder);
 
 const handlers: Handlers = {
-  main_window_ready: () => null, check_for_update: () => ({ version: "9.9.9" }), record_frontend_error: () => null, set_taskbar_playback_state: () => null,
+  main_window_ready: () => null, check_for_update: () => ({ version: "9.9.9", installable: false }), record_frontend_error: () => null, set_taskbar_playback_state: () => null,
   get_sync_status: () => sync, get_sync_config: () => sync, sync_now: async () => { await wait(1200); throw new Error("预览里没有真的同步"); },
   get_search_state: () => ({ version: 1, history: searches, lastResult: null }), write_search_state: () => searches,
   delete_search_state_history: ({ keyword }) => searches = searches.filter(item => item.keyword !== keyword),

@@ -12,6 +12,8 @@ Windows 托盘左键和「显示主窗口」共用 `main_window::wake`。选择�
 
 Windows 上 tao 0.35.3 只把 `WM_CLOSE` 转成关窗请求。`WM_QUERYENDSESSION` 交给系统默认处理，`WM_ENDSESSION` 确认结束时直接结束事件循环，注销和关机无需等待页面或同步。
 
+`commands/updates/installer.rs` 仅在 Windows 编译，用 `tauri-plugin-updater`（MIT 或 Apache-2.0）下载、验签和启动安装器。[安装更新](design/updates.md#windows-安装与升级)复用 `Exit::run`，启动安装器前隐藏托盘图标，启动失败时恢复图标，窗口仍可操作。重启时若发现同一资料目录的安装标记，最多等 5 秒再按原规则抢锁。
+
 ## 运行日志与窗口安全
 
 `diagnostics.rs` 把关键失败（`log_failure!`）、Rust panic 与前端未捕获错误写入数据目录的 `logs/app.log`。单文件上限 512 KiB，写满后轮转为 `app.log.1`，只保留这两个。写入前统一去掉地址、凭据、长令牌和用户主目录，单条最多 600 字符，连续重复只计数。「设置 → 关于 → 导出诊断信息」合并版本、取流方式、搜索请求统计、启动错误和日志，由用户选择保存位置，不上传。

@@ -1,5 +1,7 @@
 //! 桌面进程在读写资料前抢锁。锁留在 run 的栈上，唤醒监听失败也不会提前放锁。
 use platform::acquire;
+#[cfg(windows)]
+pub(crate) use platform::mark_installing;
 use std::io;
 use std::path::Path;
 
@@ -75,12 +77,39 @@ mod platform {
         HSTRING::from(format!(r"Local\bili-music-instance-{pid}"))
     }
 
+    fn exists(name: HSTRING) -> io::Result<bool> {
+        match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &name) } {
+            Ok(handle) => {
+                drop(unsafe { Owned::new(handle) });
+                Ok(true)
+            }
+            Err(error) if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn instance_name(root: &Path) -> io::Result<String> {
+        let path = root.canonicalize()?.to_string_lossy().to_lowercase();
+        Ok(format!(r"Local\bili-music-{:x}", md5::compute(path)))
+    }
+
+    pub(crate) fn mark_installing(root: &Path) -> io::Result<Owned<HANDLE>> {
+        mutex(HSTRING::from(format!("{}-install", instance_name(root)?))).map(|(marker, _)| marker)
+    }
+
     pub(super) fn acquire(root: &Path) -> io::Result<Option<(Lock, Wake)>> {
         // 连续启动时，连只负责唤醒的进程也要先标明自己是新版。
         let process_marker = mutex(marker(std::process::id()))?.0;
         std::fs::create_dir_all(root)?;
-        let path = root.canonicalize()?.to_string_lossy().to_lowercase();
-        let name = format!(r"Local\bili-music-{:x}", md5::compute(path));
+        let name = instance_name(root)?;
+        // 安装器可能抢先重启。等旧进程释放句柄，超时仍按正常单实例规则处理。
+        let installing = HSTRING::from(format!("{name}-install"));
+        for _ in 0..100 {
+            if !exists(installing.clone())? {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         // 先保留自动重置事件，重复启动即使早于 setup，信号也会留到首次等待。
         let event = unsafe {
             OwnedHandle::from_raw_handle(
@@ -148,14 +177,9 @@ mod platform {
             // 不同资料目录的新版（包括开发版）也有自己的进程标记。
             if pid != std::process::id()
                 && String::from_utf16_lossy(name).eq_ignore_ascii_case("bili-music.exe")
+                && !exists(marker(pid))?
             {
-                match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &marker(pid)) } {
-                    Ok(handle) => drop(unsafe { Owned::new(handle) }),
-                    Err(error) if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() => {
-                        unmarked.insert(pid);
-                    }
-                    Err(error) => return Err(error.into()),
-                }
+                unmarked.insert(pid);
             }
             match unsafe { Process32NextW(*snapshot, &mut entry) } {
                 Ok(()) => {}
@@ -225,6 +249,21 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn restart_waits_for_the_installing_instance_to_exit() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let first = acquire(&root).unwrap().unwrap();
+        let marker = mark_installing(&root).unwrap();
+        let next = root.clone();
+        let restart = std::thread::spawn(move || acquire(&next).unwrap().is_some());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        drop(first);
+        drop(marker);
+        assert!(restart.join().unwrap());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn exclusive_per_directory_and_released_on_drop() {

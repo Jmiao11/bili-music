@@ -1,0 +1,202 @@
+//! Windows 安装版。只把已验签的安装包留在内存，页面不能提供下载地址或安装路径。
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager, Runtime};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
+use tokio_util::sync::CancellationToken;
+
+const NO_VERSION: &str = "更新清单中没有这个版本，请重新检查更新。";
+const BAD_SIGNATURE: &str = "安装包签名校验失败，请重新下载或打开下载页。";
+const NETWORK: &str = "更新下载中断，请检查网络后重试。";
+
+enum Download {
+    Idle,
+    Running(CancellationToken),
+    Ready(Box<Update>, Vec<u8>),
+    Installing,
+}
+
+pub(crate) fn register<R: Runtime>(app: &AppHandle<R>, nsis: bool) -> tauri::Result<()> {
+    let key = app
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|config| config["pubkey"].as_str());
+    if nsis && key.is_some_and(|key| !key.trim().is_empty()) {
+        app.plugin(tauri_plugin_updater::Builder::new().build())?;
+        app.manage(Mutex::new(Download::Idle));
+    }
+    Ok(())
+}
+
+pub(super) fn enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Mutex<Download>>().is_some()
+}
+
+fn state<R: Runtime>(app: &AppHandle<R>) -> Result<&Mutex<Download>, String> {
+    app.try_state::<Mutex<Download>>()
+        .map(|state| state.inner())
+        .ok_or_else(|| super::NOT_INSTALLABLE.into())
+}
+
+fn message(error: Error) -> &'static str {
+    match error {
+        Error::Minisign(_)
+        | Error::Base64(_)
+        | Error::SignatureUtf8(_)
+        | Error::SignedVersionMismatch { .. }
+        | Error::MissingSignedVersion => BAD_SIGNATURE,
+        Error::Reqwest(error) if error.is_timeout() => "下载更新超时，请检查网络后重试。",
+        Error::Reqwest(error) if error.is_decode() => "无法读取更新清单，请稍后重试。",
+        Error::Reqwest(_) | Error::Network(_) => NETWORK,
+        Error::ReleaseNotFound | Error::TargetsNotFound(_) | Error::TargetNotFound(_) => NO_VERSION,
+        Error::Io(_) | Error::TempDirNotFound => "无法写入或启动安装包，请检查磁盘空间和权限。",
+        Error::InvalidUpdaterFormat => "安装包格式不正确，请打开下载页。",
+        _ => "更新配置或清单无效，请打开下载页。",
+    }
+}
+
+async fn fetch<R: Runtime>(
+    app: &AppHandle<R>,
+    version: &str,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Result<(Update, Vec<u8>), &'static str> {
+    let https_only =
+        app.config().plugins.0["updater"]["dangerousInsecureTransportProtocol"] != true;
+    let updater = app
+        .updater_builder()
+        // 插件默认在启动安装器前隐藏窗口并销毁托盘，启动失败时应用还要继续使用。
+        .on_before_exit(|| {})
+        .restart_after_install(true)
+        .configure_client(move |client| {
+            #[cfg(test)]
+            let client = client.no_proxy();
+            client
+                .https_only(https_only)
+                .connect_timeout(Duration::from_secs(5))
+                .read_timeout(Duration::from_secs(15))
+        })
+        .build()
+        .map_err(message)?;
+    let update = updater
+        .check()
+        .await
+        .map_err(message)?
+        .filter(|update| update.version == version)
+        .ok_or(NO_VERSION)?;
+    let mut received = 0;
+    let mut last = None;
+    let bytes = update
+        .download(
+            |size, total| {
+                received += size as u64;
+                let now = Instant::now();
+                if last.is_none_or(|time| now.duration_since(time) >= Duration::from_millis(100))
+                    || total == Some(received)
+                {
+                    progress(received, total);
+                    last = Some(now);
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(message)?;
+    Ok((update, bytes))
+}
+
+pub(super) async fn download<R: Runtime>(
+    app: &AppHandle<R>,
+    version: &str,
+) -> Result<bool, String> {
+    let state = state(app)?;
+    let cancel = CancellationToken::new();
+    {
+        let mut slot = state.lock().unwrap();
+        if matches!(*slot, Download::Running(_) | Download::Installing) {
+            return Err("正在下载或安装更新，请稍候。".into());
+        }
+        *slot = Download::Running(cancel.clone());
+    }
+    let progress = |received, total: Option<u64>| {
+        if cancel.is_cancelled() {
+            return;
+        }
+        if let Some(main) = app.get_webview_window("main") {
+            let total = serde_json::json!(total);
+            if let Err(error) = main.eval(format!(
+                "window.desktopShell?.updateProgress({received},{total})"
+            )) {
+                log_failure!("[updates] 发送下载进度失败：{error}");
+            }
+        }
+    };
+    let result = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Ok(false),
+        result = fetch(app, version, progress) => result,
+    };
+    let mut slot = state.lock().unwrap();
+    // 取消后可立即重试，旧请求不能覆盖新下载。
+    if cancel.is_cancelled() {
+        return Ok(false);
+    }
+    match result {
+        Ok((update, bytes)) => {
+            *slot = Download::Ready(Box::new(update), bytes);
+            Ok(true)
+        }
+        Err(error) => {
+            *slot = Download::Idle;
+            Err(error.into())
+        }
+    }
+}
+
+pub(super) fn cancel<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let mut slot = state(app)?.lock().unwrap();
+    match &*slot {
+        Download::Running(cancel) => cancel.cancel(),
+        Download::Installing => return Err("安装已经开始，无法取消。".into()),
+        _ => {}
+    }
+    *slot = Download::Idle;
+    Ok(())
+}
+
+pub(super) async fn install(app: &AppHandle) -> Result<(), String> {
+    let state = state(app)?;
+    let (update, bytes) = {
+        let mut slot = state.lock().unwrap();
+        match std::mem::replace(&mut *slot, Download::Installing) {
+            Download::Ready(update, bytes) => (update, bytes),
+            previous => {
+                *slot = previous;
+                return Err("请先下载并验证更新。".into());
+            }
+        }
+    };
+    let result = match crate::desktop_shell::Exit::begin() {
+        Some(exit) => {
+            exit.run(app, || {
+                let _marker =
+                    crate::single_instance::mark_installing(&crate::library::library_root()?)
+                        .map_err(|_| "无法准备更新后的重启，请稍后重试。")?;
+                // 插件成功启动安装器后直接退出进程，不会再清理托盘图标。
+                crate::desktop_shell::set_tray_visible(app, false);
+                update.install(bytes).map_err(|error| {
+                    crate::desktop_shell::set_tray_visible(app, true);
+                    message(error).into()
+                })
+            })
+            .await
+        }
+        None => Err("应用正在退出，请稍后重试。".into()),
+    };
+    *state.lock().unwrap() = Download::Idle;
+    result
+}
+
+#[cfg(test)]
+mod tests;

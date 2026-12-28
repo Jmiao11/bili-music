@@ -212,6 +212,11 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `hide_to_tray` | `null` | 隐藏主窗，托盘不可用时返回错误 |
 | `request_exit` | `null` | 启动[桌面退出流程](backend-architecture.md#桌面托盘与退出)，再次请求跳过补同步 |
 | `exit_ready` | `null` | 主窗确认队列已保存。以上四个命令均不对小窗和手机开放 |
+| `check_for_update` | `AvailableUpdate 或 null` | `available-update.json`，按顺序返回 `version`、`installable`，见[更新条件](design/updates.md) |
+| `open_update_download` | `null` | 打开固定的发布页，不接受地址 |
+| `download_update` | `boolean` | 仅主窗传 `version`。下载并验签成功返回 true，取消返回 false。Rust 调用 `window.desktopShell?.updateProgress(received, total)`，单位为字节，未知总量为 null |
+| `cancel_update_download` | `null` | 丢弃下载内容，包括已验签但尚未安装的内容 |
+| `install_update` | `null` | 只接受已验签的安装包。启动安装器后退出，失败返回中文错误，可重新下载。小窗不能调用这三个更新命令 |
 | `prepare_audio` | `AudioResponse` | DTO；`audio-response.json`；可选 `measuredLufs` 为 B 站提供的综合响度，缺失时按[音质设计](design/audio-quality.md)补测 |
 | `prepare_video` | `VideoResponse` | `video-response.json` |
 | `get_danmaku` | `Danmaku[]` | `danmaku.json` |

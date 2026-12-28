@@ -1,3 +1,4 @@
+import { createUpdateInstall, type UpdateCommand, type UpdateInstall } from "../features/home/update-install.ts";
 import { createInteractionActions, initialInteractions, type InteractionCommand } from "../features/interactions/interaction-state.ts";
 import { accountIdentity, createAccountActions, initialAccountState } from "../features/account/account-state.ts";
 import type { AccountCommand } from "../features/account/account-state.ts";
@@ -99,7 +100,7 @@ type HomeState = {
   forYouSeeds: CommandContract.HomeFeedSeed[];
   forYouNoSeedsDate: string;
   cooling: boolean;
-  update: { version: string | null; opening: boolean; error: boolean; checking: boolean; checked: boolean; checkError: string };
+  update: { version: string | null; opening: boolean; error: boolean; checking: boolean; checked: boolean; checkError: string; installable: boolean; install: Readonly<UpdateInstall> | null };
   ranking: ReturnType<typeof normalizeTrack>[];
   recommendations: ReturnType<typeof normalizeTrack>[];
   loaded: boolean;
@@ -137,7 +138,7 @@ type HomeAdapter = {
     read: () => StoredUpdateCheck | null;
     write: (entry: StoredUpdateCheck) => void;
   };
-  invoke: <K extends "check_for_update" | "open_update_download" | "get_ai_config" | "get_music_ranking" | "get_following_music_feed" | "get_saved_recommendations" | "get_recommendations" | "search_videos" | "record_search_history" | LibraryCommand | SettingsCommand | AccountCommand | InteractionCommand | "get_video_meta" | "get_cached_video_pages" | "get_collection_page" | "get_play_history" | "delete_play_history" | "restore_play_history" | "list_cached_bvids">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
+  invoke: <K extends "check_for_update" | "open_update_download" | UpdateCommand | "get_ai_config" | "get_music_ranking" | "get_following_music_feed" | "get_saved_recommendations" | "get_recommendations" | "search_videos" | "record_search_history" | LibraryCommand | SettingsCommand | AccountCommand | InteractionCommand | "get_video_meta" | "get_cached_video_pages" | "get_collection_page" | "get_play_history" | "delete_play_history" | "restore_play_history" | "list_cached_bvids">(command: K, ...args: CommandArguments<K>) => Promise<CommandMap[K]["result"]>;
   setTimeout: (callback: () => void, delay: number) => number;
   clearTimeout: (id: number) => void;
   report: (level: "warn" | "error", message: string, error: unknown) => void;
@@ -187,7 +188,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "", unplayable: new Set<string>(),
     known: { videos: new Set(), recordings: new Set(), artists: new Set() },
     channels: hydrateChannels(adapter),
-    update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "" },
+    update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "", installable: false, install: null },
     following: [], feed: {following: emptyFeed(),ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
     error: "", generatedAt: 0, description: "", recommendationLoaded: false, recommendationLoading: false, recommendationError: "",
     userHint: "", aiHasKey: null,
@@ -624,9 +625,9 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         if (version !== updateVersion) return;
         const versionFound = typeof result?.version === "string" && result.version ? result.version : null;
         if (versionFound) {
-          update({ update: { ...home().update, version: versionFound, opening: false, error: false, checking: false, checked: true, checkError: "" } });
+          update({ update: { ...home().update, version: versionFound, installable: result?.installable === true, install: versionFound === home().update.version ? home().update.install : null, opening: false, error: false, checking: false, checked: true, checkError: "" } });
         } else if (manual) {
-          update({ update: { ...home().update, version: null, checking: false, checked: true, checkError: "" } });
+          update({ update: { ...home().update, version: null, installable: false, install: null, checking: false, checked: true, checkError: "" } });
         }
         if (adapter.updateCache && adapter.now) {
           try {
@@ -644,7 +645,13 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         adapter.report("warn", "update check failed:", error);
       }
     }
+    const updateInstall = createUpdateInstall(() => home().update, install => update({ update: { ...home().update, install } }), adapter);
+    /** 安装版在应用内更新，其他的打开下载页。 */
     async function openUpdateDownload(): Promise<void> {
+      if (home().update.version && home().update.installable) updateInstall.open();
+      else await openUpdatePage();
+    }
+    async function openUpdatePage(): Promise<void> {
       if (!home().update.version || home().update.opening) return;
       update({ update: { ...home().update, opening: true, error: false } });
       try {
@@ -710,7 +717,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     const video = createVideoActions(() => getState().video, next => commit({ ...getState(), video: next }));
     const danmaku = createDanmakuActions(() => getState().danmaku, next => commit({ ...getState(), danmaku: next }));
     const stage = createStageActions(() => getState().stage, next => commit({ ...getState(), stage: next }));
-    return { stage, danmaku, video, interactions, account, recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, header, collection, checkForUpdate, openUpdateDownload, openHomeSection, discovery, loadHomeRanking: loadRanking, loadFollowing, retryHomeSection: (source:FeedSource | "following") => source === "following" ? loadFollowing(home().feed.following.notice ? "retry" : "refresh") : loadSection(source,"retry"), loadAccountRecommendations: () => loadSection("forYou", "auto"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
+    return { stage, danmaku, video, interactions, account, recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, header, collection, checkForUpdate, openUpdateDownload, openUpdatePage, updateInstall, openHomeSection, discovery, loadHomeRanking: loadRanking, loadFollowing, retryHomeSection: (source:FeedSource | "following") => source === "following" ? loadFollowing(home().feed.following.notice ? "retry" : "refresh") : loadSection(source,"retry"), loadAccountRecommendations: () => loadSection("forYou", "auto"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
   }, options);
 }
 

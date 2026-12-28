@@ -18,7 +18,7 @@ name: Release
 #
 # 说明：
 # - macOS 暂不做 Apple 签名/公证（无付费开发者账号），Draft 说明里写明首次打开方式
-# - 全程只依赖自带 GITHUB_TOKEN，无需配置任何 secrets
+# - Windows 更新签名可选，公钥和私钥必须同时配置或同时留空
 
 "on":
   push:
@@ -51,8 +51,14 @@ jobs:
         id: meta
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HAS_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY != '' }}
+          HAS_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
+          if [[ "$HAS_PUBKEY" != "$HAS_PRIVATE_KEY" ]]; then
+            echo "::error::请同时配置 TAURI_UPDATER_PUBKEY 和 TAURI_SIGNING_PRIVATE_KEY，或同时留空"
+            exit 1
+          fi
           conf_version="$(jq -r '.version' src-tauri/tauri.conf.json)"
           tag_name="v${conf_version}"
           is_tag_run=false
@@ -204,16 +210,47 @@ jobs:
           Write-Host "已生成 $zip"
 
       - name: 构建 Windows 安装版
-        run: tauri build --bundles nsis
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        shell: pwsh
+        run: |
+          if (!$env:TAURI_UPDATER_PUBKEY) {
+            tauri build --bundles nsis
+          } else {
+            $config = Join-Path $env:RUNNER_TEMP "updater.json"
+            @{
+              bundle = @{ createUpdaterArtifacts = $true }
+              plugins = @{ updater = @{
+                pubkey = $env:TAURI_UPDATER_PUBKEY.Trim()
+                endpoints = @("https://github.com/Jmiao11/bili-music/releases/latest/download/latest.json")
+              } }
+            } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
+            tauri build --bundles nsis --config $config
+          }
 
       - name: 整理 NSIS 安装包
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          SIGNED: ${{ vars.TAURI_UPDATER_PUBKEY != '' }}
         shell: pwsh
         run: |
           $setup = @(Get-ChildItem -LiteralPath "target/release/bundle/nsis" -Filter "*-setup.exe" -File)
           if ($setup.Count -ne 1) { throw "应当只生成一份 Windows 安装包，实际有 $($setup.Count) 份" }
-          Copy-Item -LiteralPath $setup[0].FullName -Destination "Bili-Music-v$env:VERSION-windows-x64-setup.exe"
+          $name = "Bili-Music-v$env:VERSION-windows-x64-setup.exe"
+          Copy-Item -LiteralPath $setup[0].FullName -Destination $name
+          if ($env:SIGNED -eq "true") {
+            $signature = (Get-Content -LiteralPath "$($setup[0].FullName).sig" -Raw).Trim()
+            if (!$signature) { throw "安装包签名为空" }
+            @{
+              version = $env:VERSION
+              platforms = @{ "windows-x86_64" = @{
+                signature = $signature
+                url = "https://github.com/Jmiao11/bili-music/releases/download/v$env:VERSION/$name"
+              } }
+            } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath latest.json -Encoding utf8NoBOM
+          }
 
       - name: 上传到 Draft Release
         if: needs.release-metadata.outputs.allow_upload == 'true'
@@ -222,6 +259,13 @@ jobs:
           TAG_NAME: ${{ needs.release-metadata.outputs.tag_name }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
         run: gh release upload "$env:TAG_NAME" "Bili-Music-v$env:VERSION-windows-x64.zip" "Bili-Music-v$env:VERSION-windows-x64-setup.exe" --repo "$env:GITHUB_REPOSITORY" --clobber
+
+      - name: 安装包上传成功后发布更新清单
+        if: needs.release-metadata.outputs.allow_upload == 'true' && vars.TAURI_UPDATER_PUBKEY != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.release-metadata.outputs.tag_name }}
+        run: gh release upload "$env:TAG_NAME" latest.json --repo "$env:GITHUB_REPOSITORY" --clobber
 
   build-macos:
     name: macOS ${{ matrix.label }}

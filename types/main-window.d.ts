@@ -31,6 +31,7 @@ interface Window {
     closeRequested(): void;
     prepareExit(): void;
     openMini(): void;
+    updateProgress(received: number, total: number | null): void;
   };
 }
 

@@ -2,12 +2,16 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+#[cfg(windows)]
+pub(crate) mod installer;
+
 const LATEST_RELEASE_API: &str = "https://api.github.com/repos/Jmiao11/bili-music/releases/latest";
 const RELEASES_PAGE: &str = "https://github.com/Jmiao11/bili-music/releases/latest";
 
 #[derive(Debug, Serialize)]
 pub struct AvailableUpdate {
     version: String,
+    installable: bool,
 }
 
 #[derive(Deserialize)]
@@ -76,6 +80,7 @@ fn available_update(
         })
         .then(|| AvailableUpdate {
             version: version.to_owned(),
+            installable: false,
         })
 }
 
@@ -96,11 +101,15 @@ pub async fn check_for_update(app: tauri::AppHandle) -> Result<Option<AvailableU
         return Ok(None);
     };
     let package = app.package_info();
-    let result = fetch_update(package, asset_suffix).await;
-    if let Err(error) = &result {
-        log_failure!("[updates] check failed: {error}");
-    }
-    result
+    let result = fetch_update(package, asset_suffix)
+        .await
+        .inspect_err(|error| log_failure!("[updates] check failed: {error}"))?;
+    #[cfg(windows)]
+    let result = result.map(|mut update| {
+        update.installable = installer::enabled(&app);
+        update
+    });
+    Ok(result)
 }
 
 async fn fetch_update(
@@ -116,7 +125,7 @@ async fn fetch_update(
 fn update_client(version: &str) -> Result<reqwest::Client, String> {
     update_client_builder(version)
         .build()
-        .map_err(|error| format!("failed to create update client: {error}"))
+        .map_err(|_| "无法创建更新检查客户端。".to_owned())
 }
 
 fn update_client_builder(version: &str) -> reqwest::ClientBuilder {
@@ -143,30 +152,72 @@ async fn fetch_release(client: &reqwest::Client, url: &str) -> Result<Option<Rel
         .get(url)
         .send()
         .await
-        .map_err(|error| format!("GitHub release request failed: {error}"))?;
+        .map_err(|_| "无法连接到发布服务，请检查网络后重试。".to_owned())?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
     if response.status() != reqwest::StatusCode::OK {
         return Err(format!(
-            "GitHub release request returned {}",
-            response.status()
+            "发布服务返回错误（HTTP {}）。",
+            response.status().as_u16()
         ));
     }
     let release = response
         .json::<Release>()
         .await
-        .map_err(|error| format!("invalid GitHub release response: {error}"))?;
+        .map_err(|_| "无法读取发布信息。".to_owned())?;
     Ok(Some(release))
 }
 
 #[tauri::command]
 pub fn open_update_download() -> Result<(), String> {
     // No frontend-supplied URL or release content is passed to the system opener.
-    super::runtime::open_url_in_system_browser(RELEASES_PAGE).map_err(|error| {
-        log_failure!("[updates] failed to open release page: {error}");
-        error
+    super::runtime::open_url_in_system_browser(RELEASES_PAGE).map_err(|_| {
+        log_failure!("[updates] 无法打开下载页。");
+        "无法打开下载页，请检查默认浏览器设置。".to_owned()
     })
+}
+
+const NOT_INSTALLABLE: &str = "当前版本不支持应用内更新，请打开下载页。";
+
+#[tauri::command]
+pub(crate) async fn download_update(
+    app: tauri::AppHandle,
+    version: String,
+) -> Result<bool, String> {
+    #[cfg(windows)]
+    return installer::download(&app, &version)
+        .await
+        .inspect_err(|error| log_failure!("[updates] {error}"));
+    #[cfg(not(windows))]
+    {
+        let _ = (app, version);
+        Err(NOT_INSTALLABLE.into())
+    }
+}
+
+#[tauri::command]
+pub(crate) fn cancel_update_download(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    return installer::cancel(&app).inspect_err(|error| log_failure!("[updates] {error}"));
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err(NOT_INSTALLABLE.into())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    return installer::install(&app)
+        .await
+        .inspect_err(|error| log_failure!("[updates] {error}"));
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err(NOT_INSTALLABLE.into())
+    }
 }
 
 #[cfg(test)]
@@ -179,6 +230,7 @@ mod tests {
             "available-update",
             &Some(AvailableUpdate {
                 version: "0.9.0".into(),
+                installable: true,
             }),
         );
         assert_eq!(

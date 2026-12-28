@@ -272,6 +272,11 @@ installPageCallbacks({
   playPlaylist: (shuffle = false) => playPlaylistAll(getApplicationStore().getState(), shuffle),
   playRecentAll: (shuffle = false) => playRecentAll(getApplicationStore().getState(), shuffle),
   update: () => { void openUpdateDownload(); },
+  updateStep: step => {
+    const { updateInstall, openUpdatePage } = getApplicationStore().actions;
+    if (step === "page") { updateInstall.close(); void openUpdatePage(); }
+    else void updateInstall[step]();
+  },
   browseFolders, closeFolders, importPlaylist: browseFolders,
   reloadFolders: () => { void getApplicationStore().actions.library.browseFolders(); },
   importFolder: folder => getApplicationStore().actions.library.showImport(folder),

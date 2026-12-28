@@ -185,6 +185,8 @@ pub fn run() {
             main_window::install_watchdog(app.handle().clone());
             #[cfg(desktop)]
             single_instance::listen(app.handle().clone(), wake)?;
+            #[cfg(windows)]
+            commands::updates::installer::register(app.handle(), is_nsis())?;
             taskbar::install(app);
             #[cfg(windows)]
             if let Err(error) = desktop_shell::install_tray(app) {
@@ -285,6 +287,9 @@ pub fn run() {
                 commands::runtime::open_bilibili_favorite,
                 commands::updates::check_for_update,
                 commands::updates::open_update_download,
+                commands::updates::download_update,
+                commands::updates::cancel_update_download,
+                commands::updates::install_update,
                 choose_background_image,
                 load_background_image,
                 library::favorites::list_favorites,

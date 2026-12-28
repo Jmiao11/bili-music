@@ -16,6 +16,7 @@
     "../../ui/app/shell-stages.ts",
     "../../ui/app/presentation-refresh.ts",
     "../../ui/store/app-state.ts",
+    "../../ui/features/home/update-install.ts",
     "../../ui/features/interactions/interaction-state.ts",
     "../../ui/features/account/account-state.ts",
     "../../ui/features/immersive/lyrics-display-state.ts",

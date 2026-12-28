@@ -36,7 +36,7 @@ declare namespace CommandContract {
   interface SavedRecommendations { version: number; items: SearchVideo[]; generated_at: number; description?: string }
 
   type AudioQuality = "highest" | "hires" | "192k" | "132k" | "64k";
-  interface AvailableUpdate { version: string; }
+  interface AvailableUpdate { version: string; /** 能在应用内下载并安装，只有 Windows 安装版会是 true。 */ installable: boolean; }
   interface AudioResponse { audioUrl: string; measuredLufs?: number; audioId: number | null; isFallback: boolean; availableAudioIds: number[]; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
   interface Danmaku { time: number; mode: number; size: number; color: number; weight: number; text: string }
   interface VideoQualityOption { id: number; label: string; available: boolean; reason: string }
@@ -244,6 +244,9 @@ declare namespace CommandContract {
 interface CommandMap {
   check_for_update: { args: undefined; result: CommandContract.AvailableUpdate | null };
   open_update_download: { args: undefined; result: null };
+  download_update: { args: { version: string }; result: boolean };
+  cancel_update_download: { args: undefined; result: null };
+  install_update: { args: undefined; result: null };
   main_window_ready: { args: undefined; result: null };
   close_request_seen: { args: { ask: boolean }; result: null };
   hide_to_tray: { args: undefined; result: null };

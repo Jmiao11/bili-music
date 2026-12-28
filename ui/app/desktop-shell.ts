@@ -41,6 +41,7 @@ function initializeDesktopShell(): void {
     prepareExit() {
       void flushPlaybackState().then(() => invoke("exit_ready")).catch(warn("exit preparation"));
     },
+    updateProgress: (received, total) => { store.actions.updateInstall.progress(received, total); },
     openMini: openMiniPlayerWindow,
   };
 }
