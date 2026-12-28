@@ -49,6 +49,7 @@ class AppFactory : AppComponentFactory() {
 class UpdateWebViewActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    window.setBackgroundDrawableResource(R.color.launch_background)
     val space = (24 * resources.displayMetrics.density).toInt()
     fun text(size: Float, content: String) = TextView(this).apply {
       text = content

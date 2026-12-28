@@ -1,5 +1,6 @@
 package com.bili.music
 
+import android.animation.ValueAnimator
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
@@ -23,6 +24,9 @@ class MainActivity : TauriActivity() {
   private var edges = Insets.NONE
   private val blurInput = Runnable { page?.evaluateJavascript("document.activeElement?.blur()", null) }
   private var shown = false
+  private var resized = false
+  private var splash: SplashView? = null
+  private var lightBars = false
   private var typing = false
 
   private external fun setDataDir(path: String)
@@ -31,10 +35,38 @@ class MainActivity : TauriActivity() {
     setDataDir(filesDir.absolutePath)
     enableEdgeToEdge()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+    val cold = !created && savedInstanceState == null
+    created = true
+    if (cold && ValueAnimator.areAnimatorsEnabled()) {
+      // 开屏的第一帧出来后仍不画网页：边加载边画要多花一百多毫秒，反正也被开屏盖着。
+      splash = SplashView(this, { if (!shown) holdSplash() }) { failed ->
+        if (failed && !shown) holdSplash()
+        removeSplash()
+      }
+    }
     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
     updateOrientation(resources.configuration)
     super.onCreate(savedInstanceState)
-    holdSplash()
+    if (splash?.failed == true) removeSplash()
+    if (splashExitCallback && splash != null) {
+      splashScreen.setOnExitAnimationListener {
+        it.remove()
+        splash?.handoff()
+      }
+    }
+    // Wry 稍后会替换整个内容区，开屏放在它的外面。
+    splash?.let {
+      (window.decorView as ViewGroup).addView(it)
+      barIcons(false)
+    } ?: holdSplash()
+  }
+
+  private fun removeSplash() {
+    val view = splash ?: return
+    splash = null
+    view.stop()
+    (window.decorView as ViewGroup).removeView(view)
+    applyBars(lightBars)
   }
 
   override fun onAttachedToWindow() {
@@ -52,8 +84,9 @@ class MainActivity : TauriActivity() {
     val content = findViewById<View>(android.R.id.content)
     content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
       override fun onPreDraw(): Boolean {
-        if (shown) content.viewTreeObserver.removeOnPreDrawListener(this)
-        return shown
+        val draw = shown || resized
+        if (draw) content.viewTreeObserver.removeOnPreDrawListener(this)
+        return draw
       }
     })
   }
@@ -105,6 +138,7 @@ class MainActivity : TauriActivity() {
       shown = true
       window.decorView.invalidate()
       reportFullyDrawn()
+      splash?.ready(page) ?: applyBars(lightBars)
     }
     page?.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
       override fun onComplete(requestId: Long) = reveal()
@@ -129,8 +163,14 @@ class MainActivity : TauriActivity() {
 
   // 锁屏时部分 WebView 没有及时派发 visibilitychange。
   override fun onPause() {
+    removeSplash()
     page?.evaluateJavascript("dispatchEvent(new Event('bili-pause'))", null)
     super.onPause()
+  }
+
+  override fun onDestroy() {
+    removeSplash()
+    super.onDestroy()
   }
 
   override fun onResume() {
@@ -158,6 +198,8 @@ class MainActivity : TauriActivity() {
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
+    // 系统要等主窗口按新尺寸画完才结束转屏，开屏期间也得放行。
+    if (splash != null) resized = true
     updateOrientation(newConfig)
     // WebView 只在创建时读一次系统字号；改了以后通知网页重新量行高。
     page?.settings?.textZoom = (newConfig.fontScale * 100).toInt()
@@ -168,7 +210,16 @@ class MainActivity : TauriActivity() {
   fun setBars(light: Boolean) {
     // 导入备份后网页会重载，原窗口的安全区没变，系统不会重新分发。
     if (shown) pushBars()
+    lightBars = light
+    if (splash == null) applyBars(light)
+  }
+
+  private fun applyBars(light: Boolean) {
     window.decorView.setBackgroundColor(getColor(if (light) R.color.page_light else R.color.launch_background))
+    barIcons(light)
+  }
+
+  private fun barIcons(light: Boolean) {
     WindowCompat.getInsetsController(window, window.decorView).run {
       isAppearanceLightStatusBars = light
       isAppearanceLightNavigationBars = light
@@ -176,6 +227,7 @@ class MainActivity : TauriActivity() {
   }
 
   private companion object {
+    var created = false
     init {
       System.loadLibrary("bili_music_lib")
     }

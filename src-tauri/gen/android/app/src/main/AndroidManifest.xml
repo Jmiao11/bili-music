@@ -40,6 +40,7 @@
         <!-- 方向由 MainActivity 统一设置，横屏平板冷启动时不用先转到竖屏。 -->
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.BiliMusic.Launch"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|navigation|touchscreen|colorMode"
             android:exported="true"
             android:launchMode="singleTask"

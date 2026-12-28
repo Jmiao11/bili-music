@@ -1,9 +1,59 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import vm from "node:vm";
+import { JSDOM } from "jsdom";
 import { openSelect, settingsReply, syncConfig } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 import { deferred, fixture, track } from "./tracks-fixture.ts";
 import { collection, collectionEntry, videoEntry } from "../helpers/collections.ts";
+
+test("安卓开屏只飞向当前歌曲的播放条封面，播放状态晚到时先占位，原生中断后自动恢复", t => {
+  const source = readFileSync(new URL("../../src-tauri/gen/android/app/src/main/java/com/bili/music/SplashTarget.kt", import.meta.url), "utf8");
+  const script = /SPLASH_TARGET = """([\s\S]*?)"""/.exec(source);
+  assert.ok(script);
+  const dom = new JSDOM('<style>#thumbnail:not([src]) { visibility: hidden }</style><button style="border-top-left-radius:10px"><img id="thumbnail"></button>');
+  t.after(() => dom.window.close());
+  const { document, innerWidth, innerHeight, getComputedStyle } = dom.window;
+  const query: (address: string | null) => number[] | null = vm.runInNewContext(script[1], { document, innerWidth, innerHeight, getComputedStyle });
+  const image = document.querySelector("img")!, slot = image.parentElement!, address = "https://i0.hdslb.com/art.png@384w.webp?x=1";
+  let left = 20, covers = 0, duration = 0, hidden = false;
+  slot.getBoundingClientRect = () => ({ left, top: 500, width: 42, height: 42 }) as DOMRect;
+  Object.assign(image, {
+    animate: (_frames: Keyframe[], options: KeyframeAnimationOptions) => {
+      assert.equal(options.id, "splash-cover");
+      duration = Number(options.duration);
+      hidden = true;
+      covers++;
+    },
+    getAnimations: () => hidden ? [{ id: "splash-cover", cancel: () => { hidden = false; } }] : [],
+  });
+  const target = (loaded: number) => [41, 521, 42, 42, 10, innerWidth, loaded];
+  // 看不见或在屏幕外时不起飞，也不碰页面。
+  slot.style.opacity = "0";
+  assert.equal(query(address), null);
+  slot.style.opacity = "1";
+  left = -80;
+  assert.equal(query(address), null);
+  assert.equal(hidden, false);
+  left = 20;
+  // 播放条还空着：给出落点，标明封面没到。
+  assert.deepEqual(Array.from(query(address)!), target(0));
+  assert.ok(hidden && duration >= 2200 && duration <= 3000);
+  // 同一首歌的封面到了：遮罩不重复加，自己的遮罩不算看不见。
+  image.src = "http://i0.hdslb.com/art.png?x=2";
+  image.style.opacity = "0";
+  assert.deepEqual(Array.from(query(address)!), target(0));
+  Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: 300 } });
+  assert.deepEqual(Array.from(query(address)!), target(1));
+  assert.equal(covers, 1);
+  query(null);
+  assert.equal(hidden, false);
+  // 已经换成别的歌：不飞。
+  image.style.opacity = "";
+  assert.equal(query("https://i0.hdslb.com/other.png"), null);
+  assert.equal(hidden, false);
+});
 
 const songs = Array.from({ length: 5 }, (_, i) => track(i + 1));
 async function phone(t: import("node:test").TestContext, android = false, innerWidth = 390) {

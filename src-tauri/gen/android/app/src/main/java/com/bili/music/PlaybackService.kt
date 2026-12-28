@@ -71,6 +71,7 @@ class PlaybackService : MediaSessionService() {
   private val worker = Executors.newSingleThreadExecutor()
   private lateinit var decoder: ExoPlayer
   private lateinit var session: MediaSession
+  private lateinit var covers: SplashCoverLoader
   private lateinit var transport: Transport
   private lateinit var wake: PowerManager.WakeLock
   private var wifi: WifiManager.WifiLock? = null
@@ -295,8 +296,11 @@ class PlaybackService : MediaSessionService() {
       .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
     ContextCompat.registerReceiver(this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
     transport = Transport()
+    covers = SplashCoverLoader(this)
+    covers.keep(result.getString("cover"))
     val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
     session = MediaSession.Builder(this, transport).setSessionActivity(open)
+      .setBitmapLoader(covers)
       .setPeriodicPositionUpdateEnabled(false).setCallback(Callback()).build()
     try {
       connectivity.registerDefaultNetworkCallback(networkCallback, main)
@@ -461,6 +465,7 @@ class PlaybackService : MediaSessionService() {
     if (closed || (id >= 0 && data != "resolved" && id != token)) return false
     val response = dispatch(data, id) ?: return false
     result = JSONObject(response)
+    covers.keep(result.getString("cover"))
     val active = wanted && phase != "interrupted"
     var play = false
     val current = token

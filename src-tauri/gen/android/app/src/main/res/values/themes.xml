@@ -3,4 +3,7 @@
     <style name="Theme.BiliMusic" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@color/launch_background</item>
     </style>
+    <style name="Theme.BiliMusic.Launch">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+    </style>
 </resources>

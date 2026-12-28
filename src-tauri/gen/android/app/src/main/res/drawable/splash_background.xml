@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/launch_background" />
+    <item android:gravity="center" android:width="288dp" android:height="288dp"
+        android:drawable="@drawable/splash_icon" />
+</layer-list>
