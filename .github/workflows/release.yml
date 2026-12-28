@@ -120,7 +120,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > release-notes.md <<'NOTES'
-          > 本 Release 由 CI 自动构建，产物清单见下方；发布前请核对四份产物完整性。
+          > Windows 和 macOS 由 CI 自动构建，安卓包由维护者单独签名并上传。发布前请核对下表中的五个文件。
 
           ## 下载
 
@@ -128,8 +128,9 @@ jobs:
           | --- | --- |
           | Windows x64（免安装） | `Bili-Music-v__VERSION__-windows-x64.zip` |
           | Windows x64（安装版） | `Bili-Music-v__VERSION__-windows-x64-setup.exe` |
-          | macOS Apple Silicon（M1/M2/M3/M4） | `Bili-Music-v__VERSION__-macos-arm64.dmg` |
+          | macOS Apple Silicon | `Bili-Music-v__VERSION__-macos-arm64.dmg` |
           | macOS Intel | `Bili-Music-v__VERSION__-macos-x64.dmg` |
+          | Android 9 及以上（arm64） | `Bili-Music-v__VERSION__-android-arm64.apk` |
 
           ## macOS 首次打开说明
 

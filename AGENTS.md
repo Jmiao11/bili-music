@@ -76,7 +76,7 @@
 | 档位 | 范围 | 交付 |
 | --- | --- | --- |
 | 第一档 | 文档和协作规则 | 在本地 master 提交，信息末尾加 `[skip ci]`，由用户推送。`tokens.json` 和 `stylelint-baseline.json` 会影响检查，按第二档 |
-| 第二档 | 普通前端、普通 Rust 及测试 | 功能分支上完成本地验收，用户手测后 squash 合并并推送，只看 master CI |
+| 第二档 | 普通前端、普通 Rust 及测试 | 功能分支上完成本地验收，用户手测后合并并推送，只看 master CI |
 | 第三档 | 账号与凭据、播放核心与取流、存储格式与迁移、G0 受保护部分、依赖与锁文件、CI 与发版配置 | 本地全量验收并推送后直接汇报，用户手测通过即可合并；合并后看 master CI，真失败再补修，发布前必须全绿 |
 
 升档先确认。同一任务的修正攒到一起，只推送一次。缺指定的 Node 版本时按第三档处理。
@@ -85,8 +85,9 @@
 
 - 开工先核对分支、基线和工作区，不符就停。
 - 分支用 `feat/`、`fix/`、`style/`、`refactor/`、`chore/`、`test/` 加英文短名。每批 1～3 个中文 Conventional Commits，只暂存本任务的文件。
-- 不提交 `src-tauri/Cargo.toml` 的换行差异和 `src-tauri/gen/schemas/` 的本地生成差异。
+- 不提交 `src-tauri/Cargo.toml` 的换行差异。
 - 推送前先 fetch。出现分叉或意外改动就停，不用 rebase、`reset --hard`、强制推送绕过，也不改 remote、凭证和 Git 配置。
+- 维护者自己的分支用 `git merge --ff-only` 合并，保留原提交。外部 PR 仍按[贡献指南](CONTRIBUTING.md)使用 squash。
 - 合并、推送 master、删除分支、打 tag 和发布都由用户操作，Agent 不得代劳。GitHub 只读。
 
 ### 本地环境与临时文件
@@ -100,4 +101,4 @@
 - 同步更新两个 `Cargo.toml`、`tauri.conf.json` 和 `Cargo.lock` 里的项目版本，不升级其他依赖。
 - CHANGELOG 把「未发布」改成版本和日期，并补一个空节；存储有变化时，先写「升级前必读」。提交信息为 `chore: 版本号 X → Y`。
 - 发布前完整回归：Node 最低版本与锁定版本、CRLF、全部守卫反例、双平台 CI、Windows 和 Mac 真机手测。
-- 用户推送并确认 CI 后打 tag，核对 Windows x64 ZIP 和两个 macOS DMG 再发布。
+- 用户推送并确认 CI 后打 tag，按[安卓正式签名](docs/backend-architecture.md#安卓正式签名)上传 arm64 APK。发布前核对 Windows x64 免安装 ZIP、安装版 EXE、两个 macOS DMG 和安卓 arm64 APK。启用 Windows 更新签名时，另核对 `latest.json` 的版本、安装包地址和签名。

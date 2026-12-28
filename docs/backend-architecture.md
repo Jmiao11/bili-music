@@ -46,6 +46,23 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 - 每次打包根据 `src-tauri/tauri.conf.json` 的 version 生成 `app/tauri.properties`。versionName 沿用原版本号，versionCode 按主版本 × 1,000,000 + 次版本 × 1,000 + 修订号计算。缺失时 Gradle 会停止构建。
 - Cargo 成功后先检查 Kotlin、Gradle、版本和混淆保留规则，再替换动态库。换目录共用缓存时，若提示缺文件，请为当前工作目录设置独立的新空 `CARGO_TARGET_DIR` 后重跑。缺少 `app/proguard-tauri.pro` 时 R8 会移除启动所需的 `getPluginManager`。
 
+### 安卓正式签名
+
+安卓应用 ID 为 `io.github.jmiao11.music`。Kotlin 命名空间、JNI、插件注册和桌面应用标识仍为 `com.bili.music`。
+
+1. 在仓库外保存 PKCS12 密钥库和单独的密码文件，限制为仅本人可读。密钥别名为 `bili-music`，密钥和密钥库用同一个密码。密码文件只写一行密码，使用 UTF-8 无 BOM。妥善备份密钥和密码，后续更新须沿用同一签名。
+2. 在已被 Git 忽略的 `src-tauri/gen/android/keystore.properties` 中填入两个绝对路径。Windows 路径请用正斜杠，无需引号。
+
+   ```properties
+   storeFile=<仓库外的 PKCS12 密钥库绝对路径>
+   passwordFile=<仓库外的密码文件绝对路径>
+   ```
+
+3. 运行 `npm run build:android`。Gradle 直接读取文件，密码不经命令行或构建日志。不要把密钥或密码复制进仓库。配置存在但内容无效时构建失败。
+4. 从 `src-tauri/gen/android/build/app/outputs/apk/release/` 取出 `Bili-Music-v版本号-android-arm64.apk`，用 Android SDK 的 `apksigner verify --print-certs` 核对证书指纹后，由维护者上传到对应的草稿 Release。
+
+没有 `keystore.properties` 时使用测试签名，构建会显示警告，文件名以 `-TEST-SIGNED.apk` 结尾，不能发布。测试签名和正式签名不能互相覆盖安装，切换前先导出资料。
+
 ### 安卓播放服务
 
 `PlaybackService` 在独立进程 `:playback`，加载同一个动态库，但不启动 Tauri。锁屏、回桌面或界面被系统回收时照常播放。从最近任务划掉应用时，Media3 通过 dismiss 指令保留曲目和分 P、清零位置、停止服务并收起通知。系统回收不触发此指令，恢复时保留服务快照中的位置。

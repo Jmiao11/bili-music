@@ -1,5 +1,6 @@
 # 编译产物
 /target/
+/src-tauri/gen/schemas/
 dist/
 *.exe
 
@@ -11,6 +12,9 @@ dist/
 *.wav
 
 # 敏感信息与运行时数据
+*.jks
+*.keystore
+*.p12
 cookies.txt
 tools/
 .local-data/

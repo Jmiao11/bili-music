@@ -1,7 +1,7 @@
 // 打安卓安装包：前端 → Rust 动态库 → Gradle。
 // 不用 `cargo tauri android build`：它在 Windows 上要建符号链接，没开开发者模式就会失败。
 // 用法：npm run build:android [-- --emulator] [--debuggable] [--dev]
-//   默认 arm64 真机的正式包；--emulator 换成 x86_64 模拟器。
+//   默认 arm64 真机包，未配置正式密钥时用测试签名；--emulator 换成 x86_64 模拟器。
 //   --debuggable 出调试包：Rust 用调试编译，改一点只重编一点；可以用 adb run-as 和 chrome://inspect。
 //   --dev 是调试包加电脑上的 Vite 页面：装好后经 adb reverse 加载，改前端立即生效。Ctrl+C 结束。
 import { execFileSync, spawn } from "node:child_process";
@@ -46,7 +46,9 @@ fs.rmSync(libraries, { recursive: true, force: true });
 fs.mkdirSync(path.join(libraries, abi), { recursive: true });
 fs.copyFileSync(path.join(process.env.CARGO_TARGET_DIR ?? path.join(root, "target"), target, variant, "libbili_music_lib.so"), path.join(libraries, abi, "libbili_music_lib.so"));
 run(path.join(project, windows ? "gradlew.bat" : "gradlew"), [variant === "debug" ? "assembleDebug" : "assembleRelease"], project);
-const apk = path.join(project, `build/app/outputs/apk/${variant}/app-${variant}.apk`);
+const output = path.join(project, `build/app/outputs/apk/${variant}`);
+const metadata = JSON.parse(fs.readFileSync(path.join(output, "output-metadata.json"), "utf8"));
+const apk = path.join(output, metadata.elements[0].outputFile);
 console.log(`${path.relative(root, apk)}  ${(fs.statSync(apk).size / 1024 / 1024).toFixed(1)} MB`);
 
 if (dev) {
@@ -54,5 +56,5 @@ if (dev) {
   run(adb, ["install", "-r", apk]);
   run(adb, ["reverse", "tcp:1420", "tcp:1420"]);
   spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1"], { cwd: root, stdio: "inherit" });
-  run(adb, ["shell", "am", "start", "-n", "com.bili.music/.MainActivity"]);
+  run(adb, ["shell", "am", "start", "-n", "io.github.jmiao11.music/com.bili.music.MainActivity"]);
 }

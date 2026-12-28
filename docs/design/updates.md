@@ -6,7 +6,7 @@
 
 - 当前版本取 Tauri `package_info().version`，随 `tauri.conf.json` 打包；按数字比较主/次/补丁版本，支持同数字版本从预发布升级到正式版。
 - 发布版本遵循仓库 `vMAJOR.MINOR.PATCH` 标签规范，忽略草稿、预发布、无效标签及相同/更低版本。
-- 必须有当前平台 `state=uploaded` 且 `size>0` 的产物：`Bili-Music-v{version}-windows-x64.zip`、`...-macos-arm64.dmg`、`...-macos-x64.dmg`。安卓匹配 `...-android-arm64.apk` 或 `...-android-x64.apk`，也接受通用包 `...-android.apk`。arm64 另接受默认构建文件名 `app-release.apk`。无对应产物的平台不提示；源码压缩包不算可用构建。
+- 必须有当前平台 `state=uploaded` 且 `size>0` 的产物：`Bili-Music-v{version}-windows-x64.zip`、`...-macos-arm64.dmg`、`...-macos-x64.dmg`。安卓匹配 `...-android-arm64.apk` 或 `...-android-x64.apk`，也接受通用包 `...-android.apk`。arm64 另接受旧构建文件名 `app-release.apk`。无对应产物的平台不提示；源码压缩包不算可用构建。
 - 检测客户端独立于 B站客户端，连接超时 4 秒、总超时 8 秒，不传 cookie、登录态或令牌，不跟随 API 重定向。404 视为无正式发布，其他非 200 状态、无效 JSON 或请求错误返回日志错误。
 - `installable` 为 false 时，点击更新调用无 URL 参数的 `open_update_download`，复用系统浏览器助手打开固定 `https://github.com/Jmiao11/bili-music/releases/latest`。不读取版本检查响应中的外链。
 - 打开过程中防止重复点击，系统跳转助手返回错误时原位提供重试。安卓由系统处理打开网页的请求，电脑沿用原有子进程。跳转成功只代表系统接收了请求。

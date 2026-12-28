@@ -16,7 +16,7 @@ export default defineConfig({
   publicDir: false,
   clearScreen: false,
   plugins: [preserveHtmlScripts(), ordinaryTypeScriptScripts(), vue(), miniWindowBundle()],
-  define: { ...vueFeatureFlags, __APP_VERSION__: JSON.stringify(tauriConfig.version ?? "1.1.0") },
+  define: { ...vueFeatureFlags, __APP_VERSION__: JSON.stringify(tauriConfig.version ?? "2.0.0") },
   server: {
     port: 1420,
     strictPort: true,

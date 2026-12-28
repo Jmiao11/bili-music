@@ -306,10 +306,10 @@ test("about page shows version manual update checks license and notices", async 
   await nextDomEventTurn();
   const panel = h.node("settings-panel-about");
   assert.equal(panel.hidden, false);
-  assert.equal(h.node("about-app-version").textContent?.trim(), "v1.1.0");
+  assert.equal(h.node("about-app-version").textContent?.trim(), "v2.0.0");
 
   const updateRow = rowByTitle(panel, "检查更新");
-  assert.equal(rowDescription(updateRow), "当前版本 v1.1.0");
+  assert.equal(rowDescription(updateRow), "当前版本 v2.0.0");
   const checkButton = h.node<HTMLButtonElement>("about-check-update-button");
   const checks = () => h.calls.filter(call => call.command === "check_for_update").length;
   await h.fire(checkButton, "click");

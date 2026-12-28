@@ -21,6 +21,8 @@ npm ci
 
 `cargo tauri build` 会先运行 `npm run build`，生成 dist/index.html、dist/mini.html 和脚本/样式资源，再编译并嵌入这些前端文件；首次构建前同样需要 npm ci。Windows 的免安装构建可继续使用 `cargo tauri build --no-bundle`，最终 exe 不依赖旁边的 dist 目录。
 
+编译安卓安装包请参照[后端架构中的安卓打包说明](docs/backend-architecture.md#安卓)。
+
 开发模式的 localStorage 属于 localhost:1420，与正式版的应用源分开；主题、侧栏宽度等前端保存项不会自动继承正式版。Rust 端的 `.local-data/` 与正式版路径策略保持原有约定。仅在浏览器打开 Vite 页面不能替代 Tauri WebView 的 IPC、媒体或窗口手测。
 
 直接运行 `cargo build --workspace` / `cargo test --workspace`（含 --release）不会执行前端钩子；当前未启用 custom-protocol 且配置 devUrl，因此不要求 dist 存在。生成可分发应用应使用 Tauri CLI。前端改动另行执行 `npm run verify:dist`，它在系统临时目录构建、检查产物及开发页面，结束后删除临时产物并关闭服务器，不写入仓库 dist。
