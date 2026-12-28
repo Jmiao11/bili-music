@@ -236,10 +236,10 @@ function createMiniPlayerController({
       const channels = [state.accent.r, state.accent.g, state.accent.b];
       const receivedInk = "#" + channels.map(value => (Number(value) || 0).toString(16).padStart(2, "0")).join("");
       const preset = Object.values(ACCENT_COLORS).find(color => color.ink === receivedInk || color.accent === receivedInk);
-      const light = state.theme === "light" || (state.theme === "image" && state.imageScheme === "light");
+      const light = state.theme === "light" || state.theme === "dynamic" || (state.theme === "image" && state.imageScheme === "light");
       const ink = (light ? preset?.ink : preset?.accent) ?? receivedInk;
       root.style.setProperty("--ds-accent", preset?.accent ?? ink);
-      root.style.setProperty("--ds-ink", ink);
+      root.style.setProperty("--ds-ink", state.theme === "dynamic" ? "" : ink);
       ["r", "g", "b"].forEach((name, index) =>
         root.style.setProperty("--accent-" + name, String(parseInt(ink.slice(index * 2 + 1, index * 2 + 3), 16))));
     }

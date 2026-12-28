@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-type Theme = "dark" | "light" | "dynamic";
+type Theme = "dark" | "light" | "dynamic" | "image";
 type TokenValue = string | Record<Theme, string>;
 type Token = { name: string; value: TokenValue; usage: string; fallback?: string; /** 手机上换成的值。 */ mobile?: string };
 type TypeStyle = {
@@ -66,7 +66,7 @@ export function renderDesignTokens(design: Design) {
       ':root[data-theme="image"][data-image-scheme="dark"]',
       ':root[data-theme="image"] [data-image-region-scheme="dark"]',
       ':root[data-theme="image"] .mini-shell[data-image-scheme="dark"]',
-    ].join(",\n"), "dynamic", themed),
+    ].join(",\n"), "image", themed),
     scope([
       ':root[data-theme="image"][data-image-scheme="light"]',
       ':root[data-theme="image"] [data-image-region-scheme="light"]',

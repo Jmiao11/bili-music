@@ -199,7 +199,7 @@ function normalizeSettingsAccent(value: unknown): keyof typeof ACCENT_COLORS {
 }
 function accentValues(color: unknown, theme: string | null | undefined) {
   const preset = ACCENT_COLORS[normalizeSettingsAccent(color)];
-  return { accent: preset.accent, ink: theme === "light" ? preset.ink : preset.accent };
+  return { accent: preset.accent, ink: theme === "light" || theme === "dynamic" ? preset.ink : preset.accent };
 }
 
 function accentChannels(color: unknown, theme: string | null | undefined) {

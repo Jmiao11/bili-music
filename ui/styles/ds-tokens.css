@@ -43,7 +43,7 @@
   --ds-text-3: #a2a4ae;
   /* 强调色（默认粉，设置键 pink）。只用于主操作和正在播放，一页最多一个强调色主按钮。用户可在设置里换成六种预设之一（见 accent-* 与「强调色」一节）。 */
   --ds-accent: #f28bae;
-  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色和动态由 accent 提亮得到；浅色值见 color.presets。 */
+  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色由 accent 提亮、动态由 accent 压暗得到；浅色值见 color.presets。 */
   --ds-ink: color-mix(in oklab, var(--ds-accent) 90%, #fff);
   /* 强调色底上的文字与图标。六个预设强调色上均 ≥ 7.3:1。 */
   --ds-on-accent: #121214;
@@ -374,7 +374,7 @@
   --ds-text-3: #656360;
   /* 强调色（默认粉，设置键 pink）。只用于主操作和正在播放，一页最多一个强调色主按钮。用户可在设置里换成六种预设之一（见 accent-* 与「强调色」一节）。 */
   --ds-accent: #f28bae;
-  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色和动态由 accent 提亮得到；浅色值见 color.presets。 */
+  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色由 accent 提亮、动态由 accent 压暗得到；浅色值见 color.presets。 */
   --ds-ink: #7f4659;
   /* 强调色底上的文字与图标。六个预设强调色上均 ≥ 7.3:1。 */
   --ds-on-accent: #121214;
@@ -476,55 +476,55 @@
 
 :root[data-theme="dynamic"] {
   /* 第 0 层，窗口背景：侧栏、列表、歌词直接放在上面。动态主题下只是色场加载前的兜底。 */
-  --ds-air: #0b0b0d;
+  --ds-air: #f5f4f4;
   /* 第 1 层，内容面：卡片、输入区。没有描边和阴影。 */
-  --ds-paper: rgba(255,255,255,0.06);
+  --ds-paper: rgba(255,255,255,0.52);
   /* 内容面的悬停态，或内容面上再嵌一层。 */
-  --ds-paper-2: rgba(255,255,255,0.10);
+  --ds-paper-2: rgba(255,255,255,0.72);
   /* 第 1 层里更轻的一档：队列、停靠面板的底。 */
-  --ds-quiet: rgba(255,255,255,0.035);
+  --ds-quiet: rgba(255,255,255,0.34);
   /* 第 2 层，菜单和弹窗的不透明底色，跟随当前背景。 */
-  --ds-floating-base: var(--ds-tone);
+  --ds-floating-base: color-mix(in oklab, var(--ds-tone) 45%, #fcfcfb);
   /* 当前背景的代表色，切歌时由脚本更新，明度固定，只变色相。只用来算 floating-base。 */
-  --ds-tone: var(--tone-dark, #26272c);
+  --ds-tone: var(--tone-light, #fcfcfb);
   /* 第 2 层，播放栏底色。深色和浅色不透明，有背景时是很薄的一层白。 */
-  --ds-bar: rgba(255,255,255,0.07);
+  --ds-bar: rgba(255,255,255,0.60);
   /* 当前封面的代表色，切歌时由脚本更新。只用于播放栏左侧的晕光和沉浸页收起时的过渡。 */
-  --ds-cover-tone: var(--cover-glow-deep, #4a4c55);
+  --ds-cover-tone: var(--cover-glow-deep, #e2e0dd);
   /* 停靠面板的实底，例如手机端的底部面板。 */
-  --ds-raised: rgba(16,16,20,0.44);
+  --ds-raised: rgba(255,255,255,0.72);
   /* 悬停底色：列表行、图标按钮、次级按钮的默认底。 */
-  --ds-hover: rgba(255,255,255,0.06);
+  --ds-hover: rgba(32,30,27,0.05);
   /* 选中底色：侧栏选中项、导航指示器、菜单项悬停。 */
-  --ds-sel: rgba(255,255,255,0.095);
+  --ds-sel: rgba(32,30,27,0.085);
   /* 唯一的分隔线颜色：表头下沿、列表行之间、面板内分隔。卡片和播放栏不描边。 */
-  --ds-line: rgba(255,255,255,0.09);
+  --ds-line: rgba(32,30,27,0.09);
   /* 输入框、下拉框的描边。比 line 深，保证在任何纸面上都看得出输入区域。 */
-  --ds-field-line: rgba(255,255,255,0.15);
+  --ds-field-line: rgba(32,30,27,0.15);
   /* 开关关闭时的轨道、设置滑块未填充的轨道。 */
-  --ds-track: rgba(255,255,255,0.22);
+  --ds-track: rgba(32,30,27,0.18);
   /* 滚动条。 */
-  --ds-scroll: rgba(255,255,255,0.24);
+  --ds-scroll: rgba(32,30,27,0.22);
   /* 滚动条悬停。 */
-  --ds-scroll-hover: rgba(255,255,255,0.40);
+  --ds-scroll-hover: rgba(32,30,27,0.40);
   /* 开关的圆钮、滑块的拇指。所有主题都是白色，靠 shadow-thumb 与浅底区分。 */
   --ds-thumb: #ffffff;
   /* 主文字：标题、歌名。 */
-  --ds-text: #f4f4f6;
+  --ds-text: #1d1c1b;
   /* 次要文字：歌手、说明。背景有颜色时用白色透明度，不用固定灰。 */
-  --ds-text-2: rgba(255,255,255,0.92);
+  --ds-text-2: #454340;
   /* 辅助文字：表头、序号、时长、计数。只用于 11px 以上。 */
-  --ds-text-3: rgba(255,255,255,0.87);
+  --ds-text-3: #54524f;
   /* 强调色（默认粉，设置键 pink）。只用于主操作和正在播放，一页最多一个强调色主按钮。用户可在设置里换成六种预设之一（见 accent-* 与「强调色」一节）。 */
   --ds-accent: #f28bae;
-  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色和动态由 accent 提亮得到；浅色值见 color.presets。 */
-  --ds-ink: color-mix(in oklab, var(--ds-accent) 47%, #fff);
+  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色由 accent 提亮、动态由 accent 压暗得到；浅色值见 color.presets。 */
+  --ds-ink: color-mix(in oklab, var(--ds-accent) 55%, #000);
   /* 强调色底上的文字与图标。六个预设强调色上均 ≥ 7.3:1。 */
   --ds-on-accent: #121214;
   /* 中性实底按钮，例如列表页的「播放」。 */
-  --ds-solid: #e8e9ec;
+  --ds-solid: #1f1e1d;
   /* 中性实底按钮上的文字和图标。 */
-  --ds-on-solid: #111214;
+  --ds-on-solid: #ffffff;
   /* 可选强调色·橙（设置键 orange）。 */
   --ds-accent-amber: #f0a35e;
   /* 可选强调色·绿（设置键 green）。 */
@@ -538,43 +538,43 @@
   /* 可选强调色·紫（设置键 purple）。 */
   --ds-accent-purple: #a594ff;
   /* 玻璃的底色（磨砂模式），叠在模糊后的背景上。 */
-  --ds-glass-tint: rgba(16,16,18,0.68);
+  --ds-glass-tint: rgba(255,255,255,0.86);
   /* 玻璃顶部的竖向光泽，从上到下渐隐到透明。 */
-  --ds-glass-sheen: rgba(255,255,255,0.09);
+  --ds-glass-sheen: rgba(255,255,255,0.35);
   /* 玻璃边缘光最亮处（左上）。边缘光是 1px 的渐变描边。 */
-  --ds-glass-rim: rgba(255,255,255,0.55);
+  --ds-glass-rim: #ffffff;
   /* 玻璃边缘光最暗处（右下前段）。 */
-  --ds-glass-rim-low: rgba(255,255,255,0.03);
+  --ds-glass-rim-low: rgba(0,0,0,0.06);
   /* 玻璃左上方的镜面高光（径向渐变中心色）。 */
-  --ds-glass-specular: rgba(255,255,255,0.14);
+  --ds-glass-specular: rgba(255,255,255,0.50);
   /* 实色模式：性能降级或「减少透明度」时玻璃的替代底色。 */
-  --ds-glass-solid: #1f1f24;
+  --ds-glass-solid: #f6f6f8;
   /* 歌单文件夹封面的背板。必须不透明，否则夹面的磨砂会漏出没模糊的封面。 */
-  --ds-folder: color-mix(in oklab, var(--ds-tone) 80%, #fff);
+  --ds-folder: color-mix(in oklab, var(--ds-tone) 60%, #dbdad6);
   /* 文件夹的夹面，半透明磨砂，透出后面封面的颜色。 */
-  --ds-folder-front: color-mix(in oklab, var(--ds-tone) 48%, rgba(255,255,255,0.16));
+  --ds-folder-front: rgba(255,255,255,0.62);
   /* 夹面上沿的一线高光。 */
-  --ds-folder-rim: rgba(255,255,255,0.18);
+  --ds-folder-rim: rgba(255,255,255,0.85);
   /* 模态与底部弹层后面的遮罩。 */
-  --ds-scrim: rgba(0,0,0,0.45);
+  --ds-scrim: rgba(28,27,26,0.28);
   /* 封面上压字用的小块底，例如时长。上面的字用 thumb，任何封面上都看得清。 */
   --ds-scrim-strong: rgba(0,0,0,0.62);
   /* 沉浸页色场上的中性遮罩，保证白字 ≥ 7:1。 */
   --ds-immersive-mask: rgba(8,8,10,0.18);
   /* 沉浸页最底下的不透明底色，读不到封面颜色时就是它。 */
-  --ds-immersive-base: #1c1c20;
+  --ds-immersive-base: #f5f4f4;
   /* 沉浸页色场上的次要文字：歌手、按钮图标。 */
-  --ds-immersive-text-2: rgba(255,255,255,0.88);
+  --ds-immersive-text-2: rgba(24,23,22,0.78);
   /* 沉浸页色场上的辅助文字：时间、音质、歌词工具条。 */
-  --ds-immersive-text-3: rgba(255,255,255,0.78);
+  --ds-immersive-text-3: rgba(24,23,22,0.70);
   /* 沉浸页色场上的悬停和浅底。浅色用白色薄层，盖在彩色背景上才不脏。 */
-  --ds-immersive-hover: rgba(255,255,255,0.08);
+  --ds-immersive-hover: rgba(255,255,255,0.38);
   /* 沉浸页色场上的选中底色。 */
-  --ds-immersive-sel: rgba(255,255,255,0.14);
+  --ds-immersive-sel: rgba(255,255,255,0.62);
   /* 沉浸页色场上的输入框描边。 */
-  --ds-immersive-line: rgba(255,255,255,0.14);
+  --ds-immersive-line: rgba(32,30,27,0.10);
   /* 暂停时盖在沉浸页色场上的暗层。 */
-  --ds-immersive-dim: rgba(6,6,9,0.18);
+  --ds-immersive-dim: rgba(84,82,79,0.05);
   /* 封面延伸底图（精选卡片、AI 横幅、小窗）偏暗时的主文字和主按钮底色。 */
   --ds-on-cover-light: #ffffff;
   /* 偏暗底图上的次要文字和图标。 */
@@ -592,29 +592,29 @@
   /* 同步成功等状态点。只作 6px 圆点，不作文字。 */
   --ds-success: #4cc38a;
   /* 错误与删除。沿用现产品取值。 */
-  --ds-danger: #ffcaca;
+  --ds-danger: #b42332;
   /* Windows 关闭按钮的悬停底色（系统惯例）。 */
   --ds-window-close: #c42b1c;
   /* 手机端底部面板。桌面的侧栏和队列不用阴影。 */
-  --ds-shadow-raised: 0 12px 32px rgba(0,0,0,0.34);
+  --ds-shadow-raised: 0 10px 28px rgba(40,37,33,0.07), 0 1px 3px rgba(40,37,33,0.045);
   /* 玻璃：内侧顶部高光 + 远近两层投影，构成纵深。 */
-  --ds-shadow-glass: inset 0 1px 0 rgba(255,255,255,0.16), 0 14px 34px rgba(0,0,0,0.40), 0 2px 6px rgba(0,0,0,0.22);
+  --ds-shadow-glass: inset 0 1px 0 #ffffff, 0 14px 34px rgba(30,30,50,0.16), 0 2px 6px rgba(30,30,50,0.08);
   /* 弹窗。 */
-  --ds-shadow-pop: 0 18px 48px rgba(0,0,0,0.35);
+  --ds-shadow-pop: 0 18px 48px rgba(40,37,33,0.20);
   /* 沉浸页的大封面。 */
-  --ds-shadow-cover: 0 6px 16px rgba(0,0,0,0.22), 0 26px 56px rgba(0,0,0,0.34);
+  --ds-shadow-cover: 0 4px 12px rgba(36,33,30,0.14), 0 24px 52px rgba(36,33,30,0.24);
   /* 分段选择器的选中块、小型浮起控件。 */
-  --ds-shadow-control: 0 1px 3px rgba(0,0,0,0.30);
+  --ds-shadow-control: 0 1px 3px rgba(40,37,33,0.16);
   /* 主按钮。 */
-  --ds-shadow-button: 0 4px 14px rgba(0,0,0,0.22);
+  --ds-shadow-button: 0 4px 14px rgba(40,37,33,0.15);
   /* 文件夹里的封面，把前后几张分开。 */
   --ds-shadow-tile: 0 1px 6px rgba(0,0,0,0.20);
   /* 开关圆钮与滑块拇指；浅底上靠它和细描边显出轮廓。 */
   --ds-shadow-thumb: 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
   /* 播放栏。 */
-  --ds-shadow-bar: 0 10px 30px rgba(0,0,0,0.22), 0 2px 6px rgba(0,0,0,0.12);
+  --ds-shadow-bar: 0 10px 28px rgba(40,37,33,0.09), 0 1px 4px rgba(40,37,33,0.05);
   /* 菜单、下拉列表、小提示。 */
-  --ds-shadow-float: 0 14px 36px rgba(0,0,0,0.32), 0 2px 8px rgba(0,0,0,0.18);
+  --ds-shadow-float: 0 14px 36px rgba(40,37,33,0.16), 0 2px 8px rgba(40,37,33,0.07);
 }
 
 :root[data-theme="image"],
@@ -636,7 +636,7 @@
   /* 第 2 层，播放栏底色。深色和浅色不透明，有背景时是很薄的一层白。 */
   --ds-bar: rgba(255,255,255,0.07);
   /* 当前封面的代表色，切歌时由脚本更新。只用于播放栏左侧的晕光和沉浸页收起时的过渡。 */
-  --ds-cover-tone: var(--cover-glow-deep, #4a4c55);
+  --ds-cover-tone: var(--cover-glow-dark, #4a4c55);
   /* 停靠面板的实底，例如手机端的底部面板。 */
   --ds-raised: rgba(16,16,20,0.44);
   /* 悬停底色：列表行、图标按钮、次级按钮的默认底。 */
@@ -663,7 +663,7 @@
   --ds-text-3: rgba(255,255,255,0.87);
   /* 强调色（默认粉，设置键 pink）。只用于主操作和正在播放，一页最多一个强调色主按钮。用户可在设置里换成六种预设之一（见 accent-* 与「强调色」一节）。 */
   --ds-accent: #f28bae;
-  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色和动态由 accent 提亮得到；浅色值见 color.presets。 */
+  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色由 accent 提亮、动态由 accent 压暗得到；浅色值见 color.presets。 */
   --ds-ink: color-mix(in oklab, var(--ds-accent) 47%, #fff);
   /* 强调色底上的文字与图标。六个预设强调色上均 ≥ 7.3:1。 */
   --ds-on-accent: #121214;
@@ -808,7 +808,7 @@
   --ds-text-3: #656360;
   /* 强调色（默认粉，设置键 pink）。只用于主操作和正在播放，一页最多一个强调色主按钮。用户可在设置里换成六种预设之一（见 accent-* 与「强调色」一节）。 */
   --ds-accent: #f28bae;
-  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色和动态由 accent 提亮得到；浅色值见 color.presets。 */
+  /* 强调色用作文字、图标和细指示（焦点环、开关开启、滑块填充、选中）时的颜色。深色由 accent 提亮、动态由 accent 压暗得到；浅色值见 color.presets。 */
   --ds-ink: #7f4659;
   /* 强调色底上的文字与图标。六个预设强调色上均 ≥ 7.3:1。 */
   --ds-on-accent: #121214;

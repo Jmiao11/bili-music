@@ -297,9 +297,9 @@ test("dynamic texture stays fixed; image retains both sliders and ignores legacy
     if (!styleMatch2) throw new Error("Expected stylesheet rule is missing");
     assert.equal(styleMatch2[1], value);
   }
-  assert.ok(dynamicRule.includes("clamp(0, calc((0.72 - var(--panel-alpha)) * 1.5), 0.78)"));
-  assert.ok(dynamicRule.includes("text-shadow: 0 1px 2px rgba(0, 0, 0, var(--dynamic-text-shadow-alpha))"));
-  assert.equal(Math.min(0.78, Math.max(0, (0.72 - Number(defaults["--panel-alpha"])) * 1.5)), 0.78);
+  // 浅底深字，不再需要给文字压阴影。
+  assert.match(dynamicRule, /color-scheme: light;/);
+  assert.doesNotMatch(dynamicRule, /text-shadow:/);
   // 旧动态值不再读取；切换主题不会修改背景图滑块的保存值。
   stored.set("bilibili-music.glass-blur.dynamic", "8");
   context.applyTheme("dynamic", false);
@@ -334,7 +334,7 @@ test("dynamic texture stays fixed; image retains both sliders and ignores legacy
   // 从实际 CSS 提取固定值及增量；背景图滑块与旧动态保存值不能改变沉浸页。
   const immersive = readFileSync(path.join(import.meta.dirname, "../../ui/styles/immersive.css"), "utf8");
   assert.doesNotMatch(immersive, /--panel-alpha|--glass-blur|--content-panel-alpha/);
-  assert.ok(dynamicRule.includes("--panel: rgba(24, 24, 24, var(--panel-alpha));"));
+  assert.ok(dynamicRule.includes("--panel: transparent;"));
   assert.match(css, /:root\[data-theme="dynamic"\] \.panel \{[^}]*backdrop-filter: blur\(var\(--glass-blur\)\);/);
   for (const [name, blur, alpha, expected] of [
     ["fixed defaults keep main 0px / 20%", 0, 20, [0, 0]],

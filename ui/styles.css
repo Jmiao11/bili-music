@@ -63,18 +63,15 @@
   --shadow: 0 20px 54px rgba(0, 0, 0, 0.26);
 }
 
-/* 动态主题独立参数：封面色已经压暗；前景使用稳定的高可读灰阶。 */
+/* 动态主题独立参数：浅底深字，不加文字阴影。 */
 :root[data-theme="dynamic"] {
-  color-scheme: dark;
+  color-scheme: light;
   /* 动态质感固定值，不读取配置；沉浸页继续基于这组值叠加。 */
   --glass-blur: 0px;
   --panel-alpha: 0;
   --background-dim: .04;
   --content-panel-alpha: 0;
-  --panel: rgba(24, 24, 24, var(--panel-alpha));
-  /* 保留主面板阴影公式：固定 20% 时为最强 78%；沉浸页一并继承。 */
-  --dynamic-text-shadow-alpha: clamp(0, calc((0.72 - var(--panel-alpha)) * 1.5), 0.78);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, var(--dynamic-text-shadow-alpha));
+  --panel: transparent;
 }
 
 /* 普通文字自动继承根节点阴影；表单控件显式继承，避免浏览器默认样式重置。 */
@@ -110,7 +107,7 @@
   position: absolute;
   inset: -2px;
   opacity: 0;
-  background: var(--dynamic-artwork, none) center / 100% 100% no-repeat, #181818;
+  background: var(--dynamic-artwork, none) center / 100% 100% no-repeat, #f5f4f4;
   mix-blend-mode: plus-lighter;
   transition: opacity var(--motion-ambient) var(--ease-out);
 }

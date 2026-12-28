@@ -54,7 +54,7 @@ function setup(stored = new Map<string, unknown>(), faults: { read?: boolean; wr
 }
 
 function expectColor(state: ReturnType<typeof setup>, color: string) {
-  assert.deepEqual(["r", "g", "b"].map((channel) => Number(state.root.style[`--accent-${channel}`])), colors[color][state.root.dataset.theme === "light" ? "light" : "dark"]);
+  assert.deepEqual(["r", "g", "b"].map((channel) => Number(state.root.style[`--accent-${channel}`])), colors[color][["light", "dynamic"].includes(state.root.dataset.theme) ? "light" : "dark"]);
   assert.deepEqual(state.options.filter((option) => option.checked).map((option) => option.value), [color]);
 }
 
@@ -181,7 +181,8 @@ test("real settings project six presets and the matching ink to the root in all 
         root.dataset.imageScheme = scheme;
         await h.microtasks();
       }
-      const channels = palette[theme === "light" || scheme === "light" ? "light" : "dark"];
+      // 动态主题是浅底：兼容通道用浅色值，--ds-ink 由令牌按强调色压暗。
+      const channels = palette[["light", "dynamic"].includes(theme) || scheme === "light" ? "light" : "dark"];
       assert.equal(root.style.getPropertyValue("--ds-accent"), hex(palette.dark), radio.value + "/" + theme);
       assert.equal(root.style.getPropertyValue("--ds-ink-light"), hex(palette.light));
       assert.equal(root.style.getPropertyValue("--ds-ink"), theme === "light" || scheme === "light" ? hex(channels) : "", radio.value + "/" + theme + "/" + scheme);

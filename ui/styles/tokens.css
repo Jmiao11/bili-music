@@ -17,10 +17,10 @@
   --fs-xs: var(--ds-font-micro);
   --z-elevate: 2;
   --motion-ambient: 650ms;
-  --dyn-tile-bg: rgba(255, 255, 255, 0.065);
-  --dyn-tile-hover: rgba(255, 255, 255, 0.125);
-  --dyn-border: rgba(255, 255, 255, 0.085);
-  --dyn-border-strong: rgba(255, 255, 255, 0.16);
+  --dyn-tile-bg: var(--ds-hover);
+  --dyn-tile-hover: var(--ds-sel);
+  --dyn-border: var(--ds-line);
+  --dyn-border-strong: var(--ds-field-line);
   --motion-base: var(--ds-t-base);
   --ease-out: var(--ds-ease);
   --r-md: var(--ds-radius-md);
@@ -35,7 +35,7 @@
   --icon-size: var(--ds-icon);
 }
 
-:root[data-theme="light"] {
+:root:is([data-theme="light"], [data-theme="dynamic"]) {
   --on-accent: #fff;
 }
 
@@ -64,6 +64,3 @@
   --track-row-active-text: color-mix(in srgb, var(--accent) 38%, #fff);
 }
 
-:root[data-theme="dynamic"] {
-  --track-row-active: color-mix(in oklab, var(--ds-accent) 14%, var(--ds-hover));
-}

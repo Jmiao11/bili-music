@@ -508,7 +508,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
 
         <template v-if="mobile">
           <section id="view-library" class="view mobile-page" :class="{ 'is-active': shell.currentView === 'library' }" :hidden="shell.currentView !== 'library'">
-            <MobileLibrary :library="snapshot.library" :recent="snapshot.recent" :lists="lists" :shown="shell.currentView === 'library'" :logged-in="!!accountMid(snapshot.account)" :light="snapshot.settings.theme === 'light'" :current-bvid="currentBvid" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :callbacks="pageCallbacks" />
+            <MobileLibrary :library="snapshot.library" :recent="snapshot.recent" :lists="lists" :shown="shell.currentView === 'library'" :logged-in="!!accountMid(snapshot.account)" :theme="snapshot.settings.theme" :current-bvid="currentBvid" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :callbacks="pageCallbacks" />
           </section>
         </template>
       </main>

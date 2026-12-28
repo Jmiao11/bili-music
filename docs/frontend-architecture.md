@@ -41,7 +41,7 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 - audio唯一且在宿主外；原生播放恢复capture监听、媒体身份保护、系统命令仍走commands/adapter。bindTrackActivation保留给现有特征测试，真实行使用生命周期会话，保证计时器、observer、拖拽与ref释放。
 - 页面文案、导航与外壳由 app/shell-projection.ts 根据现有快照投影。app/shell-stages.ts 只保留动画阶段、侧栏几何和系统最大化的显示值，不建立第二个业务store。控制器保留原RAF/transitionend/焦点时序，通过 presentation-refresh.ts 请求公开render同步投影本地阶段。
 - 主窗键盘与指针的轮廓样式由文档根 `data-pointer-focus` 切换。首次键盘输入后才注册指针监听，监听只更新 CSS 标记。
-- 动态背景由 features/settings/components/DynamicBackground.vue 显示双层位图，切歌时进行500ms交叉淡化。设置浮层、资料库吸顶栏及迷你窗复用已生成的位图。dynamic-background.ts 的 `renderCoverField` 把封面缩成 36×23 网格，在 OKLab 里模糊、压进适合文字的亮度，再放大成位图。动态主题的主界面（`main`）和沉浸页（`dynamic`）共用[同一套算法](ui-spec.md#动态背景)，只是位图大小不同；其他主题的沉浸页用 `light`、`dark`。
+- 动态背景由 features/settings/components/DynamicBackground.vue 显示双层位图，切歌时进行500ms交叉淡化。设置浮层、资料库吸顶栏及迷你窗复用已生成的位图。dynamic-background.ts 的 `renderCoverField` 把封面缩成 36×23 网格，在 OKLab 里算出适合文字的底图，再放大成位图。动态主题的主界面（`main`）和沉浸页（`dynamic`）共用[同一套算法](ui-spec.md#动态背景)，只是位图大小不同；其他主题的沉浸页和动态主题的全屏视频用 `light`、`dark`。
 - 资料库吸顶栏使用 DynamicBackground.vue 的 sticky 包装提供视口对齐的背景。支持 CSS scroll-state 时只在吸顶状态显示背板及分隔线；不支持时始终覆盖同位背景，分隔线隐藏。布局及显示均由 Vue 和 CSS 负责。
 - appearance-status只有SettingsPanel写入；shell投影按原settings文本实际变化与后续purgeStatus写入的先后保留可见值。重复相同外观文案不覆盖后来出现的清理结果，这与旧实现一致。
 - 长列表所在视图隐藏时高度为 0，`virtual-window.ts` 保留原有范围，不得退回整表渲染。滚动期间按缓存的行高和列表起点计算范围，不写滚动位置。滚动区、列表或上方页头尺寸变化时重新测量。

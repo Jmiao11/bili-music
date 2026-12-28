@@ -277,7 +277,7 @@ let fieldKey = "";
 const cinema = computed(() => props.stage.tier === "full" && props.videoMode.enabled);
 watch([() => props.display.currentTrack.thumbnailUrl, visible, () => props.theme, cinema], async ([url, , theme, dark]) => {
   const light = !dark && (theme === "light" || theme === "image" && document.documentElement.dataset.imageScheme === "light");
-  const scheme = theme === "dynamic" ? "dynamic" : light ? "light" : "dark";
+  const scheme = theme === "dynamic" && !dark ? "dynamic" : light ? "light" : "dark";
   const key = `${scheme}:${url}`;
   if (key === fieldKey) return;
   fieldKey = key;

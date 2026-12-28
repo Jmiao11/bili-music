@@ -64,7 +64,7 @@ function setup(color = "pink", failWrites = false) {
 }
 
 function check(state: ReturnType<typeof setup>, color: string, theme: string) {
-  const variant = theme === "light" ? "light" : "dark";
+  const variant = ["light", "dynamic"].includes(theme) ? "light" : "dark";
   assert.deepEqual(["r", "g", "b"].map(c => Number(state.root.style[`--accent-${c}`])), expected[color][variant]);
   assert.deepEqual(state.options.filter(o => o.checked).map(o => o.value), [color]);
   for (const option of state.options) {
@@ -76,7 +76,7 @@ test("six names map to exact RGB variants in all four themes with safe fallbacks
   const { app } = setup();
   for (const [name, pair] of Object.entries(expected)) {
     for (const theme of ["dark", "light", "image", "dynamic", null, "unknown"]) {
-      assert.deepEqual(Array.from<number>(app.accentChannels(name, theme)), pair[theme === "light" ? "light" : "dark"]);
+      assert.deepEqual(Array.from<number>(app.accentChannels(name, theme)), pair[theme === "light" || theme === "dynamic" ? "light" : "dark"]);
     }
   }
   for (const value of [null, "unknown", "__proto__"]) {

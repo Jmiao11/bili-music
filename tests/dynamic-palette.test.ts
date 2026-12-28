@@ -35,12 +35,6 @@ function image(width: number, height: number, pixel: (x: number, y: number) => n
   }
   return pixels;
 }
-const luminance = (rgb: readonly number[]) => rgb.reduce((sum, value, index) => {
-  const n = value / 255;
-  return sum + (n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][index];
-}, 0);
-const contrast = (a: readonly number[], b: readonly number[]) =>
-  (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
 
 test("RGB to HSL converts primaries, secondary colors and achromatic endpoints", () => {
   for (const [rgb, hsl] of [
@@ -108,66 +102,57 @@ test("muted chromatic artwork preserves OKLCH hue inside the mapping envelope", 
 });
 
 /** 动态主题主界面和播放页的最终像素。 */
-function dynamicField(pixel: (x: number, y: number) => number[], scheme: "main" | "dynamic" = "main") {
+function dynamicField(pixel: (x: number, y: number) => number[]) {
   const pixels = new Uint8ClampedArray(MAIN_FIELD.width * MAIN_FIELD.height * 4);
-  renderCoverField(image(GRID_WIDTH, GRID_HEIGHT, pixel), scheme, pixels, MAIN_FIELD);
+  renderCoverField(image(GRID_WIDTH, GRID_HEIGHT, pixel), "main", pixels, MAIN_FIELD);
   return Array.from({ length: pixels.length / 4 }, (_, i) => {
     const rgb = [...pixels.slice(i * 4, i * 4 + 3)], [lightness, a, b] = rgbToOklab(rgb[0], rgb[1], rgb[2]);
     return { rgb, lightness, a, b, chroma: Math.hypot(a, b), hue: (Math.atan2(b, a) * 180 / Math.PI + 360) % 360 };
   });
 }
 
-const SCHEMES = ["main", "dynamic"] as const;
 const half = (left: number[], right: number[]) => (x: number) => x < GRID_WIDTH / 2 ? left : right;
 
 test("封面左右各有主色时，两边的光保留各自的颜色，任何封面都没有硬边", () => {
-  const { width } = MAIN_FIELD, row = 10 * width, red = [230, 56, 84], blue = [32, 110, 224];
+  const { width } = MAIN_FIELD, red = [230, 56, 84], blue = [32, 110, 224];
   for (const [left, right] of [[red, blue], [blue, red]]) {
-    const field = dynamicField(half(left, right)), near = field[row + 14].hue, far = field[row + width - 15].hue;
-    assert.ok(colors.hueDistance(near, oklch(left).hue) < 32 && colors.hueDistance(far, oklch(right).hue) < 32, `${near} / ${far}`);
-    assert.ok(colors.hueDistance(near, far) >= 55);
+    const field = dynamicField(half(left, right)), near = field[0].hue, far = field[10 * width + width - 1].hue;
+    assert.ok(colors.hueDistance(near, oklch(left).hue) < 25 && colors.hueDistance(far, oklch(right).hue) < 25, `${near} / ${far}`);
   }
-  for (const scheme of SCHEMES) for (const pixel of [half([255, 20, 175], [0, 240, 255]), half([255, 255, 255], [0, 0, 0]), half([227, 36, 89], [245, 245, 245]), half([40, 190, 200], [250, 150, 60])]) {
-    const points = dynamicField(pixel, scheme);
-    points.forEach(({ lightness, a, b, chroma }, i) => {
-      assert.ok(chroma < .16, `${scheme}: ${chroma}`);
+  for (const pixel of [half([255, 20, 175], [0, 240, 255]), half([255, 255, 255], [0, 0, 0]), half([227, 36, 89], [245, 245, 245]), half([40, 190, 200], [250, 150, 60])]) {
+    const points = dynamicField(pixel);
+    points.forEach(({ lightness, a, b }, i) => {
       for (const j of [i % width ? i - 1 : i, i >= width ? i - width : i]) {
-        assert.ok(Math.hypot(lightness - points[j].lightness, a - points[j].a, b - points[j].b) < .016, `${scheme}: ${i} → ${j}`);
+        assert.ok(Math.hypot(lightness - points[j].lightness, a - points[j].a, b - points[j].b) < .016, `${i} → ${j}`);
       }
     });
   }
 });
 
-test("纯色和黑白封面也有光感：光心和暗处拉开，暗处不发黑", () => {
-  for (const pixel of [half([0, 0, 0], [255, 255, 255]), () => [80, 160, 205], () => [250, 200, 40]]) {
-    const levels = dynamicField(pixel).map(({ rgb }) => luminance(rgb));
-    assert.ok(Math.max(...levels) / Math.min(...levels) > 2.2, String(pixel));
-    assert.ok(Math.min(...levels) > .022);
-  }
-});
-
-test("黑白封面用靛蓝到藕紫，零星的肤色和字幕不会把它染成灰褐", () => {
-  const portrait = (x: number, y: number) => x > 16 && x < 19 && y > 6 && y < 17 ? [205, 160, 135] : x < 12 ? [225, 224, 222] : [60, 59, 60];
-  for (const pixel of [half([0, 0, 0], [255, 255, 255]), () => [128, 128, 128], portrait]) for (const scheme of SCHEMES) {
-    for (const { hue, chroma } of dynamicField(pixel, scheme)) assert.ok(hue > 250 && hue < 325 && chroma > .02 && chroma < .08, `${hue} ${chroma}`);
-  }
-});
-
-test("橙、黄、棕封面换成酒红，黄绿换成墨绿，不出现土黄、橄榄和灰褐", () => {
-  for (const scheme of SCHEMES) {
-    for (const rgb of [[250, 120, 30], [250, 200, 40], [255, 255, 0], [120, 90, 60], [200, 160, 110]]) for (const { hue, chroma } of dynamicField(() => rgb, scheme)) {
-      assert.ok(hue > 280 || hue < 30, `${rgb}: ${hue}`);
-      assert.ok(chroma > .03, `${rgb}: ${chroma}`);
+test("任何封面都是近白的底透着淡淡的颜色：不发暗、不刺眼，纯色封面也有两种颜色", () => {
+  for (const color of [[255, 252, 248], [0, 0, 0], [0, 0, 255], [230, 40, 40], [0, 255, 200], [90, 220, 60], [250, 200, 40], [120, 90, 60]]) {
+    for (const field of [dynamicField(() => color), dynamicField(x => x % 9 < 5 ? color : [255 - color[0], color[1], color[2]])]) {
+      assert.ok(field.every(({ lightness, chroma }) => lightness > .885 && lightness < .985 && chroma < .085), String(color));
+      assert.ok(Math.max(...field.map(({ chroma }) => chroma)) > .025, String(color));
+      // 底上留得出近白的地方，不是整片染色。
+      assert.ok(field.filter(({ chroma }) => chroma < .035).length > field.length * .1, String(color));
     }
-    for (const rgb of [[152, 218, 64], [70, 140, 60]]) assert.ok(dynamicField(() => rgb, scheme).every(({ hue }) => hue > 150 && hue < 260), String(rgb));
+    const field = dynamicField(() => color), { width } = MAIN_FIELD;
+    assert.ok(colors.hueDistance(field[0].hue, field[10 * width + width - 1].hue) >= 28, String(color));
   }
 });
 
-test("任何封面的光心都亮得起来，又不超过文字看得清的上限", () => {
-  for (const scheme of SCHEMES) for (const color of [[255, 252, 248], [0, 0, 0], [0, 0, 255], [230, 40, 40], [0, 255, 200], [90, 220, 60], [250, 200, 40]]) {
-    const peak = Math.max(...dynamicField(x => x % 9 < 5 ? color : [255 - color[0], color[1], color[2]], scheme).map(({ rgb }) => luminance(rgb)));
-    assert.ok(peak > .06 && peak < .106, `${scheme} ${color}: ${peak}`);
+test("黑白封面用雾蓝到藕紫，零星的肤色和字幕不会把它染成灰褐", () => {
+  const portrait = (x: number, y: number) => x > 16 && x < 19 && y > 6 && y < 17 ? [205, 160, 135] : x < 12 ? [225, 224, 222] : [60, 59, 60];
+  for (const pixel of [half([0, 0, 0], [255, 255, 255]), () => [128, 128, 128], portrait]) {
+    for (const { hue, chroma } of dynamicField(pixel)) if (chroma > .012) assert.ok(hue > 240 && hue < 335, `${hue} ${chroma}`);
   }
+});
+
+test("黄和黄绿的光更亮，是奶油色而不是卡其", () => {
+  const vivid = (rgb: number[]) => dynamicField(() => rgb).reduce((best, point) => point.chroma > best.chroma ? point : best);
+  for (const rgb of [[250, 200, 40], [255, 255, 0], [120, 110, 40]]) assert.ok(vivid(rgb).lightness > .925, String(rgb));
+  assert.ok(vivid([32, 110, 224]).lightness < .92);
 });
 
 test("OKLab conversion and aspect-preserving sample dimensions are deterministic", () => {

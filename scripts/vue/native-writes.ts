@@ -154,7 +154,7 @@ const allowedWrites:Readonly<Record<string,string>>={
   "ui/app/main-window-ready.ts:startupRoot.dataset.startupComplete = \"true\"": "documentElement 平台、主题与启动属性",
   "ui/mini/window-controller.ts:root.dataset.theme = [\"light\", \"image\", \"dynamic\"].includes(state.theme ?? \"\") ? state.theme ?? \"dark\" : \"dark\"": "documentElement 平台、主题与启动属性",
   "ui/mini/window-controller.ts:root.style.setProperty(\"--ds-accent\", preset?.accent ?? ink)": "迷你窗口根节点强调色令牌",
-  "ui/mini/window-controller.ts:root.style.setProperty(\"--ds-ink\", ink)": "迷你窗口根节点强调色令牌",
+  "ui/mini/window-controller.ts:root.style.setProperty(\"--ds-ink\", state.theme === \"dynamic\" ? \"\" : ink)": "迷你窗口根节点强调色令牌",
   "ui/mini/window-controller.ts:root.style.setProperty(\"--accent-\" + name, String(parseInt(ink.slice(index * 2 + 1, index * 2 + 3), 16)))": "迷你窗口根节点兼容强调色通道"
 };
 function checkNativeWrites(root:string):void {

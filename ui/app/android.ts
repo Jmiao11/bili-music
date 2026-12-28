@@ -12,7 +12,7 @@ function followTheme(): void {
   let shown: boolean | null = null;
   const update = () => {
     const { theme } = store.getState().settings;
-    const light = theme === "light" || theme === "image" && document.documentElement.dataset.imageScheme === "light";
+    const light = theme === "light" || theme === "dynamic" || theme === "image" && document.documentElement.dataset.imageScheme === "light";
     if (light === shown) return;
     shown = light;
     void invoke("set_system_bars", { light }).catch(error => { console.warn("system bars failed:", error); });

@@ -137,7 +137,7 @@ button.ds-chip:active { transform: scale(.92); }
   color: var(--ds-text);
   background: var(--ds-sel);
 }
-:root:is([data-theme="light"], [data-theme="image"][data-image-scheme="light"]) .ds-seg { --ds-sel: var(--ds-floating-base); }
+:root:is([data-theme="light"], [data-theme="dynamic"], [data-theme="image"][data-image-scheme="light"]) .ds-seg { --ds-sel: var(--ds-floating-base); }
 /* 支持锚点定位时，选中底色是一块会滑动的滑块；不支持就直接换底色。 */
 @supports (anchor-scope: --ds-seg) {
   .ds-seg { anchor-scope: --ds-seg; }
@@ -207,6 +207,8 @@ button.ds-chip:active { transform: scale(.92); }
   color: var(--ds-text);
   transition: box-shadow var(--ds-t-fast) var(--ds-ease);
 }
+/* 彩色底上灰色薄层会发脏，动态主题的输入区用半透明白。 */
+:root[data-theme="dynamic"] #app :is(.ds-input, .ds-select):not(:hover, .is-readonly, [aria-expanded="true"], .search-field > input) { background: var(--ds-paper); }
 #app .ds-input:not(.search-field > input):hover, .ds-select:hover, .ds-select[aria-expanded="true"] { background: var(--ds-sel); }
 #app .ds-input:not(.search-field > input):focus-within, :root:not([data-pointer-focus]) #app .ds-select:focus-visible {
   background: var(--ds-hover);
@@ -253,6 +255,8 @@ button.ds-chip:active { transform: scale(.92); }
 :is(.ds-select, .ds-menu-trigger, .player-quality-button)[aria-expanded="true"] svg { transform: rotate(180deg); }
 :root[data-theme="light"] .ds-select,
 :root[data-theme="light"] .ds-input,
+:root[data-theme="dynamic"] .ds-select,
+:root[data-theme="dynamic"] .ds-input,
 :root[data-theme="image"][data-image-scheme="light"] .ds-select,
 :root[data-theme="image"][data-image-scheme="light"] .ds-input,
 :root[data-theme="image"] [data-image-region-scheme="light"] .ds-select,

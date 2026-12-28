@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-type Theme = "dark" | "light" | "dynamic";
+type Theme = "dark" | "light" | "dynamic" | "image";
 type Color = { name: string; value: string | Record<Theme, string> };
 const { color, color: { imageLightOverrides } } = JSON.parse(readFileSync(new URL("../docs/design/system/tokens.json", import.meta.url), "utf8")) as {
   color: { tokens: Color[]; imageLightOverrides: Record<string, string> };
@@ -51,7 +51,7 @@ test("each design color is declared in all five theme scopes", () => {
     const body = blocks.get(selectors.join(",\n"));
     assert.ok(body, selectors.join(", "));
     for (const { name, value } of color.tokens) {
-      const theme = (["dark", "light", "dynamic", "dynamic", "light"] as const)[index];
+      const theme = (["dark", "light", "dynamic", "image", "light"] as const)[index];
       const override = index === 4
         ? imageLightOverrides[name]
         : undefined;

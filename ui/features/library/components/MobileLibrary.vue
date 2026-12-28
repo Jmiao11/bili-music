@@ -24,7 +24,7 @@ const props = defineProps<{
   lists: RootLists;
   shown: boolean;
   loggedIn: boolean;
-  light: boolean;
+  theme: string | null;
   currentBvid: string;
   playing: boolean;
   callbacks: PageCallbacks;
@@ -44,9 +44,10 @@ const length = computed(() => summary.value[1]);
 const field = shallowRef("");
 /** 写成字符串，没变时 Vue 会跳过；写成对象每次更新都会把整张底图重写一遍。 */
 const fieldStyle = computed(() => field.value ? `background-image: url(${field.value})` : undefined);
-watch([cover, () => props.light], async ([url, light]) => {
-  const next = url ? await readCoverField(url, light ? "light" : "dark") : "";
-  if (url === cover.value && light === props.light) field.value = next;
+const scheme = computed(() => props.theme === "dynamic" ? "main" : props.theme === "light" ? "light" : "dark");
+watch([cover, scheme], async ([url, tone]) => {
+  const next = url ? await readCoverField(url, tone) : "";
+  if (url === cover.value && tone === scheme.value) field.value = next;
 }, { immediate: true });
 // 插槽里的内容要跟父组件同步更新。
 const vSync = {};

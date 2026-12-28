@@ -75,7 +75,7 @@
 .theme-preview { --block: rgba(255, 255, 255, .18); }
 .theme-preview--dark { background: #1b1c20; }
 .theme-preview--light { --block: rgba(20, 20, 22, .11); background: #f6f6f5; }
-.theme-preview--dynamic { background: radial-gradient(circle at 78% 20%, #8a3a52, transparent 60%), radial-gradient(circle at 20% 85%, #6b3b1f, transparent 60%), #2a1320; }
+.theme-preview--dynamic { background: radial-gradient(circle at 90% 25%, #ffd0da, transparent 60%), radial-gradient(circle at 10% 5%, #bfdcff, transparent 65%), #f5f4f4; }
 .theme-preview--image { background: linear-gradient(160deg, #a8c0b4, #3f6f62 60%, #1f463e); }
 /* stylelint-enable ds/color, ds/border-radius, ds/radius */
 .theme-preview i { border-radius: var(--ds-space-1); background: var(--block); }
@@ -117,6 +117,7 @@
   & .settings-section-stack { gap: var(--ds-space-5); }
   & .settings-group-title { margin: 0 0 var(--ds-space-2) var(--ds-space-1); }
   & .settings-card { padding: var(--ds-space-1) var(--ds-space-4); border-radius: var(--ds-radius-xl); background: var(--ds-hover); overflow-wrap: anywhere; }
+  :root[data-theme="dynamic"] & :is(.me-settings, .settings-card) { background: var(--ds-paper); }
   & .settings-card:is(.ai-settings, .sync-settings, .settings-about-hero) { padding-block: var(--ds-space-4); }
   & .settings-card .ds-setting-row-control, & .settings-control-inline { max-width: 100%; flex-wrap: wrap; }
   & .settings-card .ds-select { min-width: 0; max-width: 100%; }
