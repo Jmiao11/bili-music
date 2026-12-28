@@ -1,9 +1,14 @@
 <div align="center">
-  <img src="design/app-icon.png" width="104" alt="Bili Music logo" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/banner-dark.svg" />
+    <img src="design/banner-light.svg" width="100%" alt="Bili Music：音乐，不止于屏幕。Music, Beyond the Screen." />
+  </picture>
 
   <h1>Bili Music</h1>
 
-  <p><strong>把哔哩哔哩当作你的曲库。</strong><br />默认以游客身份搜索和在线播放的 B 站音乐桌面播放器。</p>
+  <p><strong>音乐，不止于屏幕。</strong><br /><em>Music, Beyond the Screen.</em></p>
+
+  <p>把哔哩哔哩当作你的曲库。<br />默认以游客身份搜索和在线播放的 B 站音乐桌面播放器。</p>
 
   <p>
     <a href="https://github.com/Jmiao11/bili-music/releases/latest"><img src="https://img.shields.io/github/v/release/Jmiao11/bili-music?style=flat-square&color=FF6596&label=release" alt="Latest release" /></a>

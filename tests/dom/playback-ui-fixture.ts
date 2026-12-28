@@ -16,8 +16,9 @@ async function playbackFixture(options: { displayCounters?: boolean; epoch?: num
   const dispatch = (target: EventTarget, type: string) => target.dispatchEvent(new h.window.Event(type, { bubbles: true, cancelable: true }));
   return { ...h, node, audio, media, scrolls, dispatch };
 }
+/** 测试打包会把组件图片内联成 base64，快照只记类型。 */
 function playbackStructure(element: Element): unknown {
-  return { tag: element.localName, attributes: Object.fromEntries([...element.attributes].filter(attribute => !["value", "checked"].includes(attribute.name)).map(attribute => [attribute.name, attribute.value]).sort(([a], [b]) => a.localeCompare(b))),
+  return { tag: element.localName, attributes: Object.fromEntries([...element.attributes].filter(attribute => !["value", "checked"].includes(attribute.name)).map(attribute => [attribute.name, attribute.value.replace(/^(data:image\/\w+;base64),.+$/s, "$1")]).sort(([a], [b]) => a.localeCompare(b))),
     ...(element instanceof element.ownerDocument.defaultView!.HTMLInputElement ? { value: element.value, checked: element.checked } : {}),
     children: [...element.childNodes].flatMap(node => node.nodeType === 1 ? [playbackStructure(node as Element)] : node.nodeType === 3 && node.textContent?.trim() ? [node.textContent.trim().replace(/\s+/g, " ")] : []) };
 }

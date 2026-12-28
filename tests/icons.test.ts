@@ -16,11 +16,17 @@ function iconOverrides(css: string): string[] {
     || selector.trim() !== ".ui-icon" && /(?:^|[\s>+~(,])(?:svg|\S*\.ui-icon)[^\s>+~]*\s*(?:,|$)/.test(selector) && /(?:^|[;\s])(?:width|height)\s*:/.test(body)).map(([rule]) => rule.trim());
 }
 
-test("图形只写在 icons.ts，品牌标志只写在 BrandMark.vue", () => {
+test("图形只写在 icons.ts", () => {
   // 账号二维码是扫码数据画出来的，不是图标。
-  const allowed: Record<string, number> = { "ui/shared/icons.ts": Infinity, "ui/app/components/Icon.vue": 2, "ui/app/components/BrandMark.vue": 2, "ui/features/account/components/AccountDialog.vue": 2 };
+  const allowed: Record<string, number> = { "ui/shared/icons.ts": Infinity, "ui/app/components/Icon.vue": 2, "ui/features/account/components/AccountDialog.vue": 2 };
   assert.deepEqual(files.filter(file => rawGraphics(read(file)) > (allowed[file] ?? 0)), [], "请把图形加进 ui/shared/icons.ts，再用 <Icon name>");
   for (const sample of ['<svg viewBox="0 0 24 24">', 'h("svg", {})', "h('path')", 'url("data:image/svg+xml,…")']) assert.equal(rawGraphics(sample), 1, sample);
+});
+
+test("样式表不引用本地图片：打包时按原样输出，图片不会进安装包", () => {
+  const local = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "").match(/url\(\s*["']?(?!data:|#)[^)]*\)/g) ?? [];
+  assert.deepEqual(files.filter(file => file.endsWith(".css")).flatMap(file => local(read(file)).map(rule => `${file}: ${rule}`)), []);
+  assert.equal(local('.a { background: url("../b.webp") }').length, 1);
 });
 
 test("样式不改图标的线条和填充，大小只走 --icon-size", () => {

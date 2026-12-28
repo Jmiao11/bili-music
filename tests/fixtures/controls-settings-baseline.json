@@ -5024,22 +5024,14 @@
                                         },
                                         "children": [
                                           {
-                                            "tag": "svg",
+                                            "tag": "img",
                                             "attributes": {
-                                              "aria-hidden": "true",
+                                              "alt": "",
                                               "class": "brand-logo",
-                                              "fill": "currentColor",
-                                              "viewBox": "0 0 24 24"
+                                              "draggable": "false",
+                                              "src": "data:image/webp;base64"
                                             },
-                                            "children": [
-                                              {
-                                                "tag": "path",
-                                                "attributes": {
-                                                  "d": "M3 9h2v6H3zm4-4h2v14H7zm4-3h2v20h-2zm4 4h2v12h-2zm4 3h2v6h-2z"
-                                                },
-                                                "children": []
-                                              }
-                                            ]
+                                            "children": []
                                           }
                                         ]
                                       },

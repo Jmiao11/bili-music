@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/** 品牌标志。单独放，不跟图标一起换。 */
+/** 品牌标志。图片来自 design/app-icon.png，单独放，不跟图标一起换。样式表按原样输出，不能用 CSS 背景引用。 */
 </script>
 <template>
-  <svg class="brand-logo" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9h2v6H3zm4-4h2v14H7zm4-3h2v20h-2zm4 4h2v12h-2zm4 3h2v6h-2z" /></svg>
+  <img class="brand-logo" src="./brand.webp" alt="" draggable="false" />
 </template>
