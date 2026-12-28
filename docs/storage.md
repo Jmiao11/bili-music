@@ -1,14 +1,20 @@
 # 存储层规则
 
+## 资料目录
+
+桌面正式版的资料目录由 `src/lib.rs` 的 `user_data_base` 和 `src-tauri/src/library.rs` 的 `library_root` 决定。Windows 使用 `%APPDATA%/bili-music/`，macOS 使用 `~/Library/Application Support/bili-music/`。桌面调试版使用仓库根目录的 `.local-data/`。界面偏好保存在应用源的 `localStorage`，桌面应用标识为 `com.bili.music`。
+
+安卓使用各自应用私有的 `files/bili-music/`。旧测试版和 `io.github.jmiao11.music` 的资料互相独立。迁移时先在旧版「我的 → 数据与隐私」导出 ZIP，再到新版导入。导入会覆盖新版已有资料，操作前先备份。
+
 ## Windows 安装版与免安装版
 
-两版共用 `%APPDATA%\bili-music`。卸载默认保留此目录。勾选「删除应用数据」时，模板先清理应用 ID 目录，`installer-hooks.nsh` 再单独询问是否删除共享资料，默认选「否」。更新、静默和被动卸载均保留共享资料。
+两版共用上述资料目录。卸载默认保留此目录。勾选「删除应用数据」时，模板先清理应用 ID 目录，`installer-hooks.nsh` 再单独询问是否删除共享资料，默认选「否」。更新、静默和被动卸载均保留共享资料。
 
 桌面正式版优先使用程序旁的 `cookies.txt` 和 yt-dlp，缺哪个就去资料目录找哪个。两处都缺时，安装版提示资料目录，免安装版提示程序目录。`YT_DLP_PATH` 优先级最高，相对路径仍以程序目录为准。
 
 [应用内更新](design/updates.md#windows-安装与升级)下载的安装包只留在内存。确认安装后，插件将已验签的内容写入系统临时目录并启动，不写入资料目录或备份。
 
-## 收藏与歌单的按需 v2（C1）
+## 收藏与歌单的按需 v2
 
 `favorites.json` / `playlists.json` 分别支持 v1、v2；共用 `VERSION` 不变，播放状态的独立升级见下节。v1 只在内存转成 `LibraryEntry`，读取或无效操作不写回。每次真实修改按内容选择格式：没有合集写 v1 的原视频数组；含合集写 v2，歌单文件的所有 items 统一使用带类型条目。删除最后一个合集后可写回 v1，原保护备份仍保留。
 
@@ -16,19 +22,17 @@
 - 视频条目：`{kind:"video",entryId:"video:<小写BV>",video:TrackSnapshot}`；v1 不保存 entryId，按 BV 推导。
 - 合集条目：`{kind:"collection",entryId:<UUID>,collectionId,anchorBvid,title,thumbnailUrl,videoCount,addedAt,snapshot:{fetchedAt,items:TrackSnapshot[]},sourceStatus:"active"|"invalid"}`。
 - 歌单可选来源字段 `source`：从 B 站公开收藏夹导入时保存 `{kind:"bili-fav",mediaId,url,importedAt}`；手动新建或旧版歌单不含该字段。`playlists.json` 版本号不变，旧文件照常读取，无 `source` 的歌单行为不变；改名、加歌、删歌、排序与备份导出/导入均保留 `source`。注意：v1.1.0 能读取含 `source` 的文件，但回写时会丢掉这个字段。
-- 歌单可选关联来源字段 `linkedSource`（8a-2）：关联 B 站收藏夹（公开/私密）、UP 主合集/系列或稍后再看时保存 `{linkId,kind,mediaId?,targetMid?,collectionId?,accountMid?,isPrivate,url?,sourceTitle?,linkedAt,lastRefreshedAt?,sourceTracks?,trackDecisions?}`，空时省略序列化；不含合集条目时继续写 v1，旧客户端可忽略该字段并当作普通歌单读取（回写可能丢失关联信息）。仅完整且可信的来源快照才允许标记 `sourceTracks` 为 `removed`；用户主动移除记录持久 `trackDecisions="excluded"`，手动加入记录 `manual`，同步与合并规则见[云同步设计说明](design/sync.md)。备份导入 `prepare_sync_import` 保留 `linkedSource` 并按导入时钟重建 `@link`、`seen`、`decision` 时间键。
+- 歌单可选关联来源字段 `linkedSource`：关联 B 站收藏夹（公开/私密）、UP 主合集/系列或稍后再看时保存 `{linkId,kind,mediaId?,targetMid?,collectionId?,accountMid?,isPrivate,url?,sourceTitle?,linkedAt,lastRefreshedAt?,sourceTracks?,trackDecisions?}`，空时省略序列化；不含合集条目时继续写 v1，旧客户端可忽略该字段并当作普通歌单读取（回写可能丢失关联信息）。仅完整且可信的来源快照才允许标记 `sourceTracks` 为 `removed`；用户主动移除记录持久 `trackDecisions="excluded"`，手动加入记录 `manual`，同步与合并规则见[云同步设计说明](design/sync.md)。备份导入 `prepare_sync_import` 保留 `linkedSource` 并按导入时钟重建 `@link`、`seen`、`decision` 时间键。
 - 去重键分别为 `video:<小写BV>` / `collection:<id>`；同一视频单独存在与出现在合集快照中互不影响。合集在收藏与每个歌单中独立保存 entryId、加入时间和最近完整快照，不新增独立快照文件。
 - 快照须非空、成员 BV 有效且不重复、计数一致。刷新只替换相同合集 id 的存活 entryId，保留原加入时间；删除后重加取得新 UUID，旧结果不能恢复原引用。合集缩减为一个视频仍可更新。
 
 第一次把现有 v1 文件写成 v2 前，在同一次存储锁中逐字节备份为同目录的 `favorites.v1.bak.json` / `playlists.v1.bak.json`。使用 create-new 与同步写入，已有有效 v1 备份不覆盖；不存在原文件时不伪造保护备份。创建、读取或校验备份失败均停止升级，原文件不写入。已有残缺文件不能冒充备份，目录及符号链接不作为有效备份文件。随后仍走既有原子写入。
 
-ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白名单，保护备份、写入残留和可重新获取的缓存都不导出；导入先完整预检 v1/v2，写入含合集的 v2 前同样保护现有 v1。v1 与含合集 v2 保留输入原始字节；没有合集的 v2 在导入时按需降为 v1。写入失败沿用既有整体回滚，已创建的保护备份保留。旧程序（对照 `9bc3ec8`）读取 v2 会报版本或结构错误，读取失败使写操作退出；升级前应先导出备份，不承诺旧版直接读取新资料库。
+ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白名单，保护备份、写入残留和可重新获取的缓存都不导出；导入先完整预检 v1/v2，写入含合集的 v2 前同样保护现有 v1。导入收藏、歌单和听歌记录时按[同步恢复规则](design/sync.md#备份导入与分阶段提交)更新时间与墓碑。没有合集的 v2 按需降为 v1。写入失败沿用既有整体回滚，已创建的保护备份保留。不支持合集的旧程序读取 v2 会报版本或结构错误，读取失败使写操作退出；升级前应先导出备份，不承诺旧版直接读取新资料库。
 
-打开合集先显示当前引用的快照并显式刷新，使用 V2 独立无 cookie、8 秒详情客户端。同 id 的前端并发请求共享一个 Promise；首屏强制绕过旧内存缓存，后续分页使用本次完整内存列表。不轮询全库、不自动换成员探测；风控直接报错。成员失效、详情缺失旧合集或网络失败只表示「来源无法校验」，保留快照与日期，用户可明确选择另一快照成员重试；详情接口不能证明合集整体删除时不持久标失效。已有明确的 invalid 状态显示「合集来源已失效」，仍保留可逐个尝试播放的成员。
+[合集刷新与失效](design/collections.md#刷新与失效)不改变既有播放队列。首屏强制绕过旧内存缓存，后续分页使用本次完整列表。AI 偏好与失效视频清理只读取普通视频，不把合集锚点当成独立资料库视频。
 
-刷新不改变既有播放队列；C2 整体播放资料库包含合集父条目，从展开视图播放仍使用普通 BV 列表。AI 偏好与失效视频清理只读取普通视频，不把合集锚点当成独立资料库视频。
-
-## 播放状态的按需 v2（C2）
+## 播放状态的按需 v2
 
 `playback-state.json` 仅在 queue 含合集父条目时写 v2；否则写原 v1 字段，不保存 entryId 或 traversal。v1 读取不写回。v2 的 collection 保存独立完整快照、memberIndex、剩余成员、配额计数、已计数音频身份和历史回放成员；traversal 保存顶层随机轮次、entryId/BV/CID 历史、分P轮次及随机/循环模式。恢复冻结列表与游标，不为恢复请求新列表。
 
@@ -95,20 +99,10 @@ ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白�
 - 快捷键写入释放存储锁后才调用系统快捷键重载，避免重载读取配置时重入。
 - purge 在同一令牌下处理收藏、歌单和失效标记，保留原执行顺序和失败边界：第二个文件写入失败时，第一个文件的更新不回滚。
 
-## 云同步时间记录、元数据与多文件分阶段提交（SY-1a）
+## 云同步元数据与分阶段提交
 
-- `favorites.json`、`playlists.json` 与 `play-history.json` 的 `VERSION` 不变（收藏与歌单仍按内容选择 1 或 2），新增可选字段并在为空时省略序列化：
-  - `times: Record<string, number>`：键 → 毫秒级混合时钟时间戳（收藏、歌单及播放历史均支持）；
-  - `positions: Record<string, string>`（收藏与歌单）：条目或歌单键 → 分数索引位置键 `pos`（可按字典序比较的 ASCII 字符串）；列表按 `(pos, 条目键/歌单ID)` 排序写出。
-- 时间键与位置键规范：
-  - 收藏：`fav/<条目键>`（存在/内容）、`fav/<条目键>/@pos`（位置键时间）；`positions` 键为 `<条目键>`；
-  - 歌单：`pl/<id>`（存在）、`pl/<id>/@name`（名称）、`pl/<id>/@source`（来源）、`pl/<id>/@pos`（歌单位置键时间）、`pl/<id>/item/<条目键>`（歌单内条目）、`pl/<id>/item/<条目键>/@pos`（歌单内条目位置键时间）；`positions` 键为 `pl/<id>` 与 `pl/<id>/item/<条目键>`；
-  - 听歌记录：`hist/@clearedAt`（清空播放历史时间键）；单条删除写墓碑 `hist/video:<小写BV>`，撤销和导入在 `times` 用同名键记录恢复时间，见[合并规则](design/sync.md)。
-  - 条目键沿用现有稳定键：`video:<小写BV>`、`collection:<id>`（二者为不同类型条目，不做跨类型去重）。
-- 时间戳校验与规范化：
-  - 有效时间：13 位十进制毫秒，范围 `[2015-01-01, 2100-01-01)`（具名常量 `MIN_VALID_TS_MS` / `MAX_VALID_TS_MS`）；
-  - 可识别旧格式：14 位 `YYYYMMDDHHmmss` 按 UTC+8 换算为毫秒并在读取时规范化（于下次正常保存写回）；
-  - 其他一切超范围或非数字字符串均视为无效时间：在合并中视为最旧（永不胜出）、在排序中置后、不得推高 `clock`。
+时间键 `times`、位置键 `positions` 及旧时间戳的规范化见[云同步数据模型](design/sync.md#数据模型时间戳规范与每条目位置键)。
+
 - 兼容与降级影响：
   - 旧文件无 `times` / `positions` 时，存在键按条目的 `addedAt` / `createdAt` 兜底，`@name` / `@source` 按歌单 `createdAt` 兜底，位置键按现有数组顺序确定性生成（`@pos` 时间按存在时间兜底）；
   - **v1.1.0 能正常读取含 `times` / `positions` 的新文件，但回写时会丢掉这些字段**。降级使用后再升级时，这些条目的修改时间将退回到 `addedAt` / `createdAt`，位置键将按数组顺序重新生成。
@@ -157,7 +151,7 @@ ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白�
 
 安卓播放已缓存的多 P 视频时，先按 CID 播放，出声后再用游客身份刷新分 P 列表。若明确点选的 CID 不在旧列表，先查最新列表，不按旧页码猜测。刷新后按 CID 重定位当前页和随机轮次，不中断声音或重置进度。已从线上删除但仍有缓存的分 P 保留在列表末尾。断网或列表不完整时保留旧表，遇到风控立即停下。
 
-Q-2 的音频缓存/响度测量用 `BV:CID:音轨ID` 区分实际 AAC 轨，旧项保留但不复用。缓存 version 1 索引的每条音频可带平台综合响度 `measuredLufs`，旧记录缺少时仍可播放。可选 `qualityMemos` 保存 `BV:CID:请求档位 → {audioId, recordedAt}`，有效期7天；损坏备忘视为缺失，清空缓存同时清空备忘。写入复用既有索引原子写入，并与当前 resolve 身份互斥；完整规则见 [音质设计](design/audio-quality.md)。
+音频缓存和响度测量用 `BV:CID:音轨ID` 区分实际 AAC 轨，旧项保留但不复用。缓存 version 1 索引的每条音频可带平台综合响度 `measuredLufs`，旧记录缺少时仍可播放。可选 `qualityMemos` 保存 `BV:CID:请求档位 → {audioId, recordedAt}`，有效期7天；损坏备忘视为缺失，清空缓存同时清空备忘。写入复用既有索引原子写入，并与当前 resolve 身份互斥；完整规则见 [音质设计](design/audio-quality.md)。
 
 直接文件 I/O 的生产例外按文件与函数固定，不能使用通配符：
 

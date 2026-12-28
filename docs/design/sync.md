@@ -1,24 +1,21 @@
-# 云同步设计说明
+# WebDAV 云同步
 
-## 1. 范围与分批规划
+电脑和安卓共用 `src-tauri/src/library/sync/`。`merge.rs` 与 `pos.rs` 负责纯数据合并和排序，`webdav.rs` 负责传输，`run.rs` 执行同步，`scheduler.rs` 调度自动同步。多文件写入和恢复见[存储规则](../storage.md#云同步元数据与分阶段提交)。
 
-- **SY-1a（本批，纯数据层）**：修改时间字段（`times`）、每条目分数索引位置键（`positions`）、时间戳校验与 14 位旧格式规范化、`sync-meta.json`（混合时钟 `clock`、删除墓碑 `tombstones`、`lastSyncedAt`）、全部修改入口记录（含听歌记录单条删除与清空时间键）、纯函数合并与位置键算法（`src-tauri/src/library/sync/merge.rs`、`pos.rs`）、多文件分阶段提交与崩溃恢复（`src-tauri/src/storage.rs`）、备份导入刷新与差量墓碑语义。不联网、不新增依赖、不写界面与 IPC 命令；`merge.rs` 与 `pos.rs` 不依赖 Tauri、文件系统或桌面专有库，供后续 Android 复用。
-- **SY-1b（传输与调度，已实现手动同步）**：WebDAV 客户端、同步配置与凭据存储、连接测试、手动拉取/合并/清理/上传调度，向前端暴露只读状态与触发命令，并替换前端对时间戳的直接解析。
-- **SY-2（自动同步）**：在已有手动同步和设置页基础上，增加自动调度、请求预算、错误退避和退出前补同步。界面接入使用第 14 节的 IPC 契约。
-
-## 2. 数据模型、时间戳规范与每条目位置键
+## 数据模型、时间戳规范与每条目位置键
 
 1. `favorites.json`、`playlists.json` 与 `play-history.json` 保持 `VERSION`（收藏与歌单为 1 或 2，播放历史为 1）不变，新增可选 `times`（时间键 → 毫秒 `u64`）与 `positions`（收藏与歌单的条目/歌单键 → 分数索引字符串 `pos`），空时不序列化。
 2. 时间键格式：
    - 收藏：`fav/<entryKey>`、`fav/<entryKey>/@pos`
    - 歌单：`pl/<id>`、`pl/<id>/@name`、`pl/<id>/@source`、`pl/<id>/@link`、`pl/<id>/link/<linkId>/{seen,decision}/<entryKey>`、`pl/<id>/@pos`、`pl/<id>/item/<entryKey>`、`pl/<id>/item/<entryKey>/@pos`
    - 听歌记录：`hist/@clearedAt`（清空时间）；单条删除的墓碑和撤销、导入的恢复时间均用 `hist/video:<小写BV>`，分别存在同步元数据的 `tombstones` 和听歌记录的 `times` 中
+   - `positions` 中，收藏用 `<entryKey>`，歌单用 `pl/<id>`，歌单内条目用 `pl/<id>/item/<entryKey>`。
    - 条目稳定键：`video:<小写BV>`、`collection:<id>`。
 3. **时间戳校验与规范化（`parse_timestamp_ms` / `validate_ts_ms`）**：
    - 有效时间：13 位十进制毫秒，范围 `[2015-01-01T00:00:00Z, 2100-01-01T00:00:00Z)`（具名常量 `MIN_VALID_TS_MS = 1_420_070_400_000`、`MAX_VALID_TS_MS = 4_102_444_800_000`）；
    - 14 位 `YYYYMMDDHHmmss`：按 UTC+8 换算为毫秒并校范围，读取数据文件时在内存规范化为 13 位毫秒并在下次正常保存写回；
    - 其他格式或超范围值一律视为无效：不推高 `clock`、合并时视为最旧（永不胜出）、排序中置后。
-4. **混合时钟**：系统时间在有效范围内时取 `max(now_ms, valid_clock + 1)` 并写回 `sync-meta.json` 的 `clock`。系统时间越界时沿有效时钟递增。没有有效基线又无法取得有效时间，或时钟递增将越界时，停止本次分阶段提交并提示检查时间。合并远端状态后将 `clock` 推进至 `max(local_clock, max_timestamp_in_state(merged))`。即使对端设备时钟超前（如快 1 小时），同步后本机接下来的任何修改或删除仍会严格大于对端时间戳并胜出。
+4. **混合时钟**：系统时间在有效范围内时取 `max(now_ms, valid_clock + 1)` 并写回 `sync-meta.json` 的 `clock`。系统时间越界时沿有效时钟递增。没有有效基线又无法取得有效时间，或时钟递增将越界时，停止本次分阶段提交并提示检查时间。合并远端状态后将 `clock` 推进至本地时钟、远端时钟和合并状态中最大有效时间戳的最大值。即使对端设备时钟超前（如快 1 小时），同步后本机接下来的任何修改或删除仍会严格大于对端时间戳并胜出。
 5. **每条目分数索引位置键（`pos.rs`）**：
    - 列表顺序固定按 `(pos, 条目键/歌单ID)` 升序写出，使界面显示与原本地行为完全一致；
    - 读取时丢弃空串、全零或含非 ASCII 字母数字的位置值，按缺少该位置处理。其余位置和条目保留。
@@ -30,14 +27,14 @@
    - **旧文件兼容**：缺少 `positions` 时，按现有数组顺序确定性调用 `generate_initial_positions(n)`，时间按存在时间兜底，任意设备上对同一旧文件生成完全相同的隐式位置。
 6. 删除操作写入 `{key, at}` 到 `sync-meta.json` 的 `tombstones`，同时从 `times`（及 `positions`）中删除对应键（删除歌单时一并移除 `pl/<id>` 与所有 `pl/<id>/*` 时间键及位置键）。
 
-## 3. 条目身份与跨类型不合并原则
+## 条目身份与跨类型不合并原则
 
 - **合集条目（`collection:<id>`）与单视频条目（`video:<bvid>`）是两种不同的条目**，在键空间与合并流程中绝不做跨类型去重：
   - 单视频条目代表用户明确收藏或加入歌单的独立曲目；
   - 合集条目代表含多成员快照、独立刷新状态（`sourceStatus`）与来源 ID（`collectionId`）的合集引用；
   - 同一视频 BV 号完全可能同时以单曲形式和某个合集内成员（或锚点）形式共存于同一收藏或歌单中，各自独立增删、排序、播放与失效清理，互不覆盖。
 
-## 4. 对称合并核心与独立前置/后置步骤
+## 对称合并核心与独立前置/后置步骤
 
 纯函数接口位于 `src-tauri/src/library/sync/merge.rs`：
 
@@ -49,7 +46,7 @@
    - **e. 每条目位置键**：每个条目/歌单的 `pos` 与其它字段一样按各自 `@pos` 时间键独立取较新者（同时间按规则 b），最终结果按 `(pos, 稳定键)` 升序排序输出；
    - **f. 听歌记录（`merge_history`）** 按小写 BV 对齐。用播放时间与恢复时间中的较晚者对比单条墓碑和清空时间，删除时间相同或更晚就删除。遇到不同恢复时间，保留最近一次操作对应的记录，避免旧副本覆盖恢复的内容。没有恢复键或恢复时间相同时，播放次数取最大值，其他字段跟随较新的实际播放，同刻比较不含次数的规范化 JSON。显示和排序仍用真实 `lastPlayedAt`，同刻按 BV 升序，只保留前 200 条。再次播放、删除或淘汰条目时移除对应恢复键。
    - 合并结果中不会出现重复稳定键或重复 `entryId`（同 `collection:<id>` 对齐二选一；不同稳定键若意外碰撞同一 `entryId` 则确定性消歧）。
-   - **g. 关联来源与持久排除（8a-2）**：按 `pl/<id>/@link` 合并关联态（时间较大胜，同刻解除 `None` 优先，再按规范 JSON 决胜）；同 `linkId` 合并时 `lastRefreshedAt` 取有效时间戳最大值，`sourceTracks`（`seen/<key>`，同刻 `active` 胜）与 `trackDecisions`（`decision/<key>`，同刻 `excluded` 胜）均按并集逐键取最大且缺值不投票。合并后凡 `trackDecisions[k] == excluded` 的条目一律从歌单 `items` 与 `positions` 中过滤移除，避免另一台离线设备并发刷新复活已排除曲目；该排除记录保存在歌单内而非 `sync-meta.json` 墓碑中，不受 180 天墓碑清理影响。
+   - **g. 关联来源与持久排除**：按 `pl/<id>/@link` 合并关联态（时间较大胜，同刻解除 `None` 优先，再按规范 JSON 决胜）；同 `linkId` 合并时 `lastRefreshedAt` 取有效时间戳最大值，`sourceTracks`（`seen/<key>`，同刻 `active` 胜）与 `trackDecisions`（`decision/<key>`，同刻 `excluded` 胜）均按并集逐键取最大且缺值不投票。合并后凡 `trackDecisions[k] == excluded` 的条目一律从歌单 `items` 与 `positions` 中过滤移除，避免另一台离线设备并发刷新复活已排除曲目；该排除记录保存在歌单内而非 `sync-meta.json` 墓碑中，不受 180 天墓碑清理影响。
 
 2. **不推断删除**：本地删除必写墓碑。远端缺少条目而没有墓碑时一律保留，不论上次同步是多久以前；远端有而本地没有的条目视为其他设备新增。
 
@@ -57,7 +54,7 @@
    - `last_synced_at` 为 `None` 或时间无效时不清理；
    - 仅移除同时满足 `at < now_ms - 180 天` 且 `at <= lastSyncedAt` 的墓碑。
 
-## 5. 代数性质与前提条件
+## 代数性质与前提条件
 
 对称合并核心 `merge` 已通过固定随机种子 60 组合成数据与 3 设备收敛测试验证：
 
@@ -71,44 +68,27 @@
 2. 清理步骤（`prune_tombstones`）绝不放入对称核心 `merge` 内；
 3. 同 ID 歌单来自同一创建事件（共享 `createdAt`）；
 4. 听歌记录的 `count` 在正常因果历史中随 `lastPlayedAt` 单调递增（若离线三端在清空线两侧人为构造出“旧记录比新记录播放次数更高”的非因果状态，跨 `hist/@clearedAt` 三方合并顺序可能影响最终 `count`）；
-5. **`lastSyncedAt` 只能在远端上传成功后才更新（SY-1b 必须遵守）**：若先更新 `lastSyncedAt` 但上传失败，墓碑可能在其他设备看到之前就被清理。
+5. **`lastSyncedAt` 只在上传成功或确认远端内容等价后更新**：若先更新 `lastSyncedAt` 但上传失败，墓碑可能在其他设备看到之前就被清理。
 
-## 6. 备份导入与分阶段提交
+## 备份导入与分阶段提交
 
 - 导入备份恢复资料库时，在同一次 `StorageGuard` 临界区内：
   - 将备份中的条目与歌单字段刷新为新混合时钟时间，按备份顺序分配递增 `pos` 与 `@pos` 时间，并仅移除这些键的墓碑；
   - 对导入前存在但备份中没有的条目与歌单写入删除墓碑；
   - 撤销删除和导入听歌记录时清除相应本地墓碑并记录恢复时间，保留真实播放时间和次数。旧客户端仍能读取文件，但忽略恢复键，可能按旧播放时间再次删除恢复的记录，回写也可能丢掉该键。
   - 与本次导入无关的其他墓碑保持原样。
-- 多文件提交与备份导入共用 [存储层的分阶段提交与恢复规则](../storage.md#云同步时间记录元数据与多文件分阶段提交sy-1a)。
+- 多文件提交与备份导入共用 [存储层的分阶段提交与恢复规则](../storage.md#云同步元数据与分阶段提交)。
 
-## 7. SY-1b 必须遵守的约定
+## 凭据存储接口
 
-以下约定已在 SY-1b 实现中落实（实现细节见第 8–13 节）：
-
-1. 上传远端成功后才能写入新的 `lastSyncedAt`；失败保持旧值不变；
-2. 合并结果写回本地 `favorites.json`、`playlists.json`、`play-history.json` 与 `sync-meta.json` 时，必须先更新 `clock >= max_timestamp_in_state(merged)`，并通过 `storage::staged_commit` 原子落盘；
-3. 墓碑清理只能在同步完成且已安全持新 `lastSyncedAt` 时执行；
-4. 前端不得再直接用 `Number()` 或 `new Date()` 解析原始时间戳字符串；SY-1b 已统一改用 `ui/shared/timestamp.ts` 的规范化毫秒值，并在无效时间时显示 `—`（见第 13 节）。
-
-## 8. 凭据存储接口
-
-凭据存取定义在 `src-tauri/src/library/sync/credentials.rs`，由 `CredentialStore` trait 统一抽象：
-
-```rust
-pub(crate) trait CredentialStore: Send + Sync {
-    fn get_password(&self, account: &str) -> Result<Option<String>, String>;
-    fn set_password(&self, account: &str, password: &str) -> Result<(), String>;
-    fn delete_password(&self, account: &str) -> Result<(), String>;
-}
-```
+平台实现遵循 [`CredentialStore`](../../src-tauri/src/library/sync/credentials.rs)。
 
 - **桌面端 `KeyringCredentialStore`**：使用 `keyring`，服务名固定为 `"bili-music-webdav"`；条目按“服务名 + 账号标识”区分，账号标识由 WebDAV 地址的主机名（带非默认端口时含端口）与用户名拼接而成，因此不同服务器、不同用户的密码互不覆盖。Windows 写入凭据管理器，macOS 写入系统钥匙串。读取到 `NoEntry` 视为未保存，删除不存在的条目视为成功。
 - **测试用 `MemoryCredentialStore`**（`#[cfg(test)]`）：以 `Mutex<HashMap>` 在内存中模拟同一接口，测试不触碰系统钥匙串。
 - **安卓端**复用[登录凭据](../storage.md#登录凭据)的 `AccountVault` 和 Android Keystore。按电脑版的账号标识计算 SHA-256 摘要，每个账号有独立的 `no_backup/webdav-<摘要>.bin` 和密钥，与登录凭据分开。只有界面进程可以读写，清除凭据时一起删除当前文件和密钥。
-- 密码只经命令参数传入、经钥匙串读写：**不写入 `sync-config.json` 或任何数据目录文件，不进入日志与错误文案，不回传前端**。前端只能读到 `hasPassword` 布尔值；测试连接允许传入尚未保存的密码。清除凭据会同时删除钥匙串条目与 `sync-config.json`，不会删除远端同步文件。
+- 密码只经命令参数传入，由平台凭据存储保护。**明文密码不写入配置或资料文件，不进入日志与错误文案，不回传前端**。前端只能读到 `hasPassword` 布尔值；测试连接允许传入尚未保存的密码。清除凭据会同时删除钥匙串条目与 `sync-config.json`，不会删除远端同步文件。
 
-## 9. 同步配置与导出备份排除
+## 同步配置与导出备份排除
 
 `sync-config.json`（`SYNC_CONFIG_FILE`）版本为 1，保存 `url`、`remoteDir`、`username`、`deviceId`、`accountId`、`remoteEtag`、`remoteLastModified`、`remoteSize`、`lastResult`（`idle` / `ok` / `error`）、`lastError`、`autoSync` 和 `checkIntervalMinutes`。旧配置缺少两个自动同步字段时分别采用 `true` 和 `10`，检查间隔仅接受 5、10、30 分钟。
 
@@ -118,7 +98,7 @@ pub(crate) trait CredentialStore: Send + Sync {
 - **损坏配置报错不覆盖**：版本不是 1、`deviceId` 不是合法 UUID、字段无法反序列化（含未知字段）或 `accountId` 与当前地址/目录/用户名不一致时，读取返回“WebDAV 同步配置损坏或版本不受支持。”，保存流程同样中止，不会用默认值覆盖坏文件。
 - **备份排除**：导出备份跳过 `sync-config.json*`、`bili-music-sync.json` 与 `sync-meta.json`；导入备份不会恢复这些运行时同步文件，因此备份中不含密码、远端游标或同步历史。
 
-## 10. WebDAV 客户端
+## WebDAV 客户端
 
 客户端封装在 `src-tauri/src/library/sync/webdav.rs`，基于 `reqwest`，使用 Basic Auth：
 
@@ -135,7 +115,7 @@ pub(crate) trait CredentialStore: Send + Sync {
 - **XML 解析**：不依赖命名空间前缀与标签大小写——取标签名最后一个 `:` 之后的本地名并做大小写不敏感比较；ETag 值解码 HTML 实体。
 - **错误脱敏**：错误文案只包含通用描述与 HTTP 状态码，不拼接响应体、完整 URL、用户名或密码；超时与连接失败分别给出固定文案。写入游标前还会剔除包含密码的 ETag / Last-Modified 值。
 
-## 11. 同步文件格式
+## 同步文件格式
 
 远端文件固定为 `bili-music-sync.json`（`REMOTE_SYNC_FILE`），内容由 `SyncBundle` 序列化：
 
@@ -158,9 +138,9 @@ pub(crate) trait CredentialStore: Send + Sync {
 - **解码上限 8 MB**：先检查字节长度，再校验 `format` 与 `version`，并要求内嵌的收藏、歌单与播放历史均为受支持版本；任一不符即报错，不接纳该远端文件。
 - `states_equivalent` 用规范化 JSON 比较快照、对墓碑排序后比较，用于判断合并结果是否与远端完全一致。
 
-## 12. 手动立即同步流程
+## 手动立即同步流程
 
-`sync_now` 命令调用 `run::sync_at`，以静态 `SYNC_LOCK`（`tokio::sync::Mutex<()>`）互斥：使用 `try_lock`，已有同步在运行时立即返回“正在同步，请稍后再试。”，不排队。开始前在存储锁内读取 `sync-config.json`、从钥匙串取密码并构建客户端；未配置或密码缺失直接报错。
+`sync_now` 命令调用 `run::sync_at`，以静态 `SYNC_LOCK`（`tokio::sync::Mutex<()>`）互斥：使用 `try_lock`，已有同步在运行时立即返回“正在同步，请稍后再试。”，不排队。开始前在存储锁内读取 `sync-config.json`、从平台凭据存储取密码并构建客户端；未配置或密码缺失直接报错。
 
 安卓手动、自动同步都只由界面进程发起。取得同步锁后先[归并播放日志](../storage.md#安卓播放进程的文件)，归并失败则停止同步。日志游标与播放记录一起落盘，进程被杀或上传中断后可以重新同步，不重复加次数。
 
@@ -174,7 +154,7 @@ pub(crate) trait CredentialStore: Send + Sync {
 
 **墓碑过期后的复活**：墓碑在符合清理条件时于 180 天后清除。离线超过 180 天的设备再次同步时，仍存于该设备上的已删除条目会重新出现，需要再删一次；为避免误删，不按缺失推断删除。远端文件不存在，或服务未返回 ETag（例如坚果云）时规则相同。
 
-## 13. 前端时间戳规范化
+## 前端时间戳规范化
 
 `ui/shared/timestamp.ts` 提供统一的时间戳解析与显示函数，规则与 Rust 侧 `parse_timestamp_ms` / `validate_ts_ms` 对齐：
 
@@ -182,15 +162,9 @@ pub(crate) trait CredentialStore: Send + Sync {
 - `compareTimestampsDesc`：降序比较，无效时间排在最后；
 - `formatLocalDateTime` / `formatLocalDate`：按本地时区格式化，无效时间显示 `—`。
 
-SY-1b 已用该模块替换以下直接解析点：
+最近播放、合集和曲目列表都使用这个模块，不直接用 `new Date()` 或 `Number()` 解析原始字符串。
 
-- `ui/features/recent/recent-state.ts` 的排序比较与 `formatPlayedAt` 展示（2 处）；
-- `ui/features/collections/components/CollectionToolbar.vue` 的合集日期；
-- `ui/features/tracks/components/TrackRow.vue` 的日期列。
-
-无效时间在列表排序中置后、在界面上显示 `—`，不再出现 `Invalid Date` 或把原始字符串直接交给 `new Date()` / `Number()`。
-
-## 14. SY-2 自动同步与前端契约
+## 自动同步与前端契约
 
 安卓启动或回到前台 15 秒后同步一次，资料变化后防抖 30 秒，直接 GET 合并，无定时轮询。切到后台不再发起新一轮自动同步，已经发起的可以完成。配置中的检查间隔保留，安卓不显示。手动同步失败时，若播放日志或云端资料已写入本地，也会通知界面刷新。
 
@@ -222,7 +196,7 @@ SY-1b 已用该模块替换以下直接解析点：
 | `hasPendingChanges` | 本地有效 `clock` 是否大于 `lastSyncedAt`，后者为空时按 0 比较 |
 | `nextCheckAt` | 下次自动检查或同步的 Unix 毫秒时间戳。未配置、关闭自动同步、认证暂停或预算暂停时为 `null`。 |
 
-- 主窗在确认配置可用后订阅两个同步事件，订阅完成后用 `get_sync_status` 获取最新视图。清除凭据时取消订阅。侧栏在已配置时显示同步状态，可以点击立即同步。
-- 主窗事件 `sync-status-changed` 的 payload 为 `{ view: SyncConfigView, libraryUpdated: boolean }`。仅当自动拉取改变了本地收藏、歌单或听歌记录时，`libraryUpdated` 为 `true`。前端刷新这三项资料，遇到资料库拖动排序、排序保存或打开的资料库、分 P、设置弹窗时，合并为一次刷新，等操作全部结束后执行。已在播放的曲目、队列和进度继续使用当前状态。
+- 主窗在确认配置可用后订阅两个同步事件，订阅完成后用 `get_sync_status` 获取最新视图。清除凭据时取消订阅。电脑侧栏在已配置时显示同步状态，可以点击立即同步。
+- 主窗事件 `sync-status-changed` 的 payload 为 `{ view: SyncConfigView, libraryUpdated: boolean }`。自动同步改变本地资料时 `libraryUpdated` 为 `true`。安卓归并播放日志也会触发刷新，手动同步失败但已写入本地变化时同样通知。前端刷新这三项资料，遇到资料库拖动排序、排序保存或打开的资料库、分 P、设置弹窗时，合并为一次刷新，等操作全部结束后执行。已在播放的曲目、队列和进度继续使用当前状态。
 - 主窗事件 `sync-exit-notice` 的 payload 为 `{ active: boolean }`。已配置、启用自动同步且有待上传修改时，[桌面退出流程](../backend-architecture.md#桌面托盘与退出)在等待队列保存后发出 `active: true`，显示「正在同步，最多 10 秒…」。完成、失败、超时或再次请求退出时发出 `active: false`，继续最后一步。缩到托盘不触发补同步。认证和预算暂停期间保留待上传修改，由后续同步处理。
 - 迷你窗关闭继续恢复主窗。系统注销或关机时，待上传修改由下次启动检查补同步。

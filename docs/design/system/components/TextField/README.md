@@ -12,5 +12,3 @@
 - 标签用 `label` 字样（12/16/500，`text-2`），说明用 `caption`（`text-3`）。
 - 密码框：保持现有逻辑（留空即不修改），不新增显示密码按钮；占位文字说明留空的含义。
 - 搜索历史下拉：遵循[浮层与下拉](../../../../ui-spec.md#浮层与下拉)，从搜索框下沿生长；每项右侧有删除按钮，底部有「清空历史」（小号安静危险按钮）。
-
-**旧类对照（批次 ①）**：`settings-input-frame` + `settings-input` → 表单字段；`library-name-field` → 表单字段；`#search-keyword` → 胶囊大号；`library-filter-input` → 胶囊加计数；`home-hint-input` → 胶囊加字数；`playlist-source-fallback` → 只读；`#lyrics-manual-input` → 保持现行沉浸页样式。

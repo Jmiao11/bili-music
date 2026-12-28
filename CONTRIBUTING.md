@@ -25,15 +25,15 @@ npm ci
 
 开发模式的 localStorage 属于 localhost:1420，与正式版的应用源分开；主题、侧栏宽度等前端保存项不会自动继承正式版。Rust 端的 `.local-data/` 与正式版路径策略保持原有约定。仅在浏览器打开 Vite 页面不能替代 Tauri WebView 的 IPC、媒体或窗口手测。
 
-直接运行 `cargo build --workspace` / `cargo test --workspace`（含 --release）不会执行前端钩子；当前未启用 custom-protocol 且配置 devUrl，因此不要求 dist 存在。生成可分发应用应使用 Tauri CLI。前端改动另行执行 `npm run verify:dist`，它在系统临时目录构建、检查产物及开发页面，结束后删除临时产物并关闭服务器，不写入仓库 dist。
+直接运行 `cargo build --workspace` / `cargo test --workspace`（含 --release）不会执行前端钩子；当前未启用 custom-protocol 且配置 devUrl，因此不要求 dist 存在。桌面发行包使用 Tauri CLI 构建。前端改动另行执行 `npm run verify:dist`，它在系统临时目录构建、检查产物及开发页面，结束后删除临时产物并关闭服务器，不写入仓库 dist。
 
 ## 必须遵守的架构与安全约束
 
 - 项目采用 Tauri v2、Rust 后端和 Vue 3 + TypeScript 前端（单一 store、同步根渲染，见 [前端架构](docs/frontend-architecture.md)）；优先复用既有 command、状态机、模块和测试，不创建平行实现。
-- 音频必须通过后端本地流代理播放并透传 `Range`，不得回退为“先下载完整音频再播放”；请求 B 站音频 CDN 必须携带 `Referer: https://www.bilibili.com`。
+- 桌面音频通过后端本地流代理播放并透传 `Range`，安卓沿用[播放服务](docs/backend-architecture.md#安卓播放服务)。不得回退为“先下载完整音频再播放”。请求 B 站音频 CDN 必须携带 `Referer: https://www.bilibili.com`。
 - 默认搜索和取流使用游客方案。`cookies.txt` 仅用于既有 yt-dlp 兜底，以及搜索游客身份领取失败时的可选 buvid3/buvid4/b_nut 补充；搜索补充会过滤登录态，缺失或损坏不阻断搜索。绝不提交、记录、输出或要求用户分享登录态。
 - 新增对外网络请求（包括后台检查类请求）前，先与维护者确认，并在 PR 中写明请求的地址、时机、发送内容和失败处理；新增请求不得携带 cookie、登录态或 Key。
-- 不得改变既有运行时路径约定：开发环境资料写入 `.local-data/`，`cookies.txt`、`tools/`、收藏和歌单运行时数据均不得提交。
+- 不得改变既有运行时路径约定：桌面开发环境资料写入 `.local-data/`，安卓使用应用私有目录，`cookies.txt`、`tools/`、收藏和歌单运行时数据均不得提交。
 - 不得为了功能便利重写已完成的请求代号保护、切歌取消、自动失败跳过、WBI、游客身份复用、播放队列或本地代理链路。
 - 不新增依赖、不修改锁文件、不改变 Tauri 权限或窗口配置，除非在 PR 中说明必要性并先获得维护者同意。
 
@@ -53,7 +53,7 @@ npm ci
 3. 颜色、字号、间距、圆角、阴影、动画时长只用 `--ds-*`。缺数值就改 `docs/design/system/tokens.json`，再运行 `node scripts/design/generate-ds-tokens.ts`。
 4. 四种主题都看一遍，再检查：窗口宽 1080px 时打开队列、系统缩放 125%、很长的标题、没有封面、列表为空、加载中、出错，以及只用键盘操作和开启「减少动态效果」。
 5. 动到的页面在手机上也看一遍：运行 `npm run preview:mobile`，用浏览器打开 http://127.0.0.1:1430/phone 。数据是合成的，页面上方可以换大小、主题和状态。要用真手机试手势，运行 `npm run preview:mobile -- --host`，手机连同一个网络，打开终端里显示的地址；这会让同一网络的设备都能访问预览，用完按 Ctrl+C 停掉。规则见[手机端](docs/ui-spec.md#手机端)。
-6. 跑 `npm run lint:css`。字面值和裸按钮的数量只能减少；减少后用 `npm run lint:css -- --update` 收紧基线。
+6. 跑 `npm run lint:css`。字面值和裸按钮的数量只能减少，下降时按[样式检查说明](docs/design/system/migration.md)收紧基线。
 7. 规则有变化时，同一个改动里更新对应文档。
 
 ## 验证要求

@@ -17,7 +17,7 @@
 - **首次推出安卓版**，支持 Android 9 及以上的 arm64 手机和平板。可以锁屏听歌、从通知栏切歌，手机用底部导航，平板横屏时画面和歌词并排显示。
 - **全新界面**。首页的今日精选一次展示两首，可以换一组。动态主题改用浅色底，随封面变色。歌单、搜索、队列、设置和迷你窗也换上了新设计。
 - **听歌时也能看视频和弹幕**。播放页可在封面与原视频之间切换，支持选清晰度、放大和全屏。弹幕可以单独开启，密度、字号、透明度和区域都能调整。
-- **跨设备同步**。通过 WebDAV 同步收藏、歌单和听歌记录，可手动同步或每隔 5、10、30 分钟检查更新。感谢 @mosix1918（#75）。
+- **跨设备同步**。通过 WebDAV 同步收藏、歌单和听歌记录，电脑可每隔 5、10 或 30 分钟检查更新，安卓回到前台后自动同步。感谢 @mosix1918（#75）。
 - **Windows 新增安装版和系统托盘**。安装无需管理员权限，关闭窗口可继续播放。支持更新签名的安装版可以在应用内下载并确认安装更新。
 
 ### 播放与歌词
@@ -361,6 +361,9 @@
 [1.0.0]: https://github.com/Jmiao11/bili-music/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/Jmiao11/bili-music/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Jmiao11/bili-music/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/Jmiao11/bili-music/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/Jmiao11/bili-music/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/Jmiao11/bili-music/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/Jmiao11/bili-music/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Jmiao11/bili-music/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/Jmiao11/bili-music/compare/v0.3.1...v0.3.2

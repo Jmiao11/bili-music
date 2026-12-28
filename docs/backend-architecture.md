@@ -1,6 +1,8 @@
-# 后端播放模块
+# 后端架构
 
-F2a：main_window.rs 提供 main_window_ready 与 5000ms 一次性 watchdog。窗口无关 ReadyGate 共用成功门闩；show/焦点成功才完成，ready/超时重复到达不再改变窗口。主窗启动 visible:false，迷你窗及其 restore_main_window 保持原逻辑；无前端 show 权限。启动错误写stderr、现有前端诊断（可用时）及startup-errors.log。只写固定启动原因；未知窗口/路径错误详情用ai::safe_error整段脱敏，不读取API Key配置。head不传ErrorEvent或error对象，只记失败标志。日志每次写入覆盖旧记录，消息最多1024字符（UTF-8加时间不超过4128字节）。开发版写在 .local-data/，NSIS 安装版写在[资料目录](storage.md#windows-安装版与免安装版)，其他桌面正式版写在程序旁。startup-errors.* 已忽略。日志写入失败也不阻止watchdog显示窗口，失败详情同样脱敏。
+桌面主窗隐藏启动，前端没有直接显示窗口的权限。`main_window.rs` 的 `main_window_ready` 和 5 秒超时回调共用 `ReadyGate`。窗口显示并获得焦点后，重复的就绪或超时信号不再改变窗口状态。
+
+启动错误写stderr、现有前端诊断（可用时）及startup-errors.log。只写固定启动原因；未知窗口/路径错误详情用ai::safe_error整段脱敏，不读取API Key配置。head不传ErrorEvent或error对象，只记失败标志。日志每次写入覆盖旧记录，消息最多1024字符（UTF-8加时间不超过4128字节）。开发版写在 .local-data/，NSIS 安装版写在[资料目录](storage.md#windows-安装版与免安装版)，其他桌面正式版写在程序旁。startup-errors.* 已忽略。日志写入失败也不阻止watchdog显示窗口，失败详情同样脱敏。
 
 桌面 `run` 安装 panic hook 后立即由 `single_instance.rs` 取得[资料目录锁](storage.md#全局锁与令牌)，再初始化代理、日志、cookie 和资料恢复。重复启动只通知原进程并退出。原进程若尚未完成 `ReadyGate`，由正常启动流程显示窗口。就绪后由 `main_window::wake` 恢复、显示并聚焦主窗，按 `exit_mini_player` 收起小窗。macOS 的重新打开事件也走这条路径。
 
@@ -42,7 +44,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 - [检查更新](design/updates.md)沿用首页提示和「设置 → 关于」，只提示有对应 APK 的正式版。
 - **同步**：仅界面进程运行 [WebDAV 同步](design/sync.md)，先归并播放日志。
 - **方向与刷新率**：创建 WebView 前按窗口尺寸决定方向，平板跟随系统，手机通常竖屏，播放页全屏时允许旋转。分屏时交给系统，退出分屏再按全屏状态恢复。窗口挂载时请求当前分辨率支持的最高刷新率，最终由系统决定。
-- **打包**：`npm run build:android` 出 arm64 包，加 `-- --emulator` 出模拟器包，加 `-- --debuggable` 可以调试。需要 `ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`，SDK 37、JDK 17 以上。
+- **打包**：`npm run build:android` 出 arm64 包，加 `-- --emulator` 出模拟器包，加 `-- --debuggable` 可以调试。先执行 `npm ci`，安装 Android SDK 37、NDK 和 JDK 17 以上版本，设置 `ANDROID_HOME`、`NDK_HOME` 和 `JAVA_HOME`。按目标运行 `rustup target add aarch64-linux-android` 或 `rustup target add x86_64-linux-android`。
 - 每次打包根据 `src-tauri/tauri.conf.json` 的 version 生成 `app/tauri.properties`。versionName 沿用原版本号，versionCode 按主版本 × 1,000,000 + 次版本 × 1,000 + 修订号计算。缺失时 Gradle 会停止构建。
 - Cargo 成功后先检查 Kotlin、Gradle、版本和混淆保留规则，再替换动态库。换目录共用缓存时，若提示缺文件，请为当前工作目录设置独立的新空 `CARGO_TARGET_DIR` 后重跑。缺少 `app/proguard-tauri.pro` 时 R8 会移除启动所需的 `getPluginManager`。
 
@@ -69,7 +71,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 
 | 位置 | 负责什么 |
 | --- | --- |
-| `playback/`（crate `bili-playback`） | 队列规则、分 P 选择、状态机、音质选择和取流、播放进程自己的文件。不依赖安卓、JNI 和进程模型，以后 iPhone 直接用 |
+| `playback/`（crate `bili-playback`） | 队列规则、分 P 选择、状态机、音质选择和取流、播放进程自己的文件。不依赖安卓、JNI 和进程模型 |
 | `src-tauri/src/playback_android.rs` | JNI 导出，以及界面进程的 `playback_*` 命令和日志合并 |
 | `PlaybackService.kt` | Media3 播放、通知、焦点、耳机和唤醒。只执行 Rust 给出的动作，不自己决定下一首，也不把音频地址交给系统 |
 | `PlaybackPlugin.kt` | 界面隐藏时通知服务停止推送，保留连接。回到前台时先连接新控制器，再释放旧控制器，暂停时也保留通知 |
@@ -107,7 +109,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 
 ## 组合与依赖
 
-`src-tauri/src/lib.rs` 的 `run` 是组合根，`main.rs` 只调用它，安卓由系统加载动态库后进入同一个 `run`：声明模块、创建共享客户端与 AppState、绑定本机回环代理、setup 和注册 Tauri commands。播放命令按 `resolve::prepare_audio` / `resolve::cancel_prepare_audio` 等子模块路径注册；debug 本地流命令仍仅在 `debug_assertions` 下注册。main 保留去注释扫描器、错误契约测试及契约测试模块声明。
+`src-tauri/src/lib.rs` 的 `run` 是组合根，`main.rs` 只调用它，安卓由系统加载动态库后进入同一个 `run`：创建共享客户端和 `AppState`，完成初始化并注册 Tauri 命令。桌面启动时绑定音频回环代理，安卓只在需要画面时启动视频代理。播放命令按 `resolve::prepare_audio` / `resolve::cancel_prepare_audio` 等子模块路径注册；debug 本地流命令仍仅在 `debug_assertions` 下注册。去注释扫描器、错误契约测试和 `contract_tests` 模块声明位于 `src-tauri/src/lib.rs`。
 
 | 模块 | 职责与直接依赖 |
 | --- | --- |
@@ -122,7 +124,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 | state.rs | AppState 和 auto / guest / yt-dlp 运行时模式；保存共享游客客户端与解析协调器。 |
 | src/lib.rs | Cargo workspace 核心库：yt-dlp 音频直链解析、取消、既有资源路径策略。遗留 download_bilibili_audio 不是真实播放入口。 |
 
-调用方向为 main → resolve → guest / ytdlp_adapter / audio_cache / proxy；main → proxy 安装本地路由。代理在线透传远程流，不回退为先下载再播放。向 B 站音频 CDN 请求必须携带 `Referer: https://www.bilibili.com`，直链在登记 token 前通过域名校验。
+桌面取流由 `resolve` 调用 `guest_playurl`、`ytdlp_adapter`、`audio_cache` 和 `proxy`。`run` 安装代理的本地路由。代理在线透传远程流，不回退为先下载再播放。向 B 站音频 CDN 请求必须携带 `Referer: https://www.bilibili.com`，直链在登记 token 前通过域名校验。
 
 ## prepare 入口与可注入测试边界
 
@@ -134,7 +136,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 
 离线切歌失败后，播放栏和迷你窗使用等待重试的曲目。缺少分 P 列表时将已知 CID 同时用于取流与缓存。回退到同一视频的历史分 P 时清除旧断点。重新取流和等待新源元数据期间，以用户最后一次播放或暂停操作为准，换源自身的暂停事件不改变续播意图。旧源播放请求被切歌中断时不会覆盖新歌提示。
 
-yt-dlp 单次最多运行 90 秒，取消或超时会结束进程树，不等待残留子进程关闭输出管道。缓存文件长度与索引不符时按未命中处理。每次 prepare 开始替换并取消旧 job；在 streams 写锁前、后分别核验身份，旧请求不得登记 token；finish 只清除对应 id，不清除新 job。
+yt-dlp 单次最多运行 90 秒，取消或超时会结束进程树，不等待残留子进程关闭输出管道。缓存文件长度与索引不符时按未命中处理。每次 prepare 开始替换并取消旧任务；在 streams 写锁前、后分别核验身份，旧请求不得登记 token；finish 只清除对应 id，不清除新任务。
 
 两处 `#[cfg(test)]` 钩子在缓存/远程登记路径的首轮 job 核验之后、streams 写锁之前调用 `before_streams_lock`；非测试构建不存在。测试用假依赖及通道闸门控制替换/取消交错，不用 sleep。
 
