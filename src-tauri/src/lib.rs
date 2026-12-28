@@ -26,6 +26,8 @@ mod resolve;
 mod search;
 mod search_state;
 mod shortcuts;
+#[cfg(desktop)]
+mod single_instance;
 mod state;
 mod storage;
 mod taskbar;
@@ -56,6 +58,10 @@ use state::{AppState, StreamSource};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     diagnostics::install_panic_hook();
+    #[cfg(desktop)]
+    let Some((_instance_lock, wake)) = single_instance::start() else {
+        return;
+    };
     // 本地音频代理只给桌面的网页播放器用；安卓的画面代理按需启动。
     let listener = cfg!(desktop).then(|| {
         let listener = bind_browser_safe_loopback().expect("failed to bind the local audio proxy");
@@ -163,6 +169,8 @@ pub fn run() {
         })
         .setup(move |app| {
             main_window::install_watchdog(app.handle().clone());
+            #[cfg(desktop)]
+            single_instance::listen(app.handle().clone(), wake)?;
             taskbar::install(app);
             shortcuts::install(app);
             if cfg!(any(desktop, target_os = "android")) {
@@ -331,6 +339,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("failed to run Tauri application")
         .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if matches!(_event, tauri::RunEvent::Reopen { .. }) {
+                main_window::wake(_app);
+            }
             // 界面被划掉后 Tauri 会用 exit() 结束进程，图形驱动还有线程在用，析构时会崩溃。资料都是即时写盘的，直接结束即可。
             #[cfg(target_os = "android")]
             if matches!(_event, tauri::RunEvent::Exit) {

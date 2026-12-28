@@ -39,6 +39,28 @@ fn show_main_window(app: &AppHandle) -> Result<(), String> {
     main.set_focus().map_err(|error| error.to_string())
 }
 
+#[cfg(desktop)]
+pub(crate) fn wake(app: &AppHandle) {
+    let gate = app.state::<Mutex<ReadyGate>>();
+    // 看门狗可能正持锁等待主线程显示窗口，主线程收到唤醒时不能反过来等它。
+    match gate.try_lock() {
+        Ok(gate) if gate.completed => {}
+        Ok(_) | Err(std::sync::TryLockError::WouldBlock) => return,
+        Err(error) => {
+            log_failure!("[main-window] ready gate: {error}");
+            return;
+        }
+    }
+    if let Err(error) = crate::mini_player::exit_mini_player(app.clone()).and_then(|()| {
+        app.get_webview_window("main")
+            .ok_or_else(|| "main window is unavailable".to_owned())?
+            .eval("window.desktopShell?.refreshHidden()")
+            .map_err(|error| error.to_string())
+    }) {
+        log_failure!("[main-window] wake failed: {error}");
+    }
+}
+
 #[tauri::command]
 pub fn main_window_ready(app: AppHandle, gate: State<'_, Mutex<ReadyGate>>) -> Result<(), String> {
     let result = gate

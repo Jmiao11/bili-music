@@ -150,6 +150,8 @@ TrackSnapshotInput.durationSeconds 接受非负 JSON 整数，直接保留 u64 �
 
 ## 事件
 
+桌面重复启动唤回主窗后，Rust 在主窗执行 `window.desktopShell?.refreshHidden()` 刷新隐藏状态。无需新增 IPC 监听。
+
 | 名称 | 载荷 | 来源 |
 |---|---|---|
 | taskbar-media-control | previous / play_pause / next | taskbar.rs::clicked_action 与 emit；仅 Windows 实现 |

@@ -2,6 +2,8 @@
 
 F2a：main_window.rs 提供 main_window_ready 与 5000ms 一次性 watchdog。窗口无关 ReadyGate 共用成功门闩；show/焦点成功才完成，ready/超时重复到达不再改变窗口。主窗启动 visible:false，迷你窗及其 restore_main_window 保持原逻辑；无前端 show 权限。启动错误写stderr、现有前端诊断（可用时）及startup-errors.log。只写固定启动原因；未知窗口/路径错误详情用ai::safe_error整段脱敏，不读取API Key配置。head不传ErrorEvent或error对象，只记失败标志。日志每次写入覆盖旧记录，消息最多1024字符（UTF-8加时间不超过4128字节）；dev在.local-data/，release在exe同目录，startup-errors.*已忽略。日志写入失败也不阻止watchdog显示窗口，失败详情同样脱敏。
 
+桌面 `run` 安装 panic hook 后立即由 `single_instance.rs` 取得[资料目录锁](storage.md#全局锁与令牌)，再初始化代理、日志、cookie 和资料恢复。重复启动只通知原进程并退出。原进程若尚未完成 `ReadyGate`，由正常启动流程显示窗口。就绪后由 `main_window::wake` 恢复、显示并聚焦主窗，按 `exit_mini_player` 收起小窗。macOS 的重新打开事件也走这条路径。
+
 ## 运行日志与窗口安全
 
 `diagnostics.rs` 把关键失败（`log_failure!`）、Rust panic 与前端未捕获错误写入数据目录的 `logs/app.log`。单文件上限 512 KiB，写满后轮转为 `app.log.1`，只保留这两个。写入前统一去掉地址、凭据、长令牌和用户主目录，单条最多 600 字符，连续重复只计数。「设置 → 关于 → 导出诊断信息」合并版本、取流方式、搜索请求统计、启动错误和日志，由用户选择保存位置，不上传。

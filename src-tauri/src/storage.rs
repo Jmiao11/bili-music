@@ -485,6 +485,32 @@ const ROLLBACK_TMP: &str = ".staged-rollback.tmp";
 pub(crate) static STARTUP_WARNING: Mutex<Option<String>> = Mutex::new(None);
 static UI_ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
+// 在 startup 之前取得进程锁。只有持锁者可以替换上次退出后留下的套接字。
+#[cfg(all(desktop, unix))]
+pub(crate) fn try_lock_instance(
+    root: &Path,
+    socket: &Path,
+) -> std::io::Result<Option<(File, std::os::unix::net::UnixDatagram)>> {
+    use std::os::unix::fs::FileTypeExt;
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(".lock"))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+        Err(std::fs::TryLockError::Error(error)) => return Err(error),
+    }
+    if socket.try_exists()? && socket.symlink_metadata()?.file_type().is_socket() {
+        fs::remove_file(socket)?;
+    }
+    Ok(Some((
+        lock,
+        std::os::unix::net::UnixDatagram::bind(socket)?,
+    )))
+}
+
 pub(crate) fn startup(guard: &StorageGuard, root: &Path) -> Result<(), String> {
     // 安卓播放进程不运行界面入口，只读资料库，不能代替界面进程恢复。
     UI_ROOT.get_or_init(|| root.to_owned());
