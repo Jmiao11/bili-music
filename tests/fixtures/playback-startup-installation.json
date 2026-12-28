@@ -1837,6 +1837,11 @@
       }
     },
     {
+      "action": "window-set",
+      "property": "desktopShell",
+      "valueType": "object"
+    },
+    {
       "action": "listen",
       "target": "window",
       "type": "DOMContentLoaded",

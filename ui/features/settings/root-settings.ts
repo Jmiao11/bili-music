@@ -1,5 +1,5 @@
 
-import type { LyricsPreference, SettingsCategory } from "./settings-state.ts";
+import type { CloseAction, LyricsPreference, SettingsCategory } from "./settings-state.ts";
 
 type SettingsCallbacks = {
   selectCategory(category: SettingsCategory, mobileDetail?: boolean): void;
@@ -11,6 +11,9 @@ type SettingsCallbacks = {
   exportDiagnostics(): void;
   quality(value: string): void;
   meteredVideoAuto(value: boolean): void;
+  closeAction(value: string): void;
+  /** 关闭询问的结果；null 是先不关。 */
+  chooseClose(action: Exclude<CloseAction, "ask"> | null): void;
   theme(value: string): void; themeKey(event: KeyboardEvent): void; accent(value: string): void;
   slider(kind: "blur" | "dim", value: string): void;
   chooseBackground(): void; resetBackground(): void; saveAi(): void; deleteAiKey(): void; testAi(): void; aiFormat(value: string): void;
@@ -32,6 +35,8 @@ const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   exportDiagnostics: () => settingsHandlers.exportDiagnostics?.(),
   quality: value => settingsHandlers.quality?.(value),
   meteredVideoAuto: value => settingsHandlers.meteredVideoAuto?.(value),
+  closeAction: value => settingsHandlers.closeAction?.(value),
+  chooseClose: action => settingsHandlers.chooseClose?.(action),
   theme: value => settingsHandlers.theme?.(value), themeKey: event => settingsHandlers.themeKey?.(event), accent: value => settingsHandlers.accent?.(value), slider: (kind, value) => settingsHandlers.slider?.(kind, value),
   chooseBackground: () => settingsHandlers.chooseBackground?.(), resetBackground: () => settingsHandlers.resetBackground?.(), saveAi: () => settingsHandlers.saveAi?.(), deleteAiKey: () => settingsHandlers.deleteAiKey?.(), testAi: () => settingsHandlers.testAi?.(), aiFormat: value => settingsHandlers.aiFormat?.(value),
   saveSync: () => settingsHandlers.saveSync?.(), testSync: () => settingsHandlers.testSync?.(), syncNow: () => settingsHandlers.syncNow?.(), clearSync: () => settingsHandlers.clearSync?.(),

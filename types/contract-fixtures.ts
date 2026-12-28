@@ -214,6 +214,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   open_update_download: null,
   // src-tauri/src/main_window.rs:37 returns Result<(), String>; success serializes to null.
   main_window_ready: null,
+  close_request_seen: null, hide_to_tray: null, request_exit: null, exit_ready: null,
   interaction_video: fixtureVideo,
   interaction_status: fixtureStatus,
   interaction_balance: 3.5,

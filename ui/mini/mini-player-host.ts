@@ -290,6 +290,10 @@ function createMiniPlayerHost({
   return { start, publish, openMiniPlayer };
 }
 
+let openHost: (() => Promise<void>) | undefined;
+/** 托盘的「小窗」和标题栏按钮走同一条路。 */
+function openMiniPlayerWindow(): void { void openHost?.(); }
+
 function startMiniPlayerHost() {
   const tauri = window.__TAURI__;
   if (isAndroid()) return;
@@ -303,7 +307,8 @@ function startMiniPlayerHost() {
     window,
     console,
   });
+  openHost = host.openMiniPlayer;
   void host.start();
 }
 
-export { startMiniPlayerHost };
+export { openMiniPlayerWindow, startMiniPlayerHost };

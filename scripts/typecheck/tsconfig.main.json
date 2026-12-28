@@ -119,6 +119,7 @@
     "../../ui/mini/mini-lyrics.ts",
     "../../ui/mini/view-model.ts",
     "../../ui/app/android.ts",
+    "../../ui/app/desktop-shell.ts",
     "../../ui/features/danmaku/danmaku-controller.ts",
     "../../ui/features/video/video-controller.ts",
     "../../ui/features/immersive/stage-controller.ts"

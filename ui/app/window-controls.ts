@@ -1,10 +1,15 @@
 import {setMaximizedPresentation} from "./shell-stages.ts";
 import { isAndroid } from "../platform/viewport.ts";
 let maximizeCurrentWindow: (() => Promise<void>) | undefined;
+let refreshHidden: (() => Promise<void>) | undefined;
 
 // Windows 最小化或隐藏窗口后 document.hidden 仍为 false，动画与歌词逐帧改看这个标志。
 function setMainWindowHidden(hidden: boolean): void {
   document.documentElement.dataset.windowHidden = String(hidden);
+}
+
+function refreshMainWindowHidden(): void {
+  void refreshHidden?.();
 }
 
 function toggleMainWindowMaximize(): void {
@@ -50,16 +55,17 @@ async function updateMaximizedState() {
   }
 }
 
-async function updateMinimizedState() {
+// 缩到托盘或开着小窗时窗口没有最小化，但也看不见。
+refreshHidden = async () => {
   if (!appWindow?.isMinimized) {
     return;
   }
   try {
-    setMainWindowHidden(await appWindow.isMinimized());
+    setMainWindowHidden(await appWindow.isMinimized() || !(await appWindow.isVisible()));
   } catch (error) {
-    console.warn("window minimize state unavailable:", error);
+    console.warn("window visibility unavailable:", error);
   }
-}
+};
 
 function isWindowControlTarget(target: EventTarget | null) {
   if (!target) return false;
@@ -181,10 +187,10 @@ for (const handle of resizeHandles) {
 
 appWindow?.onResized?.(() => {
   updateMaximizedState();
-  updateMinimizedState();
+  refreshMainWindowHidden();
 });
 
 updateMaximizedState();
 }
 
-export { initializeWindowControls, setMainWindowHidden, toggleMainWindowMaximize };
+export { initializeWindowControls, refreshMainWindowHidden, setMainWindowHidden, toggleMainWindowMaximize };

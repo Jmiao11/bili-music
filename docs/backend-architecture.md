@@ -4,6 +4,14 @@ F2a：main_window.rs 提供 main_window_ready 与 5000ms 一次性 watchdog。�
 
 桌面 `run` 安装 panic hook 后立即由 `single_instance.rs` 取得[资料目录锁](storage.md#全局锁与令牌)，再初始化代理、日志、cookie 和资料恢复。重复启动只通知原进程并退出。原进程若尚未完成 `ReadyGate`，由正常启动流程显示窗口。就绪后由 `main_window::wake` 恢复、显示并聚焦主窗，按 `exit_mini_player` 收起小窗。macOS 的重新打开事件也走这条路径。
 
+## 桌面托盘与退出
+
+Windows 托盘左键和「显示主窗口」共用 `main_window::wake`。选择「小窗」时优先聚焦已有小窗。主窗隐藏或最小化时由系统安排新小窗的位置。托盘不可用时拒绝隐藏，关窗直接退出。
+
+`desktop_shell.rs` 拦截主窗 `CloseRequested`。有托盘时先通知页面，3 秒内未收到[页面确认、隐藏或退出命令](contract.md#事件)就开始退出。所有桌面退出入口共用 `Exit::run`，先等页面暂停并保存队列（最多 3 秒），再做[退出前补同步](design/sync.md)，最后执行传入的操作。普通退出调用 `app.exit(0)` 关闭整个应用。最后一步失败会解除退出状态。
+
+Windows 上 tao 0.35.3 只把 `WM_CLOSE` 转成关窗请求。`WM_QUERYENDSESSION` 交给系统默认处理，`WM_ENDSESSION` 确认结束时直接结束事件循环，注销和关机无需等待页面或同步。
+
 ## 运行日志与窗口安全
 
 `diagnostics.rs` 把关键失败（`log_failure!`）、Rust panic 与前端未捕获错误写入数据目录的 `logs/app.log`。单文件上限 512 KiB，写满后轮转为 `app.log.1`，只保留这两个。写入前统一去掉地址、凭据、长令牌和用户主目录，单条最多 600 字符，连续重复只计数。「设置 → 关于 → 导出诊断信息」合并版本、取流方式、搜索请求统计、启动错误和日志，由用户选择保存位置，不上传。

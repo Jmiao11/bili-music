@@ -25,6 +25,9 @@ fn unready(command: &str) -> Option<&'static str> {
             FILE_LATER
         }
         "open_mini_player" => "手机上没有小窗",
+        "close_request_seen" | "hide_to_tray" | "request_exit" | "exit_ready" => {
+            "手机不支持桌面托盘和退出操作"
+        }
         _ => return None,
     })
 }

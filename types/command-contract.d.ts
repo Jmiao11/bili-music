@@ -245,6 +245,10 @@ interface CommandMap {
   check_for_update: { args: undefined; result: CommandContract.AvailableUpdate | null };
   open_update_download: { args: undefined; result: null };
   main_window_ready: { args: undefined; result: null };
+  close_request_seen: { args: { ask: boolean }; result: null };
+  hide_to_tray: { args: undefined; result: null };
+  request_exit: { args: undefined; result: null };
+  exit_ready: { args: undefined; result: null };
   interaction_video: { args: { bvid: string }; result: CommandContract.InteractionVideo };
   interaction_status: { args: { aid: string; generation: number }; result: CommandContract.InteractionStatus };
   interaction_balance: { args: { generation: number }; result: number };

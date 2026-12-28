@@ -470,9 +470,9 @@ test("两处搜索共用历史，顶栏删除后搜索页同步且不触发搜�
 
 test("resize events mark the main window hidden only while it is minimized", async t => {
   const h = await rootFixture(); t.after(h.dispose);
-  let resized = () => {}, minimized = true;
+  let resized = () => {}, minimized = true, visible = true;
   Object.assign(h.window.__TAURI__, { window: { getCurrentWindow: () => ({
-    onResized(handler: () => void) { resized = handler; }, isMinimized: async () => minimized,
+    onResized(handler: () => void) { resized = handler; }, isMinimized: async () => minimized, isVisible: async () => visible,
   }) } });
   initializeWindowControls();
   resized(); await h.microtasks();
@@ -481,4 +481,7 @@ test("resize events mark the main window hidden only while it is minimized", asy
   assert.match(readFileSync(new URL("../../ui/styles.css", import.meta.url), "utf8"), /:root\[data-window-hidden="true"\] \.eq span \{ animation-play-state: paused; \}/);
   minimized = false; resized(); await h.microtasks();
   assert.equal(h.doc.documentElement.dataset.windowHidden, "false");
+  // 缩到托盘后系统可能仍发尺寸事件，不能把标志改回可见。
+  visible = false; resized(); await h.microtasks();
+  assert.equal(h.doc.documentElement.dataset.windowHidden, "true");
 });

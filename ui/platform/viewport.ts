@@ -25,6 +25,9 @@ const isMobile = (): boolean => isTouch() || isNarrow();
 /** 按系统判断，不看屏幕宽度；由 startup-platform.ts 在挂载前写好。 */
 const isAndroid = (): boolean => typeof document !== "undefined" && document.documentElement.dataset.platform === "android";
 
+/** 托盘只有 Windows 有。 */
+const isWindows = (): boolean => typeof document !== "undefined" && document.documentElement.dataset.platform === "windows";
+
 /** 只在跨过分界时通知；桌面端没有监听尺寸变化。 */
 function watchNarrow(change: () => void): void {
   window.matchMedia?.(`(max-width: ${narrowWidth()}px)`).addEventListener?.("change", () => { narrowNow = null; change(); });
@@ -41,4 +44,4 @@ const screenOrigin = (): { x: number; y: number } => ({ x: window.screenX || 0, 
 
 const reducedMotion = (): boolean => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
-export { TOUCH_NARROW_WIDTH, isAndroid, isMobile, isNarrow, isTouch, reducedMotion, screenOrigin, watchNarrow, watchResize };
+export { TOUCH_NARROW_WIDTH, isAndroid, isMobile, isNarrow, isTouch, isWindows, reducedMotion, screenOrigin, watchNarrow, watchResize };

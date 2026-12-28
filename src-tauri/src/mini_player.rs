@@ -38,7 +38,7 @@ pub fn restrict_mini_commands<R: tauri::Runtime>(
     }
 }
 
-fn main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+pub(crate) fn main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     app.get_webview_window(MAIN_WINDOW_LABEL)
         .ok_or_else(|| "main window is unavailable".to_owned())
 }
@@ -49,6 +49,10 @@ fn mini_window(app: &AppHandle) -> Result<WebviewWindow, String> {
 }
 
 fn initial_mini_position(main: &WebviewWindow) -> Option<(f64, f64)> {
+    // 隐藏或最小化时让系统选位置，Windows 可能报告 (-32000, -32000)。
+    if !main.is_visible().ok()? || main.is_minimized().ok()? {
+        return None;
+    }
     let scale_factor = main.scale_factor().ok()?;
     let main_position = main.outer_position().ok()?.to_logical::<f64>(scale_factor);
     let main_size = main.outer_size().ok()?.to_logical::<f64>(scale_factor);
@@ -70,10 +74,19 @@ pub async fn open_mini_player(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(desktop)]
-fn create_mini_window(app: AppHandle) -> Result<(), String> {
+pub(crate) fn show_existing(app: &AppHandle) -> Result<bool, String> {
     if let Some(existing) = app.get_webview_window(MINI_WINDOW_LABEL) {
+        existing.unminimize().map_err(|error| error.to_string())?;
         existing.show().map_err(|error| error.to_string())?;
         existing.set_focus().map_err(|error| error.to_string())?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+#[cfg(desktop)]
+fn create_mini_window(app: AppHandle) -> Result<(), String> {
+    if show_existing(&app)? {
         return Ok(());
     }
 
@@ -145,6 +158,19 @@ pub fn exit_mini_player(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mini_window_cannot_control_desktop_exit() {
+        for command in [
+            "close_request_seen",
+            "hide_to_tray",
+            "request_exit",
+            "exit_ready",
+        ] {
+            assert!(!command_allowed(MINI_WINDOW_LABEL, command));
+            assert!(command_allowed(MAIN_WINDOW_LABEL, command));
+        }
+    }
 
     #[test]
     fn mini_window_only_reaches_its_own_commands() {

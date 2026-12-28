@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import Icon from "../../../app/components/Icon.vue";
 import type { ObjectDirective } from "vue";
-import { isTouch } from "../../../platform/viewport.ts";
+import { isTouch, isWindows } from "../../../platform/viewport.ts";
 import DsButton from "../../../shared/DsButton.vue";
+import DsSelect from "../../../shared/DsSelect.vue";
 import DsSettingRow from "../../../shared/DsSettingRow.vue";
 import DsSlider from "../../../shared/DsSlider.vue";
 import { applySettingsField } from "../../../shared/field-directive.ts";
@@ -16,12 +17,18 @@ const props = defineProps<{
   model: SettingsControls;
   callbacks: SettingsCallbacks;
   artwork?: string;
+  surfaceVisible: boolean;
 }>();
 
 const touch = isTouch();
 const empty: SettingsControl = {};
 const field = (name: string) => props.model[name] ?? empty;
 const vSync = {};
+const closeOptions = [
+  { value: "ask", label: "下次关闭时询问" },
+  { value: "tray", label: "缩到托盘，继续播放" },
+  { value: "exit", label: "退出 Bili Music" },
+];
 
 const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
   mounted: (element, binding) => applySettingsField(element, binding.value),
@@ -116,6 +123,15 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
               <span>{{ preset.label }}</span>
             </label>
           </div>
+        </DsSettingRow>
+      </div>
+    </section>
+
+    <section v-if="surfaceVisible && isWindows()" class="settings-group">
+      <h3 class="settings-group-title ds-label">窗口</h3>
+      <div class="settings-card">
+        <DsSettingRow v-sync title="关闭主窗口时" label-for="close-action-select" description="缩到托盘后音乐不停，点任务栏右侧的图标可以打开窗口。">
+          <DsSelect id="close-action-select" :value="state.closeAction" :options="closeOptions" @change="callbacks.closeAction" />
         </DsSettingRow>
       </div>
     </section>

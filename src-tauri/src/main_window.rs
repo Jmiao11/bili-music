@@ -52,8 +52,7 @@ pub(crate) fn wake(app: &AppHandle) {
         }
     }
     if let Err(error) = crate::mini_player::exit_mini_player(app.clone()).and_then(|()| {
-        app.get_webview_window("main")
-            .ok_or_else(|| "main window is unavailable".to_owned())?
+        crate::mini_player::main_window(app)?
             .eval("window.desktopShell?.refreshHidden()")
             .map_err(|error| error.to_string())
     }) {

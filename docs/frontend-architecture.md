@@ -160,7 +160,7 @@ C1 的 `library-entry.ts` 登记为无 DOM 的纯资料库转换模块。`collec
 | G0、HTML精确比较、平台产物一致、开发入口 | verify:dist及其内置错误脚本/标签反例，real-module-startup来源与覆盖探针 |
 | 安全隐私与固化边界 | settings-privacy、备份/Rust日志隐私、media-volume-ownership、播放控制/请求/会话/mini宿主守卫 |
 
-G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 516 条、首个 `trackchange` 的零基索引 243，Git/LF SHA256 为 `2b903b4d925c060ad9797c6977882e24ed6993bf0f005129e031a943b893ad83`（相对上一版：只新增 6 条播放页自己的界面监听，用来换画面档位和收起按钮：点画面一条，`#immersive-player` 上的 `mousedown`、`pointermove`、`pointerup`、`focusin`、`focusout`；原有 510 条按原顺序全部保留）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
+G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。当前基线为 517 条、首个 `trackchange` 的零基索引 243，Git/LF SHA256 为 `29e9838a7c918f85ca252c1e0dff899208594f40bd8ea68016a52782016128b6`（相对上一版：只新增 1 条 `window.desktopShell` 赋值，供 Rust 通知关闭、退出和窗口显隐，没有新增监听；原有 516 条按原顺序全部保留）。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
 
 列宽展示和设置初始化见[列宽规格](design/track-columns.md)。表头 ARIA 由 Vue 管理，拖动只投影文档根变量并刷新表头。
 

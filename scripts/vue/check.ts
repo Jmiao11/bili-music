@@ -56,6 +56,7 @@ const vueImports: Record<string, string[]> = {
   "ui/features/interactions/CommentPanel.vue": ["vue"],
   "ui/features/interactions/InteractionDialog.vue": ["vue"],
   "ui/features/playback/components/PlaybackFrozenDialog.vue": ["vue"],
+  "ui/app/components/CloseDialog.vue": ["vue"],
   "ui/features/tracks/components/TrackContextMenu.vue": ["vue"],
   "ui/features/account/components/AccountDialog.vue": ["vue"],
   "ui/features/account/components/MobileMe.vue": ["vue"],

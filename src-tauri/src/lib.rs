@@ -7,6 +7,7 @@ mod appearance;
 mod audio_cache;
 mod commands;
 mod danmaku;
+mod desktop_shell;
 mod fav_import;
 mod guest_playurl;
 mod home_feed;
@@ -139,7 +140,7 @@ pub fn run() {
     let builder = builder.on_window_event(|window, event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             match window.label() {
-                "main" => library::sync::on_main_close(window, api),
+                "main" => desktop_shell::on_main_close(window.app_handle(), api),
                 mini_player::MINI_WINDOW_LABEL => {
                     if let Err(error) = mini_player::restore_main_window(window.app_handle()) {
                         log_failure!("[mini-player] close recovery failed: {error}");
@@ -172,6 +173,10 @@ pub fn run() {
             #[cfg(desktop)]
             single_instance::listen(app.handle().clone(), wake)?;
             taskbar::install(app);
+            #[cfg(windows)]
+            if let Err(error) = desktop_shell::install_tray(app) {
+                log_failure!("[tray] 创建托盘失败：{error}");
+            }
             shortcuts::install(app);
             if cfg!(any(desktop, target_os = "android")) {
                 library::sync::start_scheduler(app.handle().clone());
@@ -198,6 +203,10 @@ pub fn run() {
         .invoke_handler(mobile::restrict_unready(
             mini_player::restrict_mini_commands(tauri::generate_handler![
                 main_window::main_window_ready,
+                desktop_shell::close_request_seen,
+                desktop_shell::hide_to_tray,
+                desktop_shell::request_exit,
+                desktop_shell::exit_ready,
                 mobile::set_system_bars,
                 mobile::video_network_metered,
                 mobile::set_stage_fullscreen,

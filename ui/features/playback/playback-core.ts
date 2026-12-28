@@ -236,6 +236,13 @@ function savePlaybackStateOnUnload() {
   persistPlaybackState(true);
 }
 
+/** 退出前存好队列：先停下，等排队的写入（包括暂停引起的那次）全部落盘。 */
+async function flushPlaybackState(): Promise<void> {
+  audio.pause();
+  savePlaybackState();
+  while (playbackStateWrite) await playbackStateWrite;
+}
+
 // 导入备份期间保留磁盘上的播放状态；成功后页面随即刷新，当前队列不能再写回。
 let playbackStateHeld = false;
 let playbackStateMissed = false;
@@ -1777,4 +1784,4 @@ installPlaybackCallbacks({
 }
 
 
-export { moveQueueEntry, extendRemoteQueue, appendVideosToQueue, removeQueueEntries, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, setRecoveryIntent, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };
+export { moveQueueEntry, extendRemoteQueue, flushPlaybackState, appendVideosToQueue, removeQueueEntries, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, setRecoveryIntent, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };

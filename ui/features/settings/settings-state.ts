@@ -53,6 +53,9 @@ type SyncInput = {
 const DEFAULT_SYNC_DIRECTORY = "bili-music-sync";
 const SETTINGS_CATEGORIES = ["appearance", "playback", "ai", "shortcuts", "sync", "data", "about"] as const;
 type SettingsCategory = typeof SETTINGS_CATEGORIES[number];
+/** 点关闭时：还没选过就先问。 */
+type CloseAction = "ask" | "tray" | "exit";
+const normalizeCloseAction = (value: unknown): CloseAction => value === "tray" || value === "exit" ? value : "ask";
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
 type SettingsState = {
   controls: { dataBusy: { backupExport: boolean; backupImport: boolean; history: boolean } };
@@ -65,6 +68,8 @@ type SettingsState = {
   streamSource: string;
   audioQuality: CommandContract.AudioQuality;
   meteredVideoAuto: boolean;
+  closeAction: CloseAction;
+  closeAsking: boolean;
   audioCacheSettings: CommandContract.AudioCacheSettings | null;
   collection: ReturnType<typeof normalizeShuffleCollectionPrefs>;
   lyrics: { vkeys: boolean; lrclib: boolean; autoAi: boolean; autoAlign: boolean };
@@ -159,7 +164,7 @@ type SettingsSnapshot = DeepReadonly<SettingsState>;
 function initialSettingsState(): SettingsState {
   return {
     controls: {dataBusy: {backupExport:false, backupImport:false, history:false}},
-    meteredVideoAuto: false,
+    meteredVideoAuto: false, closeAction: "ask", closeAsking: false,
     theme: null, accentColor: "pink", glassBlur: 40, backgroundDim: 90, background: null, ytDlpAvailable: false, streamSource: "auto", audioQuality: "highest", audioCacheSettings: null, collection: {
       order: "random", limit: 0
     }, lyrics: { ...LYRICS_PREFERENCE_DEFAULTS }, shortcutBindings: {
@@ -396,6 +401,21 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     try {
       if (adapter.settings?.getItem(key("metered-video-auto")) === "true") update({ meteredVideoAuto: true });
     } catch (error) { adapter.report("warn", "metered video setting read failed:", error); }
+  }
+  function setCloseAction(value: unknown): void {
+    const closeAction = normalizeCloseAction(value);
+    if (read().closeAction !== closeAction) update({ closeAction });
+    try { adapter.settings?.setItem(key("close-action"), closeAction); }
+    catch (error) { notice("关闭方式保存失败：" + error); }
+  }
+  function restoreCloseAction(): void {
+    try {
+      const closeAction = normalizeCloseAction(adapter.settings?.getItem(key("close-action")));
+      if (read().closeAction !== closeAction) update({ closeAction });
+    } catch (error) { adapter.report("warn", "close action read failed:", error); }
+  }
+  function askClose(closeAsking: boolean): void {
+    if (read().closeAsking !== closeAsking) update({ closeAsking });
   }
   function setLyricsPreference(name: LyricsPreference, value: boolean): void {
     const current = read().lyrics;
@@ -1002,11 +1022,11 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   function setDataBusy(kind: "backupExport" | "backupImport" | "history", busy: boolean): void { update({controls:{...read().controls,dataBusy:{...read().controls.dataBusy,[kind]:busy}}}); }
   return {
     setMeteredVideoAuto, restoreMeteredVideoAuto,
-    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, setLyricsPreference, restoreLyricsPreferences, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, navigate, panel, selectCategory, setMobileDetailOpen, openCategory, setNotice: notice
+    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, setLyricsPreference, restoreLyricsPreferences, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, setCloseAction, restoreCloseAction, askClose, navigate, panel, selectCategory, setMobileDetailOpen, openCategory, setNotice: notice
   };
 }
 export { ACCENT_COLORS, SHORTCUT_TITLES, SETTINGS_CATEGORIES, accentChannels, accentValues, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
-export type { AiInput, LyricsPreference, SettingsCategory, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
+export type { AiInput, CloseAction, LyricsPreference, SettingsCategory, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
 
 let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">) => void) | undefined;
 function installImageForegroundPort(port: NonNullable<typeof imageForegroundPort>): void { imageForegroundPort = port; }

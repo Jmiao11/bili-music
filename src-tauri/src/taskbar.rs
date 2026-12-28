@@ -1,6 +1,8 @@
 //! Optional Windows thumbnail controls. Playback remains owned by the frontend.
 
 pub use platform::install;
+#[cfg(windows)]
+pub(crate) use platform::send_media_control;
 
 #[tauri::command]
 pub fn set_taskbar_playback_state(app: tauri::AppHandle, is_playing: bool) {
@@ -449,6 +451,12 @@ mod platform {
         }
     }
 
+    pub(crate) fn send_media_control(app: &tauri::AppHandle, action: &str) {
+        if let Err(error) = app.emit("taskbar-media-control", action) {
+            log(format_args!("cannot emit media control: {error}"));
+        }
+    }
+
     fn clicked_action(message: u32, wparam: WPARAM) -> Option<&'static str> {
         if message != WM_COMMAND || ((wparam.0 >> 16) & 0xffff) != THBN_CLICKED as usize {
             return None;
@@ -485,9 +493,7 @@ mod platform {
             } else if message == state.created_message {
                 state.taskbar_created();
             } else if let Some(action) = clicked_action(message, wparam) {
-                if let Err(error) = state.app.emit("taskbar-media-control", action) {
-                    log(format_args!("cannot emit media control: {error}"));
-                }
+                send_media_control(&state.app, action);
                 return LRESULT(0);
             }
         }

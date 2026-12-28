@@ -20,12 +20,10 @@ use scheduler::{
 };
 use serde::Serialize;
 use std::path::Path;
-use std::sync::LazyLock;
-use tauri::{AppHandle, Emitter, Window};
+use tauri::{AppHandle, Emitter};
 use webdav::WebDav;
 
 const MAIN_WINDOW_LABEL: &str = "main";
-static EXIT_SYNC: LazyLock<ExitCoordinator> = LazyLock::new(ExitCoordinator::default);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -209,8 +207,8 @@ struct SyncExitNotice {
     active: bool,
 }
 
-fn emit_exit_notice(window: &Window, active: bool) {
-    if window
+fn emit_exit_notice(app: &AppHandle, active: bool) {
+    if app
         .emit_to(
             MAIN_WINDOW_LABEL,
             "sync-exit-notice",
@@ -222,33 +220,38 @@ fn emit_exit_notice(window: &Window, active: bool) {
     }
 }
 
-pub(crate) fn on_main_close(window: &Window, api: &tauri::CloseRequestApi) {
+pub(crate) async fn before_exit(app: &AppHandle, skip: &tokio_util::sync::CancellationToken) {
+    // 安装失败后可以再次退出，每次各自持有协调器和取消信号。
+    let exit = ExitCoordinator::default();
     let clock = Clock::Real;
     let deadline = clock.now() + EXIT_SYNC_TIMEOUT;
-    if EXIT_SYNC.request_close(
-        || get_sync_status().is_ok_and(|view| should_sync_before_exit(&view)),
-        || api.prevent_close(),
-        &|active| emit_exit_notice(window, active),
-    ) {
-        let window = window.clone();
-        tauri::async_runtime::spawn(async move {
-            EXIT_SYNC
-                .finish(
-                    clock,
-                    deadline,
-                    async {
-                        SCHEDULER
-                            .sync_before_exit(&library_root()?, &KeyringCredentialStore, &SYNC_LOCK)
-                            .await
-                    },
-                    |active| emit_exit_notice(&window, active),
-                    || {
-                        if window.close().is_err() {
-                            log_failure!("[sync] 无法关闭主窗口。");
-                        }
-                    },
-                )
-                .await;
-        });
+    let notice = |active| emit_exit_notice(app, active);
+    if skip.is_cancelled()
+        || !exit.request_close(
+            || get_sync_status().is_ok_and(|view| should_sync_before_exit(&view)),
+            || {},
+            &notice,
+        )
+    {
+        return;
+    }
+    let finish = exit.finish(
+        clock,
+        deadline,
+        async {
+            SCHEDULER
+                .sync_before_exit(&library_root()?, &KeyringCredentialStore, &SYNC_LOCK)
+                .await
+        },
+        notice,
+        || {},
+    );
+    tokio::pin!(finish);
+    tokio::select! {
+        _ = &mut finish => {}
+        _ = skip.cancelled() => {
+            exit.request_close(|| false, || {}, &notice);
+            finish.await;
+        }
     }
 }

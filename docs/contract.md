@@ -150,11 +150,11 @@ TrackSnapshotInput.durationSeconds 接受非负 JSON 整数，直接保留 u64 �
 
 ## 事件
 
-桌面重复启动唤回主窗后，Rust 在主窗执行 `window.desktopShell?.refreshHidden()` 刷新隐藏状态。无需新增 IPC 监听。
+桌面端 Rust 通过主窗的 `window.desktopShell` 调用 `closeRequested()` 询问关闭方式、`prepareExit()` 请求保存队列、`openMini()` 打开小窗。隐藏或唤回主窗后调用 `refreshHidden()`。这四项不新增 IPC 监听。
 
 | 名称 | 载荷 | 来源 |
 |---|---|---|
-| taskbar-media-control | previous / play_pause / next | taskbar.rs::clicked_action 与 emit；仅 Windows 实现 |
+| taskbar-media-control | previous / play_pause / next | Windows 任务栏和托盘共用 `taskbar::send_media_control` |
 | global-shortcut | previous / play_pause / next / volume_up / volume_down | ShortcutBindings::entries，经 shortcuts.rs emit |
 | mini-player-state | MiniPlayerStatePayload | `ui/mini/mini-player-host.ts` 经 emitTo 发给 mini |
 | mini-player-command | `{ action: "previous" \| "toggle_play" \| "next" }`，或 `{ action: "toggle_favorite", bvid }` | `ui/mini/window-controller.ts` |
@@ -208,6 +208,10 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `open_mini_player` | `null` | null；不需要额外 fixture |
 | `mini_player_ready` | `null` | null；不需要额外 fixture |
 | `exit_mini_player` | `null` | null；不需要额外 fixture |
+| `close_request_seen` | `null` | 主窗确认已收到关闭请求。传 `ask: true` 时先恢复最小化或隐藏的主窗，以便显示选择框 |
+| `hide_to_tray` | `null` | 隐藏主窗，托盘不可用时返回错误 |
+| `request_exit` | `null` | 启动[桌面退出流程](backend-architecture.md#桌面托盘与退出)，再次请求跳过补同步 |
+| `exit_ready` | `null` | 主窗确认队列已保存。以上四个命令均不对小窗和手机开放 |
 | `prepare_audio` | `AudioResponse` | DTO；`audio-response.json`；可选 `measuredLufs` 为 B 站提供的综合响度，缺失时按[音质设计](design/audio-quality.md)补测 |
 | `prepare_video` | `VideoResponse` | `video-response.json` |
 | `get_danmaku` | `Danmaku[]` | `danmaku.json` |

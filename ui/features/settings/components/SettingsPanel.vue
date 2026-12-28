@@ -160,7 +160,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
           aria-labelledby="settings-tab-appearance"
           :hidden="currentCategory() !== 'appearance'"
         >
-          <SettingsAppearanceSection :state="state" :model="model" :callbacks="callbacks" :artwork="dynamic?.artworks?.[dynamic.front]?.dataUrl" />
+          <SettingsAppearanceSection :surface-visible="isSurfaceVisible()" :state="state" :model="model" :callbacks="callbacks" :artwork="dynamic?.artworks?.[dynamic.front]?.dataUrl" />
         </section>
 
         <section

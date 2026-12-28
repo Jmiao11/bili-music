@@ -12,6 +12,7 @@ interface TauriWindowHandle {
   // window-controls.js:30-158; mini.js:208-293.
   isMaximized(): Promise<boolean>;
   isMinimized(): Promise<boolean>;
+  isVisible(): Promise<boolean>;
   minimize(): Promise<void>;
   toggleMaximize(): Promise<void>;
   isFullscreen(): Promise<boolean>;
