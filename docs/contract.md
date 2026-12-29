@@ -150,14 +150,14 @@ TrackSnapshotInput.durationSeconds 接受非负 JSON 整数，直接保留 u64 �
 
 ## 事件
 
-桌面端 Rust 通过主窗的 `window.desktopShell` 调用 `closeRequested()` 询问关闭方式、`prepareExit()` 请求保存队列、`openMini()` 打开小窗。隐藏或唤回主窗后调用 `refreshHidden()`。这四项不新增 IPC 监听。
+桌面端 Rust 通过主窗的 `window.desktopShell` 调用 `closeRequested()` 询问关闭方式、`prepareExit()` 请求保存队列、`openMini()` 打开小窗、`openSettings(category?)` 打开设置（macOS 应用菜单）。隐藏或唤回主窗后调用 `refreshHidden()`。这些都不新增 IPC 监听。
 
 | 名称 | 载荷 | 来源 |
 |---|---|---|
 | playback-remote | `RemotePlaybackState` | [安卓播放服务](backend-architecture.md#安卓播放服务)，完整队列另取快照 |
 | sync-status-changed | `SyncStatusEvent` | [云同步](design/sync.md#自动同步与前端契约)状态变更 |
 | sync-exit-notice | `SyncExitNotice` | 桌面退出前补同步 |
-| taskbar-media-control | previous / play_pause / next | Windows 任务栏和托盘共用 `taskbar::send_media_control` |
+| taskbar-media-control | previous / play_pause / next | Windows 任务栏、托盘和 macOS 菜单栏共用 `taskbar::send_media_control` |
 | global-shortcut | previous / play_pause / next / volume_up / volume_down | ShortcutBindings::entries，经 shortcuts.rs emit |
 | mini-player-state | MiniPlayerStatePayload | `ui/mini/mini-player-host.ts` 经 emitTo 发给 mini |
 | mini-player-command | `{ action: "previous" \| "toggle_play" \| "next" }`，或 `{ action: "toggle_favorite", bvid }` | `ui/mini/window-controller.ts` |
@@ -207,7 +207,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `set_stage_fullscreen` | `null` | 安卓手机按 `full: boolean` 放开或恢复竖屏限制 |
 | `set_system_bars` | `null` | 状态栏和手势条图标的深浅，只有安卓会调用 |
 | `close_request_seen` | `null` | 主窗确认已收到关闭请求。传 `ask: true` 时先恢复最小化或隐藏的主窗，以便显示选择框 |
-| `hide_to_tray` | `null` | 隐藏主窗，托盘不可用时返回错误 |
+| `hide_to_tray` | `null` | 隐藏主窗。Windows 托盘不可用时返回错误；macOS 不依赖菜单栏图标，全屏时先退出全屏再隐藏 |
 | `request_exit` | `null` | 启动[桌面退出流程](backend-architecture.md#桌面托盘与退出)，再次请求跳过补同步 |
 | `exit_ready` | `null` | 主窗确认队列已保存。以上四个命令均不对小窗和手机开放 |
 | `check_for_update` | `AvailableUpdate 或 null` | `available-update.json`，返回 `version`、`status`（ready / pending）、`size`（字节或 null）、`installable`、`blocked`（中文原因或 null）。null 表示没有新版，见[更新条件](design/updates.md) |

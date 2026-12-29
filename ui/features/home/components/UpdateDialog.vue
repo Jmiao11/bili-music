@@ -8,8 +8,8 @@ import type { UpdateInstall } from "../update-install.ts";
 
 const props = defineProps<{ version: string; model: Readonly<UpdateInstall>; onStep: PageCallbacks["updateStep"] }>();
 const opener = document.activeElement, mask = ref<HTMLDivElement | null>(null);
-/** 每一步的按钮都会换，焦点跟到新的主按钮。 */
-const focusStep = () => mask.value?.querySelector<HTMLElement>("footer button:last-of-type:not(:disabled)")?.focus();
+/** 每一步的按钮都会换，焦点跟到新的主按钮；队列没保存时先停在「取消」。 */
+const focusStep = () => mask.value?.querySelector<HTMLElement>(props.model.phase === "unsaved" ? "#update-cancel-button" : "footer button:last-of-type:not(:disabled)")?.focus();
 onMounted(focusStep);
 watch(() => props.model.phase, focusStep, { flush: "post" });
 onUnmounted(() => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }); });
@@ -19,7 +19,7 @@ const percent = () => props.model.total ? Math.min(100, Math.floor(props.model.r
 const titles = { confirm: "发现新版本", downloading: "正在下载", ready: "可以安装了", unsaved: "播放队列还没保存", installing: "正在安装", failed: "更新没有完成" };
 </script>
 <template>
-  <DsDialog id="update-dialog" open :hidden="false" title-id="update-dialog-title" :title="`${titles[model.phase]} v${version}`" described-by="update-dialog-text"
+  <DsDialog id="update-dialog" open :hidden="false" title-id="update-dialog-title" :title="model.phase === 'unsaved' ? titles.unsaved : `${titles[model.phase]} v${version}`" described-by="update-dialog-text"
     panel-class="settings-panel panel interaction-panel" :mask-ref="node => mask = node" :on-close="() => onStep('close')"
     @keydown.esc.stop.prevent="onStep('close')" @keydown.tab="trapFocus($event, mask!)">
     <div class="interaction-form ds-body">
