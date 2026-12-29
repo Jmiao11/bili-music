@@ -21,12 +21,13 @@ const android = isAndroid();
 const titles = { permission: "需要安装权限", system: "已打开系统安装界面", blocked: "暂时不能直接更新", confirm: "发现新版本", downloading: "正在下载", ready: "可以安装了", unsaved: "播放队列还没保存", installing: "正在安装", failed: "更新没有完成" };
 </script>
 <template>
-  <DsDialog id="update-dialog" open :hidden="false" title-id="update-dialog-title" :title="model.phase === 'unsaved' || model.phase === 'blocked' ? titles[model.phase] : `${titles[model.phase]} v${version}`" described-by="update-dialog-text"
+  <DsDialog id="update-dialog" open :hidden="false" title-id="update-dialog-title" :title="model.phase === 'unsaved' || model.phase === 'blocked' ? titles[model.phase] : `${titles[model.phase]} v${version}`" :described-by="model.phase === 'confirm' ? 'update-dialog-text update-network-hint' : 'update-dialog-text'"
     panel-class="settings-panel panel interaction-panel" :mask-ref="node => mask = node" :on-close="() => onStep('close')"
     @keydown.esc.stop.prevent="onStep('close')" @keydown.tab="trapFocus($event, mask!)">
     <div class="interaction-form ds-body">
       <template v-if="model.phase === 'confirm'">
         <p id="update-dialog-text"><strong v-if="model.metered === true">当前使用移动网络。</strong><strong v-else-if="model.metered === 'unknown'">无法确认网络类型，下载可能使用流量。</strong><span v-if="model.total">安装包 {{ megabytes(model.total) }} MB。</span>下载时照常播放，下载好以后由你决定什么时候安装。</p>
+        <p id="update-network-hint" class="ds-caption">安装包从 GitHub 下载。如果下载慢或失败，可以换个网络，或打开代理后重试。</p>
         <p v-if="model.error" role="alert">{{ model.error }}</p>
       </template>
       <template v-else-if="model.phase === 'downloading'">

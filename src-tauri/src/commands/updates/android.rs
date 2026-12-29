@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
-const NETWORK: &str = "下载中断，请检查网络连接后重试。";
+const NETWORK: &str = "下载中断。可以换个网络，或打开代理后重试。";
 const SPACE: &str = "存储空间不足，请清理空间后重试。";
 const SIZE: &str = "安装包大小与发布信息不一致，请重新下载。";
 

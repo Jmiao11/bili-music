@@ -648,7 +648,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       } catch (error) {
         if (version !== updateVersion) return;
         if (manual) {
-          update({ update: { ...home().update, checking: false, checked: true, checkError: "检查更新失败，请稍后重试" } });
+          update({ update: { ...home().update, checking: false, checked: true, checkError: "检查更新失败。可以换个网络，或打开代理后重试。" } });
         }
         adapter.report("warn", "update check failed:", error);
       }
