@@ -11,19 +11,23 @@ val tauriProperties = Properties().apply {
     propFile.inputStream().use { load(it) }
 }
 
-val signingFile = rootProject.file("keystore.properties")
+val updateTest = providers.gradleProperty("updateTest").orNull == "true"
+val signingFile = rootProject.file(if (updateTest) "update-test-keystore.properties" else "keystore.properties")
 val hasReleaseKey = signingFile.exists()
 
 android {
     compileSdk = 37
     namespace = "com.bili.music"
     defaultConfig {
-        applicationId = "io.github.jmiao11.music"
+        applicationId = if (updateTest) "io.github.jmiao11.music.updatetest" else "io.github.jmiao11.music"
         // 28 起系统才支持 appComponentFactory，旧 WebView 的提示页靠它。
         minSdk = 28
         targetSdk = 36
         versionCode = checkNotNull(tauriProperties.getProperty("tauri.android.versionCode")).toInt()
         versionName = checkNotNull(tauriProperties.getProperty("tauri.android.versionName")).also { check(it.isNotBlank()) }
+    }
+    if (updateTest) {
+        for (variant in listOf("debug", "release")) sourceSets.getByName(variant).res.srcDir("src/updateTest/res")
     }
     if (hasReleaseKey) {
         val props = Properties().apply { signingFile.reader().use { load(it) } }

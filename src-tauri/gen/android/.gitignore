@@ -6,4 +6,5 @@ build
 local.properties
 key.properties
 keystore.properties
+update-test-keystore.properties
 /tauri.settings.gradle

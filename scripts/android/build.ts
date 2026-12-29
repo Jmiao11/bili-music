@@ -1,6 +1,6 @@
 // 打安卓安装包：前端 → Rust 动态库 → Gradle。
 // 不用 `cargo tauri android build`：它在 Windows 上要建符号链接，没开开发者模式就会失败。
-// 用法：npm run build:android [-- --emulator] [--debuggable] [--dev]
+// 用法：npm run build:android [-- --emulator] [--debuggable] [--dev] [--update-test]
 //   默认 arm64 真机包，未配置正式密钥时用测试签名；--emulator 换成 x86_64 模拟器。
 //   --debuggable 出调试包：Rust 用调试编译，改一点只重编一点；可以用 adb run-as 和 chrome://inspect。
 //   --dev 是调试包加电脑上的 Vite 页面：装好后经 adb reverse 加载，改前端立即生效。Ctrl+C 结束。
@@ -10,10 +10,11 @@ import path from "node:path";
 import { checkAndroidInputs, writeAndroidVersion } from "./inputs.ts";
 
 const root = path.join(import.meta.dirname, "../.."), project = path.join(root, "src-tauri/gen/android"), windows = process.platform === "win32";
-const known = ["--emulator", "--debuggable", "--dev"], unknown = process.argv.slice(2).filter(argument => !known.includes(argument));
+const known = ["--emulator", "--debuggable", "--dev", "--update-test"], unknown = process.argv.slice(2).filter(argument => !known.includes(argument));
 if (unknown.length) throw new Error(`不认识的参数：${unknown.join(" ")}`);
 const [target, abi] = process.argv.includes("--emulator") ? ["x86_64-linux-android", "x86_64"] : ["aarch64-linux-android", "arm64-v8a"];
 const dev = process.argv.includes("--dev"), debug = dev || process.argv.includes("--debuggable"), variant = debug ? "debug" : "release";
+const updateTest = process.argv.includes("--update-test");
 /** 和 app/build.gradle.kts 的 minSdk 一致。 */
 const MIN_SDK = 28;
 
@@ -37,7 +38,7 @@ const run = (command: string, args: string[], cwd = root) => { console.log(`> ${
 
 if (!dev) run(process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
 // custom-protocol 决定页面从安装包里读还是从 devUrl 加载。
-run("cargo", ["build", "--locked", ...(debug ? [] : ["--release"]), "-p", "bili-music", "--lib", "--target", target, ...(dev ? [] : ["--features", "tauri/custom-protocol"])]);
+run("cargo", ["build", "--locked", ...(debug ? [] : ["--release"]), "-p", "bili-music", "--lib", "--target", target, ...(dev ? [] : ["--features", "tauri/custom-protocol"]), ...(updateTest ? ["--features", "update-test"] : [])]);
 // 共用 Cargo 缓存时构建脚本可能没在当前目录生成文件，缺少保留规则也能打出无法启动的包。
 checkAndroidInputs(project, generated);
 // 只留这次的架构，免得上次的旧库混进安装包。
@@ -45,7 +46,7 @@ const libraries = path.join(project, "app/src/main/jniLibs");
 fs.rmSync(libraries, { recursive: true, force: true });
 fs.mkdirSync(path.join(libraries, abi), { recursive: true });
 fs.copyFileSync(path.join(process.env.CARGO_TARGET_DIR ?? path.join(root, "target"), target, variant, "libbili_music_lib.so"), path.join(libraries, abi, "libbili_music_lib.so"));
-run(path.join(project, windows ? "gradlew.bat" : "gradlew"), [variant === "debug" ? "assembleDebug" : "assembleRelease"], project);
+run(path.join(project, windows ? "gradlew.bat" : "gradlew"), [variant === "debug" ? "assembleDebug" : "assembleRelease", `-PupdateTest=${updateTest}`], project);
 const output = path.join(project, `build/app/outputs/apk/${variant}`);
 const metadata = JSON.parse(fs.readFileSync(path.join(output, "output-metadata.json"), "utf8"));
 const apk = path.join(output, metadata.elements[0].outputFile);
@@ -56,5 +57,5 @@ if (dev) {
   run(adb, ["install", "-r", apk]);
   run(adb, ["reverse", "tcp:1420", "tcp:1420"]);
   spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1"], { cwd: root, stdio: "inherit" });
-  run(adb, ["shell", "am", "start", "-n", "io.github.jmiao11.music/com.bili.music.MainActivity"]);
+  run(adb, ["shell", "am", "start", "-n", `${metadata.applicationId}/com.bili.music.MainActivity`]);
 }

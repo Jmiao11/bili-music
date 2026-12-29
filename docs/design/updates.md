@@ -17,8 +17,6 @@
 
 Windows 只为合并了非空 `plugins.updater.pubkey` 的 NSIS 安装版注册更新插件。更新包与 `latest.json` 均已上传且非空时，返回 `installable: true` 和更新包大小，否则退回手动包及其大小。用户确认下载后，插件读取 `latest.json`，只下载与页面版本一致的新版。连接超时 5 秒，读取超时 15 秒。一次只下载一份，进度每 100 毫秒最多报告一次，最后一块可立即报告。取消会丢弃下载内容。验签通过后可以稍后再装。确认安装先等待队列保存，失败或超过 3 秒仍保持播放，提示可取消或仍要安装。继续后走[桌面退出流程](../backend-architecture.md#桌面托盘与退出)，尝试云同步，未完成不阻止安装。安装完成自动重启。校验失败丢弃包，安装失败保留包并允许直接重试或打开下载页。
 
-发布工作流从仓库变量 `TAURI_UPDATER_PUBKEY` 和密钥 `TAURI_SIGNING_PRIVATE_KEY` 读取签名配置，密码 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 可选。公私钥都缺时只发普通安装包和 ZIP，缺一项时报错停止。两者齐全时仅为安装版合并公钥、`createUpdaterArtifacts` 和 `https://github.com/Jmiao11/bili-music/releases/latest/download/latest.json`。先上传 ZIP 和安装包，成功后再上传带版本、下载地址和签名的清单。
-
 从 v1.1.0 升级时，请先退出旧版。它不识别[资料目录锁](../storage.md#全局锁与令牌)。Windows 正式版启动时检测到未标记的同名进程会提示并默认退出，仅当确认对方使用不同资料时才可继续。旧版改名或在新版之后启动时无法检测。
 
 替换程序前请等待[桌面退出流程](../backend-architecture.md#桌面托盘与退出)完成。Windows 缩到托盘时程序仍在运行，可右键单击托盘图标选择「退出」。
@@ -31,8 +29,18 @@ Windows 只为合并了非空 `plugins.updater.pubkey` 的 NSIS 安装版注册�
 
 插件只检查、下载和验签。系统 tar 在应用所在目录的私有临时目录内解包，只允许一个应用包，检查路径、链接、标识、版本和代码签名。下载完成后仅保留内存中的原始包，安装时重新解包校验。优先原子交换；不支持交换时先把原版移到独立备份位置，第二次改名失败就恢复。系统拦截时提示检查「App 管理」，不请求管理员权限。重启助手等旧进程退出再打开新版。
 
+## 发布与更新清单
+
+在 GitHub Actions 的 Release 工作流中选择 `release`，按配置版本创建或复用草稿。已发布的版本手动重跑只构建验证，只有推送匹配配置版本的 `v*` 标签才能覆盖。工作流需要 `contents: write` 以创建发布、上传附件和撤下旧清单。发布草稿仍由维护者确认。
+
+正式构建必须配置仓库变量 `TAURI_UPDATER_PUBKEY` 和密钥 `TAURI_SIGNING_PRIVATE_KEY`，密码 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 可选。安卓需要密钥 `ANDROID_KEYSTORE_BASE64`（[正式 PKCS12](../backend-architecture.md#安卓正式签名) 的 Base64）和 `ANDROID_KEYSTORE_PASSWORD`。构建时核对 APK 包名、版本和正式证书指纹。
+
+Windows 安装版和两种 macOS 应用合并公钥与更新配置，清单地址为 `https://github.com/Jmiao11/bili-music/releases/latest/download/latest.json`。将仓库变量 `MACOS_IN_APP_UPDATE` 设为 `false` 可只发两个 DMG，清单只保留 Windows。重建先撤下旧清单，所有平台上传完成、远端附件状态和大小核对通过后才上传 `latest.json`，再下载核对版本、地址和签名。
+
 ## 测试更新源
+
+手动选择 `update-test`，工作流在 `update-test-v{新版本}` 预发行版上传两套包。旧版取配置版本，新版补丁号加一。安装同一轮构建中以 `OLD-` 开头的旧版，在「设置 → 关于」检查更新。各平台作业为新旧版共用一把临时密钥，重跑后请重新安装配套旧版。
 
 仅测试构建同时启用 Cargo feature `update-test` 和 Tauri `--config src-tauri/update-test.conf.json`（从仓库根目录）。编译前设置 `BILI_UPDATE_TEST_RELEASE` 为测试发布 API 地址，`BILI_UPDATE_TEST_DOWNLOADS` 为不带末尾斜线的文件目录。测试构建只读 `update-test-v{version}` 标签，接受预发行版，清单和包使用同一目录。签名配置另行合并，同一批新旧测试包使用同一把一次性密钥。
 
-测试版标识为 `com.bili.music.update-test`，产品名为 `Bili Music Update Test`，主程序和资料目录为 `bili-music-update-test`。不迁移旧资料，不删除正式版资料，钥匙串服务名加 `-update-test`。用 `node scripts/check-update-source.ts release 主程序路径` 检查正式版不含测试标记，用 `test` 替换 `release` 检查测试版必须含标记。
+桌面测试版标识为 `com.bili.music.update-test`，产品名为 `Bili Music Update Test`，主程序和资料目录为 `bili-music-update-test`。不迁移旧资料，不删除正式版资料，钥匙串服务名加 `-update-test`。安卓用 `npm run build:android -- --update-test`，应用 ID 为 `io.github.jmiao11.music.updatetest`，JNI 和 Kotlin 命名空间仍为 `com.bili.music`，签名路径单独从 `update-test-keystore.properties` 读取。用 `node scripts/check-update-source.ts release 主程序路径` 检查正式版不含测试标记，用 `test` 替换 `release` 检查测试版必须含标记。

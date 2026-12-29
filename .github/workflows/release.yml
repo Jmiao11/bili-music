@@ -1,334 +1,189 @@
 name: Release
 
-# 跨平台产物自动构建流水线（Windows + macOS）：
-#
-# 触发方式：
-# - push tag v*（显式发版/重建）：校验 tag 与配置版本一致后构建并上传（允许覆盖产物）
-# - workflow_dispatch：按 tauri.conf.json 的版本号创建/更新 Draft Release
-#
-# 上传保护：
-# - 非 tag 触发遇到已正式发布的版本时只验证、不上传
-# - Release 不存在时允许首次创建；状态查询失败时终止流程，不在状态未知时上传
-#
-# 产物（命名沿用既有发布规范）：
-# - Bili-Music-v{版本}-windows-x64.zip（zip 根目录单个 bili-music.exe，与 v0.3.4 实测形态一致）
-# - Bili-Music-v{版本}-windows-x64-setup.exe（当前用户安装）
-# - Bili-Music-v{版本}-macos-arm64.dmg（Apple Silicon）
-# - Bili-Music-v{版本}-macos-x64.dmg（Intel）
-#
-# 说明：
-# - macOS 暂不做 Apple 签名/公证（无付费开发者账号），Draft 说明里写明首次打开方式
-# - Windows 更新签名可选，公钥和私钥必须同时配置或同时留空
-
 "on":
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      kind:
+        description: 正式构建或独立的旧版升级测试包
+        type: choice
+        options: [release, update-test]
+        default: release
+        required: true
 
+# 只有这个工作流需要创建发布、替换附件和撤下旧清单。不同分支可能构建同一版本。
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.kind || 'release' }}
   cancel-in-progress: false
 
+env:
+  TEST_BUILD: ${{ inputs.kind == 'update-test' }}
+  MACOS_IN_APP_UPDATE: ${{ vars.MACOS_IN_APP_UPDATE != 'false' }}
+
 jobs:
-  release-metadata:
-    name: 准备 Draft Release
+  prepare:
+    name: 核对版本、签名配置和发布状态
     runs-on: ubuntu-latest
     outputs:
-      tag_name: ${{ steps.meta.outputs.tag_name }}
+      base: ${{ steps.meta.outputs.base }}
       version: ${{ steps.meta.outputs.version }}
-      allow_upload: ${{ steps.meta.outputs.allow_upload }}
+      allow: ${{ steps.meta.outputs.allow }}
+      api: ${{ steps.meta.outputs.api }}
+      downloads: ${{ steps.meta.outputs.downloads }}
     steps:
-      - name: Checkout
+      - &checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
-      - name: 解析版本并决定是否上传
-        id: meta
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.3
+      - id: meta
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HAS_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY != '' }}
-          HAS_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-        run: |
-          set -euo pipefail
-          if [[ "$HAS_PUBKEY" != "$HAS_PRIVATE_KEY" ]]; then
-            echo "::error::请同时配置 TAURI_UPDATER_PUBKEY 和 TAURI_SIGNING_PRIVATE_KEY，或同时留空"
-            exit 1
-          fi
-          conf_version="$(jq -r '.version' src-tauri/tauri.conf.json)"
-          tag_name="v${conf_version}"
-          is_tag_run=false
+          HAS_KEYS: ${{ inputs.kind != 'update-test' && vars.TAURI_UPDATER_PUBKEY != '' && secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+        run: node scripts/release/publish.ts prepare
 
-          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == refs/tags/* ]]; then
-            is_tag_run=true
-            tag_name="${GITHUB_REF#refs/tags/}"
-            if [[ ! "${tag_name}" =~ ^v[0-9]+ ]]; then
-              echo "::error::tag 必须以 v 加数字开头，实际收到：${tag_name}"
-              exit 1
-            fi
-            version="${tag_name#v}"
-            if [[ "${version}" != "${conf_version}" ]]; then
-              echo "::error::tag 版本(${version}) 与 src-tauri/tauri.conf.json 版本(${conf_version}) 不一致，请先统一版本号"
-              exit 1
-            fi
-          else
-            version="${conf_version}"
-          fi
-
-          # 已正式发布的版本只允许 tag 触发覆盖，自动构建绝不碰正式产物
-          allow_upload=true
-          view_error="$(mktemp)"
-          trap 'rm -f "${view_error}"' EXIT
-          if view_json="$(gh release view "${tag_name}" --repo "${GITHUB_REPOSITORY}" --json isDraft 2>"${view_error}")"; then
-            if ! is_draft="$(jq -r '.isDraft' <<< "${view_json}")"; then
-              echo "::error::无法解析 ${tag_name} 的 Release 状态"
-              exit 1
-            fi
-            if [[ "${is_draft}" != "true" && "${is_draft}" != "false" ]]; then
-              echo "::error::${tag_name} 的 isDraft 字段无效：${is_draft}"
-              exit 1
-            fi
-          else
-            view_status=$?
-            view_error_text="$(<"${view_error}")"
-            if [[ "${view_status}" -eq 1 && "${view_error_text,,}" == *"release not found"* ]]; then
-              is_draft=""
-            else
-              cat "${view_error}" >&2
-              exit "${view_status}"
-            fi
-          fi
-          if [[ "${is_draft}" == "false" ]]; then
-            if [[ "${is_tag_run}" != "true" ]]; then
-              allow_upload=false
-              echo "::notice::${tag_name} 已正式发布，本次自动构建仅验证、不上传（重建正式版请用 tag 触发）"
-            fi
-          fi
-
-          echo "tag_name=${tag_name}" >> "${GITHUB_OUTPUT}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          echo "allow_upload=${allow_upload}" >> "${GITHUB_OUTPUT}"
-          echo "is_tag_run=${is_tag_run}" >> "${GITHUB_OUTPUT}"
-
-      - name: 生成 Release 说明
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          set -euo pipefail
-          cat > release-notes.md <<'NOTES'
-          > Windows 和 macOS 由 CI 自动构建，安卓包由维护者单独签名并上传。发布前请核对下表中的五个文件。
-
-          ## 下载
-
-          | 平台 | 文件 |
-          | --- | --- |
-          | Windows x64（免安装） | `Bili-Music-v__VERSION__-windows-x64.zip` |
-          | Windows x64（安装版） | `Bili-Music-v__VERSION__-windows-x64-setup.exe` |
-          | macOS Apple Silicon | `Bili-Music-v__VERSION__-macos-arm64.dmg` |
-          | macOS Intel | `Bili-Music-v__VERSION__-macos-x64.dmg` |
-          | Android 9 及以上（arm64） | `Bili-Music-v__VERSION__-android-arm64.apk` |
-
-          ## macOS 首次打开说明
-
-          安装包暂未做 Apple 公证（需要付费开发者账号）。首次打开若提示「无法验证开发者」：
-
-          - 在 Finder 中**右键 App → 打开 → 再点「打开」**；
-          - 或到 系统设置 → 隐私与安全性 → 点击「仍要打开」。
-
-          ## 变更内容
-
-          见 [CHANGELOG.md](https://github.com/__REPO__/blob/master/CHANGELOG.md)。
-          NOTES
-          short_sha="$(echo "${GITHUB_SHA}" | cut -c1-7)"
-          sed "s/__VERSION__/${VERSION}/g; s|__REPO__|${GITHUB_REPOSITORY}|g" release-notes.md \
-            | sed "1s|自动构建|自动构建（commit ${short_sha}）|" > release-notes.rendered.md
-          mv release-notes.rendered.md release-notes.md
-
-      - name: 创建 Draft Release（已存在则复用）
-        if: steps.meta.outputs.allow_upload == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
-          IS_TAG_RUN: ${{ steps.meta.outputs.is_tag_run }}
-        run: |
-          set -euo pipefail
-          if gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            echo "Release ${TAG_NAME} 已存在，复用"
-            exit 0
-          fi
-          # tag 触发时 tag 已存在；master/手动触发时在发布草稿时自动落 tag
-          extra_args=()
-          if [[ "${IS_TAG_RUN}" != "true" ]]; then
-            extra_args+=(--target "${GITHUB_SHA}")
-          fi
-          gh release create "${TAG_NAME}" \
-            --draft \
-            --title "Bili Music ${TAG_NAME}" \
-            --notes-file release-notes.md \
-            "${extra_args[@]}"
-
-  build-windows:
+  windows:
     name: Windows x64
+    needs: prepare
     runs-on: windows-latest
-    needs: release-metadata
+    env: &versions
+      BASE_VERSION: ${{ needs.prepare.outputs.base }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BILI_UPDATE_TEST_RELEASE: ${{ inputs.kind == 'update-test' && needs.prepare.outputs.api || '' }}
+      BILI_UPDATE_TEST_DOWNLOADS: ${{ inputs.kind == 'update-test' && needs.prepare.outputs.downloads || '' }}
+    outputs:
+      signature: ${{ steps.windows.outputs.signature }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: 设置 Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: 安装前端开发依赖
-        run: npm ci
-
-      - name: 安装 Rust 工具链
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: 缓存 Cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: 安装 tauri-cli（官方 npm 预编译渠道）
-        run: npm install -g @tauri-apps/cli@^2
-
-      - name: 构建（免安装形态，只出 exe 不打包安装器）
-        run: tauri build --no-bundle
-
-      - name: 打包 zip（与既有发布形态一致：zip 根目录单个 exe）
-        env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-        shell: pwsh
-        run: |
-          $exe = "target/release/bili-music.exe"
-          if (-not (Test-Path $exe)) { Write-Error "未找到构建产物：$exe"; exit 1 }
-          $zip = "Bili-Music-v$env:VERSION-windows-x64.zip"
-          Compress-Archive -Path $exe -DestinationPath $zip -Force
-          Write-Host "已生成 $zip"
-
-      - name: 构建 Windows 安装版
-        env:
-          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        shell: pwsh
-        run: |
-          if (!$env:TAURI_UPDATER_PUBKEY) {
-            tauri build --bundles nsis
-          } else {
-            $config = Join-Path $env:RUNNER_TEMP "updater.json"
-            @{
-              bundle = @{ createUpdaterArtifacts = $true }
-              plugins = @{ updater = @{
-                pubkey = $env:TAURI_UPDATER_PUBKEY.Trim()
-                endpoints = @("https://github.com/Jmiao11/bili-music/releases/latest/download/latest.json")
-              } }
-            } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
-            tauri build --bundles nsis --config $config
-          }
-
-      - name: 整理 NSIS 安装包
-        env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          SIGNED: ${{ vars.TAURI_UPDATER_PUBKEY != '' }}
-        shell: pwsh
-        run: |
-          $setup = @(Get-ChildItem -LiteralPath "target/release/bundle/nsis" -Filter "*-setup.exe" -File)
-          if ($setup.Count -ne 1) { throw "应当只生成一份 Windows 安装包，实际有 $($setup.Count) 份" }
-          $name = "Bili-Music-v$env:VERSION-windows-x64-setup.exe"
-          Copy-Item -LiteralPath $setup[0].FullName -Destination $name
-          if ($env:SIGNED -eq "true") {
-            $signature = (Get-Content -LiteralPath "$($setup[0].FullName).sig" -Raw).Trim()
-            if (!$signature) { throw "安装包签名为空" }
-            @{
-              version = $env:VERSION
-              platforms = @{ "windows-x86_64" = @{
-                signature = $signature
-                url = "https://github.com/Jmiao11/bili-music/releases/download/v$env:VERSION/$name"
-              } }
-            } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath latest.json -Encoding utf8NoBOM
-          }
-
-      - name: 上传到 Draft Release
-        if: needs.release-metadata.outputs.allow_upload == 'true'
-        env:
+      - *checkout
+      - *node
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm install -g @tauri-apps/cli@^2
+      - name: 构建 ZIP、安装包并检查更新源
+        id: windows
+        shell: bash
+        env: &signing
+          TAURI_UPDATER_PUBKEY: ${{ inputs.kind != 'update-test' && vars.TAURI_UPDATER_PUBKEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.kind != 'update-test' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.kind != 'update-test' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: bash scripts/release/desktop.sh windows
+      - if: needs.prepare.outputs.allow == 'true'
+        env: &github
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release-metadata.outputs.tag_name }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-        run: gh release upload "$env:TAG_NAME" "Bili-Music-v$env:VERSION-windows-x64.zip" "Bili-Music-v$env:VERSION-windows-x64-setup.exe" --repo "$env:GITHUB_REPOSITORY" --clobber
+        run: node scripts/release/publish.ts upload release-assets/windows
+      - &cleanup
+        name: 删除临时更新密钥
+        if: always() && inputs.kind == 'update-test'
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/update-test.key" "$RUNNER_TEMP/update-test.key.pub"
 
-      - name: 安装包上传成功后发布更新清单
-        if: needs.release-metadata.outputs.allow_upload == 'true' && vars.TAURI_UPDATER_PUBKEY != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release-metadata.outputs.tag_name }}
-        run: gh release upload "$env:TAG_NAME" latest.json --repo "$env:GITHUB_REPOSITORY" --clobber
-
-  build-macos:
-    name: macOS ${{ matrix.label }}
+  macos:
+    name: macOS Apple Silicon 和 Intel
+    needs: prepare
     runs-on: macos-latest
-    needs: release-metadata
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: Apple Silicon
-            target: aarch64-apple-darwin
-            asset_arch: arm64
-          - label: Intel
-            target: x86_64-apple-darwin
-            asset_arch: x64
+    env: *versions
+    outputs:
+      arm64: ${{ steps.arm64.outputs.signature }}
+      x64: ${{ steps.x64.outputs.signature }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: 设置 Node.js 22
-        uses: actions/setup-node@v4
+      - *checkout
+      - *node
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: 22
-
-      - name: 安装前端开发依赖
-        run: npm ci
-
-      - name: 安装 Rust 工具链
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: 缓存 Cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: 安装 tauri-cli（官方 npm 预编译渠道）
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - id: setup
         run: npm install -g @tauri-apps/cli@^2
+      - id: arm64
+        name: 构建并检查 Apple Silicon
+        env: *signing
+        run: bash scripts/release/desktop.sh arm64
+      - if: needs.prepare.outputs.allow == 'true'
+        env: *github
+        run: node scripts/release/publish.ts upload release-assets/arm64
+      - id: x64
+        name: 构建并检查 Intel
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        env: *signing
+        run: bash scripts/release/desktop.sh x64
+      - if: "!cancelled() && steps.x64.outcome == 'success' && needs.prepare.outputs.allow == 'true'"
+        env: *github
+        run: node scripts/release/publish.ts upload release-assets/x64
+      - *cleanup
 
-      - name: 构建 ${{ matrix.target }}
-        run: tauri build --target ${{ matrix.target }}
-
-      - name: 按项目规范重命名产物
-        id: rename
+  android:
+    name: Android arm64
+    needs: prepare
+    runs-on: ubuntu-latest
+    env: *versions
+    steps:
+      - *checkout
+      - *node
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: 安装 Android SDK
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          # sdkmanager 读完后会提前关闭管道，只检查它自己的退出码。
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" "platforms;android-37.0" "build-tools;36.0.0" "ndk;30.0.16248370"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+      - name: 准备临时 PKCS12 文件和密码文件
         env:
-          VERSION: ${{ needs.release-metadata.outputs.version }}
+          STORE: ${{ inputs.kind != 'update-test' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          PASSWORD: ${{ inputs.kind != 'update-test' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
         run: |
           set -euo pipefail
-          bundle_dir="target/${{ matrix.target }}/release/bundle/dmg"
-          dmg_file="$(find "${bundle_dir}" -name '*.dmg' -maxdepth 1 | head -1)"
-          if [[ -z "${dmg_file}" ]]; then
-            echo "::error::未找到 dmg 产物：${bundle_dir}"
-            exit 1
+          umask 077
+          store="$RUNNER_TEMP/android.p12"
+          pass="$RUNNER_TEMP/android.password"
+          props=src-tauri/gen/android/keystore.properties
+          if [[ $TEST_BUILD == true ]]; then
+            props=src-tauri/gen/android/update-test-keystore.properties
+            openssl rand -hex 24 > "$pass"
+            keytool -genkeypair -noprompt -alias bili-music -keyalg RSA -keysize 2048 -validity 365 \
+              -storetype PKCS12 -keystore "$store" -storepass:file "$pass" -dname "CN=Bili Music Update Test"
+          else
+            [[ -n $STORE && -n $PASSWORD ]]
+            printf '%s' "$STORE" | base64 --decode > "$store"
+            printf '%s' "$PASSWORD" > "$pass"
           fi
-          asset="Bili-Music-v${VERSION}-macos-${{ matrix.asset_arch }}.dmg"
-          mv "${dmg_file}" "${asset}"
-          echo "asset=${asset}" >> "${GITHUB_OUTPUT}"
-
-      - name: 上传到 Draft Release
-        if: needs.release-metadata.outputs.allow_upload == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release-metadata.outputs.tag_name }}
+          printf 'storeFile=%s\npasswordFile=%s\n' "$store" "$pass" > "$props"
+      - name: 构建并核对 APK 包名、版本、签名及更新源
+        run: bash scripts/release/android.sh
+      - name: 删除密钥库、密码和临时路径
+        if: always()
         run: |
-          gh release upload "${TAG_NAME}" "${{ steps.rename.outputs.asset }}" \
-            --repo "${GITHUB_REPOSITORY}" --clobber
+          rm -f "$RUNNER_TEMP/android.p12" "$RUNNER_TEMP/android.password" \
+            src-tauri/gen/android/{,update-test-}keystore.properties
+      - if: needs.prepare.outputs.allow == 'true'
+        env: *github
+        run: node scripts/release/publish.ts upload release-assets/android
+
+  manifest:
+    name: 核对远端附件再发布更新清单
+    needs: [prepare, windows, macos, android]
+    if: "!cancelled() && needs.prepare.outputs.allow == 'true'"
+    runs-on: ubuntu-latest
+    env: *versions
+    steps:
+      - *checkout
+      - *node
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILDS_OK: ${{ needs.windows.result == 'success' && needs.macos.result == 'success' && needs.android.result == 'success' }}
+          WINDOWS_SIG: ${{ needs.windows.outputs.signature }}
+          ARM64_SIG: ${{ needs.macos.outputs.arm64 }}
+          X64_SIG: ${{ needs.macos.outputs.x64 }}
+        run: node scripts/release/publish.ts finish
