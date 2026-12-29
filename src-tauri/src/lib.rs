@@ -149,6 +149,8 @@ pub fn run() {
             tauri::WindowEvent::Resumed => library::sync::set_foreground(true),
             _ => {}
         });
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(desktop_shell::macos::menu);
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -188,7 +190,11 @@ pub fn run() {
             #[cfg(windows)]
             commands::updates::installer::register(app.handle(), is_nsis())?;
             taskbar::install(app);
-            #[cfg(windows)]
+            #[cfg(target_os = "macos")]
+            if let Err(error) = desktop_shell::macos::install(app) {
+                log_failure!("[desktop] 安装 macOS 窗口处理失败：{error}");
+            }
+            #[cfg(any(windows, target_os = "macos"))]
             if let Err(error) = desktop_shell::install_tray(app) {
                 log_failure!("[tray] 创建托盘失败：{error}");
             }

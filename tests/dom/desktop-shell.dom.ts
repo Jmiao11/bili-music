@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { controlsSettingsFixture, selectValue } from "./controls-settings-fixture.ts";
+import { controlsSettingsFixture, openSelect, selectKey, selectValue } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 import { track } from "./tracks-fixture.ts";
 
@@ -64,4 +64,35 @@ test("退出前等队列写完再放行，写入失败也不会卡住退出", as
   fail = true;
   h.window.desktopShell!.prepareExit(); await h.microtasks();
   assert.equal(ready(), 2);
+});
+
+test("macOS 默认后台播放，兼容旧选项，应用菜单能打开设置并改成退出", async t => {
+  const h = await controlsSettingsFixture({ desktop: "macos" });
+  t.after(h.dispose);
+  const shell = h.window.desktopShell!;
+  const sent = () => h.calls.filter(call => /^(close_request_seen|hide_to_tray|request_exit)$/.test(call.command));
+  assert.equal(h.store.getState().settings.closeAction, "tray");
+  assert.equal(h.window.localStorage.getItem(KEY), null);
+  for (const saved of ["ask", "tray"]) {
+    h.window.localStorage.setItem(KEY, saved);
+    h.store.actions.settings.restoreCloseAction("tray");
+    shell.closeRequested(); await h.microtasks();
+    assert.equal(h.node("close-dialog"), null);
+    assert.deepEqual(sent().slice(-2).map(call => call.command), ["close_request_seen", "hide_to_tray"]);
+    assert.deepEqual(sent().at(-2)?.args, { ask: false });
+    assert.equal(h.window.localStorage.getItem(KEY), saved);
+  }
+  shell.openSettings(); h.raf(); await h.microtasks();
+  const trigger = h.node<HTMLButtonElement>("close-action-select");
+  assert.match(trigger.textContent!, /继续在后台播放/);
+  assert.doesNotMatch(h.node("view-settings").textContent!, /托盘/);
+  const list = await openSelect(h, trigger);
+  assert.deepEqual([...list.querySelectorAll("[role=option]")].map(item => item.textContent?.trim()), ["继续在后台播放", "退出 Bili Music"]);
+  await selectKey(h, list, "Escape");
+  await selectValue(h, trigger, "exit");
+  assert.equal(h.window.localStorage.getItem(KEY), "exit");
+  shell.closeRequested(); await h.microtasks();
+  assert.deepEqual(sent().slice(-2).map(call => call.command), ["close_request_seen", "request_exit"]);
+  shell.openSettings("shortcuts");
+  assert.equal(h.store.getState().settings.session.activeCategory, "shortcuts");
 });

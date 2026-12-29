@@ -54,7 +54,7 @@ type SyncInput = {
 const DEFAULT_SYNC_DIRECTORY = "bili-music-sync";
 const SETTINGS_CATEGORIES = ["appearance", "playback", "ai", "shortcuts", "sync", "data", "about"] as const;
 type SettingsCategory = typeof SETTINGS_CATEGORIES[number];
-/** 点关闭时：还没选过就先问。 */
+/** tray 在 Mac 上也表示收起主窗口，保留原来的存储值。 */
 type CloseAction = "ask" | "tray" | "exit";
 const normalizeCloseAction = (value: unknown): CloseAction => value === "tray" || value === "exit" ? value : "ask";
 type ShortcutAction = keyof CommandContract.ShortcutBindings;
@@ -405,9 +405,10 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     try { adapter.settings?.setItem(key("close-action"), closeAction); }
     catch (error) { notice("关闭方式保存失败：" + error); }
   }
-  function restoreCloseAction(): void {
+  function restoreCloseAction(defaultAction: "ask" | "tray"): void {
     try {
-      const closeAction = normalizeCloseAction(adapter.settings?.getItem(key("close-action")));
+      const saved = normalizeCloseAction(adapter.settings?.getItem(key("close-action")));
+      const closeAction = saved === "ask" ? defaultAction : saved;
       if (read().closeAction !== closeAction) update({ closeAction });
     } catch (error) { adapter.report("warn", "close action read failed:", error); }
   }

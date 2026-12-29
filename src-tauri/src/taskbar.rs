@@ -1,8 +1,16 @@
 //! Optional Windows thumbnail controls. Playback remains owned by the frontend.
 
 pub use platform::install;
-#[cfg(windows)]
-pub(crate) use platform::send_media_control;
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn send_media_control(app: &tauri::AppHandle, action: &str) {
+    use tauri::Emitter;
+    if let Err(error) = app.emit("taskbar-media-control", action) {
+        #[cfg(windows)]
+        platform::log(format_args!("cannot emit media control: {error}"));
+        #[cfg(target_os = "macos")]
+        log_failure!("[menu] cannot emit media control: {error}");
+    }
+}
 
 #[tauri::command]
 pub fn set_taskbar_playback_state(app: tauri::AppHandle, is_playing: bool) {
@@ -87,10 +95,10 @@ mod icons {
 
 #[cfg(windows)]
 mod platform {
-    use super::icons;
+    use super::{icons, send_media_control};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
-    use tauri::{Emitter, Manager};
+    use tauri::Manager;
     use windows::core::{w, Error, Result, PCWSTR};
     use windows::Win32::Foundation::{E_INVALIDARG, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Com::{
@@ -114,7 +122,7 @@ mod platform {
     const NEXT_ID: u32 = 0x7103;
     const MAX_ADD_RETRIES: u8 = 3;
 
-    fn log(message: impl std::fmt::Display) {
+    pub(super) fn log(message: impl std::fmt::Display) {
         let message = format!("[taskbar] {message}");
         let wide: Vec<u16> = message.encode_utf16().chain([10, 0]).collect();
         unsafe {
@@ -448,12 +456,6 @@ mod platform {
             }
         }) {
             log(format_args!("cannot schedule playback state: {error}"));
-        }
-    }
-
-    pub(crate) fn send_media_control(app: &tauri::AppHandle, action: &str) {
-        if let Err(error) = app.emit("taskbar-media-control", action) {
-            log(format_args!("cannot emit media control: {error}"));
         }
     }
 

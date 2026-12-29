@@ -8,6 +8,9 @@ use tauri::AppHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(target_os = "macos")]
+pub(crate) mod macos;
+
 const PAGE_TIMEOUT: Duration = Duration::from_secs(3);
 static PHASE: Mutex<Phase> = Mutex::new(Phase::Idle);
 
@@ -20,15 +23,36 @@ pub(crate) struct Exit {
 enum Phase {
     Idle,
     Asking(Instant),
+    #[cfg(any(target_os = "macos", test))]
+    HidingAfterFullscreen,
     Exiting(Exit),
 }
 
 impl Phase {
-    fn acknowledge(&mut self) -> bool {
-        if matches!(self, Self::Exiting(_)) {
+    #[cfg(any(target_os = "macos", test))]
+    fn terminate_now(&self, reason: Option<u32>) -> bool {
+        // AERegistry.h：注销、重启和关机由系统控制期限，不能取消。
+        matches!(self, Self::Exiting(_))
+            || reason.is_some_and(|code| {
+                matches!(&code.to_be_bytes(), b"logo" | b"rlgo" | b"rest" | b"shut")
+            })
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn take_pending_hide(&mut self) -> bool {
+        if !matches!(self, Self::HidingAfterFullscreen) {
             return false;
         }
         *self = Self::Idle;
+        true
+    }
+
+    fn acknowledge(&mut self) -> bool {
+        match self {
+            Self::Asking(_) => *self = Self::Idle,
+            Self::Exiting(_) => return false,
+            _ => {}
+        }
         true
     }
 
@@ -54,31 +78,58 @@ fn eval(app: &AppHandle, script: &str) -> Result<(), String> {
     main_window(app)?.eval(script).map_err(|e| e.to_string())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const TRAY_ID: &str = "desktop";
 #[cfg(windows)]
 const TRAY_TITLE: &str = "Bili Music";
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn install_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::menu::MenuBuilder;
-    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use tauri::tray::TrayIconBuilder;
+    #[cfg(windows)]
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 
-    let icon = app.default_window_icon().ok_or("缺少应用图标")?;
+    // 应用菜单的退出和设置即使菜单栏图标创建失败也要可用。
+    app.on_menu_event(|app, event| match event.id().as_ref() {
+        "show" => crate::main_window::wake(app),
+        "mini" => {
+            if let Err(error) = open_mini(app) {
+                log_failure!("[tray] 打开小窗失败：{error}");
+            }
+        }
+        action @ ("play_pause" | "previous" | "next") => {
+            crate::taskbar::send_media_control(app, action);
+        }
+        "exit" => quit(app),
+        #[cfg(target_os = "macos")]
+        action @ ("settings" | "shortcuts") => macos::open_settings(app, action),
+        _ => {}
+    });
+    #[cfg(windows)]
+    let (mini, exit) = ("小窗", "退出");
+    #[cfg(target_os = "macos")]
+    let (mini, exit) = ("迷你播放器", "退出 Bili Music");
     let menu = MenuBuilder::new(app)
         .text("show", "显示主窗口")
-        .text("mini", "小窗")
+        .text("mini", mini)
         .separator()
         .text("play_pause", "播放/暂停")
         .text("previous", "上一首")
         .text("next", "下一首")
         .separator()
-        .text("exit", "退出")
+        .text("exit", exit)
         .build()?;
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon.clone())
+    let tray = TrayIconBuilder::with_id(TRAY_ID).menu(&menu);
+    #[cfg(target_os = "macos")]
+    let tray = tray
+        .icon(tauri::include_image!("icons/menubar.png"))
+        .icon_as_template(true)
+        .show_menu_on_left_click(true);
+    #[cfg(windows)]
+    let tray = tray
+        .icon(app.default_window_icon().ok_or("缺少应用图标")?.clone())
         .tooltip(TRAY_TITLE)
-        .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if matches!(
@@ -91,26 +142,15 @@ pub(crate) fn install_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::E
             ) {
                 crate::main_window::wake(tray.app_handle());
             }
-        })
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "show" => crate::main_window::wake(app),
-            "mini" => {
-                if let Err(error) = open_mini(app) {
-                    log_failure!("[tray] 打开小窗失败：{error}");
-                }
-            }
-            action @ ("play_pause" | "previous" | "next") => {
-                crate::taskbar::send_media_control(app, action);
-            }
-            "exit" => quit(app),
-            _ => {}
-        })
-        .build(app)?;
+        });
+    tray.build(app)?;
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn open_mini(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    macos::cancel_pending_hide();
     if !crate::mini_player::show_existing(app)? {
         eval(app, "window.desktopShell?.openMini()")?;
     }
@@ -126,7 +166,7 @@ pub(crate) fn set_tray_visible(app: &AppHandle, visible: bool) {
     }
 }
 
-fn has_tray(_app: &AppHandle) -> bool {
+fn can_hide(_app: &AppHandle) -> bool {
     #[cfg(windows)]
     return _app.tray_by_id(TRAY_ID).is_some_and(|tray| {
         // Explorer 未就绪时 tray-icon 仍会返回对象，更新提示文字能确认系统已注册图标。
@@ -135,13 +175,13 @@ fn has_tray(_app: &AppHandle) -> bool {
             .is_ok()
     });
     #[cfg(not(windows))]
-    false
+    cfg!(target_os = "macos") // 即使菜单栏图标不可用，仍能从程序坞唤回。
 }
 
 #[cfg(desktop)]
 pub(crate) fn on_main_close(app: &AppHandle, api: &tauri::CloseRequestApi) {
     api.prevent_close();
-    if !has_tray(app) {
+    if !can_hide(app) {
         return quit(app);
     }
     let deadline = Instant::now() + PAGE_TIMEOUT;
@@ -150,6 +190,8 @@ pub(crate) fn on_main_close(app: &AppHandle, api: &tauri::CloseRequestApi) {
         match &*phase {
             Phase::Idle => *phase = Phase::Asking(deadline),
             Phase::Asking(_) => return,
+            #[cfg(any(target_os = "macos", test))]
+            Phase::HidingAfterFullscreen => return,
             Phase::Exiting(exit) => return exit.skip_sync.cancel(),
         }
     }
@@ -184,13 +226,34 @@ pub(crate) fn close_request_seen(app: AppHandle, ask: bool) -> Result<(), String
 
 #[tauri::command]
 pub(crate) fn hide_to_tray(app: AppHandle) -> Result<(), String> {
-    if !has_tray(&app) {
+    if !can_hide(&app) {
         return Err("系统托盘不可用，无法隐藏主窗口".into());
     }
-    if !PHASE.lock().unwrap().acknowledge() {
-        return Err("应用正在退出".into());
-    }
     let main = main_window(&app)?;
+    #[cfg(target_os = "macos")]
+    let fullscreen = main.is_fullscreen().map_err(|e| e.to_string())?;
+    {
+        let mut phase = PHASE.lock().unwrap();
+        if !phase.acknowledge() {
+            return Err("应用正在退出".into());
+        }
+        #[cfg(target_os = "macos")]
+        // 通知安装失败时只退出全屏，允许再次关窗，避免一直等不到通知。
+        if fullscreen && macos::observing_fullscreen() {
+            *phase = Phase::HidingAfterFullscreen;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if fullscreen {
+        return main.set_fullscreen(false).map_err(|error| {
+            PHASE.lock().unwrap().take_pending_hide();
+            error.to_string()
+        });
+    }
+    hide_main(&main)
+}
+
+fn hide_main(main: &tauri::WebviewWindow) -> Result<(), String> {
     main.hide().map_err(|e| e.to_string())?;
     main.eval("window.desktopShell?.refreshHidden()")
         .map_err(|e| e.to_string())
@@ -264,6 +327,44 @@ impl Exit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_bar_template_has_two_pixels_per_point() {
+        let icon = image::load_from_memory(include_bytes!("../icons/menubar.png"))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(icon.dimensions(), (36, 36));
+        assert!(icon.pixels().any(|p| p[3] == 0));
+        assert!(icon.pixels().any(|p| p[3] == 255));
+        assert!(icon.pixels().all(|p| p[3] == 0 || p.0[..3] == [0; 3]));
+    }
+
+    #[test]
+    fn dock_quit_saves_unless_exiting_or_ending_the_system_session() {
+        let mut phase = Phase::Asking(Instant::now());
+        assert!(!phase.terminate_now(None));
+        assert!(!phase.terminate_now(Some(u32::from_be_bytes(*b"quit"))));
+        for reason in [b"logo", b"rlgo", b"rest", b"shut"] {
+            assert!(phase.terminate_now(Some(u32::from_be_bytes(*reason))));
+        }
+        let exit = phase.begin().unwrap();
+        assert!(phase.terminate_now(None));
+        assert!(!exit.skip_sync.is_cancelled());
+    }
+
+    #[test]
+    fn fullscreen_notification_hides_once_unless_woken_or_quitting() {
+        let mut phase = Phase::Idle;
+        assert!(!phase.take_pending_hide());
+        phase = Phase::HidingAfterFullscreen;
+        assert!(phase.acknowledge()); // 页面确认迟到也不能取消隐藏。
+        assert!(phase.take_pending_hide());
+        assert!(!phase.take_pending_hide());
+        phase = Phase::HidingAfterFullscreen;
+        phase.begin().unwrap();
+        assert!(!phase.take_pending_hide());
+        assert!(!phase.acknowledge());
+    }
 
     #[test]
     fn close_timeout_only_starts_the_unanswered_request_once() {

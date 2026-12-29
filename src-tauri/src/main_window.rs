@@ -51,6 +51,8 @@ pub(crate) fn wake(app: &AppHandle) {
             return;
         }
     }
+    #[cfg(target_os = "macos")]
+    crate::desktop_shell::macos::cancel_pending_hide();
     if let Err(error) = crate::mini_player::exit_mini_player(app.clone()).and_then(|()| {
         crate::mini_player::main_window(app)?
             .eval("window.desktopShell?.refreshHidden()")

@@ -44,16 +44,16 @@ rfd = "0.15"
 jni = "0.21"
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "2.3.2"
 
-# 小窗悬停用；tauri 在 macOS 上已经带了同样的版本，不增加产物里的依赖。
+# 小窗悬停、全屏通知和应用退出；tauri 在 macOS 上已经带了同样的版本。
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "NSResponder", "NSTrackingArea", "NSView"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSTrackingArea", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSGeometry", "NSNotification", "NSString"] }
 
 [target.'cfg(windows)'.dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-updater = { version = "~2.12.0", default-features = false, features = ["rustls-tls", "system-proxy"] }
 windows = { version = "=0.61.3", features = [
     "Win32_Foundation",

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Icon from "../../../app/components/Icon.vue";
 import { onBeforeUnmount, shallowRef, watch, type ObjectDirective } from "vue";
-import { isTouch, isWindows } from "../../../platform/viewport.ts";
+import { isMacOS, isTouch, isWindows } from "../../../platform/viewport.ts";
 import DsButton from "../../../shared/DsButton.vue";
 import DsSelect from "../../../shared/DsSelect.vue";
 import DsSettingRow from "../../../shared/DsSettingRow.vue";
@@ -56,7 +56,11 @@ onBeforeUnmount(finishSlider);
 const empty: SettingsControl = {};
 const field = (name: string) => props.model[name] ?? empty;
 const vSync = {};
-const closeOptions = [
+const mac = isMacOS();
+const closeOptions = mac ? [
+  { value: "tray", label: "继续在后台播放" },
+  { value: "exit", label: "退出 Bili Music" },
+] : [
   { value: "ask", label: "下次关闭时询问" },
   { value: "tray", label: "缩到托盘，继续播放" },
   { value: "exit", label: "退出 Bili Music" },
@@ -160,10 +164,11 @@ const vField: ObjectDirective<HTMLInputElement, SettingsControl> = {
       </div>
     </section>
 
-    <section v-if="surfaceVisible && isWindows()" class="settings-group">
+    <section v-if="surfaceVisible && (mac || isWindows())" class="settings-group">
       <h3 class="settings-group-title ds-label">窗口</h3>
       <div class="settings-card">
-        <DsSettingRow v-sync title="关闭主窗口时" label-for="close-action-select" description="缩到托盘后音乐不停，点任务栏右侧的图标可以打开窗口。">
+        <DsSettingRow v-sync title="关闭主窗口时" label-for="close-action-select"
+          :description="mac ? '在后台播放时，点程序坞里的 Bili Music 图标可以重新打开窗口。' : '缩到托盘后音乐不停，点任务栏右侧的图标可以打开窗口。'">
           <DsSelect id="close-action-select" :value="state.closeAction" :options="closeOptions" @change="callbacks.closeAction" />
         </DsSettingRow>
       </div>

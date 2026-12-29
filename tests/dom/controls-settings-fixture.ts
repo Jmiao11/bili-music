@@ -27,7 +27,7 @@ async function settingsReply(command: string, args: Record<string, unknown> = {}
   if (command === "choose_background_image") return { path: "X:/test/背景.jpg", displayName: "背景.jpg", dataUrl: "data:image/jpeg;base64,/9j/2Q==", width: 2, height: 3 };
   return responses()(command);
 }
-async function controlsSettingsFixture(options: {privacy?:boolean;displayCounters?:boolean;shortcutReply?:Promise<unknown>;normalizationFailure?:boolean;initialSync?:CommandContract.SyncConfigView;queueCounters?:boolean;desktop?:boolean} = {}) {
+async function controlsSettingsFixture(options: {privacy?:boolean;displayCounters?:boolean;shortcutReply?:Promise<unknown>;normalizationFailure?:boolean;initialSync?:CommandContract.SyncConfigView;queueCounters?:boolean;desktop?: boolean | "macos"} = {}) {
   const h = await fixture({ playback: true, settingsPrivacy: options.privacy, displayCounters: options.displayCounters, shortcutReply:options.shortcutReply, normalizationFailure:options.normalizationFailure, initialSync:options.initialSync, queueCounters: options.queueCounters, desktop: options.desktop });
   const node = <T extends HTMLElement = HTMLElement>(id: string) => h.doc.getElementById(id) as T;
   h.reply(settingsReply);
