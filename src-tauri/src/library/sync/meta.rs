@@ -190,16 +190,6 @@ impl SyncMetaFile {
             .is_some_and(|clock| clock > self.last_synced_at.and_then(validate_ts_ms).unwrap_or(0))
     }
 
-    pub(crate) fn tick_at(&mut self, now_ms: u64) -> u64 {
-        let next = next_clock_value(now_ms, self.clock);
-        self.clock = next;
-        next
-    }
-
-    pub(crate) fn tick(&mut self) -> u64 {
-        self.tick_at(now_millis_u64())
-    }
-
     pub(crate) fn checked_tick_at(&mut self, now_ms: u64) -> Result<u64, String> {
         let next = next_clock_value(now_ms, self.clock);
         self.clock =

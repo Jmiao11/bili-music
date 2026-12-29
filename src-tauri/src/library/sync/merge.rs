@@ -1447,7 +1447,7 @@ mod tests {
         let first_merge = merge(&SyncState::default(), &remote);
         let mut meta = SyncMetaFile::default();
         meta.advance_clock(max_timestamp_in_state(&first_merge));
-        let local_ts = meta.tick_at(BASE_TS);
+        let local_ts = meta.checked_tick_at(BASE_TS).unwrap();
         assert!(local_ts > one_hour_ahead);
 
         let mut local = first_merge;

@@ -202,7 +202,7 @@ fn purge_unavailable_tracks_at(
     if changed {
         let mut meta = read_sync_meta_at(guard, &sync_meta_path_beside(favorites_path))?;
         if removed_favorites > 0 {
-            let ts = meta.tick();
+            let ts = meta.checked_tick()?;
             for key in favorite_victims {
                 meta.record_tombstone(fav_entry_key(&key), ts);
             }
@@ -212,7 +212,7 @@ fn purge_unavailable_tracks_at(
             ));
         }
         if removed_playlist_items > 0 {
-            let ts = meta.tick();
+            let ts = meta.checked_tick()?;
             for (playlist_id, key) in playlist_victims {
                 playlists.record_decision(
                     &playlist_id,
@@ -389,14 +389,12 @@ mod tests {
         fs::remove_file(path).unwrap();
     }
 
-    #[test]
-    fn purge_unavailable_tracks_removes_every_occurrence_and_clears_marks() {
+    fn purge_fixture(kept_bvid: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("bili-music-purge-{}", Uuid::new_v4()));
         let favorites_path = root.join("favorites.json");
         let playlists_path = root.join("playlists.json");
         let unavailable_path = root.join("unavailable-tracks.json");
         let unavailable_bvid = "BV1GF4X6MEb1";
-        let kept_bvid = "BV1rW4y1Q7o7";
 
         write_json_atomic(
             &crate::storage::lock_storage().unwrap(),
@@ -464,6 +462,50 @@ mod tests {
         )
         .unwrap();
 
+        root
+    }
+
+    #[test]
+    fn purge_rejects_exhausted_clock_before_either_deletion_is_committed() {
+        use crate::library::sync::meta::MAX_VALID_TS_MS;
+
+        for clock in [MAX_VALID_TS_MS - 1, MAX_VALID_TS_MS - 2] {
+            let root = purge_fixture("BV1rW4y1Q7o7");
+            fs::write(
+                root.join(SYNC_META_FILE),
+                format!(r#"{{"version":1,"clock":{clock}}}"#),
+            )
+            .unwrap();
+            let snapshot = || {
+                [
+                    FAVORITES_FILE,
+                    PLAYLISTS_FILE,
+                    SYNC_META_FILE,
+                    UNAVAILABLE_TRACKS_FILE,
+                ]
+                .map(|name| fs::read(root.join(name)).unwrap())
+            };
+            let before = snapshot();
+            let result = purge_unavailable_tracks_at(
+                &crate::storage::lock_storage().unwrap(),
+                &root.join(FAVORITES_FILE),
+                &root.join(PLAYLISTS_FILE),
+                &root.join(UNAVAILABLE_TRACKS_FILE),
+            );
+            let after = snapshot();
+            fs::remove_dir_all(root).unwrap();
+            assert!(result.unwrap_err().contains("同步时钟"));
+            assert_eq!(after, before);
+        }
+    }
+
+    #[test]
+    fn purge_unavailable_tracks_removes_every_occurrence_and_clears_marks() {
+        let kept_bvid = "BV1rW4y1Q7o7";
+        let root = purge_fixture(kept_bvid);
+        let favorites_path = root.join(FAVORITES_FILE);
+        let playlists_path = root.join(PLAYLISTS_FILE);
+        let unavailable_path = root.join(UNAVAILABLE_TRACKS_FILE);
         let result = super::purge_unavailable_tracks_at(
             &crate::storage::lock_storage().unwrap(),
             &favorites_path,
