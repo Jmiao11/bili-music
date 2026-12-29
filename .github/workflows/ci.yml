@@ -112,26 +112,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15-intel]
 
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
       - name: 安装 Rust 工具链（含 rustfmt）
-        if: matrix.os == 'macos-latest'
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-
-      - name: 安装 Rust 工具链
-        if: matrix.os != 'macos-latest'
-        uses: dtolnay/rust-toolchain@stable
 
       - name: 缓存 Cargo
         uses: Swatinem/rust-cache@v2
 
       - name: 检查格式
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'windows-latest'
         run: cargo fmt --all -- --check
 
       - name: 构建

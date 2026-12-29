@@ -28,7 +28,11 @@ if [[ $TEST_BUILD == true ]]; then
   fi
 fi
 
-if [[ $arch != windows ]]; then bash scripts/release/macos/prepare.sh; fi
+if [[ $arch != windows ]]; then
+  # 系统按 SDK 版本决定窗口按钮和标题栏的样式。macos-15 默认是 SDK 15，这里固定用 26。
+  export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+  bash scripts/release/macos/prepare.sh
+fi
 
 config="$tmp/updater-$arch.json"
 if [[ $signed == true ]]; then
@@ -64,8 +68,8 @@ for version in "${versions[@]}"; do
     mv "$artifact" "$package"
   else
     case "$arch" in
-      arm64) target=aarch64-apple-darwin ;;
-      x64) target=x86_64-apple-darwin ;;
+      arm64) target=aarch64-apple-darwin; cpu=arm64 ;;
+      x64) target=x86_64-apple-darwin; cpu=x86_64 ;;
       *) exit 1 ;;
     esac
     options=("--target" "$target")
@@ -74,6 +78,8 @@ for version in "${versions[@]}"; do
     bundle="target/$target/release/bundle"
     app="$bundle/macos/$product.app"
     bash scripts/release/macos/verify.sh "$app"
+    [[ $(lipo -archs "$app/Contents/MacOS/$binary") == "$cpu" ]] || { echo "::error::应用不是 $cpu 架构"; exit 1; }
+    vtool -show-build "$app/Contents/MacOS/$binary" | grep -Eq '^ *sdk 26\.' || { echo "::error::应用没有使用 macOS 26 SDK"; exit 1; }
     node scripts/check-update-source.ts "$mode" "$app/Contents/MacOS/$binary"
     [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist") == "$version" ]]
     mv "$bundle"/dmg/*.dmg "$out/$prefix-macos-$arch.dmg"

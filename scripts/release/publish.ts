@@ -83,7 +83,8 @@ export function publish([action, folder]: string[], env: NodeJS.ProcessEnv, gh =
       if (test) release("edit", "--notes", notes);
       else if (!tagged) release("edit", "--target", sha, "--notes", notes);
       for (const { name } of current.assets) {
-        if (name === "latest.json" || (!mac && ["arm64", "x64"].some(arch => name === `Bili-Music-v${version}-macos-${arch}.app.tar.gz`))) {
+        // 测试包每次换密钥，上次留下的附件和这次的对不上。
+        if (test || name === "latest.json" || (!mac && ["arm64", "x64"].some(arch => name === `Bili-Music-v${version}-macos-${arch}.app.tar.gz`))) {
           writable();
           release("delete-asset", name, "--yes");
         }
@@ -96,17 +97,33 @@ export function publish([action, folder]: string[], env: NodeJS.ProcessEnv, gh =
     const files = readdirSync(folder);
     if (!files.length || files.some(name => !plan.files.includes(name) || name === "latest.json")) throw Error("产物名称不正确：" + files);
     for (const name of files) {
-      // 只有完整构建的 prepare 能撤下清单，防止单独重跑旧作业破坏新附件。
-      if (writable().some(a => a.name === "latest.json")) throw Error("已有更新清单，请重跑完整工作流");
+      if (writable().some(a => a.name === "latest.json")) {
+        // 只有完整构建的 prepare 能撤下清单，防止单独重跑旧作业破坏新附件。测试包可以补跑没排到机器的平台。
+        if (!test) throw Error("已有更新清单，请重跑完整工作流");
+        release("delete-asset", "latest.json", "--yes");
+      }
       release("upload", join(folder, name), "--clobber");
     }
+  }
+
+  /** 测试包按平台放行：附件齐全的先测，其余不写进清单。正式发布不走这里。 */
+  function skipMissing(missing: string[]) {
+    const platforms = { "windows-x86_64": "windows-x64", "darwin-aarch64": "macos-arm64", "darwin-x86_64": "macos-x64", android: "android-arm64" };
+    const ready = Object.entries(platforms).filter(([platform, tag]) => {
+      if (!missing.some(name => name.includes(tag))) return true;
+      delete plan.updates[platform];
+      console.log("::warning::这次没有打好，不写进测试清单：" + tag);
+      return false;
+    });
+    if (!ready.length) throw Error("没有可以测试的平台");
   }
 
   function verifyAssets(withManifest: boolean) {
     const assets = writable();
     const missing = missingFiles(plan.files.filter(name => withManifest || name !== "latest.json"), assets);
-    for (const name of missing) console.error("::error::缺少、未传完或为空：" + name);
-    if (missing.length || env.BUILDS_OK !== "true") throw Error("构建或上传不完整");
+    if (test) skipMissing(missing);
+    else for (const name of missing) console.error("::error::缺少、未传完或为空：" + name);
+    if (test ? missing.includes("latest.json") : missing.length || env.BUILDS_OK !== "true") throw Error("构建或上传不完整");
     const hashes: Record<string, string | undefined> = {
       "windows-x86_64": env.WINDOWS_SHA256, "darwin-aarch64": env.ARM64_SHA256, "darwin-x86_64": env.X64_SHA256,
     };

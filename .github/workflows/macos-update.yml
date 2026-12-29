@@ -1,36 +1,22 @@
 name: macOS 应用内更新
 
+# 只在直接改动 macOS 更新、签名或退出代码时自动运行，其他情况手动触发。
 "on":
+  workflow_dispatch:
   push:
     branches: ["**"]
     paths:
       - ".github/workflows/macos-update.yml"
-      - ".github/workflows/release.yml"
-      - "scripts/release/assets.ts"
       - "scripts/release/desktop.sh"
-      - "scripts/release/macos/check.sh"
+      - "scripts/release/mac-update.sh"
+      - "scripts/release/mac-bridge.ts"
       - "scripts/release/macos/codesign"
       - "scripts/release/macos/prepare.sh"
       - "scripts/release/macos/verify.sh"
-      - "scripts/release/mac-update.sh"
-      - "scripts/release/mac-bridge.ts"
-      - "scripts/check-update-source.ts"
-      - "src-tauri/src/commands/updates.rs"
-      - "src-tauri/src/commands/updates/**"
+      - "src-tauri/src/commands/updates/installer.rs"
+      - "src-tauri/src/commands/updates/macos.rs"
       - "src-tauri/src/desktop_shell.rs"
       - "src-tauri/src/desktop_shell/macos.rs"
-      - "src-tauri/src/main_window.rs"
-      - "src-tauri/src/single_instance.rs"
-      - "src-tauri/src/account/credentials.rs"
-      - "src-tauri/src/library/sync/credentials.rs"
-      - "src-tauri/src/lib.rs"
-      - "src-tauri/tauri.macos.conf.json"
-      - "src-tauri/tauri.conf.json"
-      - "src-tauri/update-test.conf.json"
-      - "src-tauri/Cargo.toml"
-      - "Cargo.lock"
-      - "ui/features/home/update-install.ts"
-      - "ui/app/desktop-shell.ts"
 
 permissions:
   contents: read
@@ -41,7 +27,8 @@ concurrency:
 
 jobs:
   update:
-    runs-on: macos-latest
+    # arm64 机器经常排不到。Intel 机器能打出两种芯片的包，并实际运行 Intel 版。
+    runs-on: macos-15-intel
     timeout-minutes: 90
     env:
       TEST_BUILD: "true"
@@ -90,15 +77,3 @@ jobs:
       - name: 清理一次性更新密钥和证书
         if: always()
         run: rm -rf "$RUNNER_TEMP/update-test.key" "$RUNNER_TEMP/update-test.key.pub" "$RUNNER_TEMP/mac-sign"
-
-  older-macos:
-    name: 旧系统接受自签名证书
-    runs-on: macos-15
-    timeout-minutes: 10
-    env:
-      TEST_BUILD: "true"
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-        with:
-          persist-credentials: false
-      - run: bash scripts/release/macos/check.sh

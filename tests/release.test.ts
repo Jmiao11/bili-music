@@ -175,3 +175,46 @@ test("未打标签的草稿跟随当前提交，已有标签不允许改指其�
   assert.throws(() => h.run("finish"), /指向其他提交/);
   assert.deepEqual(h.writes, []);
 });
+
+test("测试包只等打好的平台，清单不写缺附件的平台，全部缺少时才失败", t => {
+  const h = releaseFixture(t, true);
+  h.env.BUILDS_OK = "false";
+  const written = () => Object.keys(JSON.parse(readFileSync(join(h.dir, "latest.json"), "utf8")).platforms);
+  const drop = (tag: string) => { h.release.assets = h.release.assets.filter(a => !a.name.includes(tag)); };
+  drop("OLD-Bili-Music-v2.1.0-macos-x64");
+  h.run("finish");
+  assert.deepEqual(written(), ["windows-x86_64", "darwin-aarch64"]);
+  drop("macos");
+  h.env.ARM64_SIG = h.env.ARM64_SHA256 = h.env.X64_SIG = h.env.X64_SHA256 = "";
+  h.run("finish");
+  assert.deepEqual(written(), ["windows-x86_64"]);
+  drop("windows");
+  h.run("finish");
+  assert.deepEqual(written(), [], "安卓不看清单，也能单独先测");
+  drop("android");
+  assert.throws(() => h.run("finish"), /没有可以测试的平台/);
+});
+
+test("正式版缺任何一个附件，或任何一个平台失败，都不写清单", t => {
+  const h = releaseFixture(t);
+  h.env.BUILDS_OK = "false";
+  assert.throws(() => h.run("finish"), /不完整/);
+  h.env.BUILDS_OK = "true";
+  const assets = h.release.assets;
+  for (const missing of assets.filter(a => a.name !== "latest.json")) {
+    h.release.assets = assets.filter(a => a !== missing);
+    assert.throws(() => h.run("finish"), /不完整/, missing.name);
+  }
+  assert.deepEqual(h.writes, []);
+});
+
+test("测试包重新打包前清空旧附件，也可以只补跑缺少的平台", t => {
+  const h = releaseFixture(t, true);
+  h.run("prepare");
+  assert.deepEqual(h.writes.filter(args => args[1] === "delete-asset").map(args => args[3]), h.release.assets.map(a => a.name));
+  h.writes.length = 0;
+  rmSync(h.env.GITHUB_OUTPUT);
+  writeFileSync(join(h.dir, h.packages[1].name), "app");
+  h.run("upload", h.dir);
+  assert.deepEqual(h.writes.map(args => args[1]), ["delete-asset", "upload"]);
+});

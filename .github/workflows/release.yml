@@ -89,7 +89,7 @@ jobs:
   macos:
     name: macOS Apple Silicon 和 Intel
     needs: prepare
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     env: *versions
     outputs:
       arm64: ${{ steps.arm64.outputs.signature }}

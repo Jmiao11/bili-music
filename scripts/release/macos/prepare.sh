@@ -24,9 +24,9 @@ fi
 "$openssl" x509 -in "$dir/identity.pem" -noout -checkend 0
 "$openssl" x509 -in "$dir/identity.pem" -noout -ext extendedKeyUsage | grep -q "Code Signing"
 
-name=apple-codesign-0.29.0-aarch64-apple-darwin
+name=apple-codesign-0.29.0-x86_64-apple-darwin
 curl -fsSL --retry 3 -o "$dir/tool.tgz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$name.tar.gz"
-echo "d1a532150adaf90048260d76359261aa716abafc45c53c5dc18845029184334a  $dir/tool.tgz" | shasum -a 256 -c -
+echo "14ef11bedd51a8d95eafd767939ae96d5900e5a61511bef75bb21db6e7c74140  $dir/tool.tgz" | shasum -a 256 -c -
 tar -xzf "$dir/tool.tgz" -C "$dir" --strip-components=1
 chmod 700 "$dir/rcodesign"
 # 最后写指纹，中途失败时下次重新准备。
