@@ -41,10 +41,10 @@ function initializeDesktopShell(): void {
       if (ask) settings.askClose(true);
       else close(closeAction);
     },
-    prepareExit() {
-      void flushPlaybackState().then(() => invoke("exit_ready")).catch(warn("exit preparation"));
+    prepareExit(id) {
+      void flushPlaybackState().then(saved => invoke("exit_ready", { id, saved })).catch(warn("exit preparation"));
     },
-    updateProgress: (received, total) => { store.actions.updateInstall.progress(received, total); },
+    updateProgress: store.actions.updateInstall.progress,
     openMini: openMiniPlayerWindow,
     openSettings(category) {
       if (readQueueDrawerStage().open) queueDrawerCallbacks.close();

@@ -55,7 +55,7 @@ test("退出前等队列写完再放行，写入失败也不会卡住退出", as
   h.store.actions.playbackQueue.selectIndex(0, false, null);
   const ready = () => h.calls.filter(call => call.command === "exit_ready").length;
 
-  h.window.desktopShell!.prepareExit(); await h.microtasks();
+  h.window.desktopShell!.prepareExit(41); await h.microtasks();
   assert.equal(h.calls.filter(call => call.command === "save_playback_state").length, 1);
   assert.equal(ready(), 0);
   finish(); await h.microtasks();
@@ -64,9 +64,11 @@ test("退出前等队列写完再放行，写入失败也不会卡住退出", as
   fail = true;
   h.store.actions.playbackQueue.replaceQueue([track(2)]);
   h.store.actions.playbackQueue.selectIndex(0, false, null);
-  h.window.desktopShell!.prepareExit(); await h.microtasks();
+  h.window.desktopShell!.prepareExit(42); await h.microtasks();
   assert.equal(h.calls.filter(call => call.command === "save_playback_state").length, 2);
   assert.equal(ready(), 2);
+  assert.deepEqual(h.calls.filter(call => call.command === "exit_ready").map(call => call.args),
+    [{ id: 41, saved: true }, { id: 42, saved: false }]);
 });
 
 test("macOS 默认后台播放，兼容旧选项，应用菜单能打开设置并改成退出", async t => {

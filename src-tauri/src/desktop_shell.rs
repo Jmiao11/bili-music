@@ -1,8 +1,9 @@
-//! 桌面关闭请求先交给主窗选择。确定退出后，所有入口都先保存队列，再补同步。
+//! 桌面关闭请求先交给主窗选择。确定退出后，普通退出先保存再同步，安装更新先同步再确认保存结果。
 #![cfg_attr(mobile, allow(dead_code))]
 
 use crate::mini_player::main_window;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::AppHandle;
 use tokio::time::Instant;
@@ -16,6 +17,8 @@ static PHASE: Mutex<Phase> = Mutex::new(Phase::Idle);
 
 #[derive(Clone, Default)]
 pub(crate) struct Exit {
+    id: u64,
+    saved: Arc<OnceLock<bool>>,
     ready: CancellationToken,
     skip_sync: CancellationToken,
 }
@@ -24,27 +27,35 @@ enum Phase {
     Idle,
     Asking(Instant),
     #[cfg(any(target_os = "macos", test))]
-    HidingAfterFullscreen,
+    HidingAfterFullscreen(Instant),
     Exiting(Exit),
 }
 
 impl Phase {
     #[cfg(any(target_os = "macos", test))]
-    fn terminate_now(&self, reason: Option<u32>) -> bool {
+    fn terminate_now(reason: Option<u32>) -> bool {
         // AERegistry.h：注销、重启和关机由系统控制期限，不能取消。
-        matches!(self, Self::Exiting(_))
-            || reason.is_some_and(|code| {
-                matches!(&code.to_be_bytes(), b"logo" | b"rlgo" | b"rest" | b"shut")
-            })
+        reason.is_some_and(|code| {
+            matches!(&code.to_be_bytes(), b"logo" | b"rlgo" | b"rest" | b"shut")
+        })
     }
 
     #[cfg(any(target_os = "macos", test))]
     fn take_pending_hide(&mut self) -> bool {
-        if !matches!(self, Self::HidingAfterFullscreen) {
+        if !matches!(self, Self::HidingAfterFullscreen(_)) {
             return false;
         }
         *self = Self::Idle;
         true
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn hide_timeout(&mut self, deadline: Instant, fullscreen: bool) -> bool {
+        if !matches!(self, Self::HidingAfterFullscreen(current) if *current == deadline) {
+            return false;
+        }
+        *self = Self::Idle;
+        !fullscreen
     }
 
     fn acknowledge(&mut self) -> bool {
@@ -61,7 +72,11 @@ impl Phase {
             exit.skip_sync.cancel();
             return None;
         }
-        let exit = Exit::default();
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        let exit = Exit {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            ..Exit::default()
+        };
         *self = Self::Exiting(exit.clone());
         Some(exit)
     }
@@ -191,7 +206,7 @@ pub(crate) fn on_main_close(app: &AppHandle, api: &tauri::CloseRequestApi) {
             Phase::Idle => *phase = Phase::Asking(deadline),
             Phase::Asking(_) => return,
             #[cfg(any(target_os = "macos", test))]
-            Phase::HidingAfterFullscreen => return,
+            Phase::HidingAfterFullscreen(_) => return,
             Phase::Exiting(exit) => return exit.skip_sync.cancel(),
         }
     }
@@ -231,24 +246,45 @@ pub(crate) fn hide_to_tray(app: AppHandle) -> Result<(), String> {
     }
     let main = main_window(&app)?;
     #[cfg(target_os = "macos")]
-    let fullscreen = main.is_fullscreen().map_err(|e| e.to_string())?;
+    let hide_deadline = main
+        .is_fullscreen()
+        .map_err(|e| e.to_string())?
+        .then(|| Instant::now() + PAGE_TIMEOUT);
     {
         let mut phase = PHASE.lock().unwrap();
         if !phase.acknowledge() {
             return Err("应用正在退出".into());
         }
         #[cfg(target_os = "macos")]
-        // 通知安装失败时只退出全屏，允许再次关窗，避免一直等不到通知。
-        if fullscreen && macos::observing_fullscreen() {
-            *phase = Phase::HidingAfterFullscreen;
+        if let Some(deadline) = hide_deadline {
+            *phase = Phase::HidingAfterFullscreen(deadline);
         }
     }
     #[cfg(target_os = "macos")]
-    if fullscreen {
-        return main.set_fullscreen(false).map_err(|error| {
+    if let Some(deadline) = hide_deadline {
+        main.set_fullscreen(false).map_err(|error| {
             PHASE.lock().unwrap().take_pending_hide();
             error.to_string()
+        })?;
+        // 进入全屏途中失败时，系统不会发送退出全屏通知。
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep_until(deadline).await;
+            if let Err(error) = app.run_on_main_thread(move || {
+                let fullscreen = main.is_fullscreen().unwrap_or_else(|error| {
+                    log_failure!("[desktop] 无法确认全屏状态：{error}");
+                    true
+                });
+                if PHASE.lock().unwrap().hide_timeout(deadline, fullscreen) {
+                    if let Err(error) = hide_main(&main) {
+                        log_failure!("[desktop] 退出全屏后隐藏主窗口失败：{error}");
+                    }
+                }
+            }) {
+                PHASE.lock().unwrap().hide_timeout(deadline, true);
+                log_failure!("[desktop] 无法核实全屏退出：{error}");
+            }
         });
+        return Ok(());
     }
     hide_main(&main)
 }
@@ -260,9 +296,9 @@ fn hide_main(main: &tauri::WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn exit_ready() -> Result<(), String> {
+pub(crate) fn exit_ready(id: u64, saved: bool) -> Result<(), String> {
     if let Phase::Exiting(exit) = &*PHASE.lock().unwrap() {
-        exit.ready.cancel();
+        exit.confirm(id, saved);
     }
     Ok(())
 }
@@ -284,36 +320,65 @@ impl Exit {
         PHASE.lock().unwrap().begin()
     }
 
-    fn quit(self, app: &AppHandle) {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(error) = self
-                .run(&app, || {
-                    app.exit(0);
-                    Ok(())
-                })
-                .await
-            {
-                log_failure!("[desktop] 退出失败：{error}");
-            }
-        });
+    fn confirm(&self, id: u64, saved: bool) {
+        if self.id == id && self.saved.set(saved).is_ok() {
+            self.ready.cancel();
+        }
     }
 
-    pub(crate) async fn run(
-        self,
-        app: &AppHandle,
-        last: impl FnOnce() -> Result<(), String>,
-    ) -> Result<(), String> {
-        if let Err(error) = eval(app, "window.desktopShell?.prepareExit()") {
-            log_failure!("[desktop] 无法通知页面保存队列：{error}");
-        } else if tokio::time::timeout(PAGE_TIMEOUT, self.ready.cancelled())
+    async fn wait_saved(&self) -> bool {
+        if tokio::time::timeout(PAGE_TIMEOUT, self.ready.cancelled())
             .await
             .is_err()
         {
             log_failure!("[desktop] 等待页面保存队列超时。");
+            return false;
         }
+        self.saved.get() == Some(&true)
+    }
+
+    async fn prepare(&self, app: &AppHandle) -> bool {
+        if let Err(error) = eval(
+            app,
+            &format!("window.desktopShell?.prepareExit({})", self.id),
+        ) {
+            log_failure!("[desktop] 无法通知页面保存队列：{error}");
+            return false;
+        }
+        self.wait_saved().await
+    }
+
+    fn quit(self, app: &AppHandle) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            self.prepare(&app).await;
+            crate::library::sync::before_exit(&app, &self.skip_sync).await;
+            app.exit(0);
+        });
+    }
+
+    pub(crate) async fn install(
+        self,
+        app: &AppHandle,
+        force: bool,
+        last: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
         crate::library::sync::before_exit(app, &self.skip_sync).await;
-        Self::finish(&PHASE, last)
+        let saved = self.prepare(app).await;
+        Self::finish_install(&PHASE, saved, force, last)
+    }
+
+    fn finish_install(
+        phase: &Mutex<Phase>,
+        saved: bool,
+        force: bool,
+        last: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        if !saved && !force {
+            *phase.lock().unwrap() = Phase::Idle;
+            return Ok(false);
+        }
+        Self::finish(phase, last).map(|()| true)
     }
 
     fn finish(
@@ -340,30 +405,71 @@ mod tests {
     }
 
     #[test]
-    fn dock_quit_saves_unless_exiting_or_ending_the_system_session() {
+    fn dock_quit_only_terminates_immediately_when_ending_the_system_session() {
         let mut phase = Phase::Asking(Instant::now());
-        assert!(!phase.terminate_now(None));
-        assert!(!phase.terminate_now(Some(u32::from_be_bytes(*b"quit"))));
+        assert!(!Phase::terminate_now(None));
+        assert!(!Phase::terminate_now(Some(u32::from_be_bytes(*b"quit"))));
         for reason in [b"logo", b"rlgo", b"rest", b"shut"] {
-            assert!(phase.terminate_now(Some(u32::from_be_bytes(*reason))));
+            assert!(Phase::terminate_now(Some(u32::from_be_bytes(*reason))));
         }
         let exit = phase.begin().unwrap();
-        assert!(phase.terminate_now(None));
+        assert!(!Phase::terminate_now(None));
         assert!(!exit.skip_sync.is_cancelled());
+        assert!(phase.begin().is_none());
+        assert!(exit.skip_sync.is_cancelled());
+        assert!(!exit.ready.is_cancelled());
     }
 
     #[test]
     fn fullscreen_notification_hides_once_unless_woken_or_quitting() {
         let mut phase = Phase::Idle;
         assert!(!phase.take_pending_hide());
-        phase = Phase::HidingAfterFullscreen;
+        phase = Phase::HidingAfterFullscreen(Instant::now());
         assert!(phase.acknowledge()); // 页面确认迟到也不能取消隐藏。
         assert!(phase.take_pending_hide());
         assert!(!phase.take_pending_hide());
-        phase = Phase::HidingAfterFullscreen;
+        phase = Phase::HidingAfterFullscreen(Instant::now());
         phase.begin().unwrap();
         assert!(!phase.take_pending_hide());
         assert!(!phase.acknowledge());
+    }
+
+    #[test]
+    fn lost_fullscreen_notification_releases_only_the_matching_hide() {
+        let first = Instant::now();
+        let next = first + PAGE_TIMEOUT;
+        let mut phase = Phase::HidingAfterFullscreen(first);
+        assert!(!phase.hide_timeout(first, true));
+        assert!(matches!(phase, Phase::Idle));
+        phase = Phase::HidingAfterFullscreen(next);
+        assert!(!phase.hide_timeout(first, false));
+        assert!(phase.hide_timeout(next, false));
+        assert!(!phase.take_pending_hide());
+        phase = Phase::HidingAfterFullscreen(first);
+        assert!(phase.take_pending_hide()); // 唤醒
+        assert!(!phase.hide_timeout(first, false));
+        phase = Phase::HidingAfterFullscreen(next);
+        phase.begin().unwrap();
+        assert!(!phase.hide_timeout(next, false));
+        assert!(matches!(phase, Phase::Exiting(_)));
+    }
+
+    #[tokio::test]
+    async fn final_save_failure_or_timeout_blocks_install_and_late_reply_cannot_release_retry() {
+        let phase = Mutex::new(Phase::Idle);
+        let first = phase.lock().unwrap().begin().unwrap();
+        assert!(!first.wait_saved().await);
+        assert!(!Exit::finish_install(&phase, false, false, || panic!("超时不能安装")).unwrap());
+        let retry = phase.lock().unwrap().begin().unwrap();
+        retry.confirm(first.id, true);
+        assert!(!retry.ready.is_cancelled());
+        retry.confirm(retry.id, false);
+        let saved = retry.wait_saved().await;
+        assert!(!saved);
+        assert!(!Exit::finish_install(&phase, saved, false, || panic!("失败不能安装")).unwrap());
+        let force = phase.lock().unwrap().begin().unwrap();
+        force.confirm(force.id, false);
+        assert!(Exit::finish_install(&phase, force.wait_saved().await, true, || Ok(())).unwrap());
     }
 
     #[test]

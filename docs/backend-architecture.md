@@ -10,17 +10,17 @@
 
 Windows 托盘和 macOS 菜单栏图标共用 `desktop_shell.rs` 的同一套菜单动作。Windows 托盘左键和「显示主窗口」共用 `main_window::wake`。选择「小窗」时优先聚焦已有小窗。主窗隐藏或最小化时由系统安排新小窗的位置。托盘不可用时拒绝隐藏，关窗直接退出。
 
-`desktop_shell.rs` 拦截主窗 `CloseRequested`。有托盘时先通知页面，3 秒内未收到[页面确认、隐藏或退出命令](contract.md#事件)就开始退出。所有桌面退出入口共用 `Exit::run`，先等页面暂停并保存队列（最多 3 秒），再做[退出前补同步](design/sync.md)，最后执行传入的操作。普通退出调用 `app.exit(0)` 关闭整个应用。最后一步失败会解除退出状态。
+`desktop_shell.rs` 拦截主窗 `CloseRequested`。有托盘时先通知页面，3 秒内未收到[页面确认、隐藏或退出命令](contract.md#事件)就开始退出。普通退出先等页面暂停并保存队列（最多 3 秒），再做[退出前补同步](design/sync.md)，最后调用 `app.exit(0)`。安装更新时先补同步，再暂停并确认队列保存。每轮只接收同一编号的确认。最终保存失败或超时且用户未选择「仍要安装」时解除退出状态，保留安装包。
 
 Windows 上 tao 0.35.3 只把 `WM_CLOSE` 转成关窗请求。`WM_QUERYENDSESSION` 交给系统默认处理，`WM_ENDSESSION` 确认结束时直接结束事件循环，注销和关机无需等待页面或同步。
 
 macOS 的差异在 `desktop_shell/macos.rs`：
 
-- 关闭主窗不询问，默认收起并继续播放，Dock 图标保留，点 Dock 走 `wake`。菜单栏图标创建失败不影响关窗。全屏时先退出全屏，收到系统的完成通知再隐藏。
-- 应用菜单和菜单栏的退出走 `quit()`。Dock 的退出会发 `terminate:`，而 tao 0.35.3 没有实现 `applicationShouldTerminate:`，由应用在启动时补上：普通退出先取消，改走 `quit()`；注销、重启和关机直接放行，不等页面和同步，与 Windows 一致。升级 tao 时要重新核对。
+- 关闭主窗不询问，默认收起并继续播放，Dock 图标保留，点 Dock 走 `wake`。菜单栏图标创建失败不影响关窗。全屏时先退出全屏，收到系统的完成通知再隐藏。3 秒未收到通知时核实窗口状态，只有已经退出全屏才隐藏。唤醒或退出应用会取消待隐藏操作。
+- 应用菜单和菜单栏的退出走 `quit()`。Dock 的退出会发 `terminate:`，而 tao 0.35.3 没有实现 `applicationShouldTerminate:`，由应用在启动时补上：普通退出先取消，改走 `quit()`，重复退出只跳过同步。注销、重启和关机直接放行，不等页面和同步，与 Windows 一致。升级 tao 时要重新核对。
 - 菜单栏图标是 `icons/menubar.png`（18pt 的 @2x 模板图），源文件在 `design/menubar.svg`。
 
-`commands/updates/installer.rs` 仅在 Windows 编译，用 `tauri-plugin-updater`（MIT 或 Apache-2.0）下载、验签和启动安装器。[安装更新](design/updates.md#windows-安装与升级)复用 `Exit::run`，启动安装器前隐藏托盘图标，启动失败时恢复图标，窗口仍可操作。重启时若发现同一资料目录的安装标记，最多等 5 秒再按原规则抢锁。
+`commands/updates/installer.rs` 用 `tauri-plugin-updater`（MIT 或 Apache-2.0）下载并验签，调用 `Exit::install` 完成[桌面更新](design/updates.md#windows-安装与升级)。Windows 启动安装器前隐藏托盘图标，启动失败时恢复图标，窗口仍可操作。重启时若发现同一资料目录的安装标记，最多等 5 秒再按原规则抢锁。
 
 ## 运行日志与窗口安全
 

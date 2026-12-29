@@ -39,7 +39,7 @@ async fn only_configured_nsis_builds_can_download() {
         let app = app("http://127.0.0.1:1", key, nsis);
         assert!(!enabled(app.handle()));
         assert_eq!(
-            download(app.handle(), "1.2.0").await.unwrap_err(),
+            download(app.handle(), "1.2.0", 1).await.unwrap_err(),
             super::super::NOT_INSTALLABLE
         );
     }
@@ -60,8 +60,16 @@ async fn cancel_reject_tampering_and_retry_on_loopback() {
         "version": "1.2.0",
         "platforms": {"windows-x86_64": {"url": format!("{base}/setup.exe"), "signature": SIGNATURE}}
     });
+    let manifests = Arc::new(AtomicUsize::new(0));
+    let requests = manifests.clone();
     let router = Router::new()
-        .route("/latest.json", get(move || async move { Json(manifest) }))
+        .route(
+            "/latest.json",
+            get(move || async move {
+                requests.fetch_add(1, Ordering::SeqCst);
+                Json(manifest)
+            }),
+        )
         .route(
             "/setup.exe",
             get(move || async move {
@@ -76,32 +84,39 @@ async fn cancel_reject_tampering_and_retry_on_loopback() {
             }),
         );
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    assert_eq!(download(app, "1.3.0").await.unwrap_err(), NO_VERSION);
+    // 异步命令还未首次执行就收到取消，连清单也不能请求。
+    let delayed = download(app, "1.2.0", 1);
+    cancel(app, 1).unwrap();
+    assert!(!delayed.await.unwrap());
+    assert_eq!(manifests.load(Ordering::SeqCst), 0);
+    assert_eq!(download(app, "1.3.0", 2).await.unwrap_err(), NO_VERSION);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
-    let first = download(app, "1.2.0");
+    let first = download(app, "1.2.0", 3);
     tokio::pin!(first);
     tokio::select! {
         _ = started.notified() => {}
         result = &mut first => panic!("unexpected download result: {result:?}"),
     }
-    assert!(download(app, "1.2.0").await.is_err());
-    cancel(app).unwrap();
-    assert_eq!(download(app, "1.2.0").await.unwrap_err(), BAD_SIGNATURE);
+    assert!(download(app, "1.2.0", 4).await.is_err());
+    cancel(app, 3).unwrap();
+    assert_eq!(download(app, "1.2.0", 5).await.unwrap_err(), BAD_SIGNATURE);
     assert!(matches!(
-        *state(app).unwrap().lock().unwrap(),
+        state(app).unwrap().lock().unwrap().phase,
         Download::Idle
     ));
-    assert!(download(app, "1.2.0").await.unwrap());
+    assert!(download(app, "1.2.0", 6).await.unwrap());
+    cancel(app, 3).unwrap();
     assert!(!first.await.unwrap());
     assert!(
-        matches!(&*state(app).unwrap().lock().unwrap(), Download::Ready(_, data) if data == PAYLOAD.as_bytes())
+        matches!(&state(app).unwrap().lock().unwrap().phase, Download::Ready(_, data) if data == PAYLOAD.as_bytes())
     );
     let slot = state(app).unwrap();
+    assert!(!install_with(slot, async |_, _| Ok(false)).await.unwrap());
     for expected in ["安装失败", "再次安装"] {
         let error = install_with(slot, async |update, data| {
             assert_eq!(update.version, "1.2.0");
             assert_eq!(data, PAYLOAD.as_bytes());
-            assert!(cancel(app).is_err());
+            assert!(cancel(app, 6).is_err());
             Err(expected.into())
         })
         .await
@@ -109,9 +124,9 @@ async fn cancel_reject_tampering_and_retry_on_loopback() {
         assert_eq!(error, expected);
     }
     assert_eq!(calls.load(Ordering::SeqCst), 3);
-    cancel(app).unwrap();
+    cancel(app, 6).unwrap();
     assert!(matches!(
-        *state(app).unwrap().lock().unwrap(),
+        state(app).unwrap().lock().unwrap().phase,
         Download::Idle
     ));
     let mut progress = Vec::new();
@@ -124,7 +139,7 @@ async fn cancel_reject_tampering_and_retry_on_loopback() {
     assert_eq!(progress.last(), Some(&(size, Some(size))));
     server.abort();
     assert!(server.await.unwrap_err().is_cancelled());
-    assert_eq!(download(app, "1.2.0").await.unwrap_err(), NETWORK);
+    assert_eq!(download(app, "1.2.0", 7).await.unwrap_err(), NETWORK);
 }
 
 #[tokio::test]

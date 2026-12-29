@@ -26,7 +26,8 @@ async function setup(t: { after(callback: () => void): void }, installable = tru
   };
   const text = () => h.node("update-dialog-text").textContent?.trim();
   const sent = () => h.calls.map(call => call.command).filter(command => /update/.test(command) && command !== "check_for_update");
-  return { ...h, click, settle, text, sent };
+  const downloadId = () => Number(h.calls.findLast(call => call.command === "download_update")!.args.id);
+  return { ...h, click, settle, text, sent, downloadId };
 }
 
 test("安装版：进度、失败重试、收起后继续安装，安装失败可改去下载页", async t => {
@@ -34,8 +35,10 @@ test("安装版：进度、失败重试、收起后继续安装，安装失败�
   await h.click("about-download-update-button");
   assert.deepEqual(h.sent(), [], "打开弹窗不下载");
   await h.click("update-download-button");
-  assert.deepEqual(h.calls.findLast(call => call.command === "download_update")?.args, { version: "1.2.0" });
-  h.window.desktopShell!.updateProgress(3145728, 6291456); await h.microtasks();
+  const id = h.downloadId();
+  assert.ok(Number.isSafeInteger(id) && id > 0);
+  assert.deepEqual(h.calls.findLast(call => call.command === "download_update")?.args, { version: "1.2.0", id });
+  h.window.desktopShell!.updateProgress(id, 3145728, 6291456); await h.microtasks();
   assert.equal(h.text(), "3.0 / 6.0 MB");
   assert.equal(h.doc.querySelector(".update-progress")!.getAttribute("aria-valuenow"), "50");
 
@@ -64,11 +67,21 @@ test("取消下载后迟到的结果和进度不再生效", async t => {
   await h.click("update-download-button");
   await h.click("update-cancel-button");
   assert.deepEqual(h.sent(), ["download_update", "cancel_update_download"]);
-  h.window.desktopShell!.updateProgress(1, 2);
+  const id = h.downloadId();
+  assert.deepEqual(h.calls.findLast(call => call.command === "cancel_update_download")?.args, { id });
+  h.window.desktopShell!.updateProgress(id, 1, 2);
   await h.settle("download_update", true);
   assert.equal(h.node("update-dialog"), null);
   await h.click("about-download-update-button");
   assert.ok(h.node("update-download-button"), "重新从下载开始");
+  await h.click("update-download-button");
+  const next = h.downloadId();
+  assert.ok(next > id);
+  h.window.desktopShell!.updateProgress(next, 5, 100);
+  h.window.desktopShell!.updateProgress(id, 90, 100);
+  await h.microtasks();
+  assert.equal(h.doc.querySelector(".update-progress")!.getAttribute("aria-valuenow"), "5");
+  await h.settle("download_update", true);
 });
 
 test("免安装版照旧直接打开下载页", async t => {
@@ -111,6 +124,25 @@ test("队列保存失败可取消或仍要安装，安装失败重试不重复�
   await h.click("update-retry-button");
   await h.click("update-force-button");
   assert.deepEqual(h.sent(), ["download_update", "install_update", "install_update"]);
+});
+
+test("同步后最终保存失败仍需确认，可以取消后再装，只有明确强制才跳过", async t => {
+  const h = await setup(t);
+  await h.click("about-download-update-button");
+  await h.click("update-download-button");
+  await h.settle("download_update", true);
+  await h.click("update-install-button");
+  await h.settle("install_update", "unsaved");
+  assert.ok(h.node("update-force-button"));
+  await h.click("update-cancel-button");
+  assert.equal(h.node("update-dialog"), null);
+  await h.click("about-download-update-button");
+  await h.click("update-install-button");
+  await h.settle("install_update", "unsaved");
+  await h.click("update-force-button");
+  assert.deepEqual(h.calls.filter(call => call.command === "install_update").map(call => call.args),
+    [{ force: false }, { force: false }, { force: true }]);
+  assert.deepEqual(h.sent(), ["download_update", "install_update", "install_update", "install_update"]);
 });
 
 test("等队列保存三秒后提示风险，取消后迟到的成功不触发安装", async t => {

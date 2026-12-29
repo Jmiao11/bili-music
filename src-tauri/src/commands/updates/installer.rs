@@ -9,6 +9,12 @@ const NO_VERSION: &str = "更新清单中没有这个版本，请重新检查更
 const BAD_SIGNATURE: &str = "安装包签名校验失败，请重新下载或打开下载页。";
 const NETWORK: &str = "更新下载中断，请检查网络后重试。";
 
+struct Downloads {
+    // 取消命令可能先于异步下载执行，空闲时也保留编号。
+    id: u64,
+    phase: Download,
+}
+
 enum Download {
     Idle,
     Running(CancellationToken),
@@ -25,17 +31,20 @@ pub(crate) fn register<R: Runtime>(app: &AppHandle<R>, supported: bool) -> tauri
         .and_then(|config| config["pubkey"].as_str());
     if supported && key.is_some_and(|key| !key.trim().is_empty()) {
         app.plugin(tauri_plugin_updater::Builder::new().build())?;
-        app.manage(Mutex::new(Download::Idle));
+        app.manage(Mutex::new(Downloads {
+            id: 0,
+            phase: Download::Idle,
+        }));
     }
     Ok(())
 }
 
 pub(super) fn enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.try_state::<Mutex<Download>>().is_some()
+    app.try_state::<Mutex<Downloads>>().is_some()
 }
 
-fn state<R: Runtime>(app: &AppHandle<R>) -> Result<&Mutex<Download>, String> {
-    app.try_state::<Mutex<Download>>()
+fn state<R: Runtime>(app: &AppHandle<R>) -> Result<&Mutex<Downloads>, String> {
+    app.try_state::<Mutex<Downloads>>()
         .map(|state| state.inner())
         .ok_or_else(|| super::NOT_INSTALLABLE.into())
 }
@@ -130,15 +139,20 @@ async fn fetch<R: Runtime>(
 pub(super) async fn download<R: Runtime>(
     app: &AppHandle<R>,
     version: &str,
+    id: u64,
 ) -> Result<bool, String> {
     let state = state(app)?;
     let cancel = CancellationToken::new();
     {
         let mut slot = state.lock().unwrap();
-        if matches!(*slot, Download::Running(_) | Download::Installing) {
+        if id <= slot.id {
+            return Ok(false);
+        }
+        if matches!(slot.phase, Download::Running(_) | Download::Installing) {
             return Err("正在下载或安装更新，请稍候。".into());
         }
-        *slot = Download::Running(cancel.clone());
+        slot.id = id;
+        slot.phase = Download::Running(cancel.clone());
     }
     let progress = |received, total: Option<u64>| {
         if cancel.is_cancelled() {
@@ -147,7 +161,7 @@ pub(super) async fn download<R: Runtime>(
         if let Some(main) = app.get_webview_window("main") {
             let total = serde_json::json!(total);
             if let Err(error) = main.eval(format!(
-                "window.desktopShell?.updateProgress({received},{total})"
+                "window.desktopShell?.updateProgress({id},{received},{total})"
             )) {
                 log_failure!("[updates] 发送下载进度失败：{error}");
             }
@@ -165,54 +179,58 @@ pub(super) async fn download<R: Runtime>(
     }
     match result {
         Ok((update, bytes)) => {
-            *slot = Download::Ready(Box::new(update), bytes);
+            slot.phase = Download::Ready(Box::new(update), bytes);
             Ok(true)
         }
         Err(error) => {
-            *slot = Download::Idle;
+            slot.phase = Download::Idle;
             Err(error.into())
         }
     }
 }
 
-pub(super) fn cancel<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+pub(super) fn cancel<R: Runtime>(app: &AppHandle<R>, id: u64) -> Result<(), String> {
     let mut slot = state(app)?.lock().unwrap();
-    match &*slot {
+    if id < slot.id {
+        return Ok(());
+    }
+    match &slot.phase {
         Download::Running(cancel) => cancel.cancel(),
         Download::Installing => return Err("安装已经开始，无法取消。".into()),
         _ => {}
     }
-    *slot = Download::Idle;
+    slot.id = id;
+    slot.phase = Download::Idle;
     Ok(())
 }
 
 async fn install_with(
-    state: &Mutex<Download>,
-    run: impl AsyncFnOnce(&Update, &[u8]) -> Result<(), String>,
-) -> Result<(), String> {
+    state: &Mutex<Downloads>,
+    run: impl AsyncFnOnce(&Update, &[u8]) -> Result<bool, String>,
+) -> Result<bool, String> {
     let (update, bytes) = {
         let mut slot = state.lock().unwrap();
-        match std::mem::replace(&mut *slot, Download::Installing) {
+        match std::mem::replace(&mut slot.phase, Download::Installing) {
             Download::Ready(update, bytes) => (update, bytes),
             previous => {
-                *slot = previous;
+                slot.phase = previous;
                 return Err("请先下载并验证更新。".into());
             }
         }
     };
     let result = run(&update, &bytes).await;
-    if result.is_err() {
-        *state.lock().unwrap() = Download::Ready(update, bytes);
+    if !matches!(result, Ok(true)) {
+        state.lock().unwrap().phase = Download::Ready(update, bytes);
     }
     result
 }
 
-pub(super) async fn install(app: &AppHandle) -> Result<(), String> {
+pub(super) async fn install(app: &AppHandle, force: bool) -> Result<bool, String> {
     install_with(state(app)?, async |update, bytes| {
         #[cfg(target_os = "macos")]
         let staged = super::macos::prepare(bytes, &app.config().identifier, &update.version)?;
         let exit = crate::desktop_shell::Exit::begin().ok_or("应用正在退出，请稍后重试。")?;
-        exit.run(app, || {
+        exit.install(app, force, || {
             #[cfg(target_os = "macos")]
             {
                 staged.install()?;

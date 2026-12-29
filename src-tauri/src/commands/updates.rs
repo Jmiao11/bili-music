@@ -268,39 +268,43 @@ const NOT_INSTALLABLE: &str = "当前版本不支持应用内更新，请打开�
 pub(crate) async fn download_update(
     app: tauri::AppHandle,
     version: String,
+    id: u64,
 ) -> Result<bool, String> {
     #[cfg(any(windows, target_os = "macos"))]
-    return installer::download(&app, &version)
+    return installer::download(&app, &version, id)
         .await
         .inspect_err(|error| log_failure!("[updates] {error}"));
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        let _ = (app, version);
+        let _ = (app, version, id);
         Err(NOT_INSTALLABLE.into())
     }
 }
 
 #[tauri::command]
-pub(crate) fn cancel_update_download(app: tauri::AppHandle) -> Result<(), String> {
+pub(crate) fn cancel_update_download(app: tauri::AppHandle, id: u64) -> Result<(), String> {
     #[cfg(any(windows, target_os = "macos"))]
-    return installer::cancel(&app).inspect_err(|error| log_failure!("[updates] {error}"));
+    return installer::cancel(&app, id).inspect_err(|error| log_failure!("[updates] {error}"));
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        let _ = app;
+        let _ = (app, id);
         Err(NOT_INSTALLABLE.into())
     }
 }
 
 #[tauri::command]
-pub(crate) async fn install_update(app: tauri::AppHandle) -> Result<&'static str, String> {
+pub(crate) async fn install_update(
+    app: tauri::AppHandle,
+    force: bool,
+) -> Result<&'static str, String> {
     #[cfg(any(windows, target_os = "macos"))]
-    return installer::install(&app)
+    return installer::install(&app, force)
         .await
-        .map(|()| "restarting")
+        .map(|installed| if installed { "restarting" } else { "unsaved" })
         .inspect_err(|error| log_failure!("[updates] {error}"));
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        let _ = app;
+        let _ = (app, force);
         Err(NOT_INSTALLABLE.into())
     }
 }

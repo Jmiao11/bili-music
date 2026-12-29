@@ -18,7 +18,7 @@ type UpdateAdapter = {
 };
 
 function createUpdateInstall(read: () => Readonly<{ version: string | null; size: number | null; blocked: string | null; install: Readonly<UpdateInstall> | null }>, commit: (install: UpdateInstall | null) => void, adapter: UpdateAdapter) {
-  let attempt = 0;
+  let attempt = Date.now(); // 导入备份刷新页面后，Rust 仍记得上次取消的编号。
   const show = (phase: UpdateInstall["phase"], error = "", retry: UpdateInstall["retry"] = "download") =>
     commit({ phase, visible: true, saving: false, received: 0, total: read().size, error, retry });
   function open(): void {
@@ -34,9 +34,9 @@ function createUpdateInstall(read: () => Readonly<{ version: string | null; size
       commit({ ...install, phase: "ready", visible: false, saving: false, error: "" });
       return;
     }
-    attempt++;
+    const id = attempt++;
     commit(null);
-    if (install.phase === "downloading") void adapter.invoke("cancel_update_download").catch(error => { adapter.report("warn", "update cancel failed:", error); });
+    if (install.phase === "downloading") void adapter.invoke("cancel_update_download", { id }).catch(error => { adapter.report("warn", "update cancel failed:", error); });
   }
   async function notes(): Promise<void> {
     const { version, install } = read();
@@ -55,7 +55,7 @@ function createUpdateInstall(read: () => Readonly<{ version: string | null; size
     const current = ++attempt;
     show("downloading");
     try {
-      const finished = await adapter.invoke("download_update", { version });
+      const finished = await adapter.invoke("download_update", { version, id: current });
       if (current !== attempt) return;
       if (finished) show("ready");
       else commit(null);
@@ -64,35 +64,36 @@ function createUpdateInstall(read: () => Readonly<{ version: string | null; size
       adapter.report("warn", "update download failed:", error);
     }
   }
-  function progress(received: number, total: number | null): void {
+  function progress(id: number, received: number, total: number | null): void {
     const { install } = read();
-    if (install?.phase === "downloading") commit({ ...install, received, total: total ?? install.total });
+    if (id === attempt && install?.phase === "downloading") commit({ ...install, received, total: total ?? install.total });
   }
   async function install(save: () => Promise<boolean>): Promise<void> {
     const { install } = read();
     if (!install || install.saving || !(install.phase === "ready" || (install.phase === "failed" && install.retry === "install"))) return;
     commit({ ...install, phase: "ready", saving: true, error: "" });
     const pending = read().install;
-    let timer = 0, saved = false;
+    let saveTimeout = 0, saved = false;
     try {
-      const timeout = new Promise<boolean>(resolve => { timer = adapter.setTimeout(() => resolve(false), 3000); });
+      const timeout = new Promise<boolean>(resolve => { saveTimeout = adapter.setTimeout(() => resolve(false), 3000); });
       saved = await Promise.race([save(), timeout]);
     } catch (error) {
       adapter.report("warn", "update queue save failed:", error);
     } finally {
-      adapter.clearTimeout(timer);
+      adapter.clearTimeout(saveTimeout);
     }
     if (pending !== read().install) return;
     if (!saved) { show("unsaved"); return; }
-    await startInstall();
+    await startInstall(false);
   }
   async function force(): Promise<void> {
-    if (read().install?.phase === "unsaved") await startInstall();
+    if (read().install?.phase === "unsaved") await startInstall(true);
   }
-  async function startInstall(): Promise<void> {
+  async function startInstall(force: boolean): Promise<void> {
     show("installing");
-    try { await adapter.invoke("install_update"); }
-    catch (error) {
+    try {
+      if (await adapter.invoke("install_update", { force }) === "unsaved") show("unsaved");
+    } catch (error) {
       show("failed", String(error), "install");
       adapter.report("warn", "update install failed:", error);
     }

@@ -245,10 +245,12 @@ function savePlaybackStateOnUnload() {
 }
 
 /** 退出前存好队列：先停下，等排队的写入（包括暂停引起的那次）全部落盘。 */
-async function flushPlaybackState(): Promise<void> {
+async function flushPlaybackState(): Promise<boolean> {
   audio.pause();
-  savePlaybackState();
-  while (playbackStateWrite) await playbackStateWrite;
+  if (!await ensurePlaybackStateSaved()) return false;
+  // 等待写入时可能已切歌，新曲目还在取分 P，尚未发出自己的保存请求。
+  const { source, unchanged } = playbackSaveTarget();
+  return source.queue.length ? unchanged : source.queue !== unreadQueue && !savedPlayback;
 }
 
 /** 安装更新前先确认队列已写入磁盘，不暂停播放。正在导入备份时也算没保存。 */
@@ -278,6 +280,15 @@ function holdPlaybackState(held: boolean) {
   return playbackStateWrite ?? Promise.resolve();
 }
 
+function playbackSaveTarget() {
+  const page = currentVideoPage();
+  const resume = getSessionSnapshot().pendingResume;
+  const source = getQueueSnapshot();
+  const pageNumber = resume?.page ?? page?.page ?? null, cid = resume?.cid ?? page?.cid ?? null;
+  const unchanged = savedPlayback?.source === source && savedPlayback.state.page === pageNumber && savedPlayback.state.cid === cid;
+  return { source, pageNumber, cid, unchanged };
+}
+
 function persistPlaybackState(onUnload: boolean) {
   // 安卓由播放服务保存自己的队列和进度。
   if (isAndroid() || deferPlaybackStateWrite()) return;
@@ -290,11 +301,8 @@ function persistPlaybackState(onUnload: boolean) {
     return;
   }
 
-  const page = currentVideoPage();
-  const resume = getSessionSnapshot().pendingResume;
-  const source = getQueueSnapshot();
-  const pageNumber = resume?.page ?? page?.page ?? null, cid = resume?.cid ?? page?.cid ?? null;
-  if (!playbackStateWrite && savedPlayback?.source === source && savedPlayback.state.page === pageNumber && savedPlayback.state.cid === cid) {
+  const { source, pageNumber, cid, unchanged } = playbackSaveTarget();
+  if (!playbackStateWrite && unchanged) {
     playbackStateSaved = true;
     return;
   }

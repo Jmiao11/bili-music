@@ -178,6 +178,26 @@ test("save confirmation retries failures and compares queued snapshots only afte
   assert.equal(h.calls.length, 4);
 });
 
+test("final save cannot acknowledge an earlier selection while the next track is loading", async () => {
+  const h = setup({ manual: ["save_playback_state"] });
+  h.context.seedQueue({ queue: [track("BV0000000001"), track("BV0000000002")], currentIndex: 0 });
+  const saving = h.context.flushPlaybackState();
+  h.context.seedQueue({ currentIndex: 1 });
+  (await h.request("save_playback_state")).resolve();
+  assert.equal(await saving, false);
+  const retry = h.context.flushPlaybackState();
+  const last = await h.request("save_playback_state", 1);
+  assert.equal(last.args.state.currentIndex, 1);
+  last.resolve();
+  assert.equal(await retry, true);
+
+  h.context.getSessionActions().setPendingResume({ page: 2, cid: 22, positionSeconds: 0 });
+  const part = h.context.flushPlaybackState();
+  h.context.getSessionActions().setPendingResume({ page: 3, cid: 33, positionSeconds: 0 });
+  (await h.request("save_playback_state", 2)).resolve();
+  assert.equal(await part, false);
+});
+
 test("backup hold drains the in-flight save and drops queued old snapshots", async () => {
   const h = setup({ manual: ["save_playback_state"] });
   h.context.seedQueue({ queue: [track("BV0000000001")], currentIndex: 0 });

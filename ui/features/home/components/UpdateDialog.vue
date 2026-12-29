@@ -33,7 +33,7 @@ const titles = { blocked: "暂时不能直接更新", confirm: "发现新版本"
         </div>
         <p id="update-dialog-text" class="update-size">{{ megabytes(model.received) }}{{ model.total ? ` / ${megabytes(model.total)}` : "" }} MB</p>
       </template>
-      <p v-else-if="model.phase === 'ready'" id="update-dialog-text">安装时会先保存播放队列，再尝试云同步，然后关闭并打开新版。没同步完也没关系，资料都在本机，重新打开后会继续同步。</p>
+      <p v-else-if="model.phase === 'ready'" id="update-dialog-text">安装前会检查播放队列是否已保存，尝试云同步，最后再保存一次队列并重新打开新版。没同步完也没关系，资料都在本机，重新打开后会继续同步。</p>
       <p v-else-if="model.phase === 'unsaved'" id="update-dialog-text" role="alert">现在安装，重新打开后可能回到上次保存的队列。收藏、歌单和听歌记录不受影响。</p>
       <p v-else-if="model.phase === 'installing'" id="update-dialog-text" role="status">正在准备安装，随后自动关闭并打开新版。</p>
       <p v-else id="update-dialog-text" role="alert">{{ model.error }}</p>

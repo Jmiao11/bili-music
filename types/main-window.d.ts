@@ -29,10 +29,10 @@ interface Window {
   desktopShell?: {
     refreshHidden(): void;
     closeRequested(): void;
-    prepareExit(): void;
+    prepareExit(id: number): void;
     openMini(): void;
     openSettings(category?: "shortcuts"): void;
-    updateProgress(received: number, total: number | null): void;
+    updateProgress(id: number, received: number, total: number | null): void;
   };
 }
 

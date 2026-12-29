@@ -7,7 +7,6 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use tauri::menu::{
     Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
@@ -15,7 +14,6 @@ use tauri::menu::{
 use tauri::{AppHandle, Wry};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-static OBSERVING_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let settings = MenuItemBuilder::with_id("settings", "设置…")
@@ -91,7 +89,7 @@ extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &NSApplication) 
         })
         .as_deref()
         .map(quit_reason);
-    if PHASE.lock().unwrap().terminate_now(reason) {
+    if super::Phase::terminate_now(reason) {
         return Reply::TerminateNow;
     }
     quit(APP.get().unwrap());
@@ -108,10 +106,6 @@ extern "C-unwind" fn did_exit_fullscreen(_: &AnyObject, _: Sel, _: &NSNotificati
 
 pub(crate) fn cancel_pending_hide() {
     PHASE.lock().unwrap().take_pending_hide();
-}
-
-pub(super) fn observing_fullscreen() -> bool {
-    OBSERVING_FULLSCREEN.load(Ordering::Relaxed)
 }
 
 pub(crate) fn install(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -163,7 +157,6 @@ pub(crate) fn install(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>
             Some(&*window.cast::<AnyObject>()),
         );
     }
-    OBSERVING_FULLSCREEN.store(true, Ordering::Relaxed);
     Ok(())
 }
 
