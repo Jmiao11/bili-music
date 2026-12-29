@@ -6,25 +6,28 @@ function normalizePlaybackVolume(value: unknown): number {
   return Number.isFinite(number) ? Math.min(Math.max(number, 0), 1) : 1;
 }
 
+/** 较轻：在标准的结果上再降 5 dB，没有响度数据的歌也一样。与 playback/src/engine.rs 的 LoudnessMode 一致。 */
+const LIGHT_GAIN = 10 ** (-5 / 20);
 function initialPlaybackSettingsState() {
-  return { userVolume: 1, normalizationEnabled: false, normalizationGain: 1, targetVolume: 1, effectiveVolume: 1,
-    view: { volumeVersion: 0, enabledVersion: 0, mediaVersion: 0 } };
+  return { userVolume: 1, loudnessMode: "standard" as CommandContract.LoudnessMode, normalizationGain: 1, targetVolume: 1, effectiveVolume: 1,
+    view: { volumeVersion: 0, mediaVersion: 0 } };
 }
 type PlaybackSettingsSnapshot = DeepReadonly<ReturnType<typeof initialPlaybackSettingsState>>;
 function effectivePlaybackVolume(state: PlaybackSettingsSnapshot): number {
-  return normalizePlaybackVolume(state.userVolume * (state.normalizationEnabled ? state.normalizationGain : 1));
+  const { userVolume, loudnessMode, normalizationGain } = state;
+  return normalizePlaybackVolume(userVolume * (loudnessMode === "off" ? 1 : loudnessMode === "light" ? normalizationGain * LIGHT_GAIN : normalizationGain));
 }
 function createPlaybackSettingsActions(read: () => PlaybackSettingsSnapshot, commit: (state: PlaybackSettingsSnapshot) => void) {
   return {
-    setUserVolume(value: unknown) {
+    setUserVolume(value: unknown, fadingGain?: number) {
       const state = read(), userVolume = normalizePlaybackVolume(value);
-      const effectiveVolume = effectivePlaybackVolume({ ...state, userVolume });
-      commit({ ...state, userVolume, effectiveVolume, targetVolume: effectiveVolume,
+      const targetVolume = effectivePlaybackVolume({ ...state, userVolume });
+      const effectiveVolume = fadingGain === undefined ? targetVolume : normalizePlaybackVolume(userVolume * fadingGain);
+      commit({ ...state, userVolume, effectiveVolume, targetVolume,
         view: { ...state.view, volumeVersion: state.view.volumeVersion + 1, mediaVersion: state.view.mediaVersion + 1 } });
     },
-    setNormalizationEnabled(enabled: unknown) {
-      const state = read();
-      commit({ ...state, normalizationEnabled: enabled === true, view: { ...state.view, enabledVersion: state.view.enabledVersion + 1 } });
+    setLoudnessMode(loudnessMode: CommandContract.LoudnessMode) {
+      if (read().loudnessMode !== loudnessMode) commit({ ...read(), loudnessMode });
     },
     setGain(gain: unknown) {
       const state = read(), normalizationGain = normalizePlaybackVolume(gain);

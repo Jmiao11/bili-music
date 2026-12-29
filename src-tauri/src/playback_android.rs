@@ -306,6 +306,9 @@ fn measured_lufs(root: &std::path::Path, key: &str) -> Result<Option<f64>, Strin
     )
 }
 
+#[cfg(any(target_os = "android", test))]
+mod balance;
+
 #[cfg(target_os = "android")]
 pub(crate) mod android {
     use bili_playback::{
@@ -360,40 +363,35 @@ pub(crate) mod android {
     static CANCEL: LazyLock<tokio::sync::watch::Sender<u64>> =
         LazyLock::new(|| tokio::sync::watch::channel(0).0);
 
-    use super::store;
-    use crate::loudness::{lufs_to_gain, PlaybackMeter};
+    use super::{balance, store};
     use bili_playback::engine::Effect;
     use std::path::PathBuf;
-
-    // 音频线程只取这一把锁，不等待播放服务的网络请求和存盘。
-    static METER: Mutex<Option<PlaybackMeter>> = Mutex::new(None);
 
     #[no_mangle]
     pub extern "system" fn Java_com_bili_music_PlaybackCore_pcm(
         env: JNIEnv,
         _: JObject,
-        token: i64,
+        id: i64,
         channels: i32,
         rate: i32,
         samples: jni::objects::JShortArray,
         count: i32,
-    ) {
-        let mut active = METER.lock().unwrap();
-        let Some(meter) = active.as_mut().filter(|m| m.token == token as u64) else {
-            return;
+    ) -> jni::sys::jboolean {
+        let mut pcm = vec![0; count as usize];
+        let packet = match env.get_short_array_region(samples, 0, &mut pcm) {
+            Ok(()) => balance::Packet::Pcm(channels as u32, rate as u32, pcm),
+            Err(error) => balance::Packet::ReadError(error.to_string()),
         };
-        meter.samples.resize(count as usize, 0);
-        if let Err(error) = env
-            .get_short_array_region(samples, 0, &mut meter.samples)
-            .map_err(|error| error.to_string())
-            .and_then(|_| meter.feed(channels as u32, rate as u32))
-        {
-            *active = None;
-            log_failure!("响度测量失败：{error}");
-        }
+        balance::submit(id as u64, packet).into()
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_bili_music_PlaybackCore_stopMeter(_: JNIEnv, _: JObject) {
+        balance::stop();
     }
 
     struct Playback {
+        balance: balance::Balance,
         service: store::Service,
         root: PathBuf,
         preparation: Preparation,
@@ -406,6 +404,7 @@ pub(crate) mod android {
                 .map_err(|e| e.to_string())?;
             CANCEL.send_replace(0);
             Ok(Self {
+                balance: balance::Balance::default(),
                 service,
                 root,
                 preparation: Preparation::default(),
@@ -422,44 +421,9 @@ pub(crate) mod android {
             }
         }
 
-        fn normalize(&self, from_start: bool) -> Effect {
-            let engine = &self.service.engine;
-            let lookup = || {
-                let Some(page) = engine.page().filter(|_| engine.config.normalization) else {
-                    return Ok(None);
-                };
-                let base = format!("{}:{}", engine.bvid(), page.cid);
-                let Some(key) = super::loudness_store::measurement_key(&base, engine.audio_id())?
-                else {
-                    return Ok(None);
-                };
-                let lufs = super::measured_lufs(&self.root, &key)?;
-                Ok::<_, String>(Some((key, lufs)))
-            };
-            let mut meter = None;
-            let mut gain = 1.0;
-            if let Some(lufs) = engine
-                .measured_lufs()
-                .filter(|_| engine.config.normalization)
-            {
-                gain = lufs_to_gain(Some(lufs));
-            } else {
-                match lookup() {
-                    Ok(Some((key, None))) if from_start => {
-                        meter = Some(PlaybackMeter::new(engine.token, key));
-                    }
-                    Ok(Some((_, lufs))) => gain = lufs_to_gain(lufs),
-                    Ok(None) => {}
-                    Err(error) => log_failure!("读取响度记录失败：{error}"),
-                }
-            }
-            let measure = meter.is_some();
-            *METER.lock().unwrap() = meter;
-            Effect::Normalize { gain, measure }
-        }
-
         fn handle(&mut self, input: Option<Input>, elapsed: u64, frozen: bool) -> String {
-            let enabled = self.service.engine.config.normalization;
+            let previous = self.service.engine.config.loudness;
+            let tick = matches!(&input, Some(Input::Player { event: Event::Position, token, .. }) if *token == self.service.engine.token);
             if let Some(Input::Player {
                 event: Event::Ended,
                 token,
@@ -467,10 +431,9 @@ pub(crate) mod android {
                 ..
             }) = &input
             {
-                if enabled && *token == self.service.engine.token {
+                if *token == self.service.engine.token {
                     let duration = duration_ms.unwrap_or(self.service.engine.duration);
-                    let meter = METER.lock().unwrap().take();
-                    if let Some((key, lufs)) = meter.and_then(|m| m.finish(*token, duration)) {
+                    if let Some((key, lufs)) = self.balance.finish(*token, duration) {
                         self.service
                             .record(store::Change::Loudness { key, lufs }, now());
                     }
@@ -506,21 +469,13 @@ pub(crate) mod android {
             if save {
                 self.save();
             }
-            let normalized = self.service.engine.config.normalization;
-            if enabled || normalized {
-                if player
-                    .iter()
-                    .any(|e| matches!(e, Effect::Unload | Effect::Seek { .. }))
-                {
-                    *METER.lock().unwrap() = None;
-                }
-                if let Some(i) = player.iter().position(|e| matches!(e, Effect::Load { .. })) {
-                    let from_start = matches!(player[i], Effect::Load { position_ms: 0, .. });
-                    player.insert(i, self.normalize(from_start));
-                } else if enabled != normalized {
-                    player.push(self.normalize(false));
-                }
-            }
+            self.balance.update(
+                &self.root,
+                &self.service.engine,
+                previous,
+                tick,
+                &mut player,
+            );
             if frozen && !player.iter().any(|e| matches!(e, Effect::Publish)) {
                 player.push(Effect::Publish);
             }

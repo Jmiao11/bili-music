@@ -39,7 +39,7 @@ async function fixture({ count = 3, pageCount = 1, mode = "sequence", shuffle = 
     getSearchSnapshot: () => ({ requestVersion: 0, results: [] }), getLibrarySnapshot: () => store.getState().library, clearLibraryUnavailable: () => false,
     markLibraryUnavailable() {}, renderLibraryViews() {}, renderSearchResults() {}, updateLibraryHighlights() {},
     clearPlaybackNotice() {}, showPlaybackNotice: (text: string) => notices.push(text), setSearchPlaybackBusy() {},
-    isLoudnessNormalizationEnabled: () => false, setNormalizationGain() {} });
+    isLoudnessEnabled: () => false, setNormalizationGain() {} });
   for (const declaration of moduleDeclarations(source, "ui/features/playback/playback-core.ts")) if (declaration.kind === "import" && /(?:state|policy|selection|utils|view|projection)\.ts$/.test(declaration.specifier)) Object.assign(context, await import(pathToFileURL(path.join(ui, "features/playback", declaration.specifier)).href));
   for (const file of ["shared/controller-runtime.ts", "features/settings/settings-adapter.ts", "features/playback/playback-policy.ts"]) vm.runInContext(stripModuleSyntax(fs.readFileSync(path.join(ui, file), "utf8"), "ui/" + file), context);
   vm.runInContext(stripModuleSyntax(source, "ui/features/playback/playback-core.ts"), context);

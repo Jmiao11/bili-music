@@ -160,7 +160,7 @@ test("library loudness acknowledgment is local and closes without an IPC command
     await h.seed(); await open(h, "loudness"); h.raf(); assert.equal(h.calls.length, 0);
     assert.equal(h.doc.activeElement, h.primary()); await h.click(h.primary());
     assert.equal(h.state().session.open, false); assert.equal(h.calls.length, 0);
-    assert.equal(h.doc.activeElement, h.doc.querySelector("#loudness-normalization-toggle"));
+    assert.equal(h.doc.activeElement, h.doc.querySelector("#loudness-mode-select"));
   } finally { h.dispose(); }
 });
 

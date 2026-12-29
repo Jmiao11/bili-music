@@ -263,12 +263,94 @@ pub(crate) async fn proxy_audio(
 
     let body = if method == Method::HEAD {
         Body::empty()
+    } else if let Some(tap) = crate::loudness::Tap::open(
+        &token,
+        &upstream,
+        request
+            .headers()
+            .get(RANGE)
+            .and_then(|value| value.to_str().ok()),
+    ) {
+        tapped_body(Body::from_stream(upstream.bytes_stream()), tap)
     } else {
         Body::from_stream(upstream.bytes_stream())
     };
     response
         .body(body)
         .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
+pub(crate) fn analysis_range(
+    status: StatusCode,
+    requested: Option<&str>,
+    content_range: Option<&str>,
+    length: Option<u64>,
+) -> Option<(u64, u64, u64)> {
+    match status {
+        StatusCode::OK if content_range.is_none() => Some((0, length?, length?)),
+        StatusCode::PARTIAL_CONTENT => {
+            let (range, total) = content_range?.strip_prefix("bytes ")?.split_once('/')?;
+            let total = total.parse::<u64>().ok()?;
+            let (start, end) = range.split_once('-')?;
+            let start = start.parse::<u64>().ok()?;
+            let end = end.parse::<u64>().ok()?.checked_add(1)?;
+            let LocalByteRange::Partial {
+                start: expected,
+                end: last,
+            } = parse_local_range(requested, total)
+            else {
+                return None;
+            };
+            (start == expected
+                && start < end
+                && end - 1 <= last
+                && length.is_none_or(|len| len == end - start))
+            .then_some((start, end, total))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn tapped_body(body: Body, tap: crate::loudness::Tap) -> Body {
+    let reader = TappedBody {
+        body,
+        chunk: Default::default(),
+        tap: Some(tap),
+    };
+    Body::from_stream(ReaderStream::with_capacity(reader, 16 * 1024))
+}
+
+// 按下游读取速度转发；旁路断开或队列满时只移除旁路。
+struct TappedBody {
+    body: Body,
+    chunk: axum::body::Bytes,
+    tap: Option<crate::loudness::Tap>,
+}
+
+impl AsyncRead for TappedBody {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        use axum::body::HttpBody;
+        let this = self.get_mut();
+        while this.chunk.is_empty() {
+            let Some(frame) = std::task::ready!(Pin::new(&mut this.body).poll_frame(cx)) else {
+                return Poll::Ready(Ok(()));
+            };
+            if let Ok(data) = frame.map_err(io::Error::other)?.into_data() {
+                if let Some(tap) = &mut this.tap {
+                    if tap.push(&data).is_none() {
+                        this.tap = None;
+                    }
+                }
+                this.chunk = data;
+            }
+        }
+        buf.put_slice(&this.chunk.split_to(buf.remaining().min(this.chunk.len())));
+        Poll::Ready(Ok(()))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

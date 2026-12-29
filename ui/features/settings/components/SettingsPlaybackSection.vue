@@ -16,8 +16,7 @@ const props = defineProps<{
   model: SettingsControls;
   callbacks: SettingsCallbacks;
   surfaceVisible: boolean;
-  normalization: boolean;
-  normalizationVersion: number;
+  loudness: CommandContract.LoudnessMode;
   aiConfigured?: boolean;
   account?: AccountSnapshot;
 }>();
@@ -67,6 +66,11 @@ function accountActionLabel(): string {
   if (status === "expired") return "重新登录";
   return android ? "登录" : "扫码登录";
 }
+const loudnessOptions = [
+  { value: "off", label: "关闭", note: "保留音源原始响度" },
+  { value: "standard", label: "标准（推荐）", note: "偏响的歌调小，较轻的歌不变" },
+  { value: "light", label: "较轻", note: "在标准的基础上，所有歌再调小一些" },
+];
 const cacheOptions = [
   { value: "536870912", label: "512 MB" },
   { value: "1073741824", label: "1 GB" },
@@ -139,8 +143,11 @@ const shuffleLimitOptions = [
     <section class="settings-group">
       <h3 class="settings-group-title ds-label">播放行为</h3>
       <div class="settings-card">
-        <DsSettingRow v-sync title="响度归一化" label-for="loudness-normalization-toggle" title-id="loudness-normalization-label" description="降低已测量歌曲之间的音量差异，不放大较轻的歌曲。未测量的歌曲保持原音量。" description-id="loudness-normalization-note">
-          <DsSwitch id="loudness-normalization-toggle" aria-labelledby="loudness-normalization-label" aria-describedby="loudness-normalization-note" :field="{ checked: normalization, checkedVersion: normalizationVersion }" :onChange="checked => callbacks.normalization(checked)" />
+        <DsSettingRow v-sync title="响度平衡" label-for="loudness-mode-select" description="减少不同歌曲之间的音量差异。">
+          <template #meta>
+            <small id="loudness-mode-note" class="settings-inline-status ds-caption">{{ loudnessOptions.find(option => option.value === loudness)?.note }}</small>
+          </template>
+          <DsSelect id="loudness-mode-select" :value="loudness" :options="loudnessOptions" aria-describedby="loudness-mode-note" @change="value => callbacks.loudness(value as CommandContract.LoudnessMode)" />
         </DsSettingRow>
         <DsSettingRow v-if="android" v-sync title="用流量时自动播放下一首视频" label-for="metered-video-auto" title-id="metered-video-label" description="打开视频后，切歌时继续加载画面。使用流量时自动清晰度会降低一档。" description-id="metered-video-note">
           <DsSwitch id="metered-video-auto" aria-labelledby="metered-video-label" aria-describedby="metered-video-note" :checked="state.meteredVideoAuto" :onChange="callbacks.meteredVideoAuto" />

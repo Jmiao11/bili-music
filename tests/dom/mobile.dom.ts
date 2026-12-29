@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
-import { openSelect, settingsReply, syncConfig } from "./controls-settings-fixture.ts";
+import { openSelect, selectValue, settingsReply, syncConfig } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 import { deferred, fixture, track } from "./tracks-fixture.ts";
 import { collection, collectionEntry, videoEntry } from "../helpers/collections.ts";
@@ -803,21 +803,22 @@ test("安卓响度开关跟随播放配置，不请求电脑版音频代理", as
   const h = await phone(t, true);
   h.reply(async (command, args) => /^playback_/.test(command) ? null : settingsReply(command, args));
   const config = () => h.calls.filter(call => call.command === "playback_remote").map(call => call.args.command as CommandContract.RemotePlaybackCommand)
-    .filter(command => command.kind === "configure").map(command => command.normalization);
+    .filter(command => command.kind === "configure").map(command => command.loudness);
   await h.core.restorePlaybackState();
   await h.tap('[data-tab="me"]');
   await h.tap('.me-settings [data-settings-category="playback"]');
-  const toggle = h.find<HTMLInputElement>("#loudness-normalization-toggle")!;
-  const set = async (value: boolean) => {
-    toggle.checked = value;
-    await h.fire(toggle, "change");
+  const set = async (value: string) => {
+    await selectValue(h, h.find<HTMLButtonElement>("#loudness-mode-select")!, value);
     await h.microtasks(); await nextDomEventTurn();
   };
-  await set(true);
-  assert.match(h.find("#library-modal")!.textContent!, /不额外消耗流量/);
+  assert.equal(h.find("#loudness-mode-select")!.textContent, "标准（推荐）");
+  await set("light");
+  assert.equal(h.store.getState().library.session.open, false, "只有从关闭打开时才说明");
+  await set("off");
+  await set("standard");
+  assert.match(h.find("#library-modal")!.textContent!, /不重复下载歌曲/);
   await h.tap("#library-modal [data-library-primary]");
-  await set(false);
-  assert.deepEqual(config(), [false, true, false]);
+  assert.deepEqual(config(), ["standard", "light", "off", "standard"]);
   assert.equal(h.calls.some(call => /track_loudness/.test(call.command)), false);
 });
 
@@ -948,9 +949,9 @@ test("R06 首次监听超时后收到状态补发配置且只订阅一次", asyn
   const h = await playbackConnection(t, () => 0, true);
   await h.push(); await h.push();
   assert.equal(h.store.getState().playbackQueue.queue.length, songs.length);
-  h.store.actions.playbackSettings.setNormalizationEnabled(true);
+  h.store.actions.playbackSettings.setLoudnessMode("off");
   await h.microtasks();
-  assert.deepEqual(h.commands().filter(c => c.kind === "configure").map(c => c.normalization), [false, true]);
+  assert.deepEqual(h.commands().filter(c => c.kind === "configure").map(c => c.loudness), ["standard", "off"]);
 });
 
 test("R07 播放日志归并同一序号失败只补试一次，新序号可再试", async t => {

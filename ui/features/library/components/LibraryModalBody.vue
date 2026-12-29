@@ -85,17 +85,10 @@ const vSync = {};
     <div class="library-modal-actions"><DsButton variant="quiet" size="sm" @click="close">取消</DsButton><DsButton v-sync variant="danger" data-library-primary :disabled="busy" @click="submit">{{ primaryLabel || '删除' }}</DsButton></div>
   </template>
   <template v-else-if="kind === 'loudness'">
-    <p class="library-confirm-copy">不同 UP 主上传的音源响度差别很大，切歌时忽大忽小。开启后，播放器会把音量补偿到接近的水平。</p>
-    <template v-if="isAndroid()">
-      <p class="library-confirm-copy"><strong>优先使用 B 站响度。</strong>有数据时从开头就生效。缺少数据时，需从头听完一首歌，下次再听同一音质才会生效。</p>
-      <p class="library-confirm-copy"><strong>只会调小，不会调大。</strong>较轻的歌曲保持原音量。</p>
-      <p class="library-confirm-copy">测量使用播放时解码的声音，不额外消耗流量。</p>
-    </template>
-    <template v-else>
-      <p class="library-confirm-copy"><strong>优先使用 B 站响度。</strong>有数据时从开头就生效。缺少数据时，播放约 30 秒后会在后台测量，测完自动调整。</p>
-      <p class="library-confirm-copy"><strong>只会调小，不会调大。</strong>较轻的歌曲保持原音量。</p>
-      <p class="library-confirm-copy">没有音频缓存时，后台测量可能额外消耗流量。</p>
-    </template>
+    <p class="library-confirm-copy">不同 UP 主上传的音源响度差别很大，切歌时忽大忽小。响度平衡会把偏响的歌调小，减少这种差异。</p>
+    <p class="library-confirm-copy"><strong>优先使用 B 站响度。</strong>有数据时从开头就生效。缺少数据时边播边测，音量会慢慢调到合适的位置。</p>
+    <p class="library-confirm-copy"><strong>只会调小，不会调大。</strong>选「较轻」时，所有歌都会再调小一些。</p>
+    <p class="library-confirm-copy">测量使用播放时已有的数据，不重复下载歌曲。</p>
     <div class="library-modal-actions"><DsButton v-sync data-library-primary :disabled="busy" @click="close">{{ primaryLabel || '知道了' }}</DsButton></div>
   </template>
   <template v-else-if="kind === 'purge'">

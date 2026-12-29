@@ -50,6 +50,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import kotlin.math.pow
 
 private object PlaybackCore {
   init { System.loadLibrary("bili_music_lib") }
@@ -61,7 +62,8 @@ private object PlaybackCore {
   external fun cacheFinish(path: String, complete: Boolean): Boolean
   external fun cache(data: String): String
   external fun liked(token: Long): Int
-  external fun pcm(token: Long, channels: Int, rate: Int, samples: ShortArray, count: Int)
+  external fun pcm(id: Long, channels: Int, rate: Int, samples: ShortArray, count: Int): Boolean
+  external fun stopMeter()
   external fun http(status: Int, body: ByteArray): String
 }
 
@@ -174,12 +176,45 @@ class PlaybackService : MediaSessionService() {
       val count = pcm.remaining()
       if (samples.size < count) samples = ShortArray(count)
       pcm.get(samples, 0, count)
-      PlaybackCore.pcm(track, channels, rate, samples, count)
+      if (!PlaybackCore.pcm(track, channels, rate, samples, count)) track = -1
     }
   }
 
+  private var measuring = -1L
   private fun measure(id: Long) {
+    if (measuring == id) return
+    measuring = id
     decoder.createMessage { _, _ -> meter.track = id }.send()
+  }
+
+  private var ramp: Runnable? = null
+
+  private fun cancelRamp() {
+    ramp?.let(main::removeCallbacks)
+    ramp = null
+  }
+
+  // 按分贝匀速变化。用服务的时钟和消息队列，熄屏时也不依赖界面帧。
+  private fun setGain(target: Float, duration: Long) {
+    cancelRamp()
+    val start = decoder.volume
+    if (duration == 0L || start == target) {
+      decoder.volume = target
+      return
+    }
+    val since = SystemClock.elapsedRealtime()
+    ramp = object : Runnable {
+      override fun run() {
+        val elapsed = SystemClock.elapsedRealtime() - since
+        if (elapsed >= duration) {
+          decoder.volume = target
+          ramp = null
+        } else {
+          decoder.volume = start * (target / start).pow(elapsed.toFloat() / duration)
+          main.postDelayed(this, 16)
+        }
+      }
+    }.also { main.postDelayed(it, 16) }
   }
 
   private fun updateLike(refresh: Boolean = false) {
@@ -411,6 +446,8 @@ class PlaybackService : MediaSessionService() {
 
   private fun unload(keepNext: Boolean = false) {
     cancelEnd()
+    cancelRamp()
+    measure(-1)
     nextLoadError = null
     listener?.let(decoder::removeListener)
     listener = null
@@ -476,6 +513,7 @@ class PlaybackService : MediaSessionService() {
       effect.getString("kind") == "load" && effect.getString("url") == next.toString()
     }
     val preloadError = if (reuse) decoder.playerError else null
+    var meterId = -1L
     for (i in 0 until effects.length()) {
       val effect = effects.getJSONObject(i)
       when (effect.getString("kind")) {
@@ -499,8 +537,10 @@ class PlaybackService : MediaSessionService() {
           if (!effect.isNull("url")) decoder.addMediaItem(MediaItem.fromUri(effect.getString("url")))
         }
         "normalize" -> {
-          decoder.volume = effect.getDouble("gain").toFloat()
-          measure(if (effect.getBoolean("measure")) current else -1)
+          val duration = effect.getLong("rampMs")
+          setGain(effect.getDouble("gain").toFloat(), duration)
+          meterId = effect.optLong("measure", -1L)
+          if (duration != 0L) measure(meterId)
         }
         "load" -> {
           if (preloadError != null) {
@@ -514,6 +554,7 @@ class PlaybackService : MediaSessionService() {
           } else {
             decoder.setMediaItem(MediaItem.fromUri(effect.getString("url")), position)
           }
+          measure(meterId)
           listener = observe(current).also(decoder::addListener)
           if (!reuse) decoder.prepare()
           play = effect.getBoolean("play")
@@ -521,7 +562,6 @@ class PlaybackService : MediaSessionService() {
         "play" -> play = true
         "pause" -> decoder.pause()
         "seek" -> {
-          measure(-1)
           cancelEnd()
           decoder.seekTo(effect.getLong("positionMs"))
           play = active
@@ -666,6 +706,7 @@ class PlaybackService : MediaSessionService() {
     session.release()
     transport.release()
     unload()
+    PlaybackCore.stopMeter()
     releaseFocus()
     holdLocks(false)
     decoder.release()

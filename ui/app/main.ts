@@ -31,7 +31,7 @@ import { cancelLibraryFilterDrag, choosePlaylistAndAdd, choosePlaylistAndAddBatc
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
 import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
 import { moveQueueEntry, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, ensurePlaybackStateSaved, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
-import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
+import { getPlaybackCommands, isLoudnessEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
 initializeRootLists();
 installAccountController();
 {
@@ -97,8 +97,8 @@ audio.addEventListener("ended", (event) => {
     if (!advancePageWithinCurrentBv({ automatic: true })) {
       playNext({ automatic: true });
     }
-    if (measuredLufs === undefined && bvid && cid && isLoudnessNormalizationEnabled()) {
-      invoke("analyze_track_loudness", { audioUrl, key: `${bvid}:${cid}`, ...(audioId !== null ? { audioId } : {}) }).catch((error) => {
+    if (measuredLufs === undefined && bvid && cid && isLoudnessEnabled()) {
+      invoke("analyze_track_loudness", { phase: "ended", audioUrl, key: `${bvid}:${cid}`, ...(audioId !== null ? { audioId } : {}) }).catch((error) => {
         console.warn("analyze_track_loudness failed:", error);
       });
     }

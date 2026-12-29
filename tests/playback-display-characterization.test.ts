@@ -41,7 +41,7 @@ async function fixture() {
   const context = createSessionContext({ document: { documentElement: node("root"), querySelector: node, querySelectorAll: () => [] },
     window: { __TAURI__: { core: { invoke: async () => null } }, addEventListener: windowNode.addEventListener.bind(windowNode), recordPlaybackDiag() {} },
     navigator: { mediaSession: session }, MediaMetadata: class { constructor(data: object) { Object.assign(this, data); } },
-    getApplicationStore: () => store, getQualitySwitchIntent: () => null, createPlaybackCommands, playingIdentity, choosePlaylistAndAdd() {}, showLoudnessNormalizationDialog() {}, syncImmersiveTrack() {}, console,
+    getApplicationStore: () => store, getQualitySwitchIntent: () => null, createPlaybackCommands, playingIdentity, choosePlaylistAndAdd() {}, showLoudnessDialog() {}, syncImmersiveTrack() {}, console,
     pendingResume: false, resumeInProgress: false, resumes: 0, resumePendingPlayback() { context.resumes++; },
     playPrevious() { navigation.push("previous"); }, playNext() { navigation.push("next"); }, retreatPageWithinCurrentBv: () => false, advancePageWithinCurrentBv: () => false });
   // Explicitly load actual state/view/media dependencies from the appearance import graph, including future display modules.

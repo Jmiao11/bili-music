@@ -15,12 +15,18 @@ pub struct Config {
     pub disabled_pages: DisabledPages,
     pub order: String,
     pub limit: usize,
-    #[serde(default)]
+    #[serde(default = "default_quality")]
     pub quality: AudioQuality,
-    #[serde(default)]
-    pub normalization: bool,
+    // 旧版存的是 normalization 开关。
+    #[serde(default, alias = "normalization", deserialize_with = "loudness_mode")]
+    pub loudness: LoudnessMode,
     #[serde(default, skip_serializing)]
     pub account_expired: bool,
+}
+
+/// 安卓没选过音质时用 192 kbps，免得会员用流量时自动取无损。与 appearance.ts 恢复音质时的默认值一致。
+fn default_quality() -> AudioQuality {
+    AudioQuality::Aac192
 }
 
 impl Default for Config {
@@ -29,11 +35,47 @@ impl Default for Config {
             disabled_pages: DisabledPages::new(),
             order: "random".into(),
             limit: 0,
-            quality: AudioQuality::default(),
-            normalization: false,
+            quality: default_quality(),
+            loudness: LoudnessMode::default(),
             account_expired: false,
         }
     }
+}
+
+/// 响度平衡。标准只衰减偏响的歌，较轻在标准的结果上再降 5 dB。
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LoudnessMode {
+    Off,
+    #[default]
+    Standard,
+    Light,
+}
+
+impl LoudnessMode {
+    /// 把标准增益换算成当前档位的增益。没有响度数据时标准增益是 1。
+    /// 与 ui/features/playback/playback-settings-state.ts 的换算一致。
+    pub fn gain(self, standard: f64) -> f64 {
+        match self {
+            Self::Off => 1.0,
+            Self::Standard => standard,
+            Self::Light => standard * 10.0_f64.powf(-5.0 / 20.0),
+        }
+    }
+}
+
+fn loudness_mode<'de, D: serde::Deserializer<'de>>(input: D) -> Result<LoudnessMode, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Switch(bool),
+        Mode(LoudnessMode),
+    }
+    Ok(match Saved::deserialize(input)? {
+        Saved::Switch(false) => LoudnessMode::Off,
+        Saved::Switch(true) => LoudnessMode::Standard,
+        Saved::Mode(mode) => mode,
+    })
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -190,7 +232,8 @@ pub enum Effect {
     Unload,
     Normalize {
         gain: f64,
-        measure: bool,
+        measure: Option<u64>,
+        ramp_ms: u64,
     },
     TryNext,
     DiscardCache {

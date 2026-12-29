@@ -16,7 +16,7 @@ import { readShuffleCollectionPrefs } from "../playback/playback-policy.ts";
 import { clearPlaybackNotice } from "../playback/playback-notice.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { choosePlaylistAndAdd } from "../library/library-ui.ts";
-import { advancePageWithinCurrentBv, clearPendingResume, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, holdPlaybackState, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, setRecoveryIntent, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
+import { advancePageWithinCurrentBv, clearPendingResume, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, holdPlaybackState, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, setRecoveryIntent, showLoudnessDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import { cancelDynamicThemePreparation, prepareDynamicTheme, prepareImageTheme } from "./dynamic-background.ts";
 import { finishSettingsPanelTransition, prepareSettingsPanel, renderSettingsSnapshot } from "./settings-view.ts";
@@ -54,10 +54,11 @@ const ACCENT_COLOR_KEY = "bilibili-music.accent-color";
 const VOLUME_KEY = "bilibili-music.volume";
 // 全局快捷键步长独立于滑块，方便 live 调整每次按键的幅度。
 const GLOBAL_SHORTCUT_VOLUME_STEP = 0.05;
-const LOUDNESS_NORMALIZATION_KEY = "bilibili-music.loudness-normalization";
+/** 旧版在这里存 true 或 false，现在存 off、standard、light。 */
+const LOUDNESS_KEY = "bilibili-music.loudness-normalization";
 let playbackSettingsMounted = false;
 let playbackSettingsMedia: ReturnType<typeof createMediaAdapter> | null = null;
-let normalizationAnimationFrame: number | null = null;
+let normalizationFade: { timer: number; gain: number } | null = null;
 
 const root = document.documentElement;
 const navItems = [...document.querySelectorAll<HTMLButtonElement & { dataset: DOMStringMap & { view: string } }>(".nav-item[data-view]")];
@@ -82,7 +83,6 @@ const shortcutRecordButtons = [...document.querySelectorAll<HTMLButtonElement & 
 const playerAudio = document.querySelector<HTMLAudioElement>("#audio")!;
 const openImmersiveButton = document.querySelector<HTMLButtonElement>("#open-immersive-button")!;
 const immersivePlayer = document.querySelector<HTMLElement>("#immersive-player")!;
-const loudnessNormalizationToggle = document.querySelector<HTMLInputElement>("#loudness-normalization-toggle")!;
 
 let playbackDisplayMounted = false;
 
@@ -607,11 +607,7 @@ async function openBilibiliVideo(bvid: string) {
 
 function applyVolume(value: unknown, persist = true) {
   const safeValue = clampNumber(value, 0, 1, 1);
-  if (normalizationAnimationFrame !== null) {
-    cancelAnimationFrame(normalizationAnimationFrame);
-    normalizationAnimationFrame = null;
-  }
-  getPlaybackSettingsActions().setUserVolume(safeValue);
+  getPlaybackSettingsActions().setUserVolume(safeValue, normalizationFade?.gain);
   if (persist) {
     localStorage.setItem(VOLUME_KEY, String(safeValue));
   }
@@ -629,60 +625,64 @@ function updateEffectiveVolume(volume: number) {
   getPlaybackMedia().setVolume(volume);
 }
 
-function setNormalizationGain(gain: unknown, immediate = false) {
-  if (normalizationAnimationFrame !== null) {
-    cancelAnimationFrame(normalizationAnimationFrame);
-    normalizationAnimationFrame = null;
-  }
-  const startVolume = getPlaybackMedia().getVolume();
+function setNormalizationGain(gain: unknown, fadeMs = 250) {
+  const { userVolume } = getPlaybackSettingsSnapshot();
+  const from = normalizationFade?.gain ?? (userVolume > 0 ? Math.min(1, getPlaybackMedia().getVolume() / userVolume) : 1);
+  if (normalizationFade) window.clearTimeout(normalizationFade.timer);
+  normalizationFade = null;
   getPlaybackSettingsActions().setGain(gain);
-  const targetVolume = effectivePlaybackVolume(getPlaybackSettingsSnapshot());
-  if (startVolume === targetVolume) return;
-  // 页面隐藏时动画帧可能暂停，直接到位，避免新歌沿用上一首的音量。
-  if (immediate || document.visibilityState === "hidden") {
-    getPlaybackSettingsActions().applyEffectiveVolume(targetVolume);
+  const target = effectivePlaybackVolume({ ...getPlaybackSettingsSnapshot(), userVolume: 1 });
+  if (from === target || !userVolume) return;
+  if (fadeMs <= 0 || (fadeMs <= 250 && document.visibilityState === "hidden")) {
+    getPlaybackSettingsActions().applyEffectiveVolume(userVolume * target);
     return;
   }
 
-  let startedAt: number | null = null;
-  const step = (now: number) => {
-    startedAt ??= now;
-    const progress = Math.min(1, (now - startedAt) / 250);
-    getPlaybackSettingsActions().applyEffectiveVolume(startVolume + (targetVolume - startVolume) * progress);
-    if (progress < 1) {
-      normalizationAnimationFrame = requestAnimationFrame(step);
-    } else {
-      normalizationAnimationFrame = null;
-    }
+  // 托盘中动画帧会暂停。按倍率过渡，每步使用滑块的最新值。
+  const fade = { gain: from, timer: 0 };
+  normalizationFade = fade;
+  let previous = performance.now(), elapsed = 0;
+  const step = () => {
+    const now = performance.now();
+    // 后台定时器可能被节流，避免一次跨过整个长渐变。
+    elapsed += Math.min(now - previous, Math.max(250, fadeMs / 5));
+    previous = now;
+    const done = elapsed >= fadeMs;
+    fade.gain = done ? target : from + (target - from) * (elapsed / fadeMs);
+    getPlaybackSettingsActions().applyEffectiveVolume(getPlaybackSettingsSnapshot().userVolume * fade.gain);
+    if (done) normalizationFade = null;
+    else fade.timer = window.setTimeout(step, 40);
   };
-  normalizationAnimationFrame = requestAnimationFrame(step);
+  fade.timer = window.setTimeout(step, 40);
 }
 
-function isLoudnessNormalizationEnabled() {
-  return getPlaybackSettingsSnapshot().normalizationEnabled;
+function isLoudnessEnabled() {
+  return getPlaybackSettingsSnapshot().loudnessMode !== "off";
 }
 
-function applyLoudnessNormalization(enabled: unknown, persist = true) {
-  getPlaybackSettingsActions().setNormalizationEnabled(enabled);
-  setNormalizationGain(1);
-  if (persist) {
-    try {
-      localStorage.setItem(LOUDNESS_NORMALIZATION_KEY, String(isLoudnessNormalizationEnabled()));
-    } catch (error) {
-      console.warn("loudness normalization setting save failed:", error);
-    }
-  }
-  if (!isAndroid()) refreshTrackLoudness();
-}
-
-function initializeLoudnessNormalization() {
-  let enabled = false;
+function applyLoudnessMode(mode: CommandContract.LoudnessMode) {
+  const before = getPlaybackSettingsSnapshot().loudnessMode;
+  getPlaybackSettingsActions().setLoudnessMode(mode);
+  // 标准和较轻共用当前歌曲的响度结果，只换算音量，不重新查询。
+  if (!isAndroid() && (before === "off" || mode === "off")) refreshTrackLoudness(250);
+  else setNormalizationGain(getPlaybackSettingsSnapshot().normalizationGain, 250);
   try {
-    enabled = localStorage.getItem(LOUDNESS_NORMALIZATION_KEY) === "true";
+    localStorage.setItem(LOUDNESS_KEY, mode);
   } catch (error) {
-    console.warn("loudness normalization setting read failed:", error);
+    console.warn("loudness setting save failed:", error);
   }
-  applyLoudnessNormalization(enabled, false);
+}
+
+function initializeLoudness() {
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(LOUDNESS_KEY);
+  } catch (error) {
+    console.warn("loudness setting read failed:", error);
+  }
+  getPlaybackSettingsActions().setLoudnessMode(saved === "off" || saved === "false" ? "off" : saved === "light" ? "light" : "standard");
+  setNormalizationGain(1, 0);
+  if (!isAndroid()) refreshTrackLoudness();
 }
 
 function getPlaybackSettingsActions() {
@@ -695,7 +695,6 @@ function getPlaybackSettingsActions() {
       renderPlaybackSettingsSnapshot(state, previous, {
         setMediaVolume: volume => updateEffectiveVolume(volume),
         setVolumeControl: () => {},
-        setNormalizationControl: () => {},
       });
       previous = state;
     };
@@ -966,11 +965,12 @@ installPlaybackCallbacks({
     updateProgress();
   },
 });
-installSettingsCallbacks({normalization: enabled => {
+installSettingsCallbacks({loudness: mode => {
+  const wasOff = !isLoudnessEnabled();
   try {
-    applyLoudnessNormalization(enabled);
+    applyLoudnessMode(mode);
   } finally {
-    if (loudnessNormalizationToggle.checked) showLoudnessNormalizationDialog();
+    if (wasOff && mode !== "off") showLoudnessDialog();
   }
 }});
 
@@ -1012,11 +1012,12 @@ getPlaybackMedia().subscribe("emptied", () => {
 initializeAccentColor();
 initializeTrackColumnPreferences();
 initializeShortcutSettings();
-getSettingsActions().restoreAudioQuality();
+// 手机常用流量，默认不自动取无损。电脑按可用的最高音质。与 playback/src/engine.rs 的 default_quality 一致。
+getSettingsActions().restoreAudioQuality(isAndroid() ? "192k" : "highest");
 getSettingsActions().restoreLyricsPreferences();
 applyTheme(readSettingsPreference(THEME_KEY), false);
 applyVolume(readSettingsPreference(VOLUME_KEY), false);
-initializeLoudnessNormalization();
+initializeLoudness();
 updateProgress(0);
 updatePlayPauseButton();
 syncImmersiveTrack();
@@ -1036,6 +1037,6 @@ void backgroundRestoration.finally(() => {
 restoreStreamSource();
 }
 
-export { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView, setNormalizationGain, startAppearance };
+export { getPlaybackCommands, isLoudnessEnabled, openSettings, setActiveView, setNormalizationGain, startAppearance };
 
 export type { SettingsDom };

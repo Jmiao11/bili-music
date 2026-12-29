@@ -18,7 +18,7 @@ declare namespace CommandContract {
   interface RemotePlaybackSnapshot { state: RemotePlaybackState; queue: RemoteQueue; pages: VideoPage[]; pagesBvid: string }
   type RemotePlaybackCommand =
     | { kind: "play" | "pause" | "next" | "previous" | "skipGroup" | "clear" }
-    | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; quality: AudioQuality; normalization: boolean; accountExpired: boolean }
+    | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; quality: AudioQuality; loudness: LoudnessMode; accountExpired: boolean }
     | { kind: "playList"; entries: readonly RemoteQueueEntry[]; source: string; searchVersion: number | null; playlistId: string | null; index: number; startPage: { cid: number | null; page: number | null } | null;
         /** 从最近播放点进来时，每首歌上次听到的分 P。 */ recentPages: Record<string, { cid: number | null; page: number | null }> | null }
     | { kind: "playIndex"; index: number }
@@ -35,6 +35,8 @@ declare namespace CommandContract {
   interface MusicMetadata { title: string; artist: string; }
   interface SavedRecommendations { version: number; items: SearchVideo[]; generated_at: number; description?: string }
 
+  /** 响度平衡：关闭、标准、较轻。 */
+  type LoudnessMode = "off" | "standard" | "light";
   type AudioQuality = "highest" | "hires" | "192k" | "132k" | "64k";
   interface AvailableUpdate {
     version: string;
@@ -294,7 +296,7 @@ interface CommandMap {
   prepare_video: { args: { metered?: boolean; bvId: string; cid?: number | null; quality?: number | null; codecs: ("avc" | "hevc" | "av1")[] }; result: CommandContract.VideoResponse };
   get_danmaku: { args: { cid: number }; result: CommandContract.Danmaku[] };
   release_video: { args: undefined; result: null };
-  analyze_track_loudness: { args: { audioUrl: string; key: string; audioId?: number | null }; result: number | null };
+  analyze_track_loudness: { args: { audioUrl: string; key: string; audioId?: number | null; phase: "capture" | "next" | "ended" | "cancel" }; result: { lufs: number; complete: boolean } | null };
   cache_track_audio: { args: { audioUrl: string; bvid: string; cid?: number | null; audioId?: number | null; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number }; result: string };
   get_audio_cache_settings: { args: undefined; result: CommandContract.AudioCacheSettings };
   set_audio_cache_settings: { args: { enabled: boolean; maxBytes: number }; result: CommandContract.AudioCacheSettings };

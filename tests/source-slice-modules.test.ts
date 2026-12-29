@@ -26,5 +26,5 @@ test("explicit fixture wiring executes real media and state module implementatio
   context.__sliceRealModules.createMediaAdapter(media).setVolume(0.3); assert.equal(media.volume, 0.3);
   let state = context.__sliceRealModules.initialPlaybackSettingsState();
   const actions = context.__sliceRealModules.createPlaybackSettingsActions(() => state, (next: typeof state) => { state = next; });
-  actions.setUserVolume(0.8); actions.setNormalizationEnabled(true); actions.setGain(0.5); assert.equal(state.targetVolume, 0.4);
+  actions.setUserVolume(0.8); actions.setLoudnessMode("standard"); actions.setGain(0.5); assert.equal(state.targetVolume, 0.4);
 });

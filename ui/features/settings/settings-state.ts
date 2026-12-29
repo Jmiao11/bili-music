@@ -163,7 +163,7 @@ function initialSettingsState(): SettingsState {
   return {
     controls: {dataBusy: {backupExport:false, backupImport:false, history:false}},
     meteredVideoAuto: false, closeAction: "ask", closeAsking: false,
-    theme: null, accentColor: "pink", glassBlur: 40, backgroundDim: 90, background: null, ytDlpAvailable: false, streamSource: "auto", audioQuality: "highest", audioCacheSettings: null, collection: {
+    theme: null, accentColor: "pink", glassBlur: 40, backgroundDim: 90, background: null, ytDlpAvailable: false, streamSource: "guest", audioQuality: "highest", audioCacheSettings: null, collection: {
       order: "random", limit: 0
     }, lyrics: { ...LYRICS_PREFERENCE_DEFAULTS }, shortcutBindings: {
       previous: null, playPause: null, next: null, volumeUp: null, volumeDown: null
@@ -432,9 +432,11 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     }
     if (next.vkeys !== current.vkeys || next.lrclib !== current.lrclib || next.autoAi !== current.autoAi || next.autoAlign !== current.autoAlign) update({ lyrics: next });
   }
-  function restoreAudioQuality(): void {
-    try { setAudioQuality(adapter.settings?.getItem(key("audio-quality")), false); }
+  function restoreAudioQuality(fallback: CommandContract.AudioQuality = "highest"): void {
+    let saved: string | null | undefined;
+    try { saved = adapter.settings?.getItem(key("audio-quality")); }
     catch (error) { adapter.report("warn", "audio quality setting read failed:", error); }
+    setAudioQuality(saved ?? fallback, false);
   }
   const sourceHint = () => "自动模式需在程序目录放置 yt-dlp.exe 后启用";
   async function restoreSource(): Promise<void> {

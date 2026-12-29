@@ -2736,21 +2736,29 @@
                                                 "tag": "label",
                                                 "attributes": {
                                                   "class": "ds-setting-row-title ds-body",
-                                                  "for": "loudness-normalization-toggle",
-                                                  "id": "loudness-normalization-label"
+                                                  "for": "loudness-mode-select"
                                                 },
                                                 "children": [
-                                                  "响度归一化"
+                                                  "响度平衡"
                                                 ]
                                               },
                                               {
                                                 "tag": "p",
                                                 "attributes": {
-                                                  "class": "ds-setting-row-desc ds-caption",
-                                                  "id": "loudness-normalization-note"
+                                                  "class": "ds-setting-row-desc ds-caption"
                                                 },
                                                 "children": [
-                                                  "降低已测量歌曲之间的音量差异，不放大较轻的歌曲。未测量的歌曲保持原音量。"
+                                                  "减少不同歌曲之间的音量差异。"
+                                                ]
+                                              },
+                                              {
+                                                "tag": "small",
+                                                "attributes": {
+                                                  "class": "settings-inline-status ds-caption",
+                                                  "id": "loudness-mode-note"
+                                                },
+                                                "children": [
+                                                  "偏响的歌调小，较轻的歌不变"
                                                 ]
                                               }
                                             ]
@@ -2762,30 +2770,52 @@
                                             },
                                             "children": [
                                               {
-                                                "tag": "span",
+                                                "tag": "button",
                                                 "attributes": {
-                                                  "class": "ds-switch"
+                                                  "aria-autocomplete": "none",
+                                                  "aria-describedby": "loudness-mode-note",
+                                                  "aria-expanded": "false",
+                                                  "aria-required": "false",
+                                                  "class": "ds-select ds-body",
+                                                  "data-state": "closed",
+                                                  "dir": "ltr",
+                                                  "id": "loudness-mode-select",
+                                                  "role": "combobox",
+                                                  "type": "button"
                                                 },
                                                 "children": [
                                                   {
-                                                    "tag": "input",
-                                                    "attributes": {
-                                                      "aria-describedby": "loudness-normalization-note",
-                                                      "aria-labelledby": "loudness-normalization-label",
-                                                      "id": "loudness-normalization-toggle",
-                                                      "role": "switch",
-                                                      "type": "checkbox"
-                                                    },
-                                                    "value": "on",
-                                                    "checked": false,
-                                                    "children": []
-                                                  },
-                                                  {
                                                     "tag": "span",
                                                     "attributes": {
-                                                      "aria-hidden": "true"
+                                                      "class": "ds-select-value",
+                                                      "style": "pointer-events: none;"
                                                     },
-                                                    "children": []
+                                                    "children": [
+                                                      "标准（推荐）"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "tag": "svg",
+                                                    "attributes": {
+                                                      "aria-hidden": "true",
+                                                      "class": "ui-icon ui-icon--sm",
+                                                      "fill": "none",
+                                                      "focusable": "false",
+                                                      "stroke": "currentColor",
+                                                      "stroke-linecap": "round",
+                                                      "stroke-linejoin": "round",
+                                                      "stroke-width": "2",
+                                                      "viewBox": "0 0 24 24"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "path",
+                                                        "attributes": {
+                                                          "d": "m6 9 6 6 6-6"
+                                                        },
+                                                        "children": []
+                                                      }
+                                                    ]
                                                   }
                                                 ]
                                               }

@@ -59,11 +59,12 @@ test("playback real DOM notice priority positioning and timer retain synchronous
 
 test("playback real DOM volume and normalization keep user range independent of the 250ms media ramp", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
-  const volume = h.node<HTMLInputElement>("volume-slider"), normalization = h.node<HTMLInputElement>("loudness-normalization-toggle");
+  const volume = h.node<HTMLInputElement>("volume-slider");
   volume.value = "0.6"; h.dispatch(volume, "input"); assert.equal(h.audio.volume, 0.6); assert.equal(volume.style.getPropertyValue("--progress"), "60%");
-  normalization.checked = true; h.dispatch(normalization, "change"); h.appearance.setNormalizationGain(0.5);
-  h.raf(0); h.raf(125); assert.ok(Math.abs(h.audio.volume - 0.45) < 0.000001);
-  h.raf(250); assert.ok(Math.abs(h.audio.volume - 0.3) < 0.000001); assert.equal(volume.value, "0.6"); assert.equal(normalization.checked, true);
+  let clock = 0; t.mock.method(performance, "now", () => clock);
+  h.appearance.setNormalizationGain(0.5);
+  clock = 125; await h.advance(40); assert.ok(Math.abs(h.audio.volume - 0.45) < 0.000001);
+  clock = 250; await h.advance(40); assert.ok(Math.abs(h.audio.volume - 0.3) < 0.000001); assert.equal(volume.value, "0.6"); assert.equal(h.node<HTMLButtonElement>("loudness-mode-select").value, "standard");
 });
 
 test("player bar, mini window, media session and immersive page show the same song title", async t => {

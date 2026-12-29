@@ -23,7 +23,7 @@ test("loudness explanation acknowledge button closes the shared dialog", async (
     try {
       const library = h.library as typeof h.library & { openLoudnessModal(): void };
       library.openLoudnessModal();
-      assert.equal(opens[0].title, "响度归一化");
+      assert.equal(opens[0].title, "响度平衡");
       assert.equal(body.children.length, 5);
       assert.equal(body.children[1].children[0].textContent, "优先使用 B 站响度。");
       assert.equal(body.children[2].children[0].textContent, "只会调小，不会调大。");

@@ -67,20 +67,24 @@ fn atomic(root: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn isolate(root: &Path, name: &str, now: u64) -> io::Result<()> {
+fn backup_name(root: &Path, name: &str, now: u64) -> io::Result<String> {
     let mut stamp = now;
     loop {
         let filename = format!("{name}.corrupt-{stamp}.backup");
-        let backup = root.join(&filename);
-        if !backup.try_exists()? {
-            // 日志修复失败或再次被杀时，完整行仍须留在原位。
-            if name == JOURNAL {
-                return atomic(root, &filename, &fs::read(root.join(name))?);
-            }
-            return fs::rename(root.join(name), backup);
+        if !root.join(&filename).try_exists()? {
+            return Ok(filename);
         }
         stamp += 1;
     }
+}
+
+fn isolate(root: &Path, name: &str, now: u64) -> io::Result<()> {
+    let backup = backup_name(root, name, now)?;
+    // 日志修复失败或再次被杀时，完整行仍须留在原位。
+    if name == JOURNAL {
+        return atomic(root, &backup, &fs::read(root.join(name))?);
+    }
+    fs::rename(root.join(name), root.join(backup))
 }
 
 // 序号也会交给网页，超出精确整数范围的值不能拿来推进游标。
@@ -185,7 +189,7 @@ pub fn unmerged(root: &Path, now: u64, valid: fn(&Change) -> bool) -> io::Result
         return Ok(scan(root, merged, valid)?.entries);
     }
     let snapshot = read(&root.join(SERVICE))?
-        .and_then(|bytes| serde_json::from_slice::<Service>(&bytes).ok())
+        .and_then(|bytes| Service::decode(&bytes).map(|(s, _)| s))
         .filter(Service::valid)
         .map_or(0, |s| s.engine.journal_seq);
     let seq = snapshot.max(scan(root, 0, valid)?.last);
@@ -206,6 +210,23 @@ fn lines(entries: &[Record]) -> io::Result<Vec<u8>> {
 }
 
 impl Service {
+    fn decode(bytes: &[u8]) -> Option<(Self, bool)> {
+        if let Ok(service) = serde_json::from_slice(bytes) {
+            return Some((service, false));
+        }
+        // 仅响度选项损坏时保留队列和待写日志，其他字段仍按原规则校验。
+        let mut snapshot: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+        let config = snapshot
+            .get_mut("engine")?
+            .get_mut("config")?
+            .as_object_mut()?;
+        let mode = config.remove("loudness");
+        if config.remove("normalization").is_none() && mode.is_none() {
+            return None;
+        }
+        Some((serde_json::from_value(snapshot).ok()?, true))
+    }
+
     fn valid(&self) -> bool {
         let e = &self.engine;
         self.version == 1
@@ -239,8 +260,15 @@ impl Service {
             pending: vec![],
         };
         if let Some(bytes) = read(&path)? {
-            match serde_json::from_slice::<Self>(&bytes) {
-                Ok(s) if s.valid() => service = s,
+            match Self::decode(&bytes) {
+                Some((mut s, repaired)) if s.valid() => {
+                    if repaired {
+                        atomic(root, &backup_name(root, SERVICE, now)?, &bytes)?;
+                        atomic(root, SERVICE, &serde_json::to_vec(&s)?)?;
+                        s.engine.message("响度平衡设置损坏，已保留原文件。", true);
+                    }
+                    service = s;
+                }
                 _ => {
                     isolate(root, SERVICE, now)?;
                     service
@@ -324,6 +352,57 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn loudness_snapshot_restores_queue_with_legacy_missing_or_damaged_mode() {
+        use crate::engine::LoudnessMode::*;
+        use serde_json::json;
+        let root = std::env::temp_dir().join(format!("pb-loudness-{}", std::process::id()));
+        let (mut s, _) = Service::open(&root, 1).unwrap();
+        assert_eq!(s.engine.config.loudness, Standard);
+        assert_eq!(s.engine.config.quality, crate::source::AudioQuality::Aac192);
+        s.engine.queue.queue.push(Track {
+            bvid: "BV1234567890".into(),
+            ..Default::default()
+        });
+        s.engine.queue.current_index = 0;
+        s.engine.position = 1234;
+        for (options, mode, damaged) in [
+            (json!({}), Standard, false),
+            (json!({"normalization":true}), Standard, false),
+            (json!({"normalization":false}), Off, false),
+            (json!({"loudness":"off"}), Off, false),
+            (json!({"loudness":"standard"}), Standard, false),
+            (json!({"loudness":"light"}), Light, false),
+            (json!({"loudness":"bad"}), Standard, true),
+            (json!({"normalization":null}), Standard, true),
+        ] {
+            let mut snapshot = json!(s);
+            let config = snapshot["engine"]["config"].as_object_mut().unwrap();
+            config.remove("loudness");
+            config.extend(options.as_object().unwrap().clone());
+            let bytes = serde_json::to_vec(&snapshot).unwrap();
+            fs::write(root.join(SERVICE), &bytes).unwrap();
+            let (mut restored, _) = Service::open(&root, 2).unwrap();
+            assert_eq!(restored.engine.config.loudness, mode);
+            assert_eq!(restored.engine.notice.is_some(), damaged);
+            assert_eq!(restored.engine.bvid(), "BV1234567890");
+            assert_eq!(restored.engine.position, 1234);
+            if damaged {
+                assert!(fs::read_dir(&root).unwrap().flatten().any(|e| e
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".backup")
+                    && fs::read(e.path()).unwrap() == bytes));
+            }
+            restored.save(&root).unwrap();
+            assert_eq!(
+                Service::open(&root, 3).unwrap().0.engine.config.loudness,
+                mode
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn interrupted_journal_repair_keeps_complete_prefix() {
         let root = std::env::temp_dir().join(format!("pb-journal-repair-{}", std::process::id()));

@@ -108,7 +108,7 @@ function navigationContext(disabledCids: Iterable<number>, loopMode = "sequence"
     nextButton: { addEventListener: (_: unknown, handler: (...args: unknown[]) => unknown) => { handlers.next = handler; } },
     audio: { ended: true, currentSrc: "audio-url", addEventListener: (_: unknown, handler: (...args: unknown[]) => unknown) => { handlers.ended = handler; } },
     currentVideoPage: () => state.currentPages[state.currentPageIndex],
-    isLoudnessNormalizationEnabled: () => false,
+    isLoudnessEnabled: () => false,
   });
   vm.runInContext("function getLibrarySnapshot() { return libraryState; }\n" + lookupSource + navigationSource, context);
   return { context, state, loads, handlers };
