@@ -39,10 +39,12 @@ probe() {
 echo '### 两版原生探针的钥匙串访问（同路径、同标识、禁止交互）' >> "$GITHUB_STEP_SUMMARY"
 probe '临时签名' '-'
 identity="Bili Music CI Probe"
-"$openssl" req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$identity" \
+# 直接导入配对的 PEM 文件，避免 macOS 导入空密码 PKCS12 时校验失败。
+"$openssl" genrsa -traditional -out "$work/key.pem" 2048
+"$openssl" req -new -x509 -key "$work/key.pem" -days 1 -subj "/CN=$identity" \
   -addext 'basicConstraints=critical,CA:FALSE' -addext 'keyUsage=critical,digitalSignature' \
-  -addext 'extendedKeyUsage=critical,codeSigning' -keyout "$work/key.pem" -out "$work/cert.pem"
-"$openssl" pkcs12 -export -legacy -inkey "$work/key.pem" -in "$work/cert.pem" -out "$work/cert.p12" -passout pass:
-security import "$work/cert.p12" -k "$kc" -P "" -T /usr/bin/codesign
+  -addext 'extendedKeyUsage=critical,codeSigning' -out "$work/cert.pem"
+security import "$work/key.pem" -k "$kc" -t priv -f openssl -T /usr/bin/codesign
+security import "$work/cert.pem" -k "$kc" -t cert -f x509
 security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$kc" > /dev/null
 probe '同一张自签名证书' "$identity"
