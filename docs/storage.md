@@ -165,6 +165,7 @@ ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白�
 | `lyrics.rs` | `clear_lyrics_cache` | 清空歌词缓存子目录 |
 | `loudness.rs` | `local_audio_source` | 响度分析读取音频缓存 |
 | `proxy.rs` | `proxy_local_audio`、`open_detached_local_stream` | 播放核心读取本地音频缓存，并为播放中的私有缓存保留句柄 |
+| `commands/updates/macos.rs` | `verify` | 读取暂存应用包的主程序，核对 Mach-O 架构 |
 | `mobile.rs` | `Document::drop` | 清理系统文档选择器使用的私有临时文件，不涉及资料目录 |
 | `http.rs` | `read_roots` | 只读安卓系统自带的根证书，不属于应用数据 |
 | `playback_android.rs` | `debug_port` | 调试包读取本机假服务的端口，正式包没有 |

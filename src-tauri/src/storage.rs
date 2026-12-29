@@ -1051,7 +1051,7 @@ mod tests {
             ("diagnostics.rs", "append_at"),            // logs/ subdirectory with its own lock.
             ("diagnostics.rs", "report_at"), // Reading logs/ for a user-requested export.
             ("diagnostics.rs", "export_diagnostics"), // User-selected text output.
-            ("commands/updates/macos.rs", "replace"), // Swapping the app bundle, not library data.
+            ("commands/updates/macos.rs", "verify"), // Check the staged app's Mach-O architecture.
             ("mobile.rs", "drop"),           // One private Android document temporary file.
             ("http.rs", "read_roots"),       // Android system CA certificates, read-only.
             ("playback_android.rs", "debug_port"), // 调试包只读回环测试端口。

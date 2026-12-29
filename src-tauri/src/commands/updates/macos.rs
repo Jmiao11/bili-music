@@ -90,32 +90,23 @@ fn extracted_app(dir: &Path) -> io::Result<PathBuf> {
     Ok(app)
 }
 
-// 旧版备份永远在待清理的临时目录之外，即使回滚也失败，原包仍可打开。
 fn replace(
     current: &Path,
     new: &Path,
     swap: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> Result<(), &'static str> {
-    match swap(current, new) {
-        Ok(()) => return Ok(()),
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
-            ) => {}
-        Err(e) => return Err(failure(e)),
-    }
-    let backup = current.with_file_name(format!("Bili Music Backup {}.app", uuid::Uuid::new_v4()));
-    fs::rename(current, &backup).map_err(failure)?;
-    if let Err(error) = fs::rename(new, current) {
-        fs::rename(&backup, current)
-            .map_err(|_| "未能恢复原位置，请在「应用程序」里打开 Bili Music Backup 原版。")?;
-        return Err(failure(error));
-    }
-    if let Err(error) = fs::remove_dir_all(backup) {
-        log_failure!("[updates] 清理旧应用失败：{error}");
-    }
-    Ok(())
+    swap(current, new).map_err(|error| {
+        // Darwin 的 ENOTSUP 与 EOPNOTSUPP 可对应不同的错误码。
+        if matches!(
+            error.kind(),
+            io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
+        ) || matches!(error.raw_os_error(), Some(45 | 102))
+        {
+            "此位置不支持原子交换，请打开下载页手动安装。"
+        } else {
+            failure(error)
+        }
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -181,23 +172,97 @@ impl Prepared {
     }
 }
 
+const ARM64: u32 = 0x0100_000c;
+const X86_64: u32 = 0x0100_0007;
+
+fn supports_arch(bytes: &[u8], cpu: u32) -> bool {
+    // 两种目标都是小端 mach_header_64，文件类型须为 MH_EXECUTE。
+    let executable = |slice: &[u8]| {
+        slice.len() >= 32
+            && slice[..4] == 0xfeedfacfu32.to_le_bytes()
+            && slice[4..8] == cpu.to_le_bytes()
+            && slice[12..16] == 2u32.to_le_bytes()
+    };
+    if bytes.len() < 8 {
+        return false;
+    }
+    // fat 表用大端序，不能只信表中声明的架构，还要检查对应切片。
+    let stride = match u32::from_be_bytes(bytes[..4].try_into().unwrap()) {
+        0xcafebabe => 20,
+        0xcafebabf => 32,
+        _ => return executable(bytes),
+    };
+    let count = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    if count > (bytes.len() - 8) / stride {
+        return false;
+    }
+    let end = 8 + count * stride;
+    bytes[8..end].chunks_exact(stride).any(|entry| {
+        if entry[..4] != cpu.to_be_bytes() {
+            return false;
+        }
+        let (offset, size) = if stride == 20 {
+            (
+                u32::from_be_bytes(entry[8..12].try_into().unwrap()) as u64,
+                u32::from_be_bytes(entry[12..16].try_into().unwrap()) as u64,
+            )
+        } else {
+            (
+                u64::from_be_bytes(entry[8..16].try_into().unwrap()),
+                u64::from_be_bytes(entry[16..24].try_into().unwrap()),
+            )
+        };
+        offset >= end as u64
+            && offset.checked_add(size).is_some_and(|limit| {
+                limit <= bytes.len() as u64 && executable(&bytes[offset as usize..limit as usize])
+            })
+    })
+}
+
 #[cfg(target_os = "macos")]
 fn verify(app: &Path, identifier: &str, version: &str) -> Result<(), &'static str> {
     let info = app.join("Contents/Info.plist");
-    for (key, expected) in [
-        ("CFBundleIdentifier", identifier),
-        ("CFBundleShortVersionString", version),
-    ] {
+    let field = |key: &str| {
         let value = Command::new("/usr/bin/plutil")
             .args(["-extract", key, "raw", "-o", "-"])
             .arg(&info)
             .output()
             .map_err(failure)?;
-        if !value.status.success()
-            || value.stdout.strip_suffix(b"\n").unwrap_or(&value.stdout) != expected.as_bytes()
-        {
+        if !value.status.success() {
             return Err(INVALID);
         }
+        let mut text = String::from_utf8(value.stdout).map_err(|_| INVALID)?;
+        if text.ends_with('\n') {
+            text.pop();
+        }
+        Ok(text)
+    };
+    let name = field("CFBundleExecutable")?;
+    if field("CFBundleIdentifier")? != identifier
+        || field("CFBundleShortVersionString")? != version
+        || Path::new(&name).file_name() != Some(std::ffi::OsStr::new(&name))
+    {
+        return Err(INVALID);
+    }
+    let cpu = if cfg!(target_arch = "aarch64") {
+        ARM64
+    } else {
+        X86_64
+    };
+    use std::os::unix::fs::PermissionsExt;
+    let executable = app.join("Contents/MacOS").join(name);
+    if fs::metadata(&executable)
+        .map_err(|_| INVALID)?
+        .permissions()
+        .mode()
+        & 0o111
+        == 0
+    {
+        return Err(INVALID);
+    }
+    let binary = fs::read(executable).map_err(|_| INVALID)?;
+    if !supports_arch(&binary, cpu) {
+        return Err(INVALID);
     }
     let status = Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
@@ -290,6 +355,53 @@ mod tests {
         path
     }
 
+    fn thin(cpu: u32) -> [u8; 32] {
+        let mut bytes = [0; 32];
+        bytes[..4].copy_from_slice(&0xfeedfacfu32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&cpu.to_le_bytes());
+        bytes[12..16].copy_from_slice(&2u32.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn executable_must_contain_a_matching_64_bit_slice() {
+        for (cpu, other) in [(ARM64, X86_64), (X86_64, ARM64)] {
+            let mut bytes = thin(cpu);
+            assert!(supports_arch(&bytes, cpu));
+            assert!(!supports_arch(&bytes, other));
+            assert!(!supports_arch(&bytes[..31], cpu));
+            bytes[12] = 6;
+            assert!(!supports_arch(&bytes, cpu));
+        }
+        for (magic, stride) in [(0xcafebabeu32, 20), (0xcafebabf, 32)] {
+            let mut fat = vec![0; 128];
+            fat[..4].copy_from_slice(&magic.to_be_bytes());
+            fat[4..8].copy_from_slice(&2u32.to_be_bytes());
+            for (i, cpu) in [X86_64, ARM64].into_iter().enumerate() {
+                let offset = fat.len();
+                let entry = &mut fat[8 + i * stride..];
+                entry[..4].copy_from_slice(&cpu.to_be_bytes());
+                if stride == 20 {
+                    entry[8..12].copy_from_slice(&(offset as u32).to_be_bytes());
+                    entry[12..16].copy_from_slice(&32u32.to_be_bytes());
+                } else {
+                    entry[8..16].copy_from_slice(&(offset as u64).to_be_bytes());
+                    entry[16..24].copy_from_slice(&32u64.to_be_bytes());
+                }
+                fat.extend(thin(cpu));
+            }
+            assert!(supports_arch(&fat, X86_64));
+            assert!(supports_arch(&fat, ARM64));
+            assert!(!supports_arch(&fat[..fat.len() - 1], ARM64));
+            fat[160..].copy_from_slice(&thin(X86_64));
+            assert!(!supports_arch(&fat, ARM64));
+            fat[16..24].fill(0xff);
+            assert!(!supports_arch(&fat, X86_64));
+            fat[4..8].fill(0xff);
+            assert!(!supports_arch(&fat, ARM64));
+        }
+    }
+
     #[test]
     fn only_applications_and_user_applications_are_allowed() {
         let home = Path::new("/Users/test");
@@ -349,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_second_rename_rolls_back_and_permission_denial_never_removes_original() {
+    fn unsupported_swap_and_permission_denial_leave_original_in_place() {
         let root = temp();
         let current = root.join("Music.app");
         let new = root.join("New.app");
@@ -365,9 +477,21 @@ mod tests {
             Err(MANAGEMENT)
         );
         assert_eq!(fs::read(current.join("data")).unwrap(), b"old");
-        replace(&current, &new, unsupported).unwrap();
-        assert_eq!(fs::read(current.join("data")).unwrap(), b"new");
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        assert!(replace(&current, &new, unsupported)
+            .unwrap_err()
+            .contains("手动安装"));
+        assert_eq!(fs::read(current.join("data")).unwrap(), b"old");
+        for code in [45, 102] {
+            assert!(
+                replace(&current, &new, |_, _| Err(io::Error::from_raw_os_error(
+                    code
+                )))
+                .unwrap_err()
+                .contains("手动安装")
+            );
+        }
+        assert_eq!(fs::read(new.join("data")).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
         fs::remove_dir_all(root).unwrap();
     }
 

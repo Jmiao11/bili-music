@@ -107,11 +107,7 @@ fn available_update(
     let size = installer.filter(|_| blocked.is_none()).or(manual);
     Some(AvailableUpdate {
         version: version.to_owned(),
-        status: if size.is_some() || blocked.is_some() {
-            "ready"
-        } else {
-            "pending"
-        },
+        status: if size.is_some() { "ready" } else { "pending" },
         size,
         installable: installer.is_some() && blocked.is_none(),
         blocked,
@@ -513,8 +509,11 @@ mod tests {
     fn macos_matches_arch_and_falls_back_to_the_dmg_when_blocked_or_disabled() {
         for arch in ["arm64", "x64"] {
             let dmg = format!("macos-{arch}.dmg");
-            let check = |enabled, blocked| {
+            let check = |enabled, blocked, manual: bool| {
                 let mut r = release("v2.1.0", &dmg);
+                if !manual {
+                    r.assets.clear();
+                }
                 for name in [
                     format!("Bili-Music-v2.1.0-macos-{arch}.app.tar.gz"),
                     "latest.json".into(),
@@ -527,14 +526,16 @@ mod tests {
                 }
                 available_update(r, &package("2.0.0"), &dmg, enabled, blocked).unwrap()
             };
-            let update = check(true, None);
+            let update = check(true, None, true);
             assert!(update.installable);
             assert_eq!(update.size, Some(123));
-            let blocked = check(true, Some("需要移动"));
+            assert_pending(check(true, Some("需要移动"), false));
+            assert!(check(true, None, false).installable);
+            let blocked = check(true, Some("需要移动"), true);
             assert_eq!(blocked.blocked, Some("需要移动"));
             assert_eq!(blocked.size, Some(1024));
             assert!(!blocked.installable);
-            let disabled = check(false, None);
+            let disabled = check(false, None, true);
             assert!(!disabled.installable);
             assert_eq!(disabled.size, Some(1024));
         }
