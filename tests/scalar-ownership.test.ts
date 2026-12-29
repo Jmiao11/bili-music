@@ -29,6 +29,12 @@ test("scalar scanner ignores comments, string text and properties but checks int
   }
 });
 
+test("字词表里的扩展汉字不会错移后面的声明", () => {
+  const source = 'const table = "㗲𠵾㜢𡞱";\nlet count = 0;';
+  assert.equal(maskCommentsAndStrings(source).indexOf("let"), source.indexOf("let"));
+  assert.equal(topLevelStatements(source)[1].text, "let count = 0;");
+});
+
 test("another file's top-level let permits a new binding but rejects bare assignments", () => {
   const owner = topLevelStatements("let x = 0;");
   assert.match(owner[0].code, /^let\s+x\s*=/);

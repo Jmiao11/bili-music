@@ -2,7 +2,8 @@ import { stripTypes } from "./typescript-source.ts";
 import vm from "node:vm";
 
 function maskCommentsAndStrings(source: string) {
-  const masked = [...source];
+  // 与下方的下标和 slice 一样按 UTF-16 码元计数，扩展汉字占两个位置。
+  const masked = source.split("");
   const hide = (index: number) => { if (source[index] !== "\n" && source[index] !== "\r") masked[index] = " "; };
   const startsRegex = (index: number) => {
     const before = source.slice(0, index).trimEnd();
