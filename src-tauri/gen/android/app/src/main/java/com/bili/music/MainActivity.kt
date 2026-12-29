@@ -66,7 +66,12 @@ class MainActivity : TauriActivity() {
     splash = null
     view.stop()
     (window.decorView as ViewGroup).removeView(view)
+    finishReveal()
+  }
+
+  private fun finishReveal() {
     applyBars(lightBars)
+    if (shown) page?.evaluateJavascript("window.splashFinished = true; window.onSplashFinished?.()", null)
   }
 
   override fun onAttachedToWindow() {
@@ -138,7 +143,7 @@ class MainActivity : TauriActivity() {
       shown = true
       window.decorView.invalidate()
       reportFullyDrawn()
-      splash?.ready(page) ?: applyBars(lightBars)
+      splash?.ready(page) ?: finishReveal()
     }
     page?.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
       override fun onComplete(requestId: Long) = reveal()

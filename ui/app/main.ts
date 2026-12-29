@@ -4,6 +4,7 @@ import { accountMid, accountIdentity } from "../features/account/account-state.t
 import { initializeAccountOnStartup, installAccountController } from "../features/account/account-controller.ts";
 import { clearPlaybackQueue, playListItem, queueVideoNext, playQueueIndex, removeQueueEntries, removeQueueEntry } from "../features/playback/playback-core.ts";
 import { installRecentController } from "../features/recent/recent-controller.ts";
+import { captureIntroStartup, showStartupIntro } from "../features/home/intro-startup.ts";
 import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/root-lists.ts";
 import { clearTrackSelection, installTrackSelection, readTrackSelection } from "../features/tracks/track-selection.ts";
 import { readApplicationStore } from "../store/application-store.ts";
@@ -32,6 +33,7 @@ import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPage
 import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
 import { moveQueueEntry, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, ensurePlaybackStateSaved, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
+const startupIntro = captureIntroStartup();
 initializeRootLists();
 installAccountController();
 {
@@ -506,7 +508,10 @@ installSyncCompletedCallback(() => {
 });
 updateMusicTabs();
 updateQueueUi();
-void Promise.resolve().then(initializeSearchState);
+const initialSearch = Promise.resolve().then(initializeSearchState);
+if (startupIntro) void Promise.all([windowReady, initialHome, initialLibrary, initialSearch, startupIntro.splash]).then(() => {
+  window.requestAnimationFrame(() => showStartupIntro(readApplicationStore(), startupIntro));
+});
 
 function installSyncEvents(): void {
   const store = readApplicationStore();

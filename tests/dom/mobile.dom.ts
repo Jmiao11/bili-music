@@ -363,6 +363,32 @@ const backKey = (h: Awaited<ReturnType<typeof fixture>>) => async () => {
   return handled;
 };
 
+test("安卓关于页可重看欢迎和更新，返回先翻回亮点再关闭", async t => {
+  const h = await phone(t, true), back = backKey(h);
+  await h.tap('[data-tab="me"]');
+  await h.tap('.me-settings [data-settings-category="about"]');
+  await h.tap("#about-news");
+  assert.match(h.find("#intro")!.textContent!, /响度更平稳/);
+  await h.tap("#intro .liner li:last-child button");
+  assert.ok(h.find("#intro .levels"));
+  assert.equal(h.find("#intro-page")!.textContent, "下一页");
+  await h.tap("#intro-page");
+  assert.equal(h.find("#intro-page")!.textContent, "知道了");
+  const copy = h.find(".plan-body")!.textContent!;
+  assert.match(copy, /后台活动/);
+  assert.doesNotMatch(copy, /Apple 公证|选择输出设备/);
+  assert.equal(await back(), true);
+  assert.equal(h.find(".plan-body"), null);
+  assert.ok(h.find("#intro .levels"));
+  assert.equal(await back(), true);
+  assert.equal(h.store.getState().home.intro, null);
+  await h.tap("#about-welcome");
+  h.window.confirm = () => false;
+  await h.tap("#intro:not(.is-leaving) .intro-start button");
+  assert.equal(h.store.getState().home.intro, null);
+  assert.ok(!h.calls.some(call => call.command === "import_data"));
+});
+
 test("竖屏返回键先关最上面一层，再退页面，最后退到后台", async t => {
   const h = await phone(t, true), back = backKey(h), store = h.store;
   assert.equal(await back(), false, "刚打开就按：直接退到后台");

@@ -1,3 +1,5 @@
+declare module "*.svg?raw" { const svg: string; export default svg; }
+
 declare const __APP_VERSION__: string | undefined;
 
 interface PlaybackDiagEntry {
@@ -27,6 +29,9 @@ interface Window {
   recordPlaybackDiag(category: string, message: string): void;
   /** 安卓由系统桥接更新进度，没有 desktopShell。 */
   updateProgress?(id: number, received: number, total: number): void;
+  /** 安卓在首页首帧画好、开屏撤下后回调，启动超时时标记可能先于网页初始化。 */
+  splashFinished?: boolean;
+  onSplashFinished?(): void;
   /** ui/app/desktop-shell.ts 写入，Rust 用 eval 调用；安卓没有。 */
   desktopShell?: {
     refreshHidden(): void;

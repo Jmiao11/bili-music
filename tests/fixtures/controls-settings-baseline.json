@@ -5158,6 +5158,77 @@
                                                   "class": "ds-setting-row-title ds-body"
                                                 },
                                                 "children": [
+                                                  "使用介绍"
+                                                ]
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "tag": "div",
+                                            "attributes": {
+                                              "class": "ds-setting-row-control"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "div",
+                                                "attributes": {
+                                                  "class": "settings-control-inline"
+                                                },
+                                                "children": [
+                                                  {
+                                                    "tag": "button",
+                                                    "attributes": {
+                                                      "class": "ds-btn ds-btn--sm ds-label",
+                                                      "id": "about-welcome",
+                                                      "type": "button"
+                                                    },
+                                                    "children": [
+                                                      "欢迎页"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "tag": "button",
+                                                    "attributes": {
+                                                      "class": "ds-btn ds-btn--sm ds-label",
+                                                      "id": "about-news",
+                                                      "type": "button"
+                                                    },
+                                                    "children": [
+                                                      "更新亮点"
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "tag": "div",
+                                    "attributes": {
+                                      "class": "ds-setting-row"
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "div",
+                                        "attributes": {
+                                          "class": "ds-setting-row-main"
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "div",
+                                            "attributes": {
+                                              "class": "ds-setting-row-copy"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "span",
+                                                "attributes": {
+                                                  "class": "ds-setting-row-title ds-body"
+                                                },
+                                                "children": [
                                                   "诊断信息"
                                                 ]
                                               },

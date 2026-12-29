@@ -1,5 +1,5 @@
 {
-  "firstTrackchange": 243,
+  "firstTrackchange": 245,
   "sequence": [
     {
       "action": "listen",
@@ -803,6 +803,18 @@
     {
       "action": "listen",
       "target": "#about-check-update-button",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#about-welcome",
+      "type": "click",
+      "options": null
+    },
+    {
+      "action": "listen",
+      "target": "#about-news",
       "type": "click",
       "options": null
     },

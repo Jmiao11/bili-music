@@ -113,7 +113,7 @@ function persistSearchPage(page: CommandContract.SearchStatePage): void {
   void persistHistoryChange(() => invoke("write_search_state", { page }));
 }
 
-function initializeSearchState(): void {
+function initializeSearchState(): Promise<void> {
   const originalDraft = readSearchDraft();
   searchStorage = invoke("get_search_state").then(saved => {
     if (!Array.isArray(saved?.history)) return;
@@ -124,6 +124,7 @@ function initializeSearchState(): void {
       actions.restoreResult(saved.lastResult);
     }
   }).catch(error => console.warn("search state read failed:", error));
+  return searchStorage;
 }
 
 function showSearchHistory(): void {

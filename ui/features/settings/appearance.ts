@@ -1,6 +1,6 @@
 import { installPageCallbacks, pageCallbacks } from "../../app/root-controls.ts";
 import { clearSavedSearchHistory } from "../search/search.ts";
-import { installSettingsCallbacks, initializeTrackColumnPreferences, notifySyncCompleted } from "./root-settings.ts";
+import { IMPORT_RESULT_KEY, installSettingsCallbacks, initializeTrackColumnPreferences, notifySyncCompleted } from "./root-settings.ts";
 import { isAndroid, isTouch } from "../../platform/viewport.ts";
 import { mobileBack, showMobileTab, showSidebarPage } from "../../app/mobile-nav.ts";
 import { accountCallbacks } from "../account/account-port.ts";
@@ -14,6 +14,7 @@ import type { SettingsCategory, SettingsSnapshot } from "./settings-state.ts";
 import { readSettingsPreference } from "./settings-adapter.ts";
 import { readShuffleCollectionPrefs } from "../playback/playback-policy.ts";
 import { clearPlaybackNotice } from "../playback/playback-notice.ts";
+import { markIntroSeen, reviewFrom } from "../home/intro-startup.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { choosePlaylistAndAdd } from "../library/library-ui.ts";
 import { advancePageWithinCurrentBv, clearPendingResume, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, holdPlaybackState, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, setRecoveryIntent, showLoudnessNormalizationDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
@@ -808,6 +809,19 @@ installSettingsCallbacks({
   },
   closeSettings: () => closeSettings(),
   openAccount: () => accountCallbacks.open(),
+  showIntro(kind) {
+    markIntroSeen();
+    getApplicationStore().actions.setIntro({ kind, from: kind === "news" ? reviewFrom() : null, page: 1 });
+  },
+  introPage(page) {
+    const store = getApplicationStore(), intro = store.getState().home.intro;
+    if (intro) store.actions.setIntro(page ? { ...intro, page } : null);
+  },
+  async introLink(target) {
+    const url = "https://github.com/Jmiao11/bili-music/" + (target === "notes" ? "blob/master/CHANGELOG.md" : "issues");
+    try { await invokeAppearance("open_comment_link", { url }); }
+    catch (error) { setPlaybackStatus("无法打开链接：" + String(error)); }
+  },
   checkUpdate: () => { void getApplicationStore().actions.checkForUpdate({ manual: true }); },
   openUpdateDownload: () => { void getApplicationStore().actions.openUpdateDownload(); },
   theme: switchTheme, themeKey: changeThemeWithArrow, slider: (kind,value) => { if(kind === "blur") setGlassBlur(value); else setBackgroundDim(value); },
@@ -890,7 +904,7 @@ installSettingsCallbacks({importData: async () => {
         try { localStorage.setItem("bilibili-music.background-path", result.backgroundPath); }
         catch { message += " 背景已导入，但未能保存显示设置。"; }
       }
-      try { sessionStorage.setItem("bili-music-import-result", message); } catch {}
+      try { sessionStorage.setItem(IMPORT_RESULT_KEY, message); } catch {}
       getSettingsActions().setNotice(`${message} 正在刷新…`, "progress");
       window.location.reload();
       return;
@@ -1026,9 +1040,9 @@ initializeGlobalShortcutControls();
 backgroundRestoration = restoreBackground();
 void backgroundRestoration.finally(() => {
   try {
-    const importResult = sessionStorage.getItem("bili-music-import-result");
+    const importResult = sessionStorage.getItem(IMPORT_RESULT_KEY);
     if (importResult) {
-      sessionStorage.removeItem("bili-music-import-result");
+      sessionStorage.removeItem(IMPORT_RESULT_KEY);
       getSettingsActions().setNotice(importResult, importResult.includes("未能保存显示设置") ? "error" : "success");
     }
   } catch {}

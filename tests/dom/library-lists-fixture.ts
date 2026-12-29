@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
 import { build } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { fixtureAlias } from "./fixture-alias.ts";
 import { vueFeatureFlags } from "../../scripts/vue/features.ts";
 
 // Track output: search.rs:32-44, ranking.rs:18-29; timestamp: library.rs:329.
@@ -135,7 +136,7 @@ async function fixture(options: { playback?: boolean } = {}) {
         const hooks = "function rootListHooks(id) { const host = () => document.getElementById(String(id)); return { onVnodeMounted: () => globalThis.__tracksVueRecords.push({operation: 'create', host: host()}), onVnodeUpdated: () => globalThis.__tracksVueRecords.push({operation: 'update', host: host()}), onVnodeBeforeUnmount: () => globalThis.__tracksVueRecords.push({operation: 'unmount', host: host()}) }; }\n";
         return hooks + code.replace(/h\(TrackList,\s*\{/g, "h(TrackList, { ...rootListHooks(attrs.id),").replace(/h\(PlaylistList,\s*\{/g, "h(PlaylistList, { ...rootListHooks(attrs.id),");
       }
-    } }], define: vueFeatureFlags, resolve: { alias: { viewerjs: path.join(project, "node_modules/viewerjs/dist/viewer.esm.js"), "reka-ui": path.join(project, "node_modules/reka-ui/dist/index.js"), vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js") } }, build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } } });
+    } }], define: vueFeatureFlags, resolve: { alias: fixtureAlias(project) }, build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } } });
     const modules = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as Modules;
     await microtasks(); calls.length = 0; platform.length = 0; events.length = 0;
     return { ...modules, window, doc, calls, events, requests, platform, regions, warnings, fire, raf, microtasks, dispose, timers, observed, reply(next: Reply) { reply = next; }, time(next: number) { now = next; }, state: () => modules.store.getState().library,

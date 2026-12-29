@@ -200,6 +200,7 @@ async function checkDevelopment() {
           ["href", "./styles/mobile.css", "/styles/mobile.css"],
           ["href", "./styles/tablet.css", "/styles/tablet.css"],
           ["href", "./styles/touch.css", "/styles/touch.css"],
+          ["href", "./styles/intro.css", "/styles/intro.css"],
           ["src", "app.ts", "/app.ts"],
         ];
         for (const [name, before, after] of rewrites) {

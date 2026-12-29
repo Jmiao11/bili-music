@@ -9,6 +9,7 @@ import { danmakuCallbacks } from "../features/danmaku/danmaku-port.ts";
 import { stageCallbacks } from "../features/immersive/stage-port.ts";
 import { videoCallbacks } from "../features/video/video-port.ts";
 import { openSettings, setActiveView } from "../features/settings/appearance.ts";
+import { settingsCallbacks } from "../features/settings/root-settings.ts";
 import type { SettingsCategory } from "../features/settings/settings-state.ts";
 import { closeTrackContextMenu, readTrackContextMenu } from "../features/tracks/track-context-menu.ts";
 import { clearTrackSelection, readTrackSelection } from "../features/tracks/track-selection.ts";
@@ -51,6 +52,7 @@ function closeTopLayer(): boolean {
   const layers: readonly (readonly [open: boolean, close: () => void])[] = [
     [state.playbackMessages.frozen, playbackCallbacks.frozenClose],
     [Boolean(state.home.update.install?.visible), () => pageCallbacks.updateStep("close")],
+    [Boolean(state.home.intro), () => settingsCallbacks.introPage(state.home.intro?.page === 2 ? 1 : null)],
     [Boolean(readTrackContextMenu()), closeTrackContextMenu],
     [state.header.open, headerCallbacks.close],
     [audioQualityMenu, playbackCallbacks.qualityClose],

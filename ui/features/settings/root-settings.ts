@@ -1,11 +1,16 @@
 
 import type { CloseAction, LyricsPreference, SettingsCategory } from "./settings-state.ts";
 
+const IMPORT_RESULT_KEY = "bili-music-import-result";
+
 type SettingsCallbacks = {
   selectCategory(category: SettingsCategory, mobileDetail?: boolean): void;
   mobileBack(): void;
   closeSettings(): void;
   openAccount(): void;
+  showIntro(kind: "welcome" | "news"): void;
+  introPage(page: 1 | 2 | null): void;
+  introLink(target: "notes" | "feedback"): void;
   checkUpdate(): void;
   openUpdateDownload(): void;
   exportDiagnostics(): void;
@@ -30,6 +35,9 @@ const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   mobileBack: () => settingsHandlers.mobileBack?.(),
   closeSettings: () => settingsHandlers.closeSettings?.(),
   openAccount: () => settingsHandlers.openAccount?.(),
+  showIntro: kind => settingsHandlers.showIntro?.(kind),
+  introPage: page => settingsHandlers.introPage?.(page),
+  introLink: target => settingsHandlers.introLink?.(target),
   checkUpdate: () => settingsHandlers.checkUpdate?.(),
   openUpdateDownload: () => settingsHandlers.openUpdateDownload?.(),
   exportDiagnostics: () => settingsHandlers.exportDiagnostics?.(),
@@ -52,5 +60,5 @@ function initializeTrackColumnPreferences(): void { trackColumnInitialization();
 let syncCompletedCallback = () => {};
 function installSyncCompletedCallback(callback: () => void): void { syncCompletedCallback = callback; }
 function notifySyncCompleted(): void { syncCompletedCallback(); }
-export { installSettingsCallbacks, settingsCallbacks, installTrackColumnInitialization, initializeTrackColumnPreferences, installSyncCompletedCallback, notifySyncCompleted };
+export { IMPORT_RESULT_KEY, installSettingsCallbacks, settingsCallbacks, installTrackColumnInitialization, initializeTrackColumnPreferences, installSyncCompletedCallback, notifySyncCompleted };
 export type { SettingsCallbacks };

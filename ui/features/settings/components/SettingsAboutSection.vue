@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { shallowRef } from "vue";
 import { APP_LICENSE, APP_NAME, APP_TAGLINE, APP_VERSION, THIRD_PARTY_NOTICES } from "../../../shared/app-info.ts";
+import { hasHighlights } from "../../home/highlights.ts";
 import BrandMark from "../../../app/components/BrandMark.vue";
 import DsButton from "../../../shared/DsButton.vue";
 import DsSettingRow from "../../../shared/DsSettingRow.vue";
@@ -41,6 +42,12 @@ function updateDescription(): string {
           <div class="settings-control-inline">
             <DsButton v-sync v-if="update.version" id="about-download-update-button" variant="solid" size="sm" :disabled="update.opening || update.checking" @click="callbacks.openUpdateDownload()">{{ update.opening ? '正在打开…' : update.error ? '打开失败，点击重试' : update.installable || update.blocked ? '更新' : '前往下载' }}</DsButton>
             <DsButton v-sync id="about-check-update-button" variant="secondary" size="sm" :disabled="update.checking" @click="callbacks.checkUpdate()">{{ update.checking ? '检查中…' : '检查更新' }}</DsButton>
+          </div>
+        </DsSettingRow>
+        <DsSettingRow title="使用介绍">
+          <div class="settings-control-inline">
+            <DsButton id="about-welcome" size="sm" @click="callbacks.showIntro('welcome')">欢迎页</DsButton>
+            <DsButton v-if="hasHighlights(null)" id="about-news" size="sm" @click="callbacks.showIntro('news')">更新亮点</DsButton>
           </div>
         </DsSettingRow>
         <DsSettingRow title="诊断信息" description="导出版本、运行日志和搜索请求统计，用于排查问题。只保存到你选择的位置，不会上传。">

@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
 import { build } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { fixtureAlias } from "./fixture-alias.ts";
 import { vueFeatureFlags } from "../../scripts/vue/features.ts";
 
 const track = (i: number) => ({ bvid: "BV" + String(i).padStart(10, "0"), title: "曲目" + i, uploader: "作者", thumbnailUrl: "", durationSeconds: 60, addedAt: "2026-01-01" });
@@ -112,7 +113,7 @@ async function fixture() {
     fs.copyFileSync(path.join(project,"tests/dom/application-nodes.ts"),path.join(root,"application-nodes.fixture.ts"));
     fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'export * from "./native-track.fixture.ts";import {refreshFixtureRows,disposeFixtureRows} from "./native-track.fixture.ts";import {installFixtureRefresh} from "./app/presentation-refresh.ts";installFixtureRefresh(refreshFixtureRows);import "./app/root-mount.ts"; import "./app/main.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; export * as pages from "./features/pages/video-pages.ts"; export * as library from "./features/library/library-ui.ts"; export * as home from "./features/home/home.ts"; import { render } from "vue"; export function disposeVue() { disposeFixtureRows(); render(null, document.getElementById("pages-modal-list")); }');
     await build({ configFile: false, root, plugins: [vue(),{name:"native-row-fixture-refresh",transform(code,id){if(id.replaceAll("\\","/").endsWith("/app/presentation-refresh.ts"))return code.replace('renderPresentation?.();','renderPresentation?.();fixtureRefresh?.();')+'\nlet fixtureRefresh;export function installFixtureRefresh(callback){fixtureRefresh=callback;}';}}], logLevel: "silent", define: vueFeatureFlags,
-      resolve: { alias: { viewerjs: path.join(project, "node_modules/viewerjs/dist/viewer.esm.js"), "reka-ui": path.join(project, "node_modules/reka-ui/dist/index.js"), vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js") } },
+      resolve: { alias: fixtureAlias(project) },
       build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } },
     });
     const compiled = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as { nodes: PageNodes; pages: Pages; library: { loadLibrary(): Promise<void> }; home: { getApplicationStore(): Store }; disposeVue(): void; mountFixtureRow(video:ReturnType<typeof track>,play:(selection?:unknown)=>void,store:Store):{item:HTMLElement;button:HTMLButtonElement;actions:HTMLElement;badges:HTMLElement|null};disposeFixtureRows():void };

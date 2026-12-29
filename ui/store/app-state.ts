@@ -100,6 +100,7 @@ type HomeState = {
   forYouSeeds: CommandContract.HomeFeedSeed[];
   forYouNoSeedsDate: string;
   cooling: boolean;
+  intro: { kind: "welcome" | "news"; from: string | null; page: 1 | 2 } | null;
   update: { version: string | null; opening: boolean; error: boolean; checking: boolean; checked: boolean; checkError: string; size: number | null; blocked: string | null; installable: boolean; install: Readonly<UpdateInstall> | null };
   ranking: ReturnType<typeof normalizeTrack>[];
   recommendations: ReturnType<typeof normalizeTrack>[];
@@ -188,7 +189,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
   const initial: { interactions: ReturnType<typeof initialInteractions>; account: ReturnType<typeof initialAccountState>; recent: ReturnType<typeof initialRecentState>; lyricsDisplay: ReturnType<typeof initialLyricsDisplayState>; playbackMessages: ReturnType<typeof initialPlaybackMessagesState>; playbackSession: PlaybackSessionState; playbackRequest: PlaybackRequestState; playbackQueue: ReturnType<typeof initialPlaybackQueueState>; playbackDisplay: ReturnType<typeof initialPlaybackDisplayState>; playbackSettings: ReturnType<typeof initialPlaybackSettingsState>; settings: ReturnType<typeof initialSettingsState>; pages: ReturnType<typeof initialPagesState>; home: HomeState; header: ReturnType<typeof initialHeaderSearch>; search: ReturnType<typeof initialSearchState>; library: ReturnType<typeof initialLibraryState>; collection: ReturnType<typeof initialCollectionState>; video: ReturnType<typeof initialVideoState>; danmaku: ReturnType<typeof initialDanmakuState>; stage: ReturnType<typeof initialStageState> } = { stage: initialStageState(), danmaku: initialDanmakuState(), video: initialVideoState(), interactions: initialInteractions(), account: initialAccountState(), recent: initialRecentState(), lyricsDisplay: initialLyricsDisplayState(), playbackMessages: initialPlaybackMessagesState(), collection: initialCollectionState(), home: {
     channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "", unplayable: new Set<string>(),
     known: { videos: new Set(), recordings: new Set(), artists: new Set() },
-    channels: hydrateChannels(adapter),
+    channels: hydrateChannels(adapter), intro: null,
     update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "", size: null, blocked: null, installable: false, install: null },
     following: [], feed: {following: emptyFeed(),ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
     error: "", generatedAt: 0, description: "", recommendationLoaded: false, recommendationLoading: false, recommendationError: "",
@@ -726,7 +727,8 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     const video = createVideoActions(() => getState().video, next => commit({ ...getState(), video: next }));
     const danmaku = createDanmakuActions(() => getState().danmaku, next => commit({ ...getState(), danmaku: next }));
     const stage = createStageActions(() => getState().stage, next => commit({ ...getState(), stage: next }));
-    return { stage, danmaku, video, interactions, account, recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, header, collection, checkForUpdate, openUpdateDownload, openUpdatePage, updateInstall, openHomeSection, discovery, loadHomeRanking: loadRanking, loadFollowing, retryHomeSection: (source:FeedSource | "following") => source === "following" ? loadFollowing(home().feed.following.notice ? "retry" : "refresh") : loadSection(source,"retry"), loadAccountRecommendations: () => loadSection("forYou", "auto"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
+    const setIntro = (intro: HomeSnapshot["intro"]) => update({ intro });
+    return { setIntro, stage, danmaku, video, interactions, account, recent, lyricsDisplay, playbackMessages, playbackSession, playbackRequest, playbackQueue, playbackDisplay, playbackSettings, settings, pages, library, search, header, collection, checkForUpdate, openUpdateDownload, openUpdatePage, updateInstall, openHomeSection, discovery, loadHomeRanking: loadRanking, loadFollowing, retryHomeSection: (source:FeedSource | "following") => source === "following" ? loadFollowing(home().feed.following.notice ? "retry" : "refresh") : loadSection(source,"retry"), loadAccountRecommendations: () => loadSection("forYou", "auto"), loadRecommendationHome: loadRecommendation, loadRecommendations: generateRecommendations, refreshAiKeyState: refreshKey, setHomeHint: changeHint };
   }, options);
 }
 

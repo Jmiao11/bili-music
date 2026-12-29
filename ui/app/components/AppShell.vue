@@ -68,6 +68,7 @@ import WindowTitlebar from "./WindowTitlebar.vue";
 import { headerCallbacks } from "../header-discovery-port.ts";
 import DsDialog from "../../shared/DsDialog.vue";
 import CloseDialog from "./CloseDialog.vue";
+import IntroDialog from "../../features/home/components/IntroDialog.vue";
 import UpdateDialog from "../../features/home/components/UpdateDialog.vue";
 import DsIconButton from "../../shared/DsIconButton.vue";
 import DsPageHead from "../../shared/DsPageHead.vue";
@@ -541,6 +542,9 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
       :on-interact="accountCallbacks.interactions" />
     <ImmersivePlayer :embedded="touchPlayer" :queue-open="drawer.stage.open" :source-label="queueSource" :mobile="!!mobile && !mobile.wide" :touch="!!mobile" :on-queue="drawerCallbacks.toggle" :on-close-queue="drawerCallbacks.close" :page-number="snapshot.playbackQueue.currentPageIndex + 1" :audio-ready="snapshot.playbackRequest.activeAudioVersion === snapshot.playbackRequest.requestVersion" :interactions="snapshot.interactions" :account="accountCallbacks" :mid="accountMid(snapshot.account)" :theme="snapshot.settings.theme" :queue="snapshot.playbackQueue" :refs="mainWindowRefs" :draft-bindings="draftBindings" :lyrics="snapshot.lyricsDisplay" :display="snapshot.playbackDisplay" :controls="playback" :callbacks="callbacks" :video-mode="snapshot.video" :video-callbacks="videoCallbacks" :danmaku="snapshot.danmaku" :danmaku-callbacks="danmakuCallbacks" :stage="snapshot.stage" :stage-callbacks="stageCallbacks" />
     <PlaybackNotice :messages="snapshot.playbackMessages" :prompt="snapshot.collection.prompt" :on-expand="collectionCallbacks.open" :on-undo="callbacks.undo" />
+    <IntroDialog v-if="snapshot.home.intro" :welcome="snapshot.home.intro.kind === 'welcome'" :from="snapshot.home.intro.from" :page="snapshot.home.intro.page"
+      @page="settingsCallbacks.introPage" @close="settingsCallbacks.introPage(null)" @import="settingsCallbacks.introPage(null); settingsCallbacks.importData()"
+      @notes="settingsCallbacks.introLink('notes')" @feedback="settingsCallbacks.introLink('feedback')" />
     <UpdateDialog v-if="snapshot.home.update.install?.visible" :version="snapshot.home.update.version ?? ''" :model="snapshot.home.update.install" :on-step="pageCallbacks.updateStep" />
     <CloseDialog v-if="snapshot.settings.closeAsking" :on-choose="settingsCallbacks.chooseClose" />
     <PlaybackFrozenDialog v-if="snapshot.playbackMessages.frozen" :on-close="callbacks.frozenClose" :on-settings="callbacks.frozenSettings" />
