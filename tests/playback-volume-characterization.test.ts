@@ -20,21 +20,25 @@ const volumeKey = "bilibili-music.volume", enabledKey = "bilibili-music.loudness
 function fixture(saved: [string, string][] = []) {
   const stored = new Map(saved), writes: [string, string][] = [], frames = new Map<number, (time: number) => void>(), cancelled: number[] = [];
   const queries: { resolve(value: number | null): void; reject(error: Error): void; key: string }[] = [];
-  let serial = 0;
+  let serial = 0, now = 0;
   const playerState = { requestVersion: 1, queue: [{ bvid: "BV1GF4X6MEb1" }], currentIndex: 0, currentPages: [{ cid: 1 }] };
   const audio = { volume: 1 };
-  const context = createQueueContext({ playerAudio: audio, playerState, volumeSlider: { value: "" }, loudnessNormalizationToggle: { checked: false },
+  const context = createQueueContext({ playerAudio: audio, playerState, volumeSlider: { value: "" }, loudnessModeSelect: { value: "" },
     readSettingsPreference: (key: string) => stored.get(key) ?? null,
     localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem(key: string, value: string) { stored.set(key, value); writes.push([key, value]); } },
     currentVideoPage: () => playerState.currentPages[0], updateRangeProgress() {}, console: { warn() {} },
     // src-tauri/src/library/loudness_store.rs:53-71: Option<f64> serializes to a number or null, never an object.
     invoke: (_command: string, args: { key: string }) => new Promise<number | null>((resolve, reject) => queries.push({ resolve, reject, key: args.key })),
-    requestAnimationFrame(callback: (time: number) => void) { frames.set(++serial, callback); return serial; }, cancelAnimationFrame(id: number) { cancelled.push(id); frames.delete(id); },
+    performance: { now: () => now },
+    window: {
+      setTimeout(callback: () => void) { frames.set(++serial, callback); return serial; },
+      clearTimeout(id: number) { cancelled.push(id); frames.delete(id); },
+    },
   });
   attachPlaybackVolumeVm(context);
   vm.runInContext(code + startup, context);
   return { context, audio, playerState, stored, writes, frames, cancelled, queries,
-    frame(time: number) { const next = frames.entries().next().value; if (!next) throw Error("Missing frame"); frames.delete(next[0]); next[1](time); },
+    frame(time: number) { const next = frames.entries().next().value; if (!next) throw Error("Missing frame"); frames.delete(next[0]); now = time; next[1](time); },
     async settle() { for (let i = 0; i < 8; i++) await Promise.resolve(); },
   };
 }
@@ -43,11 +47,11 @@ test("volume startup restores absent invalid bounded and fractional storage with
   for (const [value, expected] of [[null, 1], ["", 1], ["invalid", 1], ["NaN", 1], ["Infinity", 1], ["-1", 0], ["2", 1], ["0.37", 0.37]] as [string | null, number][]) {
     const h = fixture(value === null ? [] : [[volumeKey, value]]);
     assert.equal(h.audio.volume, expected); assert.equal(h.context.volumeSlider.value, String(expected)); assert.deepEqual(h.writes, []);
-    assert.equal(h.context.isLoudnessNormalizationEnabled(), false);
+    assert.equal(h.context.isLoudnessEnabled(), true);
   }
 });
 test("volume slider persists normalized decimal strings and gain leaves its value untouched", () => {
-  const h = fixture(); h.context.applyLoudnessNormalization(true); h.writes.length = 0;
+  const h = fixture(); h.context.applyLoudnessMode("standard"); h.writes.length = 0;
   h.context.applyVolume("0.6500"); assert.deepEqual(h.writes, [[volumeKey, "0.65"]]);
   h.context.setNormalizationGain(0.5); h.frame(10); h.frame(260);
   assert.equal(h.audio.volume, 0.325); assert.equal(h.context.volumeSlider.value, "0.65"); assert.equal(h.stored.get(volumeKey), "0.65");
@@ -64,23 +68,52 @@ test("volume track change replaces an in-flight fade and discards its late loudn
   assert.equal(h.audio.volume, 0.8); assert.equal(h.frames.size, 0);
 });
 test("volume repeated normalization toggles replace fades without persisting intermediate gain", async () => {
-  const h = fixture([[volumeKey, "0.8"]]); h.context.applyLoudnessNormalization(true); h.queries[0].resolve(-8); await h.settle(); h.frame(0); h.frame(125);
-  const middle = h.audio.volume, old = [...h.frames.keys()][0]; h.context.applyLoudnessNormalization(false);
+  const h = fixture([[volumeKey, "0.8"], [enabledKey, "off"]]); h.context.applyLoudnessMode("standard"); h.queries[0].resolve(-8); await h.settle(); h.frame(0); h.frame(125);
+  const middle = h.audio.volume, old = [...h.frames.keys()][0]; h.context.applyLoudnessMode("off");
   assert.equal(h.cancelled.includes(old), true); assert.equal(h.audio.volume, middle);
-  h.frame(125); h.frame(250); h.context.applyLoudnessNormalization(true); h.queries[1].resolve(-12); await h.settle(); h.frame(250); h.frame(500);
+  h.frame(125); h.frame(250); h.context.applyLoudnessMode("standard"); h.queries[1].resolve(-12); await h.settle(); h.frame(500);
   assert.equal(h.audio.volume, 0.8 * 10 ** (-2 / 20)); assert.equal(h.context.volumeSlider.value, "0.8");
-  assert.deepEqual(h.writes, [[enabledKey, "true"], [enabledKey, "false"], [enabledKey, "true"]]);
+  assert.deepEqual(h.writes, [[enabledKey, "standard"], [enabledKey, "off"], [enabledKey, "standard"]]);
 });
-test("volume slider cancels transition on its first input and strict stored true alone enables normalization", () => {
+test("volume slider preserves an unfinished transition and old switches load with standard as default", () => {
   for (const value of ["TRUE", " true ", "1", "false", "true"]) {
-    const h = fixture([[enabledKey, value]]); assert.equal(h.context.isLoudnessNormalizationEnabled(), value === "true"); assert.equal(h.queries.length, value === "true" ? 1 : 0);
+    const h = fixture([[enabledKey, value]]); assert.equal(h.context.isLoudnessEnabled(), value !== "false"); assert.equal(h.queries.length, value !== "false" ? 1 : 0);
   }
   const h = fixture([[enabledKey, "true"]]); h.context.setNormalizationGain(0.5); h.frame(0); h.frame(125);
-  const pending = [...h.frames.keys()][0]; h.context.applyVolume("0.4"); assert.equal(h.cancelled.includes(pending), true); assert.equal(h.frames.size, 0); assert.equal(h.audio.volume, 0.2); assert.equal(h.context.volumeSlider.value, "0.4");
+  const pending = [...h.frames.keys()][0]; h.context.applyVolume("0.4");
+  assert.equal(h.frames.has(pending), true);
+  assert.equal(h.audio.volume, 0.4 * 0.75);
+  h.frame(250); assert.equal(h.frames.size, 0); assert.equal(h.audio.volume, 0.2); assert.equal(h.context.volumeSlider.value, "0.4");
 });
-test("volume applies normalization at once while the document is hidden and frames are suspended", () => {
+test("hidden window applies initial loudness immediately", () => {
   const h = fixture([[enabledKey, "true"], [volumeKey, "0.8"]]);
   h.context.document = { visibilityState: "hidden" };
   h.context.setNormalizationGain(0.5);
   assert.equal(h.audio.volume, 0.4); assert.equal(h.frames.size, 0);
+});
+
+test("hidden window fades on timers with animation frames suspended", () => {
+  const h = fixture([[enabledKey, "true"], [volumeKey, "0.8"]]);
+  h.context.document = { visibilityState: "hidden" };
+  h.context.setNormalizationGain(0.5, 2000);
+  assert.equal(h.audio.volume, 0.8);
+  let before = h.audio.volume;
+  for (let time = 400; time <= 2000; time += 400) {
+    h.frame(time);
+    assert.ok(h.audio.volume < before && h.audio.volume >= 0.4);
+    before = h.audio.volume;
+  }
+  assert.equal(h.audio.volume, 0.4); assert.equal(h.frames.size, 0);
+});
+test("muting and unmuting during a fade preserves the live multiplier", () => {
+  const h = fixture();
+  h.context.setNormalizationGain(0.5, 2000);
+  h.frame(400);
+  h.context.applyVolume(0);
+  h.frame(800);
+  assert.equal(h.audio.volume, 0);
+  h.context.applyVolume(0.5);
+  assert.equal(h.audio.volume, 0.4);
+  h.frame(1200);
+  assert.equal(h.audio.volume, 0.35);
 });

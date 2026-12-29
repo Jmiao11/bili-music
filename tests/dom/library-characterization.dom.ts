@@ -34,7 +34,7 @@ test("library modal preserves animation and existing focus behavior including lo
     h.nodes.createPlaylistButton.focus(); const opener = h.doc.activeElement; h.library.createPlaylist(); const input = h.input(); assert.equal(h.doc.activeElement, input); assert.equal(h.nodes.libraryModal.hidden, false); await h.flush(); assert.equal(h.nodes.libraryModal.classList.contains("is-open"), true);
     h.library.closeLibraryModal(); assert.equal(h.nodes.libraryModal.getAttribute("aria-hidden"), "true"); assert.equal(h.doc.activeElement, opener, "close restores opener focus"); assert.notEqual(h.doc.activeElement, input); assert.equal(h.nodes.libraryModal.hidden, false);
     await h.nodes.libraryModal.fire("transitionend"); assert.equal(h.nodes.libraryModal.hidden, true);
-    h.core.showLoudnessNormalizationDialog(); assert.equal(h.nodes.libraryModalTitle.textContent, "响度归一化"); assert.equal(h.nodes.libraryModalBody.children.length, 5); assert.equal(h.doc.activeElement.textContent, "知道了"); await h.doc.activeElement.fire("click"); assert.equal(h.nodes.libraryModal.classList.contains("is-open"), false);
+    h.core.showLoudnessNormalizationDialog(); assert.equal(h.nodes.libraryModalTitle.textContent, "响度平衡"); assert.equal(h.nodes.libraryModalBody.children.length, 5); assert.equal(h.doc.activeElement.textContent, "知道了"); await h.doc.activeElement.fire("click"); assert.equal(h.nodes.libraryModal.classList.contains("is-open"), false);
   } finally { h.dispose(); }
 });
 test("library favorite import closes and reopens with request isolation and no partial saves", async () => {

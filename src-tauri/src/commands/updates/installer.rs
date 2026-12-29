@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 const NO_VERSION: &str = "更新清单中没有这个版本，请重新检查更新。";
 const BAD_SIGNATURE: &str = "安装包签名校验失败，请重新下载或打开下载页。";
-const NETWORK: &str = "更新下载中断，请检查网络后重试。";
+const NETWORK: &str = "下载中断。可以换个网络，或打开代理后重试。";
 
 struct Downloads {
     // 取消命令可能先于异步下载执行，空闲时也保留编号。
@@ -56,7 +56,7 @@ fn message(error: Error) -> &'static str {
         | Error::SignatureUtf8(_)
         | Error::SignedVersionMismatch { .. }
         | Error::MissingSignedVersion => BAD_SIGNATURE,
-        Error::Reqwest(error) if error.is_timeout() => "下载更新超时，请检查网络后重试。",
+        Error::Reqwest(error) if error.is_timeout() => "下载超时。可以换个网络，或打开代理后重试。",
         Error::Reqwest(error) if error.is_decode() => "无法读取更新清单，请稍后重试。",
         Error::Reqwest(_) | Error::Network(_) => NETWORK,
         Error::ReleaseNotFound | Error::TargetsNotFound(_) | Error::TargetNotFound(_) => NO_VERSION,
@@ -125,7 +125,11 @@ async fn fetch<R: Runtime>(
             || {},
         )
         .await
-        .map_err(message)?;
+        .map_err(|error| match error {
+            // 下载到一半断开时，reqwest 报的是解码错误，不是清单有问题。
+            Error::Reqwest(error) if error.is_decode() && !error.is_timeout() => NETWORK,
+            error => message(error),
+        })?;
     #[cfg(windows)]
     if !bytes.starts_with(b"MZ") {
         return Err(message(Error::InvalidUpdaterFormat));

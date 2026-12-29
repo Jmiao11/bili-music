@@ -219,7 +219,7 @@ function choosePlaylistAndAddCollection(entry: DeepReadonly<CommandContract.Libr
 function removeCollectionFromPlaylist(id: string, entryId: string): Promise<void> { return removeWithUndo(id, () => getLibraryActions().removeCollection(entryId, id)); }
 function markLibraryUnavailable(bvid: string, reason: string): void { getLibraryActions().markUnavailable(bvid, reason); }
 function clearLibraryUnavailable(bvid: string): boolean { return getLibraryActions().clearUnavailable(bvid); }
-function openLoudnessModal(): void { getLibraryActions().openModal("loudness", "响度归一化", ""); }
+function openLoudnessModal(): void { getLibraryActions().openModal("loudness", "响度平衡", ""); }
 function copySelectedPlaylistSource(): void {
   const { playlists, selectedPlaylistId } = getLibrarySnapshot();
   const playlist = playlists.find(p => p.id === selectedPlaylistId) ?? playlists[0];

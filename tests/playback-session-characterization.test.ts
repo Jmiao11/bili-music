@@ -14,7 +14,7 @@ const track = (n: number) => ({ bvid: "BV" + String(n).padStart(10, "0"), title:
 // src-tauri/src/guest_playurl.rs:47-53 VideoPage, serde camelCase, seconds.
 const pages = (count = 1) => Array.from({ length: count }, (_, i) => ({ page: i + 1, cid: 11 * (i + 1), part: "P" + (i + 1), durationSeconds: 80 }));
 // src-tauri/src/resolve.rs:76-84 AudioResponse: serde camelCase, seconds and proxy URL.
-const info = (n: number) => ({ audioUrl: new URL("/audio/" + String(n).padStart(32, "0"), "http://127.0.0.1").href, title: "曲目" + n, uploader: "作者", thumbnailUrl: "cover-image", durationSeconds: 80 });
+const info = (n: number) => ({ audioId: 30280, audioUrl: new URL("/audio/" + String(n).padStart(32, "0"), "http://127.0.0.1").href, title: "曲目" + n, uploader: "作者", thumbnailUrl: "cover-image", durationSeconds: 80 });
 class RequestNode {
   textContent = ""; hidden = false; disabled = false; value = ""; title = ""; checked = false;
   style = { setProperty() {} }; classList = { toggle() {} }; dataset = {};
@@ -105,11 +105,15 @@ test("session loudness analysis waits for threshold and discards obsolete query 
   h.context.refreshTrackLoudness(); const before = h.gains.length;
   h.loudness[0].resolve(-25); await h.flush(); assert.equal(h.gains.length, before);
   h.loudness[1].resolve(-8); await h.flush(); assert.equal(h.gains.at(-1)! < 1, true);
-  h.audio.currentTime = 29; h.context.analyzeCurrentTrackAtThreshold(); assert.equal(h.commands.filter(c => c === "analyze_track_loudness").length, 0);
-  h.audio.currentTime = 30; h.context.analyzeCurrentTrackAtThreshold(); h.context.analyzeCurrentTrackAtThreshold();
-  assert.equal(h.commands.filter(c => c === "analyze_track_loudness").length, 1);
-  assert.equal(h.calls.find(c => c.command === "analyze_track_loudness")!.args.audioUrl === h.audio.currentSrc, true);
-  h.store.actions.playbackRequest.beginRequest(); const count = h.gains.length; h.loudness[2].resolve(-30); await h.flush();
+  assert.equal(h.calls.some(c => c.command === "analyze_track_loudness"), false);
+  h.context.refreshTrackLoudness();
+  h.loudness[2].resolve(null); await h.flush();
+  const analyses = () => h.calls.filter(c => c.command === "analyze_track_loudness" && c.args.phase === "next");
+  h.audio.currentTime = 2.9; h.context.analyzeCurrentTrackAtThreshold(); assert.equal(analyses().length, 0);
+  h.audio.currentTime = 3; h.context.analyzeCurrentTrackAtThreshold(); h.context.analyzeCurrentTrackAtThreshold();
+  assert.equal(analyses().length, 1);
+  assert.equal(analyses()[0].args.audioUrl, h.audio.currentSrc);
+  h.store.actions.playbackRequest.beginRequest(); const count = h.gains.length; h.loudness[3].resolve({ lufs: -6, complete: true }); await h.flush();
   assert.equal(h.gains.length, count); assert.equal(h.session().loudnessAnalyzedForCurrentTrack, true);
 });
 
@@ -146,9 +150,9 @@ async function fixture({ count = 3, pageCount = 1, normalization = false, cacheR
   const names = [...applicationNodeNames, ...legacyPlaybackNodeNames];
   const nodes = Object.fromEntries(names.map(n => [n, new RequestNode()]));
   const details: { type: string; detail: Record<string, unknown> }[] = [], calls: { command: string; args: Record<string, unknown> }[] = [], gains: number[] = [];
-  const pageRequests: { resolve(value: unknown): void }[] = [], loudness: { resolve(value: number | null): void }[] = [];
+  const pageRequests: { resolve(value: unknown): void }[] = [], loudness: { resolve(value: number | null | { lufs: number; complete: boolean }): void }[] = [];
   const pending: { resolve(value: unknown): void; reject(reason: unknown): void }[] = [], commands: string[] = [], events: string[] = [], notices: string[] = [], writes: boolean[] = [];
-  const audio = Object.assign(new RequestNode(), { paused: true, ended: false, currentTime: 0, duration: 80, currentSrc: "", readyState: 1, error: null as { code: number } | null,
+  const audio = Object.assign(new RequestNode(), { played: { length: 1, start: () => 0, end: (): number => audio.currentTime }, paused: true, ended: false, currentTime: 0, duration: 80, currentSrc: "", readyState: 1, error: null as { code: number } | null,
     pause() { this.paused = true; }, load() { this.error = null; }, removeAttribute() { this.currentSrc = ""; }, async play() { this.paused = false; } });
   Object.defineProperty(audio, "src", { get: () => audio.currentSrc, set: (value: string) => { audio.currentSrc = value; writes.push(true); } });
   // PlaybackState: src-tauri/src/library/playback_state.rs:16-26,73-88; damaged/missing files return null.
@@ -157,7 +161,7 @@ async function fixture({ count = 3, pageCount = 1, normalization = false, cacheR
     commands.push(command); calls.push({ command, args });
     if (command === "prepare_audio") return new Promise<unknown>((resolve, reject) => pending.push({ resolve, reject }));
     if (command === "get_video_pages" && deferPages) return new Promise<unknown>(resolve => pageRequests.push({ resolve }));
-    if (command === "get_track_loudness" || command === "analyze_track_loudness") return new Promise<number | null>(resolve => loudness.push({ resolve }));
+    if (command === "get_track_loudness" || args.phase === "next") return new Promise<number | null | { lufs: number; complete: boolean }>(resolve => loudness.push({ resolve }));
     return Promise.resolve(command === "get_video_pages" ? pages(pageCount) : command === "get_playback_state" ? saved : command === "cache_track_audio" ? cacheResult : null);
   };
   const store = createApplicationStore({ invoke: invoke as Parameters<typeof createApplicationStore>[0]["invoke"], setTimeout: () => 0, clearTimeout() {}, report() {} }, { freeze: true });
@@ -169,7 +173,7 @@ async function fixture({ count = 3, pageCount = 1, normalization = false, cacheR
     markLibraryUnavailable() {}, renderLibraryViews() {}, renderSearchResults() {}, updateLibraryHighlights() {},
     clearPlaybackNotice() {}, remote: () => false, isAndroid: () => false, showPlaybackNotice: (text: string) => { notices.push(text); void windowNode.fire("bilibili-music-notice-change"); }, setSearchPlaybackBusy() {},
     resetSearchForBv: () => 0, recognizeSearchBv() {}, runSearch() {}, openCurrentPagesModal: () => events.push("open-pages"),
-    isLoudnessNormalizationEnabled: () => normalization, setNormalizationGain: (gain: number) => gains.push(gain) });
+    isLoudnessEnabled: () => normalization, setNormalizationGain: (gain: number) => gains.push(gain) });
   for (const declaration of moduleDeclarations(source, "ui/features/playback/playback-core.ts")) if (declaration.kind === "import" && /(?:state|policy|selection|utils|view|projection)\.ts$/.test(declaration.specifier)) Object.assign(context, await import(pathToFileURL(path.join(ui, "features/playback", declaration.specifier)).href));
   for (const file of ["shared/controller-runtime.ts", "features/settings/settings-adapter.ts", "features/playback/playback-policy.ts"]) vm.runInContext(stripModuleSyntax(fs.readFileSync(path.join(ui, file), "utf8"), "ui/" + file), context);
   wirePlaybackMessagesContext(context);

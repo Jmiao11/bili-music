@@ -34,6 +34,8 @@ test("安装版：进度、失败重试、收起后继续安装，安装失败�
   const h = await setup(t);
   await h.click("about-download-update-button");
   assert.deepEqual(h.sent(), [], "打开弹窗不下载");
+  assert.equal(h.node("update-network-hint").textContent, "安装包从 GitHub 下载。如果下载慢或失败，可以换个网络，或打开代理后重试。");
+  assert.match(h.node("update-dialog").innerHTML, /update-dialog-text update-network-hint/);
   await h.click("update-download-button");
   const id = h.downloadId();
   assert.ok(Number.isSafeInteger(id) && id > 0);
@@ -100,6 +102,8 @@ test("查看更新内容只发版本号，校验不通过不能安装", async t 
   assert.deepEqual(h.sent(), ["open_update_notes"]);
   await h.click("update-download-button");
   await h.settle("download_update", new Error("签名校验失败"));
+  assert.equal(h.text(), "签名校验失败", "签名错误不提示换网络");
+  assert.equal(h.node("update-network-hint"), null);
   assert.equal(h.node("update-install-button"), null);
   assert.equal(h.node("update-force-button"), null);
   await h.click("update-retry-button");
@@ -168,7 +172,7 @@ test("复查失败保留更新入口，包未就绪显示版本并提示等待",
   const about = h.node("settings-panel-about");
   h.reply(async () => { throw Error("断网"); });
   await h.click("about-check-update-button");
-  assert.match(about.textContent!, /检查更新失败，请稍后重试/);
+  assert.match(about.textContent!, /检查更新失败。可以换个网络，或打开代理后重试。/);
   assert.ok(h.node("about-download-update-button"));
   h.reply(async () => ({ version: "1.3.0", status: "pending", size: null, installable: false, blocked: null }));
   await h.click("about-check-update-button");

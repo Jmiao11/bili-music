@@ -200,7 +200,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 
 | 命令 | Result 成功类型 | 行为与限制 |
 |---|---|---|
-| `playback_remote`、`playback_watch` | `null` | 安卓播放指令和状态订阅。`configure.normalization` 控制响度均衡，旧快照缺省关闭 |
+| `playback_remote`、`playback_watch` | `null` | 安卓播放指令和状态订阅。`configure.loudness` 是[响度平衡](design/audio-quality.md#响度平衡)的档位（`off`、`standard`、`light`），旧快照的 `normalization` 开关对应标准或关闭，缺省为标准 |
 | `playback_snapshot` | `RemotePlaybackSnapshot` 或 `null` | 读取完整队列。[播放服务](backend-architecture.md#安卓播放服务)通过 `playback-remote` 推送轻量状态，含 `audioId`、`availableAudioIds` 和缓存写入标记 `cacheUpdated` |
 | `merge_playback_journal` | `{ merged: number }` | 归并安卓播放日志，返回归并数量 |
 | `account_web_login` | `AccountStatusView 或 null` | 打开 B 站登录页并等它结束，中途关掉返回 null；只有安卓能用，电脑上返回错误 |

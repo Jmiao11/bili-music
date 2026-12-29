@@ -179,7 +179,7 @@ async function fixture(options: { /** 按安卓系统启动，和宽度无关。
         return code.replace(imported, 'import { h, render as vueRender } from "vue"; function render(...args) { const probe=globalThis.__rootRenderProbe; probe.depth++; probe.calls++; probe.maxDepth=Math.max(probe.maxDepth,probe.depth); try { probe.before?.(); vueRender(...args); probe.after?.(); } finally { probe.depth--; } }')
           .replace("render(h(App, {", "render(h(App, { onVnodeUpdated: () => globalThis.__rootRenderProbe.during?.(),");
       }
-      if(options.normalizationFailure && file.endsWith("/features/settings/appearance.ts")) return code.replace(/function applyLoudnessNormalization[^{]+\{/, match => match + ' if(enabled === true) throw Error("normalization test failure");');
+      if(options.normalizationFailure && file.endsWith("/features/settings/appearance.ts")) return code.replace(/function applyLoudnessMode[^{]+\{/, match => match + ' if(mode === "standard") throw Error("normalization test failure");');
       if (options.coverCounters) {
         const cover = /\/components\/(PlaylistCard|StackedCover)\.vue/.exec(file);
         if (cover) return instrumentComponentRender(code, cover[1]);

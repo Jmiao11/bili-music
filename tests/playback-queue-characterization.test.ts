@@ -44,7 +44,7 @@ async function fixture() {
     document: { querySelectorAll: () => [] }, window: { dispatchEvent() {}, recordPlaybackDiag() {} }, CustomEvent: class { constructor(_type: string, _options: unknown) {} },
     Date: { now: () => 1700000000123 }, localStorage: { getItem: () => null }, console: { ...console, error: (...args: unknown[]) => fixtureErrors.push(args), warn: (...args: unknown[]) => fixtureErrors.push(args) },
     clearPlaybackNotice() {}, remote: () => false, isAndroid: () => false, showPlaybackNotice: (text: string) => notices.push(text), renderLibraryViews() {}, updateLibraryHighlights() {},
-    isLoudnessNormalizationEnabled: () => false, setNormalizationGain() {},
+    isLoudnessEnabled: () => false, setNormalizationGain() {},
   });
   wirePlaybackMessagesContext(context);
   // Load actual pure dependencies; new queue modules are picked up through the real core imports.

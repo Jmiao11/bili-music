@@ -109,8 +109,8 @@ test("controls real DOM sliders persist every input and project while settings s
     assert.equal(h.node(id + "-value").textContent, output);
   }
   assert.equal(h.node("view-settings").hidden, true);
-  const normalization = h.node<HTMLInputElement>("loudness-normalization-toggle"); normalization.checked = true;
-  await h.fire(normalization, "change"); assert.equal(h.store.getState().playbackSettings.normalizationEnabled, true);
+  await selectValue(h, h.node<HTMLButtonElement>("loudness-mode-select"), "light"); assert.equal(h.store.getState().playbackSettings.loudnessMode, "light");
+  assert.equal(h.window.localStorage.getItem("bilibili-music.loudness-normalization"), "light");
 });
 
 test("图片滑块每帧预览最新值，松手、暂停、切后台、退出和关闭设置都保存最后一步", async t => {

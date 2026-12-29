@@ -23,7 +23,7 @@ function attachSettingsControlPorts(context: vm.Context, clearKey = false) {
     for (const [key, name] of [["closeSettings", "closeSettingsButton"], ["chooseBackground", "chooseBackgroundButton"], ["resetBackground", "resetBackgroundButton"], ["saveAi", "saveAiConfigButton"], ["testAi", "testAiConnectionButton"], ["clearCache", "clearAudioCacheButton"], ["clearHistory", "clearSearchHistoryButton"], ["exportData", "exportDataButton"], ["importData", "importDataButton"], ["purge", "purgeUnavailableTracksButton"]] as const) if (next[key]) bind(key, node(name), "click");
     if (next.aiFormat) bind("aiFormat", node("aiApiFormatSelect"), "change", () => [node("aiApiFormatSelect").value]);
     if (next.source) bind("source", node("streamSourceSelect"), "change", () => [node("streamSourceSelect").value]);
-    if (next.normalization) bind("normalization", node("loudnessNormalizationToggle"), "change", () => [node("loudnessNormalizationToggle").checked]);
+    if (next.loudness) bind("loudness", node("loudnessModeSelect"), "change", () => [node("loudnessModeSelect").value]);
     if (next.slider) for (const [kind, name] of [["blur", "glassBlurSlider"], ["dim", "backgroundDimSlider"]]) bind("slider", node(name), "input", () => [kind, node(name).value], name);
     if (next.cache) for (const name of ["audioCacheEnabled", "audioCacheCapacity"]) bind("cache", node(name), "change", () => [node("audioCacheEnabled").checked, Number(node("audioCacheCapacity").value)], name);
     if (next.collection) for (const [kind, name] of [["order", "shuffleCollectionOrder"], ["limit", "shuffleCollectionLimit"]]) bind("collection", node(name), "change", () => [kind, node(name).value], name);

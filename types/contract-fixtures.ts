@@ -254,7 +254,7 @@ const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
   prepare_video: fixtureVideoResponse,
   release_video: null,
   get_danmaku: fixtureDanmaku,
-  analyze_track_loudness: 1,
+  analyze_track_loudness: { lufs: -9, complete: false },
   cache_track_audio: "sample",
   get_audio_cache_settings: fixtureAudioCacheSettings,
   set_audio_cache_settings: fixtureAudioCacheSettings,

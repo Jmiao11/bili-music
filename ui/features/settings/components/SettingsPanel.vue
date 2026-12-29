@@ -29,8 +29,7 @@ const props = defineProps<{
   state: SettingsSnapshot;
   model: SettingsControls;
   callbacks: SettingsCallbacks;
-  normalization: boolean;
-  normalizationVersion: number;
+  loudness: CommandContract.LoudnessMode;
   update: HomeSnapshot["update"];
   aiConfigured?: boolean;
   account?: AccountSnapshot;
@@ -188,8 +187,7 @@ function onCategoryNavKey(event: KeyboardEvent): void {
             :model="model"
             :callbacks="callbacks"
             :surface-visible="isSurfaceVisible()"
-            :normalization="normalization"
-            :normalization-version="normalizationVersion"
+            :loudness="loudness"
             :ai-configured="aiConfigured ?? false"
             :account="account"
           />

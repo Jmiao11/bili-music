@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { controlsSettingsFixture, settingsReply, syncConfig } from "./controls-settings-fixture.ts";
+import { controlsSettingsFixture, selectValue, settingsReply, syncConfig } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 
 type SettingsFixture = Awaited<ReturnType<typeof controlsSettingsFixture>>;
@@ -269,15 +269,14 @@ test("mobile settings navigation uses a detail pane and Escape closes modals fir
   await h.fire(h.node("settings-tab-playback"), "click");
   assert.equal(page.classList.contains("is-mobile-detail"), true);
   assert.equal(h.store.getState().settings.session.mobileDetailOpen, true);
-  const toggle = h.node<HTMLInputElement>("loudness-normalization-toggle");
-  await nextDomEventTurn();
-  toggle.checked = true;
-  await h.fire(toggle, "change");
+  h.store.actions.playbackSettings.setLoudnessMode("off");
+  await h.microtasks();
+  await selectValue(h, h.node<HTMLButtonElement>("loudness-mode-select"), "standard");
   await h.microtasks();
   h.raf();
   await h.microtasks();
   assert.equal(h.store.getState().library.session.open, true);
-  assert.equal(h.node("library-modal-title").textContent, "响度归一化");
+  assert.equal(h.node("library-modal-title").textContent, "响度平衡");
   assert.equal(h.node("library-modal").classList.contains("is-open"), true);
 
   await nextDomEventTurn();
@@ -337,7 +336,7 @@ test("about page shows version manual update checks license and notices", async 
   await nextDomEventTurn();
   await h.fire(checkButton, "click");
   assert.equal(checks(), 4);
-  assert.equal(rowDescription(updateRow), "检查更新失败，请稍后重试");
+  assert.equal(rowDescription(updateRow), "检查更新失败。可以换个网络，或打开代理后重试。");
 
   const licenseRow = rowByTitle(panel, "开源许可");
   assert.equal(rowDescription(licenseRow), "MIT License · Copyright (c) 2026 Jmiao11");

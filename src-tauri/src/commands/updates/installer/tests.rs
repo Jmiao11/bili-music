@@ -175,3 +175,29 @@ async fn a_stalled_body_without_content_length_times_out() {
     assert!(matches!(result, Err(message) if message.contains("超时")));
     server.abort();
 }
+
+#[tokio::test]
+async fn a_connection_lost_mid_download_is_a_network_error() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = app(&format!("{base}/latest.json"), PUBLIC, true);
+    let manifest =
+        json!({"version":"1.2.0", "url":format!("{base}/setup.exe"), "signature":SIGNATURE})
+            .to_string();
+    let server = tokio::spawn(async move {
+        // 先完整返回清单，再在安装包传到一半时断开。
+        for (length, body) in [(manifest.len(), manifest.as_str()), (100, "MZ")] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            stream.read(&mut [0; 4096]).await.unwrap();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {length}\r\n\r\n"
+            );
+            stream.write_all(head.as_bytes()).await.unwrap();
+            stream.write_all(body.as_bytes()).await.unwrap();
+        }
+    });
+    let result = fetch(app.handle(), "1.2.0", |_, _| {}).await;
+    assert!(matches!(result, Err(NETWORK)));
+    server.await.unwrap();
+}

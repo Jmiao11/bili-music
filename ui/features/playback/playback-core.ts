@@ -21,7 +21,7 @@ import { getApplicationStore } from "../home/home.ts";
 import { clearLibraryUnavailable, getLibrarySnapshot, markLibraryUnavailable, openLoudnessModal, renderLibraryViews } from "../library/library-ui.ts";
 import { openCurrentPagesModal } from "../pages/video-pages.ts";
 import { appendSearchDisplay, fillSearchMetadata, getSearchSnapshot, recognizeSearchBv, renderSearchResults, resetSearchForBv, runSearch, setSearchPlaybackBusy } from "../search/search.ts";
-import { getPlaybackCommands, isLoudnessNormalizationEnabled, setNormalizationGain } from "../settings/appearance.ts";
+import { getPlaybackCommands, isLoudnessEnabled, setNormalizationGain } from "../settings/appearance.ts";
 import { setPlaybackStatus } from "./playback-messages.ts";
 type PlaybackStartPage = Partial<Omit<CommandContract.VideoPage, "page" | "cid"> & Pick<CommandContract.PlaybackState, "page" | "cid">>;
 
@@ -177,6 +177,7 @@ function markRandomIndexPlayed(index: number) { getQueueActions().markPlayed(ind
 
 function stopAudioElement() {
   window.recordPlaybackDiag("stopAudioElement", String(new Error().stack ?? "").split("\n").slice(1, 5).join(" | "));
+  cancelLoudness(audio.ended);
   getRequestActions().invalidateAudio();
   audio.pause();
   audio.removeAttribute("src");
@@ -496,7 +497,7 @@ function playCurrentVideoPage(page: CommandContract.VideoPage) {
 }
 
 
-function showLoudnessNormalizationDialog() {
+function showLoudnessDialog() {
   openLoudnessModal();
 }
 
@@ -889,67 +890,93 @@ function handleAudioRecoveryError(event: Event) {
 }
 
 
-function refreshTrackLoudness() {
+function refreshTrackLoudness(fadeMs = 0) {
+  cancelLoudness();
   const queryVersion = getSessionActions().nextLoudnessQuery();
-  const requestVersion = getRequestSnapshot().requestVersion;
+  const { requestVersion, activeAudioUrl: audioUrl } = getRequestSnapshot();
   const { audioId, measuredLufs } = getApplicationStore().getState().playbackDisplay.audioQuality;
-  if (measuredLufs !== undefined && isLoudnessNormalizationEnabled()) {
-    setNormalizationGain(lufsToGain(measuredLufs), true);
+  if (measuredLufs !== undefined && isLoudnessEnabled()) {
+    setNormalizationGain(lufsToGain(measuredLufs), fadeMs);
     return;
   }
-  setNormalizationGain(1);
-  if (!isLoudnessNormalizationEnabled()) return;
+  setNormalizationGain(1, fadeMs || 250);
+  if (!isLoudnessEnabled()) return;
   const bvid = getQueueActions().activeTrack()?.bvid;
   const cid = currentVideoPage()?.cid ?? getSessionSnapshot().currentPages[0]?.cid;
-  if (!bvid || !cid) {
-    console.warn("track loudness unavailable: missing bvid/cid");
+  if (!bvid) return;
+  if (!cid) {
+    console.warn("track loudness unavailable: missing cid");
     return;
   }
-  invoke("get_track_loudness", { key: `${bvid}:${cid}`, ...(audioId !== null ? { audioId } : {}) }).then((lufs) => {
-    if (queryVersion !== getSessionSnapshot().loudnessQueryVersion || !getRequestActions().isCurrent(requestVersion)) return;
-    if (lufs === null || !Number.isFinite(lufs)) {
-      console.warn("track loudness unavailable:", `${bvid}:${cid}`);
+  const key = `${bvid}:${cid}`;
+  const current = () => queryVersion === getSessionSnapshot().loudnessQueryVersion &&
+    getRequestActions().isCurrent(requestVersion) && audioUrl === getRequestSnapshot().activeAudioUrl && isLoudnessEnabled();
+  invoke("get_track_loudness", { key, audioId }).then(async lufs => {
+    if (!current()) return;
+    if (lufs !== null && Number.isFinite(lufs)) {
+      setNormalizationGain(lufsToGain(lufs), fadeMs || 250);
+      return;
     }
-    setNormalizationGain(lufsToGain(lufs));
-  }).catch((error) => {
-    if (queryVersion !== getSessionSnapshot().loudnessQueryVersion || !getRequestActions().isCurrent(requestVersion)) return;
-    setNormalizationGain(1);
-    console.warn("get_track_loudness failed:", error);
+    // 兼容取流没有音轨 ID，无法对应测量记录，按没有响度数据播放。
+    if (!audioUrl || audioId === null) return;
+    // 源刚打开时 WebView 就可能预读整首。先接收压缩数据，稳定播放后才解码。
+    const job: LoudnessJob = { args: { audioUrl, key, audioId }, current, ready: false };
+    loudnessJob = job;
+    await invoke("analyze_track_loudness", { ...job.args, phase: "capture" });
+    if (!current()) return;
+    job.ready = true;
+    getSessionActions().setLoudnessAnalyzed(false);
+    analyzeCurrentTrackAtThreshold();
+  }).catch(error => {
+    if (current()) console.warn("track loudness unavailable:", error);
   });
 }
 
-function analyzeCurrentTrackAtThreshold() {
-  if (isAndroid()) return;
-  if (getSessionSnapshot().loudnessAnalyzedForCurrentTrack || !isLoudnessNormalizationEnabled()) return;
-  const dur = Number(audio.duration);
-  const threshold = dur > 0 ? Math.min(30, dur * 0.9) : 30;
-  if (audio.currentTime < threshold) return;
-  const bvid = getQueueActions().activeTrack()?.bvid;
-  const cid = currentVideoPage()?.cid ?? getSessionSnapshot().currentPages[0]?.cid;
-  const audioUrl = getRequestSnapshot().activeAudioUrl;
-  const { audioId, measuredLufs } = getApplicationStore().getState().playbackDisplay.audioQuality;
-  if (measuredLufs !== undefined || !bvid || !cid || !audioUrl) return;
+type LoudnessJob = {
+  args: { audioUrl: string; key: string; audioId: number };
+  current(): boolean;
+  ready: boolean;
+  reading?: Promise<boolean>;
+};
+let loudnessJob: LoudnessJob | null = null;
 
+function cancelLoudness(ended = false) {
+  if (!loudnessJob) return;
+  const { args } = loudnessJob;
+  loudnessJob = null;
+  // 自然播完由 ended 接手，保留短歌尚未解码的前缀。
+  if (ended) return;
+  invoke("analyze_track_loudness", { ...args, phase: "cancel" })
+    .catch(error => console.warn("cancel loudness failed:", error));
+}
+
+function analyzeCurrentTrackAtThreshold() {
+  const job = loudnessJob;
+  if (!job?.ready || !job.current() || getSessionSnapshot().loudnessAnalyzedForCurrentTrack) return;
+  // 恢复进度或拖动不能算作已播放。
+  let seconds = 0;
+  const played = audio.played;
+  for (let i = 0; i < played.length; i++) seconds += played.end(i) - played.start(i);
+  if (seconds < 3 || audio.currentSrc !== job.args.audioUrl) return;
   getSessionActions().setLoudnessAnalyzed(true);
-  const requestVersion = getRequestSnapshot().requestVersion;
-  const startAnalysis = () => {
-    if (!getRequestActions().isCurrent(requestVersion) || audioUrl !== getRequestSnapshot().activeAudioUrl || !isLoudnessNormalizationEnabled()) return;
-    invoke("analyze_track_loudness", { audioUrl, key: `${bvid}:${cid}`, ...(audioId !== null ? { audioId } : {}) }).then((lufs) => {
-      if (!getRequestActions().isCurrent(requestVersion) || audioUrl !== getRequestSnapshot().activeAudioUrl) return;
-      if (lufs === null || !Number.isFinite(lufs)) {
-        console.warn("track loudness analysis unavailable:", `${bvid}:${cid}`);
-        return;
-      }
-      setNormalizationGain(lufsToGain(lufs));
-    }).catch((error) => {
-      console.warn("analyze_track_loudness failed:", error);
-    });
-  };
-  if (cacheRequestPromise) {
-    void cacheRequestPromise.then(startAnalysis);
-  } else {
-    startAnalysis();
+  job.reading = readLoudness(job);
+}
+
+async function readLoudness(job: LoudnessJob) {
+  try {
+    while (job.current()) {
+      const result = await invoke("analyze_track_loudness", { ...job.args, phase: "next" });
+      if (!job.current() || !result) return false;
+      const gain = lufsToGain(result.lufs);
+      const target = getApplicationStore().getState().playbackSettings.normalizationGain;
+      // 临时值只向下调，至少相差 1 dB；完整结果再校正。
+      if (result.complete || gain <= target * 10 ** (-1 / 20)) setNormalizationGain(gain, 2000);
+      if (result.complete) return true;
+    }
+  } catch (error) {
+    if (job.current()) console.warn("analyze_track_loudness failed:", error);
   }
+  return false;
 }
 
 async function loadCurrentTrack({
@@ -1111,8 +1138,8 @@ async function loadCurrentTrack({
     getApplicationStore().actions.playbackDisplay.setTrackDuration(formatDuration(visibleTrack.durationSeconds));
     emitCurrentTrackChanged();
     (page?.cid ?? getSessionSnapshot().currentPages[0]?.cid) && window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: { bvid: video.bvid, cid: page?.cid ?? getSessionSnapshot().currentPages[0].cid } }));
-    refreshTrackLoudness();
     getRequestActions().activateAudio(requestVersion, info.audioUrl, performance.now());
+    refreshTrackLoudness();
     audio.src = info.audioUrl;
     audio.load();
     if (resumePosition !== null) {
@@ -1768,6 +1795,13 @@ audio.addEventListener("timeupdate", () => {
   }).then((result) => {
     console.debug("cache_track_audio:", result);
     if (result === "cached") window.dispatchEvent(new Event("bilibili-music-audio-cache-updated"));
+    const job = loudnessJob;
+    if ((result === "cached" || result === "already_cached") && job?.args.audioUrl === audioUrl && job.reading) {
+      // 旁路拼不全时只补读刚落盘的缓存，不重复下载。
+      void job.reading.then(complete => {
+        if (!complete && job.current()) void readLoudness(job);
+      });
+    }
   }).catch((error) => console.warn("cache_track_audio failed:", error));
   cacheRequestPromise = request;
   void request.then(() => {
@@ -1818,4 +1852,4 @@ installPlaybackCallbacks({
 }
 
 
-export { moveQueueEntry, extendRemoteQueue, ensurePlaybackStateSaved, flushPlaybackState, appendVideosToQueue, removeQueueEntries, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, setRecoveryIntent, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };
+export { moveQueueEntry, extendRemoteQueue, ensurePlaybackStateSaved, flushPlaybackState, appendVideosToQueue, removeQueueEntries, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, setRecoveryIntent, showLoudnessDialog, switchCurrentAudioQuality, updateQueueUi };

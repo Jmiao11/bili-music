@@ -109,12 +109,12 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
   }
   let preferenceInputs: readonly unknown[] = [];
   function sendPreferences(): void {
-    const { settings, library, account, playbackSettings: { normalizationEnabled: normalization } } = store.getState();
-    const inputs = [library.disabledPages, settings.collection, settings.audioQuality, normalization, account.status === "expired"];
+    const { settings, library, account, playbackSettings: { loudnessMode: loudness } } = store.getState();
+    const inputs = [library.disabledPages, settings.collection, settings.audioQuality, loudness, account.status === "expired"];
     if (inputs.every((value, i) => value === preferenceInputs[i])) return;
     preferenceInputs = inputs;
     const disabledPages = Object.fromEntries([...library.disabledPages].map(([bvid, cids]) => [bvid, [...cids]]));
-    const command = { kind: "configure" as const, disabledPages, order: settings.collection.order, limit: settings.collection.limit, quality: settings.audioQuality, normalization, accountExpired: account.status === "expired" };
+    const command = { kind: "configure" as const, disabledPages, order: settings.collection.order, limit: settings.collection.limit, quality: settings.audioQuality, loudness, accountExpired: account.status === "expired" };
     const text = JSON.stringify(command);
     if (text === sentPreferences) return;
     sentPreferences = text;

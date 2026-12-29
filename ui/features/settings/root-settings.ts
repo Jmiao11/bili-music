@@ -27,7 +27,7 @@ type SettingsCallbacks = {
   source(value: string): void; cache(enabled: boolean, maxBytes: number): void; collection(kind: "order" | "limit", value: string): void;
   lyricsSource(name: LyricsPreference, value: boolean): void;
   clearCache(): void; clearHistory(): void; exportData(): void; importData(): void; purge(): void;
-  shortcut(action: keyof CommandContract.ShortcutBindings): void; clearShortcut(action: keyof CommandContract.ShortcutBindings): void; normalization(enabled: boolean): void;
+  shortcut(action: keyof CommandContract.ShortcutBindings): void; clearShortcut(action: keyof CommandContract.ShortcutBindings): void; loudness(mode: CommandContract.LoudnessMode): void;
 };
 const settingsHandlers: Partial<SettingsCallbacks> = {};
 const settingsCallbacks = Object.freeze<SettingsCallbacks>({
@@ -51,7 +51,7 @@ const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   syncAutoSettings: (enabled, minutes) => settingsHandlers.syncAutoSettings?.(enabled, minutes),
   source: value => settingsHandlers.source?.(value), cache: (enabled, maxBytes) => settingsHandlers.cache?.(enabled, maxBytes), collection: (kind, value) => settingsHandlers.collection?.(kind, value), lyricsSource: (name, value) => settingsHandlers.lyricsSource?.(name, value), clearCache: () => settingsHandlers.clearCache?.(), clearHistory: () => settingsHandlers.clearHistory?.(),
   exportData: () => settingsHandlers.exportData?.(), importData: () => settingsHandlers.importData?.(), purge: () => settingsHandlers.purge?.(), shortcut: action => settingsHandlers.shortcut?.(action), clearShortcut: action => settingsHandlers.clearShortcut?.(action),
-  normalization: enabled => settingsHandlers.normalization?.(enabled),
+  loudness: mode => settingsHandlers.loudness?.(mode),
 });
 function installSettingsCallbacks(next: Partial<SettingsCallbacks>): void { Object.assign(settingsHandlers, next); }
 let trackColumnInitialization = () => {};

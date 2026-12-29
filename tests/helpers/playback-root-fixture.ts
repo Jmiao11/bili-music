@@ -1,4 +1,3 @@
-import {applySettingsField} from "../../ui/features/settings/components/field-directive.ts";
 import {attachSettingsControlPorts} from "./settings-controls-fixture.ts";
 import type vm from "node:vm";
 import type { createApplicationStore } from "../../ui/store/app-state.ts";
@@ -32,15 +31,13 @@ function mountPlaybackFixtureRoot(context: vm.Context, store: ReturnType<typeof 
     else if (key === "progress") target.style?.setProperty("--progress", value);
     else target[key] = value;
   }
-  let rendering = false, normalizationVersion = 0;
+  let rendering = false;
   const render = () => {
     if (rendering) return;
     rendering = true;
     try {
     const state = store.getState(), display = state.playbackDisplay, messages = projectPlaybackMessages(state.playbackMessages);
-    const normalization = node("loudnessNormalizationToggle","loudness-normalization-toggle");
-    if(normalization) applySettingsField(normalization,{checked:state.playbackSettings.normalizationEnabled,checkedVersion:state.playbackSettings.view.enabledVersion},{checkedVersion:normalizationVersion});
-    normalizationVersion = state.playbackSettings.view.enabledVersion;
+    write(node("loudnessModeSelect", "loudness-mode-select"), "value", state.playbackSettings.loudnessMode);
     if (state.playbackMessages.statusVersion) write(context.status, "textContent", messages.status);
     if (state.playbackMessages.notice.version && context.playbackNotice) {
       const notice = context.playbackNotice;

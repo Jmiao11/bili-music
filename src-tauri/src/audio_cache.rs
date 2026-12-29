@@ -157,7 +157,7 @@ impl Default for AudioCacheIndex {
             quality_memos: BTreeMap::new(),
             version: VERSION,
             max_bytes: DEFAULT_MAX_BYTES,
-            enabled: cfg!(target_os = "android"),
+            enabled: true,
             items: Vec::new(),
         }
     }
@@ -1588,7 +1588,7 @@ mod tests {
         let default = read_index_at(&path).unwrap();
         assert_eq!(default.version, VERSION);
         assert_eq!(default.max_bytes, DEFAULT_MAX_BYTES);
-        assert!(!default.enabled);
+        assert!(default.enabled);
         assert!(default.items.is_empty());
 
         let mut saved = default;
@@ -1702,6 +1702,7 @@ mod tests {
         let file_path = temp.path().join(cache_file_name(key));
         fs::write(&file_path, b"audio").unwrap();
         let index = AudioCacheIndex {
+            enabled: false,
             items: vec![item(key, 5, 1)],
             ..AudioCacheIndex::default()
         };
@@ -1927,7 +1928,7 @@ mod tests {
         assert_eq!(
             settings_at(temp.path()).unwrap(),
             AudioCacheSettings {
-                enabled: false,
+                enabled: true,
                 max_bytes: DEFAULT_MAX_BYTES,
             }
         );
@@ -2032,11 +2033,13 @@ mod tests {
     #[test]
     fn disabled_status_creates_no_audio_file() {
         let temp = TempDir::new();
+        set_settings_at(temp.path(), false, DEFAULT_MAX_BYTES).unwrap();
         assert_eq!(
             cache_status_at(temp.path(), "BV1xx411c7mD:1", None).unwrap(),
             CachePreflight::Disabled
         );
-        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
+        // 只有设置所在的索引文件。
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
     }
 
     #[test]

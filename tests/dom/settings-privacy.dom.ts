@@ -78,8 +78,7 @@ test("settings field versions preserve drafts and force requested writes before 
   await selectValue(h, order, "sequential");
   assert.equal(order.value, "sequential");
   h.store.actions.settings.restoreCollection("random","all"); assert.equal(order.value,"random");
-  const normalization=h.node<HTMLInputElement>("loudness-normalization-toggle"); normalization.checked=true;
-  h.store.actions.playbackSettings.setNormalizationEnabled(false); assert.equal(normalization.checked,false);
+  h.store.actions.playbackSettings.setLoudnessMode("light"); assert.equal(h.node<HTMLButtonElement>("loudness-mode-select").value,"light");
 });
 
 for (const outcome of ["success", "failure"] as const) test(`shortcut buttons are inert before loading and preserve ${outcome} completion behavior`, async t => {
@@ -110,14 +109,14 @@ for (const outcome of ["success", "failure"] as const) test(`shortcut buttons ar
   assert.equal(h.calls.filter(call=>call.command === "set_shortcuts").length,5);
 });
 
-test("normalization reports the first handler failure and still runs its second handler", async t => {
+test("loudness mode reports the first handler failure and still runs its second handler", async t => {
   const h=await controlsSettingsFixture({normalizationFailure:true}); t.after(h.dispose);
   const errors: unknown[]=[];
   const saved=console.error; console.error=(...args:unknown[])=>{errors.push(args);}; t.after(()=>{console.error=saved;});
   h.window.addEventListener("error",event=>{errors.push(event.error);event.preventDefault();});
-  const checkbox=h.node<HTMLInputElement>("loudness-normalization-toggle"); checkbox.checked=true;
-  await h.fire(checkbox,"change");
+  h.store.actions.playbackSettings.setLoudnessMode("off");
+  await selectValue(h, h.node<HTMLButtonElement>("loudness-mode-select"), "standard");
   assert.equal(h.node("library-modal").hidden,false);
-  assert.equal(h.node("library-modal-title").textContent,"响度归一化");
+  assert.equal(h.node("library-modal-title").textContent,"响度平衡");
   assert.ok(errors.some(error=>String(error).includes("normalization test failure")));
 });

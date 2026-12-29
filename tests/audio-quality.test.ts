@@ -74,24 +74,26 @@ test("recovery uses the active actual audio ID despite a changed global preferen
 
 test("a late loudness result for a replaced audio variant cannot change the current gain", async () => {
   const source = readFileSync(new URL("../ui/features/playback/playback-core.ts", import.meta.url), "utf8");
-  const analyze = sourceSlice(source, "ui/features/playback/playback-core.ts", "function analyzeCurrentTrackAtThreshold()", "async function loadCurrentTrack(");
-  let resolve!: (value: number) => void;
-  const result = new Promise<number>(yes => { resolve = yes; });
+  const analyze = sourceSlice(source, "ui/features/playback/playback-core.ts", "function refreshTrackLoudness(", "async function loadCurrentTrack(");
+  let resolve!: (value: { lufs: number; complete: boolean }) => void;
+  const result = new Promise<{ lufs: number; complete: boolean }>(yes => { resolve = yes; });
   const gains: number[] = [], calls: Record<string, unknown>[] = [];
   const context = createControllerContext({
     playerState: { requestVersion: 1, activeAudioUrl: "http://local/audio/old", currentIndex: 0, queue: [{ bvid: "BV1xx411c7mD" }] },
-    audio: { duration: 60, currentTime: 31 }, currentVideoPage: () => ({ cid: 42 }), cacheRequestPromise: null,
-    isLoudnessNormalizationEnabled: () => true, setNormalizationGain: (gain: number) => gains.push(gain), lufsToGain: () => 0.5,
-    invoke: (_command: string, args: Record<string, unknown>) => { calls.push(args); return result; },
+    audio: { duration: 60, currentTime: 31, currentSrc: "http://local/audio/old", played: { length: 1, start: () => 0, end: () => 31 } }, currentVideoPage: () => ({ cid: 42 }), cacheRequestPromise: null,
+    isLoudnessEnabled: () => true, setNormalizationGain: (gain: number) => gains.push(gain), lufsToGain: () => 0.5,
+    invoke: async (_command: string, args: Record<string, unknown>) => { if (args.phase !== "next") return null; calls.push(args); return result; },
     console: { warn() {} },
   });
   context.getApplicationStore().actions.playbackDisplay.setAudioQuality({ preference: "highest", audioId: 30280, isFallback: false });
   vm.runInContext(analyze, context);
-  context.analyzeCurrentTrackAtThreshold();
+  context.refreshTrackLoudness();
+  gains.length = 0;
+  for (let i = 0; i < 10; i++) await Promise.resolve();
   assert.equal(calls[0].audioId, 30280);
   context.getRequestActions().replaceAudio("http://local/audio/new", 0);
-  resolve(-12);
-  await Promise.resolve(); await Promise.resolve();
+  resolve({ lufs: -12, complete: true });
+  for (let i = 0; i < 10; i++) await Promise.resolve();
   assert.deepEqual(gains, []);
 });
 

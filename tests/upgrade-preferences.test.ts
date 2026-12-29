@@ -41,4 +41,11 @@ test("v1.1.0 local preferences restore unchanged and newer settings use defaults
   assert.equal(playback.userVolume, 0.4);
   assert.equal(parseTrackColumnWidths(read("track-columns")).uploader, 200);
   assert.deepEqual(writes, []);
+
+  // 选过的音质在各平台都保留，没选过的用平台默认值。
+  actions.restoreAudioQuality("192k"); assert.equal(state.audioQuality, "192k");
+  stored["audio-quality"] = "highest"; actions.restoreAudioQuality("192k"); assert.equal(state.audioQuality, "highest");
+  delete stored["audio-quality"]; actions.restoreAudioQuality("192k"); assert.equal(state.audioQuality, "192k");
+  actions.restoreAudioQuality(); assert.equal(state.audioQuality, "highest");
+  assert.deepEqual(writes, []);
 });

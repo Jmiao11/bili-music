@@ -112,7 +112,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15-intel]
+        # 功能分支推送只跑 Windows，合并到 master 和 PR 再跑 macOS。
+        os: ${{ fromJSON(github.event_name == 'push' && github.ref_name != github.event.repository.default_branch && '["windows-latest"]' || '["windows-latest", "macos-15-intel"]') }}
 
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1

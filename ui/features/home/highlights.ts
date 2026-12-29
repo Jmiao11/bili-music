@@ -22,7 +22,6 @@ const releases: Record<string, Release> = {
         "歌词不是每首都能匹配，少数会配错，可以手动更换。",
         "搜索还不能把繁体和简体当成同一个词。",
         "更新从 GitHub 下载，部分网络会比较慢。",
-        ...(platform === "android" ? ["部分手机为了省电，息屏一段时间后会暂停播放，需要在系统设置里允许后台活动。"] : []),
         ...(platform === "macos" ? ["安装包没有 Apple 公证，首次打开需要手动放行。"] : []),
       ] },
       { title: "先改这些", lines: [
@@ -40,7 +39,7 @@ const releases: Record<string, Release> = {
     items: [
       { scene: "mac", title: "关掉窗口，音乐继续", detail: "点菜单栏或程序坞里的图标，就能回到播放器。", platforms: ["macos"] },
       { scene: "download", title: "应用内更新", detail: "下次更新可以边听边下载，确认后再安装。", platforms: ["macos", "android"] },
-      { scene: "level", title: "响度更平稳", detail: "切歌时不再忽大忽小，可以在播放设置里关闭或调得更轻。" },
+      { scene: "level", title: "响度更平稳", detail: "减少不同歌曲之间的音量差异，可在播放设置中关闭或调得更轻。" },
       { scene: "queue", title: "长队列更流畅", detail: "队列里有上千首歌，滚动和切歌也更顺畅。", platforms: ["windows", "macos"] },
       { scene: "saved", title: "安装更新前多一步提醒", detail: "如果队列没保存好，安装版会在更新前提醒你。", platforms: ["windows"] },
     ],
