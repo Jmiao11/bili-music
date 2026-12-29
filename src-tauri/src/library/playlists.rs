@@ -141,14 +141,6 @@ impl Serialize for PlaylistsFile {
         object.serialize(serializer)
     }
 }
-pub(super) fn write_playlists(
-    guard: &crate::storage::StorageGuard,
-    path: &Path,
-    file: &PlaylistsFile,
-) -> Result<(), String> {
-    encode_playlists(guard, path, file)?;
-    super::write_json_atomic(guard, path, file)
-}
 pub(super) fn encode_playlists(
     guard: &crate::storage::StorageGuard,
     path: &Path,

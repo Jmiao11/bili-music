@@ -1,6 +1,4 @@
-use super::super::{
-    now_millis_u64, read_json_or_default, write_json_atomic, Versioned, SYNC_META_FILE, VERSION,
-};
+use super::super::{now_millis_u64, read_json_or_default, Versioned, SYNC_META_FILE, VERSION};
 use crate::storage::StorageGuard;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -268,12 +266,13 @@ pub(crate) fn commit_with_meta(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn write_sync_meta_at(
     guard: &StorageGuard,
     path: &Path,
     meta: &SyncMetaFile,
 ) -> Result<(), String> {
-    write_json_atomic(guard, path, meta)?;
+    super::super::write_json_atomic(guard, path, meta)?;
     notify_library_dirty();
     Ok(())
 }

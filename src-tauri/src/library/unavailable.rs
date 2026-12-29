@@ -1,12 +1,12 @@
-use super::favorites::{favorites_path, write_favorites, FavoritesFile};
-use super::playlists::{playlists_path, write_playlists, PlaylistsFile};
+use super::favorites::{encode_favorites, favorites_path, FavoritesFile};
+use super::playlists::{encode_playlists, playlists_path, PlaylistsFile};
 use super::sync::meta::{
-    fav_entry_key, fav_pos_key, playlist_item_key, playlist_item_pos_key, read_sync_meta_at,
-    sync_meta_path_beside, write_sync_meta_at,
+    fav_entry_key, fav_pos_key, notify_library_dirty, playlist_item_key, playlist_item_pos_key,
+    read_sync_meta_at, sync_meta_path_beside,
 };
 use super::{
     library_file_path, normalize_bvid, now_millis, read_json_or_default, write_json_atomic,
-    Versioned, UNAVAILABLE_TRACKS_FILE, VERSION,
+    Versioned, FAVORITES_FILE, PLAYLISTS_FILE, SYNC_META_FILE, UNAVAILABLE_TRACKS_FILE, VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -197,33 +197,49 @@ fn purge_unavailable_tracks_at(
         playlists.positions.remove(&item_key);
     }
 
-    let meta_path = sync_meta_path_beside(favorites_path);
-    if removed_favorites > 0 {
-        write_favorites(guard, favorites_path, &favorites)?;
-        let mut meta = read_sync_meta_at(guard, &meta_path)?;
-        let ts = meta.tick();
-        for key in favorite_victims {
-            meta.record_tombstone(fav_entry_key(&key), ts);
+    let mut files = Vec::new();
+    let changed = removed_favorites > 0 || removed_playlist_items > 0;
+    if changed {
+        let mut meta = read_sync_meta_at(guard, &sync_meta_path_beside(favorites_path))?;
+        if removed_favorites > 0 {
+            let ts = meta.tick();
+            for key in favorite_victims {
+                meta.record_tombstone(fav_entry_key(&key), ts);
+            }
+            files.push((
+                FAVORITES_FILE.into(),
+                encode_favorites(guard, favorites_path, &favorites)?,
+            ));
         }
-        write_sync_meta_at(guard, &meta_path, &meta)?;
-    }
-    if removed_playlist_items > 0 {
-        let mut meta = read_sync_meta_at(guard, &meta_path)?;
-        let ts = meta.tick();
-        for (playlist_id, key) in playlist_victims {
-            playlists.record_decision(
-                &playlist_id,
-                &key,
-                super::linked::LinkedTrackDecision::Excluded,
-                ts,
-            );
-            meta.record_tombstone(playlist_item_key(&playlist_id, &key), ts);
+        if removed_playlist_items > 0 {
+            let ts = meta.tick();
+            for (playlist_id, key) in playlist_victims {
+                playlists.record_decision(
+                    &playlist_id,
+                    &key,
+                    super::linked::LinkedTrackDecision::Excluded,
+                    ts,
+                );
+                meta.record_tombstone(playlist_item_key(&playlist_id, &key), ts);
+            }
+            files.push((
+                PLAYLISTS_FILE.into(),
+                encode_playlists(guard, playlists_path, &playlists)?,
+            ));
         }
-        write_playlists(guard, playlists_path, &playlists)?;
-        write_sync_meta_at(guard, &meta_path, &meta)?;
+        files.push((
+            SYNC_META_FILE.into(),
+            serde_json::to_vec(&meta).map_err(|_| "无法编码同步记录。")?,
+        ));
     }
-
-    write_json_atomic(guard, unavailable_path, &UnavailableTracksFile::default())?;
+    files.push((
+        UNAVAILABLE_TRACKS_FILE.into(),
+        serde_json::to_vec(&UnavailableTracksFile::default()).map_err(|_| "无法编码失效标记。")?,
+    ));
+    crate::storage::staged_commit(guard, favorites_path.parent().unwrap(), &files)?;
+    if changed {
+        notify_library_dirty();
+    }
 
     Ok(PurgeResult {
         removed_favorites,
@@ -499,7 +515,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn purge_second_write_failure_keeps_first_write_and_marks() {
+    fn purge_rolls_back_all_files_on_intermediate_or_last_write_failure() {
         use std::os::windows::fs::OpenOptionsExt;
 
         let root = std::env::temp_dir().join(format!("bili-music-purge-{}", Uuid::new_v4()));
@@ -544,29 +560,36 @@ mod tests {
             1,
         )
         .unwrap();
+        let meta_path = root.join(SYNC_META_FILE);
+        fs::write(&meta_path, r#"{"version":1,"clock":1700000000000}"#).unwrap();
+        let favorites_before = fs::read(&favorites_path).unwrap();
         let playlists_before = fs::read(&playlists_path).unwrap();
+        let meta_before = fs::read(&meta_path).unwrap();
         let marks_before = fs::read(&unavailable_path).unwrap();
-        // 允许读取，但禁止重命名，以确定性地使第二个文件的原子写入失败。
-        let held = fs::OpenOptions::new()
-            .read(true)
-            .share_mode(1)
-            .open(&playlists_path)
-            .unwrap();
-        let error = purge_unavailable_tracks_at(
-            &crate::storage::lock_storage().unwrap(),
-            &favorites_path,
-            &playlists_path,
-            &unavailable_path,
-        )
-        .unwrap_err();
-        assert!(error.contains("无法保存资料库"));
-        let favorites: FavoritesFile =
-            read_json_or_default(&crate::storage::lock_storage().unwrap(), &favorites_path)
+        // 允许读取但禁止改名，分别在第二次替换和前三份都已替换时失败。
+        for name in [PLAYLISTS_FILE, UNAVAILABLE_TRACKS_FILE] {
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(root.join(name))
                 .unwrap();
-        assert!(favorites.items.is_empty());
-        assert_eq!(fs::read(&playlists_path).unwrap(), playlists_before);
-        assert_eq!(fs::read(&unavailable_path).unwrap(), marks_before);
-        drop(held);
+            let error = purge_unavailable_tracks_at(
+                &crate::storage::lock_storage().unwrap(),
+                &favorites_path,
+                &playlists_path,
+                &unavailable_path,
+            )
+            .unwrap_err();
+            assert!(
+                error.contains(&format!("写入 {name} 失败并已回滚")),
+                "{error}"
+            );
+            assert_eq!(fs::read(&favorites_path).unwrap(), favorites_before);
+            assert_eq!(fs::read(&playlists_path).unwrap(), playlists_before);
+            assert_eq!(fs::read(&meta_path).unwrap(), meta_before);
+            assert_eq!(fs::read(&unavailable_path).unwrap(), marks_before);
+            drop(held);
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -72,6 +72,7 @@ impl Serialize for FavoritesFile {
         object.serialize(serializer)
     }
 }
+#[cfg(test)]
 pub(super) fn write_favorites(
     guard: &crate::storage::StorageGuard,
     path: &Path,
