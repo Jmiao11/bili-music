@@ -58,7 +58,9 @@ internal class UpdateApk(private val activity: Activity) {
   private fun invalid(apk: File, args: UpdateArgs): String? {
     if (apk.length() != args.size || args.digest?.let { !matchesDigest(apk, it) } == true) return "安装包内容校验失败，请重新下载。"
     val flags = PackageManager.GET_SIGNING_CERTIFICATES
-    val candidate = pm.getPackageArchiveInfo(apk.path, flags) ?: return "无法识别安装包，请重新下载。"
+    // Android 9、10 读安装包时，只有带上旧标志才会收集证书，否则 signingInfo 为空。
+    val candidate = pm.getPackageArchiveInfo(apk.path, flags or PackageManager.GET_SIGNATURES)
+      ?: return "无法识别安装包，请重新下载。"
     val current = pm.getPackageInfo(activity.packageName, flags)
     if (candidate.packageName != current.packageName) return "安装包不是这个应用的，请重新下载。"
     if (candidate.longVersionCode <= current.longVersionCode) return "安装包版本不高于当前版本，请重新检查更新。"
