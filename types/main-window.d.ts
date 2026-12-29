@@ -1,5 +1,3 @@
-declare module "*.svg?raw" { const svg: string; export default svg; }
-
 declare const __APP_VERSION__: string | undefined;
 
 interface PlaybackDiagEntry {

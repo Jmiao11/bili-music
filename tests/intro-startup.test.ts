@@ -95,7 +95,7 @@ test("跨版本按平台合并去重，区间内没有亮点不展示，计划�
   const windows = highlights("windows", "1.1.0", "2.1.0");
   assert.deepEqual(windows.map(item => item.scene), ["video", "mobile", "windows", "sync", "level"]);
   assert.deepEqual(highlights("windows", null, "2.1.0"), windows);
-  assert.deepEqual(highlights("macos", "1.1.0", "2.1.0").map(item => item.scene), ["video", "mobile", "sync", "layout", "level"]);
+  assert.deepEqual(highlights("macos", "1.1.0", "2.1.0").map(item => item.scene), ["video", "mobile", "sync", "mac", "level"]);
   assert.deepEqual(highlights("macos", "2.0.0", "2.1.0").map(item => item.scene), ["mac", "download", "level", "queue"]);
   assert.deepEqual(highlights("android", "2.0.0", "2.1.0").map(item => item.scene), ["download", "level"]);
   assert.deepEqual(highlights("android", "2.1.0", "2.1.1"), []);

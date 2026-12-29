@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 680" width="1920" height="680" fill="none"><title>Bili Music：音乐，不止于屏幕</title>
+<svg id="welcome" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 680" width="1920" height="680" fill="none"><title>Bili Music：音乐，不止于屏幕</title>
 <style>
+#welcome:target > g > path:nth-last-child(-n+2){display:none}
 .sp{transform-origin:1376px 350px;animation:s 14s ease-in-out infinite}@keyframes s{0%,100%{transform:rotate(-9deg)}50%{transform:rotate(11deg)}}
 .wv{stroke:#ff85a4;transform-origin:1376px 350px;animation:w 6s cubic-bezier(.2,.6,.4,1) infinite}@keyframes w{0%{transform:scale(1);opacity:0.6;stroke-width:3}100%{transform:scale(1.85);opacity:0;stroke-width:.6}}
 .ey{opacity:0;animation:e 5.6s step-end infinite}@keyframes e{0%{opacity:0}70%{opacity:1}72.4%{opacity:0}76%{opacity:1}78%{opacity:0}}

@@ -70,16 +70,21 @@ function highlights(platform: Platform, from: string | null, version = APP_VERSI
   // 按编写顺序保留前四条，跨版时给响度平衡留一个位置。
   const level = unique.get("level");
   if (unique.size > 5 && level) {
+    if (platform === "macos" && unique.has("mac")) unique.delete("layout");
     unique.delete("level");
     return [...unique.values()].slice(0, 4).concat(level);
   }
   return [...unique.values()].slice(0, 5);
 }
 
-const tips = [
+const tips = (platform: Platform) => [
   { icon: "search", detail: "搜歌名，或粘贴 BV 号直接播放。" },
   { icon: "lyrics", detail: "看滚动歌词，或看视频和弹幕。" },
   { icon: "navPlaylists", detail: "把喜欢的歌和合集收进歌单。" },
+  { icon: "settingsSync", detail: "用 WebDAV 在手机和电脑间同步收藏、歌单和听歌记录。" },
+  platform === "android"
+    ? { icon: "volume", detail: "锁屏也能听，还能从通知栏切歌。" } as const
+    : { icon: "miniPlayer", detail: "用迷你窗和全局快捷键控制播放。" } as const,
 ] as const;
 
 export { compare, hasHighlights, highlights, introPlatform, releases, tips };
