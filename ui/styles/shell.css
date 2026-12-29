@@ -140,28 +140,16 @@
 
 .sidebar-foot {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 2px;
   padding-top: 6px;
 }
-#sidebar-sync-status {
-  grid-column: 1 / -1;
-  justify-self: start;
-  max-width: 100%;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 var(--ds-space-2);
-  border-radius: var(--ds-radius-xs);
-  background: transparent;
-  color: var(--ds-text-3);
-  font-size: var(--ds-font-micro);
-}
-#sidebar-sync-status .ui-icon { flex: none; }
-#sidebar-sync-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#sidebar-sync-status:not(:disabled):hover { background: var(--ds-hover); color: var(--ds-text); }
+.sidebar-foot #sidebar-toggle { width: var(--ds-hit); justify-content: center; padding: 0; border-radius: var(--ds-radius-pill); }
+#sidebar-sync-status:disabled { opacity: 1; pointer-events: auto; }
+:root:not([data-touch]) #sidebar-sync-status[data-status="syncing"] { color: var(--ds-ink); }
+:root:not([data-touch]) #sidebar-sync-status:is([data-status="error"], [data-status="paused_auth"]) { color: var(--ds-danger); }
+:root:not([data-touch]) #sidebar-account-button:last-child { grid-column: 1 / -1; }
 #sidebar-account-button {
   min-width: 0;
   height: var(--ds-control-md);
@@ -187,9 +175,6 @@
 }
 .sidebar-account-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-account-vip-dot { flex: none; width: 6px; height: 6px; border-radius: var(--ds-radius-pill); background: var(--ds-accent); }
-/* 设置和收起只留图标，文字给读屏和手机端用。 */
-#sidebar .sidebar-foot .nav-item { width: 32px; justify-content: center; padding: 0; border-radius: var(--ds-radius-pill); }
-#sidebar .sidebar-foot .nav-item > span { display: none; }
 
 :root[data-sidebar-collapsed="true"] #sidebar :is(.brand > span:last-child, .nav-item > span, .nav-group-label, .sidebar-account-name) { display: none; }
 :root[data-sidebar-collapsed="true"] #sidebar :is(.brand, .nav-item) { justify-content: center; padding-inline: 0; }
@@ -207,7 +192,13 @@
   cursor: ew-resize;
   touch-action: none;
 }
-#sidebar-resize:is(:hover, :focus-visible), :root[data-sidebar-dragging="true"] #sidebar-resize { background: var(--ds-field-line); outline: 0; }
+#sidebar-resize:is(:hover, :focus-visible)::after, :root[data-sidebar-dragging="true"] #sidebar-resize::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1px;
+  background: var(--ds-ink);
+}
 :root[data-sidebar-dragging="true"], :root[data-sidebar-dragging="true"] * { cursor: ew-resize; user-select: none; }
 
 /* ---- 播放栏：底色只比窗口亮一点，封面的颜色从左侧晕开 ---- */

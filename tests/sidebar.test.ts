@@ -5,13 +5,13 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 const source = readFileSync(path.join(import.meta.dirname, "../ui/app/sidebar.ts"), "utf8");
-const logic = vm.createContext({});
+const logic = vm.createContext({ isTouch: () => false });
 vm.runInContext(source, logic);
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
-const defaults = { width: 220, collapsed: false };
+const defaults = { width: 188, collapsed: false };
 const key = "bilibili-music.sidebar";
 
-test("invalid or missing persisted sidebar settings restore 220px expanded", () => {
+test("invalid or missing persisted sidebar settings restore 188px expanded", () => {
   const invalid = [null, undefined, "", "{", "null", "true", "260", "[]", "{}",
     '{"width":260}', '{"collapsed":true}', '{"width":"260","collapsed":false}',
     '{"width":260,"collapsed":"false"}', '{"width":72,"collapsed":true}',
@@ -21,8 +21,14 @@ test("invalid or missing persisted sidebar settings restore 220px expanded", () 
   assert.deepEqual(plain(logic.readSidebarState({ getItem() { throw Error("blocked"); } })), defaults);
 });
 
+test("tablets keep the existing 220px default", () => {
+  const tablet = vm.createContext({ isTouch: () => true });
+  vm.runInContext(source, tablet);
+  assert.deepEqual(plain(tablet.parseSidebarState(null)), { width: 220, collapsed: false });
+});
+
 test("both states and fractional widths round-trip at the valid boundaries", () => {
-  for (const width of [150, 200, 224, 260, 287.125, 320]) {
+  for (const width of [150, 200, 220, 224, 260, 287.125, 320]) {
     for (const collapsed of [false, true]) {
       const state = { width, collapsed };
       assert.deepEqual(plain(logic.parseSidebarState(JSON.stringify(state))), state);
@@ -108,7 +114,7 @@ function setup(saved?: string | null, faults: { access?: boolean; read?: boolean
       },
     };
   } });
-  vm.runInNewContext(source + "\ninitializeSidebar();", {setSidebarPresentation:(width:number,collapsed:boolean)=>{const label=collapsed ? "展开侧栏" : "收起侧栏";toggle.title=label;toggle.setAttribute("aria-label",label);toggle.setAttribute("aria-expanded",String(!collapsed));text.textContent=label;handle.setAttribute("aria-valuenow",String(width));handle.setAttribute("aria-valuetext",collapsed ? "已折叠，按右方向键展开" : `${width} 像素`);}, document, window, console: { warn: (...args: unknown[]) => warnings.push(args) } });
+  vm.runInNewContext(source + "\ninitializeSidebar();", {isTouch: () => false, setSidebarPresentation:(width:number,collapsed:boolean)=>{const label=collapsed ? "展开侧栏" : "收起侧栏";toggle.title=label;toggle.setAttribute("aria-label",label);toggle.setAttribute("aria-expanded",String(!collapsed));text.textContent=label;handle.setAttribute("aria-valuenow",String(width));handle.setAttribute("aria-valuetext",collapsed ? "已折叠，按右方向键展开" : `${width} 像素`);}, document, window, console: { warn: (...args: unknown[]) => warnings.push(args) } });
   const beforeMount = { width: root.style["--sidebar-width"], collapsed: root.dataset.sidebarCollapsed };
   document.emit("DOMContentLoaded");
   return { root, toggle, handle, window, stored, writes, warnings, beforeMount };
@@ -130,7 +136,7 @@ test("restore before shell mount, toggle remembers width, and persistence surviv
 });
 
 test("a captured drag collapses and expands without rebasing or per-move storage writes", () => {
-  const app = setup();
+  const app = setup('{"width":220,"collapsed":false}');
   const pointer = { pointerId: 1, isPrimary: true, button: 0 };
   app.handle.emit("pointerdown", { ...pointer, clientX: 234 });
   app.handle.emit("pointermove", { ...pointer, clientX: 155 });
@@ -168,7 +174,7 @@ test("a new drag from collapsed width reopens; cancel, capture loss and blur rel
 
 test("keyboard controls cross both thresholds and expose the visible width", () => {
   const app = setup();
-  for (const [key, width] of [["Home", 72], ["ArrowRight", 220], ["ArrowLeft", 212], ["End", 320], ["Enter", 72], [" ", 320]]) {
+  for (const [key, width] of [["Home", 72], ["ArrowRight", 188], ["ArrowLeft", 180], ["End", 320], ["Enter", 72], [" ", 320]]) {
     app.handle.emit("keydown", { key });
     assert.equal(app.root.style["--sidebar-width"], `${width}px`);
     assert.equal(app.handle.attributes["aria-valuenow"], String(width));
@@ -178,7 +184,7 @@ test("keyboard controls cross both thresholds and expose the visible width", () 
 test("storage access, read and write failures preserve working session controls", () => {
   for (const faults of [{ access: true }, { read: true }, { write: true }]) {
     const app = setup(undefined, faults);
-    assert.deepEqual(app.beforeMount, { width: "220px", collapsed: "false" });
+    assert.deepEqual(app.beforeMount, { width: "188px", collapsed: "false" });
     assert.doesNotThrow(() => app.toggle.emit("click"));
     assert.equal(app.root.style["--sidebar-width"], "72px");
     if (faults.access || faults.write) assert.equal(app.warnings.length, 1);

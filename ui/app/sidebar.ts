@@ -1,7 +1,7 @@
 import {setSidebarPresentation} from "./shell-stages.ts";
+import { isTouch } from "../platform/viewport.ts";
 type SidebarState = { width: number; collapsed: boolean };
 const SIDEBAR_KEY = "bilibili-music.sidebar";
-const SIDEBAR_DEFAULT = 220;
 const SIDEBAR_MIN = 150;
 const SIDEBAR_COLLAPSE = 120;
 const SIDEBAR_MAX = 320;
@@ -13,7 +13,7 @@ function toggleSidebarPanel(): void {
 }
 
 function sidebarDefaultState() {
-  return { width: SIDEBAR_DEFAULT, collapsed: false };
+  return { width: isTouch() ? 220 : 188, collapsed: false };
 }
 
 function parseSidebarState(value: string | null): SidebarState {

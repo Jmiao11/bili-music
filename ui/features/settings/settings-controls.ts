@@ -53,10 +53,11 @@ function createSettingsControlsProjection() {
     if (cache.clearDisabled !== null && cache.clearDisabled !== before?.cache.clearDisabled) write("clearAudioCacheButton", { disabled: cache.clearDisabled });
     const ai = view.ai;
     if (ai.fieldsVersion && ai.fieldsVersion !== before?.ai.fieldsVersion) { write("aiBaseUrlInput", { value: state.ai.baseUrl }); write("aiModelInput", { value: state.ai.model }); }
+    else if (ai.urlVersion && ai.urlVersion !== before?.ai.urlVersion) write("aiBaseUrlInput", { value: state.ai.baseUrl });
     if (ai.text !== null && ai.text !== before?.ai.text) write("aiConfigStatus", { text: ai.text });
     if (ai.saveDisabled !== null && ai.saveDisabled !== before?.ai.saveDisabled) write("saveAiConfigButton", { disabled: ai.saveDisabled });
     if (ai.testDisabled !== null && ai.testDisabled !== before?.ai.testDisabled) write("testAiConnectionButton", { disabled: ai.testDisabled });
-    if (ai.placeholderVersion && ai.placeholderVersion !== before?.ai.placeholderVersion) write("aiBaseUrlInput", {placeholder:state.ai.apiFormat === "anthropic-messages" ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1"});
+    if (state.ai.apiFormat !== previous?.ai.apiFormat) write("aiBaseUrlInput", { placeholder: state.ai.apiFormat === "anthropic-messages" ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1" });
     const sync = view.sync;
     if (sync.fieldsVersion && sync.fieldsVersion !== before?.sync.fieldsVersion) {
       write("syncUrlInput", { value: state.sync.url });

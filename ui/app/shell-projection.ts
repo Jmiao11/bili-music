@@ -25,7 +25,7 @@ function createShellProjection() {
     linkPaused: false,
     playlistSourceFeedback: null as { readonly text: string; readonly fallback: boolean; readonly version: number } | null,
     libraryTitle:"加入歌单",librarySubtitle:"选择一个歌单，或新建后加入。",libraryStatus:"",appearanceStatus:null as ApplicationSnapshot["settings"]["view"]["notice"],purgeBusy:false,pagesTitle:"选择分P",pagesSub:"",pagesStatus:"",restoreHidden:true,restoreDisabled:false,restoreText:"全部恢复",
-    currentView:"home", sync: { configured: false, text: "", busy: false }};
+    currentView:"home", sync: { configured: false, text: "", busy: false, status: "unconfigured" as CommandContract.SyncScheduleStatus }};
   return (snapshot:ApplicationSnapshot, now: number, libraryFilter: ReturnType<typeof readLibraryFilter>) => {
     const {home,search,library,pages,settings}=snapshot;
     const latestGuestFetchedAt = [home.feed.ranking.fetchedAt, home.feed.newSongs.fetchedAt, home.feed.forYou.fetchedAt]
@@ -88,15 +88,16 @@ function createShellProjection() {
     if(library.view.purgeStatus !== null && library.view.purgeStatus !== previous?.library.view.purgeStatus) view.appearanceStatus=library.view.purgeStatus;
     if(library.view.purgeBusy !== null) view.purgeBusy=library.view.purgeBusy;
     if (settings.sync !== previous?.settings.sync) {
-      const { configured, status, request, lastSyncedAt } = settings.sync;
+      const { configured, request, lastSyncedAt } = settings.sync;
+      const status = request === "syncing" ? "syncing" : settings.sync.status;
       const labels: Record<CommandContract.SyncScheduleStatus, string> = {
         unconfigured: "", synced: `已同步 · ${formatLocalTime(lastSyncedAt)}`, syncing: "同步中…",
         dirty: "有未同步的修改", error: "同步失败 · 点击重试", paused_auth: "自动同步已暂停（账号或密码错误）"
       };
-      const text = request === "syncing" ? labels.syncing : labels[status];
+      const text = labels[status];
       const busy = request !== "idle" || status === "syncing";
-      if (configured !== view.sync.configured || text !== view.sync.text || busy !== view.sync.busy) {
-        view.sync = { configured, text, busy };
+      if (configured !== view.sync.configured || text !== view.sync.text || busy !== view.sync.busy || status !== view.sync.status) {
+        view.sync = { configured, text, busy, status };
       }
     }
     if(pages.modal && pages.modal !== previous?.pages.modal) {

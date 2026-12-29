@@ -197,6 +197,22 @@ impl Default for AiConfig {
 }
 
 impl AiConfig {
+    fn update_endpoint(&mut self, base_url: String, api_key: &str) -> Result<bool, String> {
+        let api_key = api_key.trim();
+        if api_key.is_empty()
+            && !self.api_key.is_empty()
+            && protocol::endpoint_host(&base_url)? != protocol::endpoint_host(&self.base_url)?
+        {
+            return Err("接口地址的域名已更改，请重新填写 API Key。".to_owned());
+        }
+        self.base_url = base_url;
+        let key_changed = !api_key.is_empty() && api_key != self.api_key;
+        if key_changed {
+            self.api_key = api_key.to_owned();
+        }
+        Ok(key_changed)
+    }
+
     fn view(&self) -> AiConfigView {
         AiConfigView {
             api_format: self.api_format.as_str().to_owned(),
@@ -280,14 +296,9 @@ pub fn set_ai_config(
     let base_url = normalize_required("base_url", &base_url)?;
     let model = normalize_required("model", &model)?;
     let mut config = read_ai_config(guard)?;
+    let key_changed = config.update_endpoint(base_url, &api_key)?;
     config.api_format = api_format;
-    config.base_url = base_url;
     config.model = model;
-    let api_key = api_key.trim();
-    let key_changed = !api_key.is_empty() && api_key != config.api_key;
-    if key_changed {
-        config.api_key = api_key.to_owned();
-    }
     write_ai_config(guard, &ai_config_path(guard)?, &config)?;
     if key_changed {
         invalidate_recommendations(guard);
@@ -302,44 +313,29 @@ pub async fn test_ai_connection(
     model: Option<String>,
     api_key: Option<String>,
 ) -> Result<AiConnectionTestResult, String> {
-    let stored = read_ai_config(&crate::storage::lock_storage()?)?;
-    let api_format = match api_format
+    let mut config = read_ai_config(&crate::storage::lock_storage()?)?;
+    if let Some(format) = api_format
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        Some(value) => ApiFormat::parse(value)?,
-        None => stored.api_format,
-    };
-    let api_key = api_key.unwrap_or_default().trim().to_owned();
-    let api_key = if api_key.is_empty() {
-        if stored.api_key.is_empty() {
-            return Ok(AiConnectionTestResult {
-                ok: false,
-                message: "请先填写 API key。".to_owned(),
-            });
-        }
-        stored.api_key.clone()
-    } else {
-        api_key
-    };
-    let base_url = non_empty_or_stored(base_url, &stored.base_url);
-    let model = non_empty_or_stored(model, &stored.model);
-
-    if base_url.is_empty() || model.is_empty() {
+        config.api_format = ApiFormat::parse(format)?;
+    }
+    let base_url = non_empty_or_stored(base_url, &config.base_url);
+    config.update_endpoint(base_url, &api_key.unwrap_or_default())?;
+    config.model = non_empty_or_stored(model, &config.model);
+    if config.api_key.is_empty() {
+        return Ok(AiConnectionTestResult {
+            ok: false,
+            message: "请先填写 API Key。".to_owned(),
+        });
+    }
+    if !config.is_configured() {
         return Ok(AiConnectionTestResult {
             ok: false,
             message: "AI 配置不完整。".to_owned(),
         });
     }
-
-    let config = AiConfig {
-        version: VERSION,
-        api_format,
-        base_url,
-        model,
-        api_key,
-    };
     let messages = vec![ChatMessage {
         role: "user",
         content: "ping".to_owned(),
@@ -421,6 +417,15 @@ async fn chat_completion_with_purpose(
         client_builder = client_builder
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never());
+    } else {
+        // 自定义的 x-api-key 也不能随重定向发往其他主机。
+        client_builder = client_builder.redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous()[0].origin() != attempt.url().origin() {
+                attempt.stop()
+            } else {
+                reqwest::redirect::Policy::default().redirect(attempt)
+            }
+        }));
     }
     let client = client_builder.build().map_err(|error| {
         format!(
@@ -475,15 +480,7 @@ async fn chat_completion_with_purpose(
             }
             RequestPurpose::Default => {}
         }
-        // 把服务端返回的真实错误体和请求端点打到终端，否则无法定位网关路径/参数问题。
-        let snippet = safe_error(&response_snippet(&body_text), &config.api_key);
-        eprintln!(
-            "[ai] {} 请求 {} 返回 HTTP {}：{}",
-            config.api_format.as_str(),
-            built.endpoint,
-            status.as_u16(),
-            snippet
-        );
+        let snippet = response_snippet(&safe_error(&body_text, &config.api_key));
         return Err(format!("HTTP {}：{}", status.as_u16(), snippet));
     }
     let body: serde_json::Value = serde_json::from_str(&body_text).map_err(|error| {
@@ -496,12 +493,6 @@ async fn chat_completion_with_purpose(
             }
             RequestPurpose::Default => {}
         }
-        let snippet = response_snippet(&body_text);
-        eprintln!(
-            "[ai] {} 响应不是有效 JSON：{}",
-            config.api_format.as_str(),
-            safe_error(&snippet, &config.api_key)
-        );
         ai_request_error(
             false,
             &error.to_string(),
@@ -536,15 +527,6 @@ async fn chat_completion_with_purpose(
                 }
                 RequestPurpose::Default => {}
             }
-            // 按所选规范没提取到文本时，打印端点、模型和原始响应体，定位网关路由/模型/参数问题。
-            let snippet = safe_error(&response_snippet(&body_text), &config.api_key);
-            eprintln!(
-                "[ai] {} 请求 {}（model={}）响应缺少 content，原始响应：{}",
-                config.api_format.as_str(),
-                built.endpoint,
-                config.model,
-                snippet
-            );
             if let Some(reason) = output_truncated_reason(config.api_format, &body) {
                 return Err(safe_error(
                     &format!("模型输出被 max tokens 截断（{reason}），推理模型思考占用了全部输出额度；请换非推理模型或重试。"),
@@ -553,7 +535,8 @@ async fn chat_completion_with_purpose(
             }
             Err(format!(
                 "响应缺少 content（model={}，原始响应片段：{}）",
-                config.model, snippet
+                safe_error(&config.model, &config.api_key),
+                response_snippet(&safe_error(&body_text, &config.api_key))
             ))
         }
     }
@@ -1041,6 +1024,31 @@ mod tests {
     }
 
     #[test]
+    fn changing_ai_hosts_requires_a_fresh_key_before_testing_or_saving() {
+        let mut config = chat_config(ApiFormat::AnthropicMessages, "api.example.test/v1/");
+        assert!(!config
+            .update_endpoint("https://API.example.test/custom".into(), "")
+            .unwrap());
+        let original = config.clone();
+        for base in [
+            "https://api.example.test.invalid/v1",
+            "https://api.example.test@other.test/v1",
+            "http://[invalid",
+        ] {
+            assert!(config
+                .update_endpoint(base.into(), "   ")
+                .unwrap_err()
+                .contains("重新填写 API Key"));
+            assert_eq!(config, original);
+        }
+        assert!(config
+            .update_endpoint("https://other.test/v1".into(), "fresh-key")
+            .unwrap());
+        assert_eq!(config.api_key, "fresh-key");
+        assert_eq!(config.base_url, "https://other.test/v1");
+    }
+
+    #[test]
     fn config_view_never_contains_plain_api_key() {
         let config = AiConfig {
             version: VERSION,
@@ -1274,6 +1282,20 @@ mod tests {
             .unwrap();
             assert_eq!(result, "pong");
         }
+    }
+
+    #[test]
+    fn ai_connection_test_does_not_forward_credentials_on_cross_origin_redirect() {
+        let base = spawn_mock_server("307 Temporary Redirect\r\nLocation: http://127.0.0.1:1", "");
+        let config = chat_config(ApiFormat::AnthropicMessages, &base);
+        let error = tauri::async_runtime::block_on(chat_completion_with_config(
+            &config,
+            Vec::new(),
+            512,
+            10,
+        ))
+        .unwrap_err();
+        assert!(error.contains("307"));
     }
 
     #[test]

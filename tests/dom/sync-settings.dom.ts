@@ -184,8 +184,9 @@ test("configured startup renders sidebar states, guards manual retries, and show
   const status = h.node<HTMLButtonElement>("sidebar-sync-status");
   const time = new Date(connectedSync.lastSyncedAt!).toTimeString().slice(0, 5);
   assert.equal(status.parentElement?.className, "sidebar-foot");
-  assert.equal(status.nextElementSibling?.id, "sidebar-account-button");
-  assert.equal(status.textContent?.trim(), `已同步 · ${time}`);
+  assert.equal(status.previousElementSibling?.id, "sidebar-account-button");
+  assert.equal(status.textContent?.trim(), "");
+  assert.equal(status.title, `已同步 · ${time}`);
   assert.equal(h.doc.querySelector("#view-home #sidebar-sync-status"), null);
 
   const receiveStatus = h.ipcListeners.get("sync-status-changed")!;
@@ -201,7 +202,10 @@ test("configured startup renders sidebar states, guards manual retries, and show
     ["error", "同步失败 · 点击重试"],
   ] as const) {
     push(state, null);
-    assert.equal(status.textContent?.trim(), label);
+    assert.equal(status.textContent?.trim(), "");
+    assert.equal(status.title, label);
+    assert.equal(status.getAttribute("aria-label"), label);
+    assert.equal(status.dataset.status, state);
     assert.equal(status.disabled, state === "syncing");
     if (state === "syncing") {
       await h.fire(status, "click");
@@ -222,13 +226,14 @@ test("configured startup renders sidebar states, guards manual retries, and show
     command === "get_sync_config" || command === "get_sync_status" ? connectedSync : settingsReply(command, args));
   await h.fire(status, "click");
   assert.equal(status.disabled, true);
-  assert.equal(status.textContent?.trim(), "同步中…");
+  assert.equal(status.title, "同步中…");
+  assert.equal(status.dataset.status, "syncing");
   await h.fire(status, "click");
   assert.equal(h.calls.filter(call => call.command === "sync_now").length, 1);
   manual.resolve({ downloaded: false, uploaded: true, favorites: 0, playlists: 0, history: 0, lastSyncedAt: connectedSync.lastSyncedAt });
   await h.microtasks();
   assert.equal(status.disabled, false);
-  assert.equal(status.textContent?.trim(), `已同步 · ${time}`);
+  assert.equal(status.title, `已同步 · ${time}`);
   assert.equal(h.platform.some(entry => entry.operation === "tauri.listen" && String(entry.detail).startsWith("sync-")), false);
 
   assert.equal(h.node("sync-exit-notice"), null);

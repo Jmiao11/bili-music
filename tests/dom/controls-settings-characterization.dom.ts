@@ -192,6 +192,74 @@ test("设置提示按结果计时，后来的失败保留到下次操作，重�
   await h.advance(10000); assert.equal(status(), "请重新打开应用");
 });
 
+test("AI 服务商仅显示支持的规范，切换规范时同步地址和请求预览", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose);
+  h.reply(async command => command === "get_ai_config" ? { apiFormat: "openai-chat-completions", baseUrl: "", model: "", hasKey: false, keyHint: null } : settingsReply(command));
+  await h.open();
+  await h.fire(h.node("settings-tab-ai"), "click");
+  const provider = h.node<HTMLButtonElement>("ai-provider-select"), format = h.node<HTMLButtonElement>("ai-api-format-select");
+  const url = h.node<HTMLInputElement>("ai-base-url-input"), model = h.node<HTMLInputElement>("ai-model-input");
+  assert.equal(h.node("ai-endpoint"), null);
+  assert.equal(h.node<HTMLInputElement>("ai-api-key-input").placeholder, "粘贴服务商提供的 API Key");
+  assert.equal(model.value, "");
+  model.value = "custom-model";
+  const chat = "openai-chat-completions", responses = "openai-responses", messages = "anthropic-messages";
+  for (const [name, cases] of [
+    ["openai", [[chat, "api.openai.com/v1/chat/completions"], [responses, "api.openai.com/v1/responses"]]],
+    ["deepseek", [[chat, "api.deepseek.com/chat/completions"], [responses, "api.deepseek.com/responses"], [messages, "api.deepseek.com/anthropic/v1/messages"]]],
+    ["zhipu", [[chat, "open.bigmodel.cn/api/paas/v4/chat/completions"], [responses, "open.bigmodel.cn/api/v1/responses"], [messages, "open.bigmodel.cn/api/anthropic/v1/messages"]]],
+    ["bailian", [[chat, "dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"], [responses, "dashscope.aliyuncs.com/compatible-mode/v1/responses"], [messages, "dashscope.aliyuncs.com/apps/anthropic/v1/messages"]]],
+    ["anthropic", [[messages, "api.anthropic.com/v1/messages"]]],
+  ] as const) {
+    await selectValue(h, provider, name);
+    assert.equal(format.value, cases[0][0]);
+    const list = await openSelect(h, format);
+    assert.deepEqual([...list.querySelectorAll<HTMLElement>("[role=option]")].map(option => option.dataset.value), cases.map(entry => entry[0]));
+    await selectKey(h, list, "Escape");
+    for (const [value, expected] of cases) {
+      if (format.value !== value) await selectValue(h, format, value);
+      assert.equal(provider.value, name);
+      assert.equal(url.value, "https://" + expected.replace(/\/(chat\/completions|responses|messages)$/, ""));
+      assert.equal(h.node("ai-endpoint").textContent, "实际请求：https://" + expected);
+      assert.equal(model.value, "custom-model");
+    }
+  }
+  await selectValue(h, provider, "other");
+  assert.equal(url.value, "");
+  assert.equal(h.node("ai-endpoint"), null);
+  await nextDomEventTurn();
+  await h.input("ai-base-url-input", "local.test:456/path///");
+  await selectValue(h, format, responses);
+  assert.equal(url.value, "local.test:456/path///");
+  assert.equal(h.node("ai-endpoint").textContent, "实际请求：https://local.test:456/path/responses");
+});
+
+test("AI 打开旧地址原样保留，手改后换规范不覆盖，换域名必须重新填 Key", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose);
+  const baseUrl = "open.bigmodel.cn/api/paas/v4/";
+  h.reply(async command => command === "get_ai_config" ? { apiFormat: "openai-chat-completions", baseUrl, model: "custom", hasKey: true, keyHint: "••••1234" } : settingsReply(command));
+  await h.open();
+  const provider = h.node<HTMLButtonElement>("ai-provider-select"), url = h.node<HTMLInputElement>("ai-base-url-input");
+  assert.equal(provider.value, "zhipu");
+  assert.equal(url.value, baseUrl);
+  assert.equal(h.node<HTMLInputElement>("ai-api-key-input").placeholder, "留空则不修改");
+  await nextDomEventTurn();
+  await h.input("ai-base-url-input", "http://custom.test/v3/");
+  assert.equal(provider.value, "other");
+  await selectValue(h, h.node<HTMLButtonElement>("ai-api-format-select"), "openai-responses");
+  assert.equal(url.value, "http://custom.test/v3/");
+  assert.equal(h.node("ai-endpoint").textContent, "实际请求：http://custom.test/v3/responses");
+  for (const button of ["test-ai-connection-button", "save-ai-config-button"]) {
+    await h.fire(h.node(button), "click");
+    assert.match(h.node("ai-config-status").textContent!, /重新填写 API Key/);
+  }
+  assert.equal(h.calls.filter(call => ["test_ai_connection", "set_ai_config"].includes(call.command)).length, 0);
+  await nextDomEventTurn();
+  await h.input("ai-base-url-input", "https://OPEN.bigmodel.cn/other");
+  await h.fire(h.node("test-ai-connection-button"), "click");
+  assert.equal(h.calls.filter(call => call.command === "test_ai_connection").length, 1);
+});
+
 test("controls real DOM AI restore test save and format preserve draft and key clearing timing", async t => {
   const h = await controlsSettingsFixture(); t.after(h.dispose); await h.open();
   assert.equal(h.node("ai-config-status").textContent, "API Key 已配置（••••1234）");

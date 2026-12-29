@@ -742,7 +742,7 @@
                               "class": "settings-nav-sub ds-caption"
                             },
                             "children": [
-                              "大模型接口与 API Key 配置"
+                              "按你的描述推荐歌曲。需要自己的 API Key，费用由服务商收取。"
                             ]
                           }
                         ]
@@ -3378,6 +3378,159 @@
                                         "tag": "label",
                                         "attributes": {
                                           "class": "ds-field",
+                                          "for": "ai-provider-select"
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "span",
+                                            "attributes": {
+                                              "class": "ds-label"
+                                            },
+                                            "children": [
+                                              "服务商"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "button",
+                                            "attributes": {
+                                              "aria-autocomplete": "none",
+                                              "aria-expanded": "false",
+                                              "aria-required": "false",
+                                              "class": "ds-select ds-body",
+                                              "data-state": "closed",
+                                              "dir": "ltr",
+                                              "id": "ai-provider-select",
+                                              "role": "combobox",
+                                              "type": "button"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "span",
+                                                "attributes": {
+                                                  "class": "ds-select-value",
+                                                  "style": "pointer-events: none;"
+                                                },
+                                                "children": [
+                                                  "其他"
+                                                ]
+                                              },
+                                              {
+                                                "tag": "svg",
+                                                "attributes": {
+                                                  "aria-hidden": "true",
+                                                  "class": "ui-icon ui-icon--sm",
+                                                  "fill": "none",
+                                                  "focusable": "false",
+                                                  "stroke": "currentColor",
+                                                  "stroke-linecap": "round",
+                                                  "stroke-linejoin": "round",
+                                                  "stroke-width": "2",
+                                                  "viewBox": "0 0 24 24"
+                                                },
+                                                "children": [
+                                                  {
+                                                    "tag": "path",
+                                                    "attributes": {
+                                                      "d": "m6 9 6 6 6-6"
+                                                    },
+                                                    "children": []
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "tag": "label",
+                                        "attributes": {
+                                          "class": "ds-field",
+                                          "for": "ai-model-input"
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "span",
+                                            "attributes": {
+                                              "class": "ds-label"
+                                            },
+                                            "children": [
+                                              "模型"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "span",
+                                            "attributes": {
+                                              "class": "ds-input ds-body"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "input",
+                                                "attributes": {
+                                                  "autocomplete": "off",
+                                                  "id": "ai-model-input",
+                                                  "placeholder": "填写服务商提供的模型名",
+                                                  "spellcheck": "false",
+                                                  "type": "text"
+                                                },
+                                                "value": "",
+                                                "checked": false,
+                                                "children": []
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "tag": "label",
+                                        "attributes": {
+                                          "class": "ds-field ds-field--wide",
+                                          "for": "ai-api-key-input"
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "span",
+                                            "attributes": {
+                                              "class": "ds-label"
+                                            },
+                                            "children": [
+                                              "API Key"
+                                            ]
+                                          },
+                                          {
+                                            "tag": "span",
+                                            "attributes": {
+                                              "class": "ds-input ds-body"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "input",
+                                                "attributes": {
+                                                  "autocomplete": "new-password",
+                                                  "id": "ai-api-key-input",
+                                                  "placeholder": "粘贴服务商提供的 API Key",
+                                                  "spellcheck": "false",
+                                                  "type": "password"
+                                                },
+                                                "value": "",
+                                                "checked": false,
+                                                "children": []
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "tag": "div",
+                                    "attributes": {
+                                      "class": "ds-settings-fields ai-endpoint-fields"
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "label",
+                                        "attributes": {
+                                          "class": "ds-field",
                                           "for": "ai-api-format-select"
                                         },
                                         "children": [
@@ -3445,84 +3598,6 @@
                                         "tag": "label",
                                         "attributes": {
                                           "class": "ds-field",
-                                          "for": "ai-model-input"
-                                        },
-                                        "children": [
-                                          {
-                                            "tag": "span",
-                                            "attributes": {
-                                              "class": "ds-label"
-                                            },
-                                            "children": [
-                                              "模型"
-                                            ]
-                                          },
-                                          {
-                                            "tag": "span",
-                                            "attributes": {
-                                              "class": "ds-input ds-body"
-                                            },
-                                            "children": [
-                                              {
-                                                "tag": "input",
-                                                "attributes": {
-                                                  "autocomplete": "off",
-                                                  "id": "ai-model-input",
-                                                  "placeholder": "gpt-4o-mini",
-                                                  "spellcheck": "false",
-                                                  "type": "text"
-                                                },
-                                                "value": "",
-                                                "checked": false,
-                                                "children": []
-                                              }
-                                            ]
-                                          }
-                                        ]
-                                      },
-                                      {
-                                        "tag": "label",
-                                        "attributes": {
-                                          "class": "ds-field ds-field--wide",
-                                          "for": "ai-api-key-input"
-                                        },
-                                        "children": [
-                                          {
-                                            "tag": "span",
-                                            "attributes": {
-                                              "class": "ds-label"
-                                            },
-                                            "children": [
-                                              "API Key"
-                                            ]
-                                          },
-                                          {
-                                            "tag": "span",
-                                            "attributes": {
-                                              "class": "ds-input ds-body"
-                                            },
-                                            "children": [
-                                              {
-                                                "tag": "input",
-                                                "attributes": {
-                                                  "autocomplete": "new-password",
-                                                  "id": "ai-api-key-input",
-                                                  "placeholder": "留空则保留已保存的 key",
-                                                  "spellcheck": "false",
-                                                  "type": "password"
-                                                },
-                                                "value": "",
-                                                "checked": false,
-                                                "children": []
-                                              }
-                                            ]
-                                          }
-                                        ]
-                                      },
-                                      {
-                                        "tag": "label",
-                                        "attributes": {
-                                          "class": "ds-field ds-field--wide",
                                           "for": "ai-base-url-input"
                                         },
                                         "children": [
@@ -3532,105 +3607,7 @@
                                               "class": "ds-label"
                                             },
                                             "children": [
-                                              "Base URL",
-                                              {
-                                                "tag": "span",
-                                                "attributes": {
-                                                  "aria-describedby": "ai-help-bubble",
-                                                  "aria-label": "Base URL 填写说明",
-                                                  "class": "ai-help-trigger",
-                                                  "role": "button",
-                                                  "tabindex": "0"
-                                                },
-                                                "children": [
-                                                  "?",
-                                                  {
-                                                    "tag": "span",
-                                                    "attributes": {
-                                                      "class": "ai-help-bubble",
-                                                      "id": "ai-help-bubble",
-                                                      "role": "tooltip"
-                                                    },
-                                                    "children": [
-                                                      {
-                                                        "tag": "strong",
-                                                        "attributes": {},
-                                                        "children": [
-                                                          "规则"
-                                                        ]
-                                                      },
-                                                      {
-                                                        "tag": "ul",
-                                                        "attributes": {},
-                                                        "children": [
-                                                          {
-                                                            "tag": "li",
-                                                            "attributes": {},
-                                                            "children": [
-                                                              "请填到服务商要求的版本段，例如 https://api.openai.com/v1"
-                                                            ]
-                                                          },
-                                                          {
-                                                            "tag": "li",
-                                                            "attributes": {},
-                                                            "children": [
-                                                              "只追加所选规范的端点，不自动补 /v1"
-                                                            ]
-                                                          },
-                                                          {
-                                                            "tag": "li",
-                                                            "attributes": {},
-                                                            "children": [
-                                                              "缺少协议头时补 https://，末尾的 / 会去掉"
-                                                            ]
-                                                          }
-                                                        ]
-                                                      },
-                                                      {
-                                                        "tag": "strong",
-                                                        "attributes": {},
-                                                        "children": [
-                                                          "示例"
-                                                        ]
-                                                      },
-                                                      {
-                                                        "tag": "ul",
-                                                        "attributes": {},
-                                                        "children": [
-                                                          {
-                                                            "tag": "li",
-                                                            "attributes": {},
-                                                            "children": [
-                                                              "OpenAI：https://api.openai.com/v1"
-                                                            ]
-                                                          },
-                                                          {
-                                                            "tag": "li",
-                                                            "attributes": {},
-                                                            "children": [
-                                                              "智谱：open.bigmodel.cn/api/v1"
-                                                            ]
-                                                          },
-                                                          {
-                                                            "tag": "li",
-                                                            "attributes": {},
-                                                            "children": [
-                                                              "智谱 Anthropic：open.bigmodel.cn/api/anthropic/v1"
-                                                            ]
-                                                          },
-                                                          {
-                                                            "tag": "li",
-                                                            "attributes": {},
-                                                            "children": [
-                                                              "百炼：dashscope.aliyuncs.com/compatible-mode/v1"
-                                                            ]
-                                                          }
-                                                        ]
-                                                      }
-                                                    ]
-                                                  }
-                                                ]
-                                              }
+                                              "接口地址"
                                             ]
                                           },
                                           {
@@ -3656,15 +3633,6 @@
                                           }
                                         ]
                                       }
-                                    ]
-                                  },
-                                  {
-                                    "tag": "small",
-                                    "attributes": {
-                                      "class": "setting-note"
-                                    },
-                                    "children": [
-                                      "鼠标悬浮或聚焦 Base URL 旁的“?”可查看填写说明。"
                                     ]
                                   },
                                   {

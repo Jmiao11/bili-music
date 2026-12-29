@@ -150,7 +150,7 @@ resolve 内的测试覆盖缓存命中与损坏、guest/auto 分流、取消/非
 
 ## 推荐请求预算
 
-`ai.rs` 保留 AI 配置、HTTP 鉴权、响应提取与推荐提示词；`ai/protocol.rs` 保留三种 API 的消息/token 结构，按内部请求用途选择可选思考参数。仅推荐调用对已验证的“服务商主机 + 模型”关闭思考：阿里云 qwen3.8-27b 的 Chat 使用 enable_thinking=false，DeepSeek 官方 deepseek-flash 的 Chat 使用 thinking.type=disabled；两家的 Responses 使用 reasoning.effort=none，Anthropic 使用 thinking.type=disabled。未知组合和连接测试保持原请求参数，不从模型名猜测网关能力，不改变已保存配置或自动改写 Base URL。
+`ai.rs` 保留 AI 配置、HTTP 鉴权、响应提取与推荐提示词；`ai/protocol.rs` 保留三种 API 的消息/token 结构，按内部请求用途选择可选思考参数。仅推荐调用对已验证的“服务商主机 + 模型”关闭思考：阿里云 qwen3.8-27b 的 Chat 使用 enable_thinking=false，DeepSeek 官方 deepseek-flash 的 Chat 使用 thinking.type=disabled；两家的 Responses 使用 reasoning.effort=none，Anthropic 使用 thinking.type=disabled。未知组合和连接测试保持原请求参数，不从模型名猜测网关能力，不改变已保存配置或自动改写 Base URL。测试和保存共用域名检查：已有 Key 且未填新 Key 时，只允许沿用原主机。连接测试与推荐只跟随同源重定向。
 
 `ai/recommendation.rs` 是推荐编排入口，开始时建立 75 秒绝对截止时间，包含口味和配置读取。意图、全部候选搜索、重排阶段分别最多 20、30、20 秒，均受总剩余时间约束。配置在同一任务内只读一次。搜索复用 SearchClient、游客身份和 WBI，最多五个关键词，各取全站第一页。无口味记录也没有本次描述时，只从已缓存的音乐热门和新歌交错选取最多 12 首，不请求模型或搜索。
 

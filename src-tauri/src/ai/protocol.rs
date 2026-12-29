@@ -36,7 +36,7 @@ pub(super) fn output_truncated_reason(
     }
 }
 
-/// 响应体截断片段：用于终端日志和前端错误提示，按字符截断避免切断 UTF-8。
+/// 前端错误提示的响应片段，按字符截断避免切断 UTF-8。
 pub(super) fn response_snippet(text: &str) -> String {
     const SNIPPET_MAX_CHARS: usize = 600;
     let snippet: String = text.trim().chars().take(SNIPPET_MAX_CHARS).collect();
@@ -129,12 +129,18 @@ fn resolve_endpoint(base_url: &str, endpoint: &str) -> String {
     format!("{base}/{endpoint}")
 }
 
+pub(super) fn endpoint_host(base_url: &str) -> Result<String, String> {
+    reqwest::Url::parse(&resolve_endpoint(base_url, ""))
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .ok_or_else(|| "请检查接口地址并重新填写 API Key。".to_owned())
+}
+
 const OPENAI_CHAT_ENDPOINT: &str = "chat/completions";
 const OPENAI_RESPONSES_ENDPOINT: &str = "responses";
 const ANTHROPIC_MESSAGES_ENDPOINT: &str = "messages";
 
-/// Base URL 由用户填写服务商地址（如 https://api.openai.com/v1 或
-/// https://open.bigmodel.cn/api/v1），端点路径由 resolve_endpoint 按规范拼接。
+/// Base URL 由用户填写到版本段，端点路径由 resolve_endpoint 按规范拼接。
 pub(super) fn build_request(
     config: &AiConfig,
     messages: &[ChatMessage],

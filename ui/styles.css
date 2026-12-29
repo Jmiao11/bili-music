@@ -26,7 +26,7 @@
   --track-line: rgba(255, 255, 255, 0.13);
   --shadow: 0 18px 44px rgba(0, 0, 0, 0.22);
   --titlebar-height: 34px;
-  --sidebar-width: 220px;
+  --sidebar-width: var(--ds-sidebar);
   --shell-inset: var(--ds-space-3);
   --shell-gap: var(--ds-space-4);
   /* 失败提示高于沉浸页，确保沉浸播放时仍可见。 */
@@ -909,7 +909,8 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 #app .window-titlebar--discover .titlebar-status-slot--active { max-width: min(34vw, var(--titlebar-status-width, 20em)); }
 #app .titlebar-island-icon { display: inline-grid; place-items: center; flex: none; color: var(--ds-success); }
 #app .titlebar-island-icon[data-kind="loading"] { color: var(--ds-ink); }
-#app .titlebar-island-icon[data-kind="loading"] svg { animation: titlebar-island-spin calc(var(--ds-t-hero) * 2) linear infinite; }
+#app .titlebar-island-icon[data-kind="loading"] svg,
+:root:not([data-touch]) #sidebar-sync-status[data-status="syncing"] svg { animation: titlebar-island-spin calc(var(--ds-t-hero) * 2) linear infinite; }
 #app .titlebar-island-icon[data-kind="warning"] { color: var(--ds-danger); }
 #app .titlebar-island-icon[data-kind="resume"] { color: var(--ds-ink); }
 #app .titlebar-pill-message { margin: 0; overflow: hidden; color: var(--ds-text); font-size: var(--fs-sm); font-weight: var(--ds-weight-500); text-overflow: ellipsis; white-space: nowrap; }
@@ -926,7 +927,8 @@ body:has(#immersive-player.is-open) #app .window-titlebar {
 
 @media (prefers-reduced-motion: reduce) {
   #app .window-titlebar--discover .window-titlebar-brand, #app .window-titlebar--discover .titlebar-status-slot { transition: none; }
-  #app .titlebar-pill-message > span, #app .titlebar-island-icon[data-kind="loading"] svg { animation: none; }
+  #app .titlebar-pill-message > span, #app .titlebar-island-icon[data-kind="loading"] svg,
+  :root:not([data-touch]) #sidebar-sync-status[data-status="syncing"] svg { animation: none; }
 }
 
 /* 文件夹封面：背板、最多三张封面、磨砂夹面。平时露出大半张封面；--open 为 1 时封面升起散开，夹面向前打开。 */

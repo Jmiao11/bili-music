@@ -3,7 +3,7 @@
     "ds/bare-button": 2
   },
   "ui/app/components/Sidebar.vue": {
-    "ds/bare-button": 11
+    "ds/bare-button": 10
   },
   "ui/app/components/WindowTitlebar.vue": {
     "ds/bare-button": 6

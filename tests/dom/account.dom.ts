@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { controlsSettingsFixture, settingsReply } from "./controls-settings-fixture.ts";
+import { controlsSettingsFixture, settingsReply, syncConfig } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 import { fixture as libraryFixture, deferred, importPage, playlist } from "./library-modal-fixture.ts";
 import { playbackFixture } from "./playback-ui-fixture.ts";
@@ -42,6 +42,33 @@ function vipView(generation = 1, cookiesFileState: CommandContract.CookiesFileSt
     checkedAt: 1760000000000,
   };
 }
+
+test("桌面侧栏设置与收起在前，七字用户名与会员信息在同步开启和折叠后仍可读", async t => {
+  const h = await controlsSettingsFixture();
+  t.after(h.dispose);
+  await nextDomEventTurn();
+  await h.fire(h.doc, "DOMContentLoaded");
+  const vip = vipView();
+  h.store.actions.account.applyView({ ...vip, profile: { ...vip.profile!, uname: "捡漏可以吗朋友" } });
+  const account = h.node("sidebar-account-button"), settings = h.node("open-settings-button");
+  const buttons = () => [...h.doc.querySelectorAll(".sidebar-foot > button")].map(button => button.id);
+  const original = [settings.id, "sidebar-toggle", account.id];
+  assert.deepEqual(buttons(), original);
+  assert.equal(h.node("sidebar-resize").getAttribute("aria-valuenow"), "188");
+  assert.equal(account.textContent?.trim(), "捡漏可以吗朋友");
+  assert.ok(account.querySelector(".sidebar-account-vip-dot"));
+  h.store.actions.settings.applySyncStatus({ ...syncConfig, configured: true, status: "synced" });
+  assert.deepEqual(buttons(), [...original, "sidebar-sync-status"]);
+  assert.equal(account.title, "捡漏可以吗朋友（年度大会员）");
+  await h.open();
+  assert.equal(settings.getAttribute("aria-current"), "page");
+  assert.ok(settings.matches(".nav-item.active"));
+  await h.fire(h.node("sidebar-toggle"), "click");
+  assert.equal(h.node("sidebar-resize").getAttribute("aria-valuenow"), "72");
+  assert.equal(account.getAttribute("aria-label"), account.title);
+  assert.equal(account.querySelector(".sidebar-account-vip-dot"), null);
+  assert.ok(account.querySelector(".sidebar-account-avatar"));
+});
 
 test("sidebar account entry runs QR login lifecycle, polls only while open, and updates UI without secrets", async t => {
   const h = await controlsSettingsFixture({ privacy: true });
@@ -218,6 +245,7 @@ test("dialog offers QR login on expiry and a retry when the saved login cannot b
   account.applyView(vipView());
   await open();
   assert.ok(h.doc.getElementById("account-expired-banner"));
+  assert.equal(h.node("sidebar-account-button").textContent?.trim(), "登录已失效");
   assert.equal(h.node("account-qr-stage").dataset.qrState, "waiting");
   assert.equal(generated(), 1);
   await close();

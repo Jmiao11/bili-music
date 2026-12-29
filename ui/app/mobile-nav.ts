@@ -303,12 +303,6 @@ function open(page: Page, how: Intent): void {
 function mobileBack(speed = 0): boolean {
   const stack = stacks[tab];
   if (!navActive) return false;
-  const focus = document.activeElement;
-  if (focus instanceof HTMLElement && focus.matches(".ai-help-trigger")) {
-    focus.blur();
-    if (pageMotion?.top === livePage()) playSlide(1);
-    return true;
-  }
   if (joined(stack)) stack.pop();
   if (stack.length < 2) return false;
   stack.pop();

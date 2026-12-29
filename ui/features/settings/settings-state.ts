@@ -45,6 +45,43 @@ type AiInput = {
   model: string;
   apiKey: string
 };
+const CHAT = "openai-chat-completions", RESPONSES = "openai-responses", MESSAGES = "anthropic-messages";
+const AI_FORMATS = [
+  { value: CHAT, label: "OpenAI Chat Completions", endpoint: "chat/completions" },
+  { value: RESPONSES, label: "OpenAI Responses", endpoint: "responses" },
+  { value: MESSAGES, label: "Anthropic Messages", endpoint: "messages" },
+];
+type AiProvider = { value: string; label: string; urls: Record<string, string> };
+const OTHER_PROVIDER: AiProvider = { value: "other", label: "其他", urls: {} };
+const AI_PROVIDERS: AiProvider[] = [
+  { value: "openai", label: "OpenAI", urls: {
+    [CHAT]: "https://api.openai.com/v1", [RESPONSES]: "https://api.openai.com/v1"
+  } },
+  { value: "deepseek", label: "DeepSeek", urls: {
+    [CHAT]: "https://api.deepseek.com", [RESPONSES]: "https://api.deepseek.com", [MESSAGES]: "https://api.deepseek.com/anthropic/v1"
+  } },
+  { value: "zhipu", label: "智谱", urls: {
+    [CHAT]: "https://open.bigmodel.cn/api/paas/v4", [RESPONSES]: "https://open.bigmodel.cn/api/v1", [MESSAGES]: "https://open.bigmodel.cn/api/anthropic/v1"
+  } },
+  { value: "bailian", label: "百炼", urls: {
+    [CHAT]: "https://dashscope.aliyuncs.com/compatible-mode/v1", [RESPONSES]: "https://dashscope.aliyuncs.com/compatible-mode/v1", [MESSAGES]: "https://dashscope.aliyuncs.com/apps/anthropic/v1"
+  } },
+  { value: "anthropic", label: "Anthropic", urls: { [MESSAGES]: "https://api.anthropic.com/v1" } },
+  OTHER_PROVIDER,
+];
+// 与 Rust ai/protocol.rs 的 resolve_endpoint 一致，不给自定义地址补版本号。
+function aiBaseUrl(value: string): string {
+  const base = value.trim().replace(/\/+$/, "");
+  return base.includes("://") ? base : "https://" + base;
+}
+function aiProvider(ai: Pick<AiInput, "apiFormat" | "baseUrl">) {
+  const base = aiBaseUrl(ai.baseUrl);
+  return AI_PROVIDERS.find(provider => provider.urls[ai.apiFormat] === base) ?? OTHER_PROVIDER;
+}
+function aiEndpoint(ai: Pick<AiInput, "apiFormat" | "baseUrl">): string {
+  const format = AI_FORMATS.find(item => item.value === ai.apiFormat);
+  return ai.baseUrl.trim() && format ? aiBaseUrl(ai.baseUrl) + "/" + format.endpoint : "";
+}
 type SyncInput = {
   url: string;
   remoteDir: string;
@@ -145,11 +182,12 @@ type SettingsState = {
     };
     ai: {
       fieldsVersion: number;
+      urlVersion: number;
+      urlEdited: boolean;
       clearKeyVersion: number;
       text: string | null;
       saveDisabled: boolean | null;
       testDisabled: boolean | null;
-      placeholderVersion: number
     };
     sync: {
       fieldsVersion: number;
@@ -185,7 +223,7 @@ function initialSettingsState(): SettingsState {
       }, collectionVersion: 0, cache: {
         settingsVersion: 0, disabled: null, status: null, usageText: null, clearDisabled: null
       }, ai: {
-        fieldsVersion: 0, clearKeyVersion: 0, text: null, saveDisabled: null, testDisabled: null, placeholderVersion: 0
+        fieldsVersion: 0, urlVersion: 0, urlEdited: false, clearKeyVersion: 0, text: null, saveDisabled: null, testDisabled: null
       }, sync: {
         fieldsVersion: 0, clearPasswordVersion: 0, statusText: null
       }
@@ -703,6 +741,18 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       })
     };
   }
+  let savedAiUrl = "";
+  function needsNewKey(input: AiInput): boolean {
+    if (!read().ai.hasKey || input.apiKey.trim()) return false;
+    try {
+      if (new URL(aiBaseUrl(input.baseUrl)).hostname === new URL(aiBaseUrl(savedAiUrl)).hostname) return false;
+    } catch {
+      aiView({ text: "请检查接口地址并重新填写 API Key。" });
+      return true;
+    }
+    aiView({ text: "接口地址的域名已更改，请重新填写 API Key。" });
+    return true;
+  }
   async function restoreAi(): Promise<void> {
     aiView({
       text: "正在读取 AI 配置…"
@@ -711,8 +761,9 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     });
     try {
       const config = await adapter.invoke("get_ai_config");
+      savedAiUrl = config.baseUrl;
       aiView({
-        fieldsVersion: read().view.ai.fieldsVersion + 1, clearKeyVersion: read().view.ai.clearKeyVersion + 1, text: configText(config), placeholderVersion: read().view.ai.placeholderVersion + 1
+        fieldsVersion: read().view.ai.fieldsVersion + 1, urlEdited: false, clearKeyVersion: read().view.ai.clearKeyVersion + 1, text: configText(config)
       }, {
         ...publicAi(config), request: "idle"
       });
@@ -726,6 +777,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   async function saveAi(input: AiInput, latest: () => AiInput = () => input, onSaved: () => void = () => {
   }): Promise<boolean | undefined> {
+    if (needsNewKey(input)) return;
     const keys = [input.apiKey];
     aiView({
       saveDisabled: true, text: "正在验证并保存 AI 配置…"
@@ -741,8 +793,10 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
         return;
       }
       const next = latest();
+      if (needsNewKey(next)) return;
       keys.push(next.apiKey);
       const config = await adapter.invoke("set_ai_config", next);
+      savedAiUrl = config.baseUrl;
       aiView({
         clearKeyVersion: read().view.ai.clearKeyVersion + 1, text: "连接正常，配置已保存。"
       }, {
@@ -775,6 +829,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     }
   }
   async function testAi(input: AiInput): Promise<void> {
+    if (needsNewKey(input)) return;
     aiView({
       testDisabled: true, text: "正在测试 AI 连接…"
     }, {
@@ -797,12 +852,19 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       });
     }
   }
-  function setAiFormat(apiFormat: string): void {
-    aiView({
-      placeholderVersion: read().view.ai.placeholderVersion + 1
-    }, {
-      apiFormat
-    });
+  function setAiBaseUrl(baseUrl: string): void {
+    aiView({ urlEdited: true }, { baseUrl });
+  }
+  function setAiProvider(value: string): void {
+    const { urls } = AI_PROVIDERS.find(provider => provider.value === value) ?? OTHER_PROVIDER;
+    const apiFormat = Object.keys(urls)[0] ?? read().ai.apiFormat;
+    setAiFormat(apiFormat, urls[apiFormat] ?? "");
+  }
+  function setAiFormat(apiFormat: string, baseUrl?: string): void {
+    const { ai, view } = read();
+    if (!view.ai.urlEdited) baseUrl ??= aiProvider(ai).urls[apiFormat];
+    if (baseUrl === undefined) return aiView({}, { apiFormat });
+    aiView({ urlVersion: view.ai.urlVersion + 1, urlEdited: false }, { apiFormat, baseUrl });
   }
   function formatSyncStatus(config: Omit<CommandContract.SyncConfigView, "deviceId">): string {
     const timeLabel = formatLocalDateTime(config.lastSyncedAt);
@@ -1022,10 +1084,11 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   function setDataBusy(kind: "backupExport" | "backupImport" | "history", busy: boolean): void { update({controls:{...read().controls,dataBusy:{...read().controls.dataBusy,[kind]:busy}}}); }
   return {
     setMeteredVideoAuto, restoreMeteredVideoAuto,
-    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, setLyricsPreference, restoreLyricsPreferences, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, setCloseAction, restoreCloseAction, askClose, navigate, panel, selectCategory, setMobileDetailOpen, openCategory, setNotice: notice
+    setDataBusy, setTheme, setAccent, setSlider, applyImage, resetBackground: resetSettingsBackground, restoreBackground: restoreSettingsBackground, chooseBackground, refreshAvailability, restoreSource, changeSource, setAudioQuality, restoreAudioQuality, restoreCache, refreshCacheUsage, saveCache, clearCache, restoreCollection, saveCollection, setLyricsPreference, restoreLyricsPreferences, beginRecording, cancelRecording, saveShortcut, loadShortcuts, restoreAi, saveAi, deleteAiKey, testAi, setAiFormat, setAiProvider, setAiBaseUrl, restoreSync, saveSync, testSync, syncNow, clearSyncCredentials, applySyncStatus, setSyncAutoSettings, setExitSyncing, setCloseAction, restoreCloseAction, askClose, navigate, panel, selectCategory, setMobileDetailOpen, openCategory, setNotice: notice
   };
 }
 export { ACCENT_COLORS, SHORTCUT_TITLES, SETTINGS_CATEGORIES, accentChannels, accentValues, createSettingsActions, initialSettingsState, normalizeSettingsAccent };
+export { AI_FORMATS, AI_PROVIDERS, aiEndpoint, aiProvider };
 export type { AiInput, CloseAction, LyricsPreference, SettingsCategory, SettingsCommand, SettingsPlatform, SettingsSnapshot, SyncInput };
 
 let imageForegroundPort: ((state: Pick<SettingsSnapshot, "theme" | "backgroundDim" | "background">, publish: () => void) => void) | undefined;

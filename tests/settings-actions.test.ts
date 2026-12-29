@@ -91,6 +91,20 @@ test("settings AI save rereads input after connection succeeds without retaining
   for (const json of snapshots) { assert.equal(json.includes(secret), false); assert.equal(json.includes(later), false); }
 });
 
+test("AI 保存验证期间更换域名，旧 Key 不能随最新表单保存", async () => {
+  const h = fixture(), pending = gate();
+  const saved = { apiFormat: "openai-chat-completions", baseUrl: "https://old.test/v1", model: "test", hasKey: true, keyHint: "••••1234" };
+  h.reply(async command => command === "get_ai_config" ? saved : pending.promise);
+  await h.actions.restoreAi();
+  const input = { apiFormat: saved.apiFormat, baseUrl: saved.baseUrl, model: saved.model, apiKey: "" };
+  const saving = h.actions.saveAi(input, () => ({ ...input, baseUrl: "https://old.test@new.test", apiKey: "  " }));
+  pending.resolve({ ok: true });
+  await saving;
+  assert.deepEqual(h.calls.map(call => call.command), ["get_ai_config", "test_ai_connection"]);
+  assert.match(h.read().view.ai.text!, /重新填写 API Key/);
+  assert.equal(h.read().view.ai.saveDisabled, false);
+});
+
 test("settings page session actions retain navigation and panel versions without platform access", () => {
   const h = fixture(), initial = h.read(); h.actions.navigate("favorites"); h.actions.navigate("home"); h.actions.panel(true); h.actions.panel(false);
   assert.equal(initial.session.currentView, "home"); assert.equal(h.read().session.currentView, "home"); assert.equal(h.read().session.navigationVersion, 2); assert.equal(h.read().session.panelVersion, 2); assert.equal(h.read().session.panelOpen, false);

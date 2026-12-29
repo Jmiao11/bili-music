@@ -22,6 +22,7 @@ type SettingsCallbacks = {
   theme(value: string): void; themeKey(event: KeyboardEvent): void; accent(value: string): void;
   slider(kind: "blur" | "dim", value: string): void;
   chooseBackground(): void; resetBackground(): void; saveAi(): void; deleteAiKey(): void; testAi(): void; aiFormat(value: string): void;
+  aiProvider(value: string): void; aiBaseUrl(value: string): void;
   saveSync(): void; testSync(): void; syncNow(): void; clearSync(): void;
   syncAutoSettings(autoSync: boolean, checkIntervalMinutes: CommandContract.SyncCheckInterval): void;
   source(value: string): void; cache(enabled: boolean, maxBytes: number): void; collection(kind: "order" | "limit", value: string): void;
@@ -47,6 +48,7 @@ const settingsCallbacks = Object.freeze<SettingsCallbacks>({
   chooseClose: action => settingsHandlers.chooseClose?.(action),
   theme: value => settingsHandlers.theme?.(value), themeKey: event => settingsHandlers.themeKey?.(event), accent: value => settingsHandlers.accent?.(value), slider: (kind, value) => settingsHandlers.slider?.(kind, value),
   chooseBackground: () => settingsHandlers.chooseBackground?.(), resetBackground: () => settingsHandlers.resetBackground?.(), saveAi: () => settingsHandlers.saveAi?.(), deleteAiKey: () => settingsHandlers.deleteAiKey?.(), testAi: () => settingsHandlers.testAi?.(), aiFormat: value => settingsHandlers.aiFormat?.(value),
+  aiProvider: value => settingsHandlers.aiProvider?.(value), aiBaseUrl: value => settingsHandlers.aiBaseUrl?.(value),
   saveSync: () => settingsHandlers.saveSync?.(), testSync: () => settingsHandlers.testSync?.(), syncNow: () => settingsHandlers.syncNow?.(), clearSync: () => settingsHandlers.clearSync?.(),
   syncAutoSettings: (enabled, minutes) => settingsHandlers.syncAutoSettings?.(enabled, minutes),
   source: value => settingsHandlers.source?.(value), cache: (enabled, maxBytes) => settingsHandlers.cache?.(enabled, maxBytes), collection: (kind, value) => settingsHandlers.collection?.(kind, value), lyricsSource: (name, value) => settingsHandlers.lyricsSource?.(name, value), clearCache: () => settingsHandlers.clearCache?.(), clearHistory: () => settingsHandlers.clearHistory?.(),

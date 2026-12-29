@@ -6,6 +6,7 @@ import type { SidebarPresentation } from "../shell-stages.ts";
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
 import type { ShellProjection } from "../shell-projection.ts";
 import CoverImage from "../../features/library/components/CoverImage.vue";
+import DsIconButton from "../../shared/DsIconButton.vue";
 import BrandMark from "./BrandMark.vue";
 import Icon from "./Icon.vue";
 const props = defineProps<{wide?:boolean;model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;onFolders:()=>void;foldersOpen:boolean;sync:ShellProjection["sync"];onSync:()=>void;account:ApplicationSnapshot["account"];onAccount:()=>void}>();
@@ -82,8 +83,12 @@ function accountTitle(): string {
         </nav>
 
         <div class="sidebar-foot">
-          <button v-if="sync.configured" id="sidebar-sync-status" type="button" :disabled="sync.busy" :title="sync.text" :aria-label="sync.text" @click="onSync">
-            <Icon name="sync" /><span v-if="!model.collapsed">{{sync.text}}</span>
+          <button id="open-settings-button" :aria-label="model.initialized ? '设置' : undefined" :title="model.initialized ? '设置' : undefined" class="nav-item" :class="{ active: currentView === 'settings' }" :aria-current="currentView === 'settings' ? 'page' : undefined" type="button">
+            <Icon name="settings" :active="currentView === 'settings'" />
+            <span>设置</span>
+          </button>
+          <button id="sidebar-toggle" class="nav-item" type="button" aria-controls="sidebar" :aria-expanded="!model.collapsed" :aria-label="model.collapsed ? '展开侧栏' : '收起侧栏'" :title="model.collapsed ? '展开侧栏' : '收起侧栏'">
+            <Icon name="toggleSidebar" />
           </button>
           <button
             id="sidebar-account-button"
@@ -109,14 +114,12 @@ function accountTitle(): string {
             <span class="sidebar-account-name">{{ accountLabel() }}</span>
             <span v-if="!model.collapsed && account.status === 'authenticated' && account.profile?.vipActive" class="sidebar-account-vip-dot" aria-hidden="true"></span>
           </button>
-          <button id="open-settings-button" :aria-label="model.initialized ? '设置' : undefined" :title="model.initialized ? '设置' : undefined" class="nav-item" :class="{ active: currentView === 'settings' }" :aria-current="currentView === 'settings' ? 'page' : undefined" type="button">
-            <Icon name="settings" :active="currentView === 'settings'" />
-            <span>设置</span>
-          </button>
-          <button id="sidebar-toggle" class="nav-item" type="button" aria-controls="sidebar" :aria-expanded="!model.collapsed" :aria-label="model.collapsed ? '展开侧栏' : '收起侧栏'" :title="model.collapsed ? '展开侧栏' : '收起侧栏'">
-            <Icon name="toggleSidebar" />
-            <span>{{model.collapsed ? "展开侧栏" : "收起侧栏"}}</span>
-          </button>
+          <DsIconButton v-if="sync.configured" v-sync id="sidebar-sync-status" :disabled="sync.busy" :label="sync.text" :data-status="sync.status" @click="onSync">
+            <Icon v-if="!wide && sync.status === 'syncing'" name="refresh" />
+            <Icon v-else-if="!wide && (sync.status === 'error' || sync.status === 'paused_auth')" name="warning" />
+            <Icon v-else name="sync" />
+            <span v-if="wide && !model.collapsed">{{ sync.text }}</span>
+          </DsIconButton>
         </div>
         <div id="sidebar-resize" role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical" aria-controls="sidebar" aria-valuemin="72" aria-valuemax="320" :aria-valuenow="String(model.width)" :aria-valuetext="model.initialized ? model.collapsed ? '已折叠，按右方向键展开' : model.width+' 像素' : undefined" tabindex="0"></div>
       </aside>

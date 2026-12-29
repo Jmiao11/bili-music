@@ -321,14 +321,13 @@ test("触屏搜索在结果到达前显示进度，完成后才显示首数", as
   assert.equal(h.find("#queue-count:not([hidden])")!.textContent, "5 首");
 });
 
-test("触屏点 Base URL 帮助时不聚焦输入框，返回先收起帮助", async t => {
+test("触屏 AI 表单按填写顺序显示，返回直接回到我的", async t => {
   const h = await phone(t, true), back = backKey(h);
   await h.tap('[data-tab="me"]');
   await h.tap('.me-settings [data-settings-category="ai"]');
-  await h.tap(".ai-help-trigger");
-  assert.equal(h.doc.activeElement, h.find(".ai-help-trigger"));
-  assert.equal(await back(), true);
-  assert.notEqual(h.doc.activeElement, h.find(".ai-help-trigger"));
+  assert.equal(h.find(".ai-help-trigger"), null);
+  assert.deepEqual([...h.doc.querySelectorAll("#settings-panel-ai .ds-field > .ds-label")].map(label => label.textContent),
+    ["服务商", "模型", "API Key", "接口规范", "接口地址"]);
   assert.equal(h.at().back, "我的");
   assert.equal(await back(), true);
   assert.ok(h.find(".me-settings"));

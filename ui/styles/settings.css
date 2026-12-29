@@ -55,11 +55,9 @@
 .sync-service-examples > summary { width: fit-content; color: var(--ds-ink); cursor: pointer; }
 .sync-service-examples > ul { margin: var(--ds-space-2) 0 0; padding-inline-start: var(--ds-space-5); line-height: 1.8; }
 .sync-service-examples code { overflow-wrap: anywhere; user-select: text; }
-.ai-help-trigger { position: relative; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-inline-start: var(--ds-space-1); border-radius: var(--ds-radius-pill); background: var(--ds-sel); color: var(--ds-text-2); font-size: var(--ds-font-micro); cursor: help; }
-.ai-help-bubble { position: absolute; z-index: var(--ds-z-menu); bottom: calc(100% + var(--ds-space-2)); left: -72px; width: min(440px, 60vw); padding: var(--ds-space-4); border-radius: var(--ds-radius-md); background: var(--ds-floating-base); box-shadow: var(--ds-shadow-float), inset 0 0 0 1px var(--ds-line); color: var(--ds-text-2); font-size: var(--ds-font-caption); font-weight: var(--ds-weight-400); line-height: 1.6; visibility: hidden; opacity: 0; transition: opacity var(--ds-t-fast) var(--ds-ease); }
-.ai-help-trigger:is(:hover, :focus-visible, :focus-within) > .ai-help-bubble { visibility: visible; opacity: 1; }
-.ai-help-bubble strong { color: var(--ds-text); font-weight: var(--ds-weight-600); }
-.ai-help-bubble ul { margin: 2px 0 var(--ds-space-2); padding-inline-start: var(--ds-space-4); overflow-wrap: anywhere; }
+.ai-endpoint-fields { grid-template-columns: minmax(min(50%, 15em), 1fr) minmax(0, 2fr); padding-top: var(--ds-space-4); }
+#ai-endpoint { overflow-wrap: anywhere; user-select: text; }
+#ai-endpoint > span { color: var(--ds-text); }
 
 /* ---- 主题 ---- */
 .theme-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ds-space-4); padding-block: var(--ds-space-2); }
@@ -141,24 +139,6 @@
   & .ds-range { touch-action: none; }
   & .ds-range-row { padding-block: var(--ds-space-3); }
 
-  /* 帮助可在小分屏内独立滚动，不靠触发器上方恰好留出一整段空白。 */
-  & .ai-help-trigger { width: var(--ds-icon); height: var(--ds-icon); }
-  & .ai-help-trigger::before { content: ""; position: absolute; width: var(--ds-touch); height: var(--ds-touch); }
-  & .ai-help-bubble {
-    position: fixed;
-    inset: calc(var(--nav-end) + var(--ds-space-2)) var(--ds-space-4) auto;
-    margin-inline: auto;
-    width: auto;
-    max-width: 440px;
-    max-height: calc(100dvh - var(--nav-end) - var(--player-height) - var(--ds-space-10));
-    overflow: hidden auto;
-    overscroll-behavior: contain;
-    text-align: start;
-  }
-  & .ai-settings .ds-field[for="ai-api-format-select"] { grid-column: 1 / -1; }
-  & .ai-settings .ds-field[for="ai-base-url-input"] { grid-row: 2; }
-  & .ai-settings .ds-field[for="ai-api-key-input"] { grid-column: auto; }
-
   & .settings-page:not(.is-split) {
     & .theme-card { justify-items: center; }
     & .theme-card > strong { margin-top: var(--ds-space-1); font-size: var(--ds-font-caption); }
@@ -183,7 +163,6 @@
     & .me-settings > li + li::before { content: none; }
     & .me-settings > li.is-selected { background: var(--ds-sel); color: var(--ds-ink); }
     & .me-settings > li.is-selected strong { font-weight: var(--ds-weight-600); }
-    & .ai-help-bubble { left: 32%; }
     & .settings-category-title { font-size: var(--ds-font-list-title); }
     & .theme-cards { gap: var(--ds-space-3); }
     & .theme-card > strong { font-size: var(--ds-font-body); }
