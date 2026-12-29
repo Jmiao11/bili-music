@@ -1,6 +1,6 @@
 //! 安卓只从本次检查选中的发布文件下载。校验和系统授权由 SystemPlugin 执行。
 use reqwest::Url;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "android")]
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -146,6 +146,43 @@ async fn fetch(
     std::fs::rename(temp.as_path(), dest).map_err(write_error)
 }
 
+// FileProvider 只开放 updates/。下载和校验都在它外面，旧 URI 永远不复用。
+fn staged(cache: &Path) -> PathBuf {
+    cache.join("update-staging.apk")
+}
+
+fn publish(cache: &Path, version: &str) -> Result<(), &'static str> {
+    let dir = cache.join("updates");
+    std::fs::create_dir_all(&dir).map_err(write_error)?;
+    let name = format!("update-{version}-{}.apk", uuid::Uuid::new_v4());
+    std::fs::rename(staged(cache), dir.join(name)).map_err(write_error)
+}
+
+fn cached_name(cache: &Path, version: Option<&str>) -> Result<Option<String>, &'static str> {
+    let dir = cache.join("updates");
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("无法读取更新缓存。"),
+    };
+    let mut found = None;
+    for entry in entries {
+        let path = entry.map_err(|_| "无法读取更新缓存。")?.path();
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !name.ends_with(".apk") {
+            continue;
+        }
+        if found.is_none() && version.is_some_and(|v| name.starts_with(&format!("update-{v}-"))) {
+            found = Some(name.to_owned());
+        } else {
+            discard(&path);
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(target_os = "android")]
 pub(super) mod device {
     use super::*;
@@ -194,9 +231,9 @@ pub(super) mod device {
                 .ok_or_else(|| "更新地址无效，请打开下载页。".into())
         }
 
-        async fn verify(&self, install: bool) -> Result<Status, String> {
+        async fn verify(&self, file: Option<&str>, install: bool) -> Result<Status, String> {
             let args = serde_json::json!({
-                "version": self.version, "size": self.size, "digest": self.digest, "install": install,
+                "version": self.version, "size": self.size, "digest": self.digest, "file": file, "install": install,
             });
             tauri::async_runtime::spawn_blocking(move || android::call("updateApk", args))
                 .await
@@ -204,21 +241,21 @@ pub(super) mod device {
         }
     }
 
-    fn destination(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-        Ok(app
-            .path()
+    fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+        app.path()
             .app_cache_dir()
-            .map_err(|_| "无法访问更新缓存。")?
-            .join("updates/update.apk"))
+            .map_err(|_| "无法访问更新缓存。".into())
     }
 
     pub(crate) async fn cached(app: &AppHandle, apk: Option<&Apk>) -> Result<bool, String> {
-        if let Some(apk) = apk {
-            return Ok(matches!(apk.verify(false).await?, Status::Ready));
+        let file = cached_name(&cache_dir(app)?, apk.map(|a| a.version.as_str()))?;
+        match (apk, file) {
+            (Some(apk), Some(name)) => Ok(matches!(
+                apk.verify(Some(&name), false).await?,
+                Status::Ready
+            )),
+            _ => Ok(false),
         }
-        // 新版已发布但尚无本平台的包，旧包不应继续用于安装。
-        discard(&destination(app)?);
-        Ok(false)
     }
 
     pub(crate) fn cancel(id: u64) {
@@ -234,8 +271,8 @@ pub(super) mod device {
             .as_ref()
             .filter(|a| a.version == version)
             .ok_or("版本已变化，请重新检查更新。")?;
-        let dest = destination(app)?;
-        std::fs::create_dir_all(dest.parent().unwrap()).map_err(write_error)?;
+        let cache = cache_dir(app)?;
+        let dest = staged(&cache);
         #[derive(Deserialize)]
         struct Space {
             bytes: u64,
@@ -256,17 +293,24 @@ pub(super) mod device {
             _ = token.cancelled() => return Ok(false),
             result = fetch(apk.url()?, &dest, total, space.bytes, progress) => result?,
         }
-        match apk.verify(false).await? {
-            Status::Ready => Ok(!token.is_cancelled()),
+        let _cleanup = PartialFile(&dest);
+        match apk.verify(None, false).await? {
+            Status::Ready if token.is_cancelled() => Ok(false),
+            Status::Ready => {
+                publish(&cache, version)?;
+                Ok(true)
+            }
             Status::Invalid { message } => Err(message),
             _ => unreachable!(),
         }
     }
 
-    pub(crate) async fn install() -> Result<&'static str, String> {
+    pub(crate) async fn install(app: &AppHandle) -> Result<&'static str, String> {
         let slot = CURRENT.lock().await;
         let apk = slot.as_ref().ok_or("请先重新检查更新。")?;
-        match apk.verify(true).await? {
+        let name = cached_name(&cache_dir(app)?, Some(&apk.version))?
+            .ok_or("UPDATE_INVALID:安装包已被清理，请重新下载。")?;
+        match apk.verify(Some(&name), true).await? {
             Status::Permission => Ok("permission"),
             Status::System => Ok("system"),
             Status::Invalid { message } => Err(format!("UPDATE_INVALID:{message}")),
@@ -316,6 +360,30 @@ mod tests {
         assert!(running.is_cancelled());
     }
 
+    #[test]
+    fn only_verified_files_get_unique_versioned_uris() {
+        let cache = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&cache).unwrap();
+        let staged = staged(&cache);
+        std::fs::write(&staged, b"new").unwrap();
+        assert!(!staged.starts_with(cache.join("updates")));
+        assert_eq!(cached_name(&cache, Some("2.1.1")).unwrap(), None);
+        publish(&cache, "2.1.1").unwrap();
+        let first = cached_name(&cache, Some("2.1.1")).unwrap().unwrap();
+        assert!(first.starts_with("update-2.1.1-"));
+        let old = cache.join("updates").join(&first);
+        assert_eq!(std::fs::read(&old).unwrap(), b"new");
+        assert_eq!(cached_name(&cache, Some("2.1.10")).unwrap(), None);
+        assert!(!old.exists());
+        std::fs::write(&staged, b"replacement").unwrap();
+        publish(&cache, "2.1.1").unwrap();
+        assert_ne!(first, cached_name(&cache, Some("2.1.1")).unwrap().unwrap());
+        assert!(!old.exists());
+        cached_name(&cache, None).unwrap();
+        assert_eq!(std::fs::read_dir(cache.join("updates")).unwrap().count(), 0);
+        std::fs::remove_dir_all(cache).unwrap();
+    }
+
     #[tokio::test]
     async fn apk_is_committed_only_after_complete_download() {
         use axum::{routing::get, Router};
@@ -342,7 +410,7 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir(&dir).unwrap();
-        let dest = dir.join("update.apk");
+        let dest = staged(&dir);
         let url = |name| format!("{base}/{name}").parse().unwrap();
         assert_eq!(fetch(url("apk"), &dest, 3, 2, |_| {}).await, Err(SPACE));
         assert_eq!(fetch(url("apk"), &dest, 2, 4, |_| {}).await, Err(SIZE));

@@ -352,8 +352,8 @@ pub(crate) async fn install_update(
         .inspect_err(|error| log_failure!("[updates] {error}"));
     #[cfg(target_os = "android")]
     {
-        let _ = (app, force);
-        device::install().await
+        let _ = force;
+        device::install(&app).await
     }
     #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
     {

@@ -4,7 +4,7 @@ type UpdateInstall = {
   /** 下载好以后可以先收起，下次点更新直接到安装这一步。 */
   visible: boolean;
   saving: boolean;
-  metered: boolean | null;
+  metered: boolean | "unknown" | null;
   retry: "download" | "install";
   received: number;
   total: number | null;
@@ -30,17 +30,18 @@ function createUpdateInstall(read: () => Readonly<{ version: string | null; size
     const { blocked, install } = read();
     if (blocked) show("blocked", blocked);
     else if (install) commit({ ...install, visible: true });
-    else if (!adapter.android) show("confirm");
-    else {
-      const pending: UpdateInstall = { ...ready(read().size), phase: "confirm", visible: true, metered: null };
-      commit(pending);
-      try {
-        const metered = await adapter.invoke("video_network_metered");
-        if (read().install === pending) commit({ ...pending, metered });
-      } catch (error) {
-        if (read().install === pending) commit({ ...pending, metered: false, error: "无法确认网络类型，下载可能使用流量。" });
-        adapter.report("warn", "update network check failed:", error);
-      }
+    else if (adapter.android) await confirmDownload();
+    else show("confirm");
+  }
+  async function confirmDownload(): Promise<void> {
+    const pending: UpdateInstall = { ...ready(read().size), phase: "confirm", visible: true, metered: null };
+    commit(pending);
+    try {
+      const metered = await adapter.invoke("video_network_metered");
+      if (read().install === pending) commit({ ...pending, metered });
+    } catch (error) {
+      if (read().install === pending) commit({ ...pending, metered: "unknown" });
+      adapter.report("warn", "update network check failed:", error);
     }
   }
   function close(): void {
@@ -68,6 +69,7 @@ function createUpdateInstall(read: () => Readonly<{ version: string | null; size
   async function download(): Promise<void> {
     const { version, install } = read();
     if (!version || install?.metered === null || !(install?.phase === "confirm" || (install?.phase === "failed" && install.retry === "download"))) return;
+    if (adapter.android && install.phase === "failed") return confirmDownload();
     const current = ++attempt;
     show("downloading");
     try {
@@ -108,7 +110,9 @@ function createUpdateInstall(read: () => Readonly<{ version: string | null; size
   let permissionForce = false, resumes = 0;
   function resume(): void {
     resumes++;
-    if (read().install?.phase === "system") show("ready");
+    const phase = read().install?.phase;
+    if (phase === "system") show("ready");
+    else if (adapter.android && phase === "confirm") void confirmDownload();
   }
   async function permission(): Promise<void> {
     const { install } = read();

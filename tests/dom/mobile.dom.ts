@@ -1139,6 +1139,7 @@ test("安卓重开后已校验的安装包可直接安装，再次验包失败�
   const update: CommandContract.AvailableUpdate = { version: "2.1.1", status: "ready", size: 2048, downloaded: true, installable: true, blocked: null };
   h.reply(async (command, args) => {
     if (command === "check_for_update") return update;
+    if (command === "video_network_metered") return true;
     if (command === "install_update") throw "UPDATE_INVALID:安装包签名不一致";
     if (command === "download_update") return true;
     return settingsReply(command, args);
@@ -1150,5 +1151,51 @@ test("安卓重开后已校验的安装包可直接安装，再次验包失败�
   assert.equal(h.find("#update-dialog-text")!.textContent, "安装包签名不一致");
   assert.equal(h.find("#update-force-button"), null);
   await h.tap("#update-retry-button");
+  assert.match(h.find("#update-dialog-text")!.textContent!, /当前使用移动网络.*安装包/);
+  assert.equal(h.calls.some(c => c.command === "download_update"), false);
+  await h.tap("#update-download-button");
   assert.deepEqual(h.calls.filter(c => /^(download_update|install_update)$/.test(c.command)).map(c => c.command), ["install_update", "download_update"]);
+});
+
+test("安卓下载重试及回到前台时重新检查流量，打开更新内容不清掉网络提示", async t => {
+  const h = await phone(t, true);
+  const network = deferred();
+  let queries = 0, downloads = 0;
+  h.reply(async (command, args) => {
+    if (command === "check_for_update") return { version: "2.1.1", status: "ready", size: 41943040, downloaded: false, installable: true, blocked: null };
+    if (command === "video_network_metered") {
+      queries++;
+      if (queries === 1) return false;
+      if (queries === 2) return true;
+      if (queries === 3) return network.promise;
+      throw "网络未知";
+    }
+    if (command === "open_update_notes") return null;
+    if (command === "download_update") { downloads++; throw "断网"; }
+    return settingsReply(command, args);
+  });
+  const resume = async () => {
+    h.window.dispatchEvent(new h.window.Event("bili-resume"));
+    await h.microtasks(); await nextDomEventTurn();
+  };
+  const message = () => h.find("#update-dialog")!.textContent!;
+  await h.store.actions.checkForUpdate({ manual: true });
+  await h.tap("#home-update-button");
+  assert.doesNotMatch(message(), /移动网络/);
+  await h.tap("#update-download-button");
+  await h.tap("#update-retry-button");
+  assert.equal(downloads, 1);
+  assert.match(message(), /当前使用移动网络.*40.0 MB/);
+  await h.tap("#update-notes-button");
+  await resume();
+  assert.equal(h.find<HTMLButtonElement>("#update-download-button")!.disabled, true);
+  await resume();
+  network.resolve(false);
+  await h.microtasks();
+  assert.match(message(), /无法确认网络类型/);
+  await h.tap("#update-notes-button");
+  assert.match(message(), /无法确认网络类型/);
+  await h.tap("#update-download-button");
+  assert.equal(downloads, 2);
+  assert.equal(queries, 4);
 });

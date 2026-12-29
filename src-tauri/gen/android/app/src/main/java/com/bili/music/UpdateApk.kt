@@ -17,25 +17,31 @@ class UpdateArgs {
   lateinit var version: String
   var size: Long = 0
   var digest: String? = null
+  var file: String? = null
   var install = false
 }
 
 internal class UpdateApk(private val activity: Activity) {
   private val pm = activity.packageManager
-  private val apk = File(activity.cacheDir, "updates/update.apk")
+  private val shared = File(activity.cacheDir, "updates")
+  private val staged = File(activity.cacheDir, "update-staging.apk")
   private val worker = Executors.newSingleThreadExecutor()
 
   init {
     // 系统安装成功后进程会重启。即使离线，也要清掉已安装的包和中断的临时文件。
     worker.execute {
-      apk.parentFile?.listFiles()?.filter { it.name.endsWith(".part") }?.forEach { it.delete() }
-      if (apk.isFile && (pm.getPackageArchiveInfo(apk.path, 0)?.longVersionCode ?: 0) <= BuildConfig.VERSION_CODE) {
-        apk.delete()
+      staged.delete()
+      File(activity.cacheDir, "update-staging.part").delete()
+      shared.listFiles()?.forEach { apk ->
+        if (apk.extension == "part" || apk.extension == "apk" &&
+          (pm.getPackageArchiveInfo(apk.path, 0)?.longVersionCode ?: 0) <= BuildConfig.VERSION_CODE) {
+          apk.delete()
+        }
       }
     }
   }
 
-  private fun matchesDigest(digest: String): Boolean {
+  private fun matchesDigest(apk: File, digest: String): Boolean {
     val hash = MessageDigest.getInstance("SHA-256")
     apk.inputStream().use { input ->
       val chunk = ByteArray(64 * 1024)
@@ -49,8 +55,8 @@ internal class UpdateApk(private val activity: Activity) {
   }
 
   @Suppress("DEPRECATION")
-  private fun invalid(args: UpdateArgs): String? {
-    if (apk.length() != args.size || args.digest?.let { !matchesDigest(it) } == true) return "安装包内容校验失败，请重新下载。"
+  private fun invalid(apk: File, args: UpdateArgs): String? {
+    if (apk.length() != args.size || args.digest?.let { !matchesDigest(apk, it) } == true) return "安装包内容校验失败，请重新下载。"
     val flags = PackageManager.GET_SIGNING_CERTIFICATES
     val candidate = pm.getPackageArchiveInfo(apk.path, flags) ?: return "无法识别安装包，请重新下载。"
     val current = pm.getPackageInfo(activity.packageName, flags)
@@ -68,7 +74,12 @@ internal class UpdateApk(private val activity: Activity) {
     val args = invoke.parseArgs(UpdateArgs::class.java)
     worker.execute {
       try {
-        val error = invalid(args)
+        val apk = args.file?.let { name ->
+          require(name == File(name).name && name.startsWith("update-${args.version}-") && name.endsWith(".apk"))
+          File(shared, name)
+        } ?: staged
+        require(!args.install || apk != staged)
+        val error = invalid(apk, args)
         if (error != null) {
           if (apk.exists() && !apk.delete()) return@execute invoke.reject("无法删除无效的安装包，请清理应用缓存。")
           invoke.resolve(JSObject().apply { put("status", "invalid"); put("message", error) })
