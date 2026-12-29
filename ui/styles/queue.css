@@ -18,6 +18,8 @@
 #queue-drawer > header > span { color: var(--ds-text-2); font-size: var(--ds-font-caption); font-variant-numeric: tabular-nums; }
 #queue-drawer .queue-clear { margin-inline-start: auto; }
 .queue-drawer-list { flex: 1; min-height: 0; margin: 0; padding: 0 var(--ds-space-2) var(--ds-space-2); overflow-y: auto; list-style: none; }
+/* 只挂载窗口附近的行，浏览器再按单行高估算会把虚拟列表的占位压扁。 */
+.queue-drawer-list.is-virtual { --queue-visibility: visible; overflow-anchor: none; }
 .queue-drawer-list > li:not(.queue-group) { content-visibility: var(--queue-visibility, auto); contain-intrinsic-block-size: var(--track-height); }
 
 /* ---- 一行 ---- */
@@ -70,8 +72,6 @@
 #queue-drawer.is-embedded {
   --queue-inset: var(--gutter, var(--ds-space-6));
   --queue-half: calc(var(--ds-row-mobile) / 2);
-  /* 只挂载窗口附近的行，浏览器再按单行高估算会把虚拟列表的占位压扁。 */
-  --queue-visibility: visible;
 }
 .is-embedded .queue-modes {
   display: flex;
@@ -90,7 +90,7 @@
 }
 .is-embedded .queue-modes > .ds-btn[aria-pressed="true"] { background: var(--ds-sel); color: var(--ds-ink); }
 .is-embedded .queue-modes > .queue-clear { padding-inline: var(--ds-space-1); }
-.is-embedded .queue-drawer-list { position: relative; padding-inline: var(--queue-inset); overflow-anchor: none; }
+.is-embedded .queue-drawer-list { position: relative; padding-inline: var(--queue-inset); }
 .queue-section {
   height: var(--queue-half);
   margin: 0;

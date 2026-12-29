@@ -6,7 +6,9 @@ type Entry = PlaybackQueueSnapshot["queue"][number];
 type QueueDrawerRow = Readonly<{ id: number; entry: Entry; active: boolean; memberIndex?: number; selected?: boolean }>;
 
 // 触屏用半个曲目行高作单位，分段标题、展开的每个成员各占一格。索引始终指向原队列。
-function queueLayout(rows: readonly QueueDrawerRow[], expanded: (row: QueueDrawerRow) => boolean, embedded: boolean) {
+// 桌面按像素计算，合集成员高度与父行不同，窄窗的合集父行也更矮。
+function queueLayout(rows: readonly QueueDrawerRow[], expanded: (row: QueueDrawerRow) => boolean, embedded: boolean, rowHeight: number, groupHeight: number) {
+  const memberHeight = embedded ? 1 : 36;
   let height = 0, activeTop = 0;
   const entries = rows.map((row, index) => {
     const top = height;
@@ -15,23 +17,29 @@ function queueLayout(rows: readonly QueueDrawerRow[], expanded: (row: QueueDrawe
     const members = group?.data.snapshot.items ?? [];
     const history = row.active && row.memberIndex === -1 ? group?.historyTrack : null;
     if (row.active) activeTop = top;
-    height += (heading ? 1 : 0) + 2 + members.length + (history ? 1 : 0);
+    height += (heading ? 1 : 0) + (row.entry.collection ? groupHeight : rowHeight);
+    height += (members.length + (history ? 1 : 0)) * memberHeight;
     return { top, bottom: height, row, index, heading, members, history };
   });
-  return { entries, current: activeTop, height };
+  return { entries, current: activeTop, height, rowHeight, memberHeight, embedded };
 }
 
-function queueWindow(layout: ReturnType<typeof queueLayout>, top: number, size: number, pinned?: number) {
+function queueWindow(layout: ReturnType<typeof queueLayout>, top: number, size: number, pinned?: number, focus?: { id: number; index: number }) {
   // 边缘滚动时保留被拖的那一行，否则手指离开原窗口就会丢掉拖动源。
-  const start = Math.max(0, Math.min(top, layout.height - size) - 8), end = top + size + 8;
+  const { rowHeight, memberHeight, entries } = layout;
+  const focused = focus && (entries.find(item => item.row.id === focus.id)?.index ?? focus.index);
+  const buffer = rowHeight * 4;
+  const start = Math.max(0, Math.min(top, layout.height - size) - buffer), end = top + size + buffer;
   const items = [];
   let cursor = 0;
   for (const item of layout.entries) {
     const { row, members, history, bottom } = item;
-    if ((bottom <= start || item.top >= end) && !row.active && row.id !== pinned) continue;
-    const memberTop = bottom - members.length - (history ? 1 : 0);
-    const before = Math.min(members.length, Math.max(0, start - memberTop));
-    const after = Math.min(members.length, Math.max(0, memberTop + members.length - end));
+    // Tab 从两端进入列表，焦点滚出视口后仍可前后移动，移除时也能找到邻项。
+    const keyboard = !layout.embedded && (item.index === 0 || item.index === entries.length - 1 || (focused !== undefined && Math.abs(item.index - focused) <= 1));
+    if ((bottom <= start || item.top >= end) && !row.active && row.id !== pinned && !keyboard) continue;
+    const memberTop = bottom - (members.length + (history ? 1 : 0)) * memberHeight;
+    const before = Math.min(members.length, Math.max(0, Math.floor((start - memberTop) / memberHeight)));
+    const after = Math.min(members.length, Math.max(0, Math.floor((memberTop + members.length * memberHeight - end) / memberHeight)));
     // 快照里没有的历史曲目在最后一格，不能随着可见窗口提前出现。
     const hideHistory = history && bottom > end;
     items.push({ ...item, gap: item.top - cursor, before, after: hideHistory ? after + 1 : after, history: hideHistory ? null : history, members: before || after ? members.slice(before, members.length - after) : members });

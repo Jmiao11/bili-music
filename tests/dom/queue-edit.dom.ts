@@ -144,9 +144,9 @@ test("千项抽屉的出现身份与同列表重选",async t=>{
   const items=Array.from({length:1000},(_,i)=>track(i+1)),q=h.store.actions.playbackQueue;
   const counts=()=>[h.renderCounts.mount,h.renderCounts.unmount];
   const installed=h.listeners.length;q.replaceQueue(items);assert.equal(h.listeners.length,installed);assert.equal(h.renderCounts.QueueDrawerRow,0);
-  await h.fire(h.doc.querySelector("#queue-position")!,"click");h.raf();assert.equal(h.doc.querySelector(".queue-remove"),null);assert.deepEqual(counts(),[1000,0]);
+  await h.fire(h.doc.querySelector("#queue-position")!,"click");h.raf();assert.equal(h.doc.querySelector(".queue-remove"),null);assert.deepEqual(counts(),[21,0]);
   q.selectIndex(0,false,null);assert.ok(h.doc.querySelector('.is-current .queue-remove'));
-  h.core.queueVideoNext(track(1002));assert.deepEqual(counts(),[1001,0]);h.core.removeQueueEntry(1);assert.deepEqual(counts(),[1001,1]);
+  h.core.queueVideoNext(track(1002));assert.deepEqual(counts(),[22,1]);h.core.removeQueueEntry(1);assert.deepEqual(counts(),[23,2]);
   h.renderCounts.QueueDrawerRow=0;
   const withoutCurrent: number[]=[];
   const off=h.store.subscribe(state=>{
@@ -154,9 +154,9 @@ test("千项抽屉的出现身份与同列表重选",async t=>{
   });
   h.reply(async cmd=>cmd==="get_video_pages"?[]:responses()(cmd));h.core.playListItem("direct",items,1);
   off();assert.ok(withoutCurrent.length>0);assert.ok(withoutCurrent.every(n=>n===0));
-  assert.equal(h.renderCounts.QueueDrawerRow,2);assert.equal(h.doc.querySelectorAll(".queue-remove").length,1000);
-  await h.microtasks();assert.deepEqual(counts(),[1001,1]);
-  q.replaceQueue([track(1100)]);assert.deepEqual(counts(),[1002,1001]);
+  assert.equal(h.renderCounts.QueueDrawerRow,2);assert.equal(h.doc.querySelectorAll(".queue-remove").length,21);
+  await h.microtasks();assert.deepEqual(counts(),[23,2]);
+  q.replaceQueue([track(1100)]);assert.deepEqual(counts(),[24,23]);
 });
 
 test("合集手动收起跨回填与成员推进保持，编辑邻项保留展开",async t=>{

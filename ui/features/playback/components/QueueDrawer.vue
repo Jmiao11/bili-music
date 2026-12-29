@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onBeforeUpdate, reactive, ref, shallowRef, watch, type ComponentPublicInstance } from "vue";
-import { isMobile, isTouch } from "../../../platform/viewport.ts";
+import { estimatedRowHeightPx } from "../../tracks/virtual-window.ts";
+import { isMobile, isNarrow, isTouch } from "../../../platform/viewport.ts";
 import { bindRowGestures, closeSwipe, setFullSwipe } from "../../../shared/row-gestures.ts";
 import { swipeButton } from "../../tracks/row-swipe.ts";
 import { queueLayout, queueWindow, type QueueDrawerView, type QueueDrawerRow as Row } from "../queue-drawer-view.ts";
@@ -54,25 +55,47 @@ watch([() => props.model.rows, () => props.model.stage.open], ([rows, open], [be
   if (props.embedded && wasOpen && !open) closeSwipe();
   if (open || rows !== before) keepRows.value = !!props.embedded && open;
 });
-const layout = computed(() => queueLayout(props.model.rows, isExpanded, !!props.embedded));
-const pinned = shallowRef<number>();
-const top = shallowRef(0), size = shallowRef(32);
-const visible = computed(() => queueWindow(layout.value, top.value, props.embedded ? size.value : Infinity, pinned.value));
-const height = (units: number) => `calc(var(--ds-row-mobile) * ${units / 2})`;
+const rowHeight = shallowRef(props.embedded ? 2 : estimatedRowHeightPx());
+const groupHeight = shallowRef(rowHeight.value);
+function measureDesktop() {
+  rowHeight.value = estimatedRowHeightPx();
+  groupHeight.value = isNarrow() ? 54 : rowHeight.value; // mobile.css 的合集父行
+}
+const layout = computed(() => queueLayout(props.model.rows, isExpanded, !!props.embedded, rowHeight.value, groupHeight.value));
+const virtual = computed(() => !!props.embedded || (!props.model.stage.hidden && layout.value.height > 200 * rowHeight.value));
+const pinned = shallowRef<number>(), focus = shallowRef<{ id: number; index: number }>();
+const top = shallowRef(0), size = shallowRef(16 * rowHeight.value);
+const visible = computed(() => queueWindow(layout.value, top.value, virtual.value ? size.value : Infinity, pinned.value ?? Number(source.value), focus.value));
+const height = (units: number) => props.embedded ? `calc(var(--ds-row-mobile) * ${units / 2})` : `${units}px`;
 const pin = (row: HTMLElement | null) => { pinned.value = row ? Number(row.dataset.id) : undefined; };
-let unit = 31; // 首次测量前按 --ds-row-mobile 的一半估算。
+function focusRow(event: FocusEvent) {
+  const track = (event.target as HTMLElement).closest(".queue-parent")?.querySelector<HTMLElement>(".queue-track");
+  if (track) {
+    const index = Number(track.dataset.queueIndex);
+    focus.value = { index, id: props.model.rows[index].id };
+  }
+}
+let unit = props.embedded ? 31 : 1;
 function scroll() {
   // 每三行更新一次，前后各有四行缓冲。
-  if (listNode) top.value = Math.floor(listNode.scrollTop / unit / 6) * 6;
+  const step = rowHeight.value * 3;
+  if (listNode) top.value = Math.floor(listNode.scrollTop / unit / step) * step;
 }
-watch(() => props.embedded && !props.model.stage.hidden, (open, _, cleanup) => {
+watch(() => !props.model.stage.hidden && virtual.value, (open, _, cleanup) => {
+  focus.value = undefined;
   if (!open || !listNode) return;
-  top.value = layout.value.current;
+  if (!props.embedded) measureDesktop();
+  top.value = props.embedded ? layout.value.current : Math.max(0, layout.value.current - size.value / 2);
   if (typeof ResizeObserver !== "function") return;
   const resize = new ResizeObserver(() => {
-    const row = listNode?.querySelector<HTMLElement>(".queue-parent");
-    if (!row || !listNode?.clientHeight) return;
-    unit = parseFloat(getComputedStyle(row).height) / 2;
+    if (!listNode?.clientHeight) return;
+    if (props.embedded) {
+      const row = listNode.querySelector<HTMLElement>(".queue-parent");
+      if (!row) return;
+      unit = parseFloat(getComputedStyle(row).height) / 2;
+    } else {
+      measureDesktop();
+    }
     size.value = Math.ceil(listNode.clientHeight / unit);
     scroll();
   });
@@ -94,7 +117,7 @@ function bindList(value: Element | ComponentPublicInstance | null): void {
   const node = value as HTMLUListElement | null;
   if (node !== listNode) {
     stopGestures?.();
-    stopGestures = node ? bindRowGestures(node, ".queue-parent", props.embedded ? pin : undefined) : undefined;
+    stopGestures = node ? bindRowGestures(node, ".queue-parent", pin) : undefined;
     listNode = node;
   }
   props.refs.queueDrawerList(node);
@@ -116,12 +139,13 @@ const vSync = {};
       <DsButton v-sync :aria-pressed="playback.loopActive" @click="modes.loop()"><Icon name="loop" :active="playback.loopMode === 'single'" />{{ playback.loopLabel === "关闭循环" ? "循环" : playback.loopLabel ?? "循环" }}</DsButton>
       <DsButton v-if="embedded" :button-ref="refs.queueDrawerClear" variant="quiet" class="queue-clear" :disabled="!model.count" @click="callbacks.openClear">清空</DsButton>
     </div>
-    <ul :ref="bindList" class="queue-drawer-list" :inert="!!model.stage.confirming" :onScroll="embedded ? scroll : undefined">
+    <ul :ref="bindList" class="queue-drawer-list" :inert="!!model.stage.confirming" :class="{ 'is-virtual': virtual }"
+      :onScroll="virtual ? scroll : undefined" :onFocusin="!embedded && virtual ? focusRow : undefined">
       <template v-if="!model.stage.hidden || keepRows">
         <li v-for="{ row, index, heading, gap, members, history, before, after } in visible.items" :key="row.id" :class="{ 'queue-group': row.entry.collection }"
-          :aria-posinset="embedded ? index + 1 : undefined" :aria-setsize="embedded ? model.count : undefined" :style="gap ? { paddingTop: height(gap) } : undefined">
+          :aria-posinset="virtual ? index + 1 : undefined" :aria-setsize="virtual ? model.count : undefined" :style="gap ? { paddingTop: height(gap) } : undefined">
           <h3 v-if="heading" class="queue-section" :class="{ 'queue-now': row.active }">{{ heading }}<template v-if="!row.active && sourceLabel"> · 来自「{{ sourceLabel }}」</template></h3>
-          <div class="queue-parent" :data-id="embedded ? row.id : undefined" :class="[{ 'is-current': row.active, 'is-selected': row.selected && (!embedded || model.batchVisible), 'is-dragging': source === String(row.id) }, target === String(row.id) ? 'is-drop-' + direction : '']"
+          <div class="queue-parent" :data-id="row.id" :class="[{ 'is-current': row.active, 'is-selected': row.selected && (!embedded || model.batchVisible), 'is-dragging': source === String(row.id) }, target === String(row.id) ? 'is-drop-' + direction : '']"
             :aria-selected="row.selected ? 'true' : undefined"
             :draggable="!model.shuffle && model.selectionMode !== 'mobile'" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined"
             @click.capture="drag.capture" @dblclick.capture="drag.capture" @dragstart="drag.start($event, index, String(row.id))"
@@ -143,7 +167,7 @@ const vSync = {};
             <SwipeActions v-if="phone && model.selectionMode !== 'mobile'" :next="row.active || model.shuffle ? undefined : () => next(index)" :remove="model.hasCurrent ? () => callbacks.remove(index) : undefined" />
             <DsIconButton size="sm" class="queue-more" :data-grip="embedded && !model.shuffle ? '' : undefined" :icon="embedded && !model.shuffle ? 'drag' : 'more'" label="更多操作" :title="embedded && !model.shuffle ? '拖动排序，轻点打开更多操作' : undefined" aria-haspopup="menu" @click.stop="callbacks.more(row, index, $event)" />
           </div>
-          <ul v-if="row.entry.collection && isExpanded(row)" class="queue-members" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined" :style="before || after ? { paddingTop: height(before), paddingBottom: height(after) } : undefined">
+          <ul v-if="row.entry.collection && isExpanded(row)" class="queue-members" :title="model.shuffle ? '随机播放时不可调整顺序' : undefined" :style="before || after ? { paddingTop: height(before * layout.memberHeight), paddingBottom: height(after * layout.memberHeight) } : undefined">
             <li v-for="(member,i) in members" :key="member.bvid" :class="{ 'is-current': row.active && before + i === row.memberIndex }"><span class="queue-title">{{ displaySongTitle(songTitle(member)) }}</span></li>
             <li v-if="history" class="is-current"><span class="queue-title">{{ displaySongTitle(songTitle(history)) }}</span></li>
           </ul>

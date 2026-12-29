@@ -133,7 +133,10 @@ function syncQueueDrawer(view: QueueDrawerView): void {
     const bottom = members.offsetTop + (index + 1) * parseFloat(getComputedStyle(heading).height);
     list.scrollTo({ top: Math.max(heading.offsetTop, bottom - list.clientHeight) });
   } else if (heading) heading.scrollIntoView({ block: "start", behavior: "instant" });
-  else list?.querySelector<HTMLElement>("[aria-current='true']")?.scrollIntoView({ block, behavior: reducedMotion() ? "auto" : "smooth" });
+  else {
+    const instant = block === "center" && list?.classList.contains("is-virtual");
+    list?.querySelector<HTMLElement>("[aria-current='true']")?.scrollIntoView({ block, behavior: instant || reducedMotion() ? "auto" : "smooth" });
+  }
 }
 function dispose(): void { fromBar = false; cancelLongPress(); cancelAnimationFrame(frame); frame = 0; document.removeEventListener("keydown", keydown, true); stage = { hidden: true, open: false }; lastIdentity = ""; centerOnOpen = false; currentRows = []; }
 

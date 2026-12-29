@@ -112,7 +112,10 @@ test("queue drawer skips 100 progress renders and updates exactly two current ro
   h.store.actions.playbackQueue.replaceQueue(Array.from({length:1000},(_,i)=>track(i+1)));
   assert.equal(h.renderCounts.QueueDrawerRow,0);assert.equal(h.doc.querySelectorAll('[data-queue-index]').length,0);
   h.store.actions.playbackQueue.selectIndex(0,false,null);await h.open();
-  assert.equal(h.doc.querySelectorAll('[data-queue-index]').length,1000);
+  const mounted = () => Array.from(h.doc.querySelectorAll<HTMLElement>('[data-queue-index]'), row => Number(row.dataset.queueIndex));
+  const first = [...Array.from({ length: 20 }, (_, i) => i), 999];
+  assert.deepEqual(mounted(), first);
+  assert.equal(h.doc.querySelector('[aria-setsize]')?.getAttribute("aria-setsize"), "1000");
   const counts=h.renderCounts;counts.QueueDrawer=0;counts.QueueDrawerRow=0;
   const scrolls=h.platform.filter(e=>e.operation==='scrollIntoView').length;
   for(let i=0;i<100;i++)h.store.actions.playbackDisplay.observeProgress({currentTime:i/10,duration:100,paused:false,ended:false,playbackRate:1});
@@ -120,9 +123,82 @@ test("queue drawer skips 100 progress renders and updates exactly two current ro
   h.store.actions.playbackQueue.selectIndex(9,true,null);assert.equal(counts.QueueDrawerRow,2);
   assert.equal((h.platform.filter(e=>e.operation==='scrollIntoView').at(-1)?.detail as ScrollIntoViewOptions).block,'nearest');
   await h.click(h.node('queue-drawer').querySelector('header button[aria-label="关闭"]')!);
-  assert.equal(h.doc.querySelectorAll('[data-queue-index]').length,1000);
+  assert.deepEqual(mounted(), first);
   const end=new h.window.Event('transitionend',{bubbles:true});Object.defineProperty(end,'propertyName',{value:'transform'});h.node('queue-drawer').dispatchEvent(end);
   assert.equal(h.doc.querySelectorAll('[data-queue-index]').length,0);
+});
+
+test("桌面长队列滚动保留焦点和拖动源，跨窗口多选、排序和移出使用原索引", async t => {
+  const h = await setup(); t.after(h.dispose);
+  h.reply(responses());
+  const q = h.store.actions.playbackQueue;
+  q.replaceQueue(Array.from({ length: 1000 }, (_, i) => track(i + 1)));
+  q.selectIndex(500, false, null);
+  await h.open();
+  const list = h.doc.querySelector<HTMLElement>(".queue-drawer-list")!;
+  const row = (i: number) => list.querySelector<HTMLElement>('[data-queue-index="' + i + '"]')!.parentElement!;
+  const scroll = async (i: number) => {
+    await nextDomEventTurn();
+    list.scrollTop = i * 44;
+    await h.fire(list, "scroll");
+    assert.ok(list.querySelectorAll(".queue-parent").length < 35);
+  };
+  assert.equal(row(500).querySelector("[aria-current]")?.getAttribute("aria-current"), "true");
+  await h.fire(row(503).querySelector(".queue-track")!, "click", { ctrlKey: true });
+  await scroll(900);
+  await h.fire(row(901).querySelector(".queue-track")!, "click", { shiftKey: true });
+  assert.ok(row(900).classList.contains("is-selected"));
+  await scroll(500);
+  assert.ok(row(503).classList.contains("is-selected"));
+  await h.fire(h.doc, "keydown", { key: "Escape" });
+  const focused = row(504).querySelector<HTMLButtonElement>(".queue-remove")!;
+  await nextDomEventTurn();
+  focused.focus();
+  const source = row(510);
+  const transfer = { setData() {} };
+  const drag = async (node: Element, type: string) => {
+    await nextDomEventTurn();
+    const event = new h.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: transfer });
+    node.dispatchEvent(event);
+    await h.microtasks();
+  };
+  await drag(source, "dragstart");
+  await scroll(900);
+  assert.equal(row(510), source);
+  assert.equal(h.doc.activeElement, focused);
+  assert.ok(row(503) && row(505));
+  await drag(row(902), "dragover");
+  await drag(row(902), "drop");
+  await drag(source, "dragend");
+  assert.equal(h.core.getQueueSnapshot().queue[902].bvid, track(511).bvid);
+  assert.equal(h.core.getQueueSnapshot().currentIndex, 500);
+  const successor = row(505);
+  await h.advance(401);
+  await h.click(focused);
+  assert.equal(row(504), successor);
+  assert.equal(h.doc.activeElement, successor.querySelector(".queue-remove"));
+});
+
+test("桌面长合集按成员实际高度滚动，折叠后恢复父项位置", async t => {
+  const h = await setup(); t.after(h.dispose);
+  const q = h.store.actions.playbackQueue;
+  const [group] = libraryQueueEntries([collectionEntry(collection(300))]);
+  q.replaceQueue([group, ...Array.from({ length: 300 }, (_, i) => track(i + 1))]);
+  q.selectIndex(0, false, null);
+  await h.open();
+  const list = h.doc.querySelector<HTMLElement>(".queue-drawer-list")!;
+  list.scrollTop = 44 + 150 * 36;
+  await h.fire(list, "scroll");
+  const members = list.querySelector<HTMLElement>(".queue-members")!;
+  assert.ok(members.children.length > 0 && members.children.length < 40);
+  assert.equal(parseFloat(members.style.paddingTop) + members.children.length * 36 + parseFloat(members.style.paddingBottom), 300 * 36);
+  await h.click(list.querySelector(".queue-expand")!);
+  assert.equal(list.querySelector(".queue-members"), null);
+  list.scrollTop = 150 * 44;
+  await nextDomEventTurn();
+  await h.fire(list, "scroll");
+  assert.ok(list.querySelector('[data-queue-index="150"]'));
 });
 
 test("触屏长队列定位原索引，展开长合集和滚到底也只挂载窗口附近的歌曲", async t => {
