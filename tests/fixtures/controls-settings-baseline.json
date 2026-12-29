@@ -5060,7 +5060,7 @@
                                           "id": "about-app-version"
                                         },
                                         "children": [
-                                          "v2.0.0"
+                                          "v2.1.0"
                                         ]
                                       }
                                     ]
@@ -5098,7 +5098,7 @@
                                                   "class": "ds-setting-row-desc ds-caption"
                                                 },
                                                 "children": [
-                                                  "当前版本 v2.0.0"
+                                                  "当前版本 v2.1.0"
                                                 ]
                                               }
                                             ]

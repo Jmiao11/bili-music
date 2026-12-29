@@ -28,7 +28,7 @@ test("each Android build takes its version from the current Tauri config", t => 
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const project = path.join(root, "gen/android");
   fs.mkdirSync(path.join(project, "app"), { recursive: true });
-  for (const [version, code] of [["1.1.0", 1001000], ["2.0.0", 2000000], ["2.12.34", 2012034]]) {
+  for (const [version, code] of [["1.1.0", 1001000], ["2.1.0", 2001000], ["2.12.34", 2012034]]) {
     fs.writeFileSync(path.join(root, "tauri.conf.json"), JSON.stringify({ version }));
     writeAndroidVersion(project);
     assert.equal(fs.readFileSync(path.join(project, "app/tauri.properties"), "utf8"),
