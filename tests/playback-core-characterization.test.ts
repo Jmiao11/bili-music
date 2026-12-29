@@ -122,6 +122,62 @@ function setup({ manual = [] }: { manual?: string[] } = {}) {
   return { context, ...context.states, get searchState() { return context.getSearchSnapshot(); }, audio, calls, request, notices, events, warnings, metadataRequested };
 }
 
+test("unchanged queue skips both rebuilding and writing, changed selection and pages persist", async () => {
+  const h = setup();
+  const queue = Array.from({ length: 1000 }, (_, index) => track("BV" + String(index).padStart(10, "0")));
+  h.context.seedQueue({ queue, currentIndex: 0 });
+  const snapshot = h.context.playbackTrackSnapshot;
+  let mapped = 0;
+  h.context.playbackTrackSnapshot = (item: unknown) => { mapped++; return snapshot(item); };
+  const ensure = () => h.context.ensurePlaybackStateSaved();
+  assert.equal(await ensure(), true);
+  h.audio.currentTime = 20;
+  assert.equal(await ensure(), true);
+  assert.equal(mapped, 1000);
+  h.context.seedQueue({ queue: queue.map(item => ({ ...item })) });
+  await ensure();
+  h.context.seedQueue({ currentIndex: 1 });
+  await ensure();
+  h.context.getSessionActions().setPendingResume({ page: 2, cid: 11, positionSeconds: 0 });
+  await ensure();
+  h.context.seedQueue({ queue: queue.slice(1) });
+  await ensure();
+  h.context.seedQueue({ queue: [] });
+  await ensure();
+  h.context.seedQueue({ queue: queue.slice(1) });
+  await ensure();
+  assert.deepEqual(h.calls.map(({ command, args }: Call) => {
+    const state = args?.state as CommandContract.PlaybackState;
+    return state ? [state.queue.length, state.currentIndex, state.page, state.cid] : command;
+  }), [[1000, 0, null, null], [1000, 1, null, null], [1000, 1, 2, 11], [999, 1, 2, 11], "clear_playback_state", [999, 1, 2, 11]]);
+});
+
+test("save confirmation retries failures and compares queued snapshots only after previous writes settle", async () => {
+  const h = setup({ manual: ["save_playback_state"] });
+  const a = [track("BV0000000001")], b = [track("BV0000000002")];
+  h.context.seedQueue({ queue: a, currentIndex: 0 });
+  const failed = h.context.ensurePlaybackStateSaved();
+  (await h.request("save_playback_state")).reject(new Error("busy"));
+  assert.equal(await failed, false);
+  const retry = h.context.ensurePlaybackStateSaved();
+  (await h.request("save_playback_state", 1)).resolve();
+  assert.equal(await retry, true);
+  h.context.seedQueue({ queue: b });
+  h.context.savePlaybackState();
+  h.context.savePlaybackState();
+  h.context.seedQueue({ queue: a });
+  const back = h.context.ensurePlaybackStateSaved();
+  (await h.request("save_playback_state", 2)).resolve();
+  const last = await h.request("save_playback_state", 3);
+  assert.equal(last.args.state.queue[0].bvid, a[0].bvid);
+  last.resolve();
+  assert.equal(await back, true);
+  await h.context.holdPlaybackState(true);
+  assert.equal(await h.context.ensurePlaybackStateSaved(), false);
+  await h.context.holdPlaybackState(false);
+  assert.equal(h.calls.length, 4);
+});
+
 test("backup hold drains the in-flight save and drops queued old snapshots", async () => {
   const h = setup({ manual: ["save_playback_state"] });
   h.context.seedQueue({ queue: [track("BV0000000001")], currentIndex: 0 });

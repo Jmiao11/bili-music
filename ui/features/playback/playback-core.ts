@@ -196,9 +196,11 @@ async function cancelCurrentPlayback() {
 
 let playbackStateWrite: Promise<void> | null = null;
 let playbackStateSaved = true;
+type SavedPlayback = { source: ReturnType<typeof getQueueSnapshot>; state: Omit<CommandContract.PlaybackState, "savedAt"> };
+let savedPlayback: SavedPlayback | null = null;
 let pendingPlaybackClears = 0;
 let closeSaveVersion = 0;
-function enqueuePlaybackStateWrite(write: () => Promise<unknown>, errorMessage: string, immediate = false) {
+function enqueuePlaybackStateWrite(write: () => Promise<SavedPlayback | null>, errorMessage: string, immediate = false) {
   const previous = playbackStateWrite;
   const version = closeSaveVersion;
   const operation = previous && !immediate ? previous.then(() => {
@@ -206,7 +208,12 @@ function enqueuePlaybackStateWrite(write: () => Promise<unknown>, errorMessage: 
     return write();
   }) : write();
   const handled = operation.then(
-    () => { playbackStateSaved = true; }, error => { playbackStateSaved = false; console.warn(errorMessage, error); },
+    result => {
+      if (result === undefined) return; // 导入或关窗取消的排队写入没有碰磁盘。
+      savedPlayback = result;
+      playbackStateSaved = true;
+    },
+    error => { playbackStateSaved = false; console.warn(errorMessage, error); },
   );
   // A later clear must wait for both saves, even if the close save finishes first.
   const pending = previous && immediate ? Promise.all([previous, handled]).then(() => {}) : handled;
@@ -285,23 +292,34 @@ function persistPlaybackState(onUnload: boolean) {
 
   const page = currentVideoPage();
   const resume = getSessionSnapshot().pendingResume;
-  const hasCollections = getQueueSnapshot().queue.some(entry => entry.collection);
-  const state: CommandContract.PlaybackState = {
+  const source = getQueueSnapshot();
+  const pageNumber = resume?.page ?? page?.page ?? null, cid = resume?.cid ?? page?.cid ?? null;
+  if (!playbackStateWrite && savedPlayback?.source === source && savedPlayback.state.page === pageNumber && savedPlayback.state.cid === cid) {
+    playbackStateSaved = true;
+    return;
+  }
+  const hasCollections = source.queue.some(entry => entry.collection);
+  const state: SavedPlayback["state"] = {
     version: hasCollections ? 2 : 1,
-    queue: hasCollections ? getQueueActions().persistedQueue() : getQueueSnapshot().queue.map(playbackTrackSnapshot),
+    queue: hasCollections ? getQueueActions().persistedQueue() : source.queue.map(playbackTrackSnapshot),
     ...(hasCollections ? { traversal: getQueueActions().persistedTraversal() } : {}),
-    currentIndex: Math.max(
-      0,
-      Math.min(getQueueSnapshot().currentIndex, getQueueSnapshot().queue.length - 1),
-    ),
+    currentIndex: Math.max(0, Math.min(source.currentIndex, source.queue.length - 1)),
     positionSeconds: 0,
-    page: resume?.page ?? page?.page ?? null,
-    cid: resume?.cid ?? page?.cid ?? null,
-    savedAt: Math.floor(Date.now() / 1000),
+    page: pageNumber,
+    cid,
   };
   const immediate = onUnload && pendingPlaybackClears === 0;
+  const closingWithPendingWrite = onUnload && !!playbackStateWrite;
   if (immediate) closeSaveVersion++;
-  enqueuePlaybackStateWrite(() => invoke("save_playback_state", { state }), "save playback state failed:", immediate);
+  enqueuePlaybackStateWrite(async () => {
+    // 前一笔落盘后再比，避免 A → B → A 漏掉最后一次。关窗有在途写入时仍发出最终快照。
+    const saved = savedPlayback?.state;
+    if (closingWithPendingWrite || !saved || saved.currentIndex !== state.currentIndex || saved.page !== state.page ||
+        saved.cid !== state.cid || JSON.stringify(saved) !== JSON.stringify(state)) {
+      await invoke("save_playback_state", { state: { ...state, savedAt: Math.floor(Date.now() / 1000) } });
+    }
+    return { source, state };
+  }, "save playback state failed:", immediate);
 }
 
 function renderPlaybackTrack(track: Pick<CommandContract.TrackSnapshotInput, "title" | "uploader" | "thumbnailUrl">) {
