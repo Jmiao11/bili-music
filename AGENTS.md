@@ -101,4 +101,4 @@
 - 同步更新两个 `Cargo.toml`、`tauri.conf.json` 和 `Cargo.lock` 里的项目版本，不升级其他依赖。
 - CHANGELOG 把「未发布」改成版本和日期，并补一个空节；存储有变化时，先写「升级前必读」。提交信息为 `chore: 版本号 X → Y`。
 - 发布前完整回归：Node 最低版本与锁定版本、CRLF、全部守卫反例、双平台 CI、Windows 和 Mac 真机手测。
-- 用户推送并确认 CI 后打 tag，按[安卓正式签名](docs/backend-architecture.md#安卓正式签名)上传 arm64 APK。发布前核对 Windows x64 免安装 ZIP、安装版 EXE、两个 macOS DMG 和安卓 arm64 APK。启用 Windows 更新签名时，另核对 `latest.json` 的版本、安装包地址和签名。
+- 用户推送并确认 CI 后打 tag，Release 工作流统一打包并上传到草稿，流程见[发布与更新清单](docs/design/updates.md#发布与更新清单)。发布前核对八个附件：Windows x64 免安装 ZIP、安装版 EXE、两个 macOS DMG、两个 macOS 更新包、安卓 arm64 APK 和 `latest.json`。最后一步核对没通过就不发布。改动更新流程时，先用同一工作流的 `update-test` 打测试包，在真机上从旧版升级一次。

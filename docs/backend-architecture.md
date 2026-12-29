@@ -67,7 +67,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
    ```
 
 3. 运行 `npm run build:android`。Gradle 直接读取文件，密码不经命令行或构建日志。不要把密钥或密码复制进仓库。配置存在但内容无效时构建失败。
-4. 从 `src-tauri/gen/android/build/app/outputs/apk/release/` 取出 `Bili-Music-v版本号-android-arm64.apk`，用 Android SDK 的 `apksigner verify --print-certs` 核对证书指纹后，由维护者上传到对应的草稿 Release。
+4. 从 `src-tauri/gen/android/build/app/outputs/apk/release/` 取出 `Bili-Music-v版本号-android-arm64.apk`，用 Android SDK 的 `apksigner verify --print-certs` 核对证书指纹。正式发布由 [Release 工作流](design/updates.md#发布与更新清单)打包、核对指纹并上传，本机打包只用于测试。
 
 没有 `keystore.properties` 时使用测试签名，构建会显示警告，文件名以 `-TEST-SIGNED.apk` 结尾，不能发布。测试签名和正式签名不能互相覆盖安装，切换前先导出资料。
 
