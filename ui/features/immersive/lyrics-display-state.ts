@@ -41,12 +41,12 @@ function createLyricsDisplayActions(read: () => LyricsDisplaySnapshot, commit: (
     if (changed.length) commit({ ...state, ...structuredClone(Object.fromEntries(changed)) });
   }
   return {
-    showLines(lines: readonly LyricsLine[]) {
+    showLines(lines: LyricsDisplaySnapshot["lines"]) {
       update({ lines, plainLines: [], generation: read().generation + 1, activeIndex: -1,
         hasTranslation: lines.some(line => line.translation?.trim()), hasWords: lines.some(line => line.words?.length) });
     },
     /** 同一批句子补上翻译：不重建节点，也不动当前句。 */
-    amendLines(lines: readonly LyricsLine[]) { update({ lines, hasTranslation: lines.some(line => line.translation?.trim()) }); },
+    amendLines(lines: LyricsDisplaySnapshot["lines"]) { update({ lines, hasTranslation: lines.some(line => line.translation?.trim()) }); },
     clearLines() {
       const state = read();
       if (state.lines.length || state.plainLines.length || state.activeIndex !== -1) {

@@ -1,4 +1,4 @@
-import { automaticSubtitle, chineseSubtitle, choiceId, createSubtitleSession, languageKey, type SongHint } from "./subtitles.ts";
+import { displayLyrics, displayPlain, automaticSubtitle, chineseSubtitle, choiceId, createSubtitleSession, languageKey, type SongHint } from "./subtitles.ts";
 import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
@@ -225,7 +225,7 @@ function initializeLyrics() {
     if (musicRows.length) render(musicRows);
     else {
       showPlaceholder();
-      if (plain.length) display.setPlainLines(plain);
+      if (plain.length) display.setPlainLines(displayPlain(plain));
     }
   }
 
@@ -257,7 +257,7 @@ function initializeLyrics() {
   // 歌词和字幕谁都可能先到。时间未核对时，等确认没有可用字幕再显示全文。
   function showPlainIfReady(checked: boolean) {
     const { status, subtitles, plainLines } = model();
-    if (plain.length && !plainLines.length && !subtitles.active && (status === "plain" || checked)) display.setPlainLines(plain);
+    if (plain.length && !plainLines.length && !subtitles.active && (status === "plain" || checked)) display.setPlainLines(displayPlain(plain));
   }
 
   function subtitlesChecked(reason?: string) {
@@ -304,7 +304,7 @@ function initializeLyrics() {
         display.setTapCalibrateMode(false);
         showCaptionMeta();
         if (displayMode === "full") toggleDisplayMode();
-        render(rows);
+        render(rows, choice);
       },
       translated(rows, captioned) {
         if (!captioned) musicRows = rows;
@@ -401,7 +401,7 @@ function initializeLyrics() {
     display.clearLines();
   }
 
-  function render(nextLines: LyricsLine[]) {
+  function render(nextLines: LyricsLine[], choice?: CommandContract.SubtitleChoice) {
     if (!container || !linesElement || !nextLines.length) {
       showPlaceholder();
       return;
@@ -410,7 +410,7 @@ function initializeLyrics() {
     lines = nextLines;
     clearScrolling();
     lastActiveIndex = -1;
-    display.showLines(nextLines);
+    display.showLines(displayLyrics(nextLines, choice, model().subtitles.manual));
     readLineElements(linesElement);
     linesElement.scrollTop = 0;
     syncClock();
@@ -418,7 +418,8 @@ function initializeLyrics() {
 
   function amend(rows: LyricsLine[]) {
     lines = rows;
-    display.amendLines(rows);
+    const { active, manual } = model().subtitles;
+    display.amendLines(displayLyrics(rows, active, manual));
     centerActiveLine(0, false);
   }
 
@@ -1619,7 +1620,7 @@ function initializeLyrics() {
           const plain = splitPlainLyrics(result.plainText);
           display.setStatus(plain.length ? "plain" : "none");
           setPlaceholder(plain.length ? "歌词暂无时间轴" : "暂无歌词");
-          display.setPlainLines(plain);
+          display.setPlainLines(displayPlain(plain));
           return;
         }
         display.setStatus("bound");

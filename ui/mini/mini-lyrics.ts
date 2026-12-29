@@ -1,7 +1,7 @@
 import { getApplicationStore } from "../features/home/home.ts";
 import { identityCandidates, lyricsOptions, requestLyrics, setMiniLyricsOn, songHint } from "../features/immersive/lyrics.ts";
 import { resolveEffectiveMatchInfo } from "../features/immersive/lyric-timeline.ts";
-import { adoptByCaptions, comparisonLines, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey } from "../features/immersive/subtitles.ts";
+import { displayLyrics, adoptByCaptions, comparisonLines, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey } from "../features/immersive/subtitles.ts";
 import { MINI_LYRICS_KEY } from "./view-model.ts";
 
 type MiniLyrics = TauriAppEventMap["mini-player-lyrics"];
@@ -40,7 +40,7 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
     songId = outcome.song_id;
     timed = info.userCalibrated || info.originalTiming || info.evidence.includes("manualBinding") ? undefined :
       { bvid, cid, songId, duration, source: info.source ?? "unknown", versionScale: info.timeScale, lyrics: lines };
-    return { lines: lines.map(({ time, text }) => ({ time, text })), timeScale: info.timeScale ?? 1, offsetMs: outcome.offset_ms, ai: false };
+    return { lines: displayLyrics(lines.map(({ time, text }) => ({ time, text }))), timeScale: info.timeScale ?? 1, offsetMs: outcome.offset_ms, ai: false };
   }
 
   async function subtitle(pick: (choices: Choice[]) => Choice | undefined): Promise<MiniLyrics> {
@@ -62,7 +62,7 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
       // 两句之间空得久就留一个空行，让小窗回到歌名。
       const lines = cues.flatMap(({ time, end, text }, index) => [{ time: time - origin, text },
         ...(end > time && (cues[index + 1]?.time ?? Infinity) - end > 3 ? [{ time: end - origin, text: "" }] : [])]);
-      return { lines, timeScale: 1, offsetMs: 0, ai: choice.ai };
+      return { lines: displayLyrics(lines, choice, saved === choiceId(choice)), timeScale: 1, offsetMs: 0, ai: choice.ai };
     } catch (error) {
       if (String(error).includes("受限")) restrictedGeneration = account.generation;
       choices ??= [];

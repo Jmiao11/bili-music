@@ -214,7 +214,7 @@ test("pending best candidate, duplicate recording merge, preview-then-confirm an
         hasLyric: true,
         lrc: "",
         trans: "",
-        lines: [{ time: 1, text: `预览确认歌词-${args.songId}` }],
+        lines: [{ time: 1, text: `預覽確認歌詞-${args.songId}` }],
       };
     }
     if (command === "set_lyrics_binding") return null;
@@ -256,7 +256,7 @@ test("pending best candidate, duplicate recording merge, preview-then-confirm an
   h.reply(async command => command === "resolve_lyrics" ? {
     status: "plain",
     offset_ms: 0,
-    lyrics: { hasLyric: true, lrc: "", trans: "", lines: [], plainText: "第一段纯文本\n第二段纯文本" },
+    lyrics: { hasLyric: true, lrc: "", trans: "", lines: [], plainText: "第一段純文本\n第二段純文本" },
   } : responses()(command));
   changeTrack(h, track(2).bvid, 22);
   await h.microtasks();

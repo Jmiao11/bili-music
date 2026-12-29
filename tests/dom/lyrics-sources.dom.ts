@@ -942,6 +942,31 @@ test("确认时间错位才退到字幕，保留正式歌词和手选来源，�
   assert.equal(text(), "字幕一字幕二字幕三");
 });
 
+test("只有繁体字幕时自动显示简体，手选和记住的繁体保留原文，恢复自动不重复请求", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const choice = { language: "zh-Hant", label: "繁體中文", ai: false };
+  h.reply(async command => {
+    if (command === "resolve_lyrics") return { status: "none", lyrics: null, offset_ms: 0 };
+    if (command === "list_subtitles") return { choices: [choice] };
+    if (command === "get_subtitle_lines") return [{ time: 0, end: 2, text: "看著後臺" }];
+    return responses()(command);
+  });
+  openImmersive(h);
+  const load = async (cid: number) => { changeTrack(h, track(1).bvid, cid); await h.microtasks(); };
+  const text = () => h.node("lyrics-lines").textContent;
+  await load(11);
+  assert.equal(text(), "看着后台");
+  await selectValue(h, h.node("lyrics-source"), "human:zh-Hant");
+  assert.equal(text(), "看著後臺");
+  await load(22);
+  assert.equal(text(), "看着后台");
+  await load(11);
+  assert.equal(text(), "看著後臺");
+  await selectValue(h, h.node("lyrics-source"), "auto");
+  assert.equal(text(), "看着后台");
+  assert.equal(h.calls.filter(call => call.command === "get_subtitle_lines").length, 3);
+});
+
 test("以前全局的字幕语言不再起作用，手动选择只记在当前分 P；迟到的字幕不能覆盖新选择", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const storage = h.window.localStorage;

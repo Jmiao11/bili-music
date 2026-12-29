@@ -91,6 +91,9 @@ SOFTWARE.`,
     "",
     "BiliMusic-Desktop（视频画面跟随声音、弹幕分行的部分）",
     "MIT License，全文同上。Copyright (c) 2026 BiliMusic Contributors",
+    "",
+    "OpenCC 繁简词典（Apache-2.0）",
+    typeof __OPENCC_LICENSE__ === "string" ? __OPENCC_LICENSE__ : "",
   ].join("\n"),
 } as const;
 

@@ -16,7 +16,11 @@ export default defineConfig({
   publicDir: false,
   clearScreen: false,
   plugins: [preserveHtmlScripts(), ordinaryTypeScriptScripts(), vue(), miniWindowBundle()],
-  define: { ...vueFeatureFlags, __APP_VERSION__: JSON.stringify(tauriConfig.version ?? "2.1.0") },
+  define: {
+    ...vueFeatureFlags,
+    __OPENCC_LICENSE__: JSON.stringify(fs.readFileSync(new URL("./src-tauri/src/lyrics/OPENCC-LICENSE", import.meta.url), "utf8")),
+    __APP_VERSION__: JSON.stringify(tauriConfig.version ?? "2.1.0"),
+  },
   server: {
     port: 1420,
     strictPort: true,

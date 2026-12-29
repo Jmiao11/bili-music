@@ -5,7 +5,7 @@ import {
   formatCandidateDuration, formatLyricsSearchKeyword, isWordSyncReliable, lyricSourceLabel, mergeLyricsCandidates,
   resolveEffectiveMatchInfo, splitPlainLyrics,
 } from "../ui/features/immersive/lyric-timeline.ts";
-import { automaticSubtitle, chineseSubtitle, choiceId, pairTranslations, textLanguage, translateLyrics } from "../ui/features/immersive/subtitles.ts";
+import { characters, phrases, displayLyrics, displayPlain, automaticSubtitle, chineseSubtitle, choiceId, pairTranslations, textLanguage, translateLyrics } from "../ui/features/immersive/subtitles.ts";
 import { parseLocalTrackIdentity } from "../ui/shared/track-utils.ts";
 import { publishLyricFrame, readLyricFrame, resetLyricFrame, subscribeLyricFrame } from "../ui/features/immersive/lyric-frame.ts";
 
@@ -165,6 +165,15 @@ test("外语歌先用原文字幕；拿不准原文是什么语言时只用中�
   assert.equal(pick(["ai:ai-zh", "ai:ai-en", "ai:ai-ja"], "Mojito"), "ai:ai-zh");
   assert.equal(pick(["ai:ai-zh", "ai:ai-en", "ai:ai-ja"], "Lemon", ["夢ならばどれほどよかったでしょう"]), "ai:ai-ja");
   assert.equal(pick(["human:en"], "晴天"), "human:en");
+  for (const prefix of ["human:", "ai:ai-"]) {
+    const ids = ["zh-Hant", "zh_TW", "zh-HK", "zh", "zh-CN", "zh-Hans"].map(code => prefix + code);
+    assert.equal(pick(ids, "晴天"), prefix + "zh-CN");
+    assert.equal(pick(ids.slice(0, 4), "晴天"), prefix + "zh");
+    assert.equal(pick(ids.slice(0, 3), "晴天"), prefix + "zh-Hant");
+    assert.equal(chineseSubtitle([...ids, prefix + "ja"].map(row), true)?.language, ids[4].split(":")[1]);
+  }
+  assert.equal(pick(["human:zh-TW", "ai:ai-zh-Hans"], "晴天"), "human:zh-TW");
+  assert.equal(pick(["human:zh-TW", "human:zh-Hans", "human:ja"], "夜のうた"), "human:ja");
   assert.equal(pick([], "晴天"), undefined);
   assert.equal(chineseSubtitle([row("ai:ai-zh")], true), undefined, "只有 AI 中文时可能是硬听出来的");
   assert.equal(chineseSubtitle([row("ai:ai-ja"), row("ai:ai-zh")], false), undefined);
@@ -182,4 +191,29 @@ test("中文按时间配给原文：可以两句配一句，跨句、错开、�
   assert.equal(translateLyrics(lines, cues, time => time), null);
   assert.equal(translateLyrics(lines, cues, time => time * 1.1 + 2)?.[3].translation, "中15");
   assert.equal(translateLyrics(lines, cues.slice(0, 4), time => time * 1.1 + 2), null);
+});
+
+test("繁简词组跨逐字时间边界，原文和时间不变", () => {
+  const words = ["看", "著乾", "坤裡", "🌟的", "著", "作", "與後", "臺"].map((text, time) => ({ text, time }));
+  const raw = [{ text: "看著乾坤裡🌟的著作與後臺", time: 0, words }];
+  const [shown] = displayLyrics(raw);
+  assert.equal(shown.text, "看着乾坤里🌟的著作与后台");
+  assert.deepEqual(shown.words, ["看", "着乾", "坤里", "🌟的", "著", "作", "与后", "台"].map((text, time) => ({ text, time })));
+  assert.equal(raw[0].words[1].text, "著乾");
+  assert.deepEqual(displayPlain(["乾隆穿著乾淨的衣服", "著名的原著"]), ["乾隆穿着干净的衣服", "著名的原著"]);
+  assert.equal([...characters].length % 2, 0);
+  for (const pair of phrases.split("|")) {
+    const [from, to] = pair.split(" ");
+    assert.equal([...from].length, [...to].length, pair);
+  }
+});
+
+test("日文和韩文整首保留汉字，中文翻译仍转简体", () => {
+  for (const text of ["夢の続き", "하늘"]) {
+    const lines = [{ time: 0, text }, { time: 1, text: "後臺", translation: "看著雲裡的夢" }];
+    assert.deepEqual(displayLyrics(lines)[1], { time: 1, text: "後臺", translation: "看着云里的梦" });
+    assert.deepEqual(displayPlain([text, "後臺"]), [text, "後臺"]);
+  }
+  const japanese = { language: "ja", label: "日本語", ai: false };
+  assert.equal(displayLyrics([{ time: 1, text: "夢" }], japanese)[0].text, "夢");
 });

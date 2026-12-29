@@ -84,7 +84,7 @@ macOS 首次打开会被系统拦下，处理方法见[常见问题](#常见问�
 
 - 从 LRCLIB 和落月 API 自动匹配，同时查询视频字幕。歌名、歌手和版本对得上才采用，拿不准时优先显示可用的字幕
 - 用字幕校准歌词时间，也可以手动微调、换歌词或重新搜索
-- 外语歌可以同时显示原文和中文，来源提供逐字时间时逐字高亮
+- 中文歌词、字幕和译文默认显示简体，手选繁体字幕可保留繁体。外语歌可同时显示原文和中文，来源提供逐字时间时逐字高亮
 
 **原视频与弹幕**
 
@@ -289,4 +289,4 @@ Android 构建见[后端架构](docs/backend-architecture.md#安卓)。更多文
 - 内容版权归原作者所有。本项目不提供音视频下载和导出，本地缓存仅用于播放。
 - 如权利人认为存在侵权或合规问题，请通过 Issue 联系，我会及时处理。
 
-第三方依赖中采用非 MIT 许可证的有 Symphonia（MPL-2.0）、Media3（Apache-2.0）、tauri-plugin-global-shortcut（Apache-2.0 或 MIT）和 Lucide（ISC，部分源自 [Feather](https://github.com/feathericons/feather)，MIT）。
+第三方依赖中采用非 MIT 许可证的有 [OpenCC 繁简词典](src-tauri/src/lyrics/OPENCC-LICENSE)（Apache-2.0）、Symphonia（MPL-2.0）、Media3（Apache-2.0）、tauri-plugin-global-shortcut（Apache-2.0 或 MIT）和 Lucide（ISC，部分源自 [Feather](https://github.com/feathericons/feather)，MIT）。

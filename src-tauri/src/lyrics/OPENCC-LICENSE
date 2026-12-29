@@ -1,6 +1,10 @@
 TSCharacters.txt is derived from opencc-data (https://github.com/nk2028/opencc-data),
 via opencc-js 1.4.2 dist/esm-lib/dict/TSCharacters.js.
 Changes: removed unchanged pairs and reformatted one mapping per line.
+ui/features/immersive/subtitles.ts uses the same TSCharacters pairs and
+opencc-js 1.4.2 TSPhrases, plus the 著 entries from TWVariantsRev and
+TWVariantsRevPhrases. Changes: compacted pairs, simplified phrase targets,
+added simplified variants and additional exceptions for 著.
 The dictionary is licensed under Apache-2.0.
 
 Apache License

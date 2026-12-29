@@ -45,6 +45,26 @@ test("歌词和字幕同时找，已确认的歌词优先；倍率和偏移一�
   }
 });
 
+test("小窗正式歌词和自动字幕按整首转简体，校准仍收原文，手选繁体不转换", async () => {
+  const choice = { language: "zh-TW", label: "繁體", ai: false };
+  const music = { ...outcome("auto"), offset_ms: 0, lyrics: { hasLyric: true, lines: [line(1, "乾坤裡")] } };
+  for (const mode of ["music", "auto", "manual"]) {
+    const stored = { ["bilibili-music.lyrics-source:" + bvid + ":" + cid]: mode === "manual" ? "human:zh-TW" : "" };
+    const h = setup({ music: mode === "music" ? music : outcome("none"), choices: [choice], stored });
+    let alignment: Record<string, unknown> | undefined;
+    const result = await h.find((async (cmd: string, args: Record<string, unknown>) => {
+      if (cmd === "get_subtitle_lines") return [{ time: 0, end: 2, text: "看著後臺" }];
+      if (cmd === "align_lyrics") {
+        alignment = args;
+        return null;
+      }
+      return (h.invoke as unknown as (cmd: string, args: unknown) => Promise<unknown>)(cmd, args);
+    }) as CommandInvoke);
+    if (mode === "music") assert.match(JSON.stringify(alignment), /乾坤裡.*看著後臺/);
+    assert.equal(result?.lines[0].text, mode === "music" ? "乾坤里" : mode === "auto" ? "看着后台" : "看著後臺");
+  }
+});
+
 test("拿不准时先用人工字幕，没有才用带标记的 AI 字幕", async () => {
   for (const music of [outcome("candidates", "pending"), outcome("auto", "pending"), outcome("plain"), outcome("none")]) {
     const h = setup({ music, choices: [ai, english, human] }), found = await h.find();

@@ -6,6 +6,7 @@ import Icon from "../../../app/components/Icon.vue";
 import { stripMvLabel } from "../../../shared/track-utils.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { LyricsDisplaySnapshot, MergedLyricsCandidate } from "../lyrics-display-state.ts";
+import { displayLyrics, displayPlain } from "../subtitles.ts";
 import { formatCandidateDuration } from "../lyric-timeline.ts";
 import type { PlaybackCallbacks } from "../../playback/root-playback.ts";
 
@@ -24,7 +25,11 @@ function draftRef(value: Element | ComponentPublicInstance | null): void {
 const hasLyricsContent = computed(() => props.model.lines.length > 0 || props.model.plainLines.length > 0);
 const panelOpen = computed(() => props.model.matchPanelOpen);
 const isCompact = computed(() => !panelOpen.value && (hasLyricsContent.value || props.model.manualHidden));
-const preview = computed(() => props.visible ? props.model.preview : null);
+const rawPreview = computed(() => props.visible ? props.model.preview : null);
+const preview = computed(() => {
+  const data = rawPreview.value;
+  return data && { ...data, lines: displayLyrics(data.lines), plainLines: displayPlain(data.plainLines) };
+});
 const showCandidateList = computed(() => props.model.mergedCandidates.length > 0 || props.model.candidates.length > 0);
 const hasSearchOutput = computed(() =>
   !props.model.resultsHidden && (props.model.mergedResults.length > 0 || props.model.results.length > 0 || props.model.resultMessage !== null),
