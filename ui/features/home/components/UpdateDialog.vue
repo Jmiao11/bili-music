@@ -25,7 +25,6 @@ const titles = { blocked: "暂时不能直接更新", confirm: "发现新版本"
     <div class="interaction-form ds-body">
       <template v-if="model.phase === 'confirm'">
         <p id="update-dialog-text"><span v-if="model.total">安装包 {{ megabytes(model.total) }} MB。</span>下载时照常播放，下载好以后由你决定什么时候安装。</p>
-        <DsButton id="update-notes-button" variant="quiet" @click="onStep('notes')">查看更新内容</DsButton>
         <p v-if="model.error" role="alert">{{ model.error }}</p>
       </template>
       <template v-else-if="model.phase === 'downloading'">
@@ -40,7 +39,7 @@ const titles = { blocked: "暂时不能直接更新", confirm: "发现新版本"
       <p v-else id="update-dialog-text" role="alert">{{ model.error }}</p>
       <footer class="library-modal-actions">
         <template v-if="model.phase === 'confirm'">
-          <DsButton variant="quiet" @click="onStep('page')">打开下载页</DsButton>
+          <DsButton id="update-notes-button" variant="quiet" @click="onStep('notes')">查看更新内容</DsButton>
           <DsButton id="update-download-button" variant="solid" @click="onStep('download')">下载更新</DsButton>
         </template>
         <template v-else-if="model.phase === 'blocked'">
