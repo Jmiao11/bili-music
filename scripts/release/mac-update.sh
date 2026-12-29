@@ -18,6 +18,7 @@ app="$installed/Bili Music Update Test.app"
 cleanup() {
   if [[ -n ${pid:-} ]] && kill -0 "$pid" 2>/dev/null; then kill "$pid"; fi
   if [[ -n ${server:-} ]]; then kill "$server"; fi
+  if [[ -n ${old_keychain:-} ]]; then security default-keychain -d user -s "$old_keychain"; security delete-keychain "$keychain"; fi
   if [[ -n ${mounted:-} ]]; then hdiutil detach "$mount"; fi
   if [[ -d $app ]]; then chflags nouchg "$app"; fi
   rm -rf "$installed"
@@ -29,10 +30,18 @@ ditto "$mount/Bili Music Update Test.app" "$app"
 hdiutil detach "$mount"
 mounted=
 verify() {
-  codesign --verify --deep --strict "$app"
+  bash scripts/release/macos/verify.sh "$app"
   [[ $(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist") == "$1" ]]
 }
 verify "$BASE_VERSION"
+
+# 应用读写默认钥匙串。换成临时的，不碰机器原有的条目。
+keychain="$work/update-smoke.keychain-db"
+security create-keychain -p smoke "$keychain"
+security set-keychain-settings "$keychain"
+security unlock-keychain -p smoke "$keychain"
+old_keychain=$(security default-keychain -d user | sed 's/^ *"//; s/"$//')
+security default-keychain -d user -s "$keychain"
 
 # 只开放合成的发布信息和本次构建的包，不提供密钥、状态文件和目录外的文件。
 serve_manifest() {
@@ -56,8 +65,9 @@ run_old() {
     if [[ -s $work/result.json ]] && ! kill -0 "$pid" 2>/dev/null; then
       wait "$pid"
       pid=
-      jq -e --arg v "$1" --arg pattern "$2" '.version == $v and (.result | test($pattern))' "$work/result.json" || {
-        cat "$work/result.json"; exit 1;
+      cat "$work/result.json"
+      jq -e --arg v "$1" --arg pattern "$2" --arg key "$3" '.version == $v and (.result | test($pattern)) and .keychain == $key' "$work/result.json" || {
+        echo "::error::结果与预期不符"; exit 1;
       }
       verify "$1"
       return
@@ -69,12 +79,17 @@ run_old() {
 }
 
 # 同一把密钥签的另一个架构的签名必须被拒绝。
-run_old "$BASE_VERSION" '^download:.*签名'
+# 第一次启动写入钥匙串条目，内容是写入时的版本号。
+run_old "$BASE_VERSION" '^download:.*签名' written
 serve_manifest "$signature"
 # 只锁定旧应用目录项，让下载与解包成功，但操作系统拒绝交换。
 chflags uchg "$app"
-run_old "$BASE_VERSION" '^install:.*(App 管理|权限|替换应用)'
+run_old "$BASE_VERSION" '^install:.*(App 管理|权限|替换应用)' "$BASE_VERSION"
 chflags nouchg "$app"
 # 再次启动旧版，只有更新器实际重启的新版能回报新版本号。
-run_old "$VERSION" '^latest$'
-echo '已验证错误签名拒绝、替换失败后重开旧版、更新并自动重启到新版。' >> "$GITHUB_STEP_SUMMARY"
+# 它在禁止弹窗时还要读到旧版写入的钥匙串条目。
+run_old "$VERSION" '^latest$' "$BASE_VERSION"
+# 有效签名的应用被改过内容后必须通不过校验。
+echo tampered >> "$app/Contents/Resources/icon.icns"
+if codesign --verify --deep --strict "$app"; then echo "::error::改过内容的应用通过了校验"; exit 1; fi
+echo '已验证错误签名拒绝、替换失败后重开旧版、更新并自动重启到新版、新版不弹窗读到旧版的钥匙串条目、改过内容会被拒绝。' >> "$GITHUB_STEP_SUMMARY"

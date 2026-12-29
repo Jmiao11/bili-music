@@ -77,6 +77,30 @@ pub fn main_window_ready(app: AppHandle, gate: State<'_, Mutex<ReadyGate>>) -> R
         .map_err(|error| report_startup_error(&app, "ready show failed", Some(&error)))
 }
 
+// 和登录凭据用同一套钥匙串接口。禁止系统弹窗，读不到就说明用户会被询问。条目内容是写入它的版本号。
+#[cfg(all(target_os = "macos", feature = "update-test"))]
+fn probe_keychain(version: &str) -> String {
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecKeychainSetUserInteractionAllowed(state: u8) -> i32;
+    }
+    let status = unsafe { SecKeychainSetUserInteractionAllowed(0) };
+    if status != 0 {
+        return format!("interaction: {status}");
+    }
+    let entry = match keyring::Entry::new("bili-music-account-update-test", "update-smoke") {
+        Ok(entry) => entry,
+        Err(error) => return format!("open: {error}"),
+    };
+    match entry.get_password() {
+        Ok(writer) => writer,
+        Err(keyring::Error::NoEntry) => entry
+            .set_password(version)
+            .map_or_else(|error| format!("write: {error}"), |()| "written".into()),
+        Err(error) => format!("read: {error}"),
+    }
+}
+
 // 只有回环测试构建提供临时目录和界面入口，真机测试包不自动操作。
 #[cfg(all(target_os = "macos", feature = "update-test"))]
 fn verify_update(app: &AppHandle, dir: &'static str) -> Result<(), String> {
@@ -85,8 +109,10 @@ fn verify_update(app: &AppHandle, dir: &'static str) -> Result<(), String> {
     let main = crate::mini_player::main_window(app)?;
     let app = app.clone();
     main.once("update-test-result", move |event| {
+        let version = app.package_info().version.to_string();
         let result = serde_json::json!({
-            "version": app.package_info().version.to_string(),
+            "keychain": probe_keychain(&version),
+            "version": version,
             "result": serde_json::from_str::<String>(event.payload()).expect("无效的验证结果"),
         });
         let path = std::path::Path::new(dir).join("result.json");

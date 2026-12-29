@@ -8,8 +8,10 @@ name: macOS 应用内更新
       - ".github/workflows/release.yml"
       - "scripts/release/assets.ts"
       - "scripts/release/desktop.sh"
-      - "scripts/release/keychain-probe.c"
-      - "scripts/release/keychain.sh"
+      - "scripts/release/macos/check.sh"
+      - "scripts/release/macos/codesign"
+      - "scripts/release/macos/prepare.sh"
+      - "scripts/release/macos/verify.sh"
       - "scripts/release/mac-update.sh"
       - "scripts/release/mac-bridge.ts"
       - "scripts/check-update-source.ts"
@@ -85,15 +87,18 @@ jobs:
           ARM_SIG: ${{ steps.arm64.outputs.signature }}
           INTEL_SIG: ${{ steps.x64.outputs.signature }}
         run: bash scripts/release/mac-update.sh
-      - name: 清理一次性更新密钥
+      - name: 清理一次性更新密钥和证书
         if: always()
-        run: rm -f "$RUNNER_TEMP/update-test.key" "$RUNNER_TEMP/update-test.key.pub"
-      - name: 对比临时签名和自签名证书的钥匙串读取结果
-        if: "!cancelled() && steps.setup.outcome == 'success'"
-        continue-on-error: true
-        timeout-minutes: 3
-        run: |
-          echo '### 两版原生探针的钥匙串访问（同路径、同标识、禁止交互）' >> "$GITHUB_STEP_SUMMARY"
-          for mode in adhoc self; do
-            bash scripts/release/keychain.sh "$mode" || echo "::warning::钥匙串实验 $mode 没有结论，详见摘要"
-          done
+        run: rm -rf "$RUNNER_TEMP/update-test.key" "$RUNNER_TEMP/update-test.key.pub" "$RUNNER_TEMP/mac-sign"
+
+  older-macos:
+    name: 旧系统接受自签名证书
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      TEST_BUILD: "true"
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/release/macos/check.sh

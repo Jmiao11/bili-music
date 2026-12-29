@@ -29,6 +29,10 @@ Windows 只为合并了非空 `plugins.updater.pubkey` 的 NSIS 安装版注册�
 
 插件只检查、下载和验签。系统 tar 在应用所在目录的私有临时目录内解包，只允许一个应用包，检查路径、链接、标识、版本和代码签名，并按 `CFBundleExecutable` 核对主程序含当前编译架构的 64 位 Mach-O 可执行切片。下载完成后仅保留内存中的原始包，安装时重新解包校验。只用原子交换替换应用，不支持时原版留在原位置，提示手动安装。系统拦截时提示检查「App 管理」，不请求管理员权限。重启助手等旧进程退出再打开新版。
 
+正式版固定用同一张自签名证书签名，钥匙串按「应用标识 + 证书」认出新版，更新后不再询问。旧的临时签名每版都不同，所以从旧版升上来会询问一次。更新器只要求代码签名完整，不绑定这张证书：证书丢失或更换后仍能更新，用户会再被询问一次。包是否可信由更新签名决定。自签名证书不能代替 Apple 公证。
+
+`scripts/release/macos/` 负责签名。系统的 `codesign` 不接受未受信任的证书，打包时由同目录的同名脚本接管 Tauri 的签名调用，改用固定版本的 `rcodesign`（MPL-2.0，只在打包机器上运行，不进产物）。应用先签好，再生成 DMG、更新包和更新签名。每次打包都核对应用由指定证书签名。
+
 ## 安卓安装与升级
 
 检查时匹配本机架构的 APK，不依赖桌面更新清单。下载前显示大小和移动网络提示。Rust 仅使用本次检查选中的版本和文件名，正式包从 GitHub 的 HTTPS 发布地址下载，重定向只允许 GitHub 及其发布附件域名。测试包额外接受编译时指定的 `http://127.0.0.1` 回环源，可配合 `adb reverse` 验证。
@@ -41,13 +45,13 @@ Windows 只为合并了非空 `plugins.updater.pubkey` 的 NSIS 安装版注册�
 
 在 GitHub Actions 的 Release 工作流中选择 `release`，按配置版本创建或复用草稿。正式构建只写草稿。已公开的版本即使重跑标签任务也不会修改，重建前须由维护者先改回草稿。尚未打标签时，重建会更新草稿的目标提交和说明。已有标签必须指向本次构建的提交。工作流需要 `contents: write` 以创建发布、上传附件和撤下旧清单。发布草稿仍由维护者确认。
 
-正式构建必须配置仓库变量 `TAURI_UPDATER_PUBKEY` 和密钥 `TAURI_SIGNING_PRIVATE_KEY`，密码 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 可选。安卓需要密钥 `ANDROID_KEYSTORE_BASE64`（[正式 PKCS12](../backend-architecture.md#安卓正式签名) 的 Base64）和 `ANDROID_KEYSTORE_PASSWORD`。构建时核对 APK 包名、版本和正式证书指纹。
+正式构建必须配置仓库变量 `TAURI_UPDATER_PUBKEY` 和密钥 `TAURI_SIGNING_PRIVATE_KEY`，密码 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 可选。安卓需要密钥 `ANDROID_KEYSTORE_BASE64`（[正式 PKCS12](../backend-architecture.md#安卓正式签名) 的 Base64）和 `ANDROID_KEYSTORE_PASSWORD`。macOS 需要密钥 `MACOS_CERTIFICATE_BASE64`（自签名代码签名证书 PKCS12 的 Base64）和 `MACOS_CERTIFICATE_PASSWORD`，以后每个版本都用同一张，请妥善备份。缺少任何一项都会停止构建。安卓构建时核对 APK 包名、版本和正式证书指纹。
 
 Windows 安装版和两种 macOS 应用合并公钥与更新配置，清单地址为 `https://github.com/Jmiao11/bili-music/releases/latest/download/latest.json`。将仓库变量 `MACOS_IN_APP_UPDATE` 设为 `false` 可只发两个 DMG，清单只保留 Windows。重建先撤下旧清单，所有平台上传完成、远端附件状态和大小核对通过后才上传 `latest.json`，再下载核对版本、地址和签名。上传清单前后都要把各更新包的 SHA-256 与签名作业的输出逐一比对。若单独重跑旧作业导致摘要不符，请重新运行完整工作流。
 
 ## 测试更新源
 
-手动选择 `update-test`，工作流在 `update-test-v{新版本}` 预发行版上传两套包。测试标签从 `master` 创建，仅用于存放附件，实际构建的提交短号见预发行说明。旧版取配置版本，新版补丁号加一。安装同一轮构建中以 `OLD-` 开头的旧版，在「设置 → 关于」检查更新。各平台作业为新旧版共用一把临时密钥，重跑后请重新安装配套旧版。
+手动选择 `update-test`，工作流在 `update-test-v{新版本}` 预发行版上传两套包。测试标签从 `master` 创建，仅用于存放附件，实际构建的提交短号见预发行说明。旧版取配置版本，新版补丁号加一。安装同一轮构建中以 `OLD-` 开头的旧版，在「设置 → 关于」检查更新。各平台作业为新旧版共用一把临时密钥，macOS 另共用一张一次性证书，重跑后请重新安装配套旧版。
 
 仅测试构建同时启用 Cargo feature `update-test` 和 Tauri `--config src-tauri/update-test.conf.json`（从仓库根目录）。编译前设置 `BILI_UPDATE_TEST_RELEASE` 为测试发布 API 地址，`BILI_UPDATE_TEST_DOWNLOADS` 为不带末尾斜线的文件目录。测试构建只读 `update-test-v{version}` 标签，接受预发行版，清单和包使用同一目录。签名配置另行合并，同一批新旧测试包使用同一把一次性密钥。
 

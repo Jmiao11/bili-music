@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# 打包时放在 PATH 最前面，只接管 Tauri 的签名调用。
+# 系统的 codesign 不认未受信任的自签名证书，所以改由 rcodesign 签。应用先签好，再由 Tauri 做 DMG、更新包和更新签名。
+set -euo pipefail
+if [[ "$1 $2 $3" != "--force -s -" ]]; then
+  echo "不认识的签名参数，请核对 Tauri 的调用方式：$*" >&2
+  exit 1
+fi
+shift 3
+flags=(--timestamp-url none)
+if [[ $1 == --options && $2 == runtime ]]; then
+  flags+=(--code-signature-flags runtime)
+  shift 2
+fi
+[[ $# == 1 ]] || { echo "不认识的签名参数：$*" >&2; exit 1; }
+exec "$RUNNER_TEMP/mac-sign/rcodesign" sign --pem-file "$RUNNER_TEMP/mac-sign/identity.pem" "${flags[@]}" "$1"

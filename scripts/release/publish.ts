@@ -57,7 +57,7 @@ export function publish([action, folder]: string[], env: NodeJS.ProcessEnv, gh =
   }
 
   function prepare() {
-    if (!test && env.HAS_KEYS !== "true") throw Error("正式构建缺少更新公私钥或安卓签名配置");
+    if (!test && env.HAS_KEYS !== "true") throw Error("正式构建缺少更新公私钥、macOS 证书或安卓签名配置");
     const tagged = checkTag();
     const current = view();
     const allow = !current || current.draft || test;

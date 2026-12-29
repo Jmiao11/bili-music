@@ -46,7 +46,7 @@ jobs:
       - id: meta
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HAS_KEYS: ${{ inputs.kind != 'update-test' && vars.TAURI_UPDATER_PUBKEY != '' && secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_KEYS: ${{ inputs.kind != 'update-test' && vars.TAURI_UPDATER_PUBKEY != '' && secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.MACOS_CERTIFICATE_BASE64 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
         run: node scripts/release/publish.ts prepare
 
   windows:
@@ -71,7 +71,7 @@ jobs:
       - name: 构建 ZIP、安装包并检查更新源
         id: windows
         shell: bash
-        env: &signing
+        env:
           TAURI_UPDATER_PUBKEY: ${{ inputs.kind != 'update-test' && vars.TAURI_UPDATER_PUBKEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.kind != 'update-test' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.kind != 'update-test' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
@@ -108,7 +108,12 @@ jobs:
         run: npm install -g @tauri-apps/cli@^2
       - id: arm64
         name: 构建并检查 Apple Silicon
-        env: *signing
+        env: &mac-signing
+          TAURI_UPDATER_PUBKEY: ${{ inputs.kind != 'update-test' && vars.TAURI_UPDATER_PUBKEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.kind != 'update-test' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.kind != 'update-test' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          MACOS_CERTIFICATE_BASE64: ${{ inputs.kind != 'update-test' && secrets.MACOS_CERTIFICATE_BASE64 || '' }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ inputs.kind != 'update-test' && secrets.MACOS_CERTIFICATE_PASSWORD || '' }}
         run: bash scripts/release/desktop.sh arm64
       - if: needs.prepare.outputs.allow == 'true'
         env: *github
@@ -116,11 +121,14 @@ jobs:
       - id: x64
         name: 构建并检查 Intel
         if: "!cancelled() && steps.setup.outcome == 'success'"
-        env: *signing
+        env: *mac-signing
         run: bash scripts/release/desktop.sh x64
       - if: "!cancelled() && steps.x64.outcome == 'success' && needs.prepare.outputs.allow == 'true'"
         env: *github
         run: node scripts/release/publish.ts upload release-assets/x64
+      - name: 删除签名证书
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mac-sign"
       - *cleanup
 
   android:

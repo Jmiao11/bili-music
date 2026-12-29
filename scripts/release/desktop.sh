@@ -28,6 +28,8 @@ if [[ $TEST_BUILD == true ]]; then
   fi
 fi
 
+if [[ $arch != windows ]]; then bash scripts/release/macos/prepare.sh; fi
+
 config="$tmp/updater-$arch.json"
 if [[ $signed == true ]]; then
   endpoint=https://github.com/Jmiao11/bili-music/releases/latest/download/latest.json
@@ -68,10 +70,10 @@ for version in "${versions[@]}"; do
     esac
     options=("--target" "$target")
     if [[ $signed == true ]]; then options+=(--config "$config"); fi
-    tauri build "${args[@]}" "${options[@]}"
+    PATH="$PWD/scripts/release/macos:$PATH" tauri build "${args[@]}" "${options[@]}"
     bundle="target/$target/release/bundle"
     app="$bundle/macos/$product.app"
-    codesign --verify --deep --strict "$app"
+    bash scripts/release/macos/verify.sh "$app"
     node scripts/check-update-source.ts "$mode" "$app/Contents/MacOS/$binary"
     [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist") == "$version" ]]
     mv "$bundle"/dmg/*.dmg "$out/$prefix-macos-$arch.dmg"
