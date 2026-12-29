@@ -3,8 +3,9 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
-import { manifest, missingFiles, releasePlan } from "../scripts/release/assets.ts";
+import { test, type TestContext } from "node:test";
+import { manifest, missingFiles, releasePlan, type Asset } from "../scripts/release/assets.ts";
+import { publish } from "../scripts/release/publish.ts";
 
 test("正式版需要八个完整附件和三份签名，关闭 Mac 更新仍保留两个 DMG", () => {
   const plan = releasePlan("2.1.0", false, true);
@@ -63,4 +64,114 @@ test("NSIS 安装与卸载使用应用图标及合规尺寸位图", () => {
     assert.equal(data.readUInt32LE(18), width);
     assert.equal(data.readUInt32LE(22), height);
   }
+});
+
+function releaseFixture(t: TestContext, testing = false) {
+  const dir = mkdtempSync(join(tmpdir(), "release-job-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sha = "a".repeat(40);
+  const plan = releasePlan("2.1.0", testing, true);
+  const env = {
+    BASE_VERSION: "2.1.0", TEST_BUILD: String(testing), BUILDS_OK: "true", HAS_KEYS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/tags/" + plan.tag, GITHUB_SHA: sha,
+    GITHUB_REPOSITORY: "test/repo", GITHUB_OUTPUT: join(dir, "outputs"), RUNNER_TEMP: dir,
+    WINDOWS_SIG: "win", ARM64_SIG: "arm", X64_SIG: "intel",
+    WINDOWS_SHA256: "1".repeat(64), ARM64_SHA256: "2".repeat(64), X64_SHA256: "3".repeat(64),
+  };
+  const assets: Asset[] = plan.files.map(name => ({ name, state: "uploaded", size: 12 }));
+  const packages = Object.values(plan.updates).map((name, i) => {
+    const asset = assets.find(a => a.name === name)!;
+    asset.digest = "sha256:" + String(i + 1).repeat(64);
+    return asset;
+  });
+  const release = { tag_name: plan.tag, draft: !testing, prerelease: testing, target_commitish: sha, assets };
+  const remote = { exists: true, tagCommit: "", afterWrite: () => {} };
+  const writes: string[][] = [];
+  const gh = (...args: string[]) => {
+    const [group, command, tag] = args;
+    if (group === "api") {
+      if (command === "repos/test/repo/releases/42") return JSON.stringify(release);
+      if (command === "repos/test/repo/git/matching-refs/tags/" + plan.tag) {
+        const ref = "refs/tags/" + plan.tag;
+        return JSON.stringify([{ ref: ref + "-rc" }, ...(remote.tagCommit ? [{ ref }] : [])]);
+      }
+      if (command === "repos/test/repo/commits/tags/" + plan.tag) return remote.tagCommit;
+      throw Error(command);
+    }
+    assert.equal(group, "release");
+    assert.equal(tag, plan.tag);
+    if (command === "view") return remote.exists ? "42" : "";
+    if (command === "download") return readFileSync(join(dir, "latest.json"), "utf8");
+    writes.push(args);
+    if (command === "edit" && args.includes("--target")) release.target_commitish = args[args.indexOf("--target") + 1];
+    remote.afterWrite();
+    return "";
+  };
+  const run = (step: string, folder?: string) => publish(folder ? [step, folder] : [step], env, gh);
+  return { dir, run, env, remote, writes, release, packages };
+}
+
+test("重跑旧清单时，任一包的远端摘要失配或缺失都不得覆盖清单", t => {
+  const h = releaseFixture(t, true);
+  for (const file of h.packages) {
+    const digest = file.digest;
+    for (const mismatch of [null, "sha256:" + "9".repeat(64)]) {
+      file.digest = mismatch;
+      assert.throws(() => h.run("finish"), /SHA-256.*旧作业/);
+    }
+    file.digest = digest;
+  }
+  assert.deepEqual(h.writes, []);
+  h.run("finish");
+  assert.equal(h.writes.length, 1);
+  h.remote.afterWrite = () => { h.packages[0].digest = null; };
+  assert.throws(() => h.run("finish"), /SHA-256/);
+});
+
+test("标签重跑对已公开正式版只验证，后续作业也不能写", t => {
+  const h = releaseFixture(t);
+  h.env.GITHUB_EVENT_NAME = "push";
+  h.remote.tagCommit = h.env.GITHUB_SHA;
+  h.release.draft = false;
+  h.run("prepare");
+  assert.match(readFileSync(h.env.GITHUB_OUTPUT, "utf8"), /allow=false/);
+  assert.throws(() => h.run("finish"), /已公开/);
+  assert.deepEqual(h.writes, []);
+});
+
+test("单独重跑平台作业不能撤下现有清单，每次上传前须复查草稿状态", t => {
+  const h = releaseFixture(t);
+  writeFileSync(join(h.dir, h.packages[0].name), "setup");
+  writeFileSync(join(h.dir, h.packages[1].name), "app");
+  assert.throws(() => h.run("upload", h.dir), /已有更新清单/);
+  assert.deepEqual(h.writes, []);
+  h.release.assets = h.release.assets.filter(a => a.name !== "latest.json");
+  h.remote.afterWrite = () => { h.release.draft = false; };
+  assert.throws(() => h.run("upload", h.dir), /已公开/);
+  assert.deepEqual(h.writes.map(args => args[1]), ["upload"]);
+});
+
+test("功能分支的测试标签从 master 创建，说明保留实际构建提交", t => {
+  const h = releaseFixture(t, true);
+  h.remote.exists = false;
+  h.run("prepare");
+  const [create] = h.writes;
+  assert.deepEqual(create.slice(0, 6), ["release", "create", "update-test-v2.1.1", "--prerelease", "--target", "master"]);
+  assert.ok(create[create.indexOf("--notes") + 1].includes(h.env.GITHUB_SHA.slice(0, 7)));
+});
+
+test("未打标签的草稿跟随当前提交，已有标签不允许改指其他提交", t => {
+  const h = releaseFixture(t);
+  h.release.target_commitish = "b".repeat(40);
+  assert.throws(() => h.run("finish"), /草稿目标已改变/);
+  h.run("prepare");
+  const [edit] = h.writes;
+  assert.equal(edit[1], "edit");
+  assert.equal(edit[edit.indexOf("--target") + 1], h.env.GITHUB_SHA);
+  assert.ok(edit[edit.indexOf("--notes") + 1].includes(h.env.GITHUB_SHA));
+  h.writes.length = 0;
+  h.remote.tagCommit = "c".repeat(40);
+  assert.throws(() => h.run("prepare"), /指向其他提交/);
+  assert.throws(() => h.run("finish"), /指向其他提交/);
+  assert.deepEqual(h.writes, []);
 });

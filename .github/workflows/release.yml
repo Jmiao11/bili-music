@@ -60,6 +60,7 @@ jobs:
       BILI_UPDATE_TEST_DOWNLOADS: ${{ inputs.kind == 'update-test' && needs.prepare.outputs.downloads || '' }}
     outputs:
       signature: ${{ steps.windows.outputs.signature }}
+      sha256: ${{ steps.windows.outputs.sha256 }}
     steps:
       - *checkout
       - *node
@@ -93,6 +94,8 @@ jobs:
     outputs:
       arm64: ${{ steps.arm64.outputs.signature }}
       x64: ${{ steps.x64.outputs.signature }}
+      arm64_sha256: ${{ steps.arm64.outputs.sha256 }}
+      x64_sha256: ${{ steps.x64.outputs.sha256 }}
     steps:
       - *checkout
       - *node
@@ -186,4 +189,7 @@ jobs:
           WINDOWS_SIG: ${{ needs.windows.outputs.signature }}
           ARM64_SIG: ${{ needs.macos.outputs.arm64 }}
           X64_SIG: ${{ needs.macos.outputs.x64 }}
+          WINDOWS_SHA256: ${{ needs.windows.outputs.sha256 }}
+          ARM64_SHA256: ${{ needs.macos.outputs.arm64_sha256 }}
+          X64_SHA256: ${{ needs.macos.outputs.x64_sha256 }}
         run: node scripts/release/publish.ts finish

@@ -1,4 +1,4 @@
-export type Asset = { name: string; state: string; size: number };
+export type Asset = { name: string; state: string; size: number; digest?: string | null };
 type Signature = { signature: string; url: string };
 
 export function releasePlan(base: string, test: boolean, mac: boolean) {

@@ -58,7 +58,8 @@ for version in "${versions[@]}"; do
     installers=(target/release/bundle/nsis/*-setup.exe)
     [[ ${#installers[@]} == 1 && -s ${installers[0]} ]]
     artifact=${installers[0]}
-    mv "$artifact" "$out/$prefix-windows-x64-setup.exe"
+    package="$out/$prefix-windows-x64-setup.exe"
+    mv "$artifact" "$package"
   else
     case "$arch" in
       arm64) target=aarch64-apple-darwin ;;
@@ -76,12 +77,20 @@ for version in "${versions[@]}"; do
     mv "$bundle"/dmg/*.dmg "$out/$prefix-macos-$arch.dmg"
     artifact="$app.tar.gz"
     if [[ $signed == true && $version == "$VERSION" ]]; then
-      mv "$artifact" "$out/$prefix-macos-$arch.app.tar.gz"
+      package="$out/$prefix-macos-$arch.app.tar.gz"
+      mv "$artifact" "$package"
     fi
   fi
   if [[ $signed == true && $version == "$VERSION" ]]; then
     signature=$(tr -d '\r\n' < "$artifact.sig")
     [[ -n $signature ]]
     printf 'signature=%s\n' "$signature" >> "$GITHUB_OUTPUT"
+    node --input-type=module - "$package" <<'NODE' >> "$GITHUB_OUTPUT"
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+const hash = createHash("sha256");
+for await (const chunk of createReadStream(process.argv[2])) hash.update(chunk);
+console.log("sha256=" + hash.digest("hex"));
+NODE
   fi
 done

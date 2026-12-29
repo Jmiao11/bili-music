@@ -31,15 +31,15 @@ Windows 只为合并了非空 `plugins.updater.pubkey` 的 NSIS 安装版注册�
 
 ## 发布与更新清单
 
-在 GitHub Actions 的 Release 工作流中选择 `release`，按配置版本创建或复用草稿。已发布的版本手动重跑只构建验证，只有推送匹配配置版本的 `v*` 标签才能覆盖。工作流需要 `contents: write` 以创建发布、上传附件和撤下旧清单。发布草稿仍由维护者确认。
+在 GitHub Actions 的 Release 工作流中选择 `release`，按配置版本创建或复用草稿。正式构建只写草稿。已公开的版本即使重跑标签任务也不会修改，重建前须由维护者先改回草稿。尚未打标签时，重建会更新草稿的目标提交和说明。已有标签必须指向本次构建的提交。工作流需要 `contents: write` 以创建发布、上传附件和撤下旧清单。发布草稿仍由维护者确认。
 
 正式构建必须配置仓库变量 `TAURI_UPDATER_PUBKEY` 和密钥 `TAURI_SIGNING_PRIVATE_KEY`，密码 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 可选。安卓需要密钥 `ANDROID_KEYSTORE_BASE64`（[正式 PKCS12](../backend-architecture.md#安卓正式签名) 的 Base64）和 `ANDROID_KEYSTORE_PASSWORD`。构建时核对 APK 包名、版本和正式证书指纹。
 
-Windows 安装版和两种 macOS 应用合并公钥与更新配置，清单地址为 `https://github.com/Jmiao11/bili-music/releases/latest/download/latest.json`。将仓库变量 `MACOS_IN_APP_UPDATE` 设为 `false` 可只发两个 DMG，清单只保留 Windows。重建先撤下旧清单，所有平台上传完成、远端附件状态和大小核对通过后才上传 `latest.json`，再下载核对版本、地址和签名。
+Windows 安装版和两种 macOS 应用合并公钥与更新配置，清单地址为 `https://github.com/Jmiao11/bili-music/releases/latest/download/latest.json`。将仓库变量 `MACOS_IN_APP_UPDATE` 设为 `false` 可只发两个 DMG，清单只保留 Windows。重建先撤下旧清单，所有平台上传完成、远端附件状态和大小核对通过后才上传 `latest.json`，再下载核对版本、地址和签名。上传清单前后都要把各更新包的 SHA-256 与签名作业的输出逐一比对。若单独重跑旧作业导致摘要不符，请重新运行完整工作流。
 
 ## 测试更新源
 
-手动选择 `update-test`，工作流在 `update-test-v{新版本}` 预发行版上传两套包。旧版取配置版本，新版补丁号加一。安装同一轮构建中以 `OLD-` 开头的旧版，在「设置 → 关于」检查更新。各平台作业为新旧版共用一把临时密钥，重跑后请重新安装配套旧版。
+手动选择 `update-test`，工作流在 `update-test-v{新版本}` 预发行版上传两套包。测试标签从 `master` 创建，仅用于存放附件，实际构建的提交短号见预发行说明。旧版取配置版本，新版补丁号加一。安装同一轮构建中以 `OLD-` 开头的旧版，在「设置 → 关于」检查更新。各平台作业为新旧版共用一把临时密钥，重跑后请重新安装配套旧版。
 
 仅测试构建同时启用 Cargo feature `update-test` 和 Tauri `--config src-tauri/update-test.conf.json`（从仓库根目录）。编译前设置 `BILI_UPDATE_TEST_RELEASE` 为测试发布 API 地址，`BILI_UPDATE_TEST_DOWNLOADS` 为不带末尾斜线的文件目录。测试构建只读 `update-test-v{version}` 标签，接受预发行版，清单和包使用同一目录。签名配置另行合并，同一批新旧测试包使用同一把一次性密钥。
 
