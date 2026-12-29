@@ -39,7 +39,7 @@ function updateDescription(): string {
         </div>
         <DsSettingRow v-sync title="检查更新" :description="updateDescription()">
           <div class="settings-control-inline">
-            <DsButton v-sync v-if="update.version" id="about-download-update-button" variant="solid" size="sm" :disabled="update.opening || update.checking" @click="callbacks.openUpdateDownload()">{{ update.opening ? '正在打开…' : update.error ? '打开失败，点击重试' : update.installable ? '更新' : '前往下载' }}</DsButton>
+            <DsButton v-sync v-if="update.version" id="about-download-update-button" variant="solid" size="sm" :disabled="update.opening || update.checking" @click="callbacks.openUpdateDownload()">{{ update.opening ? '正在打开…' : update.error ? '打开失败，点击重试' : update.installable || update.blocked ? '更新' : '前往下载' }}</DsButton>
             <DsButton v-sync id="about-check-update-button" variant="secondary" size="sm" :disabled="update.checking" @click="callbacks.checkUpdate()">{{ update.checking ? '检查中…' : '检查更新' }}</DsButton>
           </div>
         </DsSettingRow>

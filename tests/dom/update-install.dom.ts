@@ -143,3 +143,19 @@ test("复查失败保留更新入口，包未就绪显示版本并提示等待",
   assert.match(about.textContent!, /v1.3.0 已发布，这个平台的安装包还没准备好/);
   assert.equal(h.node("about-download-update-button"), null);
 });
+
+test("macOS 应用位置不合适时提前提示，仍能打开下载页", async t => {
+  const h = await setup(t);
+  h.reply(async (command, args) => command === "check_for_update"
+    ? { version: "1.3.0", status: "ready", size: 1024, installable: false, blocked: "请先移到「应用程序」" }
+    : settingsReply(command, args));
+  await h.click("about-check-update-button");
+  assert.match(h.node("settings-panel-about").textContent!, /请先移到「应用程序」/);
+  await h.click("about-download-update-button");
+  assert.match(h.text()!, /请先移到「应用程序」/);
+  assert.equal(h.node("update-download-button"), null, "位置不合适时不能下载");
+  assert.deepEqual(h.sent(), []);
+  await h.click("update-page-button");
+  assert.deepEqual(h.sent(), ["open_update_download"]);
+  assert.equal(h.node("update-dialog"), null);
+});

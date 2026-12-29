@@ -189,6 +189,8 @@ pub fn run() {
             single_instance::listen(app.handle().clone(), wake)?;
             #[cfg(windows)]
             commands::updates::installer::register(app.handle(), is_nsis())?;
+            #[cfg(target_os = "macos")]
+            commands::updates::installer::register(app.handle(), true)?;
             taskbar::install(app);
             #[cfg(target_os = "macos")]
             if let Err(error) = desktop_shell::macos::install(app) {

@@ -655,7 +655,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     /** 安装版在应用内更新，其他的打开下载页。 */
     async function openUpdateDownload(): Promise<void> {
       if (home().update.checking) return;
-      if (home().update.version && home().update.installable) updateInstall.open();
+      if (home().update.version && (home().update.installable || home().update.blocked)) updateInstall.open();
       else await openUpdatePage();
     }
     async function openUpdatePage(): Promise<void> {

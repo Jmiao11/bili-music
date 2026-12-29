@@ -25,6 +25,12 @@ Windows 只为合并了非空 `plugins.updater.pubkey` 的 NSIS 安装版注册�
 
 实现入口与测试见[改功能指南](../where-to-change.md)的主页版本更新提示行。
 
+## macOS 安装与升级
+
+只有合并了更新公钥的构建注册插件。插件按运行架构选择 `darwin-aarch64` 或 `darwin-x86_64`，更新包名为 `Bili-Music-v{version}-macos-{arm64,x64}.app.tar.gz`。撤下对应更新包或不合并更新配置时，仍可打开下载页。应用从磁盘映像、临时隔离位置或「应用程序」以外的位置运行，或父目录不可写时，显示原因并提供手动下载。
+
+插件只检查、下载和验签。系统 tar 在应用所在目录的私有临时目录内解包，只允许一个应用包，检查路径、链接、标识、版本和代码签名。下载完成后仅保留内存中的原始包，安装时重新解包校验。优先原子交换；不支持交换时先把原版移到独立备份位置，第二次改名失败就恢复。系统拦截时提示检查「App 管理」，不请求管理员权限。重启助手等旧进程退出再打开新版。
+
 ## 测试更新源
 
 仅测试构建同时启用 Cargo feature `update-test` 和 Tauri `--config src-tauri/update-test.conf.json`（从仓库根目录）。编译前设置 `BILI_UPDATE_TEST_RELEASE` 为测试发布 API 地址，`BILI_UPDATE_TEST_DOWNLOADS` 为不带末尾斜线的文件目录。测试构建只读 `update-test-v{version}` 标签，接受预发行版，清单和包使用同一目录。签名配置另行合并，同一批新旧测试包使用同一把一次性密钥。

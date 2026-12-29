@@ -1,4 +1,4 @@
-//! Windows 安装版。只把已验签的安装包留在内存，页面不能提供下载地址或安装路径。
+//! 桌面更新。只把已验签的安装包留在内存，页面不能提供下载地址或安装路径。
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Runtime};
@@ -16,14 +16,14 @@ enum Download {
     Installing,
 }
 
-pub(crate) fn register<R: Runtime>(app: &AppHandle<R>, nsis: bool) -> tauri::Result<()> {
+pub(crate) fn register<R: Runtime>(app: &AppHandle<R>, supported: bool) -> tauri::Result<()> {
     let key = app
         .config()
         .plugins
         .0
         .get("updater")
         .and_then(|config| config["pubkey"].as_str());
-    if nsis && key.is_some_and(|key| !key.trim().is_empty()) {
+    if supported && key.is_some_and(|key| !key.trim().is_empty()) {
         app.plugin(tauri_plugin_updater::Builder::new().build())?;
         app.manage(Mutex::new(Download::Idle));
     }
@@ -117,9 +117,13 @@ async fn fetch<R: Runtime>(
         )
         .await
         .map_err(message)?;
+    #[cfg(windows)]
     if !bytes.starts_with(b"MZ") {
         return Err(message(Error::InvalidUpdaterFormat));
     }
+    #[cfg(target_os = "macos")]
+    // 用户可能稍后再装，校验后只保留已验签的原始字节，避免信任可修改的磁盘副本。
+    super::macos::prepare(&bytes, &app.config().identifier, version)?;
     Ok((update, bytes))
 }
 
@@ -205,26 +209,33 @@ async fn install_with(
 
 pub(super) async fn install(app: &AppHandle) -> Result<(), String> {
     install_with(state(app)?, async |update, bytes| {
-        match crate::desktop_shell::Exit::begin() {
-            Some(exit) => {
-                exit.run(app, || {
-                    let _marker =
-                        crate::single_instance::mark_installing(&crate::library::library_root()?)
-                            .map_err(|_| "无法准备更新后的重启，请稍后重试。")?;
-                    // 插件成功启动安装器后直接退出进程，不会再清理托盘图标。
-                    crate::desktop_shell::set_tray_visible(app, false);
-                    update.install(bytes).map_err(|error| {
-                        crate::desktop_shell::set_tray_visible(app, true);
-                        message(error).into()
-                    })
-                })
-                .await
+        #[cfg(target_os = "macos")]
+        let staged = super::macos::prepare(bytes, &app.config().identifier, &update.version)?;
+        let exit = crate::desktop_shell::Exit::begin().ok_or("应用正在退出，请稍后重试。")?;
+        exit.run(app, || {
+            #[cfg(target_os = "macos")]
+            {
+                staged.install()?;
+                app.exit(0);
+                Ok(())
             }
-            None => Err("应用正在退出，请稍后重试。".into()),
-        }
+            #[cfg(windows)]
+            {
+                let _marker =
+                    crate::single_instance::mark_installing(&crate::library::library_root()?)
+                        .map_err(|_| "无法准备更新后的重启，请稍后重试。")?;
+                // 插件成功启动安装器后直接退出进程，不会再清理托盘图标。
+                crate::desktop_shell::set_tray_visible(app, false);
+                update.install(bytes).map_err(|error| {
+                    crate::desktop_shell::set_tray_visible(app, true);
+                    message(error).into()
+                })
+            }
+        })
+        .await
     })
     .await
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests;

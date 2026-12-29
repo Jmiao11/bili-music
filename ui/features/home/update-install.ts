@@ -1,5 +1,6 @@
 type UpdateInstall = {
-  phase: "confirm" | "downloading" | "ready" | "unsaved" | "installing" | "failed";
+  /** blocked：应用放的位置或权限不允许更新，error 里是原因。 */
+  phase: "blocked" | "confirm" | "downloading" | "ready" | "unsaved" | "installing" | "failed";
   /** 下载好以后可以先收起，下次点更新直接到安装这一步。 */
   visible: boolean;
   saving: boolean;
@@ -16,13 +17,14 @@ type UpdateAdapter = {
   report(level: "warn" | "error", message: string, error: unknown): void;
 };
 
-function createUpdateInstall(read: () => Readonly<{ version: string | null; size: number | null; install: Readonly<UpdateInstall> | null }>, commit: (install: UpdateInstall | null) => void, adapter: UpdateAdapter) {
+function createUpdateInstall(read: () => Readonly<{ version: string | null; size: number | null; blocked: string | null; install: Readonly<UpdateInstall> | null }>, commit: (install: UpdateInstall | null) => void, adapter: UpdateAdapter) {
   let attempt = 0;
   const show = (phase: UpdateInstall["phase"], error = "", retry: UpdateInstall["retry"] = "download") =>
     commit({ phase, visible: true, saving: false, received: 0, total: read().size, error, retry });
   function open(): void {
-    const { install } = read();
-    if (install) commit({ ...install, visible: true });
+    const { blocked, install } = read();
+    if (blocked) show("blocked", blocked);
+    else if (install) commit({ ...install, visible: true });
     else show("confirm");
   }
   function close(): void {

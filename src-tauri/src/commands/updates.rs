@@ -2,8 +2,10 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) mod installer;
+#[cfg(any(test, target_os = "macos"))]
+mod macos;
 
 #[cfg(feature = "update-test")]
 const LATEST_RELEASE_API: &str = env!("BILI_UPDATE_TEST_RELEASE");
@@ -60,6 +62,7 @@ fn available_update(
     package: &tauri::PackageInfo,
     asset_suffix: &str,
     enabled: bool,
+    blocked: Option<&'static str>,
 ) -> Option<AvailableUpdate> {
     if release.draft || release.prerelease {
         return None;
@@ -93,18 +96,25 @@ fn available_update(
     let installer = if enabled && size_of("latest.json").is_some() {
         match asset_suffix {
             "windows-x64.zip" => package_size("windows-x64-setup.exe"),
+            "macos-arm64.dmg" => package_size("macos-arm64.app.tar.gz"),
+            "macos-x64.dmg" => package_size("macos-x64.app.tar.gz"),
             _ => None,
         }
     } else {
         None
     };
-    let size = installer.or(manual);
+    let blocked = installer.and(blocked);
+    let size = installer.filter(|_| blocked.is_none()).or(manual);
     Some(AvailableUpdate {
         version: version.to_owned(),
-        status: if size.is_some() { "ready" } else { "pending" },
+        status: if size.is_some() || blocked.is_some() {
+            "ready"
+        } else {
+            "pending"
+        },
         size,
-        installable: installer.is_some(),
-        blocked: None,
+        installable: installer.is_some() && blocked.is_none(),
+        blocked,
     })
 }
 
@@ -125,9 +135,9 @@ pub async fn check_for_update(app: tauri::AppHandle) -> Result<Option<AvailableU
         return Ok(None);
     };
     let package = app.package_info();
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let enabled = installer::enabled(&app);
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let enabled = false;
     fetch_update(package, asset_suffix, enabled)
         .await
@@ -156,7 +166,21 @@ async fn fetch_update(
     };
     #[cfg(feature = "update-test")]
     let release = test_release(release)?;
-    Ok(available_update(release, package, asset_suffix, enabled))
+    #[cfg(target_os = "macos")]
+    let blocked = if enabled {
+        macos::location().err()
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "macos"))]
+    let blocked = None;
+    Ok(available_update(
+        release,
+        package,
+        asset_suffix,
+        enabled,
+        blocked,
+    ))
 }
 
 fn update_client(version: &str) -> Result<reqwest::Client, String> {
@@ -245,11 +269,11 @@ pub(crate) async fn download_update(
     app: tauri::AppHandle,
     version: String,
 ) -> Result<bool, String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     return installer::download(&app, &version)
         .await
         .inspect_err(|error| log_failure!("[updates] {error}"));
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (app, version);
         Err(NOT_INSTALLABLE.into())
@@ -258,9 +282,9 @@ pub(crate) async fn download_update(
 
 #[tauri::command]
 pub(crate) fn cancel_update_download(app: tauri::AppHandle) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     return installer::cancel(&app).inspect_err(|error| log_failure!("[updates] {error}"));
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = app;
         Err(NOT_INSTALLABLE.into())
@@ -269,12 +293,12 @@ pub(crate) fn cancel_update_download(app: tauri::AppHandle) -> Result<(), String
 
 #[tauri::command]
 pub(crate) async fn install_update(app: tauri::AppHandle) -> Result<&'static str, String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     return installer::install(&app)
         .await
         .map(|()| "restarting")
         .inspect_err(|error| log_failure!("[updates] {error}"));
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = app;
         Err(NOT_INSTALLABLE.into())
@@ -336,7 +360,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(
-            available_update(release, &package("0.8.0"), "windows-x64.zip", false)
+            available_update(release, &package("0.8.0"), "windows-x64.zip", false, None)
                 .unwrap()
                 .version,
             "0.9.0"
@@ -413,7 +437,8 @@ mod tests {
                     release(latest, "windows-x64.zip"),
                     &package(current),
                     "windows-x64.zip",
-                    false
+                    false,
+                    None
                 )
                 .is_some(),
                 expected,
@@ -468,7 +493,7 @@ mod tests {
                     state: "uploaded".into(),
                 });
             }
-            available_update(r, &package("1.0.0"), "windows-x64.zip", enabled).unwrap()
+            available_update(r, &package("1.0.0"), "windows-x64.zip", enabled, None).unwrap()
         };
         for r in [check(false, 1, 345), check(true, 0, 345), check(true, 1, 0)] {
             assert_eq!(r.status, "ready");
@@ -481,17 +506,53 @@ mod tests {
     }
 
     #[test]
+    fn macos_matches_arch_and_falls_back_to_the_dmg_when_blocked_or_disabled() {
+        for arch in ["arm64", "x64"] {
+            let dmg = format!("macos-{arch}.dmg");
+            let check = |enabled, blocked| {
+                let mut r = release("v2.1.0", &dmg);
+                for name in [
+                    format!("Bili-Music-v2.1.0-macos-{arch}.app.tar.gz"),
+                    "latest.json".into(),
+                ] {
+                    r.assets.push(ReleaseAsset {
+                        name,
+                        size: 123,
+                        state: "uploaded".into(),
+                    });
+                }
+                available_update(r, &package("2.0.0"), &dmg, enabled, blocked).unwrap()
+            };
+            let update = check(true, None);
+            assert!(update.installable);
+            assert_eq!(update.size, Some(123));
+            let blocked = check(true, Some("需要移动"));
+            assert_eq!(blocked.blocked, Some("需要移动"));
+            assert_eq!(blocked.size, Some(1024));
+            assert!(!blocked.installable);
+            let disabled = check(false, None);
+            assert!(!disabled.installable);
+            assert_eq!(disabled.size, Some(1024));
+        }
+    }
+
+    #[test]
     fn requires_a_completed_nonempty_build_for_the_current_platform() {
         for suffix in ["windows-x64.zip", "macos-arm64.dmg", "macos-x64.dmg"] {
-            let update =
-                available_update(release("v0.9.0", suffix), &package("0.8.0"), suffix, false)
-                    .unwrap();
+            let update = available_update(
+                release("v0.9.0", suffix),
+                &package("0.8.0"),
+                suffix,
+                false,
+                None,
+            )
+            .unwrap();
             assert_eq!(update.version, "0.9.0");
             assert_eq!(update.status, "ready");
             assert_eq!(update.size, Some(1024));
         }
         let check =
-            |release| available_update(release, &package("0.8.0"), "windows-x64.zip", false);
+            |release| available_update(release, &package("0.8.0"), "windows-x64.zip", false, None);
         assert_pending(check(release("v0.9.0", "macos-arm64.dmg")).unwrap());
         let mut empty = release("v0.9.0", "windows-x64.zip");
         empty.assets.clear();
@@ -506,7 +567,7 @@ mod tests {
 
     #[test]
     fn android_requires_a_release_apk_and_keeps_desktop_builds_separate() {
-        let android = |r| available_update(r, &package("1.1.0"), "android-arm64.apk", false);
+        let android = |r| available_update(r, &package("1.1.0"), "android-arm64.apk", false, None);
         assert_eq!(
             android(release("v1.2.0", "android-arm64.apk"))
                 .unwrap()
@@ -530,7 +591,7 @@ mod tests {
     #[test]
     fn excludes_drafts_prereleases_and_malformed_tags() {
         let check =
-            |release| available_update(release, &package("0.8.0"), "windows-x64.zip", false);
+            |release| available_update(release, &package("0.8.0"), "windows-x64.zip", false, None);
         let mut draft = release("v0.9.0", "windows-x64.zip");
         draft.draft = true;
         assert!(check(draft).is_none());

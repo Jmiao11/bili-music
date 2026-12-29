@@ -16,10 +16,10 @@ onUnmounted(() => { if (opener instanceof HTMLElement && opener.isConnected) ope
 
 const megabytes = (bytes: number) => (bytes / 1048576).toFixed(1);
 const percent = () => props.model.total ? Math.min(100, Math.floor(props.model.received / props.model.total * 100)) : null;
-const titles = { confirm: "发现新版本", downloading: "正在下载", ready: "可以安装了", unsaved: "播放队列还没保存", installing: "正在安装", failed: "更新没有完成" };
+const titles = { blocked: "暂时不能直接更新", confirm: "发现新版本", downloading: "正在下载", ready: "可以安装了", unsaved: "播放队列还没保存", installing: "正在安装", failed: "更新没有完成" };
 </script>
 <template>
-  <DsDialog id="update-dialog" open :hidden="false" title-id="update-dialog-title" :title="model.phase === 'unsaved' ? titles.unsaved : `${titles[model.phase]} v${version}`" described-by="update-dialog-text"
+  <DsDialog id="update-dialog" open :hidden="false" title-id="update-dialog-title" :title="model.phase === 'unsaved' || model.phase === 'blocked' ? titles[model.phase] : `${titles[model.phase]} v${version}`" described-by="update-dialog-text"
     panel-class="settings-panel panel interaction-panel" :mask-ref="node => mask = node" :on-close="() => onStep('close')"
     @keydown.esc.stop.prevent="onStep('close')" @keydown.tab="trapFocus($event, mask!)">
     <div class="interaction-form ds-body">
@@ -42,6 +42,10 @@ const titles = { confirm: "发现新版本", downloading: "正在下载", ready:
         <template v-if="model.phase === 'confirm'">
           <DsButton variant="quiet" @click="onStep('page')">打开下载页</DsButton>
           <DsButton id="update-download-button" variant="solid" @click="onStep('download')">下载更新</DsButton>
+        </template>
+        <template v-else-if="model.phase === 'blocked'">
+          <DsButton variant="quiet" @click="onStep('close')">知道了</DsButton>
+          <DsButton id="update-page-button" variant="solid" @click="onStep('page')">打开下载页</DsButton>
         </template>
         <DsButton v-else-if="model.phase === 'downloading'" id="update-cancel-button" @click="onStep('close')">取消</DsButton>
         <template v-else-if="model.phase === 'failed'">
