@@ -1,5 +1,5 @@
 import { neighborTrack } from "../playback/neighbors.ts";
-import { lyricsSourceKey, subtitleLines, subtitleRestricted, type PreparedCaptions, displayLyrics, displayPlain, automaticSubtitle, chineseSubtitle, choiceId, createSubtitleSession, languageKey, type SongHint } from "./subtitles.ts";
+import { createLyricsRetries, lyricsExpired, lyricsSourceKey, subtitleLines, subtitleRestricted, type PreparedCaptions, displayLyrics, displayPlain, automaticSubtitle, chineseSubtitle, choiceId, createSubtitleSession, languageKey, type SongHint } from "./subtitles.ts";
 import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
@@ -151,8 +151,8 @@ function prepareNextLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, st
         if (result.status === "blocked") item.blocked = true;
         return result;
       }, error => {
-        item.lyrics = undefined;
         if (subtitleRestricted(error)) item.blocked = true;
+        else item.lyrics = undefined;
         throw error;
       });
     }
@@ -163,21 +163,31 @@ function prepareNextLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, st
 
 // 后端只认最后一次请求。A → B → A 时不能复用第一次 A 的在途结果。
 let lyricsRequest: { key: string; result: Promise<CommandContract.ResolveOutcome> } | undefined;
-function requestLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, bvid: string, cid: number, force = false, useAi = false, more = false) {
+function requestLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, bvid: string, cid: number,
+  { retries, valid, force = false, useAi = false, more = false }: {
+    retries: ReturnType<typeof createLyricsRetries>; valid(): boolean; force?: boolean; useAi?: boolean; more?: boolean;
+  }) {
   const options = lyricsOptions(state, bvid, cid, useAi, more);
   if (!state.playbackDisplay.presentation.immersiveOpen && !miniLyricsReady) options.autoAi = false;
   const args = { bvid, cid, force, options }, key = JSON.stringify(args);
-  if (lyricsRequest?.key === key) return lyricsRequest.result;
-  const item = prepared?.scope.bvid === bvid && prepared.scope.cid === cid ? prepared : undefined;
-  const ready = !force && !useAi && !more && item?.lyrics;
+  function fetch(): Promise<CommandContract.ResolveOutcome> {
+    if (lyricsRequest?.key === key) return lyricsRequest.result;
+    const result = invoke("resolve_lyrics", args).finally(() => {
+      if (lyricsRequest?.result === result) lyricsRequest = undefined;
+    });
+    lyricsRequest = { key, result };
+    return result;
+  }
+  const item = prepared?.scope.bvid === bvid && prepared.scope.cid === cid &&
+    prepared.scope.generation === state.account.generation ? prepared : undefined;
+  const ready = item?.lyrics;
   if (item) item.lyrics = undefined;
-  const result = (ready ? ready.then(outcome =>
-    options.autoAi && ["candidates", "none", "error"].includes(outcome.status) ? { ...outcome, more: true } : outcome
-  ) : invoke("resolve_lyrics", args)).finally(() => {
-    if (lyricsRequest?.result === result) lyricsRequest = undefined;
-  });
-  lyricsRequest = { key, result };
-  return result;
+  // 强制重匹配、主动 AI 和补查都只执行一次。首轮标了 more 的错误已有补查负责。
+  if (force || useAi || more) return fetch();
+  return retries.get("music", fetch, valid, ready?.then(outcome => {
+    if (outcome.status === "error") return;
+    return options.autoAi && ["candidates", "none"].includes(outcome.status) ? { ...outcome, more: true } : outcome;
+  }), result => result.status === "error" && result.retryable === true && !result.more);
 }
 
 function initializeLyrics() {
@@ -220,6 +230,7 @@ function initializeLyrics() {
   let offsetSaveChain: Promise<void> = Promise.resolve();
   let offsetRevision = 0;
   let lyricsRequestVersion = 0;
+  let retries = createLyricsRetries(window);
   let lastTrackKey = "";
   let loadedTrackKey = "";
   let firstProgress: { at: number; time: number } | null = null;
@@ -332,6 +343,22 @@ function initializeLyrics() {
     display.subtitles({ checked: true, ...(reason && { reason }) });
   }
 
+  function expiredRequest() {
+    if (model().status === "blocked") return;
+    if (subtitles?.restricted || model().subtitles.active || music.length || plain.length || pending.length) {
+      if (model().status === "loading") {
+        display.setStatus("none");
+        setMusic("", [], []);
+      }
+      return;
+    }
+    silent = false;
+    firstProgress = null;
+    loadedTrackKey = "";
+    display.setStatus("idle");
+    display.setPlaceholder("");
+  }
+
   function startSubtitles(force = false) {
     if (!invoke || !currentBvid || !foreground() || (!silent && (!lyricsSurface || !immersiveVisible())) ||
         model().status === "blocked" || model().status === "idle" || subtitles) return;
@@ -343,7 +370,7 @@ function initializeLyrics() {
     const revision = offsetRevision;
     const track = lyricsOptions(store.getState(), currentBvid, currentCid, false);
     const session = createSubtitleSession({
-      scope, invoke, display, prepared: takePreparedCaptions(scope), checked: subtitlesChecked, shown: () => { const { active } = model().subtitles; return active ? choiceId(active) : ""; },
+      scope, invoke, display, retries, expired: expiredRequest, prepared: takePreparedCaptions(scope), checked: subtitlesChecked, shown: () => { const { active } = model().subtitles; return active ? choiceId(active) : ""; },
       music: () => ({ ready: musicReady, songId, source: matchInfo?.source ?? "unknown", versionScale, lines: music, hasMusic: Boolean(music.length || plain.length),
         candidates: pending, manualBinding: matchInfo?.evidence.includes("manualBinding") ?? false,
         hint: songHint(track.part || track.title, music.length ? music.map(line => line.text) : plain),
@@ -372,6 +399,11 @@ function initializeLyrics() {
         showCaptionMeta();
         if (displayMode === "full") toggleDisplayMode();
         render(rows, choice);
+        // 正式歌词请求过期后才到的字幕也是有效结果，别让下次进度更新清掉它。
+        if (model().status === "idle") {
+          display.setStatus("none");
+          setMusic("", [], []);
+        }
       },
       translated(rows, captioned) {
         if (!captioned) musicRows = rows;
@@ -739,7 +771,7 @@ function initializeLyrics() {
     // Rust 只认最后一次匹配。每个异步阶段都要给当前歌词、字幕核对与后台补查让路。
     const version = lyricsRequestVersion, account = lastAccount;
     const ready = () => version === lyricsRequestVersion && !trackSwitching() &&
-      !audio.paused && !audio.ended && !audio.seeking && !lyricsRequest && !lineWaiter &&
+      !audio.paused && !audio.ended && !audio.seeking && !lyricsRequest && !lineWaiter && !retries.pending &&
       lastAccount === account && !state.account.loggingOut && state.account.health !== "restricted" &&
       model().status !== "blocked" && model().status !== "loading" && !subtitles?.restricted && !subtitles?.pending &&
       (miniLyricsReady ? miniLyricsReady() : foreground() && immersiveVisible() && musicReady && model().subtitles.checked);
@@ -1144,8 +1176,9 @@ function initializeLyrics() {
       display.setStatus(status);
       const message = status === "untimed" ? "未能核对歌词时间"
         : status === "plain" ? "歌词暂无时间轴"
-        : status === "error" ? "歌词服务暂时不可用"
         : status === "blocked" ? "歌词请求受限，请稍后再试"
+        : identity.state === "pending" ? "找到可能的歌词，请确认"
+        : status === "error" ? (candidates.length ? "歌词服务暂时不可用" : "歌词加载失败")
         : "还不能确定是哪一首";
       if (result && candidates.length) showCandidates(result, message, candidates);
       else showNoLyrics(message, status !== "blocked");
@@ -1201,8 +1234,14 @@ function initializeLyrics() {
   async function lookFurther(version: number, bvid: string, cid: number) {
     if (!invoke || !isCurrentRequest(version, bvid, cid) || trackSwitching() || !foreground() ||
         model().status === "blocked" || subtitles?.restricted || model().subtitles.manual || model().userCalibrated) return;
+    const { status: previous, placeholder } = model();
+    const waiting = !music.length && !plain.length && !pending.length && !model().subtitles.active;
+    if (waiting) {
+      display.setStatus("loading");
+      display.setPlaceholder("正在找歌词…");
+    }
     try {
-      const revision = offsetRevision, result = await requestLyrics(invoke, store.getState(), bvid, cid, false, false, true);
+      const revision = offsetRevision, result = await requestLyrics(invoke, store.getState(), bvid, cid, { retries, more: true, valid: () => isCurrentRequest(version, bvid, cid) });
       if (!isCurrentRequest(version, bvid, cid)) return;
       if (result.status === "blocked") {
         subtitles?.halt();
@@ -1211,6 +1250,7 @@ function initializeLyrics() {
         return;
       }
       if (model().subtitles.manual || revision !== offsetRevision) return;
+      if (result.status === "error" && (music.length || plain.length || pending.length)) return;
       const known = Boolean(songId) && music.length > 0;
       // 已经在用歌词时还给出候选，说明查到了别的歌手的同名歌曲，刚才那份撤回。
       const doubted = known && result.status === "candidates";
@@ -1223,7 +1263,19 @@ function initializeLyrics() {
       await showResult(version, bvid, cid, result, revision);
       if (known && !doubted && isCurrentRequest(version, bvid, cid)) settleSwap();
     } catch (error) {
-      if (isCurrentRequest(version, bvid, cid)) console.warn("后台补查歌词失败：", error);
+      if (!isCurrentRequest(version, bvid, cid)) return;
+      if (lyricsExpired(error)) return expiredRequest();
+      console.warn("后台补查歌词失败：", error);
+      if (subtitleRestricted(error)) {
+        subtitles?.halt();
+        display.setStatus("blocked");
+        setAiRetryEligible(false);
+      } else if (!music.length && !plain.length && !pending.length) display.setStatus("error");
+    } finally {
+      if (waiting && isCurrentRequest(version, bvid, cid) && model().status === "loading") {
+        display.setStatus(previous);
+        display.setPlaceholder(placeholder);
+      }
     }
   }
 
@@ -1242,7 +1294,10 @@ function initializeLyrics() {
       }
       try {
         const quiet = !immersiveVisible();
-        const result = await requestLyrics(invoke, store.getState(), bvid, cid, force, useAi);
+        const result = await requestLyrics(invoke, store.getState(), bvid, cid, {
+          retries, force, useAi, valid: () => isCurrentRequest(version, bvid, cid) && foreground() && !trackSwitching() &&
+            !subtitles?.restricted && !model().subtitles.manual && revision === offsetRevision,
+        });
         if (!isCurrentRequest(version, bvid, cid)) return;
         await showResult(version, bvid, cid, result, revision);
         if (!isCurrentRequest(version, bvid, cid)) return;
@@ -1254,7 +1309,9 @@ function initializeLyrics() {
         }
         return;
       } catch (error) {
-        if (attempt === 0 && isCurrentRequest(version, bvid, cid) && String(error).includes("歌词绑定或校准已变化")) continue;
+        if (!isCurrentRequest(version, bvid, cid)) return;
+        if (lyricsExpired(error)) return expiredRequest();
+        if (attempt === 0 && !useAi && String(error).includes("歌词绑定或校准已变化")) continue;
         throw error;
       }
     }
@@ -1272,6 +1329,7 @@ function initializeLyrics() {
   /** 从头找一次：歌词和字幕同时开始。 */
   async function beginResolve(version: number, bvid: string, cid: number, message: string, failure: string, force = false, useAi = false) {
     lineWaiter?.();
+    retries.cancel();
     display.setStatus("loading");
     setPlaceholder(message);
     resetMatchUi();
@@ -1282,9 +1340,10 @@ function initializeLyrics() {
     } catch (error) {
       if (!isCurrentRequest(version, bvid, cid)) return;
       console.warn(failure, error);
-      display.setStatus("error");
+      const blocked = subtitleRestricted(error);
+      display.setStatus(blocked ? "blocked" : "error");
       keepLines = Boolean(model().subtitles.active);
-      showNoLyrics("暂无歌词", true);
+      showNoLyrics(blocked ? "歌词请求受限，请稍后再试" : "歌词加载失败", !blocked);
       keepLines = false;
       setMusic("", [], []);
     }
@@ -1340,6 +1399,7 @@ function initializeLyrics() {
     clearInteraction();
     keepMatchVisible();
     if (!silent) {
+      retries.cancel();
       ++lyricsRequestVersion;
       if (subtitles && !subtitles.restricted) resetAutomatic();
       if (model().status === "loading") display.setStatus("idle");
@@ -1356,6 +1416,7 @@ function initializeLyrics() {
         : "";
     const cid = Number(event?.detail?.cid);
     if (event.detail?.bvid === "" && cid === 0) {
+      retries.cancel();
       silent = false;
       firstProgress = null;
       void flushOffsetSave();
@@ -1376,6 +1437,8 @@ function initializeLyrics() {
 
     const trackKey = `${bvid}:${cid}`;
     if (trackKey === lastTrackKey) return;
+    retries.cancel();
+    retries = createLyricsRetries(window);
     attempt = progress = undefined;
     preloadBlocked = false;
     if (prepared?.scope.bvid !== bvid || prepared.scope.cid !== cid) prepared = undefined;
@@ -1413,6 +1476,7 @@ function initializeLyrics() {
     if (!invoke || !bvid || cid <= 0 || !candidate.songId) return;
 
     const version = ++lyricsRequestVersion;
+    retries.cancel();
     subtitles = null;
     closeLyricsPreview();
     display.setManualBusy(false);
@@ -1577,7 +1641,10 @@ function initializeLyrics() {
     seekLyricLine,
     adjustLyricsOffset: adjustOffset,
     resetLyricsOffset: () => { void restoreTiming(false); },
-    chooseLyricsSource: value => { void subtitles?.select(value); },
+    chooseLyricsSource: value => { retries.cancel(); void subtitles?.select(value); },
+    retryLyrics: () => {
+      if (currentTrackKey() && !trackSwitching()) startTrackResolve(++lyricsRequestVersion, currentBvid, currentCid);
+    },
     recalibrateLyrics: restore => { void restoreTiming(true, !restore); },
     lyricsSurface: (visible, tab) => {
       surfaceOpen = visible;
@@ -1631,6 +1698,7 @@ function initializeLyrics() {
     const nextAccount = accountScope();
     if (nextAccount !== lastAccount) {
       lastAccount = nextAccount;
+      retries.cancel();
       prepared = attempt = undefined;
       preloadBlocked = false;
       if (subtitles) resetAutomatic();
@@ -1639,6 +1707,7 @@ function initializeLyrics() {
     if (lastSources !== state.settings.lyrics) {
       const previous = lastSources;
       lastSources = state.settings.lyrics;
+      retries.cancel();
       prepared = attempt = undefined;
       if (previous.autoAlign !== lastSources.autoAlign && !subtitles?.restricted) {
         if (subtitles) resetAutomatic();

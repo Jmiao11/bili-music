@@ -245,7 +245,7 @@ declare namespace CommandContract {
     source: string | null;
     evidence: ("platformMetadata" | "title" | "lexicon" | "ai" | "manualBinding")[];
   }
-  interface ResolveOutcome { status: string; song_id: string; song_name: string; singer: string; lyrics: Lyrics | null; offset_ms: number; used_keyword: string; candidates: ScoredCandidate[]; matchInfo?: LyricMatchInfo; /** 后台还可以再查一次更好的。 */ more?: boolean; }
+  interface ResolveOutcome { status: string; song_id: string; song_name: string; singer: string; lyrics: Lyrics | null; offset_ms: number; used_keyword: string; candidates: ScoredCandidate[]; matchInfo?: LyricMatchInfo; /** 后台还可以再查一次更好的。 */ more?: boolean; /** 本次匹配因临时网络或服务器故障失败。 */ retryable?: boolean; }
   interface Candidate { song_id: string; name: string; singer: string; duration: number; }
   interface ScoredCandidate { candidate: Candidate; score: number; }
 }

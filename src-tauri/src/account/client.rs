@@ -38,6 +38,7 @@ pub(crate) enum ApiError {
     Private,
     Restricted,
     Failed,
+    Transient,
     NotSent,
     Invalid,
     Signature,
@@ -65,7 +66,7 @@ impl ApiError {
             Self::Restricted => "请求受限，请稍后再试",
             Self::Invalid => "来源响应不完整，已保留原有内容",
             Self::NotSent => "未能连接 B 站，操作未提交，请检查网络后重试",
-            Self::Failed | Self::Signature => "获取来源失败，请稍后再试",
+            Self::Failed | Self::Transient | Self::Signature => "获取来源失败，请稍后再试",
         }
         .into()
     }
@@ -82,6 +83,8 @@ pub(super) async fn response_data(
     let response = request.send().await.map_err(|error| {
         if write && (error.is_connect() || error.is_builder()) {
             ApiError::NotSent
+        } else if !write && !error.is_builder() {
+            ApiError::Transient
         } else {
             ApiError::Failed
         }
@@ -90,31 +93,14 @@ pub(super) async fn response_data(
     if matches!(status.as_u16(), 412 | 429) {
         return Err(ApiError::Restricted);
     }
-    let raw = response.text().await.map_err(|_| ApiError::Failed)?;
-    let parsed = serde_json::from_str::<Value>(&raw);
-    let challenge = |s: &str| s.contains("验证码") || s.to_ascii_lowercase().contains("captcha");
-    if parsed.as_ref().map_or_else(
-        |_| challenge(&raw),
-        |v| {
-            restricted_response(v)
-                || v["data"]["need_captcha"] == true
-                || matches!(v["code"].as_i64(), Some(-105 | -509 | 12015))
-                || [v, &v["data"]].iter().any(|p| {
-                    ["message", "msg"]
-                        .iter()
-                        .any(|k| p[*k].as_str().is_some_and(challenge))
-                })
-        },
-    ) {
-        return Err(ApiError::Restricted);
-    }
-    match status.as_u16() {
-        401 => return Err(ApiError::Login),
-        403 => return Err(ApiError::Denied),
-        _ if !status.is_success() => return Err(ApiError::Failed),
-        _ => {}
-    }
-    let mut body = parsed.map_err(|_| ApiError::Invalid)?;
+    let raw = response.text().await.map_err(|_| {
+        if !write && (status.is_success() || status.is_server_error()) {
+            ApiError::Transient
+        } else {
+            ApiError::Failed
+        }
+    })?;
+    let mut body = response_json(raw.as_bytes(), status, write)?;
     match body["code"].as_i64() {
         Some(0) if write || !body["data"].is_null() => Ok(body["data"].take()),
         Some(-101) => Err(ApiError::Login),
@@ -132,6 +118,40 @@ pub(super) async fn response_data(
         Some(-500 | -503 | -504) if write => Err(ApiError::Failed),
         Some(code) if write => Err(ApiError::Rejected(code)),
         _ => Err(ApiError::Failed),
+    }
+}
+
+pub(super) fn response_json(
+    raw: &[u8],
+    status: reqwest::StatusCode,
+    write: bool,
+) -> Result<Value, ApiError> {
+    let parsed = serde_json::from_slice::<Value>(raw);
+    let challenge = |s: &str| s.contains("验证码") || s.to_ascii_lowercase().contains("captcha");
+    if parsed.as_ref().map_or_else(
+        |_| challenge(&String::from_utf8_lossy(raw)),
+        |v| {
+            restricted_response(v)
+                || v["data"]["need_captcha"] == true
+                || matches!(v["code"].as_i64(), Some(-105 | -509 | 12015))
+                || [v, &v["data"]].iter().any(|p| {
+                    ["message", "msg"]
+                        .iter()
+                        .any(|k| p[*k].as_str().is_some_and(challenge))
+                })
+        },
+    ) {
+        return Err(ApiError::Restricted);
+    }
+    let business_error = parsed
+        .as_ref()
+        .is_ok_and(|v| v.get("code").is_some_and(|code| code != 0));
+    match status.as_u16() {
+        401 => Err(ApiError::Login),
+        403 => Err(ApiError::Denied),
+        500..=599 if !write && !business_error => Err(ApiError::Transient),
+        _ if !status.is_success() => Err(ApiError::Failed),
+        _ => parsed.map_err(|_| ApiError::Invalid),
     }
 }
 

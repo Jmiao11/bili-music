@@ -109,6 +109,7 @@ pub(crate) fn blocked(value: &Value) -> bool {
                 matches!(v.as_i64(), Some(-412 | -352 | 412 | 429))
                     || matches!(v.as_str(), Some("-412" | "-352" | "412" | "429"))
             }
+            "need_captcha" => v == true,
             "v_voucher" | "captcha" => !v.is_null() && v != "" && v != false,
             "message" | "msg" | "error" => {
                 blocked(v)
@@ -126,6 +127,13 @@ const BLOCKED: &str = "歌词服务拒绝请求";
 
 pub(super) fn is_blocked(error: &str) -> bool {
     error.starts_with(BLOCKED)
+}
+
+pub(super) fn is_retryable(error: &str) -> bool {
+    matches!(
+        error,
+        "歌词服务请求超时" | "歌词服务请求失败" | "歌词服务响应读取失败"
+    ) || error.starts_with("歌词服务 HTTP 5")
 }
 
 #[cfg(test)]
@@ -196,11 +204,19 @@ async fn send(url: reqwest::Url) -> Result<Option<Value>, String> {
     if matches!(status.as_u16(), 412 | 429) {
         return Err(format!("{BLOCKED}（HTTP {status}）"));
     }
-    let bytes = response.bytes().await.map_err(|_| "歌词服务响应读取失败")?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| "歌词服务响应格式错误")?;
-    let value = serde_json::from_str::<Value>(text);
+    let bytes = response.bytes().await.map_err(|_| {
+        if status.is_client_error() {
+            format!("歌词服务 HTTP {status}")
+        } else {
+            "歌词服务响应读取失败".to_owned()
+        }
+    })?;
+    let value = serde_json::from_slice::<Value>(&bytes);
     if value.as_ref().map_or_else(
-        |_| text.contains("验证码") || text.to_ascii_lowercase().contains("captcha"),
+        |_| {
+            let text = String::from_utf8_lossy(&bytes);
+            text.contains("验证码") || text.to_ascii_lowercase().contains("captcha")
+        },
         blocked,
     ) {
         return Err(BLOCKED.into());
@@ -485,12 +501,34 @@ mod tests {
             serde_json::json!({"code":"-352"}),
             serde_json::json!({"data":{"v_voucher":"challenge"}}),
             serde_json::json!({"message":"验证码"}),
+            serde_json::json!({"data":{"need_captcha":true}}),
         ] {
             assert!(blocked(&value));
         }
         assert!(!blocked(
             &serde_json::json!({"code":200,"data":{"v_voucher":""}})
         ));
+    }
+
+    #[test]
+    fn only_transport_and_server_errors_allow_a_retry() {
+        for error in [
+            "歌词服务请求失败",
+            "歌词服务请求超时",
+            "歌词服务响应读取失败",
+            "歌词服务 HTTP 503 Service Unavailable",
+        ] {
+            assert!(is_retryable(error));
+        }
+        for error in [
+            BLOCKED,
+            "歌词服务 HTTP 403 Forbidden",
+            "歌词服务响应格式错误",
+            "vkeys 搜索异常",
+            "歌词请求已过期",
+        ] {
+            assert!(!is_retryable(error));
+        }
     }
 
     #[test]
@@ -645,7 +683,7 @@ mod tests {
                 (
                     "/v2/music/tencent/search/song?word=",
                     "503 Service Unavailable",
-                    "{}",
+                    "Service Unavailable",
                 ),
                 (
                     "/v2/music/tencent/search/song?word=SOLITAIRE",
@@ -819,6 +857,7 @@ mod tests {
         clear_search_cache().unwrap();
         let fallback = resolve_lyrics(bv, 3, false, options()).await.unwrap();
         assert_eq!(fallback.status, "auto");
+        assert!(!fallback.retryable);
         assert_eq!(fallback.song_id, "lrclib-23");
         assert_eq!(fallback.lyrics.unwrap().lines[0].time, 2.0);
         let cached = read_lyrics_cache("lrclib-22").unwrap().unwrap();
@@ -884,13 +923,10 @@ mod tests {
             serde_json::json!({"title":"周杰伦《晴天》","duration":240,"lrclib":false}),
         )
         .unwrap();
-        assert_eq!(
-            resolve_lyrics(bv, 6, false, only_vkeys)
-                .await
-                .unwrap()
-                .status,
-            "error"
-        );
+        let failed = resolve_lyrics(bv, 6, false, only_vkeys).await.unwrap();
+        assert_eq!(failed.status, "error");
+        assert!(failed.retryable);
+        assert_eq!(serde_json::to_value(failed).unwrap()["retryable"], true);
         for (cid, options, song_id) in [
             (
                 8,

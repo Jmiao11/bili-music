@@ -415,6 +415,7 @@ mod tests {
                 &format!("resolve-outcome-{suffix}"),
                 &crate::lyrics::ResolveOutcome {
                     more: false,
+                    retryable: false,
                     status: if some { "bound" } else { "matched" }.into(),
                     song_id: "song-1".into(),
                     song_name: "歌曲".into(),
@@ -442,6 +443,7 @@ mod tests {
             "resolve-outcome-pending",
             &crate::lyrics::ResolveOutcome {
                 more: false,
+                retryable: false,
                 status: "candidates".into(),
                 song_id: String::new(),
                 song_name: String::new(),

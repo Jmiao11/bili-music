@@ -268,6 +268,9 @@ pub struct ResolveOutcome {
     /// 先给了能用的结果，还有更好的可以在后台找（带 `more` 再查一次）。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
+    /// 仅匹配失败且有来源遇到网络或服务器故障时返回。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retryable: bool,
 }
 
 #[derive(Deserialize)]
@@ -1143,6 +1146,7 @@ fn empty_resolve_outcome(status: &str, offset_ms: i64) -> ResolveOutcome {
         used_keyword: String::new(),
         candidates: Vec::new(),
         more: false,
+        retryable: false,
         match_info: None,
     }
 }

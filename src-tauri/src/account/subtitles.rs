@@ -124,11 +124,8 @@ fn choices(data: &Value) -> Result<SubtitleList, ApiError> {
     })
 }
 
-fn parse(bytes: &[u8]) -> Result<Vec<Cue>, ApiError> {
-    let mut json: Value = serde_json::from_slice(bytes).map_err(|_| ApiError::Invalid)?;
-    if crate::guest_playurl::restricted_response(&json) || json["data"]["need_captcha"] == true {
-        return Err(ApiError::Restricted);
-    }
+fn parse(bytes: &[u8], status: reqwest::StatusCode) -> Result<Vec<Cue>, ApiError> {
+    let mut json = super::client::response_json(bytes, status, false)?;
     let mut cues: Vec<Cue> =
         serde_json::from_value(json["body"].take()).map_err(|_| ApiError::Invalid)?;
     cues.retain(|c| {
@@ -156,23 +153,24 @@ impl AccountService {
             .header(REFERER, BILIBILI_REFERER)
             .send()
             .await
-            .map_err(|_| ApiError::Failed)?;
-        if matches!(response.status().as_u16(), 412 | 429) {
+            .map_err(|_| ApiError::Transient)?;
+        let status = response.status();
+        if matches!(status.as_u16(), 412 | 429) {
             return Err(ApiError::Restricted);
         }
-        if !response.status().is_success()
+        if !status.is_success() && !status.is_server_error()
             || response.content_length().is_some_and(|n| n > LIMIT as u64)
         {
             return Err(ApiError::Invalid);
         }
         let mut bytes = vec![];
-        while let Some(chunk) = response.chunk().await.map_err(|_| ApiError::Failed)? {
+        while let Some(chunk) = response.chunk().await.map_err(|_| ApiError::Transient)? {
             if bytes.len() + chunk.len() > LIMIT {
                 return Err(ApiError::Invalid);
             }
             bytes.extend_from_slice(&chunk);
         }
-        parse(&bytes)
+        parse(&bytes, status)
     }
 
     async fn list(
@@ -299,6 +297,13 @@ impl AccountService {
     }
 }
 
+fn subtitle_error(error: ApiError) -> String {
+    match error {
+        ApiError::Transient => "字幕网络请求失败".into(),
+        _ => error.message(),
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn list_subtitles(
     state: tauri::State<'_, AppState>,
@@ -321,7 +326,7 @@ pub(crate) async fn list_subtitles(
             state.guest.cached_wbi_key().await,
         )
         .await
-        .map_err(ApiError::message)
+        .map_err(subtitle_error)
 }
 
 #[tauri::command]
@@ -343,5 +348,5 @@ pub(crate) async fn get_subtitle_lines(
         .account
         .subtitle_lines((bvid, cid), generation, user, &language, ai)
         .await
-        .map_err(ApiError::message)
+        .map_err(subtitle_error)
 }

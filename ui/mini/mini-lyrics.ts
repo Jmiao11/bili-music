@@ -1,8 +1,7 @@
 import { getApplicationStore } from "../features/home/home.ts";
 import { takePreparedCaptions, identityCandidates, lyricsOptions, requestLyrics, setMiniLyricsOn, songHint } from "../features/immersive/lyrics.ts";
 import { resolveEffectiveMatchInfo } from "../features/immersive/lyric-timeline.ts";
-import { displayLyrics, adoptByCaptions, comparisonLines, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey, subtitleLines, subtitleRestricted } from "../features/immersive/subtitles.ts";
-import { showPlaybackNotice } from "../features/playback/playback-notice.ts";
+import { createLyricsRetries, lyricsExpired, displayLyrics, adoptByCaptions, comparisonLines, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey, subtitleLines, subtitleRestricted } from "../features/immersive/subtitles.ts";
 import { MINI_LYRICS_KEY } from "./view-model.ts";
 
 type MiniLyrics = TauriAppEventMap["mini-player-lyrics"];
@@ -19,20 +18,29 @@ function readStored(storage: Pick<Storage, "getItem">, key: string): string {
  * 歌词和字幕同时找，先到先用 emit 送出；用字幕核对候选、后台补查都在显示之后做。没有时间轴的不显示。
  * 返回最后用的那份。
  */
-async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, emit, notice, onBlocked }: {
-  invoke: CommandInvoke; storage: Pick<Storage, "getItem">; readStore: typeof getApplicationStore; bvid: string; cid: number; valid(): boolean; emit(lyrics: MiniLyrics): void; notice?(message: string): void; onBlocked?(): void;
+async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid: alive, emit, retries = createLyricsRetries(globalThis), onBlocked }: {
+  invoke: CommandInvoke; storage: Pick<Storage, "getItem">; readStore: typeof getApplicationStore; bvid: string; cid: number; valid(): boolean; emit(lyrics: MiniLyrics): void; retries?: ReturnType<typeof createLyricsRetries>; onBlocked?(): void;
 }): Promise<MiniLyrics> {
   const preference = () => readStored(storage, lyricsSourceKey(bvid, cid));
   const saved = preference();
   const state = readStore().getState(), { account } = state, { duration, title, part } = lyricsOptions(state, bvid, cid, false);
+  const valid = () => {
+    const now = readStore().getState().account;
+    return alive() && account.generation === now.generation && account.epoch === now.epoch && preference() === saved;
+  };
   let manualFailed = false, blocked = false, more = false, songId = "", candidates: CommandContract.Candidate[] = [], captions: CommandContract.SubtitleCue[] = [], choices: Choice[] | null = null;
 
   let timed: Omit<CommandContract.AlignmentTarget, "language" | "ai"> | undefined, reference: Choice | undefined;
-  const automatic = () => valid() && !blocked && restrictedGeneration !== account.generation && !preference() && readStore().getState().account.generation === account.generation;
+  const automatic = () => valid() && !blocked && restrictedGeneration !== account.generation && !saved;
 
   async function music(further = false): Promise<MiniLyrics> {
-    const outcome = await requestLyrics(invoke, readStore().getState(), bvid, cid, false, false, further).catch(() => null);
-    blocked = outcome?.status === "blocked";
+    const outcome = await requestLyrics(invoke, readStore().getState(), bvid, cid, {
+      retries, more: further, valid: () => valid() && restrictedGeneration !== account.generation,
+    }).catch(error => {
+      if (subtitleRestricted(error)) blocked = true;
+      return null;
+    });
+    blocked ||= outcome?.status === "blocked";
     if (blocked && valid()) onBlocked?.();
     more = outcome?.more === true;
     candidates = identityCandidates(outcome);
@@ -47,22 +55,19 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
   async function subtitle(manual = false): Promise<MiniLyrics> {
     const usable = () => {
       const now = readStore().getState().account;
-      return valid() && !blocked && now.generation === account.generation && !now.loggingOut && now.health !== "restricted" && restrictedGeneration !== now.generation;
+      return valid() && !blocked && !now.loggingOut && now.health !== "restricted" && restrictedGeneration !== now.generation;
     };
     function failed(error: unknown) {
       const restricted = subtitleRestricted(error);
       if (restricted) restrictedGeneration = account.generation;
-      if (manual) {
-        manualFailed = true;
-        notice?.(restricted ? "字幕请求受限" : "字幕加载失败");
-      }
-      return manual || restricted;
+      if (manual) manualFailed = true;
+      return manual || restricted || lyricsExpired(error);
     }
     const scope = { bvid, cid, generation: account.generation, loggedIn: account.status === "authenticated" };
     if (!usable()) return null;
     const prepared = takePreparedCaptions(scope);
     try {
-      choices ??= (await (prepared?.list ?? invoke("list_subtitles", scope))).choices;
+      choices ??= (await retries.get("list", () => invoke("list_subtitles", scope), usable, prepared?.list)).choices;
     } catch (error) {
       if (usable()) failed(error);
       choices = [];
@@ -74,7 +79,8 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
       if (!choice) return null;
       let cues: CommandContract.SubtitleCue[];
       try {
-        cues = await (prepared?.lines.get(choiceId(choice)) ?? subtitleLines(invoke, scope, choice));
+        const id = choiceId(choice);
+        cues = await retries.get(id, () => subtitleLines(invoke, scope, choice), usable, prepared?.lines.get(id));
       } catch (error) {
         if (!usable() || failed(error)) return null;
         choices = choices.filter(row => row !== choice);
@@ -94,10 +100,10 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
 
   const chosen = /^(human|ai):/.test(saved) ? await subtitle(true) : null;
   if (chosen) emit(chosen);
-  if (chosen || manualFailed || !valid()) return chosen;
+  if (chosen || !valid() || manualFailed && restrictedGeneration === account.generation) return chosen;
 
   let settled = false;
-  const captioning = subtitle();
+  const captioning = manualFailed ? Promise.resolve(null) : subtitle();
   // 用户指定要正式歌词时，字幕不抢先显示。
   if (saved !== "music") void captioning.then(found => { if (found && !settled && valid()) emit(found); });
   let lyrics = await music();
@@ -149,6 +155,7 @@ function startMiniLyrics({ invoke, window, send, readStore = getApplicationStore
 }): { setEnabled(enabled: boolean): void; stop(): void } {
   const storage = { getItem: (key: string) => window.localStorage.getItem(key) };
   let version = 0, enabled = false, shown = false, lyricTrack = { bvid: "", cid: 0 };
+  let retries = createLyricsRetries(globalThis);
   async function load(): Promise<void> {
     const mine = ++version, { bvid, cid } = lyricTrack;
     if (shown) { shown = false; send(null); }
@@ -157,7 +164,7 @@ function startMiniLyrics({ invoke, window, send, readStore = getApplicationStore
     let ready = false, blocked = false;
     setMiniLyricsOn(() => ready && !blocked && restrictedGeneration !== readStore().getState().account.generation);
     try {
-      await find({ invoke, storage, readStore, bvid, cid, valid, notice: showPlaybackNotice, onBlocked() { blocked = true; }, emit(lyrics) {
+      await find({ invoke, storage, readStore, bvid, cid, valid, retries, onBlocked() { blocked = true; }, emit(lyrics) {
         if (!valid() || !lyrics && !shown) return;
         shown = Boolean(lyrics);
         send(lyrics);
@@ -169,11 +176,14 @@ function startMiniLyrics({ invoke, window, send, readStore = getApplicationStore
     const bvid = detail?.bvid ?? "", cid = Number(detail?.cid) || 0;
     if (bvid === lyricTrack.bvid && cid === lyricTrack.cid) return;
     lyricTrack = { bvid, cid };
+    retries.cancel();
+    retries = createLyricsRetries(globalThis);
     void load();
   };
   function setEnabled(next: boolean): void {
     if (next === enabled) return;
     enabled = next;
+    retries.cancel();
     setMiniLyricsOn(next ? () => false : undefined);
     void load();
   }
@@ -181,7 +191,7 @@ function startMiniLyrics({ invoke, window, send, readStore = getApplicationStore
   lyricTrack = { bvid: playbackDisplay.currentTrack.bvid, cid: playbackSession.currentPages[playbackQueue.currentPageIndex]?.cid ?? 0 };
   window.addEventListener("bili-track-changed", changed);
   setEnabled(readStored(storage, MINI_LYRICS_KEY) !== "false");
-  return { setEnabled, stop() { version++; setMiniLyricsOn(); window.removeEventListener("bili-track-changed", changed); } };
+  return { setEnabled, stop() { version++; retries.cancel(); setMiniLyricsOn(); window.removeEventListener("bili-track-changed", changed); } };
 }
 
 export { findMiniLyrics, startMiniLyrics };

@@ -48,6 +48,7 @@ type PlaybackCallbacks = {
   confirmLyricsPreview(): void;
   notifyLyricsUserScroll(): void;
   resumeLyricsAutoScroll(): void;
+  retryLyrics(): void;
   rematchLyrics(): void;
 };
 
@@ -88,6 +89,7 @@ const playbackCallbacks = Object.freeze<PlaybackCallbacks>({
   confirmLyricsPreview: () => playbackHandlers.confirmLyricsPreview?.(),
   notifyLyricsUserScroll: () => playbackHandlers.notifyLyricsUserScroll?.(),
   resumeLyricsAutoScroll: () => playbackHandlers.resumeLyricsAutoScroll?.(),
+  retryLyrics: () => playbackHandlers.retryLyrics?.(),
   rematchLyrics: () => playbackHandlers.rematchLyrics?.(),
 });
 function installPlaybackCallbacks(callbacks: Partial<PlaybackCallbacks>): void { Object.assign(playbackHandlers, callbacks); }

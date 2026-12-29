@@ -82,6 +82,7 @@ struct SearchState {
     explicit: bool,
     instrumental: Option<Source>,
     blocked: bool,
+    retryable: bool,
     plain: Option<(Candidate, Lyrics)>,
     attempted: HashSet<String>,
     rejected: HashSet<String>,
@@ -101,6 +102,7 @@ impl SearchState {
     ) -> Result<(), String> {
         check_current(generation)?;
         self.blocked = sources::is_blocked(&error);
+        self.retryable |= sources::is_retryable(&error);
         self.failed.push(source);
         Ok(())
     }
@@ -1173,6 +1175,7 @@ async fn resolve(
             outcome.candidates = matched.candidates;
         }
     }
+    outcome.retryable = outcome.status == "error" && state.retryable;
     // 没把握时自动 AI 识别放到后台补查。
     outcome.more = !options.more
         && match outcome.status.as_str() {

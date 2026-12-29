@@ -43,7 +43,7 @@ fn validate_cdn_and_cues() {
         br#"{"body":[]}"#,
         b"<html>",
     ] {
-        assert!(parse(bytes).is_err())
+        assert!(parse(bytes, reqwest::StatusCode::OK).is_err())
     }
 }
 
@@ -97,6 +97,52 @@ async fn only_gated_metadata_uses_login_and_cdn_never_does() {
     }
     service.set_test_authenticated(43).await;
     assert!(matches!(lines().await, Err(ApiError::Login)));
+}
+
+#[tokio::test]
+async fn only_network_and_server_failures_are_transient() {
+    use axum::http::StatusCode;
+    let (service, mut requests) = setup().await;
+    let generation = service.generation();
+    let url = Url::parse(&service.client.api_base).unwrap();
+    for (status, body, transient, restricted) in [
+        (StatusCode::BAD_GATEWAY, "bad gateway", true, false),
+        (StatusCode::BAD_GATEWAY, "<html>captcha</html>", false, true),
+        (StatusCode::BAD_GATEWAY, r#"{"code":-352}"#, false, true),
+        (StatusCode::BAD_GATEWAY, r#"{"code":-403}"#, false, false),
+        (StatusCode::TOO_MANY_REQUESTS, "", false, true),
+        (StatusCode::NOT_FOUND, "missing", false, false),
+        (StatusCode::OK, "not JSON", false, false),
+        (StatusCode::OK, r#"{"code":-500}"#, false, false),
+        (StatusCode::OK, r#"{"body":[]}"#, false, false),
+    ] {
+        for list in [true, false] {
+            let request = async {
+                if list {
+                    service.list(track(), generation, None, None).await.err()
+                } else {
+                    service.download(url.clone()).await.err()
+                }
+            };
+            let (error, _) = tokio::join!(request, async {
+                requests
+                    .recv()
+                    .await
+                    .unwrap()
+                    .2
+                    .send((status, body).into_response())
+                    .unwrap()
+            });
+            let error = error.unwrap();
+            assert_eq!(error == ApiError::Restricted, restricted);
+            assert_eq!(subtitle_error(error) == "字幕网络请求失败", transient);
+        }
+    }
+    assert_eq!(ApiError::Transient.message(), ApiError::Failed.message());
+    assert_eq!(
+        super::super::client::response_json(b"bad gateway", StatusCode::BAD_GATEWAY, true),
+        Err(ApiError::Failed)
+    );
 }
 
 #[tokio::test]

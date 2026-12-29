@@ -229,6 +229,7 @@ function responses(items = [track(1)]) {
   return async (command: string) => {
     if (["get_music_ranking", "get_saved_recommendations", "get_recommendations", "search_videos"].includes(command)) return items;
     if (["list_disabled_pages", "get_cached_video_pages"].includes(command)) return {};
+    if (command === "list_subtitles") return { needLogin: false, choices: [] };
     if (command === "get_video_meta") return videoMeta;
     if (command === "get_video_pages") return videoMeta.pages.map(page => ({ ...page, durationSeconds: page.duration }));
     if (command === "prepare_audio") return { audioUrl: "http://127.0.0.1/audio/fixture", title: items[0]?.title, uploader: "作者", thumbnailUrl: "", durationSeconds: 60 };
