@@ -47,7 +47,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 - **开屏封面**：播放服务的 `SplashCoverLoader` 借用通知封面，在缓存目录存一张最大 384 像素的方图和地址，不另发请求。换歌或清空队列时立即作废，所以它总是下次恢复的那首歌。首页就绪时用 `SplashTarget.kt` 核对播放条，还空着或是同一首歌才起飞，400 毫秒内核对不上就淡出。播放状态比首页晚约 0.8 秒到，唱片落进播放条后停在原位，等页面的封面显示出来再撤，最多停 2.2 秒。飞行期间用限时动画遮住页面原图，中断后自动恢复。
 - **对外请求**：客户端都用 `http::client_builder()` 创建，不直接用 `reqwest::Client::builder()`。安卓在这里换成系统自带的根证书；默认的校验方式在安卓上没有初始化，直接用会崩溃。
 - 安卓通过系统文件选择器读写背景图、资料备份和诊断信息。只访问用户选中的文档，无需存储权限。备份内容和失败恢复见[存储规则](storage.md)。
-- [检查更新](design/updates.md)沿用首页提示和「设置 → 关于」，只提示有对应 APK 的正式版。
+- [检查更新](design/updates.md#安卓安装与升级)沿用首页提示和「设置 → 关于」。Rust 下载到私有缓存，`UpdateApk` 核对 APK，`SystemPlugin` 处理安装授权，系统安装界面由用户确认。
 - **同步**：仅界面进程运行 [WebDAV 同步](design/sync.md)，先归并播放日志。
 - **方向与刷新率**：创建 WebView 前按窗口尺寸决定方向，平板跟随系统，手机通常竖屏，播放页全屏时允许旋转。分屏时交给系统，退出分屏再按全屏状态恢复。窗口挂载时请求当前分辨率支持的最高刷新率，最终由系统决定。
 - **打包**：`npm run build:android` 出 arm64 包，加 `-- --emulator` 出模拟器包，加 `-- --debuggable` 可以调试。先执行 `npm ci`，安装 Android SDK 37、NDK 和 JDK 17 以上版本，设置 `ANDROID_HOME`、`NDK_HOME` 和 `JAVA_HOME`。按目标运行 `rustup target add aarch64-linux-android` 或 `rustup target add x86_64-linux-android`。

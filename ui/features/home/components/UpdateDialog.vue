@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import DsButton from "../../../shared/DsButton.vue";
 import DsDialog from "../../../shared/DsDialog.vue";
+import { isAndroid } from "../../../platform/viewport.ts";
 import { trapFocus } from "../../../shared/focus-trap.ts";
 import type { PageCallbacks } from "../../../app/root-controls.ts";
 import type { UpdateInstall } from "../update-install.ts";
@@ -16,7 +17,8 @@ onUnmounted(() => { if (opener instanceof HTMLElement && opener.isConnected) ope
 
 const megabytes = (bytes: number) => (bytes / 1048576).toFixed(1);
 const percent = () => props.model.total ? Math.min(100, Math.floor(props.model.received / props.model.total * 100)) : null;
-const titles = { blocked: "暂时不能直接更新", confirm: "发现新版本", downloading: "正在下载", ready: "可以安装了", unsaved: "播放队列还没保存", installing: "正在安装", failed: "更新没有完成" };
+const android = isAndroid();
+const titles = { permission: "需要安装权限", system: "已打开系统安装界面", blocked: "暂时不能直接更新", confirm: "发现新版本", downloading: "正在下载", ready: "可以安装了", unsaved: "播放队列还没保存", installing: "正在安装", failed: "更新没有完成" };
 </script>
 <template>
   <DsDialog id="update-dialog" open :hidden="false" title-id="update-dialog-title" :title="model.phase === 'unsaved' || model.phase === 'blocked' ? titles[model.phase] : `${titles[model.phase]} v${version}`" described-by="update-dialog-text"
@@ -24,7 +26,7 @@ const titles = { blocked: "暂时不能直接更新", confirm: "发现新版本"
     @keydown.esc.stop.prevent="onStep('close')" @keydown.tab="trapFocus($event, mask!)">
     <div class="interaction-form ds-body">
       <template v-if="model.phase === 'confirm'">
-        <p id="update-dialog-text"><span v-if="model.total">安装包 {{ megabytes(model.total) }} MB。</span>下载时照常播放，下载好以后由你决定什么时候安装。</p>
+        <p id="update-dialog-text"><strong v-if="model.metered">当前使用移动网络。</strong><span v-if="model.total">安装包 {{ megabytes(model.total) }} MB。</span>下载时照常播放，下载好以后由你决定什么时候安装。</p>
         <p v-if="model.error" role="alert">{{ model.error }}</p>
       </template>
       <template v-else-if="model.phase === 'downloading'">
@@ -33,20 +35,28 @@ const titles = { blocked: "暂时不能直接更新", confirm: "发现新版本"
         </div>
         <p id="update-dialog-text" class="update-size">{{ megabytes(model.received) }}{{ model.total ? ` / ${megabytes(model.total)}` : "" }} MB</p>
       </template>
+      <p v-else-if="model.phase === 'permission'" id="update-dialog-text" role="status">{{ model.error || "请在系统设置里允许 Bili Music 安装应用。授权后返回这里，会接着打开系统安装界面。" }}</p>
+      <p v-else-if="model.phase === 'system'" id="update-dialog-text">请在系统安装界面确认。取消后安装包会保留，可以稍后再装。</p>
+      <p v-else-if="android && model.phase === 'ready'" id="update-dialog-text">安装包已验证。点「安装更新」后，请在系统安装界面确认。安装会中断播放，重新打开后可以继续原来的队列。</p>
       <p v-else-if="model.phase === 'ready'" id="update-dialog-text">安装前会检查播放队列是否已保存，尝试云同步，最后再保存一次队列并重新打开新版。没同步完也没关系，资料都在本机，重新打开后会继续同步。</p>
       <p v-else-if="model.phase === 'unsaved'" id="update-dialog-text" role="alert">现在安装，重新打开后可能回到上次保存的队列。收藏、歌单和听歌记录不受影响。</p>
-      <p v-else-if="model.phase === 'installing'" id="update-dialog-text" role="status">正在准备安装，随后自动关闭并打开新版。</p>
+      <p v-else-if="model.phase === 'installing'" id="update-dialog-text" role="status">{{ android ? "正在检查安装包…" : "正在准备安装，随后自动关闭并打开新版。" }}</p>
       <p v-else id="update-dialog-text" role="alert">{{ model.error }}</p>
       <footer class="library-modal-actions">
         <template v-if="model.phase === 'confirm'">
-          <DsButton id="update-notes-button" variant="quiet" @click="onStep('notes')">查看更新内容</DsButton>
-          <DsButton id="update-download-button" variant="solid" @click="onStep('download')">下载更新</DsButton>
+          <DsButton id="update-notes-button" :disabled="model.metered === null" variant="quiet" @click="onStep('notes')">查看更新内容</DsButton>
+          <DsButton id="update-download-button" :disabled="model.metered === null" variant="solid" @click="onStep('download')">下载更新</DsButton>
         </template>
         <template v-else-if="model.phase === 'blocked'">
           <DsButton variant="quiet" @click="onStep('close')">知道了</DsButton>
           <DsButton id="update-page-button" variant="solid" @click="onStep('page')">打开下载页</DsButton>
         </template>
         <DsButton v-else-if="model.phase === 'downloading'" id="update-cancel-button" @click="onStep('close')">取消</DsButton>
+        <template v-else-if="model.phase === 'permission'">
+          <DsButton id="update-page-button" variant="quiet" @click="onStep('page')">打开下载页</DsButton>
+          <DsButton id="update-permission-button" variant="solid" :disabled="model.saving" @click="onStep('permission')">去设置</DsButton>
+        </template>
+        <DsButton v-else-if="model.phase === 'system'" @click="onStep('close')">知道了</DsButton>
         <template v-else-if="model.phase === 'failed'">
           <DsButton id="update-page-button" variant="quiet" @click="onStep('page')">打开下载页</DsButton>
           <DsButton id="update-retry-button" variant="solid" @click="onStep(model.retry)">重试</DsButton>
@@ -57,7 +67,7 @@ const titles = { blocked: "暂时不能直接更新", confirm: "发现新版本"
         </template>
         <template v-else>
           <DsButton variant="quiet" :disabled="model.phase === 'installing'" @click="onStep('close')">以后再说</DsButton>
-          <DsButton id="update-install-button" variant="solid" :disabled="model.saving || model.phase === 'installing'" @click="onStep('install')">{{ model.saving ? '正在保存…' : model.phase === 'installing' ? '正在安装…' : '安装并重新打开' }}</DsButton>
+          <DsButton id="update-install-button" variant="solid" :disabled="model.saving || model.phase === 'installing'" @click="onStep('install')">{{ model.saving ? '正在保存…' : model.phase === 'installing' ? '正在安装…' : android ? '安装更新' : '安装并重新打开' }}</DsButton>
         </template>
       </footer>
     </div>

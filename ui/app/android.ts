@@ -24,7 +24,9 @@ function followTheme(): void {
 /** 安卓的系统设置。播放走 remote-playback.ts。 */
 function initializeAndroid(): void {
   if (!isAndroid()) return;
-  const { settings } = readApplicationStore().actions;
+  const { settings, updateInstall } = readApplicationStore().actions;
+  window.updateProgress = updateInstall.progress;
+  window.addEventListener("bili-resume", updateInstall.resume);
   settings.restoreMeteredVideoAuto();
   installPlaybackCallbacks({
     frozenClose: closeFrozen,

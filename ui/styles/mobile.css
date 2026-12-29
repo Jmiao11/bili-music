@@ -496,7 +496,7 @@ html:root {
   transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth);
 }
 .settings-mask.is-open > .settings-panel.settings-panel:not(#_) { transform: none; }
-:is(#account-dialog, #interaction-dialog, #frozen-dialog):not(.is-leaving) > .settings-panel { animation: sheet-in var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+:is(#account-dialog, #interaction-dialog, #frozen-dialog, #update-dialog):not(.is-leaving) > .settings-panel { animation: sheet-in var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
 .settings-header { padding: var(--ds-space-2) var(--ds-space-3) var(--ds-space-3) var(--ds-space-5); }
 .settings-header h2 { font-size: var(--ds-font-section); line-height: 28px; }
 .library-modal-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--ds-space-3); }

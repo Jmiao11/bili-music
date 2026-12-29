@@ -86,6 +86,41 @@ class SystemPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().apply { put("metered", network.isActiveNetworkMetered) })
   }
 
+  private val updates = UpdateApk(activity)
+
+  @Command
+  fun updateSpace(invoke: Invoke) {
+    invoke.resolve(JSObject().apply { put("bytes", activity.cacheDir.usableSpace) })
+  }
+
+  @Command
+  fun updateApk(invoke: Invoke) = updates.check(invoke)
+
+  @Command
+  fun openUpdatePermission(invoke: Invoke) {
+    val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", activity.packageName, null))
+    activity.runOnUiThread {
+      try {
+        startActivityForResult(invoke, intent, "updatePermissionReturned")
+      } catch (_: ActivityNotFoundException) {
+        invoke.reject("无法打开安装权限设置，请在系统设置里允许 Bili Music 安装应用。")
+      } catch (_: SecurityException) {
+        invoke.reject("系统阻止了授权，请在系统设置里允许 Bili Music 安装应用。")
+      }
+    }
+  }
+
+  @ActivityCallback
+  private fun updatePermissionReturned(invoke: Invoke, result: ActivityResult) {
+    // 部分系统即使授权也返回 RESULT_CANCELED，直接查当前权限。
+    try {
+      if (activity.packageManager.canRequestPackageInstalls()) invoke.resolve()
+      else invoke.reject("还没有允许 Bili Music 安装应用。可以重试授权，或打开下载页。")
+    } catch (_: SecurityException) {
+      invoke.reject("系统阻止了安装，请检查安装权限或打开下载页。")
+    }
+  }
+
   @Command
   fun setStageFullscreen(invoke: Invoke) {
     val full = invoke.parseArgs(FullscreenArgs::class.java).full

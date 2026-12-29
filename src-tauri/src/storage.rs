@@ -1051,6 +1051,8 @@ mod tests {
             ("diagnostics.rs", "append_at"),            // logs/ subdirectory with its own lock.
             ("diagnostics.rs", "report_at"), // Reading logs/ for a user-requested export.
             ("diagnostics.rs", "export_diagnostics"), // User-selected text output.
+            ("commands/updates/android.rs", "fetch"), // 私有更新缓存内创建临时包并改名。
+            ("commands/updates/android.rs", "discard"), // 删除过期或未完成的安装包。
             ("commands/updates/macos.rs", "verify"), // Check the staged app's Mach-O architecture.
             ("mobile.rs", "drop"),           // One private Android document temporary file.
             ("http.rs", "read_roots"),       // Android system CA certificates, read-only.

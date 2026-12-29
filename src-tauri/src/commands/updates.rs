@@ -2,8 +2,12 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+#[cfg(any(test, target_os = "android"))]
+mod android;
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) mod installer;
+#[cfg(target_os = "android")]
+use android::device;
 #[cfg(any(test, target_os = "macos"))]
 mod macos;
 
@@ -22,6 +26,10 @@ pub struct AvailableUpdate {
     status: &'static str,
     size: Option<u64>,
     installable: bool,
+    downloaded: bool,
+    #[cfg(target_os = "android")]
+    #[serde(skip)]
+    apk: Option<device::Apk>,
     blocked: Option<&'static str>,
 }
 
@@ -38,6 +46,8 @@ struct ReleaseAsset {
     name: String,
     state: String,
     size: u64,
+    #[cfg(target_os = "android")]
+    digest: Option<String>,
 }
 
 // Match the stable vMAJOR.MINOR.PATCH tags used by the release workflow.
@@ -80,36 +90,48 @@ fn available_update(
         .tag_name
         .strip_prefix('v')
         .unwrap_or(&release.tag_name);
-    let size_of = |name: &str| {
+    let asset = |name: &str| {
         release
             .assets
             .iter()
             .find(|asset| asset.name == name && asset.state == "uploaded" && asset.size > 0)
-            .map(|asset| asset.size)
     };
-    let package_size = |suffix: &str| size_of(&format!("Bili-Music-v{version}-{suffix}"));
-    let manual = package_size(asset_suffix).or_else(|| match asset_suffix {
-        "android-arm64.apk" => package_size("android.apk").or_else(|| size_of("app-release.apk")),
-        "android-x64.apk" => package_size("android.apk"),
+    let package_asset = |suffix: &str| asset(&format!("Bili-Music-v{version}-{suffix}"));
+    let manual = package_asset(asset_suffix).or_else(|| match asset_suffix {
+        "android-arm64.apk" => package_asset("android.apk").or_else(|| asset("app-release.apk")),
+        "android-x64.apk" => package_asset("android.apk"),
         _ => None,
     });
-    let installer = if enabled && size_of("latest.json").is_some() {
+    let installer = if asset_suffix.ends_with(".apk") {
+        manual
+    } else if enabled && asset("latest.json").is_some() {
         match asset_suffix {
-            "windows-x64.zip" => package_size("windows-x64-setup.exe"),
-            "macos-arm64.dmg" => package_size("macos-arm64.app.tar.gz"),
-            "macos-x64.dmg" => package_size("macos-x64.app.tar.gz"),
+            "windows-x64.zip" => package_asset("windows-x64-setup.exe"),
+            "macos-arm64.dmg" => package_asset("macos-arm64.app.tar.gz"),
+            "macos-x64.dmg" => package_asset("macos-x64.app.tar.gz"),
             _ => None,
         }
     } else {
         None
     };
     let blocked = installer.and(blocked);
-    let size = installer.filter(|_| blocked.is_none()).or(manual);
+    let size = installer
+        .filter(|_| blocked.is_none())
+        .or(manual)
+        .map(|a| a.size);
     Some(AvailableUpdate {
         version: version.to_owned(),
         status: if size.is_some() { "ready" } else { "pending" },
         size,
         installable: installer.is_some() && blocked.is_none(),
+        downloaded: false,
+        #[cfg(target_os = "android")]
+        apk: installer.map(|a| device::Apk {
+            version: version.to_owned(),
+            name: a.name.clone(),
+            size: a.size,
+            digest: a.digest.clone(),
+        }),
         blocked,
     })
 }
@@ -135,9 +157,22 @@ pub async fn check_for_update(app: tauri::AppHandle) -> Result<Option<AvailableU
     let enabled = installer::enabled(&app);
     #[cfg(not(any(windows, target_os = "macos")))]
     let enabled = false;
-    fetch_update(package, asset_suffix, enabled)
+    #[cfg(target_os = "android")]
+    let mut current = device::CURRENT.lock().await;
+    let result = fetch_update(package, asset_suffix, enabled)
         .await
-        .inspect_err(|error| log_failure!("[updates] check failed: {error}"))
+        .inspect_err(|error| log_failure!("[updates] check failed: {error}"))?;
+    #[cfg(target_os = "android")]
+    let result = {
+        let mut result = result;
+        let apk = result.as_mut().and_then(|update| update.apk.take());
+        if let Some(update) = &mut result {
+            update.downloaded = device::cached(&app, apk.as_ref()).await?;
+        }
+        *current = apk;
+        result
+    };
+    Ok(result)
 }
 
 #[cfg(feature = "update-test")]
@@ -258,6 +293,15 @@ pub fn open_update_notes(version: String) -> Result<(), String> {
         .map_err(|_| "无法打开更新内容，请检查默认浏览器设置。".to_owned())
 }
 
+#[tauri::command]
+pub(crate) async fn open_update_permission() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return crate::mobile::android::wait("openUpdatePermission").await;
+    #[cfg(not(target_os = "android"))]
+    Err(NOT_INSTALLABLE.into())
+}
+
+#[cfg(not(target_os = "android"))]
 const NOT_INSTALLABLE: &str = "当前版本不支持应用内更新，请打开下载页。";
 
 #[tauri::command]
@@ -270,7 +314,9 @@ pub(crate) async fn download_update(
     return installer::download(&app, &version, id)
         .await
         .inspect_err(|error| log_failure!("[updates] {error}"));
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    return device::download(&app, &version, id).await;
+    #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
     {
         let _ = (app, version, id);
         Err(NOT_INSTALLABLE.into())
@@ -281,7 +327,13 @@ pub(crate) async fn download_update(
 pub(crate) fn cancel_update_download(app: tauri::AppHandle, id: u64) -> Result<(), String> {
     #[cfg(any(windows, target_os = "macos"))]
     return installer::cancel(&app, id).inspect_err(|error| log_failure!("[updates] {error}"));
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        device::cancel(id);
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
     {
         let _ = (app, id);
         Err(NOT_INSTALLABLE.into())
@@ -298,7 +350,12 @@ pub(crate) async fn install_update(
         .await
         .map(|installed| if installed { "restarting" } else { "unsaved" })
         .inspect_err(|error| log_failure!("[updates] {error}"));
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, force);
+        device::install().await
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
     {
         let _ = (app, force);
         Err(NOT_INSTALLABLE.into())
@@ -318,6 +375,9 @@ mod tests {
                 status: "ready",
                 size: Some(1024),
                 installable: true,
+                downloaded: false,
+                #[cfg(target_os = "android")]
+                apk: None,
                 blocked: None,
             }),
         );
@@ -414,6 +474,8 @@ mod tests {
             draft: false,
             prerelease: false,
             assets: vec![ReleaseAsset {
+                #[cfg(target_os = "android")]
+                digest: None,
                 name: format!("Bili-Music-v{}-{suffix}", tag.trim_start_matches('v')),
                 state: "uploaded".into(),
                 size: 1024,
@@ -488,6 +550,8 @@ mod tests {
                 ("Bili-Music-v1.2.3-windows-x64-setup.exe", installer),
             ] {
                 r.assets.push(ReleaseAsset {
+                    #[cfg(target_os = "android")]
+                    digest: None,
                     name: name.into(),
                     size,
                     state: "uploaded".into(),
@@ -519,6 +583,8 @@ mod tests {
                     "latest.json".into(),
                 ] {
                     r.assets.push(ReleaseAsset {
+                        #[cfg(target_os = "android")]
+                        digest: None,
                         name,
                         size: 123,
                         state: "uploaded".into(),
@@ -583,6 +649,13 @@ mod tests {
             android(release("v1.2.0", "android.apk")).unwrap().status,
             "ready"
         );
+        let mut both = release("v1.2.0", "android.apk");
+        both.assets[0].size = 4096;
+        both.assets
+            .extend(release("v1.2.0", "android-arm64.apk").assets);
+        let selected = android(both).unwrap();
+        assert!(selected.installable && !selected.downloaded);
+        assert_eq!(selected.size, Some(1024));
         assert_pending(android(release("v1.2.0", "android-x64.apk")).unwrap());
         assert_pending(android(release("v1.2.0", "windows-x64.zip")).unwrap());
         let mut r = release("v1.2.0", "android.apk");

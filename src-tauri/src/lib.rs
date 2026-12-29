@@ -296,6 +296,7 @@ pub fn run() {
                 commands::updates::check_for_update,
                 commands::updates::open_update_download,
                 commands::updates::open_update_notes,
+                commands::updates::open_update_permission,
                 commands::updates::download_update,
                 commands::updates::cancel_update_download,
                 commands::updates::install_update,

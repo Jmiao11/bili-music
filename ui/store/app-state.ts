@@ -128,6 +128,7 @@ type HomeSnapshot = DeepReadonly<HomeState>;
 type ApplicationStoreOptions = StoreOptions & { playbackRequest?: PlaybackRequestState; playbackSession?: PlaybackSessionState };
 
 type HomeAdapter = {
+  android?: boolean;
   now?: () => number;
   settings?: SettingsPlatform;
   channelCache?: {
@@ -630,7 +631,8 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           const installable = result?.installable === true;
           update({ update: {
             version: pending ? null : versionFound, size: result?.size ?? null, blocked: result?.blocked ?? null, installable,
-            install: installable && versionFound === previous.version ? previous.install : null,
+            install: result?.downloaded ? updateInstall.ready(result.size) :
+              !adapter.android && installable && versionFound === previous.version ? previous.install : null,
             opening: false, error: false, checking: false, checked: true,
             checkError: pending ? `v${versionFound} 已发布，这个平台的安装包还没准备好，请稍后再试` : "",
           } });
@@ -655,7 +657,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     /** 安装版在应用内更新，其他的打开下载页。 */
     async function openUpdateDownload(): Promise<void> {
       if (home().update.checking) return;
-      if (home().update.version && (home().update.installable || home().update.blocked)) updateInstall.open();
+      if (home().update.version && (home().update.installable || home().update.blocked)) await updateInstall.open();
       else await openUpdatePage();
     }
     async function openUpdatePage(): Promise<void> {

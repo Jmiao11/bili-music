@@ -101,7 +101,7 @@ const folder = (title: string, count: number, index: number, isPrivate = false):
 } as CommandContract.AccountFavoriteFolder);
 
 const handlers: Handlers = {
-  main_window_ready: () => null, check_for_update: () => ({ version: "9.9.9", status: "ready", size: 1024, installable: false, blocked: null }), record_frontend_error: () => null, set_taskbar_playback_state: () => null,
+  main_window_ready: () => null, check_for_update: () => ({ version: "9.9.9", status: "ready", size: 1024, installable: false, downloaded: false, blocked: null }), record_frontend_error: () => null, set_taskbar_playback_state: () => null,
   get_sync_status: () => sync, get_sync_config: () => sync, sync_now: async () => { await wait(1200); throw new Error("预览里没有真的同步"); },
   get_search_state: () => ({ version: 1, history: searches, lastResult: null }), write_search_state: () => searches,
   delete_search_state_history: ({ keyword }) => searches = searches.filter(item => item.keyword !== keyword),
@@ -208,7 +208,7 @@ const handlers: Handlers = {
   read_account_favorite_page: async () => { await wait(500); return { mediaId: "44", title: "写代码听", total: 20, items: library.slice(4, 24), skipped: 1, duplicates: 0, scanned: 21, hasMore: false, truncated: false } as unknown as CommandContract.ImportPage; },
   create_imported_playlist: ({ name, tracks }) => { const playlist: CommandContract.Playlist = { id: `p${Date.now()}`, name, createdAt: String(Date.now()), items: tracks.map(track => entry({ ...library[0], ...track, addedAt: String(Date.now()) })) }; playlists = [playlist, ...playlists]; return playlist; },
   choose_background_image: () => wallpaper, load_background_image: () => wallpaper,
-  open_bilibili_video: () => null, open_bilibili_source_url: () => null, open_bilibili_favorite: () => null, open_comment_link: () => null, open_update_download: () => null, open_update_notes: () => null,
+  open_bilibili_video: () => null, open_bilibili_source_url: () => null, open_bilibili_favorite: () => null, open_comment_link: () => null, open_update_download: () => null, open_update_notes: () => null, open_update_permission: () => null,
 };
 
 const listeners = new Map<string, Set<(event: { payload: never }) => void>>();

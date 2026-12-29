@@ -12,6 +12,7 @@ import { createSettingsControlsProjection } from "../features/settings/settings-
 import App from "./components/App.vue";
 import { playbackCallbacks, projectRootPlayback } from "../features/playback/root-playback.ts";
 import { h, render } from "vue";
+import { isAndroid } from "../platform/viewport.ts";
 import { initializeStartupPlatform } from "./startup-platform.ts";
 import { initializeApplicationStore, readApplicationStore } from "../store/application-store.ts";
 import type { ApplicationSnapshot } from "../store/application-store.ts";
@@ -89,7 +90,7 @@ function mountApplication(): void {
   initializeStartupPlatform();
   installErrorLog(window, invoke);
   initializeApplicationStore({
-    settings: createSettingsPlatform(),
+    settings: createSettingsPlatform(), android: isAndroid(),
     channelCache: createLocalStorageJsonPort<StoredChannelCache>(DISCOVERY_CHANNEL_CACHE_KEY),
     updateCache: createLocalStorageJsonPort<StoredUpdateCheck>(UPDATE_CHECK_CACHE_KEY),
     now: () => window.Date.now(), invoke, setTimeout: (callback, delay) => window.setTimeout(callback, delay),

@@ -25,6 +25,8 @@ interface Window {
   // main.js:173-190; appearance.js:448, mini-player-host.js:97.
   __playbackDiagLog: PlaybackDiagEntry[];
   recordPlaybackDiag(category: string, message: string): void;
+  /** 安卓由系统桥接更新进度，没有 desktopShell。 */
+  updateProgress?(id: number, received: number, total: number): void;
   /** ui/app/desktop-shell.ts 写入，Rust 用 eval 调用；安卓没有。 */
   desktopShell?: {
     refreshHidden(): void;

@@ -41,6 +41,7 @@ declare namespace CommandContract {
     status: "ready" | "pending";
     size: number | null;
     installable: boolean;
+    downloaded: boolean;
     blocked: string | null;
   }
   interface AudioResponse { audioUrl: string; measuredLufs?: number; audioId: number | null; isFallback: boolean; availableAudioIds: number[]; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
@@ -250,6 +251,7 @@ declare namespace CommandContract {
 interface CommandMap {
   check_for_update: { args: undefined; result: CommandContract.AvailableUpdate | null };
   open_update_download: { args: undefined; result: null };
+  open_update_permission: { args: undefined; result: null };
   open_update_notes: { args: { version: string }; result: null };
   download_update: { args: { version: string; id: number }; result: boolean };
   cancel_update_download: { args: { id: number }; result: null };

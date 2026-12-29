@@ -1072,3 +1072,83 @@ test("安卓登录信息不可读时要先确认替换，才打开登录页", as
   assert.deepEqual(h.calls.filter(c => c.command === "account_web_login").map(c => c.args), [{ replaceLocked: true }]);
   assert.equal(h.calls.some(c => /account_qr/.test(c.command)), false);
 });
+
+test("安卓更新提示流量，返回取消下载，拒绝授权可重试，取消安装保留安装包", async t => {
+  const h = await phone(t, true), back = backKey(h);
+  let allowed = false, installs = 0;
+  const pending = deferred();
+  const update: CommandContract.AvailableUpdate = { version: "2.1.1", status: "ready", size: 6291456, downloaded: false, installable: true, blocked: null };
+  h.reply(async (command, args) => {
+    if (command === "check_for_update") return update;
+    if (command === "video_network_metered") return true;
+    if (command === "download_update") return pending.promise;
+    if (command === "cancel_update_download") return null;
+    if (command === "install_update") {
+      installs++;
+      if (installs === 3) h.window.dispatchEvent(new h.window.Event("bili-resume"));
+      return allowed ? "system" : "permission";
+    }
+    if (command === "open_update_permission") {
+      if (!allowed) throw "还没有允许 Bili Music 安装应用。";
+      return null;
+    }
+    return settingsReply(command, args);
+  });
+  const calls = (command: string) => h.calls.filter(c => c.command === command);
+  const text = () => h.find("#update-dialog-text")!.textContent!;
+  await h.store.actions.checkForUpdate({ manual: true });
+  await h.tap("#home-update-button");
+  assert.match(text(), /当前使用移动网络.*6.0 MB/);
+  await h.tap("#update-download-button");
+  const id = Number(calls("download_update")[0].args.id);
+  h.window.updateProgress?.(id, 1048576, 6291456);
+  assert.match(text(), /1.0 \/ 6.0 MB/);
+  assert.equal(await back(), true);
+  assert.deepEqual(calls("cancel_update_download").map(c => c.args), [{ id }]);
+  assert.equal(h.find("#update-dialog"), null);
+  pending.resolve(true);
+  await h.tap("#home-update-button");
+  await h.tap("#update-download-button");
+  assert.equal(installs, 0);
+  assert.equal(calls("open_update_permission").length, 0);
+  await h.tap("#update-install-button");
+  assert.match(text(), /系统设置.*允许 Bili Music/);
+  await h.tap("#update-permission-button");
+  assert.match(text(), /还没有允许/);
+  assert.ok(h.find("#update-page-button"));
+  assert.equal(installs, 1);
+  allowed = true;
+  await h.tap("#update-permission-button");
+  assert.equal(installs, 2);
+  assert.match(text(), /系统安装界面确认/);
+  h.window.dispatchEvent(new h.window.Event("bili-resume"));
+  await nextDomEventTurn();
+  assert.ok(h.find("#update-install-button"));
+  assert.equal(await back(), true);
+  await h.tap("#home-update-button");
+  await h.tap("#update-install-button");
+  assert.equal(installs, 3);
+  assert.ok(h.find("#update-install-button"), "先收到返回事件也能再次安装");
+  assert.equal(calls("download_update").length, 2);
+  assert.equal(calls("save_playback_state").length, 0);
+  assert.equal(calls("exit_ready").length, 0);
+});
+
+test("安卓重开后已校验的安装包可直接安装，再次验包失败只能重新下载", async t => {
+  const h = await phone(t, true, 1100);
+  const update: CommandContract.AvailableUpdate = { version: "2.1.1", status: "ready", size: 2048, downloaded: true, installable: true, blocked: null };
+  h.reply(async (command, args) => {
+    if (command === "check_for_update") return update;
+    if (command === "install_update") throw "UPDATE_INVALID:安装包签名不一致";
+    if (command === "download_update") return true;
+    return settingsReply(command, args);
+  });
+  await h.store.actions.checkForUpdate({ manual: true });
+  await h.tap("#home-update-button");
+  assert.equal(h.find("#update-download-button"), null);
+  await h.tap("#update-install-button");
+  assert.equal(h.find("#update-dialog-text")!.textContent, "安装包签名不一致");
+  assert.equal(h.find("#update-force-button"), null);
+  await h.tap("#update-retry-button");
+  assert.deepEqual(h.calls.filter(c => /^(download_update|install_update)$/.test(c.command)).map(c => c.command), ["install_update", "download_update"]);
+});
