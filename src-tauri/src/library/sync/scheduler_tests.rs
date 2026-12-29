@@ -124,6 +124,56 @@ async fn debounce_waits_thirty_seconds_after_the_last_library_edit() {
 }
 
 #[tokio::test]
+async fn unlocking_credentials_resumes_remote_checks_without_local_edits() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct LockedOnce(AtomicBool);
+    impl CredentialStore for LockedOnce {
+        fn get_password(&self, _: &str) -> Result<Option<String>, String> {
+            if self.0.swap(false, Ordering::Relaxed) {
+                return Err("尚未授权".into());
+            }
+            Ok(Some(PASSWORD.into()))
+        }
+        fn set_password(&self, _: &str, _: &str) -> Result<(), String> {
+            panic!("不能改写凭据")
+        }
+        fn delete_password(&self, _: &str) -> Result<(), String> {
+            panic!("不能删除凭据")
+        }
+    }
+
+    let server = DavServer::start().await;
+    let device = ScheduledDevice::new(&server);
+    let d = &device.device;
+    let credentials = LockedOnce(AtomicBool::new(true));
+    let updated = Notify::new();
+    let mut run = pin!(d.scheduler.run(&d.root, &credentials, &d.lock, |event| {
+        if event.library_updated {
+            updated.notify_one();
+        }
+    }));
+    assert!(run
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()))
+        .is_pending());
+    assert!(!credentials.0.load(Ordering::Relaxed));
+
+    // 重新打开设置，随后只在另一台设备上操作。
+    assert!(d.scheduler.view(&d.root, &credentials).unwrap().configured);
+    let uploader = Device::new(&server);
+    uploader.toggle_favorite(A);
+    uploader.sync().await.unwrap();
+    device.clock.advance(Duration::from_secs(600));
+    tokio::select! {
+        _ = &mut run => panic!("自动同步意外停止"),
+        result = timeout(WAIT, updated.notified()) => result.unwrap(),
+    }
+    assert_eq!(d.favorites(), expected_keys(&[A]));
+    assert_eq!(server.state.lock().await.puts.len(), 1);
+}
+
+#[tokio::test]
 async fn unchanged_remote_check_spends_one_propfind_and_uses_the_selected_interval() {
     let server = DavServer::start().await;
     let device = ScheduledDevice::new(&server);

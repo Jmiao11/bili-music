@@ -110,6 +110,37 @@ test("account state starts in guest mode and isolates stale in-flight refresh ac
   assert.equal(store.getState().account.generation, 2);
 });
 
+test("解锁时设置抢先读到新代际，迟到的刷新不能卡住下一次重试", async () => {
+  const first = deferred<CommandContract.AccountStatusView>();
+  const retry = deferred<CommandContract.AccountStatusView>();
+  const unlocked = sampleView({ status: "authenticated", activePlaybackSource: "account", generation: 1 });
+  let requests = 0;
+  const store = createApplicationStore({
+    invoke: (async (command: string) => {
+      if (command === "get_account_status") return unlocked;
+      if (command === "refresh_account_profile") return ++requests === 1 ? first.promise : retry.promise;
+      throw Error(command);
+    }) as never,
+    setTimeout: () => 0, clearTimeout() {}, report() {},
+  }, { freeze: true });
+  const { account } = store.actions;
+  account.applyView(sampleView({ status: "locked" }));
+  const old = account.refreshProfile();
+  assert.equal(store.getState().account.refreshing, true);
+  await account.hydrateStatus();
+  assert.equal(store.getState().account.refreshing, false);
+  const current = account.refreshProfile();
+  await account.hydrateStatus();
+  first.resolve({ ...unlocked, profile: sampleProfile({ uname: "迟到的资料" }) });
+  assert.equal(await old, false);
+  assert.equal(store.getState().account.refreshing, true);
+  assert.equal(store.getState().account.profile, null);
+  retry.resolve({ ...unlocked, profile: sampleProfile() });
+  assert.equal(await current, true);
+  assert.equal(store.getState().account.profile?.uname, "测试音乐人");
+  assert.equal(store.getState().account.refreshing, false);
+});
+
 test("refresh errors distinguish network and risk control without deleting authenticated state", async () => {
   let mode: "network" | "risk" | "expired" = "network";
   const store = createApplicationStore({

@@ -138,6 +138,7 @@ struct Schedule {
     retry_at: Option<Instant>,
     failures: usize,
     paused_auth: bool,
+    waiting_for_config: bool,
     error: Option<String>,
     syncing: bool,
     generation: u64,
@@ -209,6 +210,7 @@ impl Scheduler {
                 retry_at: None,
                 failures: 0,
                 paused_auth: false,
+                waiting_for_config: false,
                 error: None,
                 syncing: false,
                 generation: 0,
@@ -296,7 +298,12 @@ impl Scheduler {
         credentials: &dyn CredentialStore,
     ) -> Result<SyncConfigView, String> {
         let mut schedule = self.schedule.lock().unwrap();
-        self.current_view(root, credentials, &mut schedule)
+        let view = self.current_view(root, credentials, &mut schedule)?;
+        // 调度器读不到凭据时没有下一次定时唤醒。设置重读成功后恢复原有计划。
+        if std::mem::take(&mut schedule.waiting_for_config) {
+            self.changed.notify_one();
+        }
+        Ok(view)
     }
 
     pub(super) fn configure(
@@ -337,7 +344,9 @@ impl Scheduler {
         emit: &impl Fn(SyncStatusEvent),
     ) -> Result<(Option<Work>, Option<Instant>), String> {
         let mut schedule = self.schedule.lock().unwrap();
-        let view = self.current_view(root, credentials, &mut schedule)?;
+        let view = self.current_view(root, credentials, &mut schedule);
+        schedule.waiting_for_config = view.is_err();
+        let view = view?;
         Self::publish(&mut schedule, &view, false, emit);
         // 安卓没有定时轮询。手动上传期间保留新修改的到期时间，等上传结束再处理。
         if !schedule.automatic_enabled(&view) || (schedule.foreground.is_some() && schedule.syncing)

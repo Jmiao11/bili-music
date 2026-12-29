@@ -135,7 +135,7 @@ function createAccountActions(
       cookiesFileState: view.cookiesFileState,
       checkedAt: view.checkedAt ?? null,
       loaded: true,
-      ...(options.refreshing !== undefined ? { refreshing: options.refreshing } : {}),
+      refreshing: identityChanged ? false : options.refreshing ?? current.refreshing,
       ...(options.loggingOut !== undefined ? { loggingOut: options.loggingOut } : {}),
       ...(options.dialogOpen !== undefined ? { dialogOpen: options.dialogOpen } : {}),
       ...(options.qr !== undefined ? { qr: options.qr } : {}),
