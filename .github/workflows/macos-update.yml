@@ -90,5 +90,10 @@ jobs:
         run: rm -f "$RUNNER_TEMP/update-test.key" "$RUNNER_TEMP/update-test.key.pub"
       - name: 对比临时签名和自签名证书的钥匙串读取结果
         if: "!cancelled() && steps.setup.outcome == 'success'"
+        continue-on-error: true
         timeout-minutes: 3
-        run: bash scripts/release/keychain.sh
+        run: |
+          echo '### 两版原生探针的钥匙串访问（同路径、同标识、禁止交互）' >> "$GITHUB_STEP_SUMMARY"
+          for mode in adhoc self; do
+            bash scripts/release/keychain.sh "$mode" || echo "::warning::钥匙串实验 $mode 没有结论，详见摘要"
+          done

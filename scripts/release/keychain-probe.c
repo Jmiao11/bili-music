@@ -5,19 +5,28 @@
 #include <string.h>
 
 int main(int argc, char **argv) {
-    if (argc != 4 || SecKeychainSetUserInteractionAllowed(false) != errSecSuccess) return 1;
+    if (argc != 4) return 1;
+    OSStatus status = SecKeychainSetUserInteractionAllowed(false);
+    if (status) {
+        printf("v%d disable interaction: OSStatus %d\n", VERSION, (int)status);
+        return 1;
+    }
     SecKeychainRef keychain;
-    if (SecKeychainOpen(argv[1], &keychain) != errSecSuccess) return 1;
+    status = SecKeychainOpen(argv[1], &keychain);
+    if (status) {
+        printf("v%d open: OSStatus %d\n", VERSION, (int)status);
+        return 1;
+    }
     const char *service = argv[2];
     if (strcmp(argv[3], "write") == 0) {
-        OSStatus status = SecKeychainAddGenericPassword(keychain, strlen(service), service,
+        status = SecKeychainAddGenericPassword(keychain, strlen(service), service,
             5, "probe", 6, "sample", NULL);
-        if (status) fprintf(stderr, "SecKeychainAddGenericPassword: %d\n", (int)status);
+        printf("v%d write: OSStatus %d\n", VERSION, (int)status);
         return status != errSecSuccess;
     }
     UInt32 length = 0;
     void *value = NULL;
-    OSStatus status = SecKeychainFindGenericPassword(keychain, strlen(service), service,
+    status = SecKeychainFindGenericPassword(keychain, strlen(service), service,
         5, "probe", &length, &value, NULL);
     printf("v%d read: OSStatus %d\n", VERSION, (int)status);
     if (status == errSecInteractionNotAllowed || status == errSecAuthFailed) return 2;
