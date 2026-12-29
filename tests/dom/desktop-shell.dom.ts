@@ -62,7 +62,10 @@ test("退出前等队列写完再放行，写入失败也不会卡住退出", as
   assert.equal(ready(), 1);
 
   fail = true;
+  h.store.actions.playbackQueue.replaceQueue([track(2)]);
+  h.store.actions.playbackQueue.selectIndex(0, false, null);
   h.window.desktopShell!.prepareExit(); await h.microtasks();
+  assert.equal(h.calls.filter(call => call.command === "save_playback_state").length, 2);
   assert.equal(ready(), 2);
 });
 
