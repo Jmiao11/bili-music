@@ -16,7 +16,7 @@ Windows 上 tao 0.35.3 只把 `WM_CLOSE` 转成关窗请求。`WM_QUERYENDSESSIO
 
 macOS 的差异在 `desktop_shell/macos.rs`：
 
-- 关闭主窗不询问，默认收起并继续播放，Dock 图标保留，点 Dock 走 `wake`。菜单栏图标创建失败不影响关窗。全屏时先退出全屏，收到系统的完成通知再隐藏。3 秒未收到通知时核实窗口状态，只有已经退出全屏才隐藏。唤醒或退出应用会取消待隐藏操作。
+- 关闭主窗不询问，默认收起并继续播放，Dock 图标保留，点 Dock 走 `wake`。菜单栏图标创建失败不影响关窗。全屏时先退出全屏，收到系统的完成通知再隐藏。未收到通知时每 3 秒检查一次 `NSWindow.styleMask`，退出全屏后才隐藏。15 秒后仍在全屏就放弃本次隐藏。唤醒或退出应用会取消待隐藏操作。
 - 应用菜单和菜单栏的退出走 `quit()`。Dock 的退出会发 `terminate:`，而 tao 0.35.3 没有实现 `applicationShouldTerminate:`，由应用在启动时补上：普通退出先取消，改走 `quit()`，重复退出只跳过同步。注销、重启和关机直接放行，不等页面和同步，与 Windows 一致。升级 tao 时要重新核对。
 - 菜单栏图标是 `icons/menubar.png`（18pt 的 @2x 模板图），源文件在 `design/menubar.svg`。
 

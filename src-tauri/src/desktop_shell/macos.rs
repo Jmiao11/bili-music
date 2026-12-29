@@ -1,8 +1,9 @@
-use super::{eval, hide_main, main_window, quit, PHASE};
+use super::{eval, hide_main, main_window, quit, HideCheck, HIDE_INTERVAL, PHASE};
 use objc2::runtime::{AnyObject, Imp, Sel};
 use objc2::{ffi, msg_send, sel, MainThreadMarker};
 use objc2_app_kit::{
-    NSApplication, NSApplicationTerminateReply as Reply, NSWindowDidExitFullScreenNotification,
+    NSApplication, NSApplicationTerminateReply as Reply, NSWindow,
+    NSWindowDidExitFullScreenNotification, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter,
@@ -11,7 +12,8 @@ use std::sync::OnceLock;
 use tauri::menu::{
     Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
 };
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Manager, WebviewWindow, Wry};
+use tokio::time::Instant;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -106,6 +108,42 @@ extern "C-unwind" fn did_exit_fullscreen(_: &AnyObject, _: Sel, _: &NSNotificati
 
 pub(crate) fn cancel_pending_hide() {
     PHASE.lock().unwrap().take_pending_hide();
+}
+
+pub(super) fn schedule_hide_check(main: WebviewWindow, deadline: Instant) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep_until(deadline.min(Instant::now() + HIDE_INTERVAL)).await;
+        let app = main.app_handle().clone();
+        if let Err(error) = app.run_on_main_thread(move || {
+            // tao 在动画开始前就更新了目标状态。通知丢失时，直接查 AppKit 的窗口样式。
+            let fullscreen = match main.ns_window() {
+                // SAFETY: 在主线程同步读取主窗口的 NSWindow，不保存原生指针。
+                Ok(window) => unsafe { &*window.cast::<NSWindow>() }
+                    .styleMask()
+                    .contains(NSWindowStyleMask::FullScreen),
+                Err(error) => {
+                    log_failure!("[desktop] 无法确认全屏状态：{error}");
+                    true
+                }
+            };
+            let action = PHASE
+                .lock()
+                .unwrap()
+                .check_hide(deadline, Instant::now(), fullscreen);
+            match action {
+                HideCheck::Retry => schedule_hide_check(main, deadline),
+                HideCheck::Hide => {
+                    if let Err(error) = hide_main(&main) {
+                        log_failure!("[desktop] 退出全屏后隐藏主窗口失败：{error}");
+                    }
+                }
+                HideCheck::Stop => {}
+            }
+        }) {
+            PHASE.lock().unwrap().hide_timeout(deadline, true);
+            log_failure!("[desktop] 无法核实全屏退出：{error}");
+        }
+    });
 }
 
 pub(crate) fn install(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {

@@ -13,6 +13,10 @@ use tokio_util::sync::CancellationToken;
 pub(crate) mod macos;
 
 const PAGE_TIMEOUT: Duration = Duration::from_secs(3);
+#[cfg(any(target_os = "macos", test))]
+const HIDE_INTERVAL: Duration = Duration::from_secs(3);
+#[cfg(any(target_os = "macos", test))]
+const HIDE_LIMIT: Duration = Duration::from_secs(15);
 static PHASE: Mutex<Phase> = Mutex::new(Phase::Idle);
 
 #[derive(Clone, Default)]
@@ -31,6 +35,14 @@ enum Phase {
     Exiting(Exit),
 }
 
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, PartialEq)]
+enum HideCheck {
+    Retry,
+    Hide,
+    Stop,
+}
+
 impl Phase {
     #[cfg(any(target_os = "macos", test))]
     fn terminate_now(reason: Option<u32>) -> bool {
@@ -47,6 +59,21 @@ impl Phase {
         }
         *self = Self::Idle;
         true
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn check_hide(&mut self, deadline: Instant, now: Instant, fullscreen: bool) -> HideCheck {
+        if fullscreen
+            && now < deadline
+            && matches!(self, Self::HidingAfterFullscreen(current) if *current == deadline)
+        {
+            return HideCheck::Retry;
+        }
+        if self.hide_timeout(deadline, fullscreen) {
+            HideCheck::Hide
+        } else {
+            HideCheck::Stop
+        }
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -249,7 +276,7 @@ pub(crate) fn hide_to_tray(app: AppHandle) -> Result<(), String> {
     let hide_deadline = main
         .is_fullscreen()
         .map_err(|e| e.to_string())?
-        .then(|| Instant::now() + PAGE_TIMEOUT);
+        .then(|| Instant::now() + HIDE_LIMIT);
     {
         let mut phase = PHASE.lock().unwrap();
         if !phase.acknowledge() {
@@ -263,27 +290,10 @@ pub(crate) fn hide_to_tray(app: AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     if let Some(deadline) = hide_deadline {
         main.set_fullscreen(false).map_err(|error| {
-            PHASE.lock().unwrap().take_pending_hide();
+            PHASE.lock().unwrap().hide_timeout(deadline, true);
             error.to_string()
         })?;
-        // 进入全屏途中失败时，系统不会发送退出全屏通知。
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep_until(deadline).await;
-            if let Err(error) = app.run_on_main_thread(move || {
-                let fullscreen = main.is_fullscreen().unwrap_or_else(|error| {
-                    log_failure!("[desktop] 无法确认全屏状态：{error}");
-                    true
-                });
-                if PHASE.lock().unwrap().hide_timeout(deadline, fullscreen) {
-                    if let Err(error) = hide_main(&main) {
-                        log_failure!("[desktop] 退出全屏后隐藏主窗口失败：{error}");
-                    }
-                }
-            }) {
-                PHASE.lock().unwrap().hide_timeout(deadline, true);
-                log_failure!("[desktop] 无法核实全屏退出：{error}");
-            }
-        });
+        macos::schedule_hide_check(main, deadline);
         return Ok(());
     }
     hide_main(&main)
@@ -432,6 +442,52 @@ mod tests {
         phase.begin().unwrap();
         assert!(!phase.take_pending_hide());
         assert!(!phase.acknowledge());
+    }
+
+    #[test]
+    fn slow_fullscreen_close_rechecks_until_exit_or_deadline() {
+        let start = Instant::now();
+        let deadline = start + HIDE_LIMIT;
+        let mut phase = Phase::HidingAfterFullscreen(deadline);
+        for round in 1..=4 {
+            assert_eq!(
+                phase.check_hide(deadline, start + HIDE_INTERVAL * round, true),
+                HideCheck::Retry
+            );
+        }
+        assert_eq!(phase.check_hide(deadline, deadline, true), HideCheck::Stop);
+        assert!(matches!(phase, Phase::Idle));
+        assert!(!phase.take_pending_hide());
+
+        phase = Phase::HidingAfterFullscreen(deadline);
+        assert_eq!(
+            phase.check_hide(deadline, start + HIDE_INTERVAL, true),
+            HideCheck::Retry
+        );
+        assert_eq!(
+            phase.check_hide(deadline, start + HIDE_INTERVAL * 2, false),
+            HideCheck::Hide
+        );
+        assert!(!phase.take_pending_hide());
+    }
+
+    #[test]
+    fn delayed_fullscreen_checks_cannot_consume_a_new_close_or_override_wake_or_quit() {
+        let first = Instant::now() + HIDE_LIMIT;
+        let next = first + HIDE_INTERVAL;
+        let mut phase = Phase::HidingAfterFullscreen(first);
+        assert!(phase.take_pending_hide());
+        assert_eq!(phase.check_hide(first, first, false), HideCheck::Stop);
+        phase = Phase::HidingAfterFullscreen(next);
+        assert_eq!(
+            phase.check_hide(first, first - HIDE_INTERVAL, true),
+            HideCheck::Stop
+        );
+        assert_eq!(phase.check_hide(first, first, false), HideCheck::Stop);
+        assert_eq!(phase.check_hide(next, first, true), HideCheck::Retry);
+        phase.begin().unwrap();
+        assert_eq!(phase.check_hide(next, next, false), HideCheck::Stop);
+        assert!(matches!(phase, Phase::Exiting(_)));
     }
 
     #[test]
