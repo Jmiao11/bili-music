@@ -195,6 +195,7 @@ async function cancelCurrentPlayback() {
 }
 
 let playbackStateWrite: Promise<void> | null = null;
+let playbackStateSaved = true;
 let pendingPlaybackClears = 0;
 let closeSaveVersion = 0;
 function enqueuePlaybackStateWrite(write: () => Promise<unknown>, errorMessage: string, immediate = false) {
@@ -205,7 +206,7 @@ function enqueuePlaybackStateWrite(write: () => Promise<unknown>, errorMessage: 
     return write();
   }) : write();
   const handled = operation.then(
-    () => {}, error => console.warn(errorMessage, error),
+    () => { playbackStateSaved = true; }, error => { playbackStateSaved = false; console.warn(errorMessage, error); },
   );
   // A later clear must wait for both saves, even if the close save finishes first.
   const pending = previous && immediate ? Promise.all([previous, handled]).then(() => {}) : handled;
@@ -241,6 +242,13 @@ async function flushPlaybackState(): Promise<void> {
   audio.pause();
   savePlaybackState();
   while (playbackStateWrite) await playbackStateWrite;
+}
+
+/** 安装更新前先确认队列已写入磁盘，不暂停播放。正在导入备份时也算没保存。 */
+async function ensurePlaybackStateSaved(): Promise<boolean> {
+  savePlaybackState();
+  while (playbackStateWrite) await playbackStateWrite;
+  return playbackStateSaved && !playbackStateHeld;
 }
 
 // 导入备份期间保留磁盘上的播放状态；成功后页面随即刷新，当前队列不能再写回。
@@ -1784,4 +1792,4 @@ installPlaybackCallbacks({
 }
 
 
-export { moveQueueEntry, extendRemoteQueue, flushPlaybackState, appendVideosToQueue, removeQueueEntries, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, setRecoveryIntent, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };
+export { moveQueueEntry, extendRemoteQueue, ensurePlaybackStateSaved, flushPlaybackState, appendVideosToQueue, removeQueueEntries, clearPlaybackQueue, removeQueueEntry, queueVideoNext, playQueueIndex, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, appendSearchResults, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getQualitySwitchIntent, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, hasMultipleCurrentPages, holdPlaybackState, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playCurrentVideoPage, playBvId, playListItem, playNext, playPrevious, playSearchResult, refreshTrackLoudness, restorePlaybackState, resumePendingPlayback, retreatPageWithinCurrentBv, savePlaybackState, savePlaybackStateOnUnload, setRecoveryIntent, showLoudnessNormalizationDialog, switchCurrentAudioQuality, updateQueueUi };
