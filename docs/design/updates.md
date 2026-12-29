@@ -37,7 +37,7 @@ Windows 只为合并了非空 `plugins.updater.pubkey` 的 NSIS 安装版注册�
 
 `scripts/release/macos/` 负责签名。系统的 `codesign` 不接受未受信任的证书，打包时由同目录的同名脚本接管 Tauri 的签名调用，改用固定版本的 `rcodesign`（MPL-2.0，只在打包机器上运行，不进产物）。应用先签好，再生成 DMG、更新包和更新签名。每次打包都核对应用由指定证书签名、架构正确，并使用 macOS 26 SDK。
 
-两种芯片的包都在 GitHub 的 Intel 机器（`macos-15-intel`）上打，arm64 机器经常排不到。这台机器默认用 SDK 15，会让窗口按钮和标题栏变成旧样式，所以 `desktop.sh` 固定使用 Xcode 26.3。`macos-update.yml` 用真实的 Intel 应用走一遍更新，只在直接改动 macOS 更新、签名或退出代码时自动运行，合并到 master 后也可以手动触发。
+两种芯片的包都在 GitHub 的 Intel 机器（`macos-15-intel`）上打，arm64 机器经常排不到。这台机器默认用 SDK 15，会让窗口按钮和标题栏变成旧样式，所以 `desktop.sh` 固定使用 Xcode 26.3。`macos-update.yml` 用真实的 Intel 应用走一遍更新，只在直接改动 macOS 更新、签名或退出代码时自动运行，合并到 master 后也可以手动触发。回环测试在界面首次就绪时启动，即使 5 秒的启动保护已经显示窗口也会执行。等待结果超时时，脚本打印本次启动和测试版资料目录中的 `app.log`，便于定位重启前后的问题。
 
 ## 安卓安装与升级
 

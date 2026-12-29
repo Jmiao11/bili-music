@@ -19,7 +19,7 @@ export default defineConfig({
   define: {
     ...vueFeatureFlags,
     __OPENCC_LICENSE__: JSON.stringify(fs.readFileSync(new URL("./src-tauri/src/lyrics/OPENCC-LICENSE", import.meta.url), "utf8")),
-    __APP_VERSION__: JSON.stringify(tauriConfig.version ?? "2.1.0"),
+    __APP_VERSION__: JSON.stringify(tauriConfig.version ?? "2.1.1"),
   },
   server: {
     port: 1420,

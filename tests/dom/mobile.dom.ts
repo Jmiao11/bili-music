@@ -373,6 +373,8 @@ test("安卓关于页可重看欢迎和更新，查看相同的不足与计划�
   await h.tap(`${intro} .ds-btn--primary`);
   assert.equal(h.store.getState().home.intro, null);
   await h.tap("#about-news");
+  assert.equal(h.find(`${intro} .liner h3 span`)!.textContent, "含 v2.0 和 v2.1");
+  assert.match(h.find(intro)!.textContent!, /边听歌，边看原视频和弹幕/);
   assert.match(h.find(intro)!.textContent!, /响度更平稳/);
   await h.tap(`${intro} .liner li:last-child button`);
   assert.ok(h.find(`${intro} .levels`));
@@ -380,6 +382,8 @@ test("安卓关于页可重看欢迎和更新，查看相同的不足与计划�
   await h.tap(`${intro} #intro-page`);
   assert.equal(h.find(`${intro} #intro-previous`)!.textContent, "上一页");
   const copy = h.find(`${intro} .plan-body`)!.textContent!;
+  assert.match(copy, /中文歌词和字幕默认显示简体/);
+  assert.match(copy, /搜索还不能把繁体和简体当成同一个词/);
   assert.match(copy, /在设置里直接查看和开启后台播放/);
   assert.doesNotMatch(copy, /息屏一段时间|Apple 公证|选择输出设备/);
   assert.equal(await back(), true);
@@ -404,6 +408,22 @@ test("安卓关于页可重看欢迎和更新，查看相同的不足与计划�
   await h.tap(`${intro} #intro-import`);
   assert.equal(h.store.getState().home.intro, null);
   assert.ok(!h.calls.some(call => call.command === "import_data"));
+});
+
+test("从 2.1.0 升级后在关于页只重看本版两条亮点，切换封套后可翻看计划", async t => {
+  const h = await phone(t, true);
+  h.window.localStorage.setItem("bilibili-music.intro-version", "2.1.0");
+  await h.tap('[data-tab="me"]');
+  await h.tap('.me-settings [data-settings-category="about"]');
+  await h.tap("#about-news");
+  assert.equal(h.find("#intro .liner h3 span"), null);
+  assert.deepEqual([...h.doc.querySelectorAll("#intro .liner li strong")].map(node => node.textContent),
+    ["歌词默认显示简体", "AI 推荐更容易设置"]);
+  assert.ok(h.find('#intro [data-art="lyrics"]'));
+  await h.tap("#intro .liner li:last-child button");
+  assert.ok(h.find('#intro [data-art="ai"]'));
+  await h.tap("#intro #intro-page");
+  assert.ok(h.find("#intro .plan-body"));
 });
 
 test("竖屏返回键先关最上面一层，再退页面，最后退到后台", async t => {

@@ -69,8 +69,15 @@ pub fn main_window_ready(app: AppHandle, gate: State<'_, Mutex<ReadyGate>>) -> R
         .map_err(|_| "main window ready gate is poisoned".to_owned())?
         .mark_ready(|| show_main_window(&app));
     #[cfg(all(target_os = "macos", feature = "update-test"))]
-    if let (Ok(true), Some(dir)) = (&result, option_env!("BILI_UPDATE_SMOKE_DIR")) {
-        verify_update(&app, dir)?;
+    if let (Ok(shown), Some(dir)) = (&result, option_env!("BILI_UPDATE_SMOKE_DIR")) {
+        // 看门狗先显示窗口时仍要驱动测试，重复的就绪通知只执行一次。
+        static SMOKE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+        SMOKE
+            .get_or_init(|| {
+                crate::diagnostics::record(&format!("[update-test] ready: shown={shown}"));
+                verify_update(&app, dir)
+            })
+            .clone()?;
     }
     result
         .map(|_| ())

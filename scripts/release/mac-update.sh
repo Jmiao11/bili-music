@@ -75,6 +75,16 @@ run_old() {
     sleep 1
   done
   echo "::error::未在限时内收到 $1 的界面就绪和更新结果"
+  # open 启动的新版不继承旧进程的输出，另查测试版自己的脱敏日志。
+  for log in "$work/app.log" "$HOME/Library/Application Support/bili-music-update-test/logs/app.log"; do
+    if [[ -f $log ]]; then
+      echo "---- $log ----"
+      awk '
+        tolower($0) ~ /:\/\/|cookie|sessdata|bili_jct|dedeuserid|buvid|b_nut|token|csrf|w_rid|authorization|bearer|access_key|api[ _-]?key|password|sk-/ { print "[redacted]"; next }
+        { print }
+      ' "$log"
+    fi
+  done
   exit 1
 }
 

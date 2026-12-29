@@ -64,6 +64,15 @@ function move(event: KeyboardEvent, index: number) {
             <div v-else-if="scene === 'level'" class="levels">
               <i v-for="(value,i) in [35,92,53,76,28,100,62,38,81]" :key="i" :style="{ '--level': value + '%' }"></i>
             </div>
+            <template v-else-if="scene === 'lyrics'">
+              <strong class="glyph">樂</strong><strong class="glyph">乐</strong>
+              <div class="symbol"><Icon name="enter" /></div>
+            </template>
+            <div v-else-if="scene === 'ai'" class="library">
+              <div class="toolbar"><Icon name="settingsAi" />AI 推荐<Icon name="settings" /></div>
+              <div class="song">服务商<i></i><Icon name="selectArrow" /></div>
+              <div class="song">接口地址<i></i><Icon name="checked" /></div>
+            </div>
             <div v-else class="download">
               <div class="symbol"><Icon :name="scene === 'saved' ? 'success' : 'import'" /></div>
               <strong>{{ scene === 'saved' ? '已保存队列' : '下载更新' }}</strong>
@@ -90,7 +99,7 @@ function move(event: KeyboardEvent, index: number) {
       </div>
     </section>
     <section v-else class="liner">
-      <h3>更新亮点 <span v-if="combined" class="ds-caption">含 v2.0.0</span></h3>
+      <h3>更新亮点 <span v-if="combined" class="ds-caption">含 v2.0 和 v2.1</span></h3>
       <ol>
         <li v-for="(item,i) in items" :key="item.scene" :class="{ selected: active === i }">
           <span class="index" aria-hidden="true">{{ number(i) }}</span>
