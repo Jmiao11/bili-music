@@ -70,6 +70,8 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 主窗按[播放页匹配时机](ui-spec.md#沉浸页)调用 `list_subtitles`，小窗歌词打开或提前准备下一首时也使用同一接口，传入 BV、CID、账号代际与登录状态。先以游客请求播放器字幕元数据，明确要求登录后才带当前账号重试。优先使用现有 WBI 密钥缓存，冷缓存沿用 yt-dlp 的 BV/CID 参数，不额外请求导航或身份接口。列表只返回语言、名称、AI 标志和登录要求。`get_subtitle_lines` 按该列表查找地址，禁止重定向和 Cookie，只接受 HTTPS 字幕源，下载上限 4 MiB。播放页和小窗自动选中的字幕下载失败或正文为空时，先尝试其余人工字幕，再尝试 AI 字幕。手选失败只提示。风控立即停止。
 
+提前准备只读当前队列。先查已有分 P 信息和 `get_cached_video_pages`，未命中时调用一次 `get_video_meta`。只为单 P 准备，按当前 BV、CID 和目标 BV 去重。自动模式并行调用 `resolve_lyrics`（关闭 AI 识别和强制刷新）与字幕接口，手选正式歌词或某条字幕时只准备所选来源。当前匹配及补查优先；切歌、账号变化或下一首变更后，旧结果不得覆盖新状态。长曲目最后 30 秒复核一次已过 10 分钟的字幕列表和对应正文，仍由 Rust 缓存判断是否需要联网，不重查歌词。
+
 `align_lyrics` 接收歌词比较副本、来源、绑定歌曲、版本倍率、时长及字幕标识。未传字幕行时只查本地结果。传入字幕后由 Rust 计算剩余倍率与毫秒偏移，`force` 绕过已缓存结果。原文证据不足时再尝试逐行翻译。仅 `reason=null` 可采用，显示时间为 `原始秒数 × 版本倍率 × 剩余倍率 + biasMs / 1000`。字幕自身按视频时间显示，切换显示来源不改变校准用的语言。`set_lyrics_offset` 始终代表手动选择。`restore_lyrics_timing` 用 `automatic=false` 锁定版本时间轴，`true` 解除锁定并遵循全局开关。
 
 固定偏移实现及版权见 [alignment.rs](../src-tauri/src/lyrics/alignment.rs) 和 [MIT 声明](../src-tauri/src/lyrics/BILIMUSIC-DESKTOP-LICENSE)。差分测试复用上游三组固定种子，在同一批规范化输入上比较偏移、行数和最大误差（拒绝时比较原因），按原顺序用 SHA-256 校验各组完整输出。WebView 使用原生 NFKC，Rust 复用 OpenCC 单字表。上游 opencc-js 还有词组转换，多义字和少数 Unicode 字符类别可能产生不同匹配，差分基准不包含这类转换差异。

@@ -1308,17 +1308,128 @@ test("静默取字幕时退到后台不下载正文，再打开只继续字幕�
   assert.equal(h.store.getState().lyricsDisplay.lines[0]?.text, "字幕一");
 });
 
-test("最后 30 秒只提前找一次下一首，当前这首还没找完时不打断", async t => {
-  const f = await captionFixture(); t.after(f.h.dispose);
+test("当前歌词和补查都结束后才准备下一首", async t => {
+  const more = deferred(), f = await captionFixture(() => more.promise); t.after(f.h.dispose);
   const { h } = f, queue = h.store.actions.playbackQueue;
   queue.replaceQueue([track(1), track(2)]); queue.selectIndex(0, false, null);
   const asked = () => h.calls.filter(call => call.command === "get_cached_video_pages" && JSON.stringify(call.args.bvids) === JSON.stringify([track(2).bvid])).length;
   const before = asked();
-  h.media.duration = 100;
-  await f.at(75); assert.equal(asked(), before);
-  f.lyrics[0].resolve(official("1", "正式")); await h.microtasks();
-  await f.at(60); assert.equal(asked(), before);
-  await f.at(76); await f.at(80); assert.equal(asked(), before + 1);
+  await playFor(h, 100); await playFor(h, 11_000);
+  assert.equal(asked(), before);
+  f.lyrics[0].resolve(official("1", "正式", { more: true })); await h.microtasks();
+  await playFor(h, 6_000);
+  assert.equal(resolveOptions(h)?.more, true);
+  assert.equal(asked(), before);
+  more.resolve(official("1", "正式")); await h.microtasks();
+  await playFor(h, 500); await playFor(h, 500);
+  assert.equal(asked(), before + 1);
+});
+
+const singlePage = (n: number) => ({ videos: 1, title: track(n).title, pages: [{ page: 1, cid: n * 11, part: "", duration: 60 }] });
+async function prefetchFixture() {
+  const h = await playbackFixture(), queue = h.store.actions.playbackQueue;
+  const reply = async (command: string, args: Record<string, unknown>) => {
+    if (command === "get_video_meta") return singlePage(Number(String(args.bvid).slice(2)));
+    if (command === "resolve_lyrics") return official(String(args.cid), args.cid === 22 ? "下一首" : "当前");
+    if (command === "list_subtitles") return { choices: [human] };
+    if (command === "get_subtitle_lines") return captionRows;
+    return responses()(command);
+  };
+  h.reply(reply);
+  queue.replaceQueue([track(1), track(2), track(3)]);
+  openImmersive(h);
+  const play = async (n: number) => {
+    queue.selectIndex(n - 1, false, null);
+    h.store.actions.playbackDisplay.setCurrentTrack({ ...track(n), hasCurrent: true });
+    h.media.paused = true;
+    h.media.currentTime = 0;
+    changeTrack(h, track(n).bvid, n * 11);
+    await h.microtasks(); await playFor(h, 100);
+  };
+  const counts = (n: number) => ["get_video_meta", "resolve_lyrics", "list_subtitles", "get_subtitle_lines"]
+    .map(command => h.calls.filter(c => c.command === command && c.args.bvid === track(n).bvid).length);
+  return { h, queue, reply, play, counts };
+}
+
+test("顺序播放稳定约十秒后准备下一首，提前切过去复用歌词、字幕列表和正文", async t => {
+  const { h, play, counts } = await prefetchFixture(); t.after(h.dispose);
+  await play(1); await playFor(h, 9_000);
+  assert.deepEqual(counts(2), [0, 0, 0, 0]);
+  await playFor(h, 1_500); await playFor(h, 500);
+  assert.deepEqual(counts(2), [1, 1, 1, 1]);
+  assert.deepEqual(counts(3), [0, 0, 0, 0]);
+  await play(2);
+  assert.equal(h.store.getState().lyricsDisplay.lines[0]?.text, "下一首0");
+  await selectValue(h, h.node("lyrics-source"), "human:zh-Hans");
+  assert.equal(h.store.getState().lyricsDisplay.lines[0]?.text, "字幕一");
+  assert.deepEqual(counts(2), [1, 1, 1, 1]);
+});
+
+test("拖动进度、暂停和缓冲的时间不算稳定播放", async t => {
+  const { h, play, counts } = await prefetchFixture(); t.after(h.dispose);
+  await play(1); await playFor(h, 1_500);
+  h.media.currentTime = 45; await playFor(h, 0);
+  assert.deepEqual(counts(2), [0, 0, 0, 0]);
+  let seeking = true;
+  Object.defineProperty(h.audio, "seeking", { get: () => seeking });
+  h.dispatch(h.audio, "seeking"); h.media.currentTime = 65;
+  await h.advance(11_000); h.dispatch(h.audio, "timeupdate");
+  seeking = false; h.dispatch(h.audio, "seeked"); await playFor(h, 500);
+  assert.deepEqual(counts(2), [0, 0, 0, 0]);
+  h.media.paused = true; h.dispatch(h.audio, "pause"); h.dispatch(h.audio, "timeupdate");
+  await h.advance(11_000); await playFor(h, 500);
+  assert.deepEqual(counts(2), [0, 0, 0, 0]);
+  await h.advance(11_000); h.dispatch(h.audio, "timeupdate"); await playFor(h, 500);
+  assert.deepEqual(counts(2), [0, 0, 0, 0]);
+  await playFor(h, 10_500);
+  assert.deepEqual(counts(2), [1, 1, 1, 1]);
+});
+
+test("快速切歌重新计时，插入新的下一首后丢弃旧目标迟到的分 P 信息", async t => {
+  const { h, queue, play, counts, reply } = await prefetchFixture(); t.after(h.dispose);
+  const stale = deferred();
+  h.reply((command, args) => command === "get_video_meta" && args.bvid === track(3).bvid ? stale.promise : reply(command, args));
+  await play(1); await playFor(h, 7_000);
+  await play(2); await playFor(h, 4_000);
+  assert.equal(counts(2)[0], 0);
+  assert.deepEqual(counts(3), [0, 0, 0, 0]);
+  await playFor(h, 6_500);
+  assert.deepEqual(counts(3), [1, 0, 0, 0]);
+  queue.insertNextVideo(track(4));
+  stale.resolve(singlePage(3)); await h.microtasks();
+  await playFor(h, 500); await playFor(h, 500);
+  assert.deepEqual(counts(3), [1, 0, 0, 0]);
+  assert.deepEqual(counts(4), [1, 1, 1, 1]);
+});
+
+test("切换随机只准备已经排好的下一首，不消耗顺序，迟到的旧歌词不影响新目标", async t => {
+  const { h, queue, play, counts, reply } = await prefetchFixture(); t.after(h.dispose);
+  const stale = deferred();
+  h.reply((command, args) => command === "resolve_lyrics" && args.cid === 22 ? stale.promise : reply(command, args));
+  await play(1); await playFor(h, 10_500);
+  assert.deepEqual(counts(2), [1, 1, 1, 1]);
+  queue.changeShuffle(true, () => .9);
+  await playFor(h, 500);
+  stale.resolve({ status: "blocked" }); await h.microtasks(); await playFor(h, 500);
+  assert.deepEqual(h.store.getState().playbackQueue.randomRemaining, [1, 2]);
+  assert.deepEqual(counts(3), [1, 1, 1, 1]);
+  assert.equal(h.store.getState().lyricsDisplay.status, "auto");
+  await play(3);
+  assert.deepEqual(counts(3), [1, 1, 1, 1]);
+});
+
+test("当前字幕未读完不预取，长歌进入尾段后仅复核一次下一首的字幕", async t => {
+  const { h, play, counts, reply } = await prefetchFixture(); t.after(h.dispose);
+  const captions = deferred();
+  h.reply((command, args) => command === "get_subtitle_lines" && args.cid === 11 ? captions.promise : reply(command, args));
+  h.media.duration = 640;
+  await play(1); await playFor(h, 10_500);
+  assert.equal(counts(1)[3], 1);
+  assert.deepEqual(counts(2), [0, 0, 0, 0]);
+  captions.resolve(captionRows); await h.microtasks(); await playFor(h, 500);
+  assert.deepEqual(counts(2), [1, 1, 1, 1]);
+  await playFor(h, 601_000); await playFor(h, 2_000); await playFor(h, 8_000);
+  assert.deepEqual(counts(2), [1, 1, 2, 2]);
 });
 
 test("补查受限后保留正在显示的歌词，也不再预取下一首", async t => {
@@ -1327,6 +1438,7 @@ test("补查受限后保留正在显示的歌词，也不再预取下一首", as
   queue.replaceQueue([track(1), track(2)]); queue.selectIndex(0, false, null);
   f.lyrics[0].resolve(official("1", "正式", { more: true })); await h.microtasks(); await f.at(11);
   const count = f.count("get_cached_video_pages");
+  await playFor(h, 100); await playFor(h, 11_000);
   await f.at(79);
   assert.equal(f.text(), "正式0正式1正式2");
   assert.equal(h.store.getState().lyricsDisplay.status, "blocked");

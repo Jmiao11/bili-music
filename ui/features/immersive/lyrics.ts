@@ -1,4 +1,5 @@
-import { displayLyrics, displayPlain, automaticSubtitle, chineseSubtitle, choiceId, createSubtitleSession, languageKey, type SongHint } from "./subtitles.ts";
+import { neighborTrack } from "../playback/neighbors.ts";
+import { lyricsSourceKey, subtitleLines, subtitleRestricted, type PreparedCaptions, displayLyrics, displayPlain, automaticSubtitle, chineseSubtitle, choiceId, createSubtitleSession, languageKey, type SongHint } from "./subtitles.ts";
 import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
@@ -59,54 +60,120 @@ function identityCandidates(outcome: Partial<CommandContract.ResolveOutcome> | n
   return [...(identity?.state === "pending" ? [identity.bestCandidate] : []), ...(outcome.candidates ?? []).map(row => row.candidate)].filter(row => row?.song_id);
 }
 
-/** 小窗正在显示歌词。 */
-let miniLyricsOn = false;
-function setMiniLyricsOn(on: boolean): void { miniLyricsOn = on; }
+/** 小窗只在当前歌词、字幕和后台补查都结束后允许预取。 */
+let miniLyricsReady: (() => boolean) | undefined;
+function setMiniLyricsOn(ready?: () => boolean): void { miniLyricsReady = ready; }
 
-/** 列表里确定的下一首。随机、单曲循环、合集、多 P 或播完就停时说不准，不返回。 */
-function certainNext({ playbackQueue, playbackSession }: ApplicationSnapshot) {
-  const { queue, currentIndex, shuffle, loopMode } = playbackQueue, playing = queue[currentIndex];
-  if (!playing || playing.collection || shuffle || loopMode === "single" || playbackSession.currentPages.length > 1) return;
-  const next = queue[currentIndex + 1] ?? (loopMode === "list" ? queue[0] : undefined);
-  return next && !next.collection && next.bvid !== playing.bvid ? next : undefined;
+function certainNext({ playbackQueue, playbackSession, pages }: ApplicationSnapshot) {
+  const { queue, currentIndex, loopMode, queueSource } = playbackQueue;
+  if (loopMode === "single" || queueSource === "collection") return;
+  const next = neighborTrack(playbackQueue, playbackSession.currentPages.length > 1, 1);
+  if (!next || next.bvid === queue[currentIndex].bvid || (pages.videoPageCounts.get(next.bvid) ?? 0) > 1) return;
+  return next;
 }
 
-/** 快放完时替下一首把歌词和字幕找好，放进后端已有的缓存；开始播放时直接显示。 */
-function prepareNextLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, stillCurrent: () => boolean = () => true): Promise<void> {
+const SUBTITLE_TTL = 600_000;
+type PreparedTrack = {
+  scope: CommandContract.SubtitleScope;
+  title: string;
+  saved: string;
+  blocked: boolean;
+  lyrics?: Promise<CommandContract.ResolveOutcome>;
+  captions?: PreparedCaptions;
+};
+// 只留一首。切到该分 P 时连在途请求一起交给播放页或小窗，原始文字仍用于校准。
+let prepared: PreparedTrack | undefined;
+
+function takePreparedCaptions(scope: CommandContract.SubtitleScope) {
+  const item = prepared;
+  if (!item || item.scope.bvid !== scope.bvid || item.scope.cid !== scope.cid ||
+      item.scope.generation !== scope.generation || item.scope.loggedIn !== scope.loggedIn) return;
+  const captions = item.captions;
+  item.captions = undefined;
+  if (captions && performance.now() - captions.at < SUBTITLE_TTL) return captions;
+}
+
+function prepareCaptions(invoke: CommandInvoke, item: PreparedTrack, current: () => boolean) {
+  const { scope, saved } = item;
+  const batch: PreparedCaptions = { at: performance.now(), list: invoke("list_subtitles", scope), lines: new Map() };
+  item.captions = batch;
+  function download(choice: CommandContract.SubtitleChoice) {
+    const request = subtitleLines(invoke, scope, choice);
+    batch.lines.set(choiceId(choice), request);
+    return request;
+  }
+  return batch.list.then(async ({ choices }) => {
+    const hint = songHint(item.title);
+    while (!item.blocked && current()) {
+      const choice = saved ? choices.find(c => choiceId(c) === saved) : automaticSubtitle(choices, hint);
+      if (!choice) return;
+      try {
+        await download(choice);
+      } catch (error) {
+        if (saved || subtitleRestricted(error)) throw error;
+        choices = choices.filter(row => row !== choice);
+        continue;
+      }
+      const chinese = !saved && languageKey(choice.language) !== "zh" ? chineseSubtitle(choices) : undefined;
+      if (chinese && !item.blocked && current()) await download(chinese);
+      return;
+    }
+  }, error => {
+    if (!subtitleRestricted(error)) item.captions = undefined;
+    throw error;
+  });
+}
+
+function prepareNextLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, stillCurrent: () => boolean = () => true,
+  storage?: Pick<Storage, "getItem">) {
   const next = certainNext(state), { account, settings } = state;
-  if (!next) return Promise.resolve();
-  const prepare = async () => {
-    const { bvid } = next;
-    const pages = state.pages.videoPagesByBvid.get(bvid) ?? (await invoke("get_cached_video_pages", { bvids: [bvid] }))[bvid];
-    // 只用已经读过的分 P 信息；多 P 要从哪一 P 开始还不知道。
-    if (!pages || pages.videos > 1 || pages.pages.length !== 1 || !stillCurrent() || lyricsRequest) return;
-    const suggested = state.home.recommendations.find(item => item.bvid === bvid);
-    const { cid, ...page } = pages.pages[0], duration = "durationSeconds" in page ? page.durationSeconds : page.duration;
-    const options = { vkeys: settings.lyrics.vkeys, lrclib: settings.lyrics.lrclib, autoAi: false, useAi: false, title: normalizeDisplayTitle(next.title).trim(),
-      ...(next.musicMetadata ? { musicMetadata: next.musicMetadata } : {}),
-      ...(suggested?.title ? { recommendation: { title: normalizeDisplayTitle(suggested.title).trim(), artist: "" } } : {}), part: "", duration: Math.round(duration || next.durationSeconds) };
-    let blocked = false;
-    const captions = async () => {
-      if (account.loggingOut || account.health === "restricted") return;
-      const scope = { bvid, cid, generation: account.generation, loggedIn: account.status === "authenticated" };
-      const { choices } = await invoke("list_subtitles", scope), choice = automaticSubtitle(choices, songHint(options.title));
-      const chinese = choice && languageKey(choice.language) !== "zh" ? chineseSubtitle(choices) : undefined;
-      for (const row of [choice, chinese]) if (row && !blocked && stillCurrent()) await invoke("get_subtitle_lines", { ...scope, language: row.language, ai: row.ai });
-    };
-    const lyrics = invoke("resolve_lyrics", { bvid, cid, force: false, options }).then(result => { blocked = result.status === "blocked"; });
-    await Promise.all([lyrics, captions()]);
-  };
-  return prepare().catch(error => { console.warn("提前准备下一首的歌词失败：", error); });
+  if (!next || account.loggingOut || account.health === "restricted" || lyricsRequest || !stillCurrent()) return Promise.resolve();
+  const { bvid, title: rawTitle, durationSeconds, musicMetadata } = next;
+  async function prepare() {
+    const cached = state.pages.videoPagesByBvid.get(bvid) ?? (await invoke("get_cached_video_pages", { bvids: [bvid] }))[bvid];
+    if (!stillCurrent() || lyricsRequest) return;
+    const pages = cached ?? await invoke("get_video_meta", { bvid });
+    if (!stillCurrent() || lyricsRequest || pages.videos !== 1 || pages.pages.length !== 1) return;
+    const page = pages.pages[0], { cid } = page;
+    const duration = "durationSeconds" in page ? page.durationSeconds : page.duration;
+    const saved = storage?.getItem(lyricsSourceKey(bvid, cid)) ?? "";
+    const scope = { bvid, cid, generation: account.generation, loggedIn: account.status === "authenticated" };
+    const title = normalizeDisplayTitle(rawTitle).trim();
+    const item: PreparedTrack = { scope, saved, title, blocked: false };
+    prepared = item;
+    if (!saved || saved === "music") {
+      const suggested = state.home.recommendations.find(entry => entry.bvid === bvid);
+      const options = { vkeys: settings.lyrics.vkeys, lrclib: settings.lyrics.lrclib, autoAi: false, useAi: false, title,
+        ...(musicMetadata ? { musicMetadata } : {}),
+        ...(suggested?.title ? { recommendation: { title: normalizeDisplayTitle(suggested.title).trim(), artist: "" } } : {}),
+        part: "", duration: Math.round(duration || durationSeconds) };
+      item.lyrics = invoke("resolve_lyrics", { bvid, cid, force: false, options }).then(result => {
+        if (result.status === "blocked") item.blocked = true;
+        return result;
+      }, error => {
+        item.lyrics = undefined;
+        if (subtitleRestricted(error)) item.blocked = true;
+        throw error;
+      });
+    }
+    await Promise.all([item.lyrics, saved === "music" ? undefined : prepareCaptions(invoke, item, stillCurrent)]);
+  }
+  return prepare();
 }
 
 // 后端只认最后一次请求。A → B → A 时不能复用第一次 A 的在途结果。
 let lyricsRequest: { key: string; result: Promise<CommandContract.ResolveOutcome> } | undefined;
 function requestLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, bvid: string, cid: number, force = false, useAi = false, more = false) {
   const options = lyricsOptions(state, bvid, cid, useAi, more);
-  if (!state.playbackDisplay.presentation.immersiveOpen && !miniLyricsOn) options.autoAi = false;
+  if (!state.playbackDisplay.presentation.immersiveOpen && !miniLyricsReady) options.autoAi = false;
   const args = { bvid, cid, force, options }, key = JSON.stringify(args);
   if (lyricsRequest?.key === key) return lyricsRequest.result;
-  const result = invoke("resolve_lyrics", args).finally(() => {
+  const item = prepared?.scope.bvid === bvid && prepared.scope.cid === cid ? prepared : undefined;
+  const ready = !force && !useAi && !more && item?.lyrics;
+  if (item) item.lyrics = undefined;
+  const result = (ready ? ready.then(outcome =>
+    options.autoAi && ["candidates", "none", "error"].includes(outcome.status) ? { ...outcome, more: true } : outcome
+  ) : invoke("resolve_lyrics", args)).finally(() => {
     if (lyricsRequest?.result === result) lyricsRequest = undefined;
   });
   lyricsRequest = { key, result };
@@ -276,7 +343,7 @@ function initializeLyrics() {
     const revision = offsetRevision;
     const track = lyricsOptions(store.getState(), currentBvid, currentCid, false);
     const session = createSubtitleSession({
-      scope, invoke, display, checked: subtitlesChecked, shown: () => { const { active } = model().subtitles; return active ? choiceId(active) : ""; },
+      scope, invoke, display, prepared: takePreparedCaptions(scope), checked: subtitlesChecked, shown: () => { const { active } = model().subtitles; return active ? choiceId(active) : ""; },
       music: () => ({ ready: musicReady, songId, source: matchInfo?.source ?? "unknown", versionScale, lines: music, hasMusic: Boolean(music.length || plain.length),
         candidates: pending, manualBinding: matchInfo?.evidence.includes("manualBinding") ?? false,
         hint: songHint(track.part || track.title, music.length ? music.map(line => line.text) : plain),
@@ -628,10 +695,9 @@ function initializeLyrics() {
     updateFrame(audioTime, force);
   }
 
-  let preparedFor = "";
   /** 用实际播放进度去抖。暂停、缓冲和快速切歌不启动查询。 */
   function prepareCurrent() {
-    if (!audio || !currentBvid || silent || miniLyricsOn || model().status !== "idle") return;
+    if (!audio || !currentBvid || silent || miniLyricsReady || model().status !== "idle") return;
     if (!foreground() || audio.paused || audio.ended || audio.seeking || trackSwitching()) {
       firstProgress = null;
       return;
@@ -644,19 +710,60 @@ function initializeLyrics() {
     }
   }
 
-  /** 最后 30 秒替下一首提前找，每首只做一次；没有地方显示歌词时不找。 */
+  // 用实际经过的时间和音频前进量中较小的一项计时。跳转、缓冲和暂停不计入。
+  let progress: { at: number; time: number; played: number } | undefined;
+  let attempt: { target: string; refreshed: boolean; busy: boolean } | undefined;
+  let preloadBlocked = false;
+
   function prepareNext() {
-    const left = audio ? audio.duration - audio.currentTime : 0, key = `${currentBvid}:${currentCid}`;
-    // 后端只认最新一次匹配，当前这首还在找时先不打断它。
-    if (!invoke || !currentBvid || preparedFor === key || lyricsRequest || !(left > 0 && left <= 30) || !(immersiveVisible() || miniLyricsOn)) return;
-    if (!miniLyricsOn && model().status === "idle") return;
-    const version = lyricsRequestVersion, state = store.getState();
-    const current = () => version === lyricsRequestVersion && !trackSwitching() && (miniLyricsOn || foreground()) &&
-      model().status !== "blocked" && !subtitles?.restricted && state.account.generation === store.getState().account.generation &&
-      certainNext(state)?.bvid === certainNext(store.getState())?.bvid;
-    if (!current()) return;
-    preparedFor = key;
-    void prepareNextLyrics(invoke, state, current);
+    if (!invoke || !audio || !currentBvid || audio.paused || audio.ended || audio.seeking || trackSwitching()) {
+      progress = undefined;
+      return;
+    }
+    const at = performance.now(), time = audio.currentTime;
+    const elapsed = progress ? (at - progress.at) / 1000 : 0;
+    const advanced = progress ? (time - progress.time) / audio.playbackRate : 0;
+    const played = progress && advanced > 0 && advanced <= elapsed + 1
+      ? progress.played + Math.min(advanced, elapsed) : 0;
+    progress = { at, time, played };
+    if (played < 10 || preloadBlocked) return;
+
+    const state = store.getState(), next = certainNext(state);
+    if (!next || state.pages.queries.get(next.bvid)?.phase === "active") return;
+    const key = currentTrackKey() + ":" + next.bvid;
+    const refresh = attempt?.target === key;
+    const left = audio.duration - time;
+    if (refresh && (attempt?.busy || attempt?.refreshed || !prepared?.captions || prepared.blocked ||
+        !(left > 0 && left <= 30) || at - prepared.captions.at < SUBTITLE_TTL)) return;
+
+    // Rust 只认最后一次匹配。每个异步阶段都要给当前歌词、字幕核对与后台补查让路。
+    const version = lyricsRequestVersion, account = lastAccount;
+    const ready = () => version === lyricsRequestVersion && !trackSwitching() &&
+      !audio.paused && !audio.ended && !audio.seeking && !lyricsRequest && !lineWaiter &&
+      lastAccount === account && !state.account.loggingOut && state.account.health !== "restricted" &&
+      model().status !== "blocked" && model().status !== "loading" && !subtitles?.restricted && !subtitles?.pending &&
+      (miniLyricsReady ? miniLyricsReady() : foreground() && immersiveVisible() && musicReady && model().subtitles.checked);
+    if (!ready()) return;
+    const started = { target: key, refreshed: refresh, busy: true };
+    attempt = started;
+    const current = () => started === attempt && ready() && certainNext(store.getState())?.bvid === next.bvid;
+    let job: Promise<void>;
+    if (refresh && prepared) {
+      job = prepareCaptions(invoke, prepared, current);
+    } else {
+      prepared = undefined;
+      job = prepareNextLyrics(invoke, state, current, { getItem: name => window.localStorage.getItem(name) });
+    }
+    void job.catch(error => {
+      if (started !== attempt) return;
+      if (subtitleRestricted(error)) preloadBlocked = true;
+      console.warn("提前准备下一首的歌词失败：", error);
+    }).finally(() => {
+      if (started !== attempt) return;
+      started.busy = false;
+      if (prepared?.blocked) preloadBlocked = true;
+      if (!current() && !prepared) attempt = undefined;
+    });
   }
 
   function updateActiveLine() { prepareCurrent(); prepareNext(); sampleClock(false); }
@@ -1254,6 +1361,7 @@ function initializeLyrics() {
       void flushOffsetSave();
       ++lyricsRequestVersion;
       ++manualSearchVersion;
+      prepared = attempt = progress = undefined;
       lastTrackKey = currentBvid = "";
       currentCid = currentOffsetMs = 0;
       display.setStatus("idle");
@@ -1268,6 +1376,9 @@ function initializeLyrics() {
 
     const trackKey = `${bvid}:${cid}`;
     if (trackKey === lastTrackKey) return;
+    attempt = progress = undefined;
+    preloadBlocked = false;
+    if (prepared?.scope.bvid !== bvid || prepared.scope.cid !== cid) prepared = undefined;
     silent = false;
     firstProgress = null;
     void flushOffsetSave();
@@ -1280,7 +1391,7 @@ function initializeLyrics() {
     loadedTrackKey = "";
     updateOffsetValue();
     const { playbackDisplay, search } = store.getState();
-    if (!immersiveVisible() || !foreground() || search.playbackBusy || playbackDisplay.sessionState === "playing") {
+    if (!immersiveVisible() || !foreground() || (!prepared && (search.playbackBusy || playbackDisplay.sessionState === "playing"))) {
       display.setStatus("idle");
       setPlaceholder("正在匹配歌词…");
       resetMatchUi();
@@ -1520,12 +1631,15 @@ function initializeLyrics() {
     const nextAccount = accountScope();
     if (nextAccount !== lastAccount) {
       lastAccount = nextAccount;
+      prepared = attempt = undefined;
+      preloadBlocked = false;
       if (subtitles) resetAutomatic();
       startSubtitles();
     }
     if (lastSources !== state.settings.lyrics) {
       const previous = lastSources;
       lastSources = state.settings.lyrics;
+      prepared = attempt = undefined;
       if (previous.autoAlign !== lastSources.autoAlign && !subtitles?.restricted) {
         if (subtitles) resetAutomatic();
         startSubtitles();
@@ -1658,4 +1772,4 @@ function initializeLyrics() {
   };
 }
 
-export { certainNext, identityCandidates, initializeLyrics, lyricsOptions, prepareNextLyrics, requestLyrics, setMiniLyricsOn, songHint };
+export { takePreparedCaptions, certainNext, identityCandidates, initializeLyrics, lyricsOptions, prepareNextLyrics, requestLyrics, setMiniLyricsOn, songHint };

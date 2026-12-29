@@ -195,26 +195,74 @@ test("歌词慢时先送字幕，歌词到了再换；后台补查到更好的�
 
 test("只替确定的下一首提前找歌词和字幕，不重复、不多要", async () => {
   const song = (n: number) => ({ bvid: `BV00000000${n}0`, title: `歌${n}`, uploader: "人", thumbnailUrl: "", durationSeconds: 100 });
-  const h = setup({ choices: [human] }), { store } = h, queue = store.actions.playbackQueue;
+  const h = setup({ choices: [human, english, ai] }), { store } = h, queue = store.actions.playbackQueue;
+  queue.replaceQueue([song(1), song(2), song(3)]); queue.selectIndex(0, false, null);
+  const state = store.getState(), playing = (extra: Partial<typeof state.playbackQueue>) => ({ ...state, playbackQueue: { ...state.playbackQueue, ...extra } });
   const pages = (count: number) => ({ videos: count, pages: Array.from({ length: count }, (_, index) => ({ cid: 90 + index, page: index + 1, part: "", duration: 100 })), cached_at: 0 });
   let cached: Record<string, unknown> = { [song(2).bvid]: pages(1) };
+  let meta = pages(1);
   const via = (async (command: string, args: Record<string, unknown>) => {
     const result = await (h.invoke as unknown as (command: string, args: unknown) => Promise<unknown>)(command, args);
+    if (command === "get_video_meta") return { title: "歌2", duration: 100, desc: "", bgm_name: null, collection: null, videos: meta.videos, pages: meta.pages };
     return command === "get_cached_video_pages" ? cached : result;
   }) as CommandInvoke;
-  const run = async () => { h.calls.length = 0; await prepareNextLyrics(via, store.getState()); return h.commands().sort(); };
-  queue.replaceQueue([song(1), song(2)]); queue.selectIndex(0, false, null);
-  assert.deepEqual(await run(), ["get_cached_video_pages", "get_subtitle_lines", "list_subtitles", "resolve_lyrics"]);
+  const run = async (snapshot = state, saved = "") => {
+    h.calls.length = 0;
+    if (saved) await prepareNextLyrics(via, snapshot, () => true, { getItem: key => key === `bilibili-music.lyrics-source:${song(2).bvid}:90` ? saved : null });
+    else await prepareNextLyrics(via, snapshot);
+    return h.commands().sort();
+  };
+  const automatic = ["get_cached_video_pages", "get_subtitle_lines", "list_subtitles", "resolve_lyrics"];
+  assert.deepEqual(await run(), automatic);
   const { args } = h.calls.find(call => call.command === "resolve_lyrics")!;
   assert.deepEqual([args.bvid, args.cid, (args.options as { title: string }).title], [song(2).bvid, 90, "歌2"]);
+  assert.deepEqual(await run(state, "music"), ["get_cached_video_pages", "resolve_lyrics"]);
+  for (const [saved, choice] of [["human:en", english], ["ai:ai-zh", ai]] as const) {
+    assert.deepEqual(await run(state, saved), ["get_cached_video_pages", "get_subtitle_lines", "list_subtitles"]);
+    const { language, ai: generated } = h.calls.find(call => call.command === "get_subtitle_lines")!.args;
+    assert.deepEqual([language, generated], [choice.language, choice.ai]);
+  }
   cached = { [song(2).bvid]: pages(2) }; assert.deepEqual(await run(), ["get_cached_video_pages"]);
-  cached = {}; assert.deepEqual(await run(), ["get_cached_video_pages"]);
-  queue.selectIndex(1, false, null); if (store.getState().playbackQueue.loopMode !== "list") assert.deepEqual(await run(), []);
-  queue.selectIndex(0, false, null);
-  const state = store.getState(), playing = (extra: object) => ({ ...state, playbackQueue: { ...state.playbackQueue, ...extra } });
+  cached = {};
+  for (const count of [0, 2, 1]) {
+    meta = pages(count);
+    assert.deepEqual(await run(), count === 1 ? [...automatic, "get_video_meta"].sort() : ["get_cached_video_pages", "get_video_meta"]);
+    assert.deepEqual(h.calls.find(call => call.command === "get_video_meta")!.args, { bvid: song(2).bvid });
+    if (count === 1) assert.equal(h.calls.find(call => call.command === "resolve_lyrics")!.args.cid, 90);
+  }
+  assert.deepEqual(await run({ ...state, account: { ...state.account, health: "restricted" } }), []);
+  assert.deepEqual(await run(playing({ currentIndex: 2 })), []);
+  assert.equal(certainNext(playing({ currentIndex: 2, loopMode: "list" }))?.bvid, song(1).bvid);
+  const shuffled = playing({ shuffle: true, randomRemaining: [1, 2] });
+  cached = { [song(3).bvid]: pages(1) };
+  assert.deepEqual(await run(shuffled), automatic);
+  assert.deepEqual(h.calls[0].args, { bvids: [song(3).bvid] });
+  assert.ok(h.calls.slice(1).every(call => call.args.bvid === song(3).bvid));
+  assert.deepEqual(shuffled.playbackQueue.randomRemaining, [1, 2]);
+  assert.deepEqual(await run(playing({ shuffle: true, randomRemaining: [], loopMode: "list" })), []);
+  const { collection } = await import("./helpers/collections.ts");
+  const [first, second] = state.playbackQueue.queue;
+  const group = { ...second, collection: { data: collection(2), memberIndex: 0, remaining: [1], playedCount: 0, unitCharged: false, chargedUnits: [] } };
+  for (const entries of [[first, first], [first, group], [group, first]]) assert.deepEqual(await run(playing({ queue: entries })), []);
+  const currentPages = pages(2).pages.map(page => ({ ...page, durationSeconds: page.duration }));
+  assert.deepEqual(await run({ ...state, playbackSession: { ...state.playbackSession, currentPages } }), []);
   assert.equal(certainNext(playing({ shuffle: true })), undefined);
   assert.equal(certainNext(playing({ loopMode: "single" })), undefined);
   assert.equal(certainNext(state)?.bvid, song(2).bvid);
+});
+
+test("切到已准备的歌曲时小窗复用字幕和正式歌词请求", async () => {
+  const h = setup({ choices: [human], music: outcome("none") });
+  const song = { bvid, title: "合成曲", uploader: "", thumbnailUrl: "", durationSeconds: 80 };
+  const queue = h.store.actions.playbackQueue;
+  queue.replaceQueue([{ ...song, bvid: "BV0000000001" }, song]);
+  queue.selectIndex(0, false, null);
+  h.store.actions.pages.remember(bvid, { videos: 1, pages: [{ cid, page: 1, part: "", duration: 80 }] });
+  await prepareNextLyrics(h.invoke, h.store.getState());
+  queue.selectIndex(1, false, null);
+  const result = await h.find();
+  assert.equal(result?.lines[0].text, "字幕 zh-CN");
+  assert.deepEqual(h.commands().sort(), ["get_subtitle_lines", "list_subtitles", "resolve_lyrics"]);
 });
 
 test("小窗歌词去掉首尾音符，只有符号的当空行", () => {
