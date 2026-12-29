@@ -43,11 +43,12 @@ function removeEscapeListener(): void {
   window.removeEventListener("keydown", handleAccountEscape, true);
 }
 
-async function beginQrSession(): Promise<void> {
+async function beginQrSession(replaceLocked = false): Promise<void> {
   // 手机没法扫自己的屏幕，由窗口里的按钮打开 B 站登录页。
   if (isAndroid()) return;
   stopQrPolling();
   const store = readApplicationStore();
+  if ((store.getState().account.status === "locked") !== replaceLocked) return;
   const started = await store.actions.account.startQrLogin();
   if (!started.ok) return;
   const { key, epoch, qrSeq } = started;
@@ -64,7 +65,7 @@ async function beginQrSession(): Promise<void> {
     if (polling) return;
     polling = true;
     try {
-      const outcome = await store.actions.account.pollQrOnce(key, epoch, qrSeq);
+      const outcome = await store.actions.account.pollQrOnce(key, epoch, qrSeq, replaceLocked);
       if (outcome === "waiting" || outcome === "scanned" || outcome === "error") {
         schedule();
       } else if (outcome !== "stopped") {
@@ -91,6 +92,7 @@ function openAccountDialog(): void {
     closeButton?.focus({ preventScroll: true });
   });
   const current = store.getState().account;
+  if (current.status === "locked") { stopQrPolling(); return; }
   if (current.status === "authenticated" || (current.status === "guest" && current.notice)) {
     stopQrPolling();
     void refreshAccountProfile();
@@ -113,7 +115,7 @@ async function refreshAccountProfile(): Promise<void> {
   const store = readApplicationStore();
   await store.actions.account.refreshProfile();
   const current = store.getState().account;
-  if (current.dialogOpen && current.status !== "authenticated" && current.qr.state === "idle") await beginQrSession();
+  if (current.dialogOpen && current.status !== "authenticated" && current.status !== "locked" && current.qr.state === "idle") await beginQrSession();
 }
 
 async function logoutAccount(): Promise<void> {
@@ -133,7 +135,7 @@ async function initializeAccountOnStartup(): Promise<void> {
   const loaded = await store.actions.account.hydrateStatus();
   if (!loaded) return;
   const state = store.getState().account;
-  if (state.status !== "guest") {
+  if (state.status !== "guest" && state.status !== "locked") {
     await refreshAccountProfile();
     retryProfileWhenOnline();
   }
@@ -157,8 +159,8 @@ function installAccountController(): void {
     open: openAccountDialog,
     close: () => closeAccountDialog(true),
     refreshProfile: () => { void refreshAccountProfile(); },
-    retryQr: () => { void beginQrSession(); },
-    webLogin: () => { void readApplicationStore().actions.account.webLogin(); },
+    retryQr: replace => { void beginQrSession(replace); },
+    webLogin: replace => { void readApplicationStore().actions.account.webLogin(replace); },
     logout: () => { void logoutAccount(); },
   });
 }

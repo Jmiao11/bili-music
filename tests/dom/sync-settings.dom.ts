@@ -382,3 +382,25 @@ test("迟到的配置读取不能覆盖新的同步状态事件", async t => {
   await loading;
   assert.equal(h.store.getState().settings.sync.status, "syncing");
 });
+
+test("读取密码失败保留已启用的同步状态，重新读取恢复正常提示", async t => {
+  const h = await controlsSettingsFixture({ privacy: true, initialSync: connectedSync });
+  t.after(h.dispose);
+  await nextDomEventTurn();
+  await h.fire(h.doc, "DOMContentLoaded");
+  let denied = true;
+  h.reply(async (command, args) => {
+    if (command !== "get_sync_config") return settingsReply(command, args);
+    if (denied) throw "无法读取 WebDAV 密码，请重试。";
+    return connectedSync;
+  });
+  await h.open();
+  await h.fire(h.node("settings-tab-sync"), "click");
+  assert.match(h.node("sync-config-status").textContent!, /密码，请重试/);
+  assert.equal(h.store.getState().settings.sync.configured, true);
+  assert.equal(h.calls.some(c => ["clear_sync_credentials", "save_sync_config"].includes(c.command)), false);
+  denied = false;
+  await h.store.actions.settings.restoreSync();
+  assert.doesNotMatch(h.node("sync-config-status").textContent!, /读取失败/);
+  assert.equal(h.store.getState().settings.sync.hasPassword, true);
+});

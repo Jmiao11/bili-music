@@ -20,15 +20,27 @@ const props = defineProps<{
 
 const android = isAndroid();
 const avatarFailed = ref(false);
+const replace = ref<"idle" | "confirm" | "approved">("idle");
+const locked = computed(() => props.account.status === "locked");
+function replaceLogin(): void {
+  replace.value = "approved";
+  if (android) props.callbacks.webLogin(true);
+  else props.callbacks.retryQr(true);
+}
 watch(() => props.account.profile?.avatarUrl, () => {
   avatarFailed.value = false;
 });
 
 const isAuthenticated = computed(() => props.account.status === "authenticated" && props.account.profile !== null);
 const vipBadge = computed(() => resolveVipBadge(props.account.profile));
-const dialogTitle = computed(() => (isAuthenticated.value ? "个人中心" : android ? props.account.status === "authenticated" ? "已登录 B 站" : "登录 B 站" : "扫码登录 B 站"));
+const dialogTitle = computed(() => {
+  if (locked.value && replace.value !== "approved") return "读取登录信息";
+  if (isAuthenticated.value) return "个人中心";
+  if (!android) return "扫码登录 B 站";
+  return props.account.status === "authenticated" ? "已登录 B 站" : "登录 B 站";
+});
 const dialogSubtitle = computed(() =>
-  isAuthenticated.value
+  isAuthenticated.value || locked.value
     ? undefined
     : android ? "用上你的收藏夹、点赞投币和 AI 字幕" : "使用哔哩哔哩手机 App 扫码登录以获取更高音质",
 );
@@ -87,7 +99,7 @@ function onMaskClick(event: MouseEvent): void {
     close-label="关闭账号窗口"
     :on-close="callbacks.close"
     :mask-ref="maskRef"
-    :revision="`${account.status}|${account.generation}|${account.qr.state}|${account.refreshing}`"
+    :revision="`${account.status}|${account.generation}|${account.qr.state}|${account.refreshing}|${replace}`"
     @click="onMaskClick"
   >
     <div v-if="isAuthenticated && account.profile" class="account-dialog-body">
@@ -147,6 +159,22 @@ function onMaskClick(event: MouseEvent): void {
       </div>
     </div>
 
+    <div v-else-if="locked && replace !== 'approved'" class="account-dialog-body">
+      <template v-if="replace === 'confirm'">
+        <p class="ds-body" role="alert">重新登录会替换这台设备上原来的登录信息。要继续吗？</p>
+        <footer class="library-modal-actions">
+          <DsButton id="account-replace-cancel" @click="replace = 'idle'">取消</DsButton>
+          <DsButton id="account-replace-confirm" variant="primary" @click="replaceLogin">确认重新登录</DsButton>
+        </footer>
+      </template>
+      <template v-else>
+        <p id="account-load-notice" class="account-dialog-notice is-warning ds-body" role="status">{{ account.notice }}</p>
+        <footer class="library-modal-actions">
+          <DsButton id="account-replace-login" variant="quiet" :disabled="account.refreshing" @click="replace = 'confirm'">重新登录</DsButton>
+          <DsButton v-sync id="account-load-retry-button" variant="primary" :disabled="account.refreshing" @click="callbacks.refreshProfile()">{{ account.refreshing ? "正在重试…" : "重试" }}</DsButton>
+        </footer>
+      </template>
+    </div>
     <div v-else class="account-dialog-body">
       <div
         v-if="account.status === 'expired'"
@@ -167,7 +195,7 @@ function onMaskClick(event: MouseEvent): void {
         </DsButton>
       </div>
       <div
-        v-else-if="account.notice"
+        v-else-if="account.notice && !locked"
         id="account-load-notice"
         class="account-dialog-notice is-warning ds-caption"
         role="status"
@@ -189,7 +217,7 @@ function onMaskClick(event: MouseEvent): void {
       <template v-else-if="android">
         <p class="account-dialog-hint ds-body">接下来打开的是 B 站官方登录页，用手机号和短信验证码登录就行。号码和验证码只交给 B 站，应用不读取。</p>
         <p v-if="account.qr.message" id="account-login-status" class="account-qr-status is-error ds-body" role="alert">{{ account.qr.message }}</p>
-        <DsButton v-sync id="account-web-login" variant="primary" :disabled="account.qr.state === 'loading' || account.loggingOut" @click="callbacks.webLogin()">{{ account.qr.state === "loading" ? "正在登录…" : "打开 B 站登录页" }}</DsButton>
+        <DsButton v-sync id="account-web-login" variant="primary" :disabled="account.qr.state === 'loading' || account.loggingOut" @click="callbacks.webLogin(locked)">{{ account.qr.state === "loading" ? "正在登录…" : "打开 B 站登录页" }}</DsButton>
         <p class="account-dialog-hint ds-caption">登录凭据加密后只存在这台设备里，不进备份和云同步。</p>
       </template>
       <template v-else>
@@ -220,7 +248,7 @@ function onMaskClick(event: MouseEvent): void {
 
           <div v-else-if="account.qr.state === 'expired'" class="account-qr-overlay">
             <strong class="ds-body-strong">二维码已过期</strong>
-            <DsButton id="account-qr-refresh-button" variant="primary" size="sm" @click="callbacks.retryQr()">
+            <DsButton id="account-qr-refresh-button" variant="primary" size="sm" @click="callbacks.retryQr(locked)">
               刷新二维码
             </DsButton>
           </div>
@@ -240,7 +268,7 @@ function onMaskClick(event: MouseEvent): void {
           v-if="account.qr.state === 'restricted' || account.qr.state === 'error'"
           class="account-qr-retry-row"
         >
-          <DsButton id="account-qr-retry-button" variant="primary" size="sm" @click="callbacks.retryQr()">
+          <DsButton id="account-qr-retry-button" variant="primary" size="sm" @click="callbacks.retryQr(locked)">
             重新生成二维码
           </DsButton>
         </div>
@@ -249,7 +277,7 @@ function onMaskClick(event: MouseEvent): void {
           v-else-if="account.qr.state === 'waiting' || account.qr.state === 'scanned'"
           class="account-qr-retry-row"
         >
-          <DsButton id="account-qr-manual-refresh" variant="quiet" size="sm" @click="callbacks.retryQr()">
+          <DsButton id="account-qr-manual-refresh" variant="quiet" size="sm" @click="callbacks.retryQr(locked)">
             <Icon name="refresh" />
             <span>刷新二维码</span>
           </DsButton>

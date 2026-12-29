@@ -48,7 +48,7 @@ declare namespace CommandContract {
   interface VideoQualityOption { id: number; label: string; available: boolean; reason: string }
   interface VideoResponse { videoUrl: string; qualityId: number; qualities: VideoQualityOption[]; muxed: boolean }
   interface AccountProfile { mid: number; uname: string; avatarUrl: string; level: number; levelExp: number | null; levelMinExp: number | null; levelNextExp: number | null; coins: number | null; seniorMember: boolean; vipActive: boolean; vipType: number; vipLabel: string | null; vipTheme: string | null; vipDueDate: number | null; }
-  type AccountAuthStatus = "guest" | "authenticated" | "expired";
+  type AccountAuthStatus = "guest" | "authenticated" | "expired" | "locked";
   type AccountSyncHealth = "idle" | "ok" | "network_error" | "restricted";
   type CookiesFileState = "missing" | "valid" | "expired" | "invalid";
   interface AccountStatusView { generation: number; status: AccountAuthStatus; profile: AccountProfile | null; health: AccountSyncHealth; notice: string | null; activePlaybackSource: string; cookiesFileState: CookiesFileState; checkedAt: number | null; }
@@ -389,8 +389,8 @@ interface CommandMap {
   get_account_status: { args: undefined; result: CommandContract.AccountStatusView };
   refresh_account_profile: { args: undefined; result: CommandContract.AccountStatusView };
   account_qr_generate: { args: undefined; result: CommandContract.QrLoginSession };
-  account_qr_poll: { args: { key: string }; result: CommandContract.QrPollResult };
-  account_web_login: { args: undefined; result: CommandContract.AccountStatusView | null };
+  account_qr_poll: { args: { key: string; replaceLocked?: boolean }; result: CommandContract.QrPollResult };
+  account_web_login: { args: { replaceLocked?: boolean }; result: CommandContract.AccountStatusView | null };
   account_logout: { args: undefined; result: CommandContract.AccountStatusView };
 }
 

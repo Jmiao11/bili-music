@@ -65,8 +65,35 @@ impl AccountCredentials {
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum LoadError {
+    Locked(String),
+    Invalid(String),
+}
+
+#[cfg(any(desktop, target_os = "android"))]
+fn locked() -> LoadError {
+    let store = if cfg!(target_os = "macos") {
+        "系统钥匙串"
+    } else if cfg!(windows) {
+        "系统凭据管理器"
+    } else {
+        "系统加密存储"
+    };
+    LoadError::Locked(format!(
+        "{store}没有允许读取，登录信息还在。请允许访问后重试。"
+    ))
+}
+
+fn decode(value: &str) -> Result<AccountCredentials, LoadError> {
+    let creds: AccountCredentials = serde_json::from_str(value)
+        .map_err(|_| LoadError::Invalid(format!("登录凭据格式无效，请{}", super::RELOGIN)))?;
+    creds.validate().map_err(LoadError::Invalid)?;
+    Ok(creds)
+}
+
 pub(crate) trait AccountCredentialStore: Send + Sync {
-    fn load(&self) -> Result<Option<AccountCredentials>, String>;
+    fn load(&self) -> Result<Option<AccountCredentials>, LoadError>;
     fn save(&self, creds: &AccountCredentials) -> Result<(), String>;
     fn clear(&self) -> Result<(), String>;
 }
@@ -81,16 +108,11 @@ fn entry() -> Result<keyring::Entry, String> {
 
 #[cfg(desktop)]
 impl AccountCredentialStore for KeyringAccountCredentialStore {
-    fn load(&self) -> Result<Option<AccountCredentials>, String> {
-        match entry()?.get_password() {
-            Ok(value) => {
-                let creds: AccountCredentials =
-                    serde_json::from_str(&value).map_err(|_| "登录凭据格式无效。")?;
-                creds.validate()?;
-                Ok(Some(creds))
-            }
+    fn load(&self) -> Result<Option<AccountCredentials>, LoadError> {
+        match entry().map_err(|_| locked())?.get_password() {
+            Ok(value) => decode(&value).map(Some),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(_) => Err("无法读取登录凭据。".into()),
+            Err(_) => Err(locked()),
         }
     }
 
@@ -112,19 +134,13 @@ impl AccountCredentialStore for KeyringAccountCredentialStore {
 /// 加密和存文件都在 Kotlin 的 AccountVault 里。
 #[cfg(target_os = "android")]
 impl AccountCredentialStore for KeyringAccountCredentialStore {
-    fn load(&self) -> Result<Option<AccountCredentials>, String> {
+    fn load(&self) -> Result<Option<AccountCredentials>, LoadError> {
         #[derive(Deserialize)]
         struct Saved {
             value: Option<String>,
         }
-        let saved: Saved = crate::mobile::android::call("loadAccount", ())?;
-        let Some(value) = saved.value else {
-            return Ok(None);
-        };
-        let creds: AccountCredentials =
-            serde_json::from_str(&value).map_err(|_| "登录凭据格式无效，请重新登录。")?;
-        creds.validate()?;
-        Ok(Some(creds))
+        let saved: Saved = crate::mobile::android::call("loadAccount", ()).map_err(|_| locked())?;
+        saved.value.as_deref().map(decode).transpose()
     }
 
     fn save(&self, creds: &AccountCredentials) -> Result<(), String> {
@@ -140,7 +156,7 @@ impl AccountCredentialStore for KeyringAccountCredentialStore {
 /// iPhone 还没接系统密钥库：一直是游客，也不会明文落盘。
 #[cfg(all(mobile, not(target_os = "android")))]
 impl AccountCredentialStore for KeyringAccountCredentialStore {
-    fn load(&self) -> Result<Option<AccountCredentials>, String> {
+    fn load(&self) -> Result<Option<AccountCredentials>, LoadError> {
         Ok(None)
     }
 
@@ -159,7 +175,7 @@ pub(crate) struct MemoryAccountCredentialStore(pub std::sync::Mutex<Option<Accou
 
 #[cfg(test)]
 impl AccountCredentialStore for MemoryAccountCredentialStore {
-    fn load(&self) -> Result<Option<AccountCredentials>, String> {
+    fn load(&self) -> Result<Option<AccountCredentials>, LoadError> {
         Ok(self.0.lock().unwrap().clone())
     }
 
@@ -172,4 +188,10 @@ impl AccountCredentialStore for MemoryAccountCredentialStore {
         *self.0.lock().unwrap() = None;
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn corrupt_credentials_require_login_instead_of_unlocking() {
+    assert!(matches!(decode("broken"), Err(LoadError::Invalid(_))));
 }

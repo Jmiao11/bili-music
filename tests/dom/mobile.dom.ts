@@ -1054,3 +1054,21 @@ test("取快照的时候队列又变了，取完再补取一次", async t => {
   assert.equal(count(), 3);
   assert.equal(waiting.length, 3, "没有新变化就不再取");
 });
+
+test("安卓登录信息不可读时要先确认替换，才打开登录页", async t => {
+  const h = await phone(t, true);
+  const locked: CommandContract.AccountStatusView = {
+    generation: 0, status: "locked", health: "idle", notice: "系统加密存储没有允许读取，登录信息还在。",
+    activePlaybackSource: "guest", cookiesFileState: "missing", checkedAt: null, profile: null,
+  };
+  h.reply(async (command, args) => command === "get_account_status" ? locked : settingsReply(command, args));
+  h.store.actions.account.applyView(locked);
+  await h.tap('[data-tab="me"]');
+  await h.tap(".me-account .ds-hit");
+  assert.match(h.find("#account-load-notice")!.textContent!, /系统加密存储/);
+  await h.tap("#account-replace-login");
+  assert.equal(h.calls.some(c => c.command === "account_web_login"), false);
+  await h.tap("#account-replace-confirm");
+  assert.deepEqual(h.calls.filter(c => c.command === "account_web_login").map(c => c.args), [{ replaceLocked: true }]);
+  assert.equal(h.calls.some(c => /account_qr/.test(c.command)), false);
+});

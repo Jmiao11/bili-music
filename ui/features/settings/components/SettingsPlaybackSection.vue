@@ -46,6 +46,7 @@ function activeAuthSourceText(): string {
     if (android) return `已登录：${account.profile.uname}${vip ? ` · ${vip.label}` : ""}`;
     return `当前直连取流：扫码账号（${account.profile.uname}${vip ? ` · ${vip.label}` : ""}）`;
   }
+  if (account.status === "locked") return "登录信息未读取，暂时以游客身份使用";
   if (android) return account.status === "expired" ? "登录已失效，正以游客身份使用" : "没有登录";
   if (account.status === "expired") {
     return "当前直连取流：游客（扫码登录已失效）";
@@ -62,6 +63,7 @@ function cookiesFileStatusText(): string {
 function accountActionLabel(): string {
   const status = props.account?.status ?? "guest";
   if (status === "authenticated") return "管理账号";
+  if (status === "locked") return "读取登录信息";
   if (status === "expired") return "重新登录";
   return android ? "登录" : "扫码登录";
 }

@@ -874,3 +874,40 @@ test("a song change closes only the dialog that belongs to the song that just en
   await change(1);
   assert.equal(h.store.getState().interactions.dialog, null);
 });
+
+test("系统不允许读取时只按用户选择重试或确认替换，关闭后不保留替换授权", async t => {
+  const h = await controlsSettingsFixture();
+  t.after(h.dispose);
+  const locked: CommandContract.AccountStatusView = { ...guestView(), status: "locked", notice: "系统钥匙串没有允许读取，登录信息还在。" };
+  let view = locked;
+  h.reply(async (command, args) => {
+    if (command === "refresh_account_profile") return view;
+    if (command === "account_qr_generate") return { key: "retry", qrSize: 29, qrPath: "M0 0h1v1H0z" };
+    if (command === "account_qr_poll") return { status: "waiting", message: "等待扫码", account: null };
+    return settingsReply(command, args);
+  });
+  const click = async (id: string) => { await nextDomEventTurn(); await h.fire(h.node(id), "click"); };
+  const sent = () => h.calls.filter(c => /account_qr|account_logout|refresh_account_profile/.test(c.command));
+  h.store.actions.account.applyView(locked);
+  await click("sidebar-account-button");
+  assert.match(h.node("account-load-notice").textContent!, /登录信息还在/);
+  assert.equal(h.node("account-qr-stage"), null);
+  assert.equal(sent().length, 0);
+  await click("account-load-retry-button");
+  await click("account-replace-login");
+  assert.match(h.node("account-dialog").textContent!, /会替换这台设备上原来的登录信息/);
+  await click("account-replace-cancel");
+  assert.deepEqual(sent().map(c => c.command), ["refresh_account_profile"]);
+  await click("account-replace-login");
+  await click("account-replace-confirm");
+  assert.equal(h.node("account-qr-stage").dataset.qrState, "waiting");
+  await h.advance(2000);
+  assert.deepEqual(sent().at(-1)?.args, { key: "retry", replaceLocked: true });
+  await click("close-account-dialog-button");
+  await click("sidebar-account-button");
+  assert.equal(h.node("account-qr-stage"), null);
+  view = vipView(1);
+  await click("account-load-retry-button");
+  assert.equal(h.node("account-dialog-nickname").textContent, "无损听众");
+  assert.equal(h.store.getState().account.generation, 1);
+});

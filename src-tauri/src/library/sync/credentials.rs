@@ -3,6 +3,9 @@ pub(crate) const SYNC_KEYRING_SERVICE: &str = "bili-music-webdav-update-test";
 #[cfg(not(feature = "update-test"))]
 pub(crate) const SYNC_KEYRING_SERVICE: &str = "bili-music-webdav";
 
+const READ_FAILURE: &str =
+    "系统不允许读取 WebDAV 密码，原配置已保留。请允许访问后重新打开设置重试。";
+
 pub(crate) trait CredentialStore: Send + Sync {
     fn get_password(&self, account: &str) -> Result<Option<String>, String>;
     fn set_password(&self, account: &str, password: &str) -> Result<(), String>;
@@ -20,10 +23,13 @@ fn keyring_entry(account: &str) -> Result<keyring::Entry, String> {
 #[cfg(desktop)]
 impl CredentialStore for KeyringCredentialStore {
     fn get_password(&self, account: &str) -> Result<Option<String>, String> {
-        match keyring_entry(account)?.get_password() {
+        match keyring_entry(account)
+            .map_err(|_| READ_FAILURE)?
+            .get_password()
+        {
             Ok(password) => Ok(Some(password)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(_) => Err("无法读取 WebDAV 密码。".to_owned()),
+            Err(_) => Err(READ_FAILURE.to_owned()),
         }
     }
 
@@ -61,7 +67,9 @@ impl CredentialStore for KeyringCredentialStore {
         struct Saved {
             value: Option<String>,
         }
-        webdav_password::<Saved>(account, "read", None).map(|saved| saved.value)
+        webdav_password::<Saved>(account, "read", None)
+            .map(|saved| saved.value)
+            .map_err(|_| READ_FAILURE.to_owned())
     }
 
     fn set_password(&self, account: &str, password: &str) -> Result<(), String> {

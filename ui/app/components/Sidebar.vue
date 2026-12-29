@@ -19,6 +19,7 @@ function playlistsActive(): boolean {
 }
 function accountLabel(): string {
   if (props.account.status === "authenticated" && props.account.profile) return props.account.profile.uname;
+  if (props.account.status === "locked") return "登录信息未读取";
   if (props.account.status === "expired") return "登录已失效";
   return "登录";
 }
@@ -28,6 +29,7 @@ function accountTitle(): string {
       ? `${props.account.profile.uname}（${props.account.profile.vipLabel || "大会员"}）`
       : props.account.profile.uname;
   }
+  if (props.account.status === "locked") return "登录信息未读取，点击重试";
   if (props.account.status === "expired") return "登录状态已失效，点击重新登录";
   return isAndroid() ? "登录 B 站账号" : "扫码登录 B 站账号";
 }

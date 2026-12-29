@@ -12,7 +12,9 @@ use crate::audio_cache;
 use crate::{search::SearchSession, AppState};
 use bilibili_music_core::{inspect_cookie_file_status, CookieFileStatus};
 use client::{AccountClient, NavOutcome};
-use credentials::{AccountCredentialStore, AccountCredentials, KeyringAccountCredentialStore};
+use credentials::{
+    AccountCredentialStore, AccountCredentials, KeyringAccountCredentialStore, LoadError,
+};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -51,6 +53,7 @@ pub(crate) struct AccountProfile {
 pub(crate) enum AccountAuthStatus {
     #[default]
     Guest,
+    Locked,
     Authenticated,
     Expired,
 }
@@ -267,11 +270,25 @@ impl AccountService {
         if !state.loaded {
             match self.store.load() {
                 Ok(Some(creds)) => {
+                    if state.status == AccountAuthStatus::Locked {
+                        self.generation.fetch_add(1, Ordering::AcqRel);
+                    }
                     state.status = AccountAuthStatus::Authenticated;
                     state.credentials = Some(creds);
+                    state.notice = None;
                 }
-                Ok(None) => {}
-                Err(message) => state.notice = Some(message),
+                Ok(None) => {
+                    state.status = AccountAuthStatus::Guest;
+                    state.notice = None;
+                }
+                Err(LoadError::Locked(message)) => {
+                    state.status = AccountAuthStatus::Locked;
+                    state.notice = Some(message);
+                }
+                Err(LoadError::Invalid(message)) => {
+                    state.status = AccountAuthStatus::Guest;
+                    state.notice = Some(message);
+                }
             }
             state.loaded = true;
         }
@@ -462,9 +479,9 @@ impl AccountService {
 
     async fn refresh_profile(&self) -> AccountStatusView {
         {
-            // 未登录时的提示只来自凭据读取失败，主动刷新时重读一次。
+            // 只在用户重试时再次请求系统授权。
             let mut state = self.state.write().await;
-            if state.credentials.is_none() && state.notice.take().is_some() {
+            if state.status == AccountAuthStatus::Locked {
                 state.loaded = false;
             }
         }
@@ -505,13 +522,13 @@ impl AccountService {
         self.view(&state)
     }
 
-    async fn qr_poll(&self, key: &str) -> Result<QrPollResult, String> {
+    async fn qr_poll(&self, key: &str, replace_locked: bool) -> Result<QrPollResult, String> {
         let expected = self.generation();
         let creds = match self.client.poll(key).await {
             Ok(creds) => creds,
             Err(status) => return Ok(QrPollResult::new(status, None)),
         };
-        match self.sign_in(expected, creds).await {
+        match self.sign_in(expected, creds, replace_locked).await {
             Ok(view) => Ok(QrPollResult::new(QrPollStatus::Authenticated, Some(view))),
             Err(SignInError::Restricted) => Ok(QrPollResult::new(QrPollStatus::Restricted, None)),
             Err(SignInError::Store(message)) => Err(message),
@@ -521,7 +538,11 @@ impl AccountService {
 
     /// 登录页走完以后保存账号；中途关掉时没有 Cookie，返回 None。
     #[cfg(any(target_os = "android", test))]
-    async fn web_login(&self, cookies: WebCookies) -> Result<Option<AccountStatusView>, String> {
+    async fn web_login(
+        &self,
+        cookies: WebCookies,
+        replace_locked: bool,
+    ) -> Result<Option<AccountStatusView>, String> {
         let Some(sessdata) = cookies.sessdata else {
             return Ok(None);
         };
@@ -537,7 +558,7 @@ impl AccountService {
         let expected = self.generation();
         let mut tries = 0;
         loop {
-            return match self.sign_in(expected, creds.clone()).await {
+            return match self.sign_in(expected, creds.clone(), replace_locked).await {
                 Ok(view) => Ok(Some(view)),
                 // 重来一次要再收一条短信，网络抖动时多试两次。
                 Err(SignInError::Network) if tries < 2 => {
@@ -558,7 +579,9 @@ impl AccountService {
         &self,
         expected: u64,
         mut creds: AccountCredentials,
+        replace_locked: bool,
     ) -> Result<AccountStatusView, SignInError> {
+        self.ensure_loaded().await;
         let (profile, mixin_key) = match self.client.fetch_nav(&creds).await {
             NavOutcome::Authenticated { profile, mixin_key } => (profile, mixin_key),
             NavOutcome::Restricted => return Err(SignInError::Restricted),
@@ -568,6 +591,11 @@ impl AccountService {
         let mut state = self.state.write().await;
         if self.generation() != expected {
             return Err(SignInError::Rejected);
+        }
+        if (state.status == AccountAuthStatus::Locked) != replace_locked {
+            return Err(SignInError::Store(
+                "登录状态已变化，请重新打开账号窗口。".into(),
+            ));
         }
         creds.dede_user_id = profile.mid.to_string();
         self.store.save(&creds).map_err(SignInError::Store)?;
@@ -589,7 +617,11 @@ impl AccountService {
     }
 
     pub(crate) async fn logout(&self) -> Result<AccountStatusView, String> {
+        self.ensure_loaded().await;
         let mut state = self.state.write().await;
+        if state.status == AccountAuthStatus::Locked {
+            return Err("尚未读取原登录信息，请先重试。".into());
+        }
         // 凭据没删掉就保持登录，否则重启后会重新登录。
         self.store.clear()?;
         self.generation.fetch_add(1, Ordering::AcqRel);
@@ -666,23 +698,31 @@ pub(crate) async fn account_qr_generate(
 pub(crate) async fn account_qr_poll(
     state: tauri::State<'_, AppState>,
     key: String,
+    replace_locked: Option<bool>,
 ) -> Result<QrPollResult, String> {
-    state.account.qr_poll(&key).await
+    state
+        .account
+        .qr_poll(&key, replace_locked.unwrap_or(false))
+        .await
 }
 
 /// 打开 B 站登录页，等用户登录完或关掉。只有手机用，电脑上扫码。
 #[tauri::command]
 pub(crate) async fn account_web_login(
     state: tauri::State<'_, AppState>,
+    replace_locked: Option<bool>,
 ) -> Result<Option<AccountStatusView>, String> {
     #[cfg(target_os = "android")]
     return state
         .account
-        .web_login(crate::mobile::android::wait("login").await?)
+        .web_login(
+            crate::mobile::android::wait("login").await?,
+            replace_locked.unwrap_or(false),
+        )
         .await;
     #[cfg(not(target_os = "android"))]
     {
-        let _ = state;
+        let _ = (state, replace_locked);
         Err("请用扫码登录".into())
     }
 }
@@ -803,7 +843,7 @@ mod tests {
         });
         let session = session.unwrap();
         assert!(session.qr_size >= 25 && session.qr_path.starts_with("M2 2h7v1h-7z"));
-        let (result, _) = tokio::join!(service.qr_poll(&session.key), async {
+        let (result, _) = tokio::join!(service.qr_poll(&session.key, false), async {
             answer_poll(&mut rx).await.send(nav()).unwrap();
         });
         let result = result.unwrap();
@@ -855,12 +895,12 @@ mod tests {
         };
         // 中途关掉：不发请求，也不算错误。
         assert!(service
-            .web_login(cookies(json!({})))
+            .web_login(cookies(json!({})), false)
             .await
             .unwrap()
             .is_none());
         assert!(service
-            .web_login(cookies(json!({"SESSDATA":"a;b"})))
+            .web_login(cookies(json!({"SESSDATA":"a;b"})), false)
             .await
             .is_err());
         assert!(rx.try_recv().is_err());
@@ -872,7 +912,7 @@ mod tests {
         };
         for (code, reason) in [(-101, "没有确认"), (-412, "受限")] {
             let (result, _) = tokio::join!(
-                service.web_login(full()),
+                service.web_login(full(), false),
                 answer(Json(json!({"code":code,"data":{}})).into_response())
             );
             let error = result.err().unwrap();
@@ -880,7 +920,7 @@ mod tests {
             assert!(service.store.load().unwrap().is_none());
         }
         // 网络抖动时再试一次，不用用户重收短信。
-        let (result, _) = tokio::join!(service.web_login(full()), async {
+        let (result, _) = tokio::join!(service.web_login(full(), false), async {
             answer(axum::http::StatusCode::BAD_GATEWAY.into_response()).await;
             answer(nav()).await;
         });
@@ -909,7 +949,7 @@ mod tests {
             (json!({"code":-412}), Restricted),
             (json!({"code":0,"data":{"code":-352}}), Restricted),
         ] {
-            let (poll, _) = tokio::join!(service.qr_poll("key"), async {
+            let (poll, _) = tokio::join!(service.qr_poll("key", false), async {
                 rx.recv()
                     .await
                     .unwrap()
@@ -1045,7 +1085,7 @@ mod tests {
                 .unwrap();
         });
         assert_eq!(view.status, AccountAuthStatus::Guest);
-        let (poll, _) = tokio::join!(service.qr_poll("test&key"), async {
+        let (poll, _) = tokio::join!(service.qr_poll("test&key", false), async {
             let reply = answer_poll(&mut rx).await;
             service.logout().await.unwrap();
             reply.send(nav()).unwrap();
@@ -1059,7 +1099,7 @@ mod tests {
     struct ReadOnlyStore;
 
     impl AccountCredentialStore for ReadOnlyStore {
-        fn load(&self) -> Result<Option<AccountCredentials>, String> {
+        fn load(&self) -> Result<Option<AccountCredentials>, LoadError> {
             Ok(Some(creds()))
         }
         fn save(&self, _: &AccountCredentials) -> Result<(), String> {
@@ -1075,7 +1115,7 @@ mod tests {
         let (mut service, mut rx) = setup().await;
         service.store = Box::new(ReadOnlyStore);
         assert_eq!(service.active_playback_auth().await.1.unwrap().uid, 77);
-        let (result, _) = tokio::join!(service.qr_poll("test&key"), async {
+        let (result, _) = tokio::join!(service.qr_poll("test&key", false), async {
             answer_poll(&mut rx).await.send(nav()).unwrap();
         });
         assert_eq!(result.err().as_deref(), Some("save failed"));
@@ -1087,17 +1127,19 @@ mod tests {
     #[derive(Default)]
     struct FlakyStore {
         loads: AtomicU64,
-        clears: AtomicU64,
+        clears: Arc<AtomicU64>,
+        saves: Arc<AtomicU64>,
     }
 
     impl AccountCredentialStore for FlakyStore {
-        fn load(&self) -> Result<Option<AccountCredentials>, String> {
+        fn load(&self) -> Result<Option<AccountCredentials>, LoadError> {
             match self.loads.fetch_add(1, Ordering::Relaxed) {
-                0 => Err("load failed".into()),
+                0 => Err(LoadError::Locked("load failed".into())),
                 _ => Ok(Some(creds())),
             }
         }
         fn save(&self, _: &AccountCredentials) -> Result<(), String> {
+            self.saves.fetch_add(1, Ordering::Relaxed);
             Ok(())
         }
         fn clear(&self) -> Result<(), String> {
@@ -1134,8 +1176,11 @@ mod tests {
         let (mut service, mut rx) = setup().await;
         service.store = Box::<FlakyStore>::default();
         let view = service.status().await;
-        assert_eq!(view.status, AccountAuthStatus::Guest);
+        assert_eq!(view.status, AccountAuthStatus::Locked);
+        assert_eq!(view.active_playback_source, "guest");
         assert_eq!(view.notice.as_deref(), Some("load failed"));
+        assert!(service.logout().await.is_err());
+        assert_eq!(service.generation(), 0);
         // 其他读取不会反复触发系统授权。
         assert!(service.active_playback_auth().await.1.is_none());
         let (view, _) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
@@ -1149,6 +1194,26 @@ mod tests {
         .unwrap();
         assert_eq!(view.status, AccountAuthStatus::Authenticated);
         assert!(view.profile.is_some() && view.notice.is_none());
+        assert_eq!(view.generation, 1);
+    }
+
+    #[tokio::test]
+    async fn locked_login_requires_explicit_replacement() {
+        let (mut service, mut rx) = setup().await;
+        let store = FlakyStore::default();
+        let saves = store.saves.clone();
+        let clears = store.clears.clone();
+        service.store = Box::new(store);
+        assert!(service.logout().await.is_err());
+        assert_eq!(clears.load(Ordering::Relaxed), 0);
+        for confirmed in [false, true] {
+            let (result, _) = tokio::join!(service.qr_poll("test&key", confirmed), async {
+                answer_poll(&mut rx).await.send(nav()).unwrap();
+            });
+            assert_eq!(result.is_ok(), confirmed);
+            assert_eq!(saves.load(Ordering::Relaxed), u64::from(confirmed));
+            assert_eq!(service.generation(), u64::from(confirmed));
+        }
     }
 
     #[tokio::test]
@@ -1158,7 +1223,7 @@ mod tests {
         std::fs::create_dir_all(&cache).unwrap();
         std::fs::write(cache.join("index.json"), "broken").unwrap();
         assert!(audio_cache::clear_account_cache().is_err());
-        let (result, _) = tokio::join!(service.qr_poll("test&key"), async {
+        let (result, _) = tokio::join!(service.qr_poll("test&key", false), async {
             answer_poll(&mut rx).await.send(nav()).unwrap();
         });
         assert_eq!(result.unwrap().status, QrPollStatus::Authenticated);

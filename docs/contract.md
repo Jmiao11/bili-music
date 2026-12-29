@@ -96,6 +96,8 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 账号状态、刷新和退出使用 `get_account_status`、`refresh_account_profile`、`account_logout`。桌面扫码使用 `account_qr_generate` 和 `account_qr_poll`，安卓通过 `account_web_login` 打开[独立登录页](backend-architecture.md#安卓登录)。`prepare_audio` 接受可选参数 `allowHires?: boolean | null`，`AudioQuality` 支持 `"hires"`，`AudioResponse` 包含 `availableAudioIds: number[]`。账号 DTO 金样位于 `tests/fixtures/contract/account-status-view-{some,none}.json`、`qr-login-session.json`、`qr-poll-result-{some,none}.json`，由真实 Rust DTO 序列化生成并经 `types/contract-fixtures.ts` 编译期核验。
 
+系统未允许读取登录信息时，`AccountAuthStatus` 为 `locked`，播放和搜索继续使用游客身份。`refresh_account_profile` 可重试，成功读取账号后推进代际。仅用户确认替换后，`account_qr_poll` 或 `account_web_login` 才传可选的 `replaceLocked: true`，未确认不得写入，锁定期间不能退出并清除凭据。凭据格式损坏提示重新登录。
+
 ### 收藏夹、关联来源与关注新作命令
 
 相关命令包括 `list_account_favorite_folders`、`read_account_favorite_page`、`create_linked_playlist`、`refresh_linked_playlist`、`unlink_playlist`、`open_bilibili_source_url`、`get_following_music_feed`。`Playlist` 包含可选字段 `linkedSource?: LinkedSource`（`None` 时省略序列化，兼容原 `playlists.json`）。相关 DTO 包括 `LinkedSource`、`AccountFavoriteFolder`、`AccountFavoriteFoldersResponse`、`LinkedPlaylistResult`、`LinkedPlaylistRefreshResult`、`FollowingMusicFeedResponse`，对应 8 份金样位于 `tests/fixtures/contract/playlist-linked.json`、`account-favorite-folders.json`、`linked-playlist-result-{some,none}.json`、`linked-playlist-refresh-result-{some,none}.json`、`following-music-feed-{some,none}.json`。`open_bilibili_source_url` 仅放行严格校验后的 B 站收藏夹、空间合集/系列与稍后再看 HTTPS 链接。

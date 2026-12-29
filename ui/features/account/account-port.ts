@@ -6,8 +6,8 @@ type AccountCallbacks = {
   open(): void;
   close(): void;
   refreshProfile(): void;
-  retryQr(): void;
-  webLogin(): void;
+  retryQr(replaceLocked?: boolean): void;
+  webLogin(replaceLocked?: boolean): void;
   logout(): void;
 };
 
@@ -17,8 +17,8 @@ const accountCallbacks = Object.freeze<AccountCallbacks>({
   open: () => accountHandlers.open?.(),
   close: () => accountHandlers.close?.(),
   refreshProfile: () => accountHandlers.refreshProfile?.(),
-  retryQr: () => accountHandlers.retryQr?.(),
-  webLogin: () => accountHandlers.webLogin?.(),
+  retryQr: replace => accountHandlers.retryQr?.(replace),
+  webLogin: replace => accountHandlers.webLogin?.(replace),
   logout: () => accountHandlers.logout?.(),
 });
 

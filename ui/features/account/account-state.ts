@@ -236,13 +236,14 @@ function createAccountActions(
     key: string,
     expectedEpoch: number,
     expectedQrSeq: number,
+    replaceLocked = false,
   ): Promise<CommandContract.QrPollStatus | "stopped"> {
     const before = read();
     if (!before.dialogOpen || before.epoch !== expectedEpoch || expectedQrSeq !== activeQrSeq || before.qr.key !== key) {
       return "stopped";
     }
     try {
-      const result = await adapter.invoke("account_qr_poll", { key });
+      const result = await adapter.invoke("account_qr_poll", replaceLocked ? { key, replaceLocked } : { key });
       const current = read();
       if (result.status === "authenticated" && result.account) {
         if (result.account.generation < current.generation) return "stopped";
@@ -296,13 +297,14 @@ function createAccountActions(
   }
 
   /** 手机：交给系统打开 B 站登录页，等它返回。中途关掉不算错误。 */
-  async function webLogin(): Promise<void> {
+  async function webLogin(replaceLocked = false): Promise<void> {
+    if ((read().status === "locked") !== replaceLocked) return;
     if (read().qr.state === "loading") return;
     const seq = ++activeQrSeq;
     patch({ qr: { ...emptyQrState(), state: "loading" } });
     let qr = emptyQrState();
     try {
-      const view = await adapter.invoke("account_web_login");
+      const view = await adapter.invoke("account_web_login", replaceLocked ? { replaceLocked } : undefined);
       if (view) applyView(view, { refreshing: false, qr });
     } catch (error) {
       const restricted = isRestrictedError(error);

@@ -1442,3 +1442,33 @@ async fn test_connection_creates_missing_remote_directory() {
         vec![format!("/{DIRECTORY}")]
     );
 }
+
+#[tokio::test]
+async fn unreadable_password_keeps_config_and_never_changes_credentials() {
+    struct Locked;
+    impl CredentialStore for Locked {
+        fn get_password(&self, _: &str) -> Result<Option<String>, String> {
+            Err("密码暂时无法读取".into())
+        }
+        fn set_password(&self, _: &str, _: &str) -> Result<(), String> {
+            panic!("不可覆盖密码")
+        }
+        fn delete_password(&self, _: &str) -> Result<(), String> {
+            panic!("不可删除密码")
+        }
+    }
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let before = device.read_bytes(SYNC_CONFIG_FILE);
+    assert!(config::get_config(&device.root, &Locked).is_err());
+    assert!(config::save_config(&device.root, &Locked, server.target(), None, None, None).is_err());
+    assert!(device
+        .scheduler
+        .manual(&device.root, &Locked, &device.lock, &|_| panic!(
+            "不可发布未启用状态"
+        ))
+        .await
+        .is_err());
+    assert_eq!(device.read_bytes(SYNC_CONFIG_FILE), before);
+    assert_eq!(device.view()["configured"], true);
+}
