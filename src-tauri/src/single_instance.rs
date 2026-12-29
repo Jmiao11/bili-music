@@ -132,7 +132,7 @@ mod platform {
             _mutex: handle,
             _marker: process_marker,
         };
-        if !cfg!(any(debug_assertions, test))
+        if !cfg!(any(debug_assertions, test, feature = "update-test"))
             && has_legacy_instance(possible_legacy_instance)?
             && !confirm_separate_data()
         {

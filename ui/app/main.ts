@@ -30,7 +30,7 @@ import { finishLibraryModalTransition, keepFocusInLibraryModal } from "../featur
 import { cancelLibraryFilterDrag, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, renameSelectedPlaylist, toggleFavorite, toggleFavoriteCollection } from "../features/library/library-ui.ts";
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
 import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
-import { moveQueueEntry, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
+import { moveQueueEntry, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, ensurePlaybackStateSaved, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, isLoudnessNormalizationEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
 initializeRootLists();
 installAccountController();
@@ -275,6 +275,7 @@ installPageCallbacks({
   updateStep: step => {
     const { updateInstall, openUpdatePage } = getApplicationStore().actions;
     if (step === "page") { updateInstall.close(); void openUpdatePage(); }
+    else if (step === "install") void updateInstall.install(ensurePlaybackStateSaved);
     else void updateInstall[step]();
   },
   browseFolders, closeFolders, importPlaylist: browseFolders,

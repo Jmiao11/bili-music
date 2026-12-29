@@ -64,8 +64,14 @@ async fn fetch<R: Runtime>(
 ) -> Result<(Update, Vec<u8>), &'static str> {
     let https_only =
         app.config().plugins.0["updater"]["dangerousInsecureTransportProtocol"] != true;
-    let updater = app
-        .updater_builder()
+    let builder = app.updater_builder();
+    #[cfg(all(feature = "update-test", not(test)))]
+    let builder = builder
+        .endpoints(vec![format!("{}/latest.json", super::TEST_DOWNLOADS)
+            .parse()
+            .map_err(|_| NO_VERSION)?])
+        .map_err(message)?;
+    let updater = builder
         // 插件默认在启动安装器前隐藏窗口并销毁托盘，启动失败时应用还要继续使用。
         .on_before_exit(|| {})
         .restart_after_install(true)
@@ -85,6 +91,14 @@ async fn fetch<R: Runtime>(
         .map_err(message)?
         .filter(|update| update.version == version)
         .ok_or(NO_VERSION)?;
+    #[cfg(all(feature = "update-test", not(test)))]
+    if !update
+        .download_url
+        .as_str()
+        .starts_with(&format!("{}/", super::TEST_DOWNLOADS))
+    {
+        return Err(NO_VERSION);
+    }
     let mut received = 0;
     let mut last = None;
     let bytes = update
@@ -103,6 +117,9 @@ async fn fetch<R: Runtime>(
         )
         .await
         .map_err(message)?;
+    if !bytes.starts_with(b"MZ") {
+        return Err(message(Error::InvalidUpdaterFormat));
+    }
     Ok((update, bytes))
 }
 
@@ -165,8 +182,10 @@ pub(super) fn cancel<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) async fn install(app: &AppHandle) -> Result<(), String> {
-    let state = state(app)?;
+async fn install_with(
+    state: &Mutex<Download>,
+    run: impl AsyncFnOnce(&Update, &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
     let (update, bytes) = {
         let mut slot = state.lock().unwrap();
         match std::mem::replace(&mut *slot, Download::Installing) {
@@ -177,25 +196,34 @@ pub(super) async fn install(app: &AppHandle) -> Result<(), String> {
             }
         }
     };
-    let result = match crate::desktop_shell::Exit::begin() {
-        Some(exit) => {
-            exit.run(app, || {
-                let _marker =
-                    crate::single_instance::mark_installing(&crate::library::library_root()?)
-                        .map_err(|_| "无法准备更新后的重启，请稍后重试。")?;
-                // 插件成功启动安装器后直接退出进程，不会再清理托盘图标。
-                crate::desktop_shell::set_tray_visible(app, false);
-                update.install(bytes).map_err(|error| {
-                    crate::desktop_shell::set_tray_visible(app, true);
-                    message(error).into()
-                })
-            })
-            .await
-        }
-        None => Err("应用正在退出，请稍后重试。".into()),
-    };
-    *state.lock().unwrap() = Download::Idle;
+    let result = run(&update, &bytes).await;
+    if result.is_err() {
+        *state.lock().unwrap() = Download::Ready(update, bytes);
+    }
     result
+}
+
+pub(super) async fn install(app: &AppHandle) -> Result<(), String> {
+    install_with(state(app)?, async |update, bytes| {
+        match crate::desktop_shell::Exit::begin() {
+            Some(exit) => {
+                exit.run(app, || {
+                    let _marker =
+                        crate::single_instance::mark_installing(&crate::library::library_root()?)
+                            .map_err(|_| "无法准备更新后的重启，请稍后重试。")?;
+                    // 插件成功启动安装器后直接退出进程，不会再清理托盘图标。
+                    crate::desktop_shell::set_tray_visible(app, false);
+                    update.install(bytes).map_err(|error| {
+                        crate::desktop_shell::set_tray_visible(app, true);
+                        message(error).into()
+                    })
+                })
+                .await
+            }
+            None => Err("应用正在退出，请稍后重试。".into()),
+        }
+    })
+    .await
 }
 
 #[cfg(test)]

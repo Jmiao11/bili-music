@@ -30,7 +30,7 @@ type PageCallbacks = {
   playRecentAll(shuffle?: boolean): void;
   update(): void;
   /** 更新弹窗里的一步；page 是改为打开下载页。 */
-  updateStep(step: "close" | "download" | "install" | "page"): void;
+  updateStep(step: "close" | "download" | "install" | "force" | "notes" | "page"): void;
   submit(event: SubmitEvent): void; hint(): void; hintKey(event: KeyboardEvent): void; setup(): void;
   division(tids: string): void; sort(mode: string): void; searchWithAccount(): void;
   showSearchHistory():void; closeSearchHistory(target:EventTarget|null):void;

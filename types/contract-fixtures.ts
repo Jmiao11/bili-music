@@ -210,9 +210,9 @@ const fixtureSyncConfig: CommandContract.SyncConfigView = {
   status: "synced", hasPendingChanges: false, nextCheckAt: 1700000600000,
 };
 const commandResults: { [K in keyof CommandMap]: CommandMap[K]["result"] } = {
-  check_for_update: fixtureAvailableUpdate,
-  open_update_download: null,
-  download_update: true, cancel_update_download: null, install_update: null,
+  check_for_update: { ...fixtureAvailableUpdate, status: fixtureLiteral(fixtureAvailableUpdate.status, "ready") },
+  open_update_download: null, open_update_notes: null,
+  download_update: true, cancel_update_download: null, install_update: "restarting",
   // src-tauri/src/main_window.rs:37 returns Result<(), String>; success serializes to null.
   main_window_ready: null,
   close_request_seen: null, hide_to_tray: null, request_exit: null, exit_ready: null,

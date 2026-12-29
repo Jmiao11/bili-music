@@ -210,11 +210,12 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `hide_to_tray` | `null` | 隐藏主窗，托盘不可用时返回错误 |
 | `request_exit` | `null` | 启动[桌面退出流程](backend-architecture.md#桌面托盘与退出)，再次请求跳过补同步 |
 | `exit_ready` | `null` | 主窗确认队列已保存。以上四个命令均不对小窗和手机开放 |
-| `check_for_update` | `AvailableUpdate 或 null` | `available-update.json`，按顺序返回 `version`、`installable`，见[更新条件](design/updates.md) |
+| `check_for_update` | `AvailableUpdate 或 null` | `available-update.json`，返回 `version`、`status`（ready / pending）、`size`（字节或 null）、`installable`、`blocked`（中文原因或 null）。null 表示没有新版，见[更新条件](design/updates.md) |
 | `open_update_download` | `null` | 打开固定的发布页，不接受地址 |
+| `open_update_notes` | `null` | 仅传数字三段式 `version`，Rust 校验后打开对应版本的发布页 |
 | `download_update` | `boolean` | 仅主窗传 `version`。下载并验签成功返回 true，取消返回 false。Rust 调用 `window.desktopShell?.updateProgress(received, total)`，单位为字节，未知总量为 null |
-| `cancel_update_download` | `null` | 丢弃下载内容，包括已验签但尚未安装的内容 |
-| `install_update` | `null` | 只接受已验签的安装包。启动安装器后退出，失败返回中文错误，可重新下载。小窗不能调用这三个更新命令 |
+| `cancel_update_download` | `null` | 取消并丢弃下载。收起安装确认或取消未保存提示时不调用，已验签的包保留 |
+| `install_update` | `"restarting" 或 "system" 或 "permission"` | 只接受已验签的包。桌面退出或返回 restarting，安装失败保留包。安卓预留 system（交给安装界面）、permission（需要授权）。小窗不能调用这三个更新命令 |
 | `search_videos` | `SearchVideo[]` | 数组元素见 `search-video-none.json`、`search-video-some.json`。仅 `source=channel` 时，不适合推荐的结果带 `skipChannel: true`，仍计入补搜和分页判断，合并频道列表时跳过。仅「合集」模式下符合搜索意图且适合听歌的结果带 `collectionRank`，表示当页分组前的相关性名次，从 1 开始。该字段仅供输出，读取搜索快照时忽略。可选参数 `source`、`manual`、`account` 与错误串见[搜索状态](design/search-state.md) |
 | `get_music_ranking` | 每来源缓存、获取时间、更新状态及去重后的新歌 | 曲目元素；`ranking-track-none.json`, `ranking-track-some.json` |
 | `get_yt_dlp_availability` | `YtDlpAvailability` | `yt-dlp-availability.json`。返回实际查找的 `path` 和 `available`，缺失时按[资源路径规则](storage.md#windows-安装版与免安装版)提示 |

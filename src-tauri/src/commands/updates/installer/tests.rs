@@ -14,9 +14,9 @@ use tokio::sync::Notify;
 extern "C" {}
 
 // 用临时 Tauri 密钥签署下面的合成内容，只保留公钥和签名。
-const PAYLOAD: &str = "synthetic test payload";
-const PUBLIC: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRDRTc5OUQyOTUwNzg0QzUKUldURmhBZVYwcG5uVEc2TnZ3T2N3N0ZPOEN0ZStmYXQzc3lUUUNPdFI4eXErTytXMStPZ0pUMEgK";
-const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVURmhBZVYwcG5uVEZMV0JseG5nU0tJazZCMkNoM2lDVE5JS09CdzBvRFR5WXRPZHhYazhCM3IxcXBFNjZqa1dFWFpreTJQSFZYZ3ZZN3BvRXNCSlQvamNIeVcwN2FJelFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDMwMDcwCWZpbGU6c2FtcGxlLmJpbgpxUXgyeFBlbGhzRTBQMXpOVDRYR1Z1WVpKREF3T2Z4c000cklzRGk5djcyMDNQUzQzNjYrZ0dmQWVxL0pWcFJtc2NPTzJaYk9WbXBiOEF4Q0dDYTBDUT09Cg==";
+const PAYLOAD: &str = "MZ synthetic test payload";
+const PUBLIC: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERCQTJBRTZFQzU4NTZEMzYKUldRMmJZWEZicTZpMjdseHNaSUdWUVBoRmxrNkZoK3pNN2dNbFkwYnFMZkhzNEVaNkRxMzdHVUsK";
+const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRMmJZWEZicTZpMjlKaWlicGJaaHZYakxLcnJYcVBacnZxcmQ5RklLWjUxQlpieThJMG5vZXQvTEVmMmoyZmg1d2hnOWFZa21MUlNmMy9xT1ZMR213ZzhzM1BzL0svVUFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTE3Mzg2CWZpbGU6c2FtcGxlLmJpbgpVNVFsSjUwNXRJU0o5MkZOb21aN25NemdsWDNJZ3AwNDJpaWg3QWhoS0doUk1rc2RsOThVRW9tenFxbzRLbDBtdmRnYStoTDJEZlh4M1lXamdad1REQT09Cg==";
 
 fn app(endpoint: &str, key: &str, nsis: bool) -> tauri::App<MockRuntime> {
     let mut context = mock_context(noop_assets());
@@ -96,6 +96,19 @@ async fn cancel_reject_tampering_and_retry_on_loopback() {
     assert!(
         matches!(&*state(app).unwrap().lock().unwrap(), Download::Ready(_, data) if data == PAYLOAD.as_bytes())
     );
+    let slot = state(app).unwrap();
+    for expected in ["安装失败", "再次安装"] {
+        let error = install_with(slot, async |update, data| {
+            assert_eq!(update.version, "1.2.0");
+            assert_eq!(data, PAYLOAD.as_bytes());
+            assert!(cancel(app).is_err());
+            Err(expected.into())
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(error, expected);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
     cancel(app).unwrap();
     assert!(matches!(
         *state(app).unwrap().lock().unwrap(),

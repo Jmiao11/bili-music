@@ -1,3 +1,6 @@
+#[cfg(feature = "update-test")]
+pub(crate) const SYNC_KEYRING_SERVICE: &str = "bili-music-webdav-update-test";
+#[cfg(not(feature = "update-test"))]
 pub(crate) const SYNC_KEYRING_SERVICE: &str = "bili-music-webdav";
 
 pub(crate) trait CredentialStore: Send + Sync {

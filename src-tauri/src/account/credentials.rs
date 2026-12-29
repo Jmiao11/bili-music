@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-#[cfg(desktop)]
+#[cfg(all(desktop, feature = "update-test"))]
+pub(crate) const ACCOUNT_KEYRING_SERVICE: &str = "bili-music-account-update-test";
+#[cfg(all(desktop, not(feature = "update-test")))]
 pub(crate) const ACCOUNT_KEYRING_SERVICE: &str = "bili-music-account";
 
 #[derive(Clone, Serialize, Deserialize)]

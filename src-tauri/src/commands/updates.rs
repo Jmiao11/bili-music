@@ -5,13 +5,22 @@ use std::time::Duration;
 #[cfg(windows)]
 pub(crate) mod installer;
 
+#[cfg(feature = "update-test")]
+const LATEST_RELEASE_API: &str = env!("BILI_UPDATE_TEST_RELEASE");
+#[cfg(feature = "update-test")]
+const TEST_DOWNLOADS: &str = env!("BILI_UPDATE_TEST_DOWNLOADS");
+#[cfg(not(feature = "update-test"))]
 const LATEST_RELEASE_API: &str = "https://api.github.com/repos/Jmiao11/bili-music/releases/latest";
+#[cfg(not(feature = "update-test"))]
 const RELEASES_PAGE: &str = "https://github.com/Jmiao11/bili-music/releases/latest";
 
 #[derive(Debug, Serialize)]
 pub struct AvailableUpdate {
     version: String,
+    status: &'static str,
+    size: Option<u64>,
     installable: bool,
+    blocked: Option<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +59,7 @@ fn available_update(
     release: Release,
     package: &tauri::PackageInfo,
     asset_suffix: &str,
+    enabled: bool,
 ) -> Option<AvailableUpdate> {
     if release.draft || release.prerelease {
         return None;
@@ -67,21 +77,35 @@ fn available_update(
         .tag_name
         .strip_prefix('v')
         .unwrap_or(&release.tag_name);
-    let asset_name = format!("Bili-Music-v{version}-{asset_suffix}");
-    release
-        .assets
-        .iter()
-        .any(|asset| {
-            let matches = asset.name == asset_name
-                || (asset_suffix == "android-arm64.apk" && asset.name == "app-release.apk")
-                || (asset_suffix.ends_with(".apk")
-                    && asset.name == format!("Bili-Music-v{version}-android.apk"));
-            matches && asset.state == "uploaded" && asset.size > 0
-        })
-        .then(|| AvailableUpdate {
-            version: version.to_owned(),
-            installable: false,
-        })
+    let size_of = |name: &str| {
+        release
+            .assets
+            .iter()
+            .find(|asset| asset.name == name && asset.state == "uploaded" && asset.size > 0)
+            .map(|asset| asset.size)
+    };
+    let package_size = |suffix: &str| size_of(&format!("Bili-Music-v{version}-{suffix}"));
+    let manual = package_size(asset_suffix).or_else(|| match asset_suffix {
+        "android-arm64.apk" => package_size("android.apk").or_else(|| size_of("app-release.apk")),
+        "android-x64.apk" => package_size("android.apk"),
+        _ => None,
+    });
+    let installer = if enabled && size_of("latest.json").is_some() {
+        match asset_suffix {
+            "windows-x64.zip" => package_size("windows-x64-setup.exe"),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let size = installer.or(manual);
+    Some(AvailableUpdate {
+        version: version.to_owned(),
+        status: if size.is_some() { "ready" } else { "pending" },
+        size,
+        installable: installer.is_some(),
+        blocked: None,
+    })
 }
 
 fn platform_asset_suffix() -> Option<&'static str> {
@@ -101,25 +125,38 @@ pub async fn check_for_update(app: tauri::AppHandle) -> Result<Option<AvailableU
         return Ok(None);
     };
     let package = app.package_info();
-    let result = fetch_update(package, asset_suffix)
-        .await
-        .inspect_err(|error| log_failure!("[updates] check failed: {error}"))?;
     #[cfg(windows)]
-    let result = result.map(|mut update| {
-        update.installable = installer::enabled(&app);
-        update
-    });
-    Ok(result)
+    let enabled = installer::enabled(&app);
+    #[cfg(not(windows))]
+    let enabled = false;
+    fetch_update(package, asset_suffix, enabled)
+        .await
+        .inspect_err(|error| log_failure!("[updates] check failed: {error}"))
+}
+
+#[cfg(feature = "update-test")]
+fn test_release(mut release: Release) -> Result<Release, String> {
+    release.tag_name = release
+        .tag_name
+        .strip_prefix("update-test-")
+        .ok_or("测试发布标签不正确。")?
+        .to_owned();
+    release.prerelease = false;
+    Ok(release)
 }
 
 async fn fetch_update(
     package: &tauri::PackageInfo,
     asset_suffix: &str,
+    enabled: bool,
 ) -> Result<Option<AvailableUpdate>, String> {
     let client = update_client(&package.version.to_string())?;
-    Ok(fetch_release(&client, LATEST_RELEASE_API)
-        .await?
-        .and_then(|release| available_update(release, package, asset_suffix)))
+    let Some(release) = fetch_release(&client, LATEST_RELEASE_API).await? else {
+        return Ok(None);
+    };
+    #[cfg(feature = "update-test")]
+    let release = test_release(release)?;
+    Ok(available_update(release, package, asset_suffix, enabled))
 }
 
 fn update_client(version: &str) -> Result<reqwest::Client, String> {
@@ -172,10 +209,33 @@ async fn fetch_release(client: &reqwest::Client, url: &str) -> Result<Option<Rel
 #[tauri::command]
 pub fn open_update_download() -> Result<(), String> {
     // No frontend-supplied URL or release content is passed to the system opener.
-    super::runtime::open_url_in_system_browser(RELEASES_PAGE).map_err(|_| {
+    #[cfg(feature = "update-test")]
+    let page = &TEST_DOWNLOADS.replace("/releases/download/", "/releases/tag/");
+    #[cfg(not(feature = "update-test"))]
+    let page = RELEASES_PAGE;
+    super::runtime::open_url_in_system_browser(page).map_err(|_| {
         log_failure!("[updates] 无法打开下载页。");
         "无法打开下载页，请检查默认浏览器设置。".to_owned()
     })
+}
+
+fn notes_page(version: &str) -> Result<String, String> {
+    if version.starts_with('v') || stable_version(version).is_none() {
+        return Err("版本号格式不正确。".into());
+    }
+    #[cfg(feature = "update-test")]
+    let prefix = "update-test-";
+    #[cfg(not(feature = "update-test"))]
+    let prefix = "";
+    Ok(format!(
+        "https://github.com/Jmiao11/bili-music/releases/tag/{prefix}v{version}"
+    ))
+}
+
+#[tauri::command]
+pub fn open_update_notes(version: String) -> Result<(), String> {
+    super::runtime::open_url_in_system_browser(&notes_page(&version)?)
+        .map_err(|_| "无法打开更新内容，请检查默认浏览器设置。".to_owned())
 }
 
 const NOT_INSTALLABLE: &str = "当前版本不支持应用内更新，请打开下载页。";
@@ -208,10 +268,11 @@ pub(crate) fn cancel_update_download(app: tauri::AppHandle) -> Result<(), String
 }
 
 #[tauri::command]
-pub(crate) async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+pub(crate) async fn install_update(app: tauri::AppHandle) -> Result<&'static str, String> {
     #[cfg(windows)]
     return installer::install(&app)
         .await
+        .map(|()| "restarting")
         .inspect_err(|error| log_failure!("[updates] {error}"));
     #[cfg(not(windows))]
     {
@@ -230,7 +291,10 @@ mod tests {
             "available-update",
             &Some(AvailableUpdate {
                 version: "0.9.0".into(),
+                status: "ready",
+                size: Some(1024),
                 installable: true,
+                blocked: None,
             }),
         );
         assert_eq!(
@@ -272,7 +336,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(
-            available_update(release, &package("0.8.0"), "windows-x64.zip")
+            available_update(release, &package("0.8.0"), "windows-x64.zip", false)
                 .unwrap()
                 .version,
             "0.9.0"
@@ -348,7 +412,8 @@ mod tests {
                 available_update(
                     release(latest, "windows-x64.zip"),
                     &package(current),
-                    "windows-x64.zip"
+                    "windows-x64.zip",
+                    false
                 )
                 .is_some(),
                 expected,
@@ -357,44 +422,115 @@ mod tests {
         }
     }
 
+    fn assert_pending(update: AvailableUpdate) {
+        assert_eq!(update.status, "pending");
+        assert_eq!(update.size, None);
+        assert!(!update.installable);
+    }
+
+    #[test]
+    fn notes_only_accept_numeric_versions() {
+        assert!(notes_page("1.2.3").unwrap().ends_with("v1.2.3"));
+        for bad in [
+            "v1.2.3",
+            "1.2.3?url=",
+            "../",
+            "https://example.test/",
+            "1.02.3",
+        ] {
+            assert!(notes_page(bad).is_err());
+        }
+    }
+
+    #[cfg(feature = "update-test")]
+    #[test]
+    fn test_build_accepts_only_prefixed_releases() {
+        let mut r = release("v1.2.3", "windows-x64.zip");
+        r.prerelease = true;
+        r.tag_name = "update-test-v1.2.3".into();
+        let r = test_release(r).unwrap();
+        assert!(!r.prerelease);
+        assert_eq!(r.tag_name, "v1.2.3");
+        assert!(test_release(r).is_err());
+    }
+
+    #[test]
+    fn installer_needs_both_assets_and_reports_the_actual_download_size() {
+        let check = |enabled, manifest, installer| {
+            let mut r = release("v1.2.3", "windows-x64.zip");
+            for (name, size) in [
+                ("latest.json", manifest),
+                ("Bili-Music-v1.2.3-windows-x64-setup.exe", installer),
+            ] {
+                r.assets.push(ReleaseAsset {
+                    name: name.into(),
+                    size,
+                    state: "uploaded".into(),
+                });
+            }
+            available_update(r, &package("1.0.0"), "windows-x64.zip", enabled).unwrap()
+        };
+        for r in [check(false, 1, 345), check(true, 0, 345), check(true, 1, 0)] {
+            assert_eq!(r.status, "ready");
+            assert!(!r.installable);
+            assert_eq!(r.size, Some(1024));
+        }
+        let r = check(true, 1, 345);
+        assert!(r.installable);
+        assert_eq!(r.size, Some(345));
+    }
+
     #[test]
     fn requires_a_completed_nonempty_build_for_the_current_platform() {
         for suffix in ["windows-x64.zip", "macos-arm64.dmg", "macos-x64.dmg"] {
             let update =
-                available_update(release("v0.9.0", suffix), &package("0.8.0"), suffix).unwrap();
+                available_update(release("v0.9.0", suffix), &package("0.8.0"), suffix, false)
+                    .unwrap();
             assert_eq!(update.version, "0.9.0");
+            assert_eq!(update.status, "ready");
+            assert_eq!(update.size, Some(1024));
         }
-        let check = |release| available_update(release, &package("0.8.0"), "windows-x64.zip");
-        assert!(check(release("v0.9.0", "macos-arm64.dmg")).is_none());
+        let check =
+            |release| available_update(release, &package("0.8.0"), "windows-x64.zip", false);
+        assert_pending(check(release("v0.9.0", "macos-arm64.dmg")).unwrap());
         let mut empty = release("v0.9.0", "windows-x64.zip");
         empty.assets.clear();
-        assert!(check(empty).is_none());
+        assert_pending(check(empty).unwrap());
         for (state, size) in [("new", 1024), ("uploaded", 0)] {
             let mut incomplete = release("v0.9.0", "windows-x64.zip");
             incomplete.assets[0].state = state.into();
             incomplete.assets[0].size = size;
-            assert!(check(incomplete).is_none());
+            assert_pending(check(incomplete).unwrap());
         }
     }
 
     #[test]
     fn android_requires_a_release_apk_and_keeps_desktop_builds_separate() {
-        let android = |r| available_update(r, &package("1.1.0"), "android-arm64.apk");
-        assert!(android(release("v1.2.0", "android-arm64.apk")).is_some());
-        assert!(android(release("v1.2.0", "android.apk")).is_some());
-        assert!(android(release("v1.2.0", "android-x64.apk")).is_none());
-        assert!(android(release("v1.2.0", "windows-x64.zip")).is_none());
+        let android = |r| available_update(r, &package("1.1.0"), "android-arm64.apk", false);
+        assert_eq!(
+            android(release("v1.2.0", "android-arm64.apk"))
+                .unwrap()
+                .status,
+            "ready"
+        );
+        assert_eq!(
+            android(release("v1.2.0", "android.apk")).unwrap().status,
+            "ready"
+        );
+        assert_pending(android(release("v1.2.0", "android-x64.apk")).unwrap());
+        assert_pending(android(release("v1.2.0", "windows-x64.zip")).unwrap());
         let mut r = release("v1.2.0", "android.apk");
         r.assets[0].name = "app-release.apk".into();
-        assert!(android(r).is_some());
+        assert_eq!(android(r).unwrap().status, "ready");
         let mut r = release("v1.2.0", "android-arm64.apk");
         r.assets[0].size = 0;
-        assert!(android(r).is_none());
+        assert_pending(android(r).unwrap());
     }
 
     #[test]
     fn excludes_drafts_prereleases_and_malformed_tags() {
-        let check = |release| available_update(release, &package("0.8.0"), "windows-x64.zip");
+        let check =
+            |release| available_update(release, &package("0.8.0"), "windows-x64.zip", false);
         let mut draft = release("v0.9.0", "windows-x64.zip");
         draft.draft = true;
         assert!(check(draft).is_none());

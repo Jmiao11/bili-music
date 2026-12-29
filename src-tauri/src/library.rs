@@ -47,8 +47,11 @@ pub(crate) const SYNC_META_FILE: &str = "sync-meta.json";
 #[cfg(all(desktop, not(debug_assertions)))]
 const DATA_SUBDIR: &str = "data";
 #[cfg(any(mobile, not(debug_assertions)))]
+#[cfg(not(feature = "update-test"))]
 const APP_DATA_DIR: &str = "bili-music";
-#[cfg(all(desktop, debug_assertions))]
+#[cfg(feature = "update-test")]
+const APP_DATA_DIR: &str = "bili-music-update-test";
+#[cfg(all(desktop, debug_assertions, not(feature = "update-test")))]
 const DEV_LIBRARY_DIR: &str = ".local-data";
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -228,7 +231,7 @@ pub(crate) fn library_root() -> Result<PathBuf, String> {
     if let Some(root) = crate::storage::test_root() {
         return Ok(root);
     }
-    #[cfg(all(desktop, debug_assertions))]
+    #[cfg(all(desktop, debug_assertions, not(feature = "update-test")))]
     {
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let project_root = manifest_dir
@@ -238,7 +241,7 @@ pub(crate) fn library_root() -> Result<PathBuf, String> {
         return Ok(project_root.join(DEV_LIBRARY_DIR));
     }
 
-    #[cfg(any(mobile, not(debug_assertions)))]
+    #[cfg(any(mobile, not(debug_assertions), feature = "update-test"))]
     {
         Ok(bilibili_music_core::user_data_base()?.join(APP_DATA_DIR))
     }
@@ -249,6 +252,9 @@ fn migrate_legacy_file(
     file_name: &str,
     target: &Path,
 ) -> Result<(), String> {
+    if cfg!(feature = "update-test") {
+        return Ok(());
+    }
     // 旧版把资料放在程序旁边，只有电脑版有这种历史。
     #[cfg(all(desktop, debug_assertions))]
     {
@@ -363,12 +369,16 @@ mod tests {
 
     #[test]
     fn library_root_matches_expected_path_without_creating_it() {
-        #[cfg(debug_assertions)]
+        #[cfg(feature = "update-test")]
+        let expected = bilibili_music_core::user_data_base()
+            .unwrap()
+            .join("bili-music-update-test");
+        #[cfg(all(debug_assertions, not(feature = "update-test")))]
         let expected = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
             .join(".local-data");
-        #[cfg(not(debug_assertions))]
+        #[cfg(all(not(debug_assertions), not(feature = "update-test")))]
         let expected = bilibili_music_core::user_data_base()
             .unwrap()
             .join("bili-music");

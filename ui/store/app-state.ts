@@ -100,7 +100,7 @@ type HomeState = {
   forYouSeeds: CommandContract.HomeFeedSeed[];
   forYouNoSeedsDate: string;
   cooling: boolean;
-  update: { version: string | null; opening: boolean; error: boolean; checking: boolean; checked: boolean; checkError: string; installable: boolean; install: Readonly<UpdateInstall> | null };
+  update: { version: string | null; opening: boolean; error: boolean; checking: boolean; checked: boolean; checkError: string; size: number | null; blocked: string | null; installable: boolean; install: Readonly<UpdateInstall> | null };
   ranking: ReturnType<typeof normalizeTrack>[];
   recommendations: ReturnType<typeof normalizeTrack>[];
   loaded: boolean;
@@ -188,7 +188,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     channel: "acg", channelDetail: false, recommendationOffset: 0, spotlightBvid: "", unplayable: new Set<string>(),
     known: { videos: new Set(), recordings: new Set(), artists: new Set() },
     channels: hydrateChannels(adapter),
-    update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "", installable: false, install: null },
+    update: { version: null, opening: false, error: false, checking: false, checked: false, checkError: "", size: null, blocked: null, installable: false, install: null },
     following: [], feed: {following: emptyFeed(),ranking: emptyFeed(),newSongs: emptyFeed(),forYou: emptyFeed()}, cooling:false,newSongs:[], forYou:[], forYouAvailable: false, forYouSeeds: [], forYouNoSeedsDate: "", ranking: [], recommendations: [], loaded: false, loading: false,
     error: "", generatedAt: 0, description: "", recommendationLoaded: false, recommendationLoading: false, recommendationError: "",
     userHint: "", aiHasKey: null,
@@ -616,18 +616,24 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
           }
         }
       } else {
-        if (home().update.checking) return;
+        if (home().update.checking || home().update.install?.visible) return;
         update({ update: { ...home().update, checking: true, checkError: "" } });
       }
       const version = ++updateVersion;
       try {
         const result = await adapter.invoke("check_for_update");
         if (version !== updateVersion) return;
-        const versionFound = typeof result?.version === "string" && result.version ? result.version : null;
-        if (versionFound) {
-          update({ update: { ...home().update, version: versionFound, installable: result?.installable === true, install: versionFound === home().update.version ? home().update.install : null, opening: false, error: false, checking: false, checked: true, checkError: "" } });
-        } else if (manual) {
-          update({ update: { ...home().update, version: null, installable: false, install: null, checking: false, checked: true, checkError: "" } });
+        const versionFound = result?.version ?? null;
+        const pending = result?.status === "pending";
+        if (manual || (result && !pending)) {
+          const previous = home().update;
+          const installable = result?.installable === true;
+          update({ update: {
+            version: pending ? null : versionFound, size: result?.size ?? null, blocked: result?.blocked ?? null, installable,
+            install: installable && versionFound === previous.version ? previous.install : null,
+            opening: false, error: false, checking: false, checked: true,
+            checkError: pending ? `v${versionFound} 已发布，这个平台的安装包还没准备好，请稍后再试` : "",
+          } });
         }
         if (adapter.updateCache && adapter.now) {
           try {
@@ -648,6 +654,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
     const updateInstall = createUpdateInstall(() => home().update, install => update({ update: { ...home().update, install } }), adapter);
     /** 安装版在应用内更新，其他的打开下载页。 */
     async function openUpdateDownload(): Promise<void> {
+      if (home().update.checking) return;
       if (home().update.version && home().update.installable) updateInstall.open();
       else await openUpdatePage();
     }

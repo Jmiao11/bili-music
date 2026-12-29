@@ -9,6 +9,9 @@ default-run = "bili-music"
 name = "bili_music_lib"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+update-test = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

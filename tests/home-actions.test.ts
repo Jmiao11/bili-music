@@ -458,3 +458,23 @@ test("启动检查的结果不能提前解锁手动检查更新", async () => {
   await Promise.all([manual, retry]);
   assert.ok(h.calls.length <= 2, "仍有手动检查正在执行");
 });
+
+test("缺安装包时自动检查不打扰，也不会沿用手动检查前的已是最新缓存", async () => {
+  let cache: StoredUpdateCheck | null = null;
+  let calls = 0;
+  const create = () => createApplicationStore({
+    now: () => 10000,
+    updateCache: { read: () => cache, write: next => { cache = next; } },
+    invoke: (async () => ++calls === 1 ? null : { version: "2.1.0", status: "pending", size: null, installable: false, blocked: null }) as HomeAdapter["invoke"],
+    setTimeout: () => 1, clearTimeout() {}, report() {},
+  });
+  const first = create();
+  await first.actions.checkForUpdate();
+  await first.actions.checkForUpdate({ manual: true });
+  for (const store of [create(), create()]) {
+    const before = store.getState();
+    await store.actions.checkForUpdate();
+    assert.equal(store.getState(), before);
+  }
+  assert.equal(calls, 4);
+});

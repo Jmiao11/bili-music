@@ -19,8 +19,8 @@ const vSync = {};
 function updateDescription(): string {
   const update = props.update;
   if (update.checking) return "正在检查最新版本…";
-  if (update.version) return `发现新版本 v${update.version}`;
   if (update.checkError) return update.checkError;
+  if (update.version) return `发现新版本 v${update.version}${update.blocked ? "。" + update.blocked : ""}`;
   if (update.checked) return "当前已是最新版本";
   return `当前版本 v${APP_VERSION}`;
 }
@@ -39,7 +39,7 @@ function updateDescription(): string {
         </div>
         <DsSettingRow v-sync title="检查更新" :description="updateDescription()">
           <div class="settings-control-inline">
-            <DsButton v-sync v-if="update.version" id="about-download-update-button" variant="solid" size="sm" :disabled="update.opening" @click="callbacks.openUpdateDownload()">{{ update.opening ? '正在打开…' : update.error ? '打开失败，点击重试' : update.installable ? '更新' : '前往下载' }}</DsButton>
+            <DsButton v-sync v-if="update.version" id="about-download-update-button" variant="solid" size="sm" :disabled="update.opening || update.checking" @click="callbacks.openUpdateDownload()">{{ update.opening ? '正在打开…' : update.error ? '打开失败，点击重试' : update.installable ? '更新' : '前往下载' }}</DsButton>
             <DsButton v-sync id="about-check-update-button" variant="secondary" size="sm" :disabled="update.checking" @click="callbacks.checkUpdate()">{{ update.checking ? '检查中…' : '检查更新' }}</DsButton>
           </div>
         </DsSettingRow>

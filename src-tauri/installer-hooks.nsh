@@ -1,4 +1,5 @@
 ﻿!macro NSIS_HOOK_POSTUNINSTALL
+!if "${BUNDLEID}" == "com.bili.music"
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
   ${AndIf} $PassiveMode <> 1
@@ -9,4 +10,5 @@
     RMDir /r "$APPDATA\bili-music"
     bili_keep_data:
   ${EndIf}
+!endif
 !macroend

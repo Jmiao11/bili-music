@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { controlsSettingsFixture, settingsReply } from "./controls-settings-fixture.ts";
+import { track } from "./tracks-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 
-async function setup(t: { after(callback: () => void): void }, installable = true) {
+async function setup(t: { after(callback: () => void): void }, installable = true, save?: () => Promise<unknown>) {
   const h = await controlsSettingsFixture({ desktop: true });
   t.after(h.dispose);
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: unknown): void }>();
   h.reply((command, args) => {
-    if (command === "check_for_update") return Promise.resolve({ version: "1.2.0", installable });
+    if (command === "check_for_update") return Promise.resolve({ version: "1.2.0", status: "ready", size: 6291456, installable, blocked: null });
+    if (command === "save_playback_state" && save) return save();
     if (command === "download_update" || command === "install_update") return new Promise((resolve, reject) => pending.set(command, { resolve, reject }));
     return settingsReply(command, args);
   });
+  if (save) { h.core.playListItem("search", [track(1)], 0); await h.microtasks(); }
   await h.open();
   await h.fire(h.node("settings-tab-about"), "click");
   await h.fire(h.node("about-check-update-button"), "click");
@@ -73,4 +76,70 @@ test("免安装版照旧直接打开下载页", async t => {
   await h.click("about-download-update-button");
   assert.deepEqual(h.sent(), ["open_update_download"]);
   assert.equal(h.node("update-dialog"), null);
+});
+
+test("查看更新内容只发版本号，校验不通过不能安装", async t => {
+  const h = await setup(t);
+  await h.click("about-download-update-button");
+  assert.match(h.text()!, /安装包 6.0 MB/);
+  await h.click("update-notes-button");
+  assert.deepEqual(h.calls.findLast(call => call.command === "open_update_notes")?.args, { version: "1.2.0" });
+  assert.deepEqual(h.sent(), ["open_update_notes"]);
+  await h.click("update-download-button");
+  await h.settle("download_update", new Error("签名校验失败"));
+  assert.equal(h.node("update-install-button"), null);
+  assert.equal(h.node("update-force-button"), null);
+  await h.click("update-retry-button");
+  assert.deepEqual(h.sent(), ["open_update_notes", "download_update", "download_update"]);
+});
+
+test("队列保存失败可取消或仍要安装，安装失败重试不重复下载", async t => {
+  const h = await setup(t, true, async () => { throw Error("磁盘已满"); });
+  await h.click("about-download-update-button");
+  await h.click("update-download-button");
+  await h.settle("download_update", true);
+  await h.click("update-install-button");
+  assert.match(h.text()!, /上次保存的队列/);
+  await h.click("update-cancel-button");
+  assert.equal(h.node("update-dialog"), null);
+  assert.deepEqual(h.sent(), ["download_update"]);
+  await h.click("about-download-update-button");
+  await h.click("update-install-button");
+  await h.click("update-force-button");
+  assert.deepEqual(h.sent(), ["download_update", "install_update"]);
+  await h.settle("install_update", new Error("权限不足"));
+  await h.click("update-retry-button");
+  await h.click("update-force-button");
+  assert.deepEqual(h.sent(), ["download_update", "install_update", "install_update"]);
+});
+
+test("等队列保存三秒后提示风险，取消后迟到的成功不触发安装", async t => {
+  let finish!: () => void;
+  const saved = new Promise<void>(resolve => { finish = resolve; });
+  const h = await setup(t, true, () => saved);
+  await h.click("about-download-update-button");
+  await h.click("update-download-button");
+  await h.settle("download_update", true);
+  await h.click("update-install-button");
+  await h.advance(2999);
+  assert.equal(h.node("update-force-button"), null);
+  await h.advance(1);
+  assert.ok(h.node("update-force-button"));
+  await h.click("update-cancel-button");
+  finish();
+  await h.microtasks();
+  assert.deepEqual(h.sent(), ["download_update"]);
+});
+
+test("复查失败保留更新入口，包未就绪显示版本并提示等待", async t => {
+  const h = await setup(t);
+  const about = h.node("settings-panel-about");
+  h.reply(async () => { throw Error("断网"); });
+  await h.click("about-check-update-button");
+  assert.match(about.textContent!, /检查更新失败，请稍后重试/);
+  assert.ok(h.node("about-download-update-button"));
+  h.reply(async () => ({ version: "1.3.0", status: "pending", size: null, installable: false, blocked: null }));
+  await h.click("about-check-update-button");
+  assert.match(about.textContent!, /v1.3.0 已发布，这个平台的安装包还没准备好/);
+  assert.equal(h.node("about-download-update-button"), null);
 });
