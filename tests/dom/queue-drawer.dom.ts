@@ -128,6 +128,45 @@ test("queue drawer skips 100 progress renders and updates exactly two current ro
   assert.equal(h.doc.querySelectorAll('[data-queue-index]').length,0);
 });
 
+test("抽屉已打开时跨过 200 行，保留滚动位置、合集焦点和同行 Tab 顺序", async t => {
+  const h = await setup(); t.after(h.dispose);
+  const q = h.store.actions.playbackQueue;
+  const items = Array.from({ length: 200 }, (_, i) => track(i + 1));
+  const [group] = libraryQueueEntries([collectionEntry(collection(25))]);
+  q.replaceQueue([...items.slice(0, 180), group, ...items.slice(181)]);
+  q.selectIndex(0, false, null);
+  await h.open();
+  const list = h.doc.querySelector<HTMLElement>(".queue-drawer-list")!;
+  const expand = list.querySelector<HTMLButtonElement>(".queue-expand")!;
+  const row = expand.closest(".queue-parent")!;
+  list.scrollTop = 7583;
+  expand.focus();
+  await h.click(expand);
+  await h.microtasks();
+  assert.ok(list.classList.contains("is-virtual"));
+  assert.ok(h.doc.activeElement === expand);
+  assert.equal(list.scrollTop, 7583);
+  assert.ok(list.querySelector('[data-queue-index="174"]'));
+  await nextDomEventTurn();
+  const tab = await h.fire(expand, "keydown", { key: "Tab" });
+  assert.equal(tab.defaultPrevented, false);
+  // JSDOM 不执行 Tab 的默认动作，核对浏览器接手时的下一个可聚焦按钮。
+  const buttons = Array.from(list.querySelectorAll<HTMLButtonElement>("button:enabled")).filter(button => button.tabIndex >= 0);
+  assert.equal(buttons[buttons.indexOf(expand) + 1], row.querySelector(".queue-remove"));
+  await h.click(expand);
+  await h.microtasks();
+  assert.ok(!list.classList.contains("is-virtual"));
+  assert.equal(list.scrollTop, 7583);
+  assert.ok(h.doc.activeElement === expand);
+  list.scrollTop = 0;
+  q.insertNextVideo(track(201));
+  assert.ok(h.doc.activeElement === expand);
+  assert.equal(row.querySelector(".queue-track")?.getAttribute("data-queue-index"), "181");
+  q.removeNonCurrentEntry(1);
+  assert.ok(h.doc.activeElement === expand);
+  assert.equal(list.scrollTop, 0);
+});
+
 test("桌面长队列滚动保留焦点和拖动源，跨窗口多选、排序和移出使用原索引", async t => {
   const h = await setup(); t.after(h.dispose);
   h.reply(responses());

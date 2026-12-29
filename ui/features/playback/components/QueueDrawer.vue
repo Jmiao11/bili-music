@@ -68,12 +68,10 @@ const top = shallowRef(0), size = shallowRef(16 * rowHeight.value);
 const visible = computed(() => queueWindow(layout.value, top.value, virtual.value ? size.value : Infinity, pinned.value ?? Number(source.value), focus.value));
 const height = (units: number) => props.embedded ? `calc(var(--ds-row-mobile) * ${units / 2})` : `${units}px`;
 const pin = (row: HTMLElement | null) => { pinned.value = row ? Number(row.dataset.id) : undefined; };
-function focusRow(event: FocusEvent) {
-  const track = (event.target as HTMLElement).closest(".queue-parent")?.querySelector<HTMLElement>(".queue-track");
-  if (track) {
-    const index = Number(track.dataset.queueIndex);
-    focus.value = { index, id: props.model.rows[index].id };
-  }
+function focusRow() {
+  const row = document.activeElement?.closest<HTMLElement>(".queue-parent");
+  const track = row?.querySelector<HTMLElement>(".queue-track");
+  if (row && track) focus.value = { index: Number(track.dataset.queueIndex), id: Number(row.dataset.id) };
 }
 let unit = props.embedded ? 31 : 1;
 function scroll() {
@@ -85,7 +83,13 @@ watch(() => !props.model.stage.hidden && virtual.value, (open, _, cleanup) => {
   focus.value = undefined;
   if (!open || !listNode) return;
   if (!props.embedded) measureDesktop();
-  top.value = props.embedded ? layout.value.current : Math.max(0, layout.value.current - size.value / 2);
+  if (props.embedded) top.value = layout.value.current;
+  else if (props.model.stage.opening) top.value = Math.max(0, layout.value.current - size.value / 2);
+  else {
+    // 展开合集或插入歌曲刚好启用虚拟列表时，沿用切换前的位置和焦点行。
+    scroll();
+    focusRow();
+  }
   if (typeof ResizeObserver !== "function") return;
   const resize = new ResizeObserver(() => {
     if (!listNode?.clientHeight) return;
