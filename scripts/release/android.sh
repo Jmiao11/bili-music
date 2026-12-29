@@ -25,7 +25,7 @@ for version in "${versions[@]}"; do
   fi
   name="Bili-Music-v$version-android-arm64.apk"
   apk="$project/build/app/outputs/apk/release/$name"
-  [[ -s $apk ]] || { echo "::error::缺少指定版本的签名包 $name，拒绝测试签名"; exit 1; }
+  [[ -s $apk ]] || { echo "::error::缺少指定版本的签名包 ${name}，拒绝测试签名"; exit 1; }
   certs=$("$tools/apksigner" verify --print-certs "$apk")
   digest=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$certs")
   [[ $digest =~ ^[0-9a-f]{64}$ ]] || { echo "::error::APK 签名证书数量或格式错误"; exit 1; }
