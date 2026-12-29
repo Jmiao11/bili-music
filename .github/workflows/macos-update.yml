@@ -1,0 +1,94 @@
+name: macOS 应用内更新
+
+"on":
+  push:
+    branches: ["**"]
+    paths:
+      - ".github/workflows/macos-update.yml"
+      - ".github/workflows/release.yml"
+      - "scripts/release/assets.ts"
+      - "scripts/release/desktop.sh"
+      - "scripts/release/keychain-probe.c"
+      - "scripts/release/keychain.sh"
+      - "scripts/release/mac-update.sh"
+      - "scripts/release/mac-bridge.ts"
+      - "scripts/check-update-source.ts"
+      - "src-tauri/src/commands/updates.rs"
+      - "src-tauri/src/commands/updates/**"
+      - "src-tauri/src/desktop_shell.rs"
+      - "src-tauri/src/desktop_shell/macos.rs"
+      - "src-tauri/src/main_window.rs"
+      - "src-tauri/src/single_instance.rs"
+      - "src-tauri/src/account/credentials.rs"
+      - "src-tauri/src/library/sync/credentials.rs"
+      - "src-tauri/src/lib.rs"
+      - "src-tauri/tauri.macos.conf.json"
+      - "src-tauri/tauri.conf.json"
+      - "src-tauri/update-test.conf.json"
+      - "src-tauri/Cargo.toml"
+      - "Cargo.lock"
+      - "ui/features/home/update-install.ts"
+      - "ui/app/desktop-shell.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      TEST_BUILD: "true"
+      MACOS_IN_APP_UPDATE: "true"
+      BILI_UPDATE_TEST_RELEASE: http://127.0.0.1:18371/release
+      BILI_UPDATE_TEST_DOWNLOADS: http://127.0.0.1:18371
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.3
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - id: setup
+        name: 准备独立测试版本和界面入口
+        run: |
+          npm ci
+          npm install -g @tauri-apps/cli@^2
+          node --input-type=module <<'NODE' >> "$GITHUB_ENV"
+          import { releasePlan } from "./scripts/release/assets.ts";
+          import config from "./src-tauri/tauri.conf.json" with { type: "json" };
+          const { version } = config;
+          console.log("BASE_VERSION=" + version);
+          console.log("VERSION=" + releasePlan(version, true, true).version);
+          NODE
+          echo "BILI_UPDATE_SMOKE_DIR=$RUNNER_TEMP/update-smoke" >> "$GITHUB_ENV"
+          # 只在本作业的临时检出中提供 store。驱动在 Rust 的 update-test feature 内。
+          printf '\nimport "../scripts/release/mac-bridge.ts";\n' >> ui/app.ts
+      - id: arm64
+        name: 打包并检查 Apple 芯片签名
+        run: bash scripts/release/desktop.sh arm64
+      - id: x64
+        name: 打包并检查 Intel 芯片签名
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        run: bash scripts/release/desktop.sh x64
+      - name: 从应用程序目录验证拒绝错误签名、替换失败和成功重启
+        timeout-minutes: 9
+        env:
+          ARM_SIG: ${{ steps.arm64.outputs.signature }}
+          INTEL_SIG: ${{ steps.x64.outputs.signature }}
+        run: bash scripts/release/mac-update.sh
+      - name: 清理一次性更新密钥
+        if: always()
+        run: rm -f "$RUNNER_TEMP/update-test.key" "$RUNNER_TEMP/update-test.key.pub"
+      - name: 对比临时签名和自签名证书的钥匙串读取结果
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        timeout-minutes: 3
+        run: bash scripts/release/keychain.sh

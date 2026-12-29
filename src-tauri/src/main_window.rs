@@ -68,9 +68,56 @@ pub fn main_window_ready(app: AppHandle, gate: State<'_, Mutex<ReadyGate>>) -> R
         .lock()
         .map_err(|_| "main window ready gate is poisoned".to_owned())?
         .mark_ready(|| show_main_window(&app));
+    #[cfg(all(target_os = "macos", feature = "update-test"))]
+    if let (Ok(true), Some(dir)) = (&result, option_env!("BILI_UPDATE_SMOKE_DIR")) {
+        verify_update(&app, dir)?;
+    }
     result
         .map(|_| ())
         .map_err(|error| report_startup_error(&app, "ready show failed", Some(&error)))
+}
+
+// 只有回环测试构建提供临时目录和界面入口，真机测试包不自动操作。
+#[cfg(all(target_os = "macos", feature = "update-test"))]
+fn verify_update(app: &AppHandle, dir: &'static str) -> Result<(), String> {
+    use tauri::Listener;
+
+    let main = crate::mini_player::main_window(app)?;
+    let app = app.clone();
+    main.once("update-test-result", move |event| {
+        let result = serde_json::json!({
+            "version": app.package_info().version.to_string(),
+            "result": serde_json::from_str::<String>(event.payload()).expect("无效的验证结果"),
+        });
+        let path = std::path::Path::new(dir).join("result.json");
+        let guard = crate::storage::lock_storage().expect("无法获取存储锁");
+        crate::storage::write_bytes_atomic(&guard, &path, result.to_string().as_bytes())
+            .expect("无法写入更新验证结果");
+        drop(guard);
+        app.exit(0);
+    });
+    main.eval(
+        r#"(async () => {
+          const { store, save } = window.updateTest;
+          const { actions } = store;
+          const read = () => store.getState().home.update;
+          await actions.checkForUpdate({ manual: true });
+          const update = read();
+          if (update.checkError || !update.checked) throw Error("检查失败");
+          if (!update.version) return "latest";
+          if (!update.installable) throw Error(update.blocked || "无法安装");
+          await actions.openUpdateDownload();
+          await actions.updateInstall.download();
+          if (read().install?.phase === "failed") return "download:" + read().install.error;
+          if (read().install?.phase !== "ready") throw Error("未完成下载");
+          await actions.updateInstall.install(save);
+          if (read().install?.phase === "failed") return "install:" + read().install.error;
+          if (read().install?.phase !== "installing") throw Error("未开始安装");
+        })().catch(String).then(result => {
+          if (result) return window.__TAURI__.event.emit("update-test-result", result);
+        })"#,
+    )
+    .map_err(|error| error.to_string())
 }
 
 pub(crate) fn install_watchdog(app: AppHandle) {
