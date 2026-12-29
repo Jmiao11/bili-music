@@ -1,7 +1,8 @@
 import { getApplicationStore } from "../features/home/home.ts";
 import { identityCandidates, lyricsOptions, requestLyrics, setMiniLyricsOn, songHint } from "../features/immersive/lyrics.ts";
 import { resolveEffectiveMatchInfo } from "../features/immersive/lyric-timeline.ts";
-import { displayLyrics, adoptByCaptions, comparisonLines, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey } from "../features/immersive/subtitles.ts";
+import { displayLyrics, adoptByCaptions, comparisonLines, automaticSubtitle, captionOrigin, choiceId, lyricsSourceKey, subtitleLines, subtitleRestricted } from "../features/immersive/subtitles.ts";
+import { showPlaybackNotice } from "../features/playback/playback-notice.ts";
 import { MINI_LYRICS_KEY } from "./view-model.ts";
 
 type MiniLyrics = TauriAppEventMap["mini-player-lyrics"];
@@ -18,20 +19,19 @@ function readStored(storage: Pick<Storage, "getItem">, key: string): string {
  * 歌词和字幕同时找，先到先用 emit 送出；用字幕核对候选、后台补查都在显示之后做。没有时间轴的不显示。
  * 返回最后用的那份。
  */
-async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, emit }: {
-  invoke: CommandInvoke; storage: Pick<Storage, "getItem">; readStore: typeof getApplicationStore; bvid: string; cid: number; valid(): boolean; emit(lyrics: MiniLyrics): void;
+async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, emit, notice }: {
+  invoke: CommandInvoke; storage: Pick<Storage, "getItem">; readStore: typeof getApplicationStore; bvid: string; cid: number; valid(): boolean; emit(lyrics: MiniLyrics): void; notice?(message: string): void;
 }): Promise<MiniLyrics> {
   const preference = () => readStored(storage, lyricsSourceKey(bvid, cid));
   const saved = preference();
   const state = readStore().getState(), { account } = state, { duration, title, part } = lyricsOptions(state, bvid, cid, false);
-  let instrumental = false, blocked = false, more = false, songId = "", candidates: CommandContract.Candidate[] = [], captions: CommandContract.SubtitleCue[] = [], choices: Choice[] | null = null;
+  let manualFailed = false, blocked = false, more = false, songId = "", candidates: CommandContract.Candidate[] = [], captions: CommandContract.SubtitleCue[] = [], choices: Choice[] | null = null;
 
   let timed: Omit<CommandContract.AlignmentTarget, "language" | "ai"> | undefined, reference: Choice | undefined;
-  const automatic = () => valid() && !preference() && readStore().getState().account.generation === account.generation;
+  const automatic = () => valid() && restrictedGeneration !== account.generation && !preference() && readStore().getState().account.generation === account.generation;
 
   async function music(further = false): Promise<MiniLyrics> {
     const outcome = await requestLyrics(invoke, readStore().getState(), bvid, cid, false, false, further).catch(() => null);
-    instrumental = outcome?.status === "skip";
     blocked = outcome?.status === "blocked";
     more = outcome?.more === true;
     candidates = identityCandidates(outcome);
@@ -43,39 +43,59 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
     return { lines: displayLyrics(lines.map(({ time, text }) => ({ time, text }))), timeScale: info.timeScale ?? 1, offsetMs: outcome.offset_ms, ai: false };
   }
 
-  async function subtitle(pick: (choices: Choice[]) => Choice | undefined): Promise<MiniLyrics> {
+  async function subtitle(manual = false): Promise<MiniLyrics> {
     const usable = () => {
       const now = readStore().getState().account;
       return valid() && !blocked && now.generation === account.generation && !now.loggingOut && now.health !== "restricted" && restrictedGeneration !== now.generation;
     };
+    function failed(error: unknown) {
+      const restricted = subtitleRestricted(error);
+      if (restricted) restrictedGeneration = account.generation;
+      if (manual) {
+        manualFailed = true;
+        notice?.(restricted ? "字幕请求受限" : "字幕加载失败");
+      }
+      return manual || restricted;
+    }
     const scope = { bvid, cid, generation: account.generation, loggedIn: account.status === "authenticated" };
     if (!usable()) return null;
     try {
       choices ??= (await invoke("list_subtitles", scope)).choices;
-      const choice = pick(choices);
-      if (!choice || !usable()) return null;
-      const cues = await invoke("get_subtitle_lines", { ...scope, language: choice.language, ai: choice.ai });
-      if (!cues.length) return null;
+    } catch (error) {
+      if (usable()) failed(error);
+      choices = [];
+      return null;
+    }
+    const hint = songHint(part || title);
+    while (usable()) {
+      const choice: Choice | undefined = manual ? choices.find(row => choiceId(row) === saved) : automaticSubtitle(choices, hint);
+      if (!choice) return null;
+      let cues: CommandContract.SubtitleCue[];
+      try {
+        cues = await subtitleLines(invoke, scope, choice);
+      } catch (error) {
+        if (!usable() || failed(error)) return null;
+        choices = choices.filter(row => row !== choice);
+        continue;
+      }
+      if (!usable()) return null;
       reference = choice;
       captions = cues;
       const origin = captionOrigin(cues, duration);
       // 两句之间空得久就留一个空行，让小窗回到歌名。
       const lines = cues.flatMap(({ time, end, text }, index) => [{ time: time - origin, text },
         ...(end > time && (cues[index + 1]?.time ?? Infinity) - end > 3 ? [{ time: end - origin, text: "" }] : [])]);
-      return { lines: displayLyrics(lines, choice, saved === choiceId(choice)), timeScale: 1, offsetMs: 0, ai: choice.ai };
-    } catch (error) {
-      if (String(error).includes("受限")) restrictedGeneration = account.generation;
-      choices ??= [];
-      return null;
+      return { lines: displayLyrics(lines, choice, manual), timeScale: 1, offsetMs: 0, ai: choice.ai };
     }
+    return null;
   }
 
-  const chosen = /^(human|ai):/.test(saved) ? await subtitle(rows => rows.find(choice => choiceId(choice) === saved)) : null;
+  const chosen = /^(human|ai):/.test(saved) ? await subtitle(true) : null;
   if (chosen) emit(chosen);
-  if (chosen || !valid()) return chosen;
+  if (chosen || manualFailed || !valid()) return chosen;
 
   let settled = false;
-  const captioning = subtitle(rows => automaticSubtitle(rows, true, songHint(part || title)));
+  const captioning = subtitle();
   // 用户指定要正式歌词时，字幕不抢先显示。
   if (saved !== "music") void captioning.then(found => { if (found && !settled && valid()) emit(found); });
   let lyrics = await music();
@@ -84,7 +104,7 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
   async function useCaptions() {
     const found = await captioning;
     if (!valid()) return;
-    lyrics = instrumental && found?.ai ? null : found;
+    lyrics = found;
     emit(lyrics);
     if (!lyrics || !candidates.length || !automatic()) return;
     const verified = await adoptByCaptions({ invoke, bvid, cid, duration, candidates, captions, valid: automatic });
@@ -95,7 +115,7 @@ async function findMiniLyrics({ invoke, storage, readStore, bvid, cid, valid, em
 
   if (lyrics) emit(lyrics);
   else await useCaptions();
-  if (more && valid()) {
+  if (more && valid() && restrictedGeneration !== account.generation) {
     const known = songId, better = await music(true);
     if (!valid()) return null;
     if (better && songId !== known) emit(lyrics = better);
@@ -131,7 +151,7 @@ function startMiniLyrics({ invoke, window, send, readStore = getApplicationStore
     if (!enabled || !bvid || cid <= 0) return;
     const valid = () => mine === version;
     try {
-      await find({ invoke, storage, readStore, bvid, cid, valid, emit(lyrics) {
+      await find({ invoke, storage, readStore, bvid, cid, valid, notice: showPlaybackNotice, emit(lyrics) {
         if (!valid() || !lyrics && !shown) return;
         shown = Boolean(lyrics);
         send(lyrics);

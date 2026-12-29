@@ -677,7 +677,7 @@ test("manual zero wins an in-flight alignment, survives replay, and only restori
   assert.equal(model().offsetMs, 45000);
 });
 
-test("没有歌词时自动先用人工字幕，没有才用带标记的 AI 字幕；纯音乐不用", async t => {
+test("没有歌词时自动先用人工字幕，没有才用带标记的 AI 字幕", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   h.reply(async (command, args) => {
     if (command === "resolve_lyrics") return { status: "none", lyrics: null, offset_ms: 1000 };
@@ -699,10 +699,31 @@ test("没有歌词时自动先用人工字幕，没有才用带标记的 AI 字�
   assert.equal(model().lines[0].text, "生成");
   assert.equal(h.node("lyrics-source").textContent?.trim(), "B 站 AI 字幕 · 中文自动");
   assert.equal(h.window.localStorage.getItem("bilibili-music.subtitle-language"), null, "自动选的不记成偏好");
-  h.reply(async command => command === "resolve_lyrics" ? { status: "skip", lyrics: null, offset_ms: 0 }
-    : command === "list_subtitles" ? { choices: [ai] } : responses()(command));
+});
+
+test("纯音乐和合集也按人工、AI 顺序用字幕，迟到的 skip 不会清空字幕，无字幕才显示暂无歌词", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred(), skip = { status: "skip", lyrics: null, offset_ms: 0 };
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return args.cid === 33 ? gate.promise : skip;
+    if (command === "list_subtitles") return { choices: args.cid === 11 ? [ai, human] : args.cid === 44 ? [] : [ai] };
+    if (command === "get_subtitle_lines") return [{ time: 4, end: 5, text: args.ai ? "生成" : "人工" }];
+    return responses()(command);
+  });
+  openImmersive(h);
+  changeTrack(h, track(2).bvid, 11); await h.microtasks();
+  assert.equal(h.node("lyrics-lines").textContent, "人工");
+  changeTrack(h, track(2).bvid, 22); await h.microtasks();
+  assert.equal(h.node("lyrics-lines").textContent, "生成");
+  assert.equal(h.node("lyrics-source").textContent?.trim(), "B 站 AI 字幕 · 中文自动");
   changeTrack(h, track(2).bvid, 33); await h.microtasks();
-  assert.equal(model().lines.length, 0);
+  assert.equal(h.node("lyrics-lines").textContent, "生成");
+  gate.resolve(skip); await h.microtasks();
+  assert.equal(h.node("lyrics-lines").textContent, "生成");
+  assert.equal(h.store.getState().lyricsDisplay.subtitles.active?.ai, true);
+  changeTrack(h, track(2).bvid, 44); await h.microtasks();
+  assert.equal(h.store.getState().lyricsDisplay.lines.length, 0);
+  assert.equal(h.doc.querySelector(".is-centered .immersive-centered-footer .lyrics-placeholder")?.textContent, "暂无歌词");
   assert.ok(h.doc.querySelector(".is-centered .immersive-centered-footer .lyrics-find"));
 });
 
@@ -726,6 +747,28 @@ test("自动字幕失败后按优先级换下一条，翻译和歌词晚到都�
   await selectValue(h, h.node("lyrics-source"), "human:zh-Hans");
   assert.deepEqual(fetched(), [human.language, en.language, human.language]);
   assert.equal(h.node("lyrics-lines").textContent, "English");
+  assert.equal(h.store.getState().lyricsDisplay.subtitles.message, "字幕加载失败");
+});
+
+test("空数组和全空白字幕自动跳过，手动选择空字幕只提示并保留已显示的字幕", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const other = { ...human, language: "zh-TW", label: "繁體中文" };
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return { status: "skip", lyrics: null };
+    if (command === "list_subtitles") return { choices: [ai, other, human] };
+    if (command === "get_subtitle_lines") {
+      if (args.language === human.language) return [];
+      return [{ time: 1, end: 4, text: args.ai ? "生成" : "   " }];
+    }
+    return responses()(command);
+  });
+  const fetched = () => h.calls.filter(c => c.command === "get_subtitle_lines").map(c => c.args.language);
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  assert.deepEqual(fetched(), [human.language, other.language, ai.language]);
+  assert.equal(h.node("lyrics-lines").textContent, "生成");
+  await selectValue(h, h.node("lyrics-source"), "human:zh-TW");
+  assert.deepEqual(fetched(), [human.language, other.language, ai.language, other.language]);
+  assert.equal(h.node("lyrics-lines").textContent, "生成");
   assert.equal(h.store.getState().lyricsDisplay.subtitles.message, "字幕加载失败");
 });
 

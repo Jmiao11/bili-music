@@ -89,8 +89,8 @@ function prepareNextLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, st
     const captions = async () => {
       if (account.loggingOut || account.health === "restricted") return;
       const scope = { bvid, cid, generation: account.generation, loggedIn: account.status === "authenticated" };
-      const { choices } = await invoke("list_subtitles", scope), choice = automaticSubtitle(choices, true, songHint(options.title));
-      const chinese = choice && languageKey(choice.language) !== "zh" ? chineseSubtitle(choices, true) : undefined;
+      const { choices } = await invoke("list_subtitles", scope), choice = automaticSubtitle(choices, songHint(options.title));
+      const chinese = choice && languageKey(choice.language) !== "zh" ? chineseSubtitle(choices) : undefined;
       for (const row of [choice, chinese]) if (row && !blocked && stillCurrent()) await invoke("get_subtitle_lines", { ...scope, language: row.language, ai: row.ai });
     };
     const lyrics = invoke("resolve_lyrics", { bvid, cid, force: false, options }).then(result => { blocked = result.status === "blocked"; });
@@ -278,7 +278,7 @@ function initializeLyrics() {
     const session = createSubtitleSession({
       scope, invoke, display, checked: subtitlesChecked, shown: () => { const { active } = model().subtitles; return active ? choiceId(active) : ""; },
       music: () => ({ ready: musicReady, songId, source: matchInfo?.source ?? "unknown", versionScale, lines: music, hasMusic: Boolean(music.length || plain.length),
-        candidates: pending, manualBinding: matchInfo?.evidence.includes("manualBinding") ?? false, allowAi: model().status !== "skip",
+        candidates: pending, manualBinding: matchInfo?.evidence.includes("manualBinding") ?? false,
         hint: songHint(track.part || track.title, music.length ? music.map(line => line.text) : plain),
         // 翻唱、现场没校准过时，歌词的时间不可信，不拿它配翻译。
         shownAt: matchInfo && (matchInfo.recording !== "originalSong" || matchInfo.userCalibrated || matchInfo.timelineSource === "subtitle")
@@ -1048,7 +1048,7 @@ function initializeLyrics() {
     }
     if (status === "skip") {
       display.setStatus(status);
-      showNoLyrics("纯音乐或合集 · 未自动匹配");
+      showNoLyrics("暂无歌词");
       return;
     }
     if (status !== "none") {
@@ -1081,9 +1081,8 @@ function initializeLyrics() {
       await nextLineChange();
       if (!isCurrentRequest(version, bvid, cid)) return;
     }
-    // 未确认时保留已显示的字幕，纯音乐的 AI 字幕除外。
     const { active, manual } = model().subtitles;
-    const keep = Boolean(active) && (manual || !sure && !(result.status === "skip" && active?.ai));
+    const keep = Boolean(active) && (manual || !sure);
     applyOutcome(result, revision, keep);
     const text = result.status === "untimed" ? rows.map(line => line.text)
       : result.status === "plain" ? splitPlainLyrics(lyric?.plainText) : [];

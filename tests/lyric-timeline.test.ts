@@ -154,7 +154,7 @@ test("local track identity recognizes metadata, book quotes, separators and stri
 test("外语歌先用原文字幕；拿不准原文是什么语言时只用中文", () => {
   const row = (id: string) => ({ language: id.split(":")[1], label: "", ai: id.startsWith("ai:") });
   const pick = (ids: string[], title: string, lyrics: string[] = []) => {
-    const choice = automaticSubtitle(ids.map(row), true, { title, lyrics });
+    const choice = automaticSubtitle(ids.map(row), { title, lyrics });
     return choice && choiceId(choice);
   };
   assert.equal(pick(["human:zh-CN", "human:ja"], "紅蓮華"), "human:ja");
@@ -170,13 +170,14 @@ test("外语歌先用原文字幕；拿不准原文是什么语言时只用中�
     assert.equal(pick(ids, "晴天"), prefix + "zh-CN");
     assert.equal(pick(ids.slice(0, 4), "晴天"), prefix + "zh");
     assert.equal(pick(ids.slice(0, 3), "晴天"), prefix + "zh-Hant");
-    assert.equal(chineseSubtitle([...ids, prefix + "ja"].map(row), true)?.language, ids[4].split(":")[1]);
+    assert.equal(chineseSubtitle([...ids, prefix + "ja"].map(row))?.language, ids[4].split(":")[1]);
   }
   assert.equal(pick(["human:zh-TW", "ai:ai-zh-Hans"], "晴天"), "human:zh-TW");
   assert.equal(pick(["human:zh-TW", "human:zh-Hans", "human:ja"], "夜のうた"), "human:ja");
   assert.equal(pick([], "晴天"), undefined);
-  assert.equal(chineseSubtitle([row("ai:ai-zh")], true), undefined, "只有 AI 中文时可能是硬听出来的");
-  assert.equal(chineseSubtitle([row("ai:ai-ja"), row("ai:ai-zh")], false), undefined);
+  assert.equal(chineseSubtitle([row("ai:ai-zh")]), undefined, "只有 AI 中文时可能是硬听出来的");
+  assert.equal(chineseSubtitle([row("ai:ai-ja"), row("ai:ai-zh")])?.language, "ai-zh");
+  assert.equal(pick(["ai:ai-zh"], "合成合集"), "ai:ai-zh");
   assert.equal(textLanguage(["猫の歌", "月亮代表我的心"]), "zh");
 });
 

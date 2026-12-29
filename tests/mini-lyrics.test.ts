@@ -30,9 +30,9 @@ function setup({ music = outcome("none") as unknown, choices = [] as unknown[], 
     if (command === "list_subtitles") return { needLogin: false, choices };
     return [{ time: origin + 2, end: origin + 4, text: args.ai ? "AI 字幕" : `字幕 ${args.language}` }, { time: origin + 10, end: origin + 12, text: "第二句" }, { time: origin + 14, end: origin + 15, text: "第三句" }];
   }) as CommandInvoke;
-  const storage = { getItem: (key: string) => stored[key] ?? null }, shown: (string | undefined)[] = [];
-  const find = (via = invoke, valid = () => true) => findMiniLyrics({ invoke: via, storage, readStore: () => store, bvid, cid, valid, emit: lyrics => { shown.push(lyrics?.lines[0].text); } });
-  return { calls, shown, store, invoke, find, offset(value: number) { origin = value; }, commands: () => calls.map(call => call.command) };
+  const storage = { getItem: (key: string) => stored[key] ?? null }, shown: (string | undefined)[] = [], notices: string[] = [];
+  const find = (via = invoke, valid = () => true) => findMiniLyrics({ invoke: via, storage, readStore: () => store, bvid, cid, valid, notice: message => notices.push(message), emit: lyrics => { shown.push(lyrics?.lines[0].text); } });
+  return { calls, shown, notices, store, invoke, find, offset(value: number) { origin = value; }, commands: () => calls.map(call => call.command) };
 }
 
 test("歌词和字幕同时找，已确认的歌词优先；倍率和偏移一起带上", async () => {
@@ -79,6 +79,32 @@ test("拿不准时先用人工字幕，没有才用带标记的 AI 字幕", asyn
   assert.equal(await setup().find(), null);
 });
 
+test("小窗自动选源遇到空字幕或下载失败继续尝试人工再用 AI，手选失败只提示", async () => {
+  for (const mode of ["human", "ai", "manual"]) {
+    const stored: Record<string, string> = mode === "manual" ? { [`bilibili-music.lyrics-source:${bvid}:${cid}`]: "human:zh-CN" } : {};
+    const h = setup({ choices: [ai, english, human], stored });
+    const result = await h.find((async (command: string, args: Record<string, unknown>) => {
+      const response = await (h.invoke as unknown as (command: string, args: unknown) => Promise<unknown>)(command, args);
+      if (command !== "get_subtitle_lines") return response;
+      if (args.language === human.language) {
+        if (mode === "ai") throw Error("下载失败");
+        return mode === "manual" ? [] : [{ time: 0, end: 1, text: "  " }];
+      }
+      if (mode === "ai" && !args.ai) return [];
+      return response;
+    }) as CommandInvoke);
+    const fetched = h.calls.filter(call => call.command === "get_subtitle_lines").map(call => call.args.language);
+    if (mode === "manual") {
+      assert.equal(result, null);
+      assert.deepEqual(h.notices, ["字幕加载失败"]);
+      assert.deepEqual(h.commands(), ["list_subtitles", "get_subtitle_lines"]);
+    } else {
+      assert.deepEqual(fetched, mode === "ai" ? [human.language, english.language, ai.language] : [human.language, english.language]);
+      assert.equal(result?.ai, mode === "ai");
+    }
+  }
+});
+
 test("和沉浸页一样用字幕核对候选，对得上就换成正式歌词", async () => {
   const candidate = { song_id: "7", name: "歌", singer: "人", duration: 60 };
   const music = { ...outcome("candidates", "pending"), lyrics: null, candidates: [{ candidate, score: .7 }] };
@@ -105,7 +131,7 @@ test("小窗复用已取字幕校准，时间冲突改用字幕，手选歌词�
   }
 });
 
-test("手动选过的来源排在最前；纯音乐不用 AI 字幕", async () => {
+test("手动选过的来源排在最前", async () => {
   const key = `bilibili-music.lyrics-source:${bvid}:${cid}`;
   const h = setup({ music: outcome("auto"), choices: [human, ai], stored: { [key]: "ai:ai-zh" } });
   assert.equal((await h.find())?.ai, true);
@@ -117,9 +143,22 @@ test("手动选过的来源排在最前；纯音乐不用 AI 字幕", async () =
   // 选过的字幕已经没有了，退回歌词。
   const gone = setup({ music: outcome("auto"), choices: [], stored: { [key]: "human:ja" } });
   assert.equal((await gone.find())?.lines[0].text, "歌词一");
+});
+
+test("纯音乐和合集也按人工、AI 顺序用字幕，迟到的 skip 不会清空字幕", async () => {
   const music = { ...outcome("skip"), lyrics: null };
-  assert.equal(await setup({ music, choices: [ai] }).find(), null);
-  assert.equal((await setup({ music, choices: [human] }).find())?.ai, false);
+  assert.equal((await setup({ music, choices: [ai, human] }).find())?.ai, false);
+  assert.equal((await setup({ music, choices: [ai] }).find())?.ai, true);
+  assert.equal(await setup({ music }).find(), null);
+
+  let release!: () => void;
+  const slow = new Promise(resolve => { release = () => resolve(music); });
+  const h = setup({ music: slow, choices: [ai] }), finding = h.find();
+  await new Promise(setImmediate);
+  assert.deepEqual(h.shown, ["AI 字幕"]);
+  release();
+  assert.equal((await finding)?.ai, true);
+  assert.ok(h.shown.every(text => text === "AI 字幕"));
 });
 
 test("歌词慢时先送字幕，歌词到了再换；后台补查到更好的再换一次，切歌后不再送", async () => {
@@ -189,6 +228,10 @@ test("字幕受限后立即停止，换账号之前不再自动请求", async ()
   const next = setup({ choices: [human] });
   assert.equal(await next.find(), null);
   assert.deepEqual(next.commands(), ["resolve_lyrics"]);
+  const limited = setup({ choices: [human, ai], fail: "get_subtitle_lines" });
+  limited.store.actions.account.applyView({ ...limited.store.getState().account, generation: 1 });
+  assert.equal(await limited.find(), null);
+  assert.deepEqual(limited.commands(), ["list_subtitles", "resolve_lyrics", "get_subtitle_lines"]);
 });
 
 test("只在开关打开时匹配；切歌先清空，迟到的结果不送出", async () => {
