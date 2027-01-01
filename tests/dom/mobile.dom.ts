@@ -344,6 +344,137 @@ test("搜索面板开着时切到别的格，面板跟着关掉", async t => {
   assert.equal(h.find('[aria-label="关闭即时搜索"]'), null, "不留遮罩挡住新页面");
 });
 
+async function searchPhone(t: import("node:test").TestContext) {
+  const h = await phone(t, true);
+  h.initializeDiscoveryHeader();
+  h.reply(async (command, args) => {
+    if (command === "search_videos") return songs;
+    if (command === "write_search_state") return [];
+    return settingsReply(command, args);
+  });
+  await h.tap('[data-tab="search"]');
+  const input = h.find<HTMLInputElement>("#header-search-input")!;
+  const edit = async (keyword: string) => {
+    await nextDomEventTurn();
+    input.focus();
+    await nextDomEventTurn();
+    input.value = keyword;
+    await h.fire(input, "input");
+  };
+  return { ...h, input, edit };
+}
+
+test("安卓切回搜索保留即时输入，旧的完整搜索词不会覆盖它", async t => {
+  const h = await searchPhone(t);
+  const { input, edit } = h;
+  const enter = async () => { await nextDomEventTurn(); await h.fire(input, "keydown", { key: "Enter" }); };
+  const requests = () => h.calls.filter(call => call.command === "search_videos").map(call => call.args.keyword);
+  await edit("凤凰传奇精气神");
+  await enter();
+  await edit("凤凰传奇");
+  await h.advance(451);
+  assert.ok(h.find(".header-song-main"));
+  await h.tap('[data-tab="home"]');
+  await h.tap('[data-tab="search"]');
+  assert.equal(input.value, "凤凰传奇");
+  assert.deepEqual(requests(), ["凤凰传奇精气神", "凤凰传奇"]);
+  input.focus();
+  await enter();
+  assert.deepEqual(requests(), ["凤凰传奇精气神", "凤凰传奇", "凤凰传奇"]);
+});
+
+test("安卓分区和类型按可见草稿搜索，清空后不会偷偷使用旧词", async t => {
+  const h = await searchPhone(t);
+  const requests = () => h.calls.filter(call => call.command === "search_videos").map(call => call.args);
+  await h.edit("精气神");
+  await nextDomEventTurn();
+  await h.fire(h.input, "keydown", { key: "Enter" });
+  await h.edit("凤凰传奇");
+  await h.advance(451);
+  await h.tap('[data-tab="home"]');
+  await h.tap('[data-tab="search"]');
+  assert.deepEqual(requests().map(args => args.keyword), ["精气神", "凤凰传奇"]);
+  const summary = h.find(".search-summary")!.textContent;
+  await h.tap('[data-tids="28"]');
+  assert.equal(requests().at(-1)?.keyword, "凤凰传奇");
+  assert.match(summary, /精气神/);
+  assert.equal(h.nodes.searchKeyword.value, "凤凰传奇");
+  await h.edit("山海");
+  await h.tap(".header-search-cancel");
+  await h.tap('[data-sort-mode="single"]');
+  assert.equal(requests().at(-1)?.keyword, "山海");
+  assert.equal(requests().at(-1)?.sortMode, "single");
+  assert.equal(h.nodes.searchKeyword.value, "山海");
+  await h.tap(".header-search-clear");
+  await h.tap(".header-search-cancel");
+  await h.tap('[data-tids="31"]');
+  assert.equal(requests().at(-1)?.order, "click");
+  assert.equal(h.input.value, "");
+  assert.equal(h.nodes.searchKeyword.value, "");
+  assert.equal(h.calls.filter(call => call.command === "record_search_history").length, 1);
+});
+
+test("安卓返回搜索、重复点标签和聚焦都不自动搜索或写历史", async t => {
+  const h = await searchPhone(t);
+  const { input } = h;
+  await h.edit("凤凰传奇");
+  await nextDomEventTurn();
+  await h.fire(input, "keydown", { key: "Enter" });
+  await h.microtasks();
+  const searches = () => h.calls.filter(call => ["search_videos", "record_search_history", "write_search_state"].includes(call.command));
+  const before = searches();
+  assert.equal(before.filter(call => call.command === "search_videos").length, 1);
+  await h.tap('[data-tab="home"]');
+  await h.tap('[data-tab="search"]');
+  await h.tap('[data-tab="search"]');
+  assert.equal(h.doc.activeElement, input);
+  await h.advance(500);
+  assert.deepEqual(searches(), before);
+  await h.tap(".header-search-cancel");
+  input.focus();
+  await h.advance(500);
+  assert.deepEqual(searches(), before);
+  input.value = "精气神";
+  await h.fire(input, "input");
+  await h.advance(500);
+  assert.equal(searches().at(-1)?.args.keyword, "精气神");
+});
+
+test("安卓恢复缓存只展示列表，不把旧词填进即时搜索框", async t => {
+  const h = await phone(t, true);
+  h.initializeDiscoveryHeader();
+  await h.tap('[data-tab="search"]');
+  h.store.actions.search.restoreResult({ keyword: "精气神", tids: 3, sortMode: "all", items: songs, page: 1, hasMore: false, savedAt: h.clock() });
+  await h.microtasks();
+  await h.advance(500);
+  assert.equal(h.find<HTMLInputElement>("#header-search-input")!.value, "");
+  assert.equal(h.find("#search-results .track-title")?.textContent, songs[0].title);
+  assert.equal(h.calls.some(call => call.command === "search_videos"), false);
+});
+
+test("安卓主动点击历史词时显示所选关键词，只提交一次完整搜索", async t => {
+  const h = await searchPhone(t);
+  h.store.actions.search.setHistory([{ keyword: "凤凰传奇", searchedAt: h.clock() }]);
+  await h.tap(".search-idle .search-chip .ds-btn");
+  await h.advance(500);
+  assert.equal(h.find<HTMLInputElement>("#header-search-input")!.value, "凤凰传奇");
+  assert.equal(h.store.getState().header.query, "凤凰传奇");
+  assert.equal(h.store.getState().header.open, false);
+  assert.deepEqual(h.calls.filter(call => call.command === "search_videos").map(call => call.args.keyword), ["凤凰传奇"]);
+  h.store.actions.search.setHistory([{ keyword: "凤凰传奇", searchedAt: h.clock() }]);
+  await nextDomEventTurn();
+  h.input.focus();
+  await h.advance(500);
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, 1);
+  assert.doesNotMatch(h.find("#header-search-panel")!.textContent, /暂无匹配结果/);
+  await h.tap(".header-preview-chips button");
+  await h.advance(500);
+  const requests = h.calls.filter(call => call.command === "search_videos");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].args.source, "suggest");
+  assert.equal(requests[1].args.keyword, "凤凰传奇");
+});
+
 test("手机上直接播放 BV 号也会提示展开合集", async t => {
   const h = await phone(t);
   h.reply(async (command, args) => command === "get_video_meta" ? { title: "", desc: "", duration: 1, videos: 1, bgm_name: null, pages: [], collection: { id: 9, title: "合集", total: 3 } } : settingsReply(command, args));

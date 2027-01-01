@@ -14,7 +14,6 @@ let searchMounted = false;
 let scrollSample = { top: 0, width: 0, height: 0 };
 let resizeTrackingStarted = false;
 let searchStorage = Promise.resolve();
-let lastSidebarSearch = -Infinity;
 let searchCooldownTimer: number | null = null;
 
 function stopCooldownTimer(): void {
@@ -28,7 +27,7 @@ function syncCooldownTimer(remaining: number): void {
   if (searchCooldownTimer !== null) return;
   searchCooldownTimer = window.setInterval(() => {
     getSearchActions().tickCooldown();
-    if (getSearchSnapshot().cooldownRemaining <= 0) stopCooldownTimer();
+    getApplicationStore().actions.header.syncCooldown();
   }, 1000);
 }
 
@@ -55,7 +54,7 @@ function getSearchActions() {
     searchMounted = true;
     let previous: ReturnType<typeof getSearchSnapshot> | null = null;
     const render = (state: ReturnType<typeof store.getState>) => {
-      syncCooldownTimer(state.search.cooldownRemaining);
+      syncCooldownTimer(Math.max(state.search.cooldownRemaining, state.header.cooldownRemaining));
       const rendered = renderSearchSnapshot(state.search, previous, { renderRows: () => {} });
       previous = state.search;
       if (rendered) {
@@ -159,15 +158,10 @@ async function clearSavedSearchHistory(restoreOthers?: () => Promise<unknown>): 
   });
 }
 
-function refreshSearchFromSidebar(): void {
-  const now = performance.now();
-  const state = getSearchSnapshot();
-  if (state.searchBusy || now - lastSidebarSearch < 3000) return;
-  lastSidebarSearch = now;
-  if (getSearchActions().showRestrictionNotice()) return;
+function scrollSearchToTop(): void {
+  if (getSearchSnapshot().searchBusy || getSearchActions().showRestrictionNotice()) return;
   searchResults.scrollTop = 0;
   syncSearchScroll();
-  void runSearch();
 }
 
 function syncSearchScroll(): void {
@@ -241,4 +235,4 @@ function onSearchHistoryKey(event: KeyboardEvent): boolean {
   return true;
 }
 
-export { appendSearchDisplay, clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, fillSearchMetadata, getSearchSnapshot, initializeSearchState, loadMoreSearchResults, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, recognizeSearchBv, refreshSearchFromSidebar, renderSearchResults, resetSearchForBv, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchPlaybackBusy, setSearchSort, showSearchHistory, updateMusicTabs };
+export { appendSearchDisplay, clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, fillSearchMetadata, getSearchSnapshot, initializeSearchState, loadMoreSearchResults, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, recognizeSearchBv, scrollSearchToTop, renderSearchResults, resetSearchForBv, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchPlaybackBusy, setSearchSort, showSearchHistory, updateMusicTabs };

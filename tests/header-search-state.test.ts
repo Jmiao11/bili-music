@@ -61,6 +61,61 @@ test("即时搜索防抖，并忽略比当前查询晚返回的结果", async ()
   assert.equal(requests.length, 2);
 });
 
+test("重开即时搜索只读取未过期的缓存，真实空结果与未查询的草稿可区分", async () => {
+  const { actions, requests, advance, read } = setup();
+  actions.query("旧词");
+  advance(450);
+  requests[0].resolve([track(1, "旧曲目")]);
+  await Promise.resolve();
+  actions.close();
+  advance(299_999);
+  actions.open();
+  assert.equal(read().results[0].title, "旧曲目");
+  actions.close();
+  advance(1);
+  actions.open();
+  advance(500);
+  assert.deepEqual(read().results, []);
+  assert.equal(read().hasPreview, false);
+  assert.equal(requests.length, 1);
+  actions.query("旧词", "select");
+  advance(450);
+  requests[1].resolve([]);
+  await Promise.resolve();
+  actions.close();
+  actions.open();
+  assert.equal(read().hasPreview, true);
+  assert.equal(read().results.length, 0);
+  assert.equal(requests.length, 2);
+});
+
+test("重开按共享时钟更新受限提示，冷却结束和普通错误关闭后不再显示过期错误", async () => {
+  const { actions, requests, advance, read } = setup();
+  actions.query("凤凰传奇");
+  advance(450);
+  requests[0].reject("SEARCH_TEMPORARILY_RESTRICTED:30");
+  await Promise.resolve();
+  actions.close();
+  advance(20_000);
+  actions.open();
+  assert.match(read().error, /10 秒/);
+  actions.close();
+  advance(10_000);
+  actions.open();
+  assert.equal(read().error, "");
+  advance(500);
+  assert.equal(requests.length, 1);
+  actions.query("凤凰传奇", "select");
+  advance(450);
+  requests[1].reject("网络失败");
+  await Promise.resolve();
+  assert.match(read().error, /即时搜索失败/);
+  actions.close();
+  actions.open();
+  assert.equal(read().error, "");
+  assert.equal(read().hasPreview, false);
+});
+
 test("关闭浮层使未完成的查询失效，BV 输入直接走播放入口", async () => {
   const { actions, requests, advance, read } = setup();
   actions.query("普通搜索");

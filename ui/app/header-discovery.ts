@@ -75,6 +75,7 @@ function inputKey(event: KeyboardEvent): void {
         // 手机键盘上的「搜索」看完整结果，不直接播放第一首。
         if (isMobile()) keywordSearch();
         else if (rows.length) play(rows, Math.max(0, header.selected));
+        else if (header.query.trim() && !header.hasPreview && !header.loading) headerActions().query(header.query, "select");
       }
       break;
     }
@@ -177,13 +178,20 @@ function initializeDiscoveryHeader(): void {
   signals(current.getState());
 }
 
+function applyKeyword(value: string, mode: "select" | "draft"): void {
+  headerActions().query(value, mode);
+  draft?.write(store().getState().header.query);
+}
+
 const headerCallbacks = Object.freeze({
   open: () => headerActions().open(),
   query: (value: string) => headerActions().query(value),
   bindDraft: (port: HeaderDraft | null) => { draft = port; },
+  setMobileDraft: (keyword: string) => {
+    if (isMobile()) applyKeyword(keyword, "draft");
+  },
   useKeyword: (value: string) => {
-    headerActions().query(value);
-    draft?.write(store().getState().header.query);
+    applyKeyword(value, "select");
     panelInput()?.focus();
   },
   playBv,

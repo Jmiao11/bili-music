@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { watch } from "vue";
 import SearchSuggestions from "./SearchSuggestions.vue";
 import Icon from "../../../app/components/Icon.vue";
 import DsButton from "../../../shared/DsButton.vue";
@@ -18,8 +17,7 @@ const props = defineProps<{
   library: ApplicationSnapshot["library"];
   hot: ApplicationSnapshot["home"]["ranking"];
   callbacks: typeof headerCallbacks;
-  /** 手机搜索页传入完整搜索的关键词，收起面板后输入框里显示它。 */
-  keyword?: string;
+  mobile?: boolean;
 }>();
 const tabs: { id: SearchTab; label: string }[] = [
   { id: "all", label: "综合" }, { id: "songs", label: "单曲" }, { id: "artists", label: "UP主" },
@@ -64,7 +62,6 @@ function playlistCover(list: ApplicationSnapshot["library"]["playlists"][number]
 }
 
 let boundInput: HTMLInputElement | null = null;
-watch(() => [props.keyword, props.model.open], () => { if (props.keyword && !props.model.open && boundInput) boundInput.value = props.keyword; }, { flush: "post" });
 function bindDraft(input: HTMLInputElement | null): void {
   if (boundInput === input) return;
   boundInput = input;
@@ -94,7 +91,7 @@ function onInput(event: InputEvent | CompositionEvent): void {
         autocomplete="off" @focus="callbacks.open" @click="callbacks.open" @input="onInput" @compositionend="onInput" />
       <DsIconButton v-if="model.query" size="sm" class="header-search-clear" icon="clear" label="清空关键词" @click="callbacks.useKeyword('')" />
     </form>
-    <DsButton v-if="keyword !== undefined && model.open" variant="quiet" class="header-search-cancel" @click="callbacks.close">取消</DsButton>
+    <DsButton v-if="mobile && model.open" variant="quiet" class="header-search-cancel" @click="callbacks.close">取消</DsButton>
     <template v-if="model.open">
       <section id="header-search-panel" class="header-search-panel ds-popover" aria-label="即时搜索">
         <SearchSuggestions v-if="!hasQuery()" :history="history" :hot="hot"
@@ -110,6 +107,9 @@ function onInput(event: InputEvent | CompositionEvent): void {
           <p v-else-if="model.error" class="header-preview-empty" role="status">{{ model.error }}</p>
           <div v-else-if="isBvId(model.query.trim())" class="header-preview-section header-preview-bv">
             <p>这是一个 BV 号，可以直接播放</p><DsButton variant="solid" @click="callbacks.playBv"><Icon name="play" />播放</DsButton>
+          </div>
+          <div v-else-if="!model.hasPreview" class="header-preview-section">
+            <DsButton variant="quiet" @click="callbacks.useKeyword(model.query)">查看即时结果</DsButton>
           </div>
           <template v-else>
             <div v-if="model.tab === 'all' && model.results.length" class="header-preview-section">
@@ -183,7 +183,7 @@ function onInput(event: InputEvent | CompositionEvent): void {
           </template>
           <footer class="header-preview-footer">
             <div v-if="history.length" class="header-preview-chips"><span>最近搜索</span><button v-for="item in history.slice(0,4)" :key="item.keyword" type="button" @click="callbacks.useKeyword(item.keyword)">{{ item.keyword }}</button></div>
-            <span class="header-preview-keys">↑↓ 选择 · ↵ 播放 · Esc 关闭</span>
+            <span class="header-preview-keys">{{ model.hasPreview || isBvId(model.query.trim()) ? "↑↓ 选择 · ↵ 播放" : "↵ 搜索" }} · Esc 关闭</span>
             <span v-if="model.selected >= 0" class="sr-only" role="status">{{ model.selected < songs().length ? displaySongTitle(songTitle(songs()[model.selected])) : '' }}</span>
           </footer>
         </template>

@@ -9,7 +9,7 @@ import { focusLibraryFilter, installLibraryFilter } from "../features/tracks/roo
 import { clearTrackSelection, installTrackSelection, readTrackSelection } from "../features/tracks/track-selection.ts";
 import { readApplicationStore } from "../store/application-store.ts";
 import {finishPagesTransition} from "../features/pages/pages-view.ts";
-import { isAndroid, isTouch } from "../platform/viewport.ts";
+import { isAndroid, isMobile, isTouch } from "../platform/viewport.ts";
 import { closeTopLayer, initializeMobileRoutes } from "./mobile-routes.ts";
 import { installPageCallbacks, pageCallbacks } from "./root-controls.ts";
 import { installSettingsCallbacks, installSyncCompletedCallback } from "../features/settings/root-settings.ts";
@@ -30,7 +30,7 @@ import { keepFocusInPagesModal } from "../features/pages/pages-view.ts";
 import { finishLibraryModalTransition, keepFocusInLibraryModal } from "../features/library/library-view.ts";
 import { cancelLibraryFilterDrag, choosePlaylistAndAdd, choosePlaylistAndAddBatch, choosePlaylistAndAddCollection, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, importFavoritePlaylist, loadLibrary, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, renameSelectedPlaylist, toggleFavorite, toggleFavoriteCollection } from "../features/library/library-ui.ts";
 import { changeDisabledPages, closePagesModal, getPagesSnapshot, openCurrentPagesModal } from "../features/pages/video-pages.ts";
-import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, refreshSearchFromSidebar, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
+import { clearSavedSearchHistory, closeSearchHistory, closeSearchHistoryFromOutside, deleteSearchHistory, enterSearchView, getSearchSnapshot, initializeSearchState, onSearchFilterKey, onSearchHistoryKey, onSearchScroll, readLastSearchKeyword, scrollSearchToTop, retryLoadMoreSearchResults, runSearch, selectSearchHistory, setSearchDivision, setSearchSort, showSearchHistory, updateMusicTabs } from "../features/search/search.ts";
 import { moveQueueEntry, advancePageWithinCurrentBv, analyzeCurrentTrackAtThreshold, clearPendingResume, currentPlayableTrack, currentVideoPage, emitCurrentTrackChanged, ensurePlaybackStateSaved, getQueueSnapshot, getRequestSnapshot, getSessionSnapshot, handleAudioRecoveryError, initPastedBvPages, initPlaybackAudioIdentity, initPlaybackModes, initPlaybackPersistenceAndCache, initPlaybackRecord, initPlaybackResume, initPlaybackSearch, playNext, restorePlaybackState, savePlaybackState, savePlaybackStateOnUnload, updateQueueUi } from "../features/playback/playback-core.ts";
 import { getPlaybackCommands, isLoudnessEnabled, openSettings, setActiveView } from "../features/settings/appearance.ts";
 const startupIntro = captureIntroStartup();
@@ -172,6 +172,13 @@ function openDiscoverSearch(keyword: string, tids = DEFAULT_MUSIC_TIDS): void {
   void runSearch({ userKeyword: draft, recordHistory: true });
 }
 
+function searchAfterFilterChange(): void {
+  const { header } = getApplicationStore().getState();
+  // 手机只在主动筛选时提交可见草稿。此前完整搜索的关键词仍供原列表翻页。
+  if (isMobile() && header.ready) writeSearchDraft(header.query);
+  void runSearch();
+}
+
 let folderScroll = 0;
 let folderTrigger: HTMLElement | null = null;
 function browseFolders(): void {
@@ -307,20 +314,24 @@ installPageCallbacks({
   },
 });
 installPageCallbacks({
-  showSearchHistory, closeSearchHistory: closeSearchHistoryFromOutside, selectSearchHistory, deleteSearchHistory,
+  showSearchHistory, closeSearchHistory: closeSearchHistoryFromOutside, deleteSearchHistory,
+  selectSearchHistory: keyword => {
+    headerCallbacks.setMobileDraft(keyword);
+    selectSearchHistory(keyword);
+  },
   clearSearchHistory: () => { void clearSavedSearchHistory(); },
-  refreshSearch: refreshSearchFromSidebar,
+  scrollSearchToTop,
   retrySearch: retryLoadMoreSearchResults,
   division: value => {
     const tids = Number(value) || DEFAULT_MUSIC_TIDS;
     if (getSearchSnapshot().tids === tids) return;
     setSearchDivision(tids);
-    runSearch({ userKeyword: readSearchDraft().trim(), recordHistory: false });
+    searchAfterFilterChange();
   },
   sort: mode => {
     if (getSearchSnapshot().sortMode === mode) return;
     setSearchSort(mode);
-    runSearch({ userKeyword: readSearchDraft().trim(), recordHistory: false });
+    searchAfterFilterChange();
   },
   searchWithAccount: () => { void runSearch({ account: true }); },
 });
