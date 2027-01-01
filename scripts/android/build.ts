@@ -1,7 +1,8 @@
 // 打安卓安装包：前端 → Rust 动态库 → Gradle。
 // 不用 `cargo tauri android build`：它在 Windows 上要建符号链接，没开开发者模式就会失败。
-// 用法：npm run build:android [-- --emulator] [--debuggable] [--dev] [--update-test]
+// 用法：npm run build:android [-- --emulator] [--debuggable] [--dev] [--update-test] [--preview]
 //   默认 arm64 真机包，未配置正式密钥时用测试签名；--emulator 换成 x86_64 模拟器。
+//   --preview 换成单独的包名和名称，可以和正式版装在一起，用来手测。
 //   --debuggable 出调试包：Rust 用调试编译，改一点只重编一点；可以用 adb run-as 和 chrome://inspect。
 //   --dev 是调试包加电脑上的 Vite 页面：装好后经 adb reverse 加载，改前端立即生效。Ctrl+C 结束。
 import { execFileSync, spawn } from "node:child_process";
@@ -10,7 +11,7 @@ import path from "node:path";
 import { checkAndroidInputs, writeAndroidVersion } from "./inputs.ts";
 
 const root = path.join(import.meta.dirname, "../.."), project = path.join(root, "src-tauri/gen/android"), windows = process.platform === "win32";
-const known = ["--emulator", "--debuggable", "--dev", "--update-test"], unknown = process.argv.slice(2).filter(argument => !known.includes(argument));
+const known = ["--emulator", "--debuggable", "--dev", "--update-test", "--preview"], unknown = process.argv.slice(2).filter(argument => !known.includes(argument));
 if (unknown.length) throw new Error(`不认识的参数：${unknown.join(" ")}`);
 const [target, abi] = process.argv.includes("--emulator") ? ["x86_64-linux-android", "x86_64"] : ["aarch64-linux-android", "arm64-v8a"];
 const dev = process.argv.includes("--dev"), debug = dev || process.argv.includes("--debuggable"), variant = debug ? "debug" : "release";
@@ -46,7 +47,7 @@ const libraries = path.join(project, "app/src/main/jniLibs");
 fs.rmSync(libraries, { recursive: true, force: true });
 fs.mkdirSync(path.join(libraries, abi), { recursive: true });
 fs.copyFileSync(path.join(process.env.CARGO_TARGET_DIR ?? path.join(root, "target"), target, variant, "libbili_music_lib.so"), path.join(libraries, abi, "libbili_music_lib.so"));
-run(path.join(project, windows ? "gradlew.bat" : "gradlew"), [variant === "debug" ? "assembleDebug" : "assembleRelease", `-PupdateTest=${updateTest}`], project);
+run(path.join(project, windows ? "gradlew.bat" : "gradlew"), [variant === "debug" ? "assembleDebug" : "assembleRelease", `-PupdateTest=${updateTest}`, `-Ppreview=${process.argv.includes("--preview")}`], project);
 const output = path.join(project, `build/app/outputs/apk/${variant}`);
 const metadata = JSON.parse(fs.readFileSync(path.join(output, "output-metadata.json"), "utf8"));
 const apk = path.join(output, metadata.elements[0].outputFile);

@@ -50,7 +50,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 - [检查更新](design/updates.md#安卓安装与升级)沿用首页提示和「设置 → 关于」。Rust 下载到私有缓存，`UpdateApk` 核对 APK，`SystemPlugin` 处理安装授权，系统安装界面由用户确认。
 - **同步**：仅界面进程运行 [WebDAV 同步](design/sync.md)，先归并播放日志。
 - **方向与刷新率**：创建 WebView 前按窗口尺寸决定方向，平板跟随系统，手机通常竖屏，播放页全屏时允许旋转。分屏时交给系统，退出分屏再按全屏状态恢复。窗口挂载时请求当前分辨率支持的最高刷新率，最终由系统决定。
-- **打包**：`npm run build:android` 出 arm64 包，加 `-- --emulator` 出模拟器包，加 `-- --debuggable` 可以调试。先执行 `npm ci`，安装 Android SDK 37、NDK 和 JDK 17 以上版本，设置 `ANDROID_HOME`、`NDK_HOME` 和 `JAVA_HOME`。按目标运行 `rustup target add aarch64-linux-android` 或 `rustup target add x86_64-linux-android`。
+- **打包**：`npm run build:android` 出 arm64 包，加 `-- --emulator` 出模拟器包，加 `-- --debuggable` 可以调试，加 `-- --preview` 换成单独的包名，能和正式版装在一起手测。先执行 `npm ci`，安装 Android SDK 37、NDK 和 JDK 17 以上版本，设置 `ANDROID_HOME`、`NDK_HOME` 和 `JAVA_HOME`。按目标运行 `rustup target add aarch64-linux-android` 或 `rustup target add x86_64-linux-android`。
 - 每次打包根据 `src-tauri/tauri.conf.json` 的 version 生成 `app/tauri.properties`。versionName 沿用原版本号，versionCode 按主版本 × 1,000,000 + 次版本 × 1,000 + 修订号计算。缺失时 Gradle 会停止构建。
 - Cargo 成功后先检查 Kotlin、Gradle、版本和混淆保留规则，再替换动态库。换目录共用缓存时，若提示缺文件，请为当前工作目录设置独立的新空 `CARGO_TARGET_DIR` 后重跑。缺少 `app/proguard-tauri.pro` 时 R8 会移除启动所需的 `getPluginManager`。
 
