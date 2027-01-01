@@ -36,9 +36,6 @@ jobs:
       MACOS_IN_APP_UPDATE: "true"
       BILI_UPDATE_TEST_RELEASE: http://127.0.0.1:18371/release
       BILI_UPDATE_TEST_DOWNLOADS: http://127.0.0.1:18371
-      # 这里验证打包、签名和更新流程，不验证性能，不必做发布级优化。正式包仍由 Release 工作流按默认配置构建。
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
