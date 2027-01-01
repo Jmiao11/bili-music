@@ -82,7 +82,7 @@ macOS 首次打开会被系统拦下，处理方法见[常见问题](#常见问�
 
 **歌词**
 
-- 从 LRCLIB 和落月 API 自动匹配，同时查询视频字幕。歌名、歌手和版本对得上才采用，拿不准时优先显示可用的字幕
+- 从 QQ 音乐、网易云音乐和 LRCLIB 自动匹配，优先选分句清楚、带逐字时间的版本，同时查询视频字幕。歌名、歌手和版本对得上才采用，拿不准时优先显示可用的字幕
 - 用字幕校准歌词时间，也可以手动微调、换歌词或重新搜索
 - 中文歌词、字幕和译文默认显示简体，手选繁体字幕可保留繁体。外语歌可同时显示原文和中文，来源提供逐字时间时逐字高亮
 
@@ -278,7 +278,7 @@ Android 构建见[后端架构](docs/backend-architecture.md#安卓)。更多文
 ## 致谢
 
 - [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)：接口整理参考
-- [落月 API](https://doc.vkeys.cn/)、[LRCLIB](https://lrclib.net/)：歌词数据
+- QQ 音乐、网易云音乐、[落月 API](https://doc.vkeys.cn/)、[LRCLIB](https://lrclib.net/)：歌词数据
 - [Tauri](https://tauri.app/)、[Vue](https://vuejs.org/)、[Symphonia](https://github.com/pdeljanov/Symphonia)、[Media3](https://github.com/androidx/media)、[Lucide](https://lucide.dev/)
 
 ## 许可与声明

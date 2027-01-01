@@ -34,7 +34,7 @@ test("v1.1.0 local preferences restore unchanged and newer settings use defaults
     quality: state.audioQuality, collection: state.collection,
   }, { theme: "image", accent: "cyan", blur: 30, dim: 70, quality: "192k", collection: { order: "sequential", limit: 3 } });
   assert.equal("playbackProgressMode" in state, false);
-  assert.deepEqual(state.lyrics, { vkeys: true, lrclib: true, autoAi: false, autoAlign: true });
+  assert.deepEqual(state.lyrics, { vkeys: true, lrclib: true, netease: true, autoAi: false, autoAlign: true });
 
   let playback: PlaybackSettingsSnapshot = initialPlaybackSettingsState();
   createPlaybackSettingsActions(() => playback, next => { playback = next; }).setUserVolume(read("volume"));

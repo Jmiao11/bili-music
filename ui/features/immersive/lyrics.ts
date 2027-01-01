@@ -9,7 +9,7 @@ import { getPlaybackCommands } from "../settings/appearance.ts";
 import { calibrationOffsetMsForLine, createLyricClock, lyricDisplayTime, seekTimeForLyricLine } from "./lyric-clock.ts";
 import { publishLyricFrame, resetLyricFrame } from "./lyric-frame.ts";
 import {
-  activeLineIndexAt, buildLineWordRanges, computeWordProgress, detectLyricSource, formatCandidateDuration,
+  activeLineIndexAt, buildLineWordRanges, computeWordProgress, detectLyricSource, lyricSourceLabel, formatCandidateDuration,
   formatLyricsSearchKeyword, isWordSyncReliable, mergeLyricsCandidates,
   resolveEffectiveMatchInfo, splitPlainLyrics, type TimedWordRange,
 } from "./lyric-timeline.ts";
@@ -35,6 +35,7 @@ function lyricsOptions(state: ApplicationSnapshot, bvid: string, cid: number, us
   return {
     vkeys: state.settings.lyrics.vkeys,
     lrclib: state.settings.lyrics.lrclib,
+    netease: state.settings.lyrics.netease,
     autoAi: state.home.aiHasKey === true && state.settings.lyrics.autoAi,
     useAi,
     ...(more ? { more } : {}),
@@ -143,7 +144,7 @@ function prepareNextLyrics(invoke: CommandInvoke, state: ApplicationSnapshot, st
     prepared = item;
     if (!saved || saved === "music") {
       const suggested = state.home.recommendations.find(entry => entry.bvid === bvid);
-      const options = { vkeys: settings.lyrics.vkeys, lrclib: settings.lyrics.lrclib, autoAi: false, useAi: false, title,
+      const options = { vkeys: settings.lyrics.vkeys, lrclib: settings.lyrics.lrclib, netease: settings.lyrics.netease, autoAi: false, useAi: false, title,
         ...(musicMetadata ? { musicMetadata } : {}),
         ...(suggested?.title ? { recommendation: { title: normalizeDisplayTitle(suggested.title).trim(), artist: "" } } : {}),
         part: "", duration: Math.round(duration || durationSeconds) };
@@ -326,7 +327,7 @@ function initializeLyrics() {
 
   function labelMusic() {
     const hasMusic = Boolean(music.length || plain.length), source = matchInfo?.source;
-    const platform = source === "vkeys" ? "QQ 音乐" : source === "lrclib" ? "LRCLIB" : source === "import" ? "导入" : "歌词";
+    const platform = lyricSourceLabel(detectLyricSource("", source)) || "歌词";
     const sync = plain.length ? (model().status === "untimed" ? "全文" : "纯文本") : matchInfo?.sync === "word" ? "逐字" : "逐行";
     display.subtitles({ musicLabel: hasMusic ? platform + " · " + sync : "", versionScale,
       ...(model().subtitles.active ? {} : { selected: hasMusic ? "music" : "" }) });
@@ -598,31 +599,34 @@ function initializeLyrics() {
     else glideLines(host, top, step);
   }
 
+  let glides: Animation[] = [];
   function cancelGlides() {
-    for (const element of lineElements) for (const running of element.getAnimations?.() ?? []) if (running.id === "lyric-glide") running.cancel();
+    for (const glide of glides) glide.cancel();
+    glides = [];
   }
 
   // 滚动位置一步到位，每行再从原来的位置各自滑过来：越靠后出发越晚；中途换句从当前位置接着走。
+  // 先把位置读完，再统一改动画。一行读一行写会让浏览器给每一行都重算一次样式，换句时掉帧。
   function glideLines(host: HTMLElement, top: number, step: number) {
     const height = host.clientHeight;
     const before = host.scrollTop;
     const near = lineElements.map((element, index) => ({ element, index }))
-      .filter(({ element }) => element.offsetTop < Math.max(top, before) + height * 1.2 && element.offsetTop + element.offsetHeight > Math.min(top, before) - height * .2);
-    const offsets = near.map(({ element }) => Number.parseFloat(getComputedStyle(element).translate.split(" ")[1] ?? "") || 0);
-    host.scrollTo({ top, behavior: "auto" });
-    const moved = host.scrollTop - before;
-    if (Math.abs(moved) > height * 1.2) { cancelGlides(); return; }
+      .filter(({ element }) => element.offsetTop < Math.max(top, before) + height * 1.2 && element.offsetTop + element.offsetHeight > Math.min(top, before) - height * .2)
+      .map(line => ({ ...line, from: Number.parseFloat(getComputedStyle(line.element).translate.split(" ")[1] ?? "") || 0 }));
     const spring = Math.abs(step) > 3 ? "smooth" : "lyric";
     const tokens = getComputedStyle(document.documentElement);
     const duration = Number.parseFloat(tokens.getPropertyValue(`--ds-spring-${spring}-t`)) || 600;
     const easing = tokens.getPropertyValue(`--ds-spring-${spring}`).trim() || "ease-out";
-    near.forEach(({ element, index }, order) => {
-      const from = moved + offsets[order];
-      for (const running of element.getAnimations()) if (running.id === "lyric-glide") running.cancel();
-      if (Math.abs(from) < .5) return;
+    host.scrollTo({ top, behavior: "auto" });
+    const moved = host.scrollTop - before;
+    cancelGlides();
+    if (Math.abs(moved) > height * 1.2) return;
+    for (const { element, index, from } of near) {
+      const distance = moved + from;
+      if (Math.abs(distance) < .5) continue;
       const delay = spring === "smooth" ? 0 : Math.max(0, Math.min(8, index - Math.max(0, lastActiveIndex) + 2)) * 30;
-      element.animate([{ translate: `0 ${from}px` }, { translate: "0 0" }], { id: "lyric-glide", duration, easing, delay, fill: "backwards" });
-    });
+      glides.push(element.animate([{ translate: `0 ${distance}px` }, { translate: "0 0" }], { duration, easing, delay, fill: "backwards" }));
+    }
   }
 
   function clearScrolling() {
@@ -1713,7 +1717,7 @@ function initializeLyrics() {
         if (subtitles) resetAutomatic();
         startSubtitles();
       }
-      if (previous.vkeys !== lastSources.vkeys || previous.lrclib !== lastSources.lrclib || previous.autoAi !== lastSources.autoAi) {
+      if (previous.vkeys !== lastSources.vkeys || previous.lrclib !== lastSources.lrclib || previous.netease !== lastSources.netease || previous.autoAi !== lastSources.autoAi) {
         silent = false;
         ++lyricsRequestVersion;
         loadedTrackKey = "";

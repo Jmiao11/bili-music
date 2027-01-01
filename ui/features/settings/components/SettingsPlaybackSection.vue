@@ -125,8 +125,11 @@ const shuffleLimitOptions = [
     <section v-if="surfaceVisible" class="settings-group">
       <h3 class="settings-group-title ds-label">歌词来源</h3>
       <div class="settings-card">
-        <DsSettingRow v-sync title="vkeys（非官方来源）" label-for="lyrics-vkeys-toggle" title-id="lyrics-vkeys-label" description="搜索曲目并获取同步歌词。" description-id="lyrics-vkeys-note">
+        <DsSettingRow v-sync title="QQ 音乐（非官方接口）" label-for="lyrics-vkeys-toggle" title-id="lyrics-vkeys-label" description="中文歌词最全，分句准确。" description-id="lyrics-vkeys-note">
           <DsSwitch id="lyrics-vkeys-toggle" aria-labelledby="lyrics-vkeys-label" aria-describedby="lyrics-vkeys-note" :checked="state.lyrics.vkeys" :onChange="checked => callbacks.lyricsSource('vkeys', checked)" />
+        </DsSettingRow>
+        <DsSettingRow v-sync title="网易云音乐（非官方接口）" label-for="lyrics-netease-toggle" title-id="lyrics-netease-label" description="部分歌曲有逐字歌词。" description-id="lyrics-netease-note">
+          <DsSwitch id="lyrics-netease-toggle" aria-labelledby="lyrics-netease-label" aria-describedby="lyrics-netease-note" :checked="state.lyrics.netease" :onChange="checked => callbacks.lyricsSource('netease', checked)" />
         </DsSettingRow>
         <DsSettingRow v-sync title="LRCLIB" label-for="lyrics-lrclib-toggle" title-id="lyrics-lrclib-label" description="从 LRCLIB 开放歌词库搜索并获取歌词。" description-id="lyrics-lrclib-note">
           <DsSwitch id="lyrics-lrclib-toggle" aria-labelledby="lyrics-lrclib-label" aria-describedby="lyrics-lrclib-note" :checked="state.lyrics.lrclib" :onChange="checked => callbacks.lyricsSource('lrclib', checked)" />

@@ -24,7 +24,10 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   --imm-v: 0;
   --imm-in: clamp(0, calc((var(--imm-v) - .48) / .52), 1);
   --imm-in-late: clamp(0, calc((var(--imm-v) - .66) / .34), 1);
-  --lyric-size: 26px;
+  /* 窗口越大字越大，一屏的句数大致不变。 */
+  --lyric-size: clamp(26px, min(1.25vw + 10px, 3.8vh), 40px);
+  /* 每句上下各留这么多。用 em，跟着字号走。 */
+  --lyric-gap: .62em;
   position: fixed;
   z-index: var(--z-immersive);
   inset: 0;
@@ -200,35 +203,47 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   }
   & .lyrics-lines::-webkit-scrollbar { display: none; }
   & .immersive-lyrics:not(.has-lyrics) .lyrics-lines { display: none; }
+  /* 句与句的间隔明显大于折行的行距，折成两行的一句看起来仍是一句。 */
   & .lyrics-line {
     margin: 0;
-    padding: 11px 0;
+    padding: var(--lyric-gap) 0;
     border-radius: var(--ds-radius-sm);
     font-size: var(--lyric-size);
     font-weight: var(--ds-weight-700);
-    line-height: 1.35;
-    letter-spacing: -.005em;
-    opacity: .6;
+    line-height: 1.34;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    opacity: .5;
     transform: scale(.9);
     transform-origin: 0 50%;
     transition: transform var(--ds-spring-lyric-t) var(--ds-spring-lyric), opacity var(--ds-t-slow) var(--ds-ease);
   }
-  & .lyrics-line[data-distance="1"] { opacity: .74; }
-  & .lyrics-line[data-distance="2"] { opacity: .66; }
+  /* 接下来要唱的比唱过的亮一些。 */
+  & .lyrics-line[data-distance="2"] { opacity: .56; }
+  & .lyrics-line[data-distance="1"] { opacity: .64; }
+  & .lyrics-line.is-past { opacity: .42; }
+  & .lyrics-line.is-past[data-distance="1"] { opacity: .52; }
+  & .lyrics-line.is-stanza { margin-top: 1em; }
+  /* 歌名、词曲和制作名单缩成小字，不和歌词抢位置。 */
+  /* stylelint-disable-next-line ds/font-size -- 跟随歌词行的字号 */
+  & .lyrics-line.is-credit { padding-block: .3em; font-size: calc(var(--lyric-size) * .6); font-weight: var(--ds-weight-500); line-height: 1.5; }
+  & .lyrics-line.is-credit + .is-stanza { margin-top: 1.2em; }
   & .lyrics-line.is-active { opacity: 1; transform: none; }
   & .lyrics-line.is-interactive { cursor: pointer; }
   & .lyrics-line.is-interactive:not(.is-active):hover { opacity: .88; }
   /* 触控板的惯性还没停：不让它滚，程序仍能定位。 */
   & .lyrics-lines.is-momentum-held { overflow: hidden; }
-  & .lyrics-lines.is-user-scrolling .lyrics-line:not(.is-active) { opacity: .74; }
+  & .lyrics-lines.is-user-scrolling .lyrics-line:not(.is-active) { opacity: .76; }
   & .lyrics-lines.is-tap-calibrating .lyrics-line { opacity: .95; cursor: crosshair; }
   & .lyrics-lines.is-tap-calibrating .lyrics-line:hover { color: var(--ds-ink); }
   & .lyrics-lines.mode-full { padding-block: 10cqh 14cqh; }
   & .lyrics-lines.mode-full .lyrics-line { padding-block: var(--ds-space-1); opacity: .9; font-size: var(--ds-font-section); font-weight: var(--ds-weight-500); line-height: 1.6; transform: none; }
   & .lyrics-line-text { display: block; }
+  /* 短句和词各成一块：先在短句之间换行，一句放不下再在词之间换，几行长短相近。 */
+  & :is(.lyric-phrase, .lyric-unit) { display: inline-block; white-space: pre-wrap; }
   & .lyrics-line-text.lyrics-line-words { display: inline; }
   /* stylelint-disable-next-line ds/font-size -- 翻译跟随歌词行的字号 */
-  & .lyrics-line-translation { display: block; margin-top: 2px; font-size: .62em; font-weight: var(--ds-weight-500); line-height: 1.4; opacity: .86; }
+  & .lyrics-line-translation { display: block; margin-top: .3em; font-size: .6em; font-weight: var(--ds-weight-500); line-height: 1.4; opacity: .86; }
   & .lyric-word {
     display: inline-block;
     white-space: pre-wrap;
@@ -436,7 +451,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
       --room-h: calc(100vh - 48px - 122px);
       --stage-w: min(var(--room-w), calc(var(--room-h) * 1.78));
       --stage-h: var(--room-h);
-      --lyric-size: 21px;
+      --lyric-size: clamp(20px, 1.5vw, 27px);
       &.is-centered-mode { --room-w: calc(100vw - 2 * var(--edge)); }
       & .immersive-content { inset: 0; }
       & .immersive-stage {
@@ -485,12 +500,13 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     /* 没有视频：封面在左，大字歌词在右。 */
     & .is-centered .lyrics-pane, & .lyrics-pane { position: fixed; z-index: var(--ds-z-content); inset: 11vh 6vw 13vh 54vw; width: auto; opacity: 1 !important; transform: none !important; visibility: visible !important; }
     --lyric-size: clamp(26px, 2.5vw, 50px);
-    & .lyrics-line { padding-block: .42em; }
+    --lyric-gap: .56em;
     & .lyrics-lines { padding-inline-end: 0; }
 
     /* 有视频：左下角两行大字，正在唱的在上，下一句淡淡地跟着；唱过的往上散去。 */
     &.has-video {
       --lyric-size: clamp(26px, 2.7vw, 54px);
+      --lyric-gap: .3em;
       & .lyrics-pane {
         --ds-text: var(--ds-on-cover-light);
         --ds-text-3: var(--ds-on-cover-light-2);
@@ -501,7 +517,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
         text-shadow: 0 1px 2px var(--ds-scrim), 0 3px 22px var(--ds-scrim-strong);
       }
       & .lyrics-lines { --edge: linear-gradient(transparent, var(--ds-thumb) 18%, var(--ds-thumb) 94%, transparent); }
-      & .lyrics-line { padding-block: .3em; opacity: 0; transform: scale(.62); }
+      & .lyrics-line { margin-top: 0; opacity: 0; transform: scale(.62); }
       & .lyrics-line.is-active { opacity: 1; transform: none; }
       & .lyrics-line.is-active + .lyrics-line { opacity: .62; }
       & .lyrics-line:not(.is-active) .lyrics-line-translation { opacity: 0; }
@@ -585,6 +601,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
      展开、收起和歌词展开由 ImmersivePlayer 直接写 transform、opacity 和 clip-path，这里只写停稳后的位置 ---- */
   @media (max-width: 760px) {
     --lyric-size: calc(var(--ds-font-lyric) * var(--cap, 1));
+    --lyric-gap: .5em;
     --keys: 100px;
     --imm-v: 1;
     /* 标题、进度、按键、底部一排和留白以外的高度都给封面和歌词。 */
@@ -660,7 +677,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     /* 歌词展开后占满标题和进度条之间。 */
     & .lyrics-pane { position: absolute; inset: calc(var(--safe-top) + 28px + 6px + 56px + var(--ds-space-3)) var(--ds-space-6) var(--foot); gap: 0; visibility: hidden; }
     & .lyrics-lines { --edge: linear-gradient(transparent, var(--ds-thumb) 9%, var(--ds-thumb) 84%, transparent); padding: 30cqh 0 60cqh; touch-action: pan-y; overscroll-behavior: contain; }
-    & .lyrics-line { padding-block: 10px; line-height: 1.3; transform: scale(.94); }
+    & .lyrics-line { transform: scale(.94); }
     & .lyrics-resume-follow { right: 0; }
     & .lyrics-controls { margin: 0; padding: 0; }
     & .lyrics-toolbar-row { gap: var(--ds-space-1); overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; }

@@ -228,7 +228,7 @@ test("pending best candidate, duplicate recording merge, preview-then-confirm an
   // 同录音跨来源候选合并：3 条合并为 2 条，首条汇聚 vkeys + LRCLIB 与 Live 版本标签
   const merged = h.store.getState().lyricsDisplay.mergedCandidates;
   assert.equal(merged.length, 2);
-  assert.deepEqual(merged[0].sourceLabels, ["vkeys", "LRCLIB"]);
+  assert.deepEqual(merged[0].sourceLabels, ["QQ 音乐", "LRCLIB"]);
   assert.deepEqual(merged[0].versionTags, ["Live"]);
 
   // 没把握又没字幕：只有一行入口，进「匹配」后预览 -> 确认绑定（仅 1 次 get_lyrics_by_id）

@@ -55,8 +55,20 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 | `timelineSource` | `original` 原始，`version` 版本倍率，`subtitle` 字幕自动校准，`manual` 手动。解析歌词先返回未叠加字幕修正的时间轴，成功校准后更新显示模型。旧响应缺少本字段时兼容原有手动标志及非零偏移。 |
 | `userCalibrated`、`originalTiming` | 前者表示手动偏移（包括 0），后者表示锁定未校准的版本时间轴。两者默认 false，任一为真都禁止自动校准。 |
 | `versionTags` | 版本标签数组，如 `live`、`cover`、`aiCover`、`speedChanged`、`korean`、`english`、`mv`，默认空数组。 |
-| `source` | 歌词来源为开放字符串，支持 `vkeys`、`lrclib`、`import` 和后续新增来源。未知时为 null。备份恢复沿用原绑定来源。 |
+| `source` | 歌词来源为开放字符串，支持 `vkeys`（QQ 音乐，名字沿用最早的转发服务）、`lrclib`、`netease`、`import` 和后续新增来源。未知时为 null。备份恢复沿用原绑定来源。 |
 | `evidence` | 依据数组可包含 `platformMetadata`、`title`、`lexicon`、`ai`、`manualBinding`，默认空数组。 |
+
+歌词来源同时查询：
+
+- **QQ 音乐**：直接查公开接口，搜索被限流时换另一个较慢的搜索接口。落月 API 转发同样的数据，编号相同，多出逐字时间。能连上时等它最多 1 秒，连不上就歇 30 分钟，期间只用直连。QQ 音乐自己的逐字歌词是加密的，不解密。
+- **网易云音乐**：部分歌有逐字时间。翻唱很多，不参与裸曲名的歧义判断。它拒绝请求时不影响其他来源。
+- **LRCLIB**：先到时多等 1 秒，看其他来源是否也到了。
+
+同一首歌有多份歌词时，依次比较分句是否正常、有没有逐字时间、有没有译文，都一样时 LRCLIB 排在最后。
+
+有的歌词把几句写在一行。解析时按短句拆开：中文和日文在空格处断，每段不超过 16 个字，长短尽量均匀。有逐字时间就用真实时间，没有就按字数估算。五分之一以上的行要拆时，这份歌词算分句不正常。以前自动选到的这种歌词仍先显示，再在后台换成更好的。英文、韩文、带译文的行和制作名单不拆。
+
+逐字歌词的空格按演唱的停顿加，常把词拆开，有的还把几句并成一行。同时有逐行歌词时，分句、空格和标点都用逐行的，只取逐字的时间。两份按文字对应，忽略空格、标点和大小写，时间相差不超过 1.5 秒，一句逐字可以对应连续几句逐行。对不上的句子只有逐行时间。
 
 自动匹配先核对歌名、歌手、版本和时长，打分只用于手选列表排序。有可靠时间轴且证据一致时直接选用。英文「姓, 名」倒序后须命中歌手词库，括号内外的署名须指向同一位歌手，才合并为同一个名字。裸曲名遇到不同歌手时，检查所有与视频相差不超过 3 秒的同版候选。只有两个来源能印证同一录音，并且 8 秒内没有其他歌手的同版候选，才自动采用。候选顺序不影响判断。
 
@@ -204,7 +216,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 
 | 命令 | Result 成功类型 | 行为与限制 |
 |---|---|---|
-| `playback_remote`、`playback_watch` | `null` | 安卓播放指令和状态订阅。`configure.loudness` 是[响度平衡](design/audio-quality.md#响度平衡)的档位（`off`、`standard`、`light`），旧快照的 `normalization` 开关对应标准或关闭，缺省为标准 |
+| `playback_remote`、`playback_watch` | `null` | 安卓播放指令和状态订阅。`retryQuality` 在用户再次选中当前音质时发送，刚才降级了就重新尝试。`configure.loudness` 是[响度平衡](design/audio-quality.md#响度平衡)的档位（`off`、`standard`、`light`），旧快照的 `normalization` 开关对应标准或关闭，缺省为标准 |
 | `playback_snapshot` | `RemotePlaybackSnapshot` 或 `null` | 读取完整队列。[播放服务](backend-architecture.md#安卓播放服务)通过 `playback-remote` 推送轻量状态，含 `audioId`、`availableAudioIds`、`audioBitrates` 和缓存写入标记 `cacheUpdated` |
 | `merge_playback_journal` | `{ merged: number }` | 归并安卓播放日志，返回归并数量 |
 | `account_web_login` | `AccountStatusView 或 null` | 打开 B 站登录页并等它结束，中途关掉返回 null；只有安卓能用，电脑上返回错误 |

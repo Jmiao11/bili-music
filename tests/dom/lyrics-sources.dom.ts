@@ -68,7 +68,7 @@ test("未播放时等打开播放页再匹配，沿用本地来源和分 P 信�
   assert.equal(resolveCalls(h).length, 1);
   assert.equal(h.calls.filter(call => call.command === "list_subtitles").length, 1);
   assert.deepEqual(resolveCalls(h)[0].args.options, {
-    vkeys: true, lrclib: true, autoAi: false, useAi: false,
+    vkeys: true, lrclib: true, netease: true, autoAi: false, useAi: false,
     title: "周杰伦《晴天》", part: "P1 晴天", duration: 240,
   });
   closeImmersive(h); await h.microtasks();
@@ -151,8 +151,8 @@ test("manual candidate binding keeps the latest selection and renders nested can
     duration: button.querySelector(".lyrics-candidate-duration")?.textContent?.trim(),
     sources: [...button.querySelectorAll(".lyrics-source-chip")].map(node => node.textContent?.trim()),
   })), [
-    { title: "候选A", singer: "甲", duration: "· 3:00", sources: ["vkeys"] },
-    { title: "候选B", singer: "乙", duration: "· 3:00", sources: ["vkeys"] },
+    { title: "候选A", singer: "甲", duration: "· 3:00", sources: ["QQ 音乐"] },
+    { title: "候选B", singer: "乙", duration: "· 3:00", sources: ["QQ 音乐"] },
   ]);
   h.dispatch(buttons[0], "click");
   h.dispatch(buttons[1], "click");
@@ -384,7 +384,7 @@ test("manual lyrics search sends local options and ignores stale results", async
   const search = h.calls.find(call => call.command === "search_lyrics_songs");
   assert.deepEqual(search?.args, {
     keyword: "晴天",
-    options: { vkeys: true, lrclib: false, autoAi: false, useAi: false, title: "本地歌名", part: "P2 副歌", duration: 200 },
+    options: { vkeys: true, lrclib: false, netease: true, autoAi: false, useAi: false, title: "本地歌名", part: "P2 副歌", duration: 200 },
   });
   h.dispatch(h.node("lyrics-match-manual"), "click");
   gate.resolve([{ song_id: "x", name: "旧结果", singer: "作者", duration: 100 }]);
@@ -555,20 +555,25 @@ test("settings lyrics source switches persist preferences and hide AI when uncon
   const lrclib = h.node<HTMLInputElement>("lyrics-lrclib-toggle");
   assert.equal(vkeys.checked, true);
   assert.equal(lrclib.checked, true);
-  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: true, autoAi: false, autoAlign: true });
+  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: true, netease: true, autoAi: false, autoAlign: true });
   assert.equal(h.doc.getElementById("lyrics-auto-ai-toggle"), null);
   vkeys.checked = false;
   await h.fire(vkeys, "change");
   lrclib.checked = false;
   await h.fire(lrclib, "change");
-  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: false, lrclib: false, autoAi: false, autoAlign: true });
+  const netease = h.node<HTMLInputElement>("lyrics-netease-toggle");
+  assert.equal(netease.checked, true);
+  netease.checked = false;
+  await h.fire(netease, "change");
+  assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-netease"), "false");
+  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: false, lrclib: false, netease: false, autoAi: false, autoAlign: true });
   assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-vkeys"), "false");
   assert.equal(h.window.localStorage.getItem("bilibili-music.lyrics-lrclib"), "false");
   h.window.localStorage.setItem("bilibili-music.lyrics-vkeys", "true");
   h.window.localStorage.setItem("bilibili-music.lyrics-lrclib", "false");
   h.window.localStorage.setItem("bilibili-music.lyrics-auto-ai", "true");
   h.store.actions.settings.restoreLyricsPreferences();
-  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: false, autoAi: true, autoAlign: true });
+  assert.deepEqual(h.store.getState().settings.lyrics, { vkeys: true, lrclib: false, netease: false, autoAi: true, autoAlign: true });
   assert.equal(vkeys.checked, true);
   assert.equal(lrclib.checked, false);
   h.reply(async (command, args) => command === "get_ai_config"

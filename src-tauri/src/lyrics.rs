@@ -29,7 +29,6 @@ use std::{
     time::Duration,
 };
 
-const LYRIC_API_BASE: &str = "https://api.vkeys.cn/v2";
 const VIEW_DETAIL_URL: &str = "https://api.bilibili.com/x/web-interface/view/detail";
 
 const LYRICS_OFFSETS_FILE: &str = "lyrics-offsets.json";
@@ -76,6 +75,9 @@ pub struct Lyrics {
     pub has_lyric: bool,
     #[serde(skip)]
     instrumental: bool,
+    /// 原文把几句写在一行，是按短句拆开的。有分句更好的来源时换掉。
+    #[serde(skip)]
+    crowded: bool,
     pub lines: Vec<lines::LyricLine>,
 }
 
@@ -91,6 +93,8 @@ struct CachedLyrics {
     lines: Option<Vec<lines::LyricLine>>,
     #[serde(default)]
     instrumental: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    crowded: bool,
     cached_at: i64,
 }
 
@@ -275,7 +279,6 @@ pub struct ResolveOutcome {
 
 #[derive(Deserialize)]
 struct LyricApiResponse {
-    code: i32,
     #[serde(default)]
     data: Option<LyricApiData>,
 }
@@ -428,11 +431,13 @@ impl Lyrics {
     }
 
     pub(crate) fn parse(lrc: String, trans: String, yrc: &str) -> Self {
-        let lines = lines::parse(&lrc, &trans, yrc);
+        let mut lines = lines::parse(&lrc, &trans, yrc);
+        let crowded = lines::split_crowded(&mut lines);
         Self {
             plain_text: None,
             has_lyric: !lines.is_empty(),
             instrumental: false,
+            crowded,
             lines,
             lrc,
             trans,
@@ -458,7 +463,15 @@ fn read_lyrics_cache(song_id: &str) -> Result<Option<Lyrics>, String> {
         cached.lines = Some(lines::parse(&cached.lrc, &cached.trans, ""));
         crate::library::write_json_atomic(&guard, &path, &cached)?;
     }
-    let lines = cached.lines.unwrap();
+    let mut lines = cached.lines.unwrap();
+    // 没有逐字时间的行可以从原文重新解析，旧缓存也用上现在的规则。
+    if !lines.is_empty() && lines.iter().all(|line| line.words.is_none()) {
+        let parsed = lines::parse(&cached.lrc, &cached.trans, "");
+        if !parsed.is_empty() {
+            lines = parsed;
+        }
+    }
+    let crowded = lines::split_crowded(&mut lines) || cached.crowded;
     let has_lyric = !cached.instrumental && (!lines.is_empty() || cached.plain_text.is_some());
     let ttl = if has_lyric {
         LYRICS_CACHE_TTL_SECS
@@ -474,6 +487,7 @@ fn read_lyrics_cache(song_id: &str) -> Result<Option<Lyrics>, String> {
         plain_text: cached.plain_text,
         has_lyric,
         instrumental: cached.instrumental,
+        crowded,
         lines,
     }))
 }
@@ -492,6 +506,7 @@ fn write_lyrics_cache(song_id: &str, lyrics: &Lyrics) -> Result<(), String> {
             plain_text: lyrics.plain_text.clone(),
             lines: Some(lyrics.lines.clone()),
             instrumental: lyrics.instrumental,
+            crowded: lyrics.crowded,
             cached_at: unix_now(),
         },
     )
@@ -872,10 +887,7 @@ impl ViewSeason {
     }
 }
 
-fn lyrics_from_response(response: LyricApiResponse) -> Lyrics {
-    let Some(data) = response.data.filter(|_| response.code == 200) else {
-        return no_lyrics();
-    };
+fn lyrics_from_data(data: LyricApiData) -> Lyrics {
     let lyrics = Lyrics::parse(
         data.lrc.unwrap_or_default(),
         data.trans.unwrap_or_default(),
@@ -899,6 +911,7 @@ fn no_lyrics() -> Lyrics {
         lines: vec![],
         has_lyric: false,
         instrumental: false,
+        crowded: false,
     }
 }
 
@@ -1306,6 +1319,7 @@ mod tests {
             plain_text: None,
             lines: None,
             instrumental: false,
+            crowded: false,
             cached_at: 123456789,
         };
         let json = serde_json::to_string(&cached).unwrap();
@@ -1362,8 +1376,8 @@ mod tests {
             r#"{"code":404,"message":"not found"}"#,
             r#"{"code":200,"data":{"lrc":"","trans":null}}"#,
         ] {
-            let lyrics =
-                lyrics_from_response(serde_json::from_str::<LyricApiResponse>(json).unwrap());
+            let response = serde_json::from_str::<LyricApiResponse>(json).unwrap();
+            let lyrics = response.data.map_or_else(no_lyrics, lyrics_from_data);
             assert!(!lyrics.has_lyric);
             assert!(lyrics.lrc.is_empty());
             assert!(lyrics.trans.is_empty());

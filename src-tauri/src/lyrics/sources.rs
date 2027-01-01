@@ -1,11 +1,22 @@
 // LRCLIB client, get, get_by_id and search adapted from LRCGET 58eba220.
 // Copyright (c) 2023 tranxuanthang, MIT. See LRCGET-LICENSE.
 use super::*;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::Value;
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::time::Instant;
 
 const LRCLIB: &str = "https://lrclib.net/api";
+const QQ_MUSIC: &str = "https://u.y.qq.com/cgi-bin/musicu.fcg";
+/// 上面的接口搜索快，但连着查十来次会限流。这个慢一些，不容易限流，返回的曲目信息相同。
+const QQ_SEARCH_SLOW: &str = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp";
+/// 落月 API，QQ 音乐数据的第三方转发，歌曲编号相同。多出逐字时间，但不一定连得上。
+const VKEYS: &str = "https://api.vkeys.cn/v2/music/tencent";
+/// 直连已经拿到歌词时，最多等落月这么久。
+const VKEYS_PATIENCE: Duration = Duration::from_secs(1);
+/// 落月连不上时，隔这么久再试。
+const VKEYS_REST: Duration = Duration::from_secs(1800);
+const NETEASE: &str = "https://music.163.com/api";
 const AGENT: &str = concat!(
     "Bili Music v",
     env!("CARGO_PKG_VERSION"),
@@ -15,8 +26,15 @@ const INTERVAL: Duration = Duration::from_millis(1100);
 const TIMEOUT: Duration = Duration::from_secs(8);
 /// 闲了一阵之后可以连着发的请求数：一次搜索加两次取歌词。
 const BURST: u32 = 3;
-/// 每个来源各自的配额。先占名额再等，慢请求不挡后面的。
-static PACE: [Mutex<Pace>; 2] = [Mutex::new(Pace(None)), Mutex::new(Pace(None))];
+/// 每个服务各自的配额。先占名额再等，慢请求不挡后面的。
+static PACE: [Mutex<Pace>; 4] = [const { Mutex::new(Pace(None)) }; 4];
+#[derive(Clone, Copy)]
+enum Host {
+    Qq,
+    Vkeys,
+    Lrclib,
+    Netease,
+}
 /// 按 INTERVAL 均匀发完已有请求的时刻。最多提前 BURST - 1 个间隔，所以长期平均频率不变。
 struct Pace(Option<Instant>);
 impl Pace {
@@ -54,8 +72,10 @@ static SEARCH: LazyLock<Mutex<HashMap<String, SearchEntry>>> = LazyLock::new(Def
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
+    /// QQ 音乐。名字沿用最早的转发服务，已存的绑定和设置都用它。
     Vkeys,
     Lrclib,
+    Netease,
 }
 
 #[derive(Deserialize)]
@@ -137,10 +157,12 @@ pub(super) fn is_retryable(error: &str) -> bool {
 }
 
 #[cfg(test)]
+thread_local! {static TEST_VKEYS:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+#[cfg(test)]
 thread_local! {static TEST_SERVER:std::cell::RefCell<Option<std::net::SocketAddr>>=const{std::cell::RefCell::new(None)};}
 
 async fn request(
-    source: Source,
+    host: Host,
     url: &str,
     params: &[(&str, &str)],
     generation: Option<u64>,
@@ -158,7 +180,7 @@ async fn request(
     if !params.is_empty() {
         url.query_pairs_mut().extend_pairs(params);
     }
-    let pace = || PACE[source as usize].lock().map_err(|_| "歌词限速锁异常");
+    let pace = || PACE[host as usize].lock().map_err(|_| "歌词限速锁异常");
     check_current(generation)?;
     let at = pace()?.take(Instant::now());
     tokio::time::sleep_until(at).await;
@@ -240,6 +262,268 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(|_| "歌词数据格式错误".into())
 }
 
+static VKEYS_DOWN_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn vkeys_up() -> bool {
+    #[cfg(test)]
+    if !TEST_VKEYS.get() {
+        return false;
+    }
+    VKEYS_DOWN_UNTIL
+        .lock()
+        .is_ok_and(|until| until.is_none_or(|until| Instant::now() >= until))
+}
+
+/// 连不上就歇一阵，不让每首歌都等它超时。
+fn note_vkeys<T>(result: &Result<T, String>) {
+    if result.as_ref().is_err_and(|error| is_retryable(error)) {
+        if let Ok(mut until) = VKEYS_DOWN_UNTIL.lock() {
+            *until = Some(Instant::now() + VKEYS_REST);
+        }
+    }
+}
+
+async fn qq_call(
+    module: &str,
+    method: &str,
+    param: Value,
+    generation: Option<u64>,
+) -> Result<Value, String> {
+    let data = serde_json::json!({
+        "comm": {"ct": "19", "cv": "1859"},
+        "req": {"module": module, "method": method, "param": param}
+    })
+    .to_string();
+    let mut reply = request(Host::Qq, QQ_MUSIC, &[("data", &data)], generation)
+        .await?
+        .ok_or("QQ 音乐接口不可用")?;
+    Ok(reply["req"].take())
+}
+
+async fn qq_search(keyword: &str, generation: Option<u64>) -> Result<Vec<Candidate>, String> {
+    let param = serde_json::json!({
+        "query": keyword, "num_per_page": 20, "page_num": 1, "search_type": 0, "grp": 1
+    });
+    let fast = qq_call(
+        "music.search.SearchCgiService",
+        "DoSearchForQQMusicDesktop",
+        param,
+        generation,
+    )
+    .await?;
+    if let (true, Some(songs)) = (
+        fast["code"] == 0,
+        fast["data"]["body"]["song"]["list"].as_array(),
+    ) {
+        return Ok(qq_candidates(songs));
+    }
+    let params = [
+        ("w", keyword),
+        ("n", "20"),
+        ("format", "json"),
+        ("new_json", "1"),
+        ("cr", "1"),
+    ];
+    let slow = request(Host::Qq, QQ_SEARCH_SLOW, &params, generation)
+        .await?
+        .ok_or("QQ 音乐接口不可用")?;
+    slow["data"]["song"]["list"]
+        .as_array()
+        .filter(|_| slow["code"] == 0)
+        .map(|songs| qq_candidates(songs))
+        .ok_or_else(|| "QQ 音乐搜索异常".into())
+}
+
+fn qq_candidates(songs: &[Value]) -> Vec<Candidate> {
+    let mut seen = HashSet::new();
+    songs
+        .iter()
+        .flat_map(|song| std::iter::once(song).chain(song["grp"].as_array().into_iter().flatten()))
+        .filter_map(|song| {
+            let id = song["id"].as_i64().filter(|id| *id > 0)?;
+            let name = song["title"].as_str().filter(|s| !s.trim().is_empty())?;
+            seen.insert(id).then(|| Candidate {
+                // 语种 9 是纯音乐。
+                instrumental: song["language"] == 9,
+                song_id: id.to_string(),
+                name: name.to_owned(),
+                singer: names(&song["singer"]),
+                duration: song["interval"].as_i64().unwrap_or_default(),
+            })
+        })
+        .take(20)
+        .collect()
+}
+
+fn names(artists: &Value) -> String {
+    let names: Vec<_> = artists
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|artist| artist["name"].as_str())
+        .collect();
+    names.join("/")
+}
+
+async fn qq_lyrics(id: &str, generation: Option<u64>) -> Result<Lyrics, String> {
+    let number: u64 = id.parse().map_err(|_| "无效的歌词编号")?;
+    let param = serde_json::json!({
+        "songID": number, "crypt": 0, "qrc": 0, "trans": 1, "roma": 0
+    });
+    let reply = qq_call(
+        "music.musichallSong.PlayLyricInfo",
+        "GetPlayLyricInfo",
+        param,
+        generation,
+    )
+    .await?;
+    // 没有收录这首歌的歌词。
+    if reply["code"] == 10006 {
+        return Ok(no_lyrics());
+    }
+    let text = |key: &str| {
+        let bytes = STANDARD
+            .decode(reply["data"][key].as_str().unwrap_or_default())
+            .map_err(|_| "QQ 音乐歌词格式错误")?;
+        let text = String::from_utf8(bytes).map_err(|_| "QQ 音乐歌词格式错误")?;
+        Ok::<_, String>(html_escape::decode_html_entities(&text).into_owned())
+    };
+    if reply["code"] != 0 || !reply["data"]["lyric"].is_string() {
+        return Err("QQ 音乐歌词响应异常".into());
+    }
+    checked(LyricApiData {
+        lrc: Some(text("lyric")?),
+        trans: Some(text("trans")?),
+        yrc: None,
+    })
+}
+
+async fn vkeys_search(keyword: &str, generation: Option<u64>) -> Result<Vec<Candidate>, String> {
+    let url = format!("{VKEYS}/search/song");
+    let Some(value) = request(Host::Vkeys, &url, &[("word", keyword)], generation).await? else {
+        return Ok(vec![]);
+    };
+    let response: SongSearchResponse = decode(value)?;
+    if response.code != Some(200) || response.data.is_none() {
+        return Err("vkeys 搜索异常".into());
+    }
+    let empty = response.data.as_ref().is_some_and(Vec::is_empty);
+    let rows = candidates_from_search_response(response);
+    if !empty && rows.is_empty() {
+        return Err("vkeys 候选格式异常".into());
+    }
+    Ok(rows)
+}
+
+async fn vkeys_lyrics(id: &str, generation: Option<u64>) -> Result<Lyrics, String> {
+    let url = format!("{VKEYS}/lyric");
+    let Some(value) = request(Host::Vkeys, &url, &[("id", id)], generation).await? else {
+        return Ok(no_lyrics());
+    };
+    if value["code"] == 200 && value["data"]["instrumental"] == true {
+        return Ok(Lyrics {
+            instrumental: true,
+            ..no_lyrics()
+        });
+    }
+    if value["code"] != 200
+        || !value["data"]["lrc"].is_string() && !value["data"]["yrc"].is_string()
+    {
+        return Err("vkeys 歌词响应异常".into());
+    }
+    let response: LyricApiResponse = decode(value)?;
+    response.data.map_or_else(|| Ok(no_lyrics()), checked)
+}
+
+/// 有内容却解析不出时间轴时报错，不当成没有歌词。
+fn checked(data: LyricApiData) -> Result<Lyrics, String> {
+    let empty = [&data.lrc, &data.yrc]
+        .iter()
+        .all(|text| text.as_deref().is_none_or(|text| text.trim().is_empty()));
+    let lyrics = lyrics_from_data(data);
+    if !empty && !lyrics.has_lyric {
+        return Err("歌词时间轴格式异常".into());
+    }
+    Ok(lyrics)
+}
+
+async fn netease(
+    path: &str,
+    params: &[(&str, &str)],
+    generation: Option<u64>,
+) -> Result<Value, String> {
+    let value = request(
+        Host::Netease,
+        &format!("{NETEASE}/{path}"),
+        params,
+        generation,
+    )
+    .await
+    // 只是补充来源，它拒绝请求时不影响其他来源。
+    .map_err(|error| {
+        if is_blocked(&error) {
+            "网易云音乐拒绝请求".into()
+        } else {
+            error
+        }
+    })?;
+    value
+        .filter(|value| value["code"] == 200)
+        .ok_or_else(|| "网易云音乐响应异常".into())
+}
+
+async fn netease_search(keyword: &str, generation: Option<u64>) -> Result<Vec<Candidate>, String> {
+    let params = [("s", keyword), ("type", "1"), ("limit", "20")];
+    let value = netease("search/get", &params, generation).await?;
+    Ok(value["result"]["songs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|song| {
+            let id = song["id"].as_i64().filter(|id| *id > 0)?;
+            let name = song["name"].as_str().filter(|s| !s.trim().is_empty())?;
+            Some(Candidate {
+                instrumental: false,
+                song_id: format!("netease-{id}"),
+                name: name.to_owned(),
+                singer: names(&song["artists"]),
+                duration: (song["duration"].as_f64().unwrap_or_default() / 1000.0).round() as i64,
+            })
+        })
+        .collect())
+}
+
+async fn netease_lyrics(id: &str, generation: Option<u64>) -> Result<Lyrics, String> {
+    let number = id["netease-".len()..]
+        .parse::<u64>()
+        .map_err(|_| "无效的歌词编号")?
+        .to_string();
+    let params = [
+        ("id", number.as_str()),
+        ("lv", "0"),
+        ("tv", "0"),
+        ("yv", "0"),
+    ];
+    let value = netease("song/lyric/v1", &params, generation).await?;
+    if value["pureMusic"] == true {
+        return Ok(Lyrics {
+            instrumental: true,
+            ..no_lyrics()
+        });
+    }
+    let text = |key: &str| {
+        value[key]["lyric"]
+            .as_str()
+            .filter(|text| !text.trim().is_empty())
+            .map(str::to_owned)
+    };
+    checked(LyricApiData {
+        lrc: text("lrc"),
+        trans: text("tlyric"),
+        yrc: text("yrc"),
+    })
+}
+
 impl RawResponse {
     fn decode(value: Value) -> Result<Self, String> {
         if value.get("syncedLyrics").is_none()
@@ -278,6 +562,8 @@ impl Source {
     pub(super) fn of(id: &str) -> Self {
         if id.starts_with("lrclib-") {
             Self::Lrclib
+        } else if id.starts_with("netease-") {
+            Self::Netease
         } else {
             Self::Vkeys
         }
@@ -312,23 +598,15 @@ impl Source {
             return Ok(entry.rows.clone());
         }
         let candidates = match self {
-            Self::Vkeys => {
-                let url = format!("{LYRIC_API_BASE}/music/tencent/search/song");
-                if let Some(value) = request(self, &url, &[("word", keyword)], generation).await? {
-                    let response: SongSearchResponse = decode(value)?;
-                    if response.code != Some(200) || response.data.is_none() {
-                        return Err("vkeys 搜索异常".into());
-                    }
-                    let empty = response.data.as_ref().is_some_and(Vec::is_empty);
-                    let rows = candidates_from_search_response(response);
-                    if !empty && rows.is_empty() {
-                        return Err("vkeys 候选格式异常".into());
-                    }
-                    rows
-                } else {
-                    vec![]
+            Self::Vkeys => match qq_search(keyword, generation).await {
+                Err(_) if vkeys_up() => {
+                    let rows = vkeys_search(keyword, generation).await;
+                    note_vkeys(&rows);
+                    rows?
                 }
-            }
+                rows => rows?,
+            },
+            Self::Netease => netease_search(keyword, generation).await?,
             Self::Lrclib => {
                 if let Some((track, artist, duration)) = exact {
                     let params = [
@@ -337,7 +615,7 @@ impl Source {
                         ("duration", &duration.to_string()),
                     ];
                     if let Some(value) =
-                        request(self, &format!("{LRCLIB}/get"), &params, generation).await?
+                        request(Host::Lrclib, &format!("{LRCLIB}/get"), &params, generation).await?
                     {
                         let mut raw = RawResponse::decode(value)?;
                         let lyrics = raw.lyrics()?;
@@ -369,7 +647,7 @@ impl Source {
                     }
                 } else {
                     let value = request(
-                        self,
+                        Host::Lrclib,
                         &format!("{LRCLIB}/v2/search"),
                         &[("q", keyword.trim())],
                         generation,
@@ -429,43 +707,38 @@ impl Source {
             return Ok(lyrics);
         }
         let lyrics = match self {
-            Self::Vkeys => {
-                let url = format!("{LYRIC_API_BASE}/music/tencent/lyric");
-                if let Some(value) = request(self, &url, &[("id", id)], generation).await? {
-                    if value["code"] == 200 && value["data"]["instrumental"] == true {
-                        let lyrics = Lyrics {
-                            instrumental: true,
-                            ..no_lyrics()
-                        };
-                        write_lyrics_cache(id, &lyrics)?;
-                        return Ok(lyrics);
-                    }
-                    if value["code"] != 200
-                        || !value["data"]["lrc"].is_string() && !value["data"]["yrc"].is_string()
-                    {
-                        return Err("vkeys 歌词响应异常".into());
-                    }
-                    let response: LyricApiResponse = decode(value)?;
-                    let empty = response.data.as_ref().is_some_and(|d| {
-                        [&d.lrc, &d.yrc]
-                            .iter()
-                            .all(|s| s.as_deref().is_none_or(|s| s.trim().is_empty()))
-                    });
-                    let lyrics = lyrics_from_response(response);
-                    if !empty && !lyrics.has_lyric {
-                        return Err("vkeys 时间轴格式异常".into());
-                    }
-                    lyrics
+            Self::Vkeys if vkeys_up() => {
+                // 两边同时取：直连保证有歌词，落月及时到了就用它的逐字时间。
+                let wanted = id.to_owned();
+                let mirror = tokio::spawn(async move {
+                    let found = vkeys_lyrics(&wanted, generation).await;
+                    note_vkeys(&found);
+                    found
+                });
+                let direct = qq_lyrics(id, generation).await;
+                let patience = if direct.is_ok() {
+                    VKEYS_PATIENCE
                 } else {
-                    no_lyrics()
+                    TIMEOUT
+                };
+                match tokio::time::timeout(patience, mirror).await {
+                    Ok(Ok(Ok(found))) if direct.is_err() || resolve::has_words(&found) => found,
+                    _ => direct?,
                 }
             }
+            Self::Vkeys => qq_lyrics(id, generation).await?,
+            Self::Netease => netease_lyrics(id, generation).await?,
             Self::Lrclib => {
                 let number = id["lrclib-".len()..]
                     .parse::<i64>()
                     .map_err(|_| "无效的歌词编号")?;
-                if let Some(value) =
-                    request(self, &format!("{LRCLIB}/get/{number}"), &[], generation).await?
+                if let Some(value) = request(
+                    Host::Lrclib,
+                    &format!("{LRCLIB}/get/{number}"),
+                    &[],
+                    generation,
+                )
+                .await?
                 {
                     let mut record = RawResponse::decode(value)?;
                     if record.id != number {
@@ -490,6 +763,54 @@ pub(super) fn clear_search_cache() -> Result<(), String> {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// 测试脚本按落月的路径和格式写。直连 QQ 音乐的请求换成同样的写法查脚本，再把回答换回去。
+    fn as_mirror(request: String) -> (String, bool) {
+        let line = request.split(' ').nth(1).unwrap_or_default();
+        let url = reqwest::Url::parse(&format!("http://test{line}")).unwrap();
+        if url.path() != "/cgi-bin/musicu.fcg" {
+            return (request, false);
+        }
+        let data = url.query_pairs().find(|(key, _)| key == "data").unwrap().1;
+        let param = serde_json::from_str::<Value>(&data).unwrap()["req"]["param"].take();
+        let path = match param["query"].as_str() {
+            Some(word) => format!(
+                "/v2/music/tencent/search/song?word={}",
+                utf8_percent_encode(word, NON_ALPHANUMERIC)
+            ),
+            None => format!("/v2/music/tencent/lyric?id={}", param["songID"]),
+        };
+        (request.replacen(line, &path, 1), true)
+    }
+
+    fn from_mirror(body: &str) -> String {
+        let Ok(mut value) = serde_json::from_str::<Value>(body) else {
+            return body.into();
+        };
+        let data = value["data"].take();
+        let reply = if let Some(rows) = data.as_array() {
+            let list: Vec<_> = rows
+                .iter()
+                .map(|row| {
+                    let interval = row["interval"].as_str().unwrap();
+                    let (minutes, seconds) = interval.split_once('分').unwrap();
+                    let seconds: i64 = seconds.trim_end_matches('秒').parse().unwrap();
+                    serde_json::json!({
+                        "id": row["id"], "title": row["song"], "singer": [{"name": row["singer"]}],
+                        "interval": minutes.parse::<i64>().unwrap() * 60 + seconds,
+                        "language": if row["instrumental"] == true { 9 } else { 0 }
+                    })
+                })
+                .collect();
+            serde_json::json!({"body": {"song": {"list": list}}})
+        } else if data.is_object() {
+            let text = |key: &str| STANDARD.encode(data[key].as_str().unwrap_or_default());
+            serde_json::json!({"lyric": text("lrc"), "trans": text("trans")})
+        } else {
+            return body.into();
+        };
+        serde_json::json!({"code": 0, "req": {"code": 0, "data": reply}}).to_string()
+    }
 
     // 请求代次和限速是全局的，发请求的测试一个一个跑。
     static NETWORK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -580,6 +901,11 @@ mod tests {
                     r#"{"code":200,"data":[]}"#,
                 ),
                 (
+                    "/v2/music/tencent/search/song?word=",
+                    "200 OK",
+                    r#"{"code":200,"data":[]}"#,
+                ),
+                (
                     "/api/get?track_name=",
                     "404 Not Found",
                     r#"{"name":"TrackNotFound","code":404}"#,
@@ -601,6 +927,11 @@ mod tests {
                     r#"{"code":200,"data":[]}"#,
                 ),
                 (
+                    "/v2/music/tencent/search/song?word=",
+                    "200 OK",
+                    r#"{"code":200,"data":[]}"#,
+                ),
+                (
                     "/api/get?track_name=",
                     "404 Not Found",
                     r#"{"name":"TrackNotFound","code":404}"#,
@@ -615,6 +946,12 @@ mod tests {
                     "200 OK",
                     r#"{"id":9,"trackName":"River Flows in You","artistName":"Yiruma","duration":187,"instrumental":true}"#,
                 ),
+                (
+                    "/v2/music/tencent/search/song?word=",
+                    "200 OK",
+                    r#"{"code":200,"data":[{"id":10,"song":"梦中的婚礼","singer":"理查德","interval":"2分44秒","instrumental":true},{"id":11,"song":"梦中的婚礼","singer":"理查德","interval":"2分44秒"}]}"#,
+                ),
+                // 手动搜索只用输入的词，不沿用带歌手的结果。
                 (
                     "/v2/music/tencent/search/song?word=",
                     "200 OK",
@@ -690,6 +1027,12 @@ mod tests {
                     "200 OK",
                     r#"{"code":200,"data":[{"id":31,"song":"中字","singer":"Alan Walker","interval":"3分29秒"},{"id":32,"song":"SOLITAIRE","singer":"Alan Walker/Khalid/Era","interval":"3分29秒"}]}"#,
                 ),
+                // 韩语版按完整署名另查一次。
+                (
+                    "/v2/music/tencent/search/song?word=SOLITAIRE",
+                    "200 OK",
+                    r#"{"code":200,"data":[{"id":31,"song":"中字","singer":"Alan Walker","interval":"3分29秒"},{"id":32,"song":"SOLITAIRE","singer":"Alan Walker/Khalid/Era","interval":"3分29秒"}]}"#,
+                ),
                 (
                     "/api/get?track_name=SOLITAIRE",
                     "200 OK",
@@ -739,12 +1082,17 @@ mod tests {
                         .unwrap();
                 let mut data = [0; 4096];
                 let n = stream.read(&mut data).await.unwrap();
-                let request = String::from_utf8_lossy(&data[..n]).into_owned();
+                let (request, direct) = as_mirror(String::from_utf8_lossy(&data[..n]).into_owned());
                 let at = script
                     .iter()
                     .position(|(path, ..)| request.starts_with(&format!("GET {path}")))
                     .unwrap_or_else(|| panic!("多余的请求：{request}"));
                 let (_, status, body) = script.remove(at);
+                let body = if direct {
+                    from_mirror(body)
+                } else {
+                    body.to_owned()
+                };
                 assert!(request.contains(AGENT));
                 stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
             }
@@ -1128,7 +1476,8 @@ mod tests {
                 tokio::spawn(async move {
                     let mut data = [0; 4096];
                     let n = stream.read(&mut data).await.unwrap();
-                    let request = String::from_utf8_lossy(&data[..n]).into_owned();
+                    let (request, direct) =
+                        as_mirror(String::from_utf8_lossy(&data[..n]).into_owned());
                     let path = request.split(['?', ' ']).nth(1).unwrap().to_owned();
                     log.lock().unwrap().push((path.clone(), Instant::now()));
                     let (delay, body) = match path.as_str() {
@@ -1145,6 +1494,11 @@ mod tests {
                             r#"{"id":72,"trackName":"慢来源之歌","artistName":"歌手甲","duration":240,"instrumental":false,"syncedLyrics":"[00:01]line"}"#,
                         ),
                         other => panic!("多余的请求：{other}"),
+                    };
+                    let body = if direct {
+                        from_mirror(body)
+                    } else {
+                        body.to_owned()
                     };
                     tokio::time::sleep(Duration::from_millis(delay)).await;
                     let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await;
@@ -1204,7 +1558,8 @@ mod tests {
                 tokio::spawn(async move {
                     let mut data = [0; 4096];
                     let n = stream.read(&mut data).await.unwrap();
-                    let request = String::from_utf8_lossy(&data[..n]).into_owned();
+                    let (request, direct) =
+                        as_mirror(String::from_utf8_lossy(&data[..n]).into_owned());
                     let path = request.split(['?', ' ']).nth(1).unwrap().to_owned();
                     // 歌名 LONE 在快的来源里只有一条，另一首有两条。
                     let lone = request.contains("LONE");
@@ -1238,6 +1593,11 @@ mod tests {
                         ),
                         other => panic!("多余的请求：{other}"),
                     };
+                    let body = if direct {
+                        from_mirror(body)
+                    } else {
+                        body.to_owned()
+                    };
                     tokio::time::sleep(Duration::from_millis(delay)).await;
                     let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await;
                 });
@@ -1268,6 +1628,154 @@ mod tests {
             .unwrap();
         assert_eq!((sure.status.as_str(), sure.more), ("auto", false));
         assert!(started.elapsed() >= Duration::from_millis(850));
+        serve.abort();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn word_timings_come_from_the_mirror_or_netease_without_holding_back_lyrics() {
+        let _network = NETWORK.lock().await;
+        let root = std::env::temp_dir().join(format!("lyrics-words-{}", uuid::Uuid::new_v4()));
+        crate::storage::set_test_root(root.clone());
+        PACE.iter()
+            .for_each(|pace| *pace.lock().unwrap() = Pace(None));
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        TEST_SERVER.with(|slot| *slot.borrow_mut() = Some(server.local_addr().unwrap()));
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = seen.clone();
+        let serve = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = server.accept().await.unwrap();
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let mut data = [0; 4096];
+                    let n = stream.read(&mut data).await.unwrap();
+                    let (request, direct) =
+                        as_mirror(String::from_utf8_lossy(&data[..n]).into_owned());
+                    let path = request.split(' ').nth(1).unwrap().to_owned();
+                    log.lock().unwrap().push(format!("{direct} {path}"));
+                    let (status, body) = match path.as_str() {
+                        _ if direct && path.contains("/search/song") => (
+                            "200 OK",
+                            from_mirror(r#"{"code":200,"data":[{"id":91,"song":"灯塔","singer":"歌手甲","interval":"4分0秒"},{"id":98,"song":"灯塔","singer":"歌手甲","interval":"3分53秒","instrumental":true}]}"#),
+                        ),
+                        _ if direct => (
+                            "200 OK",
+                            from_mirror(r#"{"code":200,"data":{"lrc":"[00:01]灯塔&#39;s","trans":"[00:01]//"}}"#),
+                        ),
+                        "/v2/music/tencent/lyric?id=91" => (
+                            "200 OK",
+                            r#"{"code":200,"data":{"lrc":"[00:01]灯塔","yrc":"[1000,800](1000,400,0)灯(1400,400,0)塔"}}"#.into(),
+                        ),
+                        "/v2/music/tencent/lyric?id=92" => ("503 Service Unavailable", "{}".into()),
+                        _ if path.starts_with("/api/search/get") => (
+                            "200 OK",
+                            r#"{"code":200,"result":{"songs":[{"id":93,"name":"灯塔","artists":[{"name":"歌手甲"}],"duration":240400}]}}"#.into(),
+                        ),
+                        _ if path.starts_with("/api/song/lyric/v1?id=93") => (
+                            "200 OK",
+                            r#"{"code":200,"lrc":{"lyric":"[00:01.50]灯塔"},"yrc":{"lyric":"{\"t\":0,\"c\":[{\"tx\":\"作词\"}]}\n[1500,800](1500,400,0)灯(1900,400,0)塔"}}"#.into(),
+                        ),
+                        _ if path.starts_with("/api/song/lyric/v1?id=94") => {
+                            ("200 OK", r#"{"code":200,"pureMusic":true}"#.into())
+                        }
+                        _ => ("412 Precondition Failed", "{}".into()),
+                    };
+                    let _ = stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+
+        TEST_VKEYS.set(true);
+        *VKEYS_DOWN_UNTIL.lock().unwrap() = None;
+        let words = Source::Vkeys.fetch("91", None).await.unwrap();
+        assert_eq!(words.lines[0].words.as_ref().unwrap()[1].time, 1.4);
+        // 落月连不上时用直连的结果，并且歇一阵不再等它。
+        let plain = Source::Vkeys.fetch("92", None).await.unwrap();
+        assert_eq!(plain.lines[0].text, "灯塔's");
+        assert!(plain.lines[0].translation.is_none(), "「//」不是译文");
+        assert!(!vkeys_up());
+        Source::Vkeys.fetch("95", None).await.unwrap();
+        assert!(!seen
+            .lock()
+            .unwrap()
+            .contains(&"false /v2/music/tencent/lyric?id=95".into()));
+        TEST_VKEYS.set(false);
+        *VKEYS_DOWN_UNTIL.lock().unwrap() = None;
+
+        // 有逐字时间的来源胜出，同名伴奏不影响；网易云拒绝请求不影响其他来源。
+        let options = |title: &str| {
+            serde_json::from_value(serde_json::json!({
+                "title":title,"duration":240,"lrclib":false,"netease":true,"more":true
+            }))
+            .unwrap()
+        };
+        fs::remove_file(lyrics_cache_dir().unwrap().join("91.json")).unwrap();
+        let bv = "BV0000000079";
+        let best = resolve_lyrics(bv, 1, false, options("歌手甲《灯塔》"))
+            .await
+            .unwrap();
+        assert_eq!(best.song_id, "netease-93");
+        let info = best.match_info.unwrap();
+        assert_eq!(info.source.as_deref(), Some("netease"));
+        assert_eq!(info.sync, match_info::Synchronization::Word);
+        let lyrics = best.lyrics.unwrap();
+        assert_eq!((lyrics.lines.len(), lyrics.lines[0].time), (1, 1.5));
+        assert!(
+            Source::Netease
+                .fetch("netease-94", None)
+                .await
+                .unwrap()
+                .instrumental
+        );
+        let error = Source::Netease
+            .fetch("netease-96", None)
+            .await
+            .err()
+            .unwrap();
+        assert!(!is_blocked(&error), "{error}");
+
+        // 以前自动选到一行多句的版本：先照常显示，再提示后台换更好的。
+        write_lyrics_cache(
+            "lrclib-97",
+            &Lyrics::parse(
+                "[00:01]雨停以后街灯亮起 我们走过旧的路口 谁还记得那年夏天\n[00:09]风吹散了没说的话 你站在原地没回头 我把名字写在墙上\n[00:17]船靠岸时天还没亮 潮水带走所有脚印 灯塔下面只剩我们".into(),
+                String::new(),
+                "",
+            ),
+        )
+        .unwrap();
+        {
+            let guard = crate::storage::lock_storage().unwrap();
+            let binding = LyricsBinding {
+                song_id: "lrclib-97".into(),
+                song_name: "灯塔".into(),
+                singer: "歌手甲".into(),
+                source: "auto".into(),
+                confidence: 1.0,
+                checked_at: 0,
+            };
+            write_auto_binding(&guard, bv, 2, binding, &Default::default()).unwrap();
+        }
+        let options = |more: bool| {
+            serde_json::from_value(serde_json::json!({
+                "title":"歌手甲《灯塔》","duration":240,"more":more
+            }))
+            .unwrap()
+        };
+        let old = resolve_lyrics(bv, 2, false, options(false)).await.unwrap();
+        assert_eq!((old.song_id.as_str(), old.more), ("lrclib-97", true));
+        assert!(old.lyrics.unwrap().lines.len() > 3);
+        // LRCLIB 被拒绝会停掉整次查询，这里只让 QQ 音乐回答。
+        let only_qq = serde_json::from_value(serde_json::json!({
+            "title":"歌手甲《灯塔》","duration":240,"more":true,"lrclib":false
+        }))
+        .unwrap();
+        let better = resolve_lyrics(bv, 2, false, only_qq).await.unwrap();
+        assert_eq!(
+            (better.status.as_str(), better.song_id.as_str()),
+            ("auto", "91")
+        );
         serve.abort();
         fs::remove_dir_all(root).unwrap();
     }

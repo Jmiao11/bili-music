@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   activeLineIndexAt, buildLineWordRanges, computeWordProgress, detectLyricSource, extractCandidateDisplay,
   formatCandidateDuration, formatLyricsSearchKeyword, isWordSyncReliable, lyricSourceLabel, mergeLyricsCandidates,
-  resolveEffectiveMatchInfo, splitPlainLyrics,
+  resolveEffectiveMatchInfo, groupTimedWords, lyricPhrases, lyricRows, splitPlainLyrics,
 } from "../ui/features/immersive/lyric-timeline.ts";
 import { characters, phrases, displayLyrics, displayPlain, automaticSubtitle, chineseSubtitle, choiceId, pairTranslations, textLanguage, translateLyrics } from "../ui/features/immersive/subtitles.ts";
 import { parseLocalTrackIdentity } from "../ui/shared/track-utils.ts";
@@ -19,6 +19,7 @@ test("candidate titles keep meaningful text and separate independent version mar
   assert.equal(detectLyricSource(""), "unknown");
   assert.equal(detectLyricSource("123"), "vkeys");
   assert.equal(detectLyricSource("123", "lrclib"), "lrclib");
+  assert.equal(detectLyricSource("netease-123"), "netease");
   assert.equal(lyricSourceLabel(detectLyricSource("a", "import")), "导入");
   assert.equal(lyricSourceLabel("unknown"), "");
 });
@@ -33,7 +34,7 @@ test("merging keeps priority, all IDs and sources without bridging dissimilar du
   assert.equal(merged[0].name, "晴天");
   assert.deepEqual(merged[0].songIds, ["1", "lrclib-2"]);
   assert.deepEqual(merged[0].sources, ["vkeys", "lrclib"]);
-  assert.equal(merged[0].metadata, "Jay · 3:45 · vkeys · LRCLIB");
+  assert.equal(merged[0].metadata, "Jay · 3:45 · QQ 音乐 · LRCLIB");
   const unknown = { ...item, duration: 0 };
   assert.deepEqual(mergeLyricsCandidates([unknown, unknown, { ...unknown, songId: "2" }, other]).map(c => c.songIds),
     [["1", "lrclib-2"], ["2"]]);
@@ -217,4 +218,34 @@ test("日文和韩文整首保留汉字，中文翻译仍转简体", () => {
   }
   const japanese = { language: "ja", label: "日本語", ai: false };
   assert.equal(displayLyrics([{ time: 1, text: "夢" }], japanese)[0].text, "夢");
+});
+
+test("lines wrap between phrases, then between words, and never before a particle or closing mark", () => {
+  assert.deepEqual(lyricPhrases("我们沿着 没有名字的路"), [["我们沿着 "], ["没有名字的路"]]);
+  assert.deepEqual(lyricPhrases("under the quiet lights"), [["under the quiet lights"]]);
+  const long = "慢慢走过那条安静的海边小路（晚安）", [units] = lyricPhrases(long);
+  assert.equal(units.join(""), long);
+  assert.ok(units.length > 3);
+  assert.ok(units.every(unit => !/^[的了）]/u.test(unit) && !/（$/u.test(unit)), units.join("|"));
+  assert.ok(lyricPhrases("静かな海辺の道をゆっくり歩いていく")[0].every(unit => !/^[をの]/u.test(unit)));
+});
+
+test("timed words fall into the same phrases and units as the plain line", () => {
+  const words = ["慢", "慢", "走", "过", "那条", "安静", "的", "海边", "小", "路 ", "说", "晚安"], text = words.join("");
+  const plain = lyricPhrases(text).map(units => units.join("")), grouped = groupTimedWords(words);
+  assert.deepEqual(grouped.flat(2), words.map((_, index) => index), "every word is placed once, in order");
+  assert.deepEqual(grouped.map(units => units.flat().map(at => words[at]).join("")), plain);
+  // 一个单词拆成几段唱时，不会从单词中间换行。
+  assert.deepEqual(groupTimedWords(["beau", "ti", "ful ", "night"]), [[[0, 1, 2]], [[3]]]);
+});
+
+test("only the title, credits and long pauses change how a line is laid out", () => {
+  const at = (time: number, text: string) => ({ time, text });
+  const rows = lyricRows([
+    at(0, "海盐与汽水 - 小岛广播站"), at(3, "词：林见川"), at(6, "Produced by Mina"), at(20, "灯一盏一盏慢下来"), at(24, "她说：晚一点也没关系"),
+    at(28, "反正夏天还很长"), at(60, "把窗户再开大一点"), at(66, "录音：小岛"),
+  ]);
+  assert.deepEqual(rows.map(row => row.credit), [true, true, true, false, false, false, false, true]);
+  assert.deepEqual(rows.map(row => row.stanza), [false, false, false, true, false, false, true, true]);
+  assert.deepEqual(lyricRows([]), []);
 });

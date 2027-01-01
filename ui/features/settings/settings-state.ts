@@ -1,9 +1,9 @@
 import type { DeepReadonly } from "../../store/state-store.ts";
 import { normalizeShuffleCollectionPrefs } from "../pages/page-selection.ts";
 import { formatLocalDateTime } from "../../shared/timestamp.ts";
-const LYRICS_PREFERENCE_DEFAULTS = { vkeys: true, lrclib: true, autoAi: false, autoAlign: true } as const;
+const LYRICS_PREFERENCE_DEFAULTS = { vkeys: true, lrclib: true, netease: true, autoAi: false, autoAlign: true } as const;
 type LyricsPreference = keyof typeof LYRICS_PREFERENCE_DEFAULTS;
-const LYRICS_PREFERENCE_KEYS: Record<LyricsPreference, string> = { vkeys: "lyrics-vkeys", lrclib: "lyrics-lrclib", autoAi: "lyrics-auto-ai", autoAlign: "lyrics-auto-align" };
+const LYRICS_PREFERENCE_KEYS: Record<LyricsPreference, string> = { vkeys: "lyrics-vkeys", lrclib: "lyrics-lrclib", netease: "lyrics-netease", autoAi: "lyrics-auto-ai", autoAlign: "lyrics-auto-align" };
 function normalizeLyricsPreference(value: unknown, fallback: boolean): boolean {
   return value === "true" ? true : value === "false" ? false : fallback;
 }
@@ -110,7 +110,7 @@ type SettingsState = {
   closeAsking: boolean;
   audioCacheSettings: CommandContract.AudioCacheSettings | null;
   collection: ReturnType<typeof normalizeShuffleCollectionPrefs>;
-  lyrics: { vkeys: boolean; lrclib: boolean; autoAi: boolean; autoAlign: boolean };
+  lyrics: { vkeys: boolean; lrclib: boolean; netease: boolean; autoAi: boolean; autoAlign: boolean };
   shortcutBindings: CommandContract.ShortcutBindings;
   recordingShortcutAction: ShortcutAction | null;
   ai: {
@@ -468,7 +468,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       catch (error) { adapter.report("warn", "lyrics preference read failed:", error); }
       next[name] = value;
     }
-    if (next.vkeys !== current.vkeys || next.lrclib !== current.lrclib || next.autoAi !== current.autoAi || next.autoAlign !== current.autoAlign) update({ lyrics: next });
+    if (next.vkeys !== current.vkeys || next.lrclib !== current.lrclib || next.netease !== current.netease || next.autoAi !== current.autoAi || next.autoAlign !== current.autoAlign) update({ lyrics: next });
   }
   function restoreAudioQuality(): void {
     let saved: string | null | undefined;

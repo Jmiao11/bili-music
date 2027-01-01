@@ -211,6 +211,9 @@ const NOISE_WORDS: &[&str] = &[
     "动态歌词",
     "動態歌詞",
     "歌词版",
+    "中日歌词",
+    "中英歌词",
+    "双语歌词",
     "收藏级",
     "珍藏",
     "神级",
@@ -845,7 +848,7 @@ fn remove_noise_words(mut value: String) -> String {
 
 fn remove_empty_brackets(mut value: String) -> String {
     loop {
-        let pair = ["()", "（）"]
+        let pair = ["()", "（）", "『』", "「」"]
             .into_iter()
             .find_map(|pair| value.find(pair).map(|index| (index, pair.len())));
         let Some((start, length)) = pair else {
@@ -873,8 +876,22 @@ fn strip_leading_sequence(value: &str) -> &str {
         Some(marker) if matches!(marker, '.' | '、' | '-' | ')') => {
             rest[marker.len_utf8()..].trim_start()
         }
+        // 「02 夜曲」补了零，是序号；「7 Years」可能就是歌名。
+        Some(_) if digit_bytes > 1 && number.starts_with('0') && rest != &number[digit_bytes..] => {
+            rest
+        }
         _ => value,
     }
+}
+
+/// 分 P 名开头和它的序号相同时去掉，比如第 2 P 叫「2 夜曲」。
+pub(super) fn strip_page_number(part: &str, page: i64) -> &str {
+    part.trim_start()
+        .strip_prefix(&page.to_string())
+        .filter(|rest| rest.starts_with(char::is_whitespace))
+        .map(str::trim_start)
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(part)
 }
 
 fn extract_field_values(value: &str, field: &str) -> Vec<String> {
@@ -981,9 +998,33 @@ fn performer_before_event(value: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// 「歌手-歌名「一句歌词」」：引号前面已经写全了，引号里的是歌词。
+fn before_lyric_quote(value: &str) -> &str {
+    let Some(at) = value.find(['「', '“', '『', '"']).filter(|at| *at > 0) else {
+        return value;
+    };
+    let head = value[..at].trim_end();
+    let name = head.rsplit('】').next().unwrap_or(head);
+    // 「T-ara」这样名字里的连字符不算。
+    let wide = |ch: Option<char>| ch.is_some_and(|ch| ch.is_whitespace() || !ch.is_ascii());
+    let split = name.char_indices().any(|(index, ch)| {
+        matches!(ch, '-' | '—' | '–') && {
+            let (left, right) = (&name[..index], &name[index + ch.len_utf8()..]);
+            !left.trim().is_empty()
+                && !right.trim().is_empty()
+                && (wide(left.chars().next_back()) || wide(right.chars().next()))
+        }
+    });
+    if split && !value.contains('《') {
+        head
+    } else {
+        value
+    }
+}
+
 fn split_title_artist(value: &str, known_singer: Option<&str>) -> (String, String) {
     let decoded = super::simplify(&html_escape::decode_html_entities(value));
-    let value = decoded.trim();
+    let value = before_lyric_quote(decoded.trim());
     if let Some(inner) = book_title(value).filter(|s| !s.trim().is_empty()) {
         let title = clean_keyword(inner);
         if let Some((left, right)) = title.split_once('/') {
@@ -1019,7 +1060,7 @@ fn split_title_artist(value: &str, known_singer: Option<&str>) -> (String, Strin
             if label.is_some_and(|s| {
                 version_tags(&format!("【{s}】")) & language::LANGUAGES != 0
                     || s.to_ascii_lowercase().ends_with("bgm")
-                    || contains_any(s, &["中英歌词", "画质", "音质", "无损", "字幕"])
+                    || contains_any(s, &["中英歌词", "画质", "音质", "无损", "字幕", "歌单"])
             }) {
                 artist.clear();
             }
@@ -1041,6 +1082,13 @@ fn split_title_artist(value: &str, known_singer: Option<&str>) -> (String, Strin
             }
             _ => credit,
         };
+        // 歌手后面常跟一句引用的歌词。
+        let credit = credit
+            .split(['“', '「', '『', '"'])
+            .next()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(credit);
         let named = credit.split_whitespace().next().unwrap_or("");
         if artist.is_empty()
             && (after.starts_with(['-', '—', '–'])
@@ -2372,6 +2420,23 @@ mod tests {
         assert!(keywords
             .first()
             .is_some_and(|keyword| keyword.contains("晴天")));
+        for (part, expected) in [
+            ("02 夜曲", "夜曲"),
+            ("P02 夜曲", "夜曲"),
+            ("7 Years", "7 Years"),
+            ("007", "007"),
+            ("1874", "1874"),
+        ] {
+            assert_eq!(strip_leading_sequence(part), expected);
+        }
+        for (part, page, expected) in [
+            ("2 夜曲", 2, "夜曲"),
+            ("7 Years", 3, "7 Years"),
+            ("21 Guns", 2, "21 Guns"),
+            ("2", 2, "2"),
+        ] {
+            assert_eq!(strip_page_number(part, page), expected);
+        }
     }
 
     #[test]
@@ -2724,5 +2789,40 @@ mod tests {
         assert_eq!(candidates[0].duration, 215);
         assert_eq!(candidates[1].song_id, "2");
         assert_eq!(candidates[1].duration, 240);
+    }
+
+    #[test]
+    fn quoted_lyrics_and_labels_are_not_the_song_or_the_singer() {
+        for (title, song, singer) in [
+            (
+                "【Hi-Res无损】周杰伦-夜曲「为你弹奏肖邦的夜曲 纪念我死去的爱情」动态歌词",
+                "夜曲",
+                "周杰伦",
+            ),
+            (
+                "林见川 - 灯塔下面“我们沿着没有名字的路”",
+                "灯塔下面",
+                "林见川",
+            ),
+            (
+                "【无损音质】《灯塔下面》-林见川“我们沿着没有名字的路”",
+                "灯塔下面",
+                "林见川",
+            ),
+            (
+                "【循环歌单】《灯塔下面》-林见川“我们沿着没有名字的路”",
+                "灯塔下面",
+                "林见川",
+            ),
+            ("《晴天》- 周杰伦「故事的小黄花」无损音质", "晴天", "周杰伦"),
+            ("『无损』林俊杰《江南》「风到这里就是粘」", "江南", "林俊杰"),
+            ("《Lemon》米津玄师 中日歌词", "Lemon", "米津玄师"),
+            // 引号里就是歌名的写法不受影响，名字里的连字符也不是分隔符。
+            ("【4K】YOASOBI「夜に駆ける」", "夜に駆ける", "YOASOBI"),
+            ("T-ara「Roly-Poly」", "Roly-Poly", "T-ara"),
+        ] {
+            let (found, artist) = split_title_artist(title, None);
+            assert_eq!((found.as_str(), artist.as_str()), (song, singer), "{title}");
+        }
     }
 }

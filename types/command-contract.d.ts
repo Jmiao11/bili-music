@@ -214,7 +214,7 @@ declare namespace CommandContract {
   interface LyricWord { time: number; text: string; }
   interface LyricLine { time: number; text: string; translation?: string; words?: LyricWord[]; }
   interface Lyrics { lrc: string; trans: string; hasLyric: boolean; lines: LyricLine[]; plainText?: string; }
-  interface LyricsOptions { musicMetadata?: MusicMetadata; vkeys: boolean; lrclib: boolean; autoAi: boolean; useAi: boolean; more?: boolean; title: string; part: string; duration: number; recommendation?: { title: string; artist: string }; }
+  interface LyricsOptions { musicMetadata?: MusicMetadata; vkeys: boolean; lrclib: boolean; netease: boolean; autoAi: boolean; useAi: boolean; more?: boolean; title: string; part: string; duration: number; recommendation?: { title: string; artist: string }; }
   interface PageMeta { cid: number; page: number; part: string; duration: number; }
   interface CachedVideoPages { musicMetadata?: MusicMetadata; videos: number; pages: PageMeta[]; cached_at: number; owner?: { mid: number }; }
   interface HomeFeedSeed { bvid: string; title: string; }

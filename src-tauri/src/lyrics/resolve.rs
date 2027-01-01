@@ -17,6 +17,7 @@ pub(super) fn check_current(generation: Option<u64>) -> Result<(), String> {
 pub struct LyricsOptions {
     vkeys: bool,
     lrclib: bool,
+    netease: bool,
     auto_ai: bool,
     use_ai: bool,
     /// 后台补查：等所有来源查完再比质量，并允许自动 AI 识别。
@@ -33,6 +34,8 @@ impl Default for LyricsOptions {
         Self {
             vkeys: true,
             lrclib: true,
+            // 界面总会传设置里的开关。没传的是旧调用，不多请求一个服务。
+            netease: false,
             auto_ai: false,
             use_ai: false,
             more: false,
@@ -47,11 +50,12 @@ impl Default for LyricsOptions {
 
 impl LyricsOptions {
     pub(super) fn sources(&self) -> impl Iterator<Item = Source> + '_ {
-        [Source::Vkeys, Source::Lrclib]
+        [Source::Vkeys, Source::Lrclib, Source::Netease]
             .into_iter()
             .filter(|s| match s {
                 Source::Vkeys => self.vkeys,
                 Source::Lrclib => self.lrclib,
+                Source::Netease => self.netease,
             })
     }
 
@@ -156,21 +160,31 @@ fn instrumental_lyrics(lyrics: &Lyrics) -> bool {
         })
 }
 
-fn quality(lyrics: &Lyrics) -> u8 {
-    let words = lyrics
+pub(super) fn has_words(lyrics: &Lyrics) -> bool {
+    lyrics
         .lines
         .iter()
-        .any(|l| l.words.as_ref().is_some_and(|w| !w.is_empty()));
+        .any(|l| l.words.as_ref().is_some_and(|w| !w.is_empty()))
+}
+
+/// 分句最影响阅读，其次是逐字时间和译文。
+fn quality(lyrics: &Lyrics) -> i8 {
     let translation = lyrics
         .lines
         .iter()
         .any(|l| l.translation.as_ref().is_some_and(|s| !s.trim().is_empty()));
-    2 * u8::from(words) + u8::from(translation)
+    2 * i8::from(has_words(lyrics)) + i8::from(translation) - 4 * i8::from(lyrics.crowded)
+}
+
+/// 质量相同时，LRCLIB 的中文歌词多是繁体，分句也粗一些，换成别的来源。
+fn rank(song_id: &str, lyrics: &Lyrics) -> i8 {
+    2 * quality(lyrics) + i8::from(Source::of(song_id) != Source::Lrclib)
 }
 
 fn source_name(source: Source) -> String {
     match source {
         Source::Lrclib => "lrclib",
+        Source::Netease => "netease",
         Source::Vkeys => "vkeys",
     }
     .into()
@@ -196,7 +210,7 @@ impl MatchInfo {
         self.source = Some(source_name(Source::of(id)));
         self.sync = if lyrics.plain_text.is_some() {
             Synchronization::Plain
-        } else if quality(lyrics) >= 2 {
+        } else if has_words(lyrics) {
             Synchronization::Word
         } else {
             Synchronization::Line
@@ -344,6 +358,8 @@ type FoundSender = tokio::sync::mpsc::UnboundedSender<Found>;
 
 /// 先有歌词的来源到了，再等这么久看另一个来源是否也马上就到。
 const GRACE: Duration = Duration::from_millis(300);
+/// LRCLIB 常常先到，但中文歌的分句和译文不如别处，多等一会儿。
+const LRCLIB_GRACE: Duration = Duration::from_secs(1);
 
 impl Plan {
     fn tier(&self, row: &Candidate) -> Option<Eligibility> {
@@ -381,25 +397,41 @@ impl Plan {
         let exact = source == Source::Lrclib && (1..=3600).contains(&self.duration);
         let mut searched = HashSet::new();
         for (title, artist) in &self.pairs {
+            // LRCLIB 按原文比对，带上歌手反而常因繁简和译名查不到，它另有精确查询。
+            let keyword = if source == Source::Lrclib || artist.is_empty() {
+                title.clone()
+            } else {
+                format!("{title} {artist}")
+            };
             let signature = (exact && !artist.is_empty()).then_some((
                 title.as_str(),
                 artist.as_str(),
                 self.duration,
             ));
             for params in signature.into_iter().map(Some).chain(std::iter::once(None)) {
-                if params.is_none() && !searched.insert(title) {
+                if params.is_none() && !searched.insert(keyword.clone()) {
                     continue;
                 }
-                let rows = source
-                    .search_with_policy(title, params, self.generation, self.force)
+                let mut rows = source
+                    .search_with_policy(&keyword, params, self.generation, self.force)
                     .await?;
+                if rows.is_empty() && keyword != *title && searched.insert(title.clone()) {
+                    rows = source
+                        .search_with_policy(title, None, self.generation, self.force)
+                        .await?;
+                }
                 let mut exact_timed = false;
                 for row in rows {
                     if self.rejected.contains(&row.song_id) || !ids.insert(row.song_id.clone()) {
                         continue;
                     }
                     if row.instrumental {
-                        if self.identity.confirms_instrumental(&row) {
+                        // 排在前面的已经有带歌词的同一首，这条是没写明的伴奏，不能据此跳过。
+                        let sung = found
+                            .rows
+                            .iter()
+                            .any(|other| self.identity.confirms_instrumental(other));
+                        if !sung && self.identity.confirms_instrumental(&row) {
                             found.instrumental = true;
                             return Ok(());
                         }
@@ -558,6 +590,8 @@ async fn find(
     let sources: Vec<_> = options
         .sources()
         .filter(|source| !state.blocked && !state.failed.contains(source))
+        // 网易云的翻唱很多，不用它判断裸曲名指的是谁。
+        .filter(|source| decisive || *source != Source::Netease)
         .collect();
     let (send, mut found) = tokio::sync::mpsc::unbounded_channel();
     let tasks: Vec<_> = sources
@@ -729,10 +763,16 @@ async fn gather(
         };
         match next {
             Some(Found::Timed(kind, row, lyrics)) => {
-                result.timed.push((kind, row, lyrics));
-                if !patient && deadline.is_none() {
-                    deadline = Some(tokio::time::Instant::now() + GRACE);
+                if !patient {
+                    let wait = if Source::of(&row.song_id) == Source::Lrclib {
+                        LRCLIB_GRACE
+                    } else {
+                        GRACE
+                    };
+                    let at = tokio::time::Instant::now() + wait;
+                    deadline = Some(deadline.map_or(at, |old: tokio::time::Instant| old.min(at)));
                 }
+                result.timed.push((kind, row, lyrics));
             }
             Some(Found::Done(source)) => {
                 state.attempted.extend(source.attempted);
@@ -905,7 +945,7 @@ async fn resolve(
         if let Some(page) = meta.pages.iter().find(|page| page.cid == cid) {
             input.videos = meta.videos.max(input.videos);
             if meta.videos > 1 && !page.part.trim().is_empty() {
-                input.page_part = Some(page.part.clone());
+                input.page_part = Some(matching::strip_page_number(&page.part, page.page).into());
             }
             if page.duration > 0 {
                 input.page_duration = page.duration;
@@ -978,7 +1018,7 @@ async fn resolve(
                     Ok(lyrics)
                         if options.more && b.source == "auto" && !lyrics.lines.is_empty() =>
                     {
-                        current_quality = Some(quality(&lyrics));
+                        current_quality = Some(rank(&b.song_id, &lyrics));
                     }
                     Ok(lyrics) if !lyrics.lines.is_empty() => {
                         info.bound(b, initial.automatic.as_ref(), &lyrics);
@@ -986,6 +1026,11 @@ async fn resolve(
                             song_id: b.song_id.clone(),
                             song_name: b.song_name.clone(),
                             singer: b.singer.clone(),
+                            // 以前自动选到的歌词没分好句，先显示，再在后台找更好的。
+                            more: !options.more
+                                && b.source == "auto"
+                                && !protected
+                                && lyrics.crowded,
                             lyrics: Some(lyrics),
                             ..info.outcome("bound", *offset_ms)
                         });
@@ -1072,9 +1117,11 @@ async fn resolve(
     let (matched, lyrics) = result.ok_or("AI 配置不完整")?;
     // 先用一个来源定下的裸曲名，等慢的来源查完才发现有同名歧义时撤回。
     let retract = current_quality.is_some() && state.ambiguous && !protected;
+    let found = matched.candidates.first().zip(lyrics.as_ref());
     if !retract
-        && current_quality
-            .is_some_and(|old| protected || lyrics.as_ref().is_none_or(|l| quality(l) <= old))
+        && current_quality.is_some_and(|old| {
+            protected || found.is_none_or(|(row, l)| rank(&row.candidate.song_id, l) <= old)
+        })
     {
         check_current(Some(generation))?;
         let options = LyricsOptions {

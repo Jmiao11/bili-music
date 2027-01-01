@@ -7,6 +7,8 @@ import Icon from "../../../app/components/Icon.vue";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { LyricsDisplaySnapshot } from "../lyrics-display-state.ts";
 import type { PlaybackCallbacks } from "../../playback/root-playback.ts";
+import { lyricPhrases, lyricRows } from "../lyric-timeline.ts";
+import LyricText from "./LyricText.vue";
 import LyricWords from "./LyricWords.vue";
 import LyricsEmpty from "./LyricsEmpty.vue";
 import LyricsMatchPanel from "./LyricsMatchPanel.vue";
@@ -26,6 +28,18 @@ const props = defineProps<{
 
 const hasSyncedLyrics = computed(() => props.model.lines.length > 0);
 const hasPlainLyrics = computed(() => !hasSyncedLyrics.value && props.model.plainLines.length > 0);
+// 每次换句 model 都是新的。单独取出这两项，分句和分词只在歌词或语言变了才重算，没变的行也不重画。
+const lines = computed(() => props.model.lines), translationMode = computed(() => props.model.translationMode);
+const rows = computed(() => {
+  const layout = lyricRows(lines.value), mode = translationMode.value;
+  return lines.value.map((line, index) => {
+    const translation = line.translation?.trim(), only = mode === "zh" ? translation : "";
+    return {
+      ...layout[index], text: lyricPhrases(only || line.text), words: only ? undefined : line.words,
+      translation: translation && mode === "both" ? lyricPhrases(translation) : null,
+    };
+  });
+});
 const languages = [{ value: "original", label: "原文" }, { value: "zh", label: "中文" }, { value: "both", label: "双语" }];
 const showWordSync = computed(() =>
   hasSyncedLyrics.value &&
@@ -149,13 +163,16 @@ const vSync = {};
         }"
       >
         <p
-          v-for="(line, index) in model.lines"
+          v-for="(row, index) in rows"
           :key="`${model.generation}:${index}`"
+          v-memo="[row, distanceBand(index), index === model.activeIndex, index < model.activeIndex, model.full, model.tapCalibrateMode, showWordSync]"
           class="lyrics-line"
           :class="{
             'is-active': model.activeIndex === index,
             'is-past': !model.full && model.activeIndex >= 0 && index < model.activeIndex,
             'is-interactive': !model.full || model.tapCalibrateMode,
+            'is-credit': row.credit,
+            'is-stanza': row.stanza,
           }"
           :data-index="index"
           :data-distance="distanceBand(index)"
@@ -165,10 +182,9 @@ const vSync = {};
           @keydown.enter.prevent="handleLineActivate(index)"
           @keydown.space.prevent="handleLineActivate(index)"
         >
-          <span v-if="model.translationMode === 'zh' && line.translation?.trim()" class="lyrics-line-text">{{ line.translation }}</span>
-          <LyricWords v-else-if="showWordSync && model.activeIndex === index && line.words?.length" :words="line.words" :index="index" />
-          <span v-else class="lyrics-line-text">{{ line.text }}</span>
-          <span v-if="line.translation && model.translationMode === 'both'" class="lyrics-line-translation">{{ line.translation }}</span>
+          <LyricWords v-if="showWordSync && model.activeIndex === index && row.words?.length" :words="row.words" :index="index" />
+          <span v-else class="lyrics-line-text"><LyricText :phrases="row.text" /></span>
+          <span v-if="row.translation" class="lyrics-line-translation"><LyricText :phrases="row.translation" /></span>
         </p>
       </div>
 

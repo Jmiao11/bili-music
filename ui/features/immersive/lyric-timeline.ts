@@ -1,7 +1,7 @@
 import { displaySongTitle, normalizeDisplayTitle, normalizeMatchKey, stripMvLabel, trimEdgeMarkers } from "../../shared/track-utils.ts";
 import { lyricDisplayTime, normalizeTimeScale } from "./lyric-clock.ts";
 
-type LyricSourceKind = "vkeys" | "lrclib" | "import" | "unknown";
+type LyricSourceKind = "vkeys" | "lrclib" | "netease" | "import" | "unknown";
 type MergedLyricsCandidate = {
   songId: string; songIds: string[]; name: string; rawName: string; singer: string; duration: number;
   versionTags: string[]; sources: LyricSourceKind[]; sourceLabels: string[]; metadata: string;
@@ -11,12 +11,13 @@ export type TimedWordRange = { start: number; end: number; text: string };
 function detectLyricSource(songId: string, explicitSource?: string | null): LyricSourceKind {
   const source = explicitSource?.trim().toLowerCase();
   if (source === "lrclib" || /^lrclib-/i.test(songId.trim())) return "lrclib";
+  if (source === "netease" || /^netease-/i.test(songId.trim())) return "netease";
   if (source === "import") return "import";
   return source === "vkeys" || songId.trim() ? "vkeys" : "unknown";
 }
 
 function lyricSourceLabel(source: LyricSourceKind): string {
-  return { vkeys: "vkeys", lrclib: "LRCLIB", import: "导入", unknown: "" }[source];
+  return { vkeys: "QQ 音乐", lrclib: "LRCLIB", netease: "网易云音乐", import: "导入", unknown: "" }[source];
 }
 
 const versions: [RegExp, string][] = [
@@ -144,6 +145,85 @@ function computeWordProgress(ranges: readonly TimedWordRange[], audioTime: numbe
   return ranges.map(({ start, end }) => audioTime <= start ? 0 : audioTime >= end ? 1 : (audioTime - start) / (end - start));
 }
 
+const cjk = /[\u3040-\u30ff\u3400-\u9fff]/u;
+const opening = /[(（[【「『《“‘]$/u;
+const segmenters = new Map<string, Intl.Segmenter>();
+/** 最窄的手机一行也放得下这么多字，更短的短句不会从中间断。 */
+const PHRASE_FITS = 9;
+
+/** 长短句再分成词，只在词之间换行。助词跟着前面的词，标点不落在行首，左括号不落在行尾。 */
+function wrapUnits(phrase: string): string[] {
+  if ([...phrase.trimEnd()].length <= PHRASE_FITS || typeof Intl.Segmenter !== "function") return [phrase];
+  const locale = /[\u3040-\u30ff]/u.test(phrase) ? "ja" : "zh";
+  let segmenter = segmenters.get(locale);
+  if (!segmenter) segmenters.set(locale, segmenter = new Intl.Segmenter(locale, { granularity: "word" }));
+  const units: string[] = [];
+  for (const { segment } of segmenter.segment(phrase)) {
+    const before = units.at(-1);
+    const joins = before !== undefined && (opening.test(before) || !/[\p{L}\p{N}]/u.test(segment) && !opening.test(segment)
+      || /^[的了着过得地吗呢吧啊呀嘛们么]$/u.test(segment) || /^[\u3040-\u309fー]+$/u.test(segment) && (segment.length <= 2 || before.length + segment.length <= 6));
+    if (joins) units[units.length - 1] = before + segment; else units.push(segment);
+  }
+  return units;
+}
+
+/** 中文和日文按空格分成短句，短句里再分词。其他文字本来就在空格处换行，整句不分。 */
+function lyricPhrases(text: string): string[][] {
+  return cjk.test(text) ? (text.match(/\S+\s*/gu) ?? []).map(wrapUnits) : [[text]];
+}
+
+/** 逐字的每个字归到哪个短句、哪个词，值是它的序号。换行位置和没在唱时一样，轮到这一句时不会跳动。 */
+function groupTimedWords(texts: readonly string[]): number[][][] {
+  const text = texts.join("");
+  const phrases = cjk.test(text) ? lyricPhrases(text) : (text.match(/\S+\s*/gu) ?? []).map(token => [token]);
+  const groups: number[][][] = [];
+  let at = 0, index = 0;
+  for (const phrase of phrases) {
+    const units: number[][] = [];
+    let start = at;
+    for (const unit of phrase) {
+      const inside: number[] = [];
+      start += unit.length;
+      for (; index < texts.length && at < start; at += texts[index++].length) inside.push(index);
+      if (inside.length) units.push(inside);
+    }
+    if (units.length) groups.push(units);
+  }
+  return groups;
+}
+
+type PlainLine = Readonly<{ time: number; text: string; words?: readonly Readonly<{ time: number }>[] }>;
+type LyricRow = Readonly<{ /** 制作信息，不是歌词。 */ credit: boolean; /** 唱完一段以后的第一句。 */ stanza: boolean }>;
+const roles = /词|曲|编|唱|制作|监制|录音|混音|母带|和声|合声|和音|吉他|贝斯|贝司|鼓|键盘|钢琴|弦乐|提琴|笛|箫|筝|二胡|琵琶|唢呐|打击|演奏|人声|配器|策划|统筹|企划|出品|发行|版权|推广|营销|封面|设计|宣传|经纪|\b(?:OP|SP|ISRC)\b|lyric|compos|arrang|produc|record|mix|master|engineer|guitar|bass|drum|keyboard|piano|string|percussion|vocal|coordinat|publish/iu;
+
+function isCredit(text: string): boolean {
+  const colon = text.search(/[:：]/u);
+  return colon > 0 && colon <= 32 && roles.test(text.slice(0, colon)) || /^(?:lyrics|music|produced|written|composed|arranged|mixed|mastered|recorded) by\b/iu.test(text);
+}
+
+/** 停顿超过这么多秒，才算换了一段。 */
+const STANZA_PAUSE = 4;
+
+/** 一句大约什么时候唱完：有逐字时间看最后一个字，没有就按字数估。 */
+function sungUntil({ time, text, words }: PlainLine): number {
+  const last = words?.at(-1);
+  if (last) return last.time + .8;
+  const characters = [...text.replace(/\s/gu, "")], wide = characters.filter(character => cjk.test(character)).length;
+  return time + 1 + wide * .45 + (characters.length - wide) * .12;
+}
+
+/** 开头的歌名、词曲和结尾的制作名单按次要信息排，隔了一段间奏的地方留白。中间的歌词不动。 */
+function lyricRows(lines: readonly PlainLine[]): LyricRow[] {
+  const titled = lines.length > 1 && lines[0].text.includes(" - ");
+  let head = titled ? 1 : 0, tail = lines.length;
+  while (head < lines.length && isCredit(lines[head].text)) head++;
+  while (tail > head && isCredit(lines[tail - 1].text)) tail--;
+  return lines.map((line, index) => {
+    const credit = index < head || index >= tail;
+    return { credit, stanza: index > 0 && (index === head || index === tail || !credit && line.time - sungUntil(lines[index - 1]) > STANZA_PAUSE) };
+  });
+}
+
 function splitPlainLyrics(plainText: string | null | undefined): string[] {
   const text = plainText?.trim();
   return text ? text.split(/\r\n?|\n/u).map(line => line.trim()) : [];
@@ -159,4 +239,4 @@ function formatLyricsSearchKeyword(song: string, artist = ""): string {
   return `${cleanSong} ${cleanArtist}`;
 }
 
-export { detectLyricSource, lyricSourceLabel, extractCandidateDisplay, formatCandidateDuration, mergeLyricsCandidates, resolveEffectiveMatchInfo, isWordSyncReliable, activeLineIndexAt, buildLineWordRanges, computeWordProgress, splitPlainLyrics, formatLyricsSearchKeyword };
+export { detectLyricSource, lyricSourceLabel, extractCandidateDisplay, formatCandidateDuration, mergeLyricsCandidates, resolveEffectiveMatchInfo, isWordSyncReliable, activeLineIndexAt, buildLineWordRanges, computeWordProgress, groupTimedWords, lyricPhrases, lyricRows, splitPlainLyrics, formatLyricsSearchKeyword };
