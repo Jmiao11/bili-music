@@ -20,6 +20,14 @@ type Application = {
 };
 
 const project = path.resolve(import.meta.dirname, "../..");
+// 构建的是 ui/ 的副本，依赖和两处品牌素材仍从项目读取。
+const applicationAlias = {
+  viewerjs: path.join(project, "node_modules/viewerjs/dist/viewer.esm.js"),
+  "reka-ui": path.join(project, "node_modules/reka-ui/dist/index.js"),
+  vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js"),
+  "../../../../design": path.join(project, "design"),
+  "../../../../src-tauri/gen/android": path.join(project, "src-tauri/gen/android"),
+};
 const shared = process.env.BILI_TEST_BUNDLES;
 let directory = shared;
 const scripts = new Map<string, Promise<vm.Script>>();
@@ -47,14 +55,7 @@ async function compile(root: string, output: string, application: Application) {
   fs.writeFileSync(entry, application.entry);
   // 库模式不替换 NODE_ENV，写明后和正式包一样用生产版 Vue，也省掉运行时反复读环境变量。
   await build({ configFile: false, root, logLevel: "silent", plugins: [vue(), ...await application.plugins?.() ?? []], define: { ...vueFeatureFlags, "process.env.NODE_ENV": JSON.stringify("production"), "import.meta.url": JSON.stringify(pathToFileURL(entry).href) },
-    resolve: { alias: {
-      viewerjs: path.join(project, "node_modules/viewerjs/dist/viewer.esm.js"),
-      "reka-ui": path.join(project, "node_modules/reka-ui/dist/index.js"),
-      vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js"),
-      // 副本只有 ui/，两处品牌素材仍从项目读取。
-      "../../../../design": path.join(project, "design"),
-      "../../../../src-tauri/gen/android": path.join(project, "src-tauri/gen/android"),
-    } },
+    resolve: { alias: applicationAlias },
     build: { outDir: output, minify: false, lib: { entry, formats: ["cjs"], fileName: () => "application.cjs" } },
   });
 }
@@ -104,4 +105,4 @@ async function bundleApplication<T>(application: Application): Promise<() => Pro
   };
 }
 
-export { bundleApplication };
+export { applicationAlias, bundleApplication };

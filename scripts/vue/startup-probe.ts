@@ -9,18 +9,26 @@ import { Session } from "node:inspector";
 import { JSDOM } from "jsdom";
 import { build } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { applicationAlias } from "./application-bundle.ts";
 import { vueFeatureFlags } from "./features.ts";
 
 type SourceFrame = { file: string; functionName: string; line: number; column: number };
+// 每条事件要还原上百个栈帧，同一路径只查一次磁盘。
+const sourceFiles = new Map<string, string>();
 function sourceFile(value: string): string | null {
+  const known = sourceFiles.get(value);
+  if (known) return known;
   const file = value.startsWith("file:") ? fileURLToPath(value) : value;
-  return path.isAbsolute(file) && fs.existsSync(file) ? fs.realpathSync(file) : null;
+  if (!path.isAbsolute(file) || !fs.existsSync(file)) return null;
+  const real = fs.realpathSync(file);
+  sourceFiles.set(value, real);
+  return real;
 }
 
 type RecordedEvent = { action: string; stack?: string; [key: string]: unknown };
 
 async function loadMountedApplication(sourceRoot: string, _files: string[] = [], entry = "app.ts", scripts = [{ file: entry, module: true }], options: { completeStartup?: boolean; recordIpc?: boolean } = {}) {
-  const project = path.resolve(import.meta.dirname, "../.."), tempParent = fs.realpathSync(os.tmpdir()), root = fs.mkdtempSync(path.join(tempParent, "bili-mounted-startup-"));
+  const tempParent = fs.realpathSync(os.tmpdir()), root = fs.mkdtempSync(path.join(tempParent, "bili-mounted-startup-"));
   const html = fs.readFileSync(path.join(sourceRoot, "index.html"), "utf8");
   const dom = new JSDOM(html, { url: "http://localhost/" });
   const events: RecordedEvent[] = [], descriptors = new Map<string, PropertyDescriptor | undefined>();
@@ -73,7 +81,7 @@ async function loadMountedApplication(sourceRoot: string, _files: string[] = [],
   try {
     if (entry.endsWith(".ts")) {
       await build({ configFile: false, root: sourceRoot, cacheDir: path.join(root, "vite-cache"), logLevel: "silent", plugins: [vue()], define: vueFeatureFlags,
-        resolve: { alias: { vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js") } },
+        resolve: { alias: applicationAlias },
         build: { outDir: path.join(root, "compiled"), minify: false, sourcemap: true, lib: { entry: bundle, formats: ["es"], fileName: () => "startup.mjs" } },
       });
       bundle = path.join(root, "compiled/startup.mjs");
