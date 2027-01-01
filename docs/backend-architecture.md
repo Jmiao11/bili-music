@@ -2,7 +2,7 @@
 
 桌面主窗隐藏启动，前端没有直接显示窗口的权限。`main_window_ready` 和 5 秒超时共用 `ReadyGate`，窗口显示过一次后，重复的信号不再起作用。
 
-启动错误写 stderr 和 `startup-errors.log`（覆盖写，不追加），只记固定的启动原因，未知详情整段脱敏。写日志失败不阻止窗口显示。
+启动错误写 stderr 和 `startup-errors.log`（覆盖写，不追加）。Windows 安装版和 macOS 写在资料目录，免安装版写在程序旁；macOS 不能写进应用包，否则破坏签名。日志，只记固定的启动原因，未知详情整段脱敏。写日志失败不阻止窗口显示。
 
 桌面 `run` 安装 panic hook 后立即由 `single_instance.rs` 取得[资料目录锁](storage.md#全局锁与令牌)，再初始化代理、日志、cookie 和资料恢复。重复启动只通知原进程并退出。原进程若尚未完成 `ReadyGate`，由正常启动流程显示窗口。就绪后由 `main_window::wake` 恢复、显示并聚焦主窗，按 `exit_mini_player` 收起小窗。macOS 的重新打开事件也走这条路径。
 
