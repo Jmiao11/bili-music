@@ -57,6 +57,7 @@ import ListHost from "../../features/tracks/components/ListHost.vue";
 import TrackTable from "../../features/tracks/components/TrackTable.vue";
 import LibraryPageHeader from "../../features/tracks/components/LibraryPageHeader.vue";
 import TrackBatchBar from "../../features/tracks/components/TrackBatchBar.vue";
+import { vScrim } from "../../shared/sheet.ts";
 import TrackContextMenu from "../../features/tracks/components/TrackContextMenu.vue";
 import type { BatchBarModel, RootLists } from "../../features/tracks/root-lists.ts";
 import { closeTrackContextMenu, type TrackContextMenuState } from "../../features/tracks/track-context-menu.ts";
@@ -548,7 +549,7 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
     <UpdateDialog v-if="snapshot.home.update.install?.visible" :version="snapshot.home.update.version ?? ''" :model="snapshot.home.update.install" :on-step="pageCallbacks.updateStep" />
     <CloseDialog v-if="snapshot.settings.closeAsking" :on-choose="settingsCallbacks.chooseClose" />
     <PlaybackFrozenDialog v-if="snapshot.playbackMessages.frozen" :on-close="callbacks.frozenClose" :on-settings="callbacks.frozenSettings" />
-    <div v-if="mobile && !touchPlayer && !drawer.stage.hidden" class="sheet-scrim" :class="{ 'is-open': drawer.stage.open }" @click="drawerCallbacks.close"></div>
+    <div v-if="mobile && !touchPlayer && !drawer.stage.hidden" v-scrim="drawerCallbacks.close" class="sheet-scrim" :class="{ 'is-open': drawer.stage.open }" @click="drawerCallbacks.close"></div>
     <Teleport to="#player-panel" :disabled="!touchPlayer">
       <QueueDrawer :embedded="touchPlayer" :current-track="snapshot.playbackDisplay.renderedTrack.actionTrack" :source-label="queueSource" :playback="mobile ? playback : undefined" :modes="callbacks" :model="drawer" :cached="snapshot.recent.cached" :callbacks="drawerCallbacks" :refs="mainWindowRefs" :data-image-region-scheme="touchPlayer ? undefined : foreground?.regions.queue" />
     </Teleport>

@@ -539,6 +539,51 @@ test("手机未登录时可从无歌词提示进入登录，匹配面板隐藏�
   assert.equal(h.doc.querySelector(".lyrics-empty .lyrics-login"), null);
 });
 
+test("遮罩在手指松开时只关最上一层，不靠浏览器的 click；下拉列表只认从遮罩按下的", async t => {
+  const h = await phone(t, true), back = backKey(h);
+  const send = (node: Element, type: string, extra = {}) => {
+    const event = Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { touches: [], changedTouches: [], pointerType: "touch", button: 0, ...extra });
+    node.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  /** 手指在遮罩上挪动或按久了：浏览器只给触摸事件，没有 click。 */
+  const press = async (scrim: Element, last = "touchend") => {
+    send(scrim, "pointerdown");
+    assert.equal(send(scrim, "touchstart"), true, "拦下系统选字和随后的点击");
+    send(scrim, last);
+    await h.microtasks(); await nextDomEventTurn();
+  };
+  await h.tap('[data-tab="library"]');
+  await h.tap(".liked-card > .ds-hit");
+  const menu = () => h.find("#track-context-menu");
+  await h.tap("#favorites-list .track-more-button");
+  const scrim = menu()!.parentElement!;
+  await press(scrim, "touchcancel");
+  assert.ok(menu(), "被系统手势收走不算点击");
+  send(scrim, "touchend", { touches: [{}] });
+  assert.ok(menu(), "还有手指没松开");
+  assert.equal(send(menu()!.querySelector("button")!, "touchstart"), false, "菜单里面照常点击和滚动");
+  await press(scrim);
+  assert.equal(menu(), null);
+  assert.equal(h.at().page, "view-favorites");
+
+  await h.tap('[data-tab="me"]');
+  await h.tap('[data-settings-category="playback"]');
+  const trigger = h.find<HTMLButtonElement>("#shuffle-collection-order")!, list = () => h.doc.querySelector(".ds-listbox"), page = h.at();
+  const open = async () => { await openSelect(h, trigger); return list()!.closest("[data-reka-popper-content-wrapper]")!; };
+  let wrapper = await open();
+  send(wrapper, "click"); await h.microtasks(); await nextDomEventTurn();
+  assert.ok(list(), "打开它的那次点击落到遮罩上，不能马上又关掉");
+  await press(wrapper);
+  assert.equal(list(), null);
+  assert.deepEqual(h.at(), page, "只收起列表");
+  await open();
+  (h.doc.activeElement as HTMLElement).blur();
+  assert.equal(await back(), true); await nextDomEventTurn();
+  assert.equal(list(), null);
+  assert.deepEqual(h.at(), page, "焦点不在列表里时，返回键也不能连设置页一起退掉");
+});
+
 test("手机无歌词时只留找歌词，匹配面板里仍可选择字幕", async t => {
   const h = await fixture({ playback: true, lyrics: true, android: true, innerWidth: 390 });
   t.after(h.dispose);
@@ -1167,6 +1212,9 @@ test("安卓更新提示流量，返回取消下载，拒绝授权可重试，�
   const id = Number(calls("download_update")[0].args.id);
   h.window.updateProgress?.(id, 1048576, 6291456);
   assert.match(text(), /1.0 \/ 6.0 MB/);
+  for (const type of ["touchstart", "touchend"]) h.find("#update-dialog")!.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { touches: [] }));
+  await h.microtasks();
+  assert.ok(h.find("#update-dialog"), "下载中误触遮罩不能取消下载");
   assert.equal(await back(), true);
   assert.deepEqual(calls("cancel_update_download").map(c => c.args), [{ id }]);
   assert.equal(h.find("#update-dialog"), null);

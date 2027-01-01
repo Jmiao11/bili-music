@@ -442,6 +442,10 @@ html:root {
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
+/* Reka 展开下拉列表时关掉整页的点击，遮罩要自己开回来。 */
+[data-reka-popper-content-wrapper]:has(> .ds-listbox) { pointer-events: auto; }
+/* 长按菜单不进系统选字，否则会弹出工具条，返回键先被它用掉。 */
+[data-reka-popper-content-wrapper] > :is(.ds-menu, .ds-listbox) { -webkit-user-select: none; user-select: none; }
 /* 弹簧过冲时底边不露缝。 */
 :is(.ds-menu, .ds-listbox, .settings-panel, #queue-drawer, .bili-comments)[data-sheet] { --under: 0 60px 0 0 var(--ds-floating-base); box-shadow: var(--ds-shadow-pop), var(--under); }
 /* 顶上的把手。 */

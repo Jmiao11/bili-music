@@ -28,7 +28,7 @@ onUnmounted(() => { if (opener instanceof HTMLElement && opener.isConnected) ope
 <template>
   <DsDialog v-sync :revision="page" id="intro" open :hidden="false" title-id="intro-title" :show-header="false"
     :mask-ref="node => mask = node" mask-class="settings-mask is-confirmation" :panel-class="welcomePage ? 'settings-panel intro-panel' : 'settings-panel intro-panel release-panel'"
-    @click.self="emit('close')" @keydown.esc.stop.prevent="page === 2 ? emit('page', 1) : emit('close')" @keydown.tab="trapFocus($event, mask!)">
+    :on-scrim="() => emit('close')" @click.self="emit('close')" @keydown.esc.stop.prevent="page === 2 ? emit('page', 1) : emit('close')" @keydown.tab="trapFocus($event, mask!)">
     <template #header>
       <header class="settings-header" :class="welcomePage ? 'intro-art' : 'release-head'">
         <template v-if="welcomePage">

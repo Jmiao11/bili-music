@@ -20,6 +20,8 @@ const props = withDefaults(defineProps<{
   closeLabel?: string;
   closeButtonRef?: (element: HTMLButtonElement | null) => void;
   onClose?: () => void;
+  /** 手机上点遮罩做什么，缺省等于点关闭按钮。 */
+  onScrim?: () => void;
   revision?: unknown;
   status?: string;
 }>(), { showHeader: true });
@@ -34,7 +36,7 @@ function bindMask(value: Element | ComponentPublicInstance | null): void {
 </script>
 <template>
   <div :id="id" :ref="bindMask" :class="[maskClass ?? 'settings-mask', { 'is-open': open }]" :aria-hidden="!open" :hidden="hidden">
-    <div v-sheet="{ close: dismiss, root: '.settings-mask' }" :class="panelClass ?? 'settings-panel panel'" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-describedby="describedBy">
+    <div v-sheet="{ close: dismiss, root: '.settings-mask', scrim: onScrim }" :class="panelClass ?? 'settings-panel panel'" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-describedby="describedBy">
       <header v-if="showHeader !== false" class="settings-header">
         <div>
           <h2 :id="titleId">{{ title }}</h2>

@@ -22,7 +22,7 @@ const titles = { permission: "需要安装权限", system: "已打开系统安�
 </script>
 <template>
   <DsDialog id="update-dialog" open :hidden="false" title-id="update-dialog-title" :title="model.phase === 'unsaved' || model.phase === 'blocked' ? titles[model.phase] : `${titles[model.phase]} v${version}`" :described-by="model.phase === 'confirm' ? 'update-dialog-text update-network-hint' : 'update-dialog-text'"
-    panel-class="settings-panel panel interaction-panel" :mask-ref="node => mask = node" :on-close="() => onStep('close')"
+    panel-class="settings-panel panel interaction-panel" :mask-ref="node => mask = node" :on-close="() => onStep('close')" :on-scrim="() => {}"
     @keydown.esc.stop.prevent="onStep('close')" @keydown.tab="trapFocus($event, mask!)">
     <div class="interaction-form ds-body">
       <template v-if="model.phase === 'confirm'">
