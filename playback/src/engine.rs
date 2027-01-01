@@ -50,27 +50,35 @@ pub enum DolbySupport {
 }
 
 const PREMIUM_FAILURE_LIMIT: u8 = 3;
+/// 认定放不了以后歇这么久再试一首，还不行就翻倍，最多歇 16 倍。
+const PREMIUM_REST_MS: u64 = 10 * 60_000;
 
-/// 解不开的高规格音轨。坏的只是这一首就只避开这一首，连续几首都解不开才认定设备放不了。
+/// 解不开的高规格音轨。坏的只是这一首就只避开这一首，连续几首都解不开才先停用一阵。
 #[derive(Clone, Debug, Default)]
 struct Undecodable {
     tracks: HashSet<(Premium, String, u64)>,
-    streak: HashMap<Premium, u8>,
+    /// 连续失败的首数和最近一次失败的时刻。
+    streak: HashMap<Premium, (u8, u64)>,
 }
 
 impl Undecodable {
-    fn allows(&self, kind: Premium, bvid: &str, cid: u64) -> bool {
-        self.streak.get(&kind).copied().unwrap_or_default() < PREMIUM_FAILURE_LIMIT
+    fn allows(&self, kind: Premium, bvid: &str, cid: u64, now: u64) -> bool {
+        let (streak, at) = self.streak.get(&kind).copied().unwrap_or_default();
+        let resting = streak
+            .checked_sub(PREMIUM_FAILURE_LIMIT)
+            .is_some_and(|over| now.saturating_sub(at) < PREMIUM_REST_MS << over.min(4));
+        !resting
             && !self
                 .tracks
                 .contains(&(kind, bvid.to_ascii_lowercase(), cid))
     }
 
-    /// 返回是否已认定设备放不了这一类。
-    fn fail(&mut self, kind: Premium, bvid: &str, cid: u64) -> bool {
-        let streak = self.streak.entry(kind).or_default();
+    /// 返回是否先停用这一类。
+    fn fail(&mut self, kind: Premium, bvid: &str, cid: u64, now: u64) -> bool {
+        let (streak, at) = self.streak.entry(kind).or_default();
         if self.tracks.insert((kind, bvid.to_ascii_lowercase(), cid)) {
             *streak = streak.saturating_add(1);
+            *at = now;
         }
         *streak >= PREMIUM_FAILURE_LIMIT
     }
@@ -84,6 +92,12 @@ impl Undecodable {
     fn retry(&mut self, kind: Premium, bvid: &str, cid: u64) {
         self.works(kind);
         self.tracks.remove(&(kind, bvid.to_ascii_lowercase(), cid));
+    }
+
+    /// 换了输出设备，之前的失败不再作数。
+    fn forget(&mut self, kind: Premium) {
+        self.works(kind);
+        self.tracks.retain(|(failed, ..)| *failed != kind);
     }
 }
 
@@ -137,6 +151,8 @@ pub struct StartPage {
 )]
 pub enum Command {
     Configure(Config),
+    /// 再次选中当前的音质：刚才降级了就重新尝试。
+    RetryQuality,
     #[serde(skip)]
     AccountChanged,
     PlayList {
@@ -531,11 +547,38 @@ impl Engine {
     fn cid(&self) -> Option<u64> {
         self.page().map(|p| p.cid)
     }
+    fn supports(&self, kind: Premium) -> bool {
+        kind != Premium::Dolby || self.dolby != DolbySupport::None
+    }
     fn decodable(&self, kind: Premium) -> bool {
-        (kind != Premium::Dolby || self.dolby != DolbySupport::None)
-            && self
-                .undecodable
-                .allows(kind, self.bvid(), self.cid().unwrap_or_default())
+        self.supports(kind)
+            && self.undecodable.allows(
+                kind,
+                self.bvid(),
+                self.cid().unwrap_or_default(),
+                self.elapsed,
+            )
+    }
+    /// 主动选音质时，放不了的记录作废，立即再试。
+    fn retry_premium(&mut self) {
+        let bvid = self.bvid().to_owned();
+        for kind in self.config.quality.premium() {
+            self.undecodable
+                .retry(*kind, &bvid, self.cid().unwrap_or_default());
+        }
+    }
+    /// 返回是否开始切换。
+    fn switch_quality(&mut self, out: &mut Vec<Effect>) -> bool {
+        let ready = self.loaded
+            && self.stream.audio_id.is_some()
+            && matches!(self.phase, Phase::Playing | Phase::Paused)
+            && self.previous.is_none();
+        if ready {
+            // 保持旧播放器，收到新地址时再读取最新进度和暂停状态。
+            self.switching = true;
+            out.push(self.request_audio());
+        }
+        ready
     }
     pub(crate) fn allowed(&self, quality: AudioQuality) -> Allowed {
         if self.config.account_expired {
@@ -552,7 +595,8 @@ impl Engine {
             .stream
             .available_audio_ids
             .iter()
-            .filter(|id| Premium::of(**id).is_none_or(|kind| self.decodable(kind)))
+            // 这首放不了的也留在菜单里，再点一次就是重试。
+            .filter(|id| Premium::of(**id).is_none_or(|kind| self.supports(kind)))
             .collect();
         json!({"queueRevision":self.revision,"journalSeq":self.journal_seq,"phase":self.phase,"playWhenReady":self.wanted,
         "audioId":self.stream.audio_id,"availableAudioIds":available,"audioBitrates":self.stream.audio_bitrates,
@@ -932,9 +976,12 @@ impl Engine {
         if (broken_file && self.previous.is_none()) || undecodable.is_some() {
             if let Some(kind) = undecodable {
                 let bvid = self.bvid().to_owned();
-                let unsupported =
-                    self.undecodable
-                        .fail(kind, &bvid, self.cid().unwrap_or_default());
+                let unsupported = self.undecodable.fail(
+                    kind,
+                    &bvid,
+                    self.cid().unwrap_or_default(),
+                    self.elapsed,
+                );
                 let name = match kind {
                     Premium::HiRes => " Hi-Res ",
                     Premium::Dolby => "杜比",
@@ -1062,6 +1109,7 @@ impl Engine {
                         | Command::Configure(_)
                         | Command::AccountChanged
                         | Command::Dolby { .. }
+                        | Command::RetryQuality
                 ) {
                     self.sample(false, &mut out);
                 }
@@ -1287,31 +1335,27 @@ impl Engine {
             Remove { indexes } => self.remove(&indexes, false, random, out),
             Clear => self.remove(&[], true, random, out),
             Restore { before, indexes } => self.restore(*before, &indexes, out),
-            Dolby { support } => self.dolby = support,
+            Dolby { support } => {
+                self.dolby = support;
+                self.undecodable.forget(Premium::Dolby);
+            }
+            RetryQuality => {
+                let playing = self.stream.audio_id.and_then(Premium::of);
+                let wanted = self.config.quality.premium();
+                if !wanted.is_empty() && playing.is_none_or(|kind| !wanted.contains(&kind)) {
+                    self.retry_premium();
+                    self.switch_quality(out);
+                }
+            }
             Configure(config) => {
                 let changed = self.config.quality != config.quality;
-                let chosen = match config.quality {
-                    AudioQuality::HiRes => Some(Premium::HiRes),
-                    AudioQuality::Dolby => Some(Premium::Dolby),
-                    _ => None,
-                };
-                if let Some(kind) = chosen.filter(|_| changed) {
-                    let bvid = self.bvid().to_owned();
-                    self.undecodable
-                        .retry(kind, &bvid, self.cid().unwrap_or_default());
-                }
                 let identity_changed = self.config.account_expired != config.account_expired;
                 self.config = config;
-                if changed
-                    && self.loaded
-                    && self.stream.audio_id.is_some()
-                    && matches!(self.phase, Phase::Playing | Phase::Paused)
-                    && self.previous.is_none()
-                {
-                    // 保持旧播放器，收到新地址时再读取最新进度和暂停状态。
-                    self.switching = true;
-                    out.push(self.request_audio());
-                } else if identity_changed {
+                if changed {
+                    self.retry_premium();
+                }
+                let switched = changed && self.switch_quality(out);
+                if !switched && identity_changed {
                     self.account_changed(out);
                 }
             }
@@ -1550,7 +1594,13 @@ impl Engine {
                 audio_bitrates,
             } => {
                 if std::mem::take(&mut self.switching) {
-                    if audio_id.is_none() || audio_id == self.stream.audio_id {
+                    if audio_id.is_none() {
+                        return;
+                    }
+                    if audio_id == self.stream.audio_id {
+                        // 还是同一条音轨，不打断播放，只更新菜单里的可选项和码率。
+                        self.stream.available_audio_ids = available_audio_ids;
+                        self.stream.audio_bitrates = audio_bitrates;
                         return;
                     }
                     self.previous = Some(std::mem::take(&mut self.stream));

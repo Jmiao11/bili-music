@@ -1048,17 +1048,89 @@ mod tests {
         r.command(Command::Next);
         r.finish(pages(1));
         assert!(!allowed(&r).hires);
-        assert!(!r.e.state(0)["availableAudioIds"]
-            .as_array()
-            .unwrap()
-            .contains(&30251.into()));
         r.finish(resolved("AAC"));
         r.event(Event::Playing);
-        // 主动再选一次就重新试。
+        // 停用期间也能在菜单里看到，主动再选一次就重新试。
+        let aac = |r: &mut Run| {
+            r.finish(Event::Resolved {
+                url: "AAC".into(),
+                measured_lufs: None,
+                audio_id: Some(30280),
+                available_audio_ids: vec![30251, 30280],
+                audio_bitrates: [(30280, 192)].into(),
+            });
+        };
         r.command(Command::Configure(crate::engine::Config {
             quality: AudioQuality::HiRes,
             ..Default::default()
         }));
+        assert!(allowed(&r).hires);
+        aac(&mut r);
+        r.event(Event::Playing);
+        assert_eq!(
+            r.e.state(0)["availableAudioIds"],
+            serde_json::json!([30251, 30280])
+        );
+        // 偏好没变，再点同一档也要重试；取回同一条音轨时不打断，只更新码率。
+        r.command(Command::RetryQuality);
+        assert!(r.e.switching);
+        r.finish(Event::Resolved {
+            url: "AAC 2".into(),
+            measured_lufs: None,
+            audio_id: Some(30280),
+            available_audio_ids: vec![30280],
+            audio_bitrates: [(30280, 320)].into(),
+        });
+        assert_eq!(r.e.phase, Phase::Playing);
+        assert_eq!(r.e.state(0)["audioBitrates"]["30280"], 320);
+        assert_eq!(
+            r.e.state(0)["availableAudioIds"],
+            serde_json::json!([30280])
+        );
+        r.command(Command::RetryQuality);
+        premium(&mut r, 30251);
+        r.command(Command::RetryQuality);
+        assert!(!r.e.switching, "已经在播这一档，不重复取流");
+    }
+
+    #[test]
+    fn a_disabled_premium_kind_is_tried_again_after_a_rest() {
+        let mut r = Run::new(1);
+        r.command(Command::Append {
+            entries: (0..6)
+                .map(|i| QueueInput {
+                    bvid: format!("BV200000000{i}"),
+                    ..Default::default()
+                })
+                .collect(),
+        });
+        let next = |r: &mut Run| {
+            r.command(Command::Next);
+            r.finish(pages(1));
+            allowed(r).hires
+        };
+        let fail = |r: &mut Run| {
+            premium(r, 30251);
+            r.event(Event::Error {
+                class: Failure::Decode,
+            });
+            r.finish(resolved("AAC"));
+            r.event(Event::Playing);
+        };
+        for _ in 0..3 {
+            assert!(next(&mut r));
+            fail(&mut r);
+        }
+        assert!(!next(&mut r));
+        r.finish(resolved("AAC"));
+        r.event(Event::Playing);
+        r.at += 10 * 60_000;
+        assert!(next(&mut r), "歇够以后自动再试");
+        fail(&mut r);
+        r.at += 10 * 60_000;
+        assert!(!next(&mut r), "又失败时歇得更久");
+        r.at += 10 * 60_000;
+        r.p.handle(&mut r.e, None, r.at);
         assert!(allowed(&r).hires);
     }
 
@@ -1087,6 +1159,10 @@ mod tests {
         r.event(Event::Error {
             class: Failure::Decode,
         });
+        // 换了输出设备就重新判断，之前的失败不作数。
+        let mut moved = r.e.clone();
+        moved.handle(Input::Command(Command::Dolby { support: Atmos }));
+        assert!(moved.allowed(AudioQuality::Dolby).dolby);
         // 杜比放不了时先试无损，再回到 AAC。
         assert_eq!(
             allowed(&r),

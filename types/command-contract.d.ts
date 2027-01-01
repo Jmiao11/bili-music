@@ -21,6 +21,8 @@ declare namespace CommandContract {
     | { kind: "configure"; disabledPages: Record<string, number[]>; order: string; limit: number; quality: AudioQuality; loudness: LoudnessMode; accountExpired: boolean }
     | { kind: "playList"; entries: readonly RemoteQueueEntry[]; source: string; searchVersion: number | null; playlistId: string | null; index: number; startPage: { cid: number | null; page: number | null } | null;
         /** 从最近播放点进来时，每首歌上次听到的分 P。 */ recentPages: Record<string, { cid: number | null; page: number | null }> | null }
+    /** 再次选中当前的音质，刚才降级了就重新尝试。 */
+    | { kind: "retryQuality" }
     | { kind: "playIndex"; index: number }
     | { kind: "seek"; positionMs: number }
     | { kind: "selectPage"; cid: number }

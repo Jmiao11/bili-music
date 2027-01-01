@@ -34,18 +34,25 @@ function isPremiumDecodeError(audioId: number | null | undefined, errorCode: num
   return premiumKind(audioId) !== null && (errorCode === 3 || errorCode === 4);
 }
 
-const PREMIUM_FAILURE_LIMIT = 3;
+const PREMIUM_FAILURE_LIMIT = 3, PREMIUM_REST_MS = 10 * 60_000;
 
-/** 坏的只是这一首就只避开这一首，连续几首都解不开才认定系统放不了。安卓的同一规则在 playback/src/engine.rs。 */
-function createPremiumGuard() {
+/**
+ * 坏的只是这一首就只避开这一首，连续几首都解不开才先停用这一类。
+ * 停用 10 分钟后自动再试一首，还不行就翻倍，最多歇 16 倍。安卓的同一规则在 playback/src/engine.rs。
+ */
+function createPremiumGuard(now: () => number = () => performance.now()) {
   const failed = new Set<string>();
-  const streak: Record<PremiumKind, number> = { hires: 0, dolby: 0 };
+  const streak: Record<PremiumKind, number> = { hires: 0, dolby: 0 }, failedAt: Record<PremiumKind, number> = { hires: 0, dolby: 0 };
   const id = (kind: PremiumKind, track: string) => `${kind}:${track}`;
+  const resting = (kind: PremiumKind) => {
+    const over = streak[kind] - PREMIUM_FAILURE_LIMIT;
+    return over >= 0 && now() - failedAt[kind] < PREMIUM_REST_MS * 2 ** Math.min(over, 4);
+  };
   return {
-    allows: (kind: PremiumKind, track: string) => streak[kind] < PREMIUM_FAILURE_LIMIT && !failed.has(id(kind, track)),
-    /** 返回是否已认定系统放不了这一类。 */
+    allows: (kind: PremiumKind, track: string) => !resting(kind) && !failed.has(id(kind, track)),
+    /** 返回是否先停用这一类。 */
     fail(kind: PremiumKind, track: string): boolean {
-      if (!failed.has(id(kind, track))) { failed.add(id(kind, track)); ++streak[kind]; }
+      if (!failed.has(id(kind, track))) { failed.add(id(kind, track)); ++streak[kind]; failedAt[kind] = now(); }
       return streak[kind] >= PREMIUM_FAILURE_LIMIT;
     },
     /** 误判时撤回，比如其实是断网。 */
@@ -57,6 +64,11 @@ function createPremiumGuard() {
     /** 用户主动选这一档时重新试。 */
     retry(kind: PremiumKind, track: string): void { streak[kind] = 0; failed.delete(id(kind, track)); },
   };
+}
+
+/** 这一档会优先选哪些高规格音轨。 */
+function preferredPremium(quality: CommandContract.AudioQuality): readonly PremiumKind[] {
+  return quality === "highest" ? ["hires", "dolby"] : quality === "hires" || quality === "dolby" ? [quality] : [];
 }
 
 function premiumFailureNotice(kind: PremiumKind, unsupported: boolean): string {
@@ -99,5 +111,5 @@ async function playUntilError(media: Pick<HTMLMediaElement, "play" | "error" | "
   } finally { media.removeEventListener("error", failed); }
 }
 
-export { audioFailure, createPremiumGuard, environmentFailure, isPremiumDecodeError, lufsToGain, playUntilError, premiumFailureNotice, premiumKind, premiumNames, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable };
+export { audioFailure, createPremiumGuard, environmentFailure, isPremiumDecodeError, lufsToGain, playUntilError, preferredPremium, premiumFailureNotice, premiumKind, premiumNames, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable };
 export type { PremiumKind };

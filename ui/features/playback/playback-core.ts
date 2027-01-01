@@ -10,7 +10,7 @@ import type { SearchPageCommit } from "../search/search-state.ts";
 import { invoke } from "../../platform/runtime-api.ts";
 import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLAYBACK_STATE_SAVE_INTERVAL_MS } from "../../shared/controller-runtime.ts";
-import { audioFailure, createPremiumGuard, environmentFailure, isPremiumDecodeError, lufsToGain, playUntilError, premiumFailureNotice, premiumKind, premiumNames, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable, type PremiumKind } from "./playback-policy.ts";
+import { audioFailure, createPremiumGuard, environmentFailure, isPremiumDecodeError, lufsToGain, playUntilError, preferredPremium, premiumFailureNotice, premiumKind, premiumNames, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable, type PremiumKind } from "./playback-policy.ts";
 import { clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
 import { connectRemotePlayback, remote } from "./remote-playback.ts";
 import { isAndroid } from "../../platform/viewport.ts";
@@ -759,9 +759,10 @@ function premiumFlags(quality: CommandContract.AudioQuality, failed?: PremiumKin
   };
 }
 
+/** 系统解不了的不列。这首放不了的仍然列出，再点一次就是重试。 */
 function visibleAvailableAudioIds(ids?: readonly number[]): number[] {
   const list = Array.isArray(ids) ? [...ids] : [];
-  return list.filter(id => { const kind = premiumKind(id); return !kind || premiumPlayable(kind); });
+  return list.filter(id => { const kind = premiumKind(id); return !kind || decodes(kind); });
 }
 
 function getQualitySourceSwap() {
@@ -774,7 +775,12 @@ function getQualitySwitchIntent() {
 }
 
 async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) {
-  if (quality === "hires" || quality === "dolby") premiumGuard.retry(quality, premiumTrackKey());
+  const wanted = preferredPremium(quality), shown = getApplicationStore().getState().playbackDisplay.audioQuality;
+  const playing = premiumKind(shown.audioId);
+  // 偏好没变，但现在放的不是这一档该有的音轨：之前降级了，用户再点一次就是要重试。
+  const degraded = !(playing && wanted.includes(playing)) &&
+    shown.availableAudioIds.some(id => { const kind = premiumKind(id); return kind !== null && wanted.includes(kind); });
+  for (const kind of wanted) premiumGuard.retry(kind, premiumTrackKey());
   const choice = ++qualityChoice;
   const { requestVersion: version } = getRequestSnapshot();
   const previousSwap = getQualitySourceSwap();
@@ -790,7 +796,7 @@ async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) 
   if (recoveryPromise || session.pendingResume || session.resumeInProgress ||
       getSearchSnapshot().playbackBusy || activeAudioVersion !== version ||
       !sourceUrl || audio.currentSrc !== sourceUrl || audio.ended ||
-      audio.readyState < HTMLMediaElement.HAVE_METADATA || previousQuality.audioId == null || previousQuality.isFallback || quality === previousQuality.preference) return;
+      audio.readyState < HTMLMediaElement.HAVE_METADATA || previousQuality.audioId == null || previousQuality.isFallback || quality === previousQuality.preference && !degraded) return;
 
   const video = getQueueActions().activeTrack();
   if (!video) return;
@@ -821,7 +827,15 @@ async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) 
     }
     return;
   }
-  if (!stillSelected() || info.audioId == null || info.audioId === previousQuality.audioId) return;
+  if (!stillSelected() || info.audioId == null) return;
+  if (info.audioId === previousQuality.audioId) {
+    // 还是同一条音轨，不打断播放，只更新偏好、可选项和码率。
+    if (isSameAudio()) getApplicationStore().actions.playbackDisplay.setAudioQuality({
+      ...previousQuality, preference: quality,
+      availableAudioIds: visibleAvailableAudioIds(info.availableAudioIds), audioBitrates: info.audioBitrates,
+    });
+    return;
+  }
   if (getApplicationStore().getState().playbackDisplay.isSeeking) {
     await new Promise<void>(resolve => {
       const unsubscribe = getApplicationStore().subscribe(state => {

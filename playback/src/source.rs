@@ -162,6 +162,16 @@ impl AudioQuality {
         matches!(self, Self::Highest | Self::HiRes | Self::Dolby)
     }
 
+    /// 这一档会优先选哪些高规格音轨。
+    pub fn premium(self) -> &'static [Premium] {
+        match self {
+            Self::Highest => &[Premium::HiRes, Premium::Dolby],
+            Self::HiRes => &[Premium::HiRes],
+            Self::Dolby => &[Premium::Dolby],
+            _ => &[],
+        }
+    }
+
     /// 选轨顺序。无损排在杜比前面：杜比是有损编码，只有主动选它时才优先。
     pub fn candidates_for(self, allowed: Allowed) -> Vec<i64> {
         let mut ids = Vec::new();

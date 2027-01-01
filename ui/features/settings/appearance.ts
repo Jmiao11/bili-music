@@ -14,6 +14,7 @@ import type { SettingsCategory, SettingsSnapshot } from "./settings-state.ts";
 import { readSettingsPreference } from "./settings-adapter.ts";
 import { readShuffleCollectionPrefs } from "../playback/playback-policy.ts";
 import { clearPlaybackNotice } from "../playback/playback-notice.ts";
+import { remote } from "../playback/remote-playback.ts";
 import { markIntroSeen, reviewFrom } from "../home/intro-startup.ts";
 import { getApplicationStore } from "../home/home.ts";
 import { choosePlaylistAndAdd } from "../library/library-ui.ts";
@@ -297,8 +298,11 @@ function syncMediaSessionPosition() {
 }
 
 function changeAudioQuality(value: string) {
+  const before = getApplicationStore().getState().settings.audioQuality;
   getSettingsActions().setAudioQuality(value);
-  if (!isAndroid()) void switchCurrentAudioQuality(getApplicationStore().getState().settings.audioQuality);
+  // 安卓改了偏好会自动同步过去，没改就是要重试刚才降级的那一档。
+  if (isAndroid()) { if (value === before) remote({ kind: "retryQuality" }); }
+  else void switchCurrentAudioQuality(getApplicationStore().getState().settings.audioQuality);
 }
 
 function getPlaybackCommands() {
