@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -52,6 +52,26 @@ test("打包检查能在正式和测试两个方向拒绝错误更新源", t => 
     assert.equal(check("test"), 0);
     assert.equal(check("release"), 1);
   }
+});
+
+test("磁盘映像被占用时多等几次，其他错误立即按原错误码退出", { skip: process.platform === "win32" }, t => {
+  const dir = mkdtempSync(join(tmpdir(), "hdiutil-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fake = join(dir, "fake"), calls = join(dir, "calls"), script = join(dir, "hdiutil");
+  const source = readFileSync("scripts/release/macos/hdiutil", "utf8");
+  writeFileSync(script, source.replace("/usr/bin/hdiutil", `"${fake}"`).replace("2 5 10 15 stop", "0 0 0 0 stop"));
+  chmodSync(script, 0o755);
+  const run = (busy: number, error: string, code: number) => {
+    rmSync(calls, { force: true });
+    writeFileSync(fake, `#!/usr/bin/env bash\necho "$*" >> "${calls}"\nif (( $(wc -l < "${calls}") <= ${busy} )); then echo "${error}" >&2; exit ${code}; fi\necho "/dev/disk4"\n`);
+    chmodSync(fake, 0o755);
+    const { status, stdout } = spawnSync(script, ["detach", "a b"], { encoding: "utf8" });
+    assert.ok(existsSync(calls));
+    return [status, stdout, readFileSync(calls, "utf8").trim().split("\n").length];
+  };
+  assert.deepEqual(run(3, "couldn't eject disk4 - Resource busy", 16), [0, "/dev/disk4\n", 4]);
+  assert.deepEqual(run(9, "couldn't eject disk4 - Resource busy", 16), [16, "", 5]);
+  assert.deepEqual(run(9, "create failed - No space left on device", 1), [1, "", 1]);
 });
 
 test("NSIS 安装与卸载使用应用图标及合规尺寸位图", () => {

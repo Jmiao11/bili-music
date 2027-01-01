@@ -171,7 +171,11 @@ async fn a_stalled_body_without_content_length_times_out() {
     )
     .await
     .unwrap();
-    assert_eq!(progress, [(7, None)]);
+    assert_eq!(
+        progress,
+        [(7, None); 3],
+        "卡住时自动重试两次，每次从头算进度"
+    );
     assert!(matches!(result, Err(message) if message.contains("超时")));
     server.abort();
 }

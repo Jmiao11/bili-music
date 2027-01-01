@@ -11,6 +11,7 @@ name: macOS 应用内更新
       - "scripts/release/mac-update.sh"
       - "scripts/release/mac-bridge.ts"
       - "scripts/release/macos/codesign"
+      - "scripts/release/macos/hdiutil"
       - "scripts/release/macos/prepare.sh"
       - "scripts/release/macos/verify.sh"
       - "src-tauri/src/commands/updates/installer.rs"
