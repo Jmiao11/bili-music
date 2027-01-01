@@ -63,7 +63,7 @@ jobs:
           CHANGED="$(git diff --name-only "$BASE" HEAD)"
           echo "变更文件："
           echo "$CHANGED"
-          if echo "$CHANGED" | grep -Eq '^(Cargo\.toml|Cargo\.lock|src/|src-tauri/|tests/fixtures/|tests/playback-error-contract\.json|\.github/workflows/ci\.yml$)'; then
+          if echo "$CHANGED" | grep -Eq '^(Cargo\.toml|Cargo\.lock|src/|src-tauri/|playback/|tests/fixtures/|tests/playback-error-contract\.json|\.github/workflows/ci\.yml$)'; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           else
             echo "rust=false" >> "$GITHUB_OUTPUT"
@@ -150,16 +150,13 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: cargo fmt --all -- --check
 
-      # 先编译测试：应用和测试版的库可以同时编译，之后构建只剩链接。
-      - name: 编译测试
-        run: cargo test --workspace --no-run
-
-      - name: 构建
-        run: cargo build --workspace
-
+      # 测试用的 tauri 多一个特性，和构建是两套产物。先测试再构建，避免来回切换时重新编译。
       - name: 测试
         env:
           # 测试会写大量小文件，放到更快的工作盘。
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
         run: cargo test --workspace
+
+      - name: 构建
+        run: cargo build --workspace
