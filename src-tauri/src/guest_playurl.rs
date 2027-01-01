@@ -12,14 +12,15 @@ const SPI_URL: &str = "https://api.bilibili.com/x/frontend/finger/spi";
 const VIEW_URL: &str = "https://api.bilibili.com/x/web-interface/wbi/view";
 const PLAYURL_URL: &str = "https://api.bilibili.com/x/player/wbi/playurl";
 const AUDIO_PROBE_RANGE: &str = "bytes=0-4095";
-#[cfg(test)]
-pub const DOLBY_AUDIO_ID: i64 = 30250;
-pub use bili_playback::source::{AudioQuality, AAC_AUDIO_IDS, HIRES_AUDIO_ID, PLAYABLE_AUDIO_IDS};
+use bili_playback::source::{codec_matches, kbps};
+pub use bili_playback::source::{
+    Allowed, AudioQuality, Premium, AAC_AUDIO_IDS, PLAYABLE_AUDIO_IDS,
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct GuestPageHint {
     pub quality: AudioQuality,
-    pub allow_hires: bool,
+    pub allowed: Allowed,
     pub cid: Option<u64>,
     pub page: Option<u32>,
     pub part: Option<String>,
@@ -126,49 +127,54 @@ impl GuestPlayurlClient {
             .as_ref()
             .map(|hint| hint.quality)
             .unwrap_or_default();
-        let allow_hires =
-            auth_cookie.is_some() && page_hint.as_ref().is_none_or(|hint| hint.allow_hires);
-        let (audio_url, muxed_preview, audio_id, available_audio_ids) =
-            match select_audio_with_hires(playurl.data.as_ref(), quality, allow_hires) {
-                Ok((audio, ids)) => {
-                    #[cfg(debug_assertions)]
-                    stream_diag_tracks(playurl.data.as_ref(), Some(audio.id));
-                    #[cfg(debug_assertions)]
-                    {
-                        diag.probe_started = Some(Instant::now());
-                    }
-                    let audio_url = first_working_audio_url(&self.client, audio).await?;
-                    #[cfg(debug_assertions)]
-                    {
-                        diag.probe_elapsed = diag.probe_started.take().unwrap().elapsed();
-                    }
-                    (audio_url.to_owned(), false, Some(audio.id), ids)
+        let allowed = auth_cookie
+            .and(page_hint.as_ref().map(|hint| hint.allowed))
+            .unwrap_or_default();
+        let (audio_url, muxed_preview, audio_id, tracks) = match select_audio_tracks(
+            playurl.data.as_ref(),
+            quality,
+            auth_cookie.is_some(),
+            allowed,
+        ) {
+            Ok((choices, tracks)) => {
+                #[cfg(debug_assertions)]
+                stream_diag_tracks(playurl.data.as_ref(), Some(choices[0].id));
+                #[cfg(debug_assertions)]
+                {
+                    diag.probe_started = Some(Instant::now());
                 }
-                Err(audio_error) => {
-                    #[cfg(debug_assertions)]
-                    stream_diag_tracks(playurl.data.as_ref(), None);
-                    let durl = select_muxed_durl(playurl.data.as_ref());
-                    match durl {
-                        Ok(durl) => {
-                            #[cfg(debug_assertions)]
-                            {
-                                diag.probe_started = Some(Instant::now());
-                            }
-                            let url = first_working_muxed_url(&self.client, durl).await?;
-                            #[cfg(debug_assertions)]
-                            {
-                                diag.probe_elapsed = diag.probe_started.take().unwrap().elapsed();
-                            }
-                            (url, true, None, Vec::new())
+                let (audio_url, id) = first_working_track(&self.client, &choices).await?;
+                #[cfg(debug_assertions)]
+                {
+                    diag.probe_elapsed = diag.probe_started.take().unwrap().elapsed();
+                }
+                (audio_url.to_owned(), false, Some(id), tracks)
+            }
+            Err(audio_error) => {
+                #[cfg(debug_assertions)]
+                stream_diag_tracks(playurl.data.as_ref(), None);
+                let durl = select_muxed_durl(playurl.data.as_ref());
+                match durl {
+                    Ok(durl) => {
+                        #[cfg(debug_assertions)]
+                        {
+                            diag.probe_started = Some(Instant::now());
                         }
-                        Err(durl_error) => {
-                            return Err(format!(
-                                "{audio_error}; durl fallback unavailable: {durl_error}"
-                            ));
+                        let url = first_working_muxed_url(&self.client, durl).await?;
+                        #[cfg(debug_assertions)]
+                        {
+                            diag.probe_elapsed = diag.probe_started.take().unwrap().elapsed();
                         }
+                        (url, true, None, Vec::new())
+                    }
+                    Err(durl_error) => {
+                        return Err(format!(
+                            "{audio_error}; durl fallback unavailable: {durl_error}"
+                        ));
                     }
                 }
-            };
+            }
+        };
         ensure_not_cancelled(cancellation)?;
 
         let title = page_hint
@@ -188,7 +194,11 @@ impl GuestPlayurlClient {
                 .data
                 .as_ref()
                 .and_then(|data| bili_playback::source::measured_lufs(&data.volume)),
-            available_audio_ids,
+            available_audio_ids: tracks.iter().map(|(id, _)| *id).collect(),
+            audio_bitrates: tracks
+                .into_iter()
+                .filter_map(|(id, kbps)| Some((id, kbps?)))
+                .collect(),
             audio_id,
             is_fallback: false,
             audio_url,
@@ -383,6 +393,33 @@ impl Drop for ResolveDiag {
             "[stream-diag] resolve exit timestamp={:?} id={:?} 本次解析总耗时 {}ms，其中 playurl 请求 {}ms，probe 合计 {}ms（含候选遍历及诊断日志）",
             SystemTime::now(), self.started, total.as_millis(), playurl.as_millis(), probe.as_millis()
         );
+    }
+}
+
+/// 高规格音轨的地址失效时改用下一条。断网和受限换音轨也没用，直接报出来。
+async fn first_working_track<'a>(
+    client: &reqwest::Client,
+    choices: &[&'a AudioStream],
+) -> Result<(&'a str, i64), String> {
+    let mut choices = choices.iter();
+    loop {
+        let track = choices.next().expect("至少有一条音轨");
+        match first_working_audio_url(client, track).await {
+            Ok(url) => return Ok((url, track.id)),
+            Err(error)
+                if Premium::of(track.id).is_none()
+                    || choices.len() == 0
+                    || !error.contains("probe returned") =>
+            {
+                return Err(error)
+            }
+            Err(error) => {
+                eprintln!(
+                    "[prepare_audio] track {} unavailable, trying the next one: {error}",
+                    track.id
+                );
+            }
+        }
     }
 }
 
@@ -1205,6 +1242,8 @@ where
         params.insert("fnval".to_owned(), "4048".to_owned());
         params.insert("fnver".to_owned(), "0".to_owned());
         params.insert("qn".to_owned(), "0".to_owned());
+        // 不带它接口就不返回 volume。
+        params.insert("voice_balance".to_owned(), "1".to_owned());
         let mut cookie = cookie_header.to_owned();
         if let Some(auth) = auth_cookie {
             params.insert("fourk".to_owned(), "1".to_owned());
@@ -1291,50 +1330,58 @@ where
 
 #[cfg(test)]
 fn select_audio(data: Option<&PlayurlData>, quality: AudioQuality) -> Result<&AudioStream, String> {
-    select_audio_with_hires(data, quality, false).map(|(audio, _)| audio)
+    select_audio_tracks(data, quality, false, Allowed::default()).map(|(choices, _)| choices[0])
 }
 
-fn select_audio_with_hires(
+type TrackBitrates = Vec<(i64, Option<u32>)>;
+
+/// 返回按优先顺序排好的可选音轨，以及响应里所有能识别的音轨和码率。
+fn select_audio_tracks(
     data: Option<&PlayurlData>,
     quality: AudioQuality,
-    allow_hires: bool,
-) -> Result<(&AudioStream, Vec<i64>), String> {
+    authenticated: bool,
+    allowed: Allowed,
+) -> Result<(Vec<&AudioStream>, TrackBitrates), String> {
     let dash = data
         .and_then(|data| data.dash.as_ref())
         .ok_or_else(|| "Bilibili playurl response has no data.dash.audio".to_owned())?;
     let audio = &dash.audio;
-    let flac = dash
-        .flac
-        .as_ref()
-        .and_then(|flac| flac.audio.as_ref())
-        .filter(|track| {
-            allow_hires
-                && track.id == HIRES_AUDIO_ID
-                && track
-                    .codecs
-                    .as_deref()
-                    .is_some_and(|codec| codec.eq_ignore_ascii_case("flac"))
-                && !track.url_candidates().is_empty()
-        });
-    if audio.is_empty() && flac.is_none() {
+    let flac = dash.flac.as_ref().and_then(|flac| flac.audio.as_ref());
+    let dolby = dash.dolby.iter().flat_map(|dolby| &dolby.audio);
+    let streams: Vec<_> = flac
+        .into_iter()
+        .chain(dolby)
+        .filter(|track| authenticated && Premium::of(track.id).is_some())
+        .chain(
+            audio
+                .iter()
+                .filter(|track| AAC_AUDIO_IDS.contains(&track.id)),
+        )
+        .collect();
+    if audio.is_empty() && streams.is_empty() {
         return Err("Bilibili playurl response data.dash.audio is empty".to_owned());
     }
-    let mut tracks: Vec<_> = flac.into_iter().collect();
-    for id in AAC_AUDIO_IDS {
-        if let Some(track) = audio.iter().find(|track| {
-            track.id == id
-                && track.codecs.as_deref().is_none_or(|codec| {
-                    codec.is_empty() || codec.to_ascii_lowercase().starts_with("mp4a")
-                })
-                && !track.url_candidates().is_empty()
-        }) {
-            tracks.push(track);
-        }
-    }
-    for id in quality.candidates_with_hires(allow_hires) {
-        if let Some(track) = tracks.iter().find(|track| track.id == id) {
-            return Ok((track, tracks.iter().map(|track| track.id).collect()));
-        }
+    let tracks: Vec<&AudioStream> = PLAYABLE_AUDIO_IDS
+        .into_iter()
+        .filter_map(|id| {
+            streams.iter().copied().find(|track| {
+                track.id == id
+                    && codec_matches(id, track.codecs.as_deref())
+                    && !track.url_candidates().is_empty()
+            })
+        })
+        .collect();
+    let choices: Vec<_> = quality
+        .candidates_for(allowed)
+        .into_iter()
+        .filter_map(|id| tracks.iter().copied().find(|track| track.id == id))
+        .collect();
+    if !choices.is_empty() {
+        let tracks = tracks
+            .iter()
+            .map(|track| (track.id, track.bandwidth.and_then(kbps)))
+            .collect();
+        return Ok((choices, tracks));
     }
 
     Err({
@@ -1667,7 +1714,6 @@ struct DashData {
     #[serde(default, deserialize_with = "deserialize_vec_or_default")]
     audio: Vec<AudioStream>,
     flac: Option<DashFlac>,
-    #[cfg_attr(not(test), allow(dead_code))] // 只解析，不参与选轨。
     dolby: Option<DashDolby>,
 }
 
@@ -1681,10 +1727,7 @@ struct DashFlac {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(not(test), allow(dead_code))]
 struct DashDolby {
-    #[serde(default, rename = "type")]
-    kind: Option<i64>,
     #[serde(default, deserialize_with = "deserialize_vec_or_default")]
     audio: Vec<AudioStream>,
 }
@@ -1710,6 +1753,8 @@ struct AudioStream {
     backup_url_snake: Vec<String>,
     #[serde(default)]
     codecs: Option<String>,
+    #[serde(default)]
+    bandwidth: Option<u64>,
     #[serde(default, rename = "mimeType")]
     mime_type_camel: Option<String>,
     #[serde(default, rename = "mime_type")]
@@ -1768,47 +1813,60 @@ mod tests {
     }
 
     #[test]
-    fn hires_selection_filters_invalid_streams_and_never_offers_dolby() {
-        use super::{select_audio_with_hires, DOLBY_AUDIO_ID, PLAYABLE_AUDIO_IDS};
+    fn premium_selection_filters_invalid_streams_and_follows_what_is_allowed() {
+        use super::{select_audio_tracks, Allowed};
+        let allowed = |hires, dolby| Allowed { hires, dolby };
         let data: PlayurlData = serde_json::from_value(serde_json::json!({"dash":{
             "audio":[
                 {"id":30232,"backupUrl":["medium"]},
-                {"id":30280,"baseUrl":"high","codecs":"mp4a.40.2","backupUrl":null},
+                {"id":30280,"baseUrl":"high","codecs":"mp4a.40.2","bandwidth":319_200,"backupUrl":null},
                 {"id":30280,"base_url":"duplicate"},
+                {"id":30250,"base_url":"misplaced","codecs":"ec-3"},
                 {"id":30216,"baseUrl":" "},
                 {"id":30216,"baseUrl":"low","codecs":"ec-3"}
             ],
-            "flac":{"display":true,"audio":{"id":30251,"base_url":"lossless","codecs":"fLaC","backup_url":null}},
-            "dolby":{"type":2,"audio":[{"id":30250,"codecs":"ec-3","baseUrl":"dolby"}]}
+            "flac":{"display":true,"audio":{"id":30251,"base_url":"lossless","codecs":"fLaC","bandwidth":1_857_000,"backup_url":null}},
+            "dolby":{"type":2,"audio":[
+                {"id":30255,"codecs":"mp4a.40.2","baseUrl":"wrong codec"},
+                {"id":30250,"codecs":"ec-3","bandwidth":640_000,"baseUrl":"dolby"}
+            ]}
         }})).unwrap();
-        let dash = data.dash.as_ref().unwrap();
-        assert_eq!(dash.flac.as_ref().unwrap().display, Some(true));
-        let dolby = dash.dolby.as_ref().unwrap();
-        assert_eq!(dolby.kind, Some(2));
-        assert_eq!(dolby.audio[0].id, DOLBY_AUDIO_ID);
-        for quality in [AudioQuality::Highest, AudioQuality::HiRes] {
-            assert_eq!(quality.candidates_with_hires(true), PLAYABLE_AUDIO_IDS);
-            let (track, ids) = select_audio_with_hires(Some(&data), quality, true).unwrap();
-            assert_eq!(track.id, 30251);
-            assert_eq!(ids, [30251, 30280, 30232]);
-            let (aac, ids) = select_audio_with_hires(Some(&data), quality, false).unwrap();
-            assert_eq!(aac.id, 30280);
-            assert_eq!(ids, [30280, 30232]);
-        }
-        for quality in [
-            AudioQuality::Aac192,
-            AudioQuality::Aac132,
-            AudioQuality::Aac64,
-        ] {
-            assert_eq!(quality.candidates_with_hires(true), quality.candidates());
-        }
         assert_eq!(
-            select_audio_with_hires(Some(&data), AudioQuality::Aac64, true)
-                .unwrap()
-                .0
-                .id,
-            30232
+            data.dash.as_ref().unwrap().flac.as_ref().unwrap().display,
+            Some(true)
         );
+        let first = |quality, allowed| {
+            let (choices, tracks) =
+                select_audio_tracks(Some(&data), quality, true, allowed).unwrap();
+            assert_eq!(
+                tracks,
+                [
+                    (30251, Some(1857)),
+                    (30250, Some(640)),
+                    (30280, Some(319)),
+                    (30232, None)
+                ]
+            );
+            choices[0].id
+        };
+        for (quality, allow, expected) in [
+            (AudioQuality::Highest, allowed(true, true), 30251),
+            (AudioQuality::HiRes, allowed(true, false), 30251),
+            (AudioQuality::Highest, allowed(false, true), 30250),
+            (AudioQuality::Highest, allowed(false, false), 30280),
+            (AudioQuality::Dolby, allowed(true, true), 30250),
+            (AudioQuality::Dolby, allowed(true, false), 30251),
+            (AudioQuality::Aac192, allowed(true, true), 30280),
+            (AudioQuality::Aac64, allowed(true, true), 30232),
+        ] {
+            assert_eq!(first(quality, allow), expected, "{quality:?} {allow:?}");
+        }
+        // 游客响应里即使出现高规格音轨也不使用。
+        let (choices, tracks) =
+            select_audio_tracks(Some(&data), AudioQuality::Dolby, false, Allowed::default())
+                .unwrap();
+        assert_eq!(choices[0].id, 30280);
+        assert_eq!(tracks.len(), 2);
         for (id, codec, url, playable) in [
             (30251, "flac", "track", true),
             (30251, "mp4a", "track", false),
@@ -1819,7 +1877,8 @@ mod tests {
                 "audio":null, "dolby":{"audio":null}, "flac":{"audio":{"id":id,"codecs":codec,"baseUrl":url}}
             }})).unwrap();
             assert_eq!(
-                select_audio_with_hires(Some(&data), AudioQuality::HiRes, true).is_ok(),
+                select_audio_tracks(Some(&data), AudioQuality::HiRes, true, allowed(true, true))
+                    .is_ok(),
                 playable
             );
             assert!(select_audio(Some(&data), AudioQuality::HiRes).is_err());
@@ -1904,6 +1963,7 @@ mod tests {
                         ("fnver", "0"),
                         ("fnval", "4048"),
                         ("qn", "0"),
+                        ("voice_balance", "1"),
                     ] {
                         assert_eq!(params[key], value);
                     }
@@ -2297,6 +2357,7 @@ mod tests {
             backup_url_camel: vec![],
             backup_url_snake: vec![],
             codecs: Some("mp4a.40.2".to_owned()),
+            bandwidth: None,
             mime_type_camel: Some("audio/mp4".to_owned()),
             mime_type_snake: None,
         };
@@ -2307,6 +2368,7 @@ mod tests {
             backup_url_camel: vec![],
             backup_url_snake: vec![],
             codecs: Some("mp4a.40.2".to_owned()),
+            bandwidth: None,
             mime_type_camel: Some("audio/mp4".to_owned()),
             mime_type_snake: None,
         };
@@ -2653,6 +2715,7 @@ mod tests {
             backup_url_camel: iter.map(str::to_owned).collect(),
             backup_url_snake: vec![],
             codecs: Some("mp4a.40.2".to_owned()),
+            bandwidth: None,
             mime_type_camel: Some("audio/mp4".to_owned()),
             mime_type_snake: None,
         }

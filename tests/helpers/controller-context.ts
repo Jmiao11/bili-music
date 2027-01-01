@@ -10,7 +10,7 @@ import { initialPlaybackRequestState } from "../../ui/features/playback/playback
 import { initialPlaybackSessionState } from "../../ui/features/playback/playback-session-state.ts";
 import { createPlaybackCommands } from "../../ui/features/playback/playback-commands.ts";
 import { createMediaAdapter } from "../../ui/platform/media-adapter.ts";
-import { HIRES_AUDIO_ID, audioFailure, environmentFailure, isHiresDecodeError, playUntilError, progressPageMatches, sourceUnloadable } from "../../ui/features/playback/playback-policy.ts";
+import { audioFailure, createPremiumGuard, environmentFailure, isPremiumDecodeError, playUntilError, premiumFailureNotice, premiumKind, premiumNames, progressPageMatches, sourceUnloadable } from "../../ui/features/playback/playback-policy.ts";
 import { isBvId } from "../../ui/shared/track-utils.ts";
 import { recentPage } from "../../ui/features/recent/recent-state.ts";
 import { mountPlaybackFixtureRoot } from "./playback-root-fixture.ts";
@@ -50,9 +50,10 @@ function createControllerContext(seed: vm.Context, options?: vm.CreateContextOpt
   seed.getSessionSnapshot=()=>store.getState().playbackSession; seed.getSessionActions=()=>store.actions.playbackSession;
   const context=vm.createContext(seed,options);
   Object.assign(context, {
-    HIRES_AUDIO_ID, audioFailure, environmentFailure, isHiresDecodeError, playUntilError, progressPageMatches, sourceUnloadable,
-    hiresRuntimeUnsupported: false,
-    supportsHiresPlayback: () => true,
+    audioFailure, createPremiumGuard, environmentFailure, isPremiumDecodeError, playUntilError, premiumFailureNotice, premiumKind, premiumNames, progressPageMatches, sourceUnloadable,
+    premiumGuard: createPremiumGuard(),
+    premiumTrackKey: () => "",
+    premiumFlags: () => ({}),
     visibleAvailableAudioIds: (ids?: readonly number[]) => (Array.isArray(ids) ? [...ids] : []),
     isBvId, recentPage,
     performance: seed.performance ?? performance,

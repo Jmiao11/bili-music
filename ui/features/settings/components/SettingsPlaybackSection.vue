@@ -35,7 +35,7 @@ function streamOptions() {
   ];
 }
 const accountDescription = android
-  ? "登录后能用收藏夹、点赞投币、AI 字幕和账号推荐。自动或 Hi-Res 档位会用账号尝试获取无损音轨，其他档位使用游客身份。"
+  ? "登录后能用收藏夹、点赞投币、AI 字幕和账号推荐。自动、Hi-Res 和杜比档位会用账号尝试获取高规格音轨，其他档位使用游客身份。"
   : "扫码登录仅用于应用内直连高音质取流与账号信息，搜索保持游客身份；cookies.txt 仅保留用于 yt-dlp 兜底与游客基础标识补充。";
 function activeAuthSourceText(): string {
   const account = props.account;

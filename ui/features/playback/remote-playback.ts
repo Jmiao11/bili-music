@@ -69,10 +69,10 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     // 换歌时先换队列和歌名，再动进度。
     if (state.queueRevision !== revision) { void pull(); return; }
     const { settings, playbackDisplay: { audioQuality } } = store.getState();
-    const { audioId, availableAudioIds } = state;
+    const { audioId, availableAudioIds, audioBitrates } = state;
     if (audioId !== audioQuality.audioId || settings.audioQuality !== audioQuality.preference ||
-      availableAudioIds.length !== audioQuality.availableAudioIds.length || availableAudioIds.some((id, i) => id !== audioQuality.availableAudioIds[i])) {
-      store.actions.playbackDisplay.setAudioQuality({ preference: settings.audioQuality, audioId, availableAudioIds, isFallback: false });
+      availableAudioIds.length !== audioQuality.availableAudioIds.length || availableAudioIds.some((id, i) => id !== audioQuality.availableAudioIds[i] || audioBitrates?.[id] !== audioQuality.audioBitrates?.[id])) {
+      store.actions.playbackDisplay.setAudioQuality({ preference: settings.audioQuality, audioId, availableAudioIds, audioBitrates, isFallback: false });
     }
     if (state.phase === "playing") heardSource = sourceOf(state);
     const waiting = state.phase === "offline" && state.playWhenReady;

@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { createApplicationStore } from "../ui/store/app-state.ts";
 import { createControllerContext } from "./helpers/controller-context.ts";
 import { sourceSlice } from "./helpers/source-slice.ts";
-import { shouldRecoverAudio } from "../ui/features/playback/playback-policy.ts";
+import { createPremiumGuard, premiumFailureNotice, shouldRecoverAudio } from "../ui/features/playback/playback-policy.ts";
 import { createMediaAdapter } from "../ui/platform/media-adapter.ts";
 
 test("audio quality defaults, restores and persists only its own preference without changing active media", () => {
@@ -104,7 +104,7 @@ const qualityFlow = sourceSlice(qualitySource, coreFile, "let recoveryPromise", 
 const oldUrl = "http://127.0.0.1/audio/first-quality";
 const qualityInfo = (audioId: number | null, audioUrl = "http://127.0.0.1/audio/other-quality", isFallback = false) => ({ audioId, audioUrl, isFallback });
 
-function qualityFixture({ audioId = 30280 as number | null, fallback = false } = {}) {
+function qualityFixture({ audioId = 30280 as number | null, fallback = false, codecs = null as readonly string[] | null } = {}) {
   const calls: { args: Record<string, unknown>; resolve(value: unknown): void; reject(error: unknown): void }[] = [];
   const notices: string[] = [], loads: string[] = [], gains: (number | null)[] = [];
   const search = { playbackBusy: false };
@@ -122,10 +122,12 @@ function qualityFixture({ audioId = 30280 as number | null, fallback = false } =
     },
     async play() { ++plays; this.paused = false; },
     pause() { this.paused = true; },
+    ...(codecs ? { canPlayType: (type: string) => codecs.some(codec => type.includes(`"${codec}"`)) ? "probably" : "" } : {}),
   });
+  const output = { channels: 2, open: 0 };
   Object.defineProperty(audio, "currentSrc", { get: () => audio.src });
   const context = createControllerContext({
-    audio, Event, DOMException, createMediaAdapter, HTMLMediaElement: { HAVE_METADATA: 1 }, MAX_AUDIO_RECOVERIES: 2,
+    audio, Event, DOMException, AudioContext: class { destination = { maxChannelCount: output.channels }; constructor() { ++output.open; } async close() { --output.open; } }, createMediaAdapter, HTMLMediaElement: { HAVE_METADATA: 1 }, MAX_AUDIO_RECOVERIES: 2,
     playerState: { requestVersion: 7, activeAudioVersion: 7, activeAudioUrl: oldUrl, audioActivatedAt: 0, currentIndex: 0, queue: [{ bvid: "BV1xx411c7mD" }] },
     recoveryVersion: 7, recoveryAttempts: 1, playingAudioVersion: 7,
     playRecordedForCurrentTrack: true, cacheRequestedForCurrentTrack: true, loudnessAnalyzedForCurrentTrack: true,
@@ -148,6 +150,7 @@ function qualityFixture({ audioId = 30280 as number | null, fallback = false } =
   store.actions.playbackDisplay.setAudioQuality({ preference: "highest", audioId, isFallback: fallback });
   vm.runInContext(qualityFlow, context);
   audio.addEventListener("error", context.handleAudioRecoveryError);
+  const signIn = () => store.actions.account.applyView({ generation: 1, status: "authenticated", profile: null, health: "ok", notice: null, activePlaybackSource: "account", cookiesFileState: "missing", checkedAt: null });
   const flush = async () => { for (let index = 0; index < 16; index++) await Promise.resolve(); };
   const metadata = () => { audio.readyState = 1; audio.dispatchEvent(new Event("loadedmetadata")); };
   const error = () => { audio.error = { code: 2 }; audio.dispatchEvent(new Event("error")); };
@@ -162,7 +165,7 @@ function qualityFixture({ audioId = 30280 as number | null, fallback = false } =
   };
   const intent = () => context.getQualitySwitchIntent();
   const toggle = (): Promise<void> => context.getPlaybackCommands().togglePlayPause();
-  return { calls, notices, loads, audio, gainIds: gains, search, store, flush, metadata, error, choose, timers, expire, intent, toggle, playCount: () => plays };
+  return { signIn, output, calls, notices, loads, audio, gainIds: gains, search, store, flush, metadata, error, choose, timers, expire, intent, toggle, playCount: () => plays };
 }
 
 for (const [name, audioId, isFallback] of [["yt-dlp", null, true], ["durl", null, false]] as const) {
@@ -399,7 +402,7 @@ test("hires preference persists and restores cleanly alongside AAC tiers", () =>
 });
 
 for (const errorCode of [3, 4] as const) {
-  test(`Hi-Res decode error (code ${errorCode}) falls back to AAC with allowHires=false without consuming recovery attempts`, async () => {
+  test(`Hi-Res decode error (code ${errorCode}) falls back with allowHires=false for this song only, without consuming recovery attempts`, async () => {
     const h = qualityFixture({ audioId: 30251 });
     h.audio.paused = false;
     h.store.actions.playbackSession.setPlaybackIntended(true);
@@ -408,7 +411,8 @@ for (const errorCode of [3, 4] as const) {
     await h.flush();
     assert.equal(h.calls.length, 1);
     assert.equal(h.calls[0].args.allowHires, false);
-    assert.equal(h.calls[0].args.quality, "192k");
+    assert.equal("quality" in h.calls[0].args, false);
+    assert.equal("allowDolby" in h.calls[0].args, false);
     assert.equal("audioId" in h.calls[0].args, false);
 
     h.calls[0].resolve({
@@ -428,11 +432,11 @@ for (const errorCode of [3, 4] as const) {
     assert.deepEqual(h.store.getState().playbackDisplay.audioQuality.availableAudioIds, [30280, 30232, 30216]);
     assert.equal(h.store.getState().playbackSession.recoveryAttempts, 1);
     assert.equal(h.store.getState().playbackRequest.consecutiveResolveFailures, 0);
-    assert.deepEqual(h.notices, ["当前系统无法解码 Hi-Res 无损，已自动切换为高品质音轨"]);
+    assert.deepEqual(h.notices, ["这首歌的 Hi-Res 音轨无法播放，已改用其他音质"]);
   });
 }
 
-test("manual switch to Hi-Res that fails decode restores previous AAC source and disables Hi-Res", async () => {
+test("manual switch to Hi-Res that fails decode restores previous AAC source and skips Hi-Res for this song", async () => {
   const h = qualityFixture({ audioId: 30280 });
   const switching = h.choose("hires");
   h.calls[0].resolve({
@@ -450,7 +454,7 @@ test("manual switch to Hi-Res that fails decode restores previous AAC source and
 
   assert.equal(h.audio.src, oldUrl);
   assert.equal(h.store.getState().playbackDisplay.audioQuality.audioId, 30280);
-  assert.deepEqual(h.notices, ["当前系统无法解码 Hi-Res 无损，已恢复原音质"]);
+  assert.deepEqual(h.notices, ["这首歌的 Hi-Res 音轨无法播放，已恢复原音质"]);
 
   const followUp = h.choose("132k");
   assert.equal(h.calls[1].args.allowHires, false);
@@ -458,4 +462,83 @@ test("manual switch to Hi-Res that fails decode restores previous AAC source and
   await h.flush();
   h.metadata();
   await followUp;
+});
+
+test("one broken premium track never disables the rest until three songs fail in a row", () => {
+  const guard = createPremiumGuard();
+  assert.equal(guard.fail("hires", "a:1"), false);
+  assert.equal(guard.fail("hires", "a:1"), false, "the same song must not count twice");
+  assert.deepEqual([guard.allows("hires", "a:1"), guard.allows("hires", "b:1"), guard.allows("dolby", "a:1")], [false, true, true]);
+  guard.fail("hires", "b:1");
+  guard.works("hires");
+  assert.equal(guard.fail("hires", "c:1"), false, "a song that played well clears the streak");
+  guard.fail("hires", "d:1");
+  guard.undo("hires", "d:1");
+  assert.equal(guard.allows("hires", "d:1"), true, "an outage must not count as a decode failure");
+  guard.fail("hires", "d:1");
+  assert.equal(guard.fail("hires", "e:1"), true);
+  assert.equal(guard.allows("hires", "f:1"), false);
+  guard.retry("hires", "a:1");
+  assert.deepEqual([guard.allows("hires", "a:1"), guard.allows("hires", "f:1"), guard.allows("hires", "b:1")], [true, true, false]);
+  assert.match(premiumFailureNotice("dolby", true), /连续几首杜比音轨/);
+});
+
+test("Dolby is requested when chosen, and automatically only for signed-in users with multichannel output", async () => {
+  const h = qualityFixture({ codecs: ["mp4a.40.2", "flac", "ec-3"] });
+  const ask = async (quality: CommandContract.AudioQuality) => {
+    void h.choose(quality); await h.flush();
+    const { allowDolby, allowHires } = h.calls.at(-1)!.args;
+    return [allowDolby, allowHires];
+  };
+  assert.deepEqual(await ask("dolby"), [undefined, undefined], "guests have no account-only tracks");
+  h.signIn();
+  h.output.channels = 2;
+  assert.deepEqual(await ask("hires"), [undefined, undefined]);
+  assert.deepEqual(await ask("dolby"), [true, undefined]);
+  h.output.channels = 8;
+  assert.deepEqual(await ask("hires"), [true, undefined]);
+  assert.deepEqual(await ask("192k"), [undefined, undefined]);
+  assert.equal(h.output.open, 0, "probing must release the audio device");
+});
+
+test("a system without the decoder never asks for Dolby", async () => {
+  const h = qualityFixture({ codecs: ["mp4a.40.2", "flac"] });
+  h.signIn();
+  void h.choose("dolby"); await h.flush();
+  assert.equal("allowDolby" in h.calls[0].args, false);
+});
+
+test("a broken Dolby track moves on to the next format and stays hidden for this song", async () => {
+  const h = qualityFixture({ audioId: 30250, codecs: ["mp4a.40.2", "flac", "ec-3"] });
+  h.signIn();
+  h.store.actions.playbackDisplay.setAudioQuality({ preference: "dolby", audioId: 30250, isFallback: false });
+  h.audio.paused = false;
+  h.audio.error = { code: 3 };
+  h.audio.dispatchEvent(new Event("error")); await h.flush();
+  const { quality, allowDolby, allowHires } = h.calls[0].args;
+  assert.deepEqual([quality, allowDolby, allowHires], ["dolby", undefined, undefined]);
+  h.calls[0].resolve({ audioUrl: "http://127.0.0.1/audio/lossless", audioId: 30251, isFallback: false, availableAudioIds: [30251, 30250, 30280], audioBitrates: { 30251: 1857 } });
+  await h.flush(); h.metadata(); await h.flush();
+  const shown = h.store.getState().playbackDisplay.audioQuality;
+  assert.deepEqual([shown.audioId, shown.availableAudioIds, shown.audioBitrates], [30251, [30251, 30280], { 30251: 1857 }]);
+  assert.deepEqual(h.notices, ["这首歌的杜比音轨无法播放，已改用其他音质"]);
+});
+
+test("when both premium formats are broken the song still ends up on AAC without skipping", async () => {
+  const h = qualityFixture({ audioId: 30250, codecs: ["mp4a.40.2", "flac", "ec-3"] });
+  h.signIn();
+  h.store.actions.playbackDisplay.setAudioQuality({ preference: "dolby", audioId: 30250, isFallback: false });
+  h.audio.paused = false;
+  const fail = async (code: number) => { h.audio.error = { code }; h.audio.dispatchEvent(new Event("error")); await h.flush(); };
+  await fail(3);
+  h.calls[0].resolve({ audioUrl: "http://127.0.0.1/audio/broken-lossless", audioId: 30251, isFallback: false, availableAudioIds: [30251, 30250, 30280] });
+  await h.flush();
+  await fail(4);
+  assert.deepEqual([h.calls[1].args.allowHires, h.calls[1].args.allowDolby], [false, undefined]);
+  h.calls[1].resolve({ audioUrl: "http://127.0.0.1/audio/aac", audioId: 30280, isFallback: false, availableAudioIds: [30251, 30250, 30280] });
+  await h.flush(); h.metadata(); await h.flush();
+  const shown = h.store.getState().playbackDisplay.audioQuality;
+  assert.deepEqual([shown.audioId, shown.availableAudioIds, h.audio.currentTime], [30280, [30280], 19]);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.store.getState().playbackRequest.consecutiveResolveFailures, 0);
 });

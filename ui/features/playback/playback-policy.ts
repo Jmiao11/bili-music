@@ -22,10 +22,45 @@ function progressPageMatches(saved: { page?: number | null; cid?: number | null 
   return saved.cid != null ? saved.cid === candidate.cid : saved.page === candidate.page;
 }
 
-const HIRES_AUDIO_ID = 30251;
+/** 高规格音轨：只有登录后才拿得到，设备也不一定能解码。 */
+type PremiumKind = "hires" | "dolby";
+const premiumNames: Record<PremiumKind, string> = { hires: " Hi-Res ", dolby: "杜比" };
 
-function isHiresDecodeError(audioId: number | null | undefined, errorCode: number | undefined): boolean {
-  return audioId === HIRES_AUDIO_ID && (errorCode === 3 || errorCode === 4);
+function premiumKind(audioId: number | null | undefined): PremiumKind | null {
+  return audioId === 30251 ? "hires" : audioId === 30250 || audioId === 30255 ? "dolby" : null;
+}
+
+function isPremiumDecodeError(audioId: number | null | undefined, errorCode: number | undefined): boolean {
+  return premiumKind(audioId) !== null && (errorCode === 3 || errorCode === 4);
+}
+
+const PREMIUM_FAILURE_LIMIT = 3;
+
+/** 坏的只是这一首就只避开这一首，连续几首都解不开才认定系统放不了。安卓的同一规则在 playback/src/engine.rs。 */
+function createPremiumGuard() {
+  const failed = new Set<string>();
+  const streak: Record<PremiumKind, number> = { hires: 0, dolby: 0 };
+  const id = (kind: PremiumKind, track: string) => `${kind}:${track}`;
+  return {
+    allows: (kind: PremiumKind, track: string) => streak[kind] < PREMIUM_FAILURE_LIMIT && !failed.has(id(kind, track)),
+    /** 返回是否已认定系统放不了这一类。 */
+    fail(kind: PremiumKind, track: string): boolean {
+      if (!failed.has(id(kind, track))) { failed.add(id(kind, track)); ++streak[kind]; }
+      return streak[kind] >= PREMIUM_FAILURE_LIMIT;
+    },
+    /** 误判时撤回，比如其实是断网。 */
+    undo(kind: PremiumKind, track: string): void {
+      if (failed.delete(id(kind, track)) && streak[kind] > 0) --streak[kind];
+    },
+    /** 稳定播放过，说明系统没问题。 */
+    works(kind: PremiumKind): void { streak[kind] = 0; },
+    /** 用户主动选这一档时重新试。 */
+    retry(kind: PremiumKind, track: string): void { streak[kind] = 0; failed.delete(id(kind, track)); },
+  };
+}
+
+function premiumFailureNotice(kind: PremiumKind, unsupported: boolean): string {
+  return unsupported ? `连续几首${premiumNames[kind]}音轨都无法播放，已先改用其他音质` : `这首歌的${premiumNames[kind]}音轨无法播放，已改用其他音质`;
 }
 
 function audioFailure(code: number | undefined): Error {
@@ -64,4 +99,5 @@ async function playUntilError(media: Pick<HTMLMediaElement, "play" | "error" | "
   } finally { media.removeEventListener("error", failed); }
 }
 
-export { HIRES_AUDIO_ID, audioFailure, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable };
+export { audioFailure, createPremiumGuard, environmentFailure, isPremiumDecodeError, lufsToGain, playUntilError, premiumFailureNotice, premiumKind, premiumNames, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable };
+export type { PremiumKind };

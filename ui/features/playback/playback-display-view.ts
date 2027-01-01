@@ -8,29 +8,47 @@ import type { DeepReadonly } from "../../store/state-store.ts";
 const audioQualityOptions = {
   highest: { label: "自动", description: "按可用的最高音质" },
   hires: { label: "Hi-Res 无损", description: "FLAC · 需大会员及视频支持" },
-  "192k": { label: "高品质", description: "AAC · 192 kbps" },
-  "132k": { label: "标准", description: "AAC · 132 kbps" },
-  "64k": { label: "省流", description: "AAC · 64 kbps" },
+  dolby: { label: "杜比", description: "E-AC-3 · 需大会员、视频和设备支持" },
+  "192k": { label: "高品质", description: "AAC · 码率随视频变化" },
+  "132k": { label: "标准", description: "AAC · 中等码率" },
+  "64k": { label: "省流", description: "AAC · 低码率" },
 } satisfies Record<CommandContract.AudioQuality, { label: string; description: string }>;
 
 const compatibilityQualityHint = "通过兼容通道播放，音质以实际为准";
-const qualityByAudioId: Partial<Record<number, CommandContract.AudioQuality>> = { 30251: "hires", 30280: "192k", 30232: "132k", 30216: "64k" };
-const qualityTrackOrder: readonly (readonly [number, Exclude<CommandContract.AudioQuality, "highest">])[] = [
-  [30251, "hires"],
-  [30280, "192k"],
-  [30232, "132k"],
-  [30216, "64k"],
+type AudioQualityDisplay = PlaybackDisplaySnapshot["audioQuality"];
+/** 按从高到低排。name 是这条音轨的称呼；能放杜比音轨不代表设备能输出全景声。 */
+const audioTracks: readonly Readonly<{ id: number; quality: Exclude<CommandContract.AudioQuality, "highest">; codec: string; label: string; name: string }>[] = [
+  { id: 30251, quality: "hires", codec: "FLAC", label: "Hi-Res", name: "Hi-Res 无损" },
+  { id: 30250, quality: "dolby", codec: "E-AC-3", label: "杜比", name: "杜比全景声" },
+  { id: 30255, quality: "dolby", codec: "E-AC-3", label: "杜比", name: "杜比音频" },
+  { id: 30280, quality: "192k", codec: "AAC", label: "高品质", name: "高品质" },
+  { id: 30232, quality: "132k", codec: "AAC", label: "标准", name: "标准" },
+  { id: 30216, quality: "64k", codec: "AAC", label: "省流", name: "省流" },
 ];
 
-function projectAudioQualityLabel({ audioId, isFallback }: PlaybackDisplaySnapshot["audioQuality"]): string {
+/** 编码和标称码率。接口没给码率时只写编码。 */
+function trackSpec(track: (typeof audioTracks)[number], bitrates: AudioQualityDisplay["audioBitrates"]): string {
+  const kbps = bitrates?.[track.id];
+  return kbps ? `${track.codec} · ${kbps} kbps` : track.codec;
+}
+
+function projectAudioQualityLabel({ audioId, isFallback }: AudioQualityDisplay): string {
   if (isFallback) return "兼容";
-  if (audioId === 30251) return "Hi-Res";
-  const quality = audioId === null ? undefined : qualityByAudioId[audioId];
-  return quality ? audioQualityOptions[quality].label : "音质";
+  return audioTracks.find(track => track.id === audioId)?.label ?? "音质";
+}
+
+/** 实际在放的音轨，与用户选的偏好分开。 */
+function projectActualQuality({ audioId, isFallback, audioBitrates }: AudioQualityDisplay): string {
+  const track = isFallback ? undefined : audioTracks.find(track => track.id === audioId);
+  return track ? `${track.name} · ${trackSpec(track, audioBitrates)}` : "";
+}
+
+function projectAudioQualityHint(quality: AudioQualityDisplay): string {
+  return quality.isFallback ? compatibilityQualityHint : projectActualQuality(quality) || "当前音质";
 }
 
 function projectQualityMenuOptions(
-  availableAudioIds: readonly number[],
+  { availableAudioIds, audioBitrates }: Pick<AudioQualityDisplay, "availableAudioIds" | "audioBitrates">,
 ): readonly Readonly<{ value: CommandContract.AudioQuality; label: string; description: string }>[] {
   const result: { value: CommandContract.AudioQuality; label: string; description: string }[] = [
     { value: "highest", ...audioQualityOptions.highest },
@@ -42,10 +60,10 @@ function projectQualityMenuOptions(
     return result;
   }
   const available = new Set(availableAudioIds);
-  for (const [audioId, value] of qualityTrackOrder) {
-    if (available.has(audioId)) {
-      result.push({ value, ...audioQualityOptions[value] });
-    }
+  for (const track of audioTracks) {
+    if (!available.has(track.id) || result.some(option => option.value === track.quality)) continue;
+    const spec = trackSpec(track, audioBitrates);
+    result.push({ value: track.quality, label: track.name, description: track.id === 30250 ? `${spec} · 效果取决于设备` : spec });
   }
   return result;
 }
@@ -80,4 +98,4 @@ function renderPlaybackMediaSession(state: PlaybackDisplaySnapshot, previous: Pl
   if (state.view.sessionVersion && state.view.sessionVersion !== previous?.view.sessionVersion) bindings.setPlaybackState(state.sessionState);
   if (state.view.positionVersion && state.view.positionVersion !== previous?.view.positionVersion) bindings.setPosition(state.position);
 }
-export { audioQualityOptions, compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackControls, projectPlaybackProgress, projectQualityMenuOptions, renderPlaybackMediaSession };
+export { audioQualityOptions, compatibilityQualityHint, projectActualQuality, projectAudioQualityHint, projectAudioQualityLabel, projectPlaybackControls, projectPlaybackProgress, projectQualityMenuOptions, renderPlaybackMediaSession };

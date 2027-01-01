@@ -419,7 +419,7 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
   }
   const sourceLabel = (source: string) => source === "guest" ? "当前：游客直连" : "当前：自动（游客优先，yt-dlp 兜底）";
   function setAudioQuality(value: unknown, persist = true): void {
-    const audioQuality: CommandContract.AudioQuality = value === "hires" || value === "192k" || value === "132k" || value === "64k" ? value : "highest";
+    const audioQuality: CommandContract.AudioQuality = value === "hires" || value === "dolby" || value === "192k" || value === "132k" || value === "64k" ? value : "highest";
     update({ audioQuality });
     if (persist) try {
       adapter.settings?.setItem(key("audio-quality"), audioQuality);
@@ -470,11 +470,12 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     }
     if (next.vkeys !== current.vkeys || next.lrclib !== current.lrclib || next.autoAi !== current.autoAi || next.autoAlign !== current.autoAlign) update({ lyrics: next });
   }
-  function restoreAudioQuality(fallback: CommandContract.AudioQuality = "highest"): void {
+  function restoreAudioQuality(): void {
     let saved: string | null | undefined;
     try { saved = adapter.settings?.getItem(key("audio-quality")); }
     catch (error) { adapter.report("warn", "audio quality setting read failed:", error); }
-    setAudioQuality(saved ?? fallback, false);
+    // 没选过时按自动，不写回存储。
+    setAudioQuality(saved, false);
   }
   const sourceHint = () => "自动模式需在程序目录放置 yt-dlp.exe 后启用";
   async function restoreSource(): Promise<void> {

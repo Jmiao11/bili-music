@@ -98,7 +98,7 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 ### 账号与高音质命令
 
-账号状态、刷新和退出使用 `get_account_status`、`refresh_account_profile`、`account_logout`。桌面扫码使用 `account_qr_generate` 和 `account_qr_poll`，安卓通过 `account_web_login` 打开[独立登录页](backend-architecture.md#安卓登录)。`prepare_audio` 接受可选参数 `allowHires?: boolean | null`，`AudioQuality` 支持 `"hires"`，`AudioResponse` 包含 `availableAudioIds: number[]`。账号 DTO 金样位于 `tests/fixtures/contract/account-status-view-{some,none}.json`、`qr-login-session.json`、`qr-poll-result-{some,none}.json`，由真实 Rust DTO 序列化生成并经 `types/contract-fixtures.ts` 编译期核验。
+账号状态、刷新和退出使用 `get_account_status`、`refresh_account_profile`、`account_logout`。桌面扫码使用 `account_qr_generate` 和 `account_qr_poll`，安卓通过 `account_web_login` 打开[独立登录页](backend-architecture.md#安卓登录)。`prepare_audio` 接受可选参数 `allowHires`（缺省为允许）和 `allowDolby`（缺省为不允许），`AudioQuality` 支持 `"hires"` 和 `"dolby"`，`AudioResponse` 包含 `availableAudioIds: number[]` 和可选的 `audioBitrates`（音轨 ID → kbps）。账号 DTO 金样位于 `tests/fixtures/contract/account-status-view-{some,none}.json`、`qr-login-session.json`、`qr-poll-result-{some,none}.json`，由真实 Rust DTO 序列化生成并经 `types/contract-fixtures.ts` 编译期核验。
 
 系统未允许读取登录信息时，`AccountAuthStatus` 为 `locked`，播放和搜索继续使用游客身份。`refresh_account_profile` 可重试，成功读取账号后推进代际。仅用户确认替换后，`account_qr_poll` 或 `account_web_login` 才传可选的 `replaceLocked: true`，未确认不得写入，锁定期间不能退出并清除凭据。凭据格式损坏提示重新登录。
 
@@ -205,7 +205,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | 命令 | Result 成功类型 | 行为与限制 |
 |---|---|---|
 | `playback_remote`、`playback_watch` | `null` | 安卓播放指令和状态订阅。`configure.loudness` 是[响度平衡](design/audio-quality.md#响度平衡)的档位（`off`、`standard`、`light`），旧快照的 `normalization` 开关对应标准或关闭，缺省为标准 |
-| `playback_snapshot` | `RemotePlaybackSnapshot` 或 `null` | 读取完整队列。[播放服务](backend-architecture.md#安卓播放服务)通过 `playback-remote` 推送轻量状态，含 `audioId`、`availableAudioIds` 和缓存写入标记 `cacheUpdated` |
+| `playback_snapshot` | `RemotePlaybackSnapshot` 或 `null` | 读取完整队列。[播放服务](backend-architecture.md#安卓播放服务)通过 `playback-remote` 推送轻量状态，含 `audioId`、`availableAudioIds`、`audioBitrates` 和缓存写入标记 `cacheUpdated` |
 | `merge_playback_journal` | `{ merged: number }` | 归并安卓播放日志，返回归并数量 |
 | `account_web_login` | `AccountStatusView 或 null` | 打开 B 站登录页并等它结束，中途关掉返回 null；只有安卓能用，电脑上返回错误 |
 | `open_background_settings` | `null` | 打开系统的后台管理页，只有安卓会调用 |

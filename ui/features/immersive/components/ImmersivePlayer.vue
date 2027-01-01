@@ -25,7 +25,7 @@ import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../../playback/root-playback.ts";
 import { readCoverField } from "../../playback/cover-colors.ts";
-import { compatibilityQualityHint, projectAudioQualityLabel, projectPlaybackProgress } from "../../playback/playback-display-view.ts";
+import { projectAudioQualityHint, projectAudioQualityLabel, projectPlaybackProgress } from "../../playback/playback-display-view.ts";
 import { markBackwards, trackDirection } from "../../playback/track-direction.ts";
 import { openTrackContextMenu } from "../../tracks/track-context-menu.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
@@ -975,7 +975,7 @@ const vSync = {};
               />
               <div class="immersive-time-row">
                 <span id="immersive-current-time">{{ timeline.currentTime }}</span>
-                <button v-if="prepared" :ref="element => refs.immersiveQualityButton(element as HTMLButtonElement | null)" class="player-quality-button ds-micro" type="button" :aria-label="`音质：${qualityLabel}`" :title="display.audioQuality.isFallback ? compatibilityQualityHint : '当前音质'" aria-haspopup="menu" :aria-expanded="display.audioQualityMenu" :disabled="!display.currentTrack.hasCurrent" @click="callbacks.qualityToggle()" @keydown="callbacks.qualityKeydown($event)">{{ qualityLabel }}</button>
+                <button v-if="prepared" :ref="element => refs.immersiveQualityButton(element as HTMLButtonElement | null)" class="player-quality-button ds-micro" type="button" :aria-label="`音质：${qualityLabel}`" :title="projectAudioQualityHint(display.audioQuality)" aria-haspopup="menu" :aria-expanded="display.audioQualityMenu" :disabled="!display.currentTrack.hasCurrent" @click="callbacks.qualityToggle()" @keydown="callbacks.qualityKeydown($event)">{{ qualityLabel }}</button>
                 <DsButton v-if="visible && videoMode.enabled && videoMode.source" size="sm" variant="quiet" class="player-quality-button video-quality-button" :aria-label="`清晰度：${videoQualityLabel(videoMode)}`" title="当前清晰度" aria-haspopup="menu" :aria-expanded="videoMode.menu" @click="chooseVideoQuality($event.currentTarget)">{{ videoQualityLabel(videoMode) }}</DsButton>
                 <DsButton v-if="prepared && (embedded || danmaku.enabled)" size="sm" variant="quiet" class="player-quality-button video-quality-button" aria-label="弹幕设置" title="弹幕设置" aria-haspopup="menu" :aria-expanded="danmaku.menu" @click="openDanmakuMenu($event.currentTarget)">{{ embedded ? '弹幕设置' : '弹幕' }}</DsButton>
                 <span id="immersive-duration">{{ timeline.duration }}</span>

@@ -143,6 +143,8 @@ pub struct AudioInfo {
 pub struct StreamAudioInfo {
     pub measured_lufs: Option<f64>,
     pub available_audio_ids: Vec<i64>,
+    /// 音轨 ID → 标称码率（kbps）。
+    pub audio_bitrates: std::collections::BTreeMap<i64, u32>,
     pub audio_id: Option<i64>,
     pub is_fallback: bool,
     pub audio_url: String,
@@ -372,6 +374,7 @@ pub fn resolve_bilibili_audio_cancellable_with_page(
     Ok(StreamAudioInfo {
         measured_lufs: None,
         available_audio_ids: Vec::new(),
+        audio_bitrates: Default::default(),
         audio_id: None,
         is_fallback: true,
         audio_url: parsed.audio_url,

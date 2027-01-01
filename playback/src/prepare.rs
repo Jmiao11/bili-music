@@ -1,6 +1,6 @@
 use crate::{
     engine::{Command, Effect, Engine, Event, Input, Phase},
-    source::{AudioQuality, Candidates, Failure, Source},
+    source::{Allowed, AudioQuality, Candidates, Failure, Source},
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -13,7 +13,7 @@ pub enum Request {
         bvid: String,
         cid: Option<u64>,
         quality: AudioQuality,
-        allow_hires: bool,
+        allowed: Allowed,
         switching: bool,
         online_only: bool,
         requested_cid: Option<u64>,
@@ -37,7 +37,7 @@ impl Request {
                 bvid: bvid.clone(),
                 cid: *cid,
                 quality: engine.request_quality(),
-                allow_hires: !engine.hires_unsupported && !engine.config.account_expired,
+                allowed: engine.allowed(engine.request_quality()),
                 switching: engine.switching,
                 online_only: engine.online_only,
                 requested_cid: if cid.is_none() {
@@ -56,10 +56,10 @@ impl Request {
             self,
             Self::Resolve {
                 cid: Some(_),
-                quality: AudioQuality::Highest | AudioQuality::HiRes,
-                allow_hires: true,
+                quality,
+                allowed,
                 ..
-            }
+            } if quality.wants_premium() && *allowed != Allowed::default()
         )
     }
 
@@ -74,6 +74,7 @@ impl Request {
             measured_lufs: choices.measured_lufs,
             audio_id: choices.audio_id,
             available_audio_ids: choices.available_audio_ids.clone(),
+            audio_bitrates: choices.audio_bitrates.clone(),
         };
         source.alternatives = alternatives;
         let event = match self {
@@ -98,10 +99,10 @@ impl Request {
                 bvid,
                 cid: Some(cid),
                 quality,
-                allow_hires,
+                allowed,
                 ..
             } => source
-                .audio(&bvid, cid, quality, cookie.filter(|_| allow_hires))
+                .audio(&bvid, cid, quality, cookie, allowed)
                 .await
                 .map(|url| resolved(url, &source.alternatives)),
             Self::Resolve { bvid, .. } => {
@@ -441,6 +442,7 @@ mod tests {
             measured_lufs: None,
             audio_id: Some(30280),
             available_audio_ids: vec![30280],
+            audio_bitrates: Default::default(),
         }
     }
     struct Run {
@@ -824,6 +826,7 @@ mod tests {
             measured_lufs: None,
             audio_id: Some(30216),
             available_audio_ids: vec![30280, 30216],
+            audio_bitrates: Default::default(),
         });
         let out = r.event(Event::Error {
             class: Failure::CacheFile,
@@ -854,6 +857,7 @@ mod tests {
             measured_lufs: None,
             audio_id: Some(30251),
             available_audio_ids: vec![30251, 30280],
+            audio_bitrates: Default::default(),
         });
         let out = r.event(Event::Error {
             class: Failure::Decode,
@@ -864,7 +868,7 @@ mod tests {
         assert!(matches!(
             r.p.pending.as_ref().unwrap().request,
             Request::Resolve {
-                allow_hires: false,
+                allowed: Allowed { hires: false, .. },
                 online_only: false,
                 ..
             }
@@ -910,6 +914,7 @@ mod tests {
             measured_lufs: None,
             audio_id: Some(30216),
             available_audio_ids: vec![30280, 30216],
+            audio_bitrates: Default::default(),
         });
         assert!(out.iter().any(|e| matches!(
             e,
@@ -955,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn account_change_discards_preload_and_decode_failure_disables_hires() {
+    fn account_change_discards_preload_and_decode_failure_skips_only_that_track() {
         let mut r = Run::new(1);
         r.event(Event::Position);
         r.finish(pages(1));
@@ -975,6 +980,7 @@ mod tests {
             measured_lufs: None,
             audio_id: Some(30251),
             available_audio_ids: vec![30251, 30280],
+            audio_bitrates: Default::default(),
         });
         r.event(Event::Playing);
         r.event(Event::Error {
@@ -987,7 +993,109 @@ mod tests {
         r.event(Event::Playing);
         r.event(Event::Ended);
         r.finish(pages(1));
-        assert!(!r.p.job(r.p.pending_id()).unwrap().0.needs_account());
+        assert!(r.p.job(r.p.pending_id()).unwrap().0.needs_account());
+    }
+
+    fn premium(r: &mut Run, id: i64) {
+        r.finish(Event::Resolved {
+            url: format!("音轨{id}"),
+            measured_lufs: None,
+            audio_id: Some(id),
+            available_audio_ids: vec![30251, 30250, 30280],
+            audio_bitrates: Default::default(),
+        });
+        r.event(Event::Playing);
+    }
+    fn allowed(r: &Run) -> Allowed {
+        r.e.allowed(r.e.config.quality)
+    }
+
+    #[test]
+    fn premium_failures_stop_after_three_tracks_in_a_row_and_recover() {
+        let mut r = Run::new(1);
+        r.command(Command::Append {
+            entries: (0..3)
+                .map(|i| QueueInput {
+                    bvid: format!("BV100000000{i}"),
+                    ..Default::default()
+                })
+                .collect(),
+        });
+        let fail = |r: &mut Run| {
+            r.command(Command::Next);
+            r.finish(pages(1));
+            premium(r, 30251);
+            r.event(Event::Error {
+                class: Failure::Decode,
+            });
+            assert!(!allowed(r).hires, "同一首不重复尝试");
+            r.finish(resolved("AAC"));
+            r.event(Event::Playing);
+        };
+        fail(&mut r);
+        fail(&mut r);
+        // 中间有一首稳定播放过，之前的失败不再累计。
+        r.command(Command::Next);
+        r.finish(pages(1));
+        assert!(allowed(&r).hires);
+        premium(&mut r, 30251);
+        for _ in 0..30 {
+            r.event(Event::Position);
+        }
+        for _ in 0..3 {
+            fail(&mut r);
+        }
+        r.command(Command::Next);
+        r.finish(pages(1));
+        assert!(!allowed(&r).hires);
+        assert!(!r.e.state(0)["availableAudioIds"]
+            .as_array()
+            .unwrap()
+            .contains(&30251.into()));
+        r.finish(resolved("AAC"));
+        r.event(Event::Playing);
+        // 主动再选一次就重新试。
+        r.command(Command::Configure(crate::engine::Config {
+            quality: AudioQuality::HiRes,
+            ..Default::default()
+        }));
+        assert!(allowed(&r).hires);
+    }
+
+    #[test]
+    fn dolby_needs_a_capable_device_and_is_automatic_only_with_atmos() {
+        use crate::engine::DolbySupport::{self, *};
+        let mut r = Run::new(1);
+        for (support, quality, expected) in [
+            (DolbySupport::None, AudioQuality::Dolby, false),
+            (Decode, AudioQuality::Highest, false),
+            (Decode, AudioQuality::Dolby, true),
+            (Atmos, AudioQuality::Highest, true),
+        ] {
+            r.command(Command::Dolby { support });
+            assert_eq!(r.e.allowed(quality).dolby, expected);
+        }
+        let config = |quality| {
+            Command::Configure(crate::engine::Config {
+                quality,
+                ..Default::default()
+            })
+        };
+        r.command(config(AudioQuality::Dolby));
+        premium(&mut r, 30250);
+        assert_eq!(r.e.state(0)["audioId"], 30250);
+        r.event(Event::Error {
+            class: Failure::Decode,
+        });
+        // 杜比放不了时先试无损，再回到 AAC。
+        assert_eq!(
+            allowed(&r),
+            Allowed {
+                hires: true,
+                dolby: false
+            }
+        );
+        assert!(r.p.job(r.p.pending_id()).unwrap().0.needs_account());
     }
 
     #[test]

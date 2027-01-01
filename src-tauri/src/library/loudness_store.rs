@@ -155,7 +155,7 @@ mod tests {
             Some("BV1GF4X6MEb1:1:30280")
         );
         assert_eq!(measurement_key("BV1GF4X6MEb1:1", None).unwrap(), None);
-        assert!(measurement_key("BV1GF4X6MEb1:1", Some(30250)).is_err());
+        assert!(measurement_key("BV1GF4X6MEb1:1", Some(99999)).is_err());
         assert_eq!(
             measurement_key("BV1GF4X6MEb1:1", Some(30251))
                 .unwrap()

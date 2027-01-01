@@ -1,6 +1,6 @@
-use crate::audio_cache::{self, CacheScope};
+use crate::audio_cache::{self, CacheScope, CachedAudio};
 use crate::guest_playurl::{
-    AudioQuality, GuestPageHint, GuestPlayurlClient, HIRES_AUDIO_ID, PLAYABLE_AUDIO_IDS,
+    Allowed, AudioQuality, GuestPageHint, GuestPlayurlClient, Premium, PLAYABLE_AUDIO_IDS,
 };
 #[cfg(test)]
 use crate::proxy::{build_proxy_client, ProxyState};
@@ -9,6 +9,7 @@ use crate::state::{AppState, StreamSource};
 use crate::ytdlp_adapter::resolve_with_ytdlp;
 use bilibili_music_core::AudioError;
 use serde::Serialize;
+use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::HashMap;
 #[cfg(debug_assertions)]
@@ -93,6 +94,8 @@ pub(crate) struct AudioResponse {
     pub(crate) measured_lufs: Option<f64>,
     pub(crate) audio_id: Option<i64>,
     pub(crate) available_audio_ids: Vec<i64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) audio_bitrates: BTreeMap<i64, u32>,
     pub(crate) is_fallback: bool,
     pub(crate) audio_url: String,
     pub(crate) title: String,
@@ -115,6 +118,7 @@ pub(crate) async fn prepare_audio(
     quality: Option<AudioQuality>,
     audio_id: Option<i64>,
     allow_hires: Option<bool>,
+    allow_dolby: Option<bool>,
 ) -> Result<AudioResponse, String> {
     prepare_audio_with_dependencies(
         &state,
@@ -126,7 +130,10 @@ pub(crate) async fn prepare_audio(
         duration_seconds,
         quality.unwrap_or_default(),
         audio_id,
-        allow_hires,
+        Allowed {
+            hires: allow_hires.unwrap_or(true),
+            dolby: allow_dolby.unwrap_or(false),
+        },
         &RealPrepareDependencies,
     )
     .await
@@ -140,6 +147,7 @@ trait PrepareDependencies: Sync {
         quality: AudioQuality,
         audio_id: i64,
         available_audio_ids: &[i64],
+        audio_bitrates: &BTreeMap<i64, u32>,
         auth_uid: Option<u64>,
     );
 
@@ -151,6 +159,24 @@ trait PrepareDependencies: Sync {
         audio_id: Option<i64>,
         scope: CacheScope,
     ) -> Result<Option<audio_cache::CachedAudio>, String>;
+
+    /// 取不到流时，备忘可能已过期，按档位顺序找还在的缓存。
+    fn offline_cached_file(
+        &self,
+        bvid: &str,
+        cid: Option<u64>,
+        quality: AudioQuality,
+        scope: CacheScope,
+    ) -> Option<CachedAudio> {
+        quality
+            .candidates_for(scope.allowed())
+            .into_iter()
+            .find_map(|id| {
+                self.lookup_cached_file(bvid, cid, quality, Some(id), scope)
+                    .ok()
+                    .flatten()
+            })
+    }
 
     fn guest(
         &self,
@@ -186,6 +212,7 @@ impl PrepareDependencies for RealPrepareDependencies {
         quality: AudioQuality,
         audio_id: i64,
         available_audio_ids: &[i64],
+        audio_bitrates: &BTreeMap<i64, u32>,
         auth_uid: Option<u64>,
     ) {
         if let Err(error) = audio_cache::remember_audio_quality(
@@ -194,6 +221,7 @@ impl PrepareDependencies for RealPrepareDependencies {
             quality,
             audio_id,
             available_audio_ids,
+            audio_bitrates,
             auth_uid,
         ) {
             log_failure!("[audio-cache] memo write failed: {error}");
@@ -289,6 +317,71 @@ fn definite_failure(error: &str) -> bool {
         .any(|keyword| error.contains(keyword))
 }
 
+async fn cached_response(
+    state: &AppState,
+    cached: CachedAudio,
+    job_id: u64,
+    auth_generation: Option<u64>,
+    #[cfg_attr(not(test), allow(unused_variables))] dependencies: &impl PrepareDependencies,
+) -> Result<AudioResponse, String> {
+    if !state.resolver.is_current(job_id)
+        || (auth_generation.is_some_and(|expected| state.account.generation() != expected))
+    {
+        return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
+    }
+    let token = Uuid::new_v4().simple().to_string();
+    let now = Instant::now();
+    #[cfg(test)]
+    dependencies.before_streams_lock().await;
+    let _auth_guard = if let Some(expected) = auth_generation {
+        Some(
+            state
+                .account
+                .lock_generation(expected)
+                .await
+                .ok_or_else(|| AUDIO_RESOLUTION_CANCELLED.to_owned())?,
+        )
+    } else {
+        None
+    };
+    let source = if Premium::of(cached.audio_id).is_some() {
+        crate::proxy::open_detached_local_stream(cached.path)
+    } else {
+        StreamLocation::Local(cached.path)
+    };
+    let mut streams = state.proxy.streams.write().await;
+    if !state.resolver.is_current(job_id) {
+        return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
+    }
+    streams.retain(|_, stream| stream.expires_at > now);
+    streams.insert(
+        token.clone(),
+        StreamEntry {
+            source,
+            measured_lufs: cached.metadata.measured_lufs,
+            expires_at: now + STREAM_SESSION_TTL,
+        },
+    );
+    drop(streams);
+    drop(_auth_guard);
+    #[cfg(debug_assertions)]
+    eprintln!("[audio-cache] hit key={}", cached.key);
+
+    // 索引中的封面 URL 来自前端已规范化的值，命中时直接使用。
+    Ok(AudioResponse {
+        measured_lufs: cached.metadata.measured_lufs,
+        audio_id: Some(cached.audio_id),
+        available_audio_ids: cached.available_audio_ids,
+        audio_bitrates: cached.audio_bitrates,
+        is_fallback: false,
+        audio_url: format!("{}/audio/{token}", state.proxy_base_url),
+        title: cached.metadata.title,
+        uploader: cached.metadata.uploader,
+        thumbnail_url: cached.metadata.thumbnail_url,
+        duration_seconds: cached.metadata.duration_seconds as f64,
+    })
+}
+
 async fn prepare_audio_with_dependencies(
     state: &AppState,
     bv_id: String,
@@ -299,7 +392,7 @@ async fn prepare_audio_with_dependencies(
     duration_seconds: Option<f64>,
     quality: AudioQuality,
     audio_id: Option<i64>,
-    allow_hires: Option<bool>,
+    allowed: Allowed,
     dependencies: &impl PrepareDependencies,
 ) -> Result<AudioResponse, String> {
     let job = state.resolver.begin();
@@ -311,9 +404,9 @@ async fn prepare_audio_with_dependencies(
         let auth_cookie = auth.as_ref().map(|auth| auth.cookie_header.as_str());
         let scope = CacheScope {
             auth_uid: auth.as_ref().map(|auth| auth.uid),
-            allow_hires: allow_hires.unwrap_or(true) && auth.is_some(),
+            allowed,
         };
-        if audio_id.is_some_and(|id| !PLAYABLE_AUDIO_IDS.contains(&id) || (id == HIRES_AUDIO_ID && !scope.allow_hires)) {
+        if audio_id.is_some_and(|id| !PLAYABLE_AUDIO_IDS.contains(&id) || !scope.allowed().includes(id)) {
             return Err("invalid audio track ID".to_owned());
         }
         let cached = match dependencies.lookup_cached_file(&bv_id, cache_cid, quality, audio_id, scope) {
@@ -327,72 +420,12 @@ async fn prepare_audio_with_dependencies(
             }
         };
         if let Some(cached) = cached {
-            if !state.resolver.is_current(job_id)
-                || (is_authenticated && state.account.generation() != auth_generation)
-            {
-                return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
-            }
-            let token = Uuid::new_v4().simple().to_string();
-            let now = Instant::now();
-            #[cfg(test)]
-            dependencies.before_streams_lock().await;
-            let _auth_guard = if is_authenticated {
-                Some(
-                    state
-                        .account
-                        .lock_generation(auth_generation)
-                        .await
-                        .ok_or_else(|| AUDIO_RESOLUTION_CANCELLED.to_owned())?,
-                )
-            } else {
-                None
-            };
-            let source = if cached.audio_id == HIRES_AUDIO_ID {
-                crate::proxy::open_detached_local_stream(cached.path)
-            } else {
-                StreamLocation::Local(cached.path)
-            };
-            let mut streams = state.proxy.streams.write().await;
-            if !state.resolver.is_current(job_id) {
-                return Err(AUDIO_RESOLUTION_CANCELLED.to_owned());
-            }
-            streams.retain(|_, stream| stream.expires_at > now);
-            streams.insert(
-                token.clone(),
-                StreamEntry {
-                    source,
-                    measured_lufs: cached.metadata.measured_lufs,
-                    expires_at: now + STREAM_SESSION_TTL,
-                },
-            );
-            drop(streams);
-            drop(_auth_guard);
-            #[cfg(debug_assertions)]
-            eprintln!("[audio-cache] hit key={}", cached.key);
-
-            // 索引中的封面 URL 来自前端已规范化的值，命中时直接使用。
-            return Ok(AudioResponse {
-                measured_lufs: cached.metadata.measured_lufs,
-                audio_id: Some(cached.audio_id),
-                available_audio_ids: cached.available_audio_ids,
-                is_fallback: false,
-                audio_url: format!("{}/audio/{token}", state.proxy_base_url),
-                title: cached.metadata.title,
-                uploader: cached.metadata.uploader,
-                thumbnail_url: cached.metadata.thumbnail_url,
-                duration_seconds: cached.metadata.duration_seconds as f64,
-            });
+            return cached_response(state, cached, job_id, is_authenticated.then_some(auth_generation), dependencies).await;
         }
         let resolving_bv_id = bv_id.clone();
         let page_hint = GuestPageHint {
-            allow_hires: scope.allow_hires,
-            quality: match audio_id {
-                Some(HIRES_AUDIO_ID) => AudioQuality::HiRes,
-                Some(30280) => AudioQuality::Aac192,
-                Some(30232) => AudioQuality::Aac132,
-                Some(30216) => AudioQuality::Aac64,
-                _ => quality,
-            },
+            allowed: scope.allowed(),
+            quality: audio_id.and_then(AudioQuality::of_track).unwrap_or(quality),
             cid,
             page,
             part,
@@ -403,7 +436,7 @@ async fn prepare_audio_with_dependencies(
             "[prepare_audio] begin {bv_id} cid={cid:?} source={}",
             source.as_str()
         );
-        let info = match source {
+        let resolved: Result<_, String> = async { Ok(match source {
             StreamSource::Auto => {
                 match dependencies
                     .guest(&state.guest, &resolving_bv_id, Some(page_hint.clone()), auth_cookie, &cancellation)
@@ -493,6 +526,15 @@ async fn prepare_audio_with_dependencies(
                     }
                 }
             }
+        }) }.await;
+        let info = match resolved {
+            Err(error) if audio_id.is_none() && environment_failure(&error) => {
+                let cached = dependencies
+                    .offline_cached_file(&bv_id, cache_cid, quality, scope)
+                    .ok_or(error)?;
+                return cached_response(state, cached, job_id, is_authenticated.then_some(auth_generation), dependencies).await;
+            }
+            other => other?,
         };
 
         if info.muxed_preview {
@@ -553,13 +595,13 @@ async fn prepare_audio_with_dependencies(
             if _auth_guard.is_some() {
                 state.resolver.run_if_current(job_id, || {
                     // 已持有同代际账号读锁，直接核验任务并记录备忘，避免同任务重入 RwLock。
-                    dependencies.remember_audio_quality(&bv_id, cache_cid, quality, audio_id, &info.available_audio_ids, scope.auth_uid);
+                    dependencies.remember_audio_quality(&bv_id, cache_cid, quality, audio_id, &info.available_audio_ids, &info.audio_bitrates, scope.auth_uid);
                 });
             } else {
                 state.account.with_generation(auth_generation, || {
                     state.resolver.run_if_current(job_id, || {
                         // 备忘写入与请求替换互斥，磁盘故障不阻断已经成功的取流。
-                        dependencies.remember_audio_quality(&bv_id, cache_cid, quality, audio_id, &info.available_audio_ids, scope.auth_uid);
+                        dependencies.remember_audio_quality(&bv_id, cache_cid, quality, audio_id, &info.available_audio_ids, &info.audio_bitrates, scope.auth_uid);
                     });
                 }).await;
             }
@@ -580,6 +622,7 @@ async fn prepare_audio_with_dependencies(
             measured_lufs: info.measured_lufs,
             audio_id: info.audio_id,
             available_audio_ids: info.available_audio_ids,
+            audio_bitrates: info.audio_bitrates,
             is_fallback: info.is_fallback,
             audio_url: format!("{}/audio/{token}", state.proxy_base_url),
             title: info.title,
@@ -734,6 +777,7 @@ mod prepare_tests {
         guest_gate: Option<Gate>,
         streams_gate: Option<Gate>,
         ytdlp_label: &'static str,
+        offline: Mutex<Option<CachedAudio>>,
     }
 
     impl FakeDependencies {
@@ -744,6 +788,7 @@ mod prepare_tests {
                 guest_result: Mutex::new(Some(Ok(stream_info()))),
                 ytdlp_result: Mutex::new(Some(Ok(stream_info()))),
                 calls: Mutex::new(Vec::new()),
+                offline: Mutex::new(None),
                 guest_gate: None,
                 streams_gate: None,
                 ytdlp_label: "auto fallback",
@@ -763,6 +808,7 @@ mod prepare_tests {
             _quality: AudioQuality,
             audio_id: i64,
             _available_audio_ids: &[i64],
+            _audio_bitrates: &BTreeMap<i64, u32>,
             _auth_uid: Option<u64>,
         ) {
             self.remembered.lock().unwrap().push(audio_id);
@@ -780,6 +826,16 @@ mod prepare_tests {
             assert_eq!(cid, Some(29));
             self.calls.lock().unwrap().push("cache");
             self.cached.lock().unwrap().take().unwrap()
+        }
+
+        fn offline_cached_file(
+            &self,
+            _bvid: &str,
+            _cid: Option<u64>,
+            _quality: AudioQuality,
+            _scope: CacheScope,
+        ) -> Option<CachedAudio> {
+            self.offline.lock().unwrap().take()
         }
 
         async fn guest(
@@ -838,6 +894,7 @@ mod prepare_tests {
             measured_lufs: Some(-9.5),
             audio_id: Some(30280),
             available_audio_ids: vec![30280],
+            audio_bitrates: [(30280, 319)].into(),
             is_fallback: false,
             audio_url: format!("https://{host}/audio.m4s"),
             title: "曲目".into(),
@@ -852,6 +909,7 @@ mod prepare_tests {
         CachedAudio {
             audio_id: 30280,
             available_audio_ids: vec![30280],
+            audio_bitrates: [(30280, 319)].into(),
             key: "BV1234567890:29".into(),
             path: std::env::temp_dir().join(format!("prepare-{}.m4a", Uuid::new_v4())),
             metadata: AudioCacheMetadata {
@@ -905,7 +963,10 @@ mod prepare_tests {
             Some(120.5),
             AudioQuality::Highest,
             None,
-            None,
+            Allowed {
+                hires: true,
+                dolby: false,
+            },
             dependencies,
         )
         .await
@@ -1076,7 +1137,10 @@ mod prepare_tests {
                 None,
                 AudioQuality::Highest,
                 Some(id),
-                Some(true),
+                Allowed {
+                    hires: true,
+                    dolby: true,
+                },
                 &dependencies,
             )
             .await;
@@ -1090,6 +1154,30 @@ mod prepare_tests {
             Some(crate::guest_playurl::PLAYURL_RESTRICTED)
         );
         assert_eq!(dependencies.calls(), ["cache", "guest"]);
+    }
+
+    // 断网时能放的缓存照常播放；视频本身的问题仍要报出来。
+    #[tokio::test]
+    async fn offline_cache_is_used_only_when_the_network_is_the_problem() {
+        let state = app_state(StreamSource::Guest);
+        for (error, served) in [
+            ("Bilibili playurl request failed: offline", true),
+            ("Bilibili view failed with code -404: gone", false),
+        ] {
+            let dependencies = FakeDependencies::new();
+            *dependencies.guest_result.lock().unwrap() = Some(Err(error.into()));
+            *dependencies.offline.lock().unwrap() = Some(cached_audio());
+            let result = prepare(&state, &dependencies).await;
+            assert_eq!(dependencies.calls(), ["cache", "guest"]);
+            match result {
+                Ok(response) => {
+                    assert!(served);
+                    assert_eq!(response.audio_id, Some(30280));
+                    assert_eq!(response.audio_bitrates[&30280], 319);
+                }
+                Err(message) => assert_eq!((served, message.as_str()), (false, error)),
+            }
+        }
     }
 
     #[test]
@@ -1402,13 +1490,13 @@ mod prepare_tests {
 
         let mut dependencies = FakeDependencies::new();
         let mut hires_info = stream_info();
-        hires_info.audio_id = Some(HIRES_AUDIO_ID);
-        hires_info.available_audio_ids = vec![HIRES_AUDIO_ID, 30280];
+        hires_info.audio_id = Some(30251);
+        hires_info.available_audio_ids = vec![30251, 30280];
         *dependencies.guest_result.lock().unwrap() = Some(Ok(hires_info));
         if cached {
             let mut item = cached_audio();
-            item.audio_id = HIRES_AUDIO_ID;
-            item.available_audio_ids = vec![HIRES_AUDIO_ID, 30280];
+            item.audio_id = 30251;
+            item.available_audio_ids = vec![30251, 30280];
             item.path = temp_root.join("cached_30251.m4a");
             std::fs::write(&item.path, b"synthetic-hires-bytes").unwrap();
             *dependencies.cached.lock().unwrap() = Some(Ok(Some(item)));
@@ -1561,8 +1649,9 @@ mod prepare_tests {
             state.account.set_test_authenticated(1001).await;
             let dependencies = FakeDependencies::new();
             *dependencies.cached.lock().unwrap() = Some(Ok(Some(CachedAudio {
-                audio_id: HIRES_AUDIO_ID,
-                available_audio_ids: vec![HIRES_AUDIO_ID, 30280],
+                audio_id: 30251,
+                available_audio_ids: vec![30251, 30280],
+                audio_bitrates: Default::default(),
                 key: "BV1234567890:29:30251".into(),
                 path: hires_path.clone(),
                 metadata: AudioCacheMetadata {
@@ -1584,12 +1673,15 @@ mod prepare_tests {
                 Some(180.0),
                 AudioQuality::HiRes,
                 None,
-                Some(true),
+                Allowed {
+                    hires: true,
+                    dolby: false,
+                },
                 &dependencies,
             )
             .await
             .unwrap();
-            assert_eq!(response.audio_id, Some(HIRES_AUDIO_ID));
+            assert_eq!(response.audio_id, Some(30251));
             let token = response
                 .audio_url
                 .strip_prefix("http://127.0.0.1:1234/audio/")

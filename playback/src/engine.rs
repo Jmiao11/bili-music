@@ -3,11 +3,11 @@ use crate::queue::{
     HistoryEntry, LibraryCollection, PlaybackCollection, PlaybackQueue, QueueInput,
     QueueNavigation, TrackMetadata,
 };
-use crate::source::{valid_bvid, AudioQuality, Failure, HIRES_AUDIO_ID};
+use crate::source::{valid_bvid, Allowed, AudioQuality, Failure, Premium};
 use crate::store::Change;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,7 +15,7 @@ pub struct Config {
     pub disabled_pages: DisabledPages,
     pub order: String,
     pub limit: usize,
-    #[serde(default = "default_quality")]
+    #[serde(default)]
     pub quality: AudioQuality,
     // 旧版存的是 normalization 开关。
     #[serde(default, alias = "normalization", deserialize_with = "loudness_mode")]
@@ -24,21 +24,66 @@ pub struct Config {
     pub account_expired: bool,
 }
 
-/// 安卓没选过音质时用 192 kbps，免得会员用流量时自动取无损。与 appearance.ts 恢复音质时的默认值一致。
-fn default_quality() -> AudioQuality {
-    AudioQuality::Aac192
-}
-
 impl Default for Config {
     fn default() -> Self {
         Self {
             disabled_pages: DisabledPages::new(),
             order: "random".into(),
             limit: 0,
-            quality: default_quality(),
+            quality: AudioQuality::default(),
             loudness: LoudnessMode::default(),
             account_expired: false,
         }
+    }
+}
+
+/// 设备能不能放杜比，由 Kotlin 按系统解码器和当前输出判断。
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum DolbySupport {
+    #[default]
+    None,
+    /// 能解码出声，不保证有空间效果：只在用户主动选杜比时使用。
+    Decode,
+    /// 系统声明支持全景声：自动档也可以选。
+    Atmos,
+}
+
+const PREMIUM_FAILURE_LIMIT: u8 = 3;
+
+/// 解不开的高规格音轨。坏的只是这一首就只避开这一首，连续几首都解不开才认定设备放不了。
+#[derive(Clone, Debug, Default)]
+struct Undecodable {
+    tracks: HashSet<(Premium, String, u64)>,
+    streak: HashMap<Premium, u8>,
+}
+
+impl Undecodable {
+    fn allows(&self, kind: Premium, bvid: &str, cid: u64) -> bool {
+        self.streak.get(&kind).copied().unwrap_or_default() < PREMIUM_FAILURE_LIMIT
+            && !self
+                .tracks
+                .contains(&(kind, bvid.to_ascii_lowercase(), cid))
+    }
+
+    /// 返回是否已认定设备放不了这一类。
+    fn fail(&mut self, kind: Premium, bvid: &str, cid: u64) -> bool {
+        let streak = self.streak.entry(kind).or_default();
+        if self.tracks.insert((kind, bvid.to_ascii_lowercase(), cid)) {
+            *streak = streak.saturating_add(1);
+        }
+        *streak >= PREMIUM_FAILURE_LIMIT
+    }
+
+    /// 稳定播放过，说明设备没问题。
+    fn works(&mut self, kind: Premium) {
+        self.streak.remove(&kind);
+    }
+
+    /// 用户主动选这一档时重新试。
+    fn retry(&mut self, kind: Premium, bvid: &str, cid: u64) {
+        self.works(kind);
+        self.tracks.remove(&(kind, bvid.to_ascii_lowercase(), cid));
     }
 }
 
@@ -148,6 +193,10 @@ pub enum Command {
     SetLoop {
         mode: String,
     },
+    /// 只由 Kotlin 发送。
+    Dolby {
+        support: DolbySupport,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -172,6 +221,8 @@ pub enum Event {
         measured_lufs: Option<f64>,
         audio_id: Option<i64>,
         available_audio_ids: Vec<i64>,
+        #[serde(default)]
+        audio_bitrates: BTreeMap<i64, u32>,
     },
     #[serde(skip)]
     SwitchFailed,
@@ -328,6 +379,7 @@ struct Stream {
     measured_lufs: Option<f64>,
     audio_id: Option<i64>,
     available_audio_ids: Vec<i64>,
+    audio_bitrates: BTreeMap<i64, u32>,
 }
 
 const OFFLINE_LIMIT_MS: u64 = 5 * 60_000;
@@ -357,7 +409,9 @@ pub struct Engine {
     #[serde(skip)]
     pub(crate) switching: bool,
     #[serde(skip)]
-    pub(crate) hires_unsupported: bool,
+    undecodable: Undecodable,
+    #[serde(skip)]
+    dolby: DolbySupport,
     pub queue: PlaybackQueue,
     pub pages: Vec<VideoPage>,
     #[serde(skip)]
@@ -477,9 +531,31 @@ impl Engine {
     fn cid(&self) -> Option<u64> {
         self.page().map(|p| p.cid)
     }
+    fn decodable(&self, kind: Premium) -> bool {
+        (kind != Premium::Dolby || self.dolby != DolbySupport::None)
+            && self
+                .undecodable
+                .allows(kind, self.bvid(), self.cid().unwrap_or_default())
+    }
+    pub(crate) fn allowed(&self, quality: AudioQuality) -> Allowed {
+        if self.config.account_expired {
+            return Allowed::default();
+        }
+        Allowed {
+            hires: self.decodable(Premium::HiRes),
+            dolby: self.decodable(Premium::Dolby)
+                && (quality == AudioQuality::Dolby || self.dolby == DolbySupport::Atmos),
+        }
+    }
     pub fn state(&self, at: u64) -> Value {
+        let available: Vec<_> = self
+            .stream
+            .available_audio_ids
+            .iter()
+            .filter(|id| Premium::of(**id).is_none_or(|kind| self.decodable(kind)))
+            .collect();
         json!({"queueRevision":self.revision,"journalSeq":self.journal_seq,"phase":self.phase,"playWhenReady":self.wanted,
-        "audioId":self.stream.audio_id,"availableAudioIds":self.stream.available_audio_ids,
+        "audioId":self.stream.audio_id,"availableAudioIds":available,"audioBitrates":self.stream.audio_bitrates,
         "positionMs":self.position,"durationMs":self.duration,"at":at,"frozenAt":self.frozen_at,"speed":1,"bvid":self.bvid(),"cid":self.cid(),"notice":self.notice})
     }
     // 先用旧曲的实际进度检查，再用指令执行后的进度作基准，拖动和换歌不计入播放时间。
@@ -572,12 +648,8 @@ impl Engine {
     pub(crate) fn request_quality(&self) -> AudioQuality {
         // 自动恢复沿用出过声的音轨，手动切换和新歌用最新偏好。
         if self.played && !self.switching {
-            match self.stream.audio_id {
-                Some(HIRES_AUDIO_ID) => return AudioQuality::HiRes,
-                Some(30280) => return AudioQuality::Aac192,
-                Some(30232) => return AudioQuality::Aac132,
-                Some(30216) => return AudioQuality::Aac64,
-                _ => {}
+            if let Some(quality) = self.stream.audio_id.and_then(AudioQuality::of_track) {
+                return quality;
             }
         }
         self.config.quality
@@ -852,16 +924,31 @@ impl Engine {
                 audio_id: self.stream.audio_id.unwrap(),
             });
         }
-        if (broken_file && self.previous.is_none())
-            || (self.loaded
-                && class == Failure::Decode
-                && self.stream.audio_id == Some(HIRES_AUDIO_ID))
-        {
-            if broken_file {
-                self.online_only = true;
+        let undecodable = self
+            .stream
+            .audio_id
+            .and_then(Premium::of)
+            .filter(|_| self.loaded && class == Failure::Decode);
+        if (broken_file && self.previous.is_none()) || undecodable.is_some() {
+            if let Some(kind) = undecodable {
+                let bvid = self.bvid().to_owned();
+                let unsupported =
+                    self.undecodable
+                        .fail(kind, &bvid, self.cid().unwrap_or_default());
+                let name = match kind {
+                    Premium::HiRes => " Hi-Res ",
+                    Premium::Dolby => "杜比",
+                };
+                self.message(
+                    &if unsupported {
+                        format!("连续几首{name}音轨都无法播放，已先改用其他音质")
+                    } else {
+                        format!("这首歌的{name}音轨无法播放，已改用其他音质")
+                    },
+                    false,
+                );
             } else {
-                self.hires_unsupported = true;
-                self.message("设备无法解码 Hi-Res，已改用 AAC", false);
+                self.online_only = true;
             }
             let wanted = self.wanted;
             self.resolve(out);
@@ -971,7 +1058,10 @@ impl Engine {
                 }
                 if !matches!(
                     cmd,
-                    Command::Seek { .. } | Command::Configure(_) | Command::AccountChanged
+                    Command::Seek { .. }
+                        | Command::Configure(_)
+                        | Command::AccountChanged
+                        | Command::Dolby { .. }
                 ) {
                     self.sample(false, &mut out);
                 }
@@ -1197,8 +1287,19 @@ impl Engine {
             Remove { indexes } => self.remove(&indexes, false, random, out),
             Clear => self.remove(&[], true, random, out),
             Restore { before, indexes } => self.restore(*before, &indexes, out),
+            Dolby { support } => self.dolby = support,
             Configure(config) => {
                 let changed = self.config.quality != config.quality;
+                let chosen = match config.quality {
+                    AudioQuality::HiRes => Some(Premium::HiRes),
+                    AudioQuality::Dolby => Some(Premium::Dolby),
+                    _ => None,
+                };
+                if let Some(kind) = chosen.filter(|_| changed) {
+                    let bvid = self.bvid().to_owned();
+                    self.undecodable
+                        .retry(kind, &bvid, self.cid().unwrap_or_default());
+                }
                 let identity_changed = self.config.account_expired != config.account_expired;
                 self.config = config;
                 if changed
@@ -1446,6 +1547,7 @@ impl Engine {
                 measured_lufs,
                 audio_id,
                 available_audio_ids,
+                audio_bitrates,
             } => {
                 if std::mem::take(&mut self.switching) {
                     if audio_id.is_none() || audio_id == self.stream.audio_id {
@@ -1459,6 +1561,7 @@ impl Engine {
                         measured_lufs,
                         audio_id,
                         available_audio_ids,
+                        audio_bitrates,
                     },
                     out,
                 );
@@ -1551,6 +1654,9 @@ impl Engine {
                     self.retries = 0;
                     self.resuming = false;
                     self.refreshed_http = false;
+                    if let Some(kind) = self.stream.audio_id.and_then(Premium::of) {
+                        self.undecodable.works(kind);
+                    }
                 }
             }
             _ => {}
@@ -1595,6 +1701,7 @@ mod tests {
                 measured_lufs: None,
                 audio_id: Some(30280),
                 available_audio_ids: vec![30280],
+                audio_bitrates: Default::default(),
             },
         );
         event(e, Event::Playing);
@@ -1887,6 +1994,7 @@ mod tests {
                     measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280],
+                    audio_bitrates: Default::default(),
                 },
             );
             assert!(matches!(
@@ -1921,6 +2029,7 @@ mod tests {
                     measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280],
+                    audio_bitrates: Default::default(),
                 },
             );
             if class == Failure::Http {
@@ -1966,7 +2075,8 @@ mod tests {
                     url: "新".into(),
                     measured_lufs: None,
                     audio_id: Some(30280),
-                    available_audio_ids: vec![30280]
+                    available_audio_ids: vec![30280],
+                    audio_bitrates: Default::default(),
                 }
             )[0],
             Effect::Load { play: false, .. }
@@ -2256,6 +2366,7 @@ mod tests {
                     measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280],
+                    audio_bitrates: Default::default(),
                 },
             ] {
                 assert!(e
@@ -2302,7 +2413,8 @@ mod tests {
                     url: "旧".into(),
                     measured_lufs: None,
                     audio_id: Some(30280),
-                    available_audio_ids: vec![30280]
+                    available_audio_ids: vec![30280],
+                    audio_bitrates: Default::default(),
                 },
                 position_ms: None,
                 duration_ms: None
@@ -2397,6 +2509,7 @@ mod tests {
                     measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280],
+                    audio_bitrates: Default::default(),
                 },
             );
             let out = error(&mut e, class);
@@ -2419,6 +2532,7 @@ mod tests {
                     measured_lufs: None,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280],
+                    audio_bitrates: Default::default(),
                 },
             );
             e.position = 12345;

@@ -359,7 +359,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!("pb-loudness-{}", std::process::id()));
         let (mut s, _) = Service::open(&root, 1).unwrap();
         assert_eq!(s.engine.config.loudness, Standard);
-        assert_eq!(s.engine.config.quality, crate::source::AudioQuality::Aac192);
+        assert_eq!(
+            s.engine.config.quality,
+            crate::source::AudioQuality::Highest
+        );
         s.engine.queue.queue.push(Track {
             bvid: "BV1234567890".into(),
             ..Default::default()

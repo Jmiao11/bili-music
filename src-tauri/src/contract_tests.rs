@@ -235,6 +235,7 @@ mod tests {
                 measured_lufs: Some(-9.5),
                 audio_id: Some(30280),
                 available_audio_ids: vec![30280, 30232, 30216],
+                audio_bitrates: [(30280, 319), (30232, 133), (30216, 67)].into(),
                 is_fallback: false,
                 audio_url: "http://127.0.0.1:1234/audio/token".into(),
                 title: "曲目".into(),

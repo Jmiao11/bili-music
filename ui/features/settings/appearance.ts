@@ -1027,8 +1027,7 @@ getPlaybackMedia().subscribe("emptied", () => {
 initializeAccentColor();
 initializeTrackColumnPreferences();
 initializeShortcutSettings();
-// 手机常用流量，默认不自动取无损。电脑按可用的最高音质。与 playback/src/engine.rs 的 default_quality 一致。
-getSettingsActions().restoreAudioQuality(isAndroid() ? "192k" : "highest");
+getSettingsActions().restoreAudioQuality();
 getSettingsActions().restoreLyricsPreferences();
 applyTheme(readSettingsPreference(THEME_KEY), false);
 applyVolume(readSettingsPreference(VOLUME_KEY), false);

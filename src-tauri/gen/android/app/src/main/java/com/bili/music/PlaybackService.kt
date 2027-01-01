@@ -6,8 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaCodecList
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -27,6 +30,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.ExoPlayer
@@ -261,6 +265,35 @@ class PlaybackService : MediaSessionService() {
       validated = ready
     }
   }
+  private val dolbyDecoders by lazy {
+    runCatching {
+      MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
+        .flatMap { it.supportedTypes.toList() }.map { it.lowercase() }.toSet()
+    }.getOrDefault(emptySet())
+  }
+  private var dolby = "none"
+
+  // 能解码只代表有声音。系统解码器或当前输出支持全景声（JOC），才算能放出空间效果。
+  // 解码器不会变，直通要看接着什么设备，所以换输出时重新判断。
+  private fun updateDolby() {
+    val output = runCatching { AudioCapabilities.getCapabilities(this, AudioAttributes.DEFAULT, null) }.getOrNull()
+    fun passes(mime: String) = output?.getEncodingAndChannelConfigForPassthrough(
+      Format.Builder().setSampleMimeType(mime).setChannelCount(6).setSampleRate(48_000).build(), AudioAttributes.DEFAULT)?.first
+    val support = when {
+      MimeTypes.AUDIO_E_AC3_JOC in dolbyDecoders || passes(MimeTypes.AUDIO_E_AC3_JOC) == C.ENCODING_E_AC3_JOC -> "atmos"
+      MimeTypes.AUDIO_E_AC3 in dolbyDecoders || passes(MimeTypes.AUDIO_E_AC3) != null -> "decode"
+      else -> "none"
+    }
+    if (support == dolby) return
+    dolby = support
+    send("""{"kind":"dolby","support":"$support"}""")
+  }
+
+  private val outputs = object : AudioDeviceCallback() {
+    override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) { if (!closed) updateDolby() }
+    override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) { if (!closed) updateDolby() }
+  }
+
   // 耳机在换歌空档断开时，解码器还没有媒体项，也要撤销待播请求。
   private val noisy = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -365,6 +398,8 @@ class PlaybackService : MediaSessionService() {
     accountObserver = account
     accountObserver.startWatching()
     reloadAccount()
+    updateDolby()
+    audio.registerAudioDeviceCallback(outputs, main)
     updateLike()
   }
 
@@ -598,7 +633,8 @@ class PlaybackService : MediaSessionService() {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
         PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> "network"
-        in 3000..4999 -> "decode"
+        // 5xxx 是音频输出打不开，多半因为设备不支持这条音轨的规格。
+        in 3000..5999 -> "decode"
         else -> "other"
       }
       send("""{"kind":"error","class":"$failure"}""", id)
@@ -637,6 +673,9 @@ class PlaybackService : MediaSessionService() {
           if (player.currentMediaItemIndex > 0) player.pause()
         }
         error != null -> reportError(error, id)
+        // 没有能用的解码器时 Media3 不报错，只是没有声音。
+        events.contains(Player.EVENT_TRACKS_CHANGED) && !player.currentTracks.isEmpty &&
+          !player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) -> send("""{"kind":"error","class":"decode"}""", id)
         phase == "interrupted" -> Unit
         !player.playWhenReady && events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) && wanted -> event("paused", id)
         player.isPlaying && phase != "playing" -> event("playing", id)
@@ -700,6 +739,7 @@ class PlaybackService : MediaSessionService() {
     favoritesObserver.stopWatching()
     accountObserver.stopWatching()
     unregisterReceiver(noisy)
+    audio.unregisterAudioDeviceCallback(outputs)
     if (networkRegistered) connectivity.unregisterNetworkCallback(networkCallback)
     main.removeCallbacksAndMessages(null)
     worker.shutdownNow()

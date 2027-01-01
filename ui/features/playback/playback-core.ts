@@ -10,7 +10,7 @@ import type { SearchPageCommit } from "../search/search-state.ts";
 import { invoke } from "../../platform/runtime-api.ts";
 import { audio, resumePlayPauseButton } from "../../platform/main-window-refs.ts";
 import { LOOP_MODES, MAX_AUDIO_RECOVERIES, MAX_CONSECUTIVE_RESOLVE_FAILURES, PLAYBACK_STATE_SAVE_INTERVAL_MS } from "../../shared/controller-runtime.ts";
-import { HIRES_AUDIO_ID, audioFailure, environmentFailure, isHiresDecodeError, lufsToGain, playUntilError, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable } from "./playback-policy.ts";
+import { audioFailure, createPremiumGuard, environmentFailure, isPremiumDecodeError, lufsToGain, playUntilError, premiumFailureNotice, premiumKind, premiumNames, progressPageMatches, readShuffleCollectionPrefs, shouldRecoverAudio, sourceUnloadable, type PremiumKind } from "./playback-policy.ts";
 import { clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
 import { connectRemotePlayback, remote } from "./remote-playback.ts";
 import { isAndroid } from "../../platform/viewport.ts";
@@ -28,8 +28,9 @@ type PlaybackStartPage = Partial<Omit<CommandContract.VideoPage, "page" | "cid">
 let cacheRequestPromise: Promise<void> | null = null;
 let recoveryPromise: Promise<void> | null = null;
 let recoveredAt = 0;
+const premiumGuard = createPremiumGuard();
 
-type AudioSource = Pick<CommandContract.AudioResponse, "audioUrl" | "audioId" | "isFallback" | "measuredLufs"> & {
+type AudioSource = Pick<CommandContract.AudioResponse, "audioUrl" | "audioId" | "isFallback" | "measuredLufs" | "audioBitrates"> & {
   availableAudioIds?: readonly number[];
 };
 type SourcePosition = { position: number; playing: boolean };
@@ -568,6 +569,7 @@ async function replaceAudioAndSeek(
     audioId: info.audioId ?? null,
     isFallback: info.isFallback ?? false,
     availableAudioIds: visibleAvailableAudioIds(info.availableAudioIds),
+    audioBitrates: info.audioBitrates,
   });
   if (changed) {
     getSessionActions().setCacheRequested(false);
@@ -611,8 +613,8 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
   try {
     const info = await invoke("prepare_audio", {
       ...(quality.preference !== "highest" ? { quality: quality.preference } : {}),
-      ...(quality.audioId !== null && (startedAuthenticated || quality.audioId !== HIRES_AUDIO_ID) ? { audioId: quality.audioId } : {}),
-      ...(supportsHiresPlayback() ? {} : { allowHires: false }),
+      ...(quality.audioId !== null && (startedAuthenticated || !premiumKind(quality.audioId)) ? { audioId: quality.audioId } : {}),
+      ...premiumFlags(premiumKind(quality.audioId) === "dolby" ? "dolby" : quality.preference),
       bvId: video.bvid,
       cid: page?.cid ?? null,
       cacheCid: currentAudioCacheCid(),
@@ -655,9 +657,9 @@ async function recoverCurrentAudio(version: number, sourceUrl: string, position:
   }
 }
 
-async function fallbackFromHiresDecodeError(version: number, sourceUrl: string, position: number, wasPlaying: boolean) {
+async function fallbackFromPremiumDecodeError(version: number, sourceUrl: string, position: number, wasPlaying: boolean) {
   if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl) {
-    window.recordPlaybackDiag("audio-hires-fallback", "abandoned before prepare_audio");
+    window.recordPlaybackDiag("audio-premium-fallback", "abandoned before prepare_audio");
     return;
   }
   const video = getQueueActions().activeTrack();
@@ -669,13 +671,15 @@ async function fallbackFromHiresDecodeError(version: number, sourceUrl: string, 
   const startedAccountEpoch = startedAccount?.epoch ?? 0;
   const accountStale = () =>
     startedAuthenticated && (getApplicationStore().getState().account?.epoch ?? 0) !== startedAccountEpoch;
-  const fallbackQuality: CommandContract.AudioQuality =
-    currentQuality.preference === "highest" || currentQuality.preference === "hires" ? "192k" : currentQuality.preference;
-  window.recordPlaybackDiag("audio-hires-fallback", `start position=${position} preference=${currentQuality.preference}`);
+  const kind = premiumKind(currentQuality.audioId);
+  if (!kind) return;
+  const track = premiumTrackKey();
+  window.recordPlaybackDiag("audio-premium-fallback", `start position=${position} preference=${currentQuality.preference}`);
+  let next: CommandContract.AudioResponse | null = null;
   try {
-    const info = await invoke("prepare_audio", {
-      quality: fallbackQuality,
-      allowHires: false,
+    const info = next = await invoke("prepare_audio", {
+      ...(currentQuality.preference !== "highest" ? { quality: currentQuality.preference } : {}),
+      ...premiumFlags(currentQuality.preference, kind),
       bvId: video.bvid,
       cid: page?.cid ?? null,
       cacheCid: currentAudioCacheCid(),
@@ -684,49 +688,80 @@ async function fallbackFromHiresDecodeError(version: number, sourceUrl: string, 
       durationSeconds: page?.durationSeconds ?? null,
     });
     if (!getRequestActions().isCurrent(version) || sourceUrl !== getRequestSnapshot().activeAudioUrl || accountStale()) {
-      window.recordPlaybackDiag("audio-hires-fallback", "abandoned after prepare_audio");
+      window.recordPlaybackDiag("audio-premium-fallback", "abandoned after prepare_audio");
       if (getRequestActions().isCurrent(version) && accountStale()) {
         holdForRetry(position);
         setPlaybackStatus("账号状态已变更，请重新播放。");
       }
       return;
     }
-    hiresRuntimeUnsupported = true;
+    // 重新取流成功才能排除断网，这时才记为解码失败。
+    const unsupported = premiumGuard.fail(kind, track);
     const abandoned = await replaceAudioAndSeek(version, info, currentQuality.preference, () => ({ position, playing: wasPlaying }));
     if (abandoned) {
-      window.recordPlaybackDiag("audio-hires-fallback", `abandoned ${abandoned}`);
+      window.recordPlaybackDiag("audio-premium-fallback", `abandoned ${abandoned}`);
       return;
     }
-    window.recordPlaybackDiag("audio-hires-fallback", `success audioId=${info.audioId ?? "none"}`);
-    showPlaybackNotice("当前系统无法解码 Hi-Res 无损，已自动切换为高品质音轨", { kind: "info" });
+    window.recordPlaybackDiag("audio-premium-fallback", `success audioId=${info.audioId ?? "none"}`);
+    showPlaybackNotice(premiumFailureNotice(kind, unsupported), { kind: "info" });
   } catch (error) {
     if (!getRequestActions().isCurrent(version) || accountStale() || String(error).includes("audio resolution was cancelled")) {
-      window.recordPlaybackDiag("audio-hires-fallback", `abandoned: ${error}`);
+      window.recordPlaybackDiag("audio-premium-fallback", `abandoned: ${error}`);
       return;
     }
     if (audio.paused && error instanceof DOMException && error.name === "AbortError") return;
-    window.recordPlaybackDiag("audio-hires-fallback", `failed: ${error}`);
+    // 换上的另一类高规格音轨也解不开，继续往下换。两类各试一次，不会循环。
+    const failed = premiumKind(next?.audioId);
+    if (next && failed && isPremiumDecodeError(next.audioId, audio.error?.code) && premiumGuard.allows(failed, track)) {
+      return fallbackFromPremiumDecodeError(version, next.audioUrl, position, wasPlaying);
+    }
+    window.recordPlaybackDiag("audio-premium-fallback", `failed: ${error}`);
     holdForRetry(position);
     showPlaybackNotice(`${playbackFailureMessage(error)}，播放已中断。`, { persistent: true });
   }
 }
 
-let hiresRuntimeUnsupported = false;
+/** 分 P 的 CID 可能还没取到，用页码区分。 */
+function premiumTrackKey(): string {
+  return `${getQueueActions().activeTrack()?.bvid.toLowerCase() ?? ""}:${currentVideoPage()?.page ?? 1}`;
+}
 
-function supportsHiresPlayback(): boolean {
-  if (hiresRuntimeUnsupported) return false;
-  if (typeof audio.canPlayType !== "function") return true;
-  const aacSupport = audio.canPlayType('audio/mp4; codecs="mp4a.40.2"');
-  if (!aacSupport) return true;
-  return Boolean(
-    audio.canPlayType('audio/mp4; codecs="flac"') ||
-    audio.canPlayType('audio/mp4; codecs="fLaC"'),
-  );
+function decodes(kind: PremiumKind): boolean {
+  const canPlay = (codec: string) => Boolean(audio.canPlayType(`audio/mp4; codecs="${codec}"`));
+  // 探测不了格式时，无损照常尝试；杜比多数系统没有解码器，不尝试。
+  if (typeof audio.canPlayType !== "function" || !canPlay("mp4a.40.2")) return kind === "hires";
+  return kind === "hires" ? canPlay("flac") || canPlay("fLaC") : canPlay("ec-3");
+}
+
+function premiumPlayable(kind: PremiumKind): boolean {
+  return premiumGuard.allows(kind, premiumTrackKey()) && decodes(kind);
+}
+
+/** 输出设备超过两个声道时，多声道的杜比音轨才有意义。开着 Windows 空间音效的耳机也会报告多声道。 */
+function multichannelOutput(): boolean {
+  if (typeof AudioContext !== "function") return false;
+  try {
+    const context = new AudioContext(), channels = context.destination.maxChannelCount;
+    void context.close();
+    return channels > 2;
+  } catch { return false; }
+}
+
+/** 自动档只在多声道输出时选杜比：立体声下它是有损编码再下混，不一定比 AAC 好。主动选杜比时总是优先。 */
+function premiumFlags(quality: CommandContract.AudioQuality, failed?: PremiumKind): { allowHires?: false; allowDolby?: true } {
+  const signedIn = getApplicationStore().getState().account?.status === "authenticated";
+  const automatic = quality === "highest" || quality === "hires";
+  const dolby = failed !== "dolby" && signedIn && (quality === "dolby" || automatic) && premiumPlayable("dolby") &&
+    (quality === "dolby" || multichannelOutput());
+  return {
+    ...(failed !== "hires" && premiumPlayable("hires") ? {} : { allowHires: false as const }),
+    ...(dolby ? { allowDolby: true as const } : {}),
+  };
 }
 
 function visibleAvailableAudioIds(ids?: readonly number[]): number[] {
   const list = Array.isArray(ids) ? [...ids] : [];
-  return supportsHiresPlayback() ? list : list.filter(id => id !== HIRES_AUDIO_ID);
+  return list.filter(id => { const kind = premiumKind(id); return !kind || premiumPlayable(kind); });
 }
 
 function getQualitySourceSwap() {
@@ -739,6 +774,7 @@ function getQualitySwitchIntent() {
 }
 
 async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) {
+  if (quality === "hires" || quality === "dolby") premiumGuard.retry(quality, premiumTrackKey());
   const choice = ++qualityChoice;
   const { requestVersion: version } = getRequestSnapshot();
   const previousSwap = getQualitySourceSwap();
@@ -771,7 +807,7 @@ async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) 
   try {
     info = await invoke("prepare_audio", {
       quality,
-      ...(supportsHiresPlayback() ? {} : { allowHires: false }),
+      ...premiumFlags(quality),
       bvId: video.bvid,
       cid: page?.cid ?? null,
       cacheCid: currentAudioCacheCid(),
@@ -815,19 +851,20 @@ async function switchCurrentAudioQuality(quality: CommandContract.AudioQuality) 
     } catch (error) {
       if (!ownsSource()) return;
       if (!swap.waitingForPosition && audio.paused && error instanceof DOMException && error.name === "AbortError") return;
-      const hiresFailed = isHiresDecodeError(info.audioId, audio.error?.code) ||
-        (info.audioId === HIRES_AUDIO_ID && error instanceof DOMException && error.name === "NotSupportedError");
-      if (hiresFailed) hiresRuntimeUnsupported = true;
+      const kind = premiumKind(info.audioId), track = premiumTrackKey();
+      const undecodable = kind !== null && (isPremiumDecodeError(info.audioId, audio.error?.code) ||
+        (error instanceof DOMException && error.name === "NotSupportedError"));
+      if (undecodable) premiumGuard.fail(kind, track);
       swap.sourceUrl = sourceUrl;
       swap.waitingForPosition = true;
       try {
         const abandoned = await replaceAudioAndSeek(version, { ...previousQuality, audioUrl: sourceUrl }, previousQuality.preference, seekAndResume, ownsSource);
         if (!abandoned && choice === qualityChoice) {
-          showPlaybackNotice(hiresFailed ? "当前系统无法解码 Hi-Res 无损，已恢复原音质" : "切换音质失败，已恢复原音质", hiresFailed ? { kind: "info" } : undefined);
+          showPlaybackNotice(undecodable ? `这首歌的${premiumNames[kind]}音轨无法播放，已恢复原音质` : "切换音质失败，已恢复原音质", undecodable ? { kind: "info" } : undefined);
         }
       } catch {
         // 原音源也连不上，不能认定是解码失败。
-        if (hiresFailed) hiresRuntimeUnsupported = false;
+        if (undecodable) premiumGuard.undo(kind, track);
         if (ownsSource() && audio.error) holdForRetry(swap.intent.position);
         // 元数据超时后仍可能到达。HAVE_NOTHING 时设置的是下次播放的起点。
         else if (ownsSource() && swap.waitingForPosition) createMediaAdapter(audio).setCurrentTime(swap.intent.position);
@@ -850,14 +887,15 @@ function handleAudioRecoveryError(event: Event) {
     event.timeStamp >= getRequestSnapshot().audioActivatedAt;
   if (!isCurrent) return;
   const activeQuality = getApplicationStore().getState().playbackDisplay.audioQuality;
-  if (isHiresDecodeError(activeQuality.audioId, audio.error?.code) && !hiresRuntimeUnsupported) {
+  const premium = premiumKind(activeQuality.audioId);
+  if (premium && isPremiumDecodeError(activeQuality.audioId, audio.error?.code) && premiumGuard.allows(premium, premiumTrackKey())) {
     // 首次加载时音源不可用，由 loadCurrentTrack 先重新取流再判断。
     if (recoveryPromise || (audio.error?.code === 4 && getSearchSnapshot().playbackBusy)) return;
     const sourceUrl = audio.currentSrc;
     const position = audio.currentTime;
     const wasPlaying = getSessionSnapshot().playbackIntended || getSessionSnapshot().playingAudioVersion !== version;
     ++qualityChoice;
-    const fallback = Promise.resolve().then(() => fallbackFromHiresDecodeError(version, sourceUrl, position, wasPlaying));
+    const fallback = Promise.resolve().then(() => fallbackFromPremiumDecodeError(version, sourceUrl, position, wasPlaying));
     recoveryPromise = fallback;
     const clear = () => { if (recoveryPromise === fallback) recoveryPromise = null; };
     void fallback.then(clear, clear);
@@ -919,6 +957,8 @@ function refreshTrackLoudness(fadeMs = 0) {
     }
     // 兼容取流没有音轨 ID，无法对应测量记录，按没有响度数据播放。
     if (!audioUrl || audioId === null) return;
+    // 后端解不了 E-AC-3，杜比音轨只用平台响度。
+    if (premiumKind(audioId) === "dolby") return;
     // 源刚打开时 WebView 就可能预读整首。先接收压缩数据，稳定播放后才解码。
     const job: LoudnessJob = { args: { audioUrl, key, audioId }, current, ready: false };
     loudnessJob = job;
@@ -950,14 +990,18 @@ function cancelLoudness(ended = false) {
     .catch(error => console.warn("cancel loudness failed:", error));
 }
 
-function analyzeCurrentTrackAtThreshold() {
-  const job = loudnessJob;
-  if (!job?.ready || !job.current() || getSessionSnapshot().loudnessAnalyzedForCurrentTrack) return;
-  // 恢复进度或拖动不能算作已播放。
+/** 恢复进度或拖动不能算作已播放。 */
+function playedSeconds(): number {
   let seconds = 0;
   const played = audio.played;
   for (let i = 0; i < played.length; i++) seconds += played.end(i) - played.start(i);
-  if (seconds < 3 || audio.currentSrc !== job.args.audioUrl) return;
+  return seconds;
+}
+
+function analyzeCurrentTrackAtThreshold() {
+  const job = loudnessJob;
+  if (!job?.ready || !job.current() || getSessionSnapshot().loudnessAnalyzedForCurrentTrack) return;
+  if (playedSeconds() < 3 || audio.currentSrc !== job.args.audioUrl) return;
   getSessionActions().setLoudnessAnalyzed(true);
   job.reading = readLoudness(job);
 }
@@ -1071,7 +1115,7 @@ async function loadCurrentTrack({
       startedAuthenticated && (getApplicationStore().getState().account?.epoch ?? 0) !== startedAccountEpoch;
     const info = await invoke("prepare_audio", {
       ...(quality !== "highest" ? { quality } : {}),
-      ...(supportsHiresPlayback() ? {} : { allowHires: false }),
+      ...premiumFlags(quality),
       bvId: video.bvid,
       cid: page?.cid ?? null,
       cacheCid: currentAudioCacheCid(),
@@ -1098,6 +1142,7 @@ async function loadCurrentTrack({
       audioId: info.audioId ?? null,
       isFallback: info.isFallback ?? false,
       availableAudioIds: visibleAvailableAudioIds(info.availableAudioIds),
+      audioBitrates: info.audioBitrates,
     });
     const unavailableKey = video.bvid.toLowerCase();
     if (clearLibraryUnavailable(unavailableKey)) {
@@ -1171,14 +1216,15 @@ async function loadCurrentTrack({
       }
     } catch (error) {
       if (getRequestActions().isCurrent(requestVersion)) {
-        if (info.audioId === HIRES_AUDIO_ID && !hiresRuntimeUnsupported && (
+        const premium = premiumKind(info.audioId);
+        if (premium && premiumGuard.allows(premium, premiumTrackKey()) && (
           audio.error?.code === 3 || (sourceRetried && sourceUnloadable(audio, error))
         )) {
           if (!recoveryPromise) {
             const sourceUrl = info.audioUrl;
             const position = resumePosition ?? 0;
             ++qualityChoice;
-            const fallback = Promise.resolve().then(() => fallbackFromHiresDecodeError(requestVersion, sourceUrl, position, true));
+            const fallback = Promise.resolve().then(() => fallbackFromPremiumDecodeError(requestVersion, sourceUrl, position, true));
             recoveryPromise = fallback;
             const clear = () => { if (recoveryPromise === fallback) recoveryPromise = null; };
             void fallback.then(clear, clear);
@@ -1763,6 +1809,8 @@ function initPlaybackPersistenceAndCache() {
 audio.addEventListener("timeupdate", () => {
   // 恢复后稳定播放 30 秒即归还次数，长视频可多次应对链接过期。
   if (getSessionSnapshot().recoveryAttempts > 0 && !recoveryPromise && !audio.paused && performance.now() - recoveredAt >= 30_000) getSessionActions().setRecoveryAttempts(0);
+  const premium = premiumKind(getApplicationStore().getState().playbackDisplay.audioQuality.audioId);
+  if (premium && !audio.paused && playedSeconds() >= 30) premiumGuard.works(premium);
   const now = Date.now();
   if (now - getSessionSnapshot().lastPlaybackStateSavedAt >= PLAYBACK_STATE_SAVE_INTERVAL_MS) {
     savePlaybackState();

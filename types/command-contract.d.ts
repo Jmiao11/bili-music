@@ -13,7 +13,7 @@ declare namespace CommandContract {
     bvid: string; cid: number | null; notice: { id: number; text: string; kind: "error" | "info" } | null;
     /** 上次发现播放中被系统冻结的时刻（毫秒时间戳），没发生过为 null。 */
     frozenAt: number | null;
-    audioId: number | null; availableAudioIds: readonly number[];
+    audioId: number | null; availableAudioIds: readonly number[]; audioBitrates?: AudioBitrates;
   }
   interface RemotePlaybackSnapshot { state: RemotePlaybackState; queue: RemoteQueue; pages: VideoPage[]; pagesBvid: string }
   type RemotePlaybackCommand =
@@ -37,7 +37,8 @@ declare namespace CommandContract {
 
   /** 响度平衡：关闭、标准、较轻。 */
   type LoudnessMode = "off" | "standard" | "light";
-  type AudioQuality = "highest" | "hires" | "192k" | "132k" | "64k";
+  type AudioBitrates = Readonly<Record<number, number>>;
+  type AudioQuality = "highest" | "hires" | "dolby" | "192k" | "132k" | "64k";
   interface AvailableUpdate {
     version: string;
     status: "ready" | "pending";
@@ -46,7 +47,8 @@ declare namespace CommandContract {
     downloaded: boolean;
     blocked: string | null;
   }
-  interface AudioResponse { audioUrl: string; measuredLufs?: number; audioId: number | null; isFallback: boolean; availableAudioIds: number[]; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
+  interface AudioResponse { audioUrl: string; measuredLufs?: number; audioId: number | null; isFallback: boolean; availableAudioIds: number[];
+    /** 音轨 ID → 标称码率（kbps）。接口没给时缺少对应项。 */ audioBitrates?: AudioBitrates; title: string; uploader: string; thumbnailUrl: string; durationSeconds: number; }
   interface Danmaku { time: number; mode: number; size: number; color: number; weight: number; text: string }
   interface VideoQualityOption { id: number; label: string; available: boolean; reason: string }
   interface VideoResponse { videoUrl: string; qualityId: number; qualities: VideoQualityOption[]; muxed: boolean }
@@ -292,7 +294,7 @@ interface CommandMap {
   open_mini_player: { args: undefined; result: null };
   mini_player_ready: { args: undefined; result: null };
   exit_mini_player: { args: undefined; result: null };
-  prepare_audio: { args: { bvId: string; cid?: number | null; cacheCid?: number | null; page?: number | null; part?: string | null; durationSeconds?: number | null; quality?: CommandContract.AudioQuality; audioId?: number | null; allowHires?: boolean | null }; result: CommandContract.AudioResponse };
+  prepare_audio: { args: { bvId: string; cid?: number | null; cacheCid?: number | null; page?: number | null; part?: string | null; durationSeconds?: number | null; quality?: CommandContract.AudioQuality; audioId?: number | null; allowHires?: boolean | null; allowDolby?: boolean | null }; result: CommandContract.AudioResponse };
   prepare_video: { args: { metered?: boolean; bvId: string; cid?: number | null; quality?: number | null; codecs: ("avc" | "hevc" | "av1")[] }; result: CommandContract.VideoResponse };
   get_danmaku: { args: { cid: number }; result: CommandContract.Danmaku[] };
   release_video: { args: undefined; result: null };

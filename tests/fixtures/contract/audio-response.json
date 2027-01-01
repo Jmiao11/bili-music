@@ -1,1 +1,1 @@
-{"measuredLufs":-9.5,"audioId":30280,"availableAudioIds":[30280,30232,30216],"isFallback":false,"audioUrl":"http://127.0.0.1:1234/audio/token","title":"曲目","uploader":"作者","thumbnailUrl":"https://example.com/cover.jpg","durationSeconds":120.5}
+{"measuredLufs":-9.5,"audioId":30280,"availableAudioIds":[30280,30232,30216],"audioBitrates":{"30216":67,"30232":133,"30280":319},"isFallback":false,"audioUrl":"http://127.0.0.1:1234/audio/token","title":"曲目","uploader":"作者","thumbnailUrl":"https://example.com/cover.jpg","durationSeconds":120.5}

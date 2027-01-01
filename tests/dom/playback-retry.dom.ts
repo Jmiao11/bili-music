@@ -172,7 +172,7 @@ test("a Hi-Res source that still cannot be loaded after a new request falls back
   assert.deepEqual(h.prepared().map(args => args.allowHires), [undefined, undefined, false]);
   assert.equal(h.core.getQueueSnapshot().currentIndex, 0);
   assert.equal(h.store.getState().playbackDisplay.audioQuality.audioId, 30280);
-  assert.match(h.notice(), /无法解码 Hi-Res/);
+  assert.match(h.notice(), /这首歌的 Hi-Res 音轨无法播放/);
 });
 
 test("reopening offline keeps the selected page at zero and never skips ahead", async t => {

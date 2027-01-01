@@ -76,8 +76,60 @@ use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const HIRES_AUDIO_ID: i64 = 30251;
-pub const PLAYABLE_AUDIO_IDS: [i64; 4] = [HIRES_AUDIO_ID, 30280, 30232, 30216];
+/// 杜比全景声和杜比音频，编码都是 E-AC-3。
+pub const DOLBY_AUDIO_IDS: [i64; 2] = [30250, 30255];
+pub const PLAYABLE_AUDIO_IDS: [i64; 6] = [HIRES_AUDIO_ID, 30250, 30255, 30280, 30232, 30216];
 pub const AAC_AUDIO_IDS: [i64; 3] = [30280, 30232, 30216];
+
+/// 高规格音轨的类别。只有带登录态才拿得到，缓存随账号清理。
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Premium {
+    HiRes,
+    Dolby,
+}
+
+impl Premium {
+    pub fn of(id: i64) -> Option<Self> {
+        match id {
+            HIRES_AUDIO_ID => Some(Self::HiRes),
+            id if DOLBY_AUDIO_IDS.contains(&id) => Some(Self::Dolby),
+            _ => None,
+        }
+    }
+}
+
+/// 本次取流允许选哪些高规格音轨。没有登录态时都不允许。
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Allowed {
+    pub hires: bool,
+    pub dolby: bool,
+}
+
+impl Allowed {
+    pub fn includes(self, id: i64) -> bool {
+        match Premium::of(id) {
+            Some(Premium::HiRes) => self.hires,
+            Some(Premium::Dolby) => self.dolby,
+            None => true,
+        }
+    }
+}
+
+/// 接口标称码率，单位 kbps。缺失或离谱的值不采用。
+pub fn kbps(bandwidth: u64) -> Option<u32> {
+    let value = bandwidth.saturating_add(500) / 1000;
+    (8..=20_000).contains(&value).then_some(value as u32)
+}
+
+/// 各音轨的编码要和档位对得上，否则界面标注和解码判断都会错。
+pub fn codec_matches(id: i64, codecs: Option<&str>) -> bool {
+    let codecs = codecs.unwrap_or_default().to_ascii_lowercase();
+    match Premium::of(id) {
+        Some(Premium::HiRes) => codecs == "flac",
+        Some(Premium::Dolby) => codecs == "ec-3",
+        None => codecs.is_empty() || codecs.starts_with("mp4a"),
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, Deserialize, Eq, PartialEq)]
 pub enum AudioQuality {
@@ -86,6 +138,8 @@ pub enum AudioQuality {
     Highest,
     #[serde(rename = "hires")]
     HiRes,
+    #[serde(rename = "dolby")]
+    Dolby,
     #[serde(rename = "192k")]
     Aac192,
     #[serde(rename = "132k")]
@@ -97,24 +151,47 @@ pub enum AudioQuality {
 impl AudioQuality {
     pub fn candidates(self) -> [i64; 3] {
         match self {
-            Self::Highest | Self::HiRes | Self::Aac192 => AAC_AUDIO_IDS,
+            Self::Highest | Self::HiRes | Self::Dolby | Self::Aac192 => AAC_AUDIO_IDS,
             Self::Aac132 => [30232, 30216, 30280],
             Self::Aac64 => [30216, 30232, 30280],
         }
     }
 
-    pub fn candidates_with_hires(self, allow_hires: bool) -> Vec<i64> {
-        if allow_hires && matches!(self, Self::Highest | Self::HiRes) {
-            PLAYABLE_AUDIO_IDS.to_vec()
-        } else {
-            self.candidates().to_vec()
+    /// 需要带登录态去取高规格音轨的档位。
+    pub fn wants_premium(self) -> bool {
+        matches!(self, Self::Highest | Self::HiRes | Self::Dolby)
+    }
+
+    /// 选轨顺序。无损排在杜比前面：杜比是有损编码，只有主动选它时才优先。
+    pub fn candidates_for(self, allowed: Allowed) -> Vec<i64> {
+        let mut ids = Vec::new();
+        if self.wants_premium() {
+            ids.push(HIRES_AUDIO_ID);
+            let at = if self == Self::Dolby { 0 } else { 1 };
+            ids.splice(at..at, DOLBY_AUDIO_IDS);
+            ids.retain(|id| allowed.includes(*id));
         }
+        ids.extend(self.candidates());
+        ids
+    }
+
+    /// 续播和恢复时沿用正在播放的那条音轨。
+    pub fn of_track(id: i64) -> Option<Self> {
+        Some(match id {
+            HIRES_AUDIO_ID => Self::HiRes,
+            30250 | 30255 => Self::Dolby,
+            30280 => Self::Aac192,
+            30232 => Self::Aac132,
+            30216 => Self::Aac64,
+            _ => return None,
+        })
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Highest => "highest",
             Self::HiRes => "hires",
+            Self::Dolby => "dolby",
             Self::Aac192 => "192k",
             Self::Aac132 => "132k",
             Self::Aac64 => "64k",
@@ -199,6 +276,8 @@ pub struct Candidates {
     pub cache_key: Option<String>,
     pub audio_id: Option<i64>,
     pub available_audio_ids: Vec<i64>,
+    /// 音轨 ID → 标称码率（kbps），只含接口给出的值。
+    pub audio_bitrates: BTreeMap<i64, u32>,
     pub(crate) candidates: std::collections::VecDeque<Url>,
     pub(crate) muxed: bool,
     pub(crate) probe_error: Failure,
@@ -212,6 +291,7 @@ impl Default for Candidates {
             candidates: Default::default(),
             audio_id: None,
             available_audio_ids: vec![],
+            audio_bitrates: BTreeMap::new(),
             muxed: false,
             probe_error: Failure::Http,
         }
@@ -460,9 +540,10 @@ impl Source {
         cid: u64,
         quality: AudioQuality,
         cookie: Option<&str>,
+        allowed: Allowed,
     ) -> Result<String, Failure> {
         let mut cookie = cookie.filter(|_| {
-            !self.expired && matches!(quality, AudioQuality::Highest | AudioQuality::HiRes)
+            !self.expired && quality.wants_premium() && (allowed.hires || allowed.dolby)
         });
         let mut params = BTreeMap::from([
             ("bvid".into(), bvid.into()),
@@ -470,6 +551,8 @@ impl Source {
             ("fnval".into(), "4048".into()),
             ("fnver".into(), "0".into()),
             ("qn".into(), "0".into()),
+            // 不带它接口就不返回 volume。
+            ("voice_balance".into(), "1".into()),
         ]);
         if cookie.is_some() {
             params.insert("fourk".into(), "1".into());
@@ -486,48 +569,73 @@ impl Source {
         }
         let data = &v["data"];
         let dash = &data["dash"];
-        let mut tracks = Vec::new();
-        let flac = &dash["flac"]["audio"];
-        if cookie.is_some()
-            && flac["id"] == HIRES_AUDIO_ID
-            && flac["codecs"]
-                .as_str()
-                .is_some_and(|c| c.eq_ignore_ascii_case("flac"))
-            && !ordered_candidates(flac).is_empty()
-        {
-            tracks.push((HIRES_AUDIO_ID, flac));
-        }
-        if let Some(audio) = dash["audio"].as_array() {
-            for id in AAC_AUDIO_IDS {
-                if let Some(track) = audio.iter().find(|t| {
+        let premium = cookie.is_some().then(|| {
+            std::iter::once(&dash["flac"]["audio"])
+                .chain(dash["dolby"]["audio"].as_array().into_iter().flatten())
+        });
+        let streams: Vec<_> = premium
+            .into_iter()
+            .flatten()
+            .chain(
+                dash["audio"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|t| AAC_AUDIO_IDS.iter().any(|id| t["id"] == *id)),
+            )
+            .collect();
+        let tracks: Vec<(i64, &Value)> = PLAYABLE_AUDIO_IDS
+            .into_iter()
+            .filter_map(|id| {
+                let track = streams.iter().find(|t| {
                     t["id"] == id
-                        && t["codecs"].as_str().is_none_or(|c| {
-                            c.is_empty() || c.to_ascii_lowercase().starts_with("mp4a")
-                        })
+                        && codec_matches(id, t["codecs"].as_str())
                         && !ordered_candidates(t).is_empty()
-                }) {
-                    tracks.push((id, track));
-                }
+                })?;
+                Some((id, *track))
+            })
+            .collect();
+        let allowed = if cookie.is_some() {
+            allowed
+        } else {
+            Allowed::default()
+        };
+        let mut choices: Vec<_> = quality
+            .candidates_for(allowed)
+            .into_iter()
+            .filter_map(|id| tracks.iter().find(|(key, _)| *key == id))
+            .map(|(id, track)| (Some(*id), *track))
+            .collect();
+        if choices.is_empty() {
+            choices.extend(data["durl"].get(0).map(|stream| (None, stream)));
+        }
+        let mut result = Err(Failure::NoAudio);
+        for (id, stream) in choices {
+            self.alternatives = Candidates {
+                measured_lufs: measured_lufs(&data["volume"]),
+                audio_id: id,
+                available_audio_ids: tracks.iter().map(|(id, _)| *id).collect(),
+                audio_bitrates: tracks
+                    .iter()
+                    .filter_map(|(id, track)| Some((*id, kbps(track["bandwidth"].as_u64()?)?)))
+                    .collect(),
+                muxed: id.is_none(),
+                ..Default::default()
+            };
+            result = self.open(stream).await;
+            // 高规格音轨的地址失效时改用下一条；断网和受限换音轨也没用。
+            if !id.is_some_and(|id| Premium::of(id).is_some())
+                || matches!(result, Ok(_) | Err(Failure::Network | Failure::Restricted))
+            {
+                break;
             }
         }
-        let audio = quality
-            .candidates_with_hires(cookie.is_some())
-            .into_iter()
-            .find_map(|id| tracks.iter().find(|(key, _)| *key == id));
-        let stream = audio
-            .map(|(_, track)| *track)
-            .or_else(|| data["durl"].get(0))
-            .ok_or(Failure::NoAudio)?;
-        let candidates = ordered_candidates(stream);
+        result
+    }
+
+    async fn open(&mut self, stream: &Value) -> Result<String, Failure> {
         let mut hosts = HashSet::new();
-        self.alternatives = Candidates {
-            measured_lufs: measured_lufs(&data["volume"]),
-            audio_id: audio.map(|(id, _)| *id),
-            available_audio_ids: tracks.iter().map(|(id, _)| *id).collect(),
-            muxed: audio.is_none(),
-            ..Default::default()
-        };
-        for raw in candidates {
+        for raw in ordered_candidates(stream) {
             let Ok(mut url) = Url::parse(raw) else {
                 continue;
             };
@@ -642,6 +750,96 @@ mod tests {
         net::TcpListener,
     };
 
+    const ALL: Allowed = Allowed {
+        hires: true,
+        dolby: true,
+    };
+
+    #[test]
+    fn candidates_put_lossless_first_and_dolby_only_when_chosen() {
+        let hires = Allowed {
+            hires: true,
+            dolby: false,
+        };
+        let none = Allowed::default();
+        for (quality, allowed, expected) in [
+            (AudioQuality::Highest, ALL, &PLAYABLE_AUDIO_IDS[..]),
+            (AudioQuality::HiRes, ALL, &PLAYABLE_AUDIO_IDS),
+            (
+                AudioQuality::Dolby,
+                ALL,
+                &[30250, 30255, 30251, 30280, 30232, 30216],
+            ),
+            (AudioQuality::Highest, hires, &[30251, 30280, 30232, 30216]),
+            (AudioQuality::Dolby, hires, &[30251, 30280, 30232, 30216]),
+            (AudioQuality::Dolby, none, &AAC_AUDIO_IDS),
+            (AudioQuality::Aac192, ALL, &AAC_AUDIO_IDS),
+            (AudioQuality::Aac64, ALL, &[30216, 30232, 30280]),
+        ] {
+            assert_eq!(quality.candidates_for(allowed), expected, "{quality:?}");
+        }
+        for (bps, expected) in [(0, None), (319_200, Some(319)), (u64::MAX, None)] {
+            assert_eq!(kbps(bps), expected);
+        }
+    }
+
+    // 杜比地址失效时换下一条音轨，游客响应里没有它。
+    #[tokio::test]
+    async fn dead_dolby_address_falls_back_and_bitrates_come_from_the_response() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut source = Source::new(Client::builder().no_proxy().build().unwrap());
+        source.loopback(port);
+        source.key = Some(("k".into(), u64::MAX));
+        let task = std::thread::spawn(move || {
+            let track = |id, codec, bandwidth| json!({"id":id,"codecs":codec,"bandwidth":bandwidth,"baseUrl":format!("http://127.0.0.1:{port}/{id}")});
+            let data = json!({"code":0,"data":{"volume":{"measured_i":-18},"dash":{
+                "audio":[track(30280,"mp4a.40.2",329_400)],
+                "flac":{"display":false,"audio":null},
+                "dolby":{"type":2,"audio":[track(30250,"ec-3",640_000)]}
+            }}})
+            .to_string();
+            for (path, status, body) in [
+                ("/x/player/wbi/playurl?", 200, data.as_str()),
+                ("/30250", 404, "gone"),
+                ("/30280", 206, "audio"),
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut bytes = [0; 4096];
+                let n = socket.read(&mut bytes).unwrap();
+                let request = String::from_utf8_lossy(&bytes[..n]);
+                assert!(request.starts_with(&format!("GET {path}")), "{request}");
+                assert_eq!(request.contains("voice_balance=1"), path.ends_with('?'));
+                write!(
+                    socket,
+                    "HTTP/1.1 {status} t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        let url = source
+            .audio(
+                "BV1234567890",
+                1,
+                AudioQuality::Dolby,
+                Some("SESSDATA=synthetic"),
+                ALL,
+            )
+            .await
+            .unwrap();
+        task.join().unwrap();
+        assert!(url.ends_with("/30280"));
+        let got = &source.alternatives;
+        assert_eq!(got.audio_id, Some(30280));
+        assert_eq!(got.available_audio_ids, [30250, 30280]);
+        assert_eq!(
+            got.audio_bitrates,
+            BTreeMap::from([(30250, 640), (30280, 329)])
+        );
+        assert_eq!(got.measured_lufs, Some(-18.0));
+    }
+
     #[test]
     fn challenge_ignores_titles_and_descriptions() {
         for value in [
@@ -690,16 +888,16 @@ mod tests {
         });
         let bv = "BV1234567890";
         assert_eq!(
-            source.audio(bv, 1, AudioQuality::Highest, None).await,
+            source.audio(bv, 1, AudioQuality::Highest, None, ALL).await,
             Err(Failure::NoAudio)
         );
         assert!(source
-            .audio(bv, 1, AudioQuality::Highest, None)
+            .audio(bv, 1, AudioQuality::Highest, None, ALL)
             .await
             .unwrap()
             .ends_with("/audio"));
         assert_eq!(
-            source.audio(bv, 1, AudioQuality::Highest, None).await,
+            source.audio(bv, 1, AudioQuality::Highest, None, ALL).await,
             Err(Failure::Restricted)
         );
         server.join().unwrap();
@@ -756,7 +954,7 @@ mod tests {
         let bv = "BV1234567890";
         let auth = Some("SESSDATA=synthetic");
         source
-            .audio(bv, 1, AudioQuality::Highest, auth)
+            .audio(bv, 1, AudioQuality::Highest, auth, ALL)
             .await
             .unwrap();
         assert_eq!(source.alternatives.audio_id, Some(HIRES_AUDIO_ID));
@@ -766,19 +964,19 @@ mod tests {
             [30251, 30280, 30216]
         );
         source
-            .audio(bv, 1, AudioQuality::Aac132, auth)
+            .audio(bv, 1, AudioQuality::Aac132, auth, ALL)
             .await
             .unwrap();
         assert_eq!(source.alternatives.audio_id, Some(30216));
         assert_eq!(source.alternatives.available_audio_ids, [30280, 30216]);
         assert_eq!(
-            source.audio(bv, 1, AudioQuality::HiRes, auth).await,
+            source.audio(bv, 1, AudioQuality::HiRes, auth, ALL).await,
             Err(Failure::Restricted)
         );
         assert!(!source.expired);
         for _ in 0..2 {
             source
-                .audio(bv, 1, AudioQuality::HiRes, auth)
+                .audio(bv, 1, AudioQuality::HiRes, auth, ALL)
                 .await
                 .unwrap();
             assert!(source.expired);
@@ -816,7 +1014,7 @@ mod tests {
         assert_eq!(pages[0].cid, 12);
         assert_eq!(metadata.title.as_deref(), Some("风控"));
         assert!(source
-            .audio(bv, 12, AudioQuality::Highest, None)
+            .audio(bv, 12, AudioQuality::Highest, None, ALL)
             .await
             .unwrap()
             .ends_with("/ok"));
@@ -912,7 +1110,7 @@ mod tests {
         source.key = Some(("stale".into(), u64::MAX));
         assert_eq!(
             source
-                .audio("BV1234567890", 12, AudioQuality::Highest, None)
+                .audio("BV1234567890", 12, AudioQuality::Highest, None, ALL)
                 .await,
             Err(Failure::Network)
         );

@@ -310,6 +310,7 @@ mod tests {
                     measured_lufs,
                     audio_id: Some(30280),
                     available_audio_ids: vec![30280],
+                    audio_bitrates: Default::default(),
                 },
             });
             balance.update(&root, engine, engine.config.loudness, false, &mut effects);

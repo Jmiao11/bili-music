@@ -4,7 +4,7 @@ import { snapshotForLibrary } from "../../shared/track-utils.ts";
 type PlaybackMediaObservation = { currentTime: number; duration: number; paused: boolean; ended: boolean; playbackRate: number };
 type PlaybackSessionTrack = { hasCurrent: boolean; title: string; uploader: string; thumbnailUrl: string };
 function initialPlaybackDisplayState() {
-  const audioQuality: Pick<CommandContract.AudioResponse, "audioId" | "availableAudioIds" | "isFallback" | "measuredLufs"> & { preference: CommandContract.AudioQuality } =
+  const audioQuality: Pick<CommandContract.AudioResponse, "audioId" | "availableAudioIds" | "isFallback" | "measuredLufs" | "audioBitrates"> & { preference: CommandContract.AudioQuality } =
     { preference: "highest", audioId: null, isFallback: false, availableAudioIds: [] };
   return { currentTime: 0, duration: NaN, paused: true, ended: false, playbackRate: 1, isPlaying: false, buttonPlaying: false, isSeeking: false,
     waitingForNetwork: false,

@@ -19,7 +19,6 @@ const plan = (platform: Platform, search: string) => [
     "优先处理大家反馈的问题。",
   ] },
   { title: "之后想做", lines: [
-    "音质：杜比全景声和杜比音效，需要视频、会员和设备都支持。",
     platform === "android" ? "声音：均衡器。" : "声音：均衡器、选择输出设备。",
     "听歌统计、合集内搜索。",
     "iPhone 版和 Linux 版。",

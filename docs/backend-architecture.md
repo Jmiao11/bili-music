@@ -110,7 +110,7 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 
 - **隔离**：登录页在独立进程 `:login`，不加载 Rust 和 Tauri，网页数据目录单独一份。主页面只能去 `bilibili.com` 的 https 地址，不拉起其他应用，不注入脚本。
 - **Cookie**：每半秒看一次系统的 `CookieManager`，凑齐就返回。打开前和关闭后都清空网页数据。值只经过 Activity 结果和 JNI，不进主界面网页和日志。
-- **存储**：见[登录凭据](storage.md#登录凭据)。播放进程只在请求[无损音轨](design/audio-quality.md#安卓播放服务)时带登录态。界面进程的[视频取流](design/video.md#安卓)与电脑版共用身份和选档逻辑。
+- **存储**：见[登录凭据](storage.md#登录凭据)。播放进程只在请求[高规格音轨](design/audio-quality.md#安卓播放服务)时带登录态。界面进程的[视频取流](design/video.md#安卓)与电脑版共用身份和选档逻辑。
 - **本机测试**：调试包里往应用私有目录写 `login-port`，登录页和账号接口都改走本机这个端口。
 
 ## 组合与依赖

@@ -152,7 +152,7 @@ ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白�
 
 安卓播放已缓存的多 P 视频时，先按 CID 播放，出声后再用游客身份刷新分 P 列表。若明确点选的 CID 不在旧列表，先查最新列表，不按旧页码猜测。刷新后按 CID 重定位当前页和随机轮次，不中断声音或重置进度。已从线上删除但仍有缓存的分 P 保留在列表末尾。断网或列表不完整时保留旧表，遇到风控立即停下。
 
-音频缓存和响度测量用 `BV:CID:音轨ID` 区分实际 AAC 轨，旧项保留但不复用。缓存 version 1 索引的每条音频可带平台综合响度 `measuredLufs`，旧记录缺少时仍可播放。可选 `qualityMemos` 保存 `BV:CID:请求档位 → {audioId, recordedAt}`，有效期7天；损坏备忘视为缺失，清空缓存同时清空备忘。写入复用既有索引原子写入，并与当前 resolve 身份互斥；完整规则见 [音质设计](design/audio-quality.md)。
+音频缓存和响度测量用 `BV:CID:音轨ID` 区分实际音轨，旧项保留但不复用。缓存 version 1 索引的每条音频可带平台综合响度 `measuredLufs`，旧记录缺少时仍可播放。可选 `qualityMemos` 保存 `BV:CID:请求档位 → {audioId, availableAudioIds, audioBitrates, recordedAt}`，有效期7天；损坏备忘视为缺失，清空缓存同时清空备忘。写入复用既有索引原子写入，并与当前 resolve 身份互斥；完整规则见 [音质设计](design/audio-quality.md)。
 
 直接文件 I/O 的生产例外按文件与函数固定，不能使用通配符：
 

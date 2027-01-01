@@ -35,11 +35,9 @@ fn report<T>(result: Result<T, String>) -> Option<T> {
 pub(crate) fn account_changed(uid: Option<u64>) {
     let mut transfers = TRANSFERS.lock().unwrap();
     transfers.account = uid;
-    transfers
-        .pending
-        .retain(|(_, key, _)| !key.ends_with(":30251"));
+    transfers.pending.retain(|(_, key, _)| !is_private_key(key));
     transfers.active.retain(|path, (key, _, _)| {
-        if !key.ends_with(":30251") {
+        if !is_private_key(key) {
             return true;
         }
         report(remove_part_file(path));
@@ -213,6 +211,7 @@ fn local(
             measured_lufs: file.metadata.measured_lufs,
             audio_id: Some(file.audio_id),
             available_audio_ids: file.available_audio_ids,
+            audio_bitrates: file.audio_bitrates,
         },
         Candidates::default(),
     ))
@@ -247,7 +246,7 @@ pub(crate) async fn fetch(
         ref bvid,
         cid,
         quality,
-        allow_hires,
+        allowed,
         online_only,
         requested_cid,
         ..
@@ -257,7 +256,7 @@ pub(crate) async fn fetch(
     };
     let scope = CacheScope {
         auth_uid: uid.filter(|_| !source.expired),
-        allow_hires,
+        allowed,
     };
     let Some(cid) = cid else {
         if let Some(pages) = report(cached_pages(
@@ -299,7 +298,7 @@ pub(crate) async fn fetch(
                 scope
             };
             return quality
-                .candidates_with_hires(scope.allow_hires && scope.auth_uid.is_some())
+                .candidates_for(scope.allowed())
                 .into_iter()
                 .find_map(|id| local(bvid, cid, quality, Some(id), scope))
                 .ok_or(Failure::Network);
@@ -310,6 +309,7 @@ pub(crate) async fn fetch(
         url,
         audio_id: Some(id),
         available_audio_ids,
+        audio_bitrates,
         ..
     } = &result.0
     {
@@ -319,9 +319,11 @@ pub(crate) async fn fetch(
         }
         let account = uid.filter(|_| !source.expired && cookie.is_some());
         if let Some(key) = audio_cache_key(bvid, Some(cid), Some(*id)) {
+            let status = report(cache_status(&key, result.1.measured_lufs));
+            // 已有完整文件时也刷新备忘，否则备忘过期后每次都要重新取流。
             if matches!(
-                report(cache_status(&key, result.1.measured_lufs)),
-                Some(CachePreflight::Download { .. })
+                status,
+                Some(CachePreflight::Download { .. } | CachePreflight::AlreadyCached)
             ) {
                 if report(remember_audio_quality(
                     bvid,
@@ -329,10 +331,14 @@ pub(crate) async fn fetch(
                     quality,
                     *id,
                     available_audio_ids,
+                    audio_bitrates,
                     account,
                 ))
                 .is_none()
                 {
+                    return Ok(result);
+                }
+                if status == Some(CachePreflight::AlreadyCached) {
                     return Ok(result);
                 }
                 result.1.cache_key = Some(key.clone());
@@ -459,6 +465,11 @@ mod jni_api {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ALL: bili_playback::source::Allowed = bili_playback::source::Allowed {
+        hires: true,
+        dolby: true,
+    };
     #[tokio::test]
     async fn refresh_keeps_removed_audio_and_rejects_a_partial_list() {
         use std::{
@@ -598,7 +609,7 @@ Connection: close
             cid: Some(7),
             collection_id: None,
             quality: AudioQuality::Highest,
-            allow_hires: false,
+            allowed: Default::default(),
             switching: false,
             online_only: false,
             requested_cid: None,
@@ -685,7 +696,7 @@ Connection: close
             bvid: bvid.into(),
             cid,
             quality: AudioQuality::Highest,
-            allow_hires: true,
+            allowed: ALL,
             switching: false,
             online_only: false,
             requested_cid: None,
@@ -721,6 +732,7 @@ Connection: close
             AudioQuality::Highest,
             30251,
             &[30251],
+            &[(30251, 1857)].into(),
             Some(42),
         )
         .unwrap();

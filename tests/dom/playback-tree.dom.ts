@@ -347,11 +347,11 @@ test("quality select persists immediately and switches the current track at its 
   await h.fire(h.node("open-settings-button"), "click"); h.raf(); await h.microtasks();
   const list = await openSelect(h, select);
   const options = [...list.querySelectorAll<HTMLElement>("[role=option]")];
-  assert.deepEqual(options.map(option => option.textContent), ["自动", "Hi-Res 无损", "高品质", "标准", "省流"]);
-  assert.deepEqual(options.map(option => option.title), ["按可用的最高音质", "FLAC · 需大会员及视频支持", "AAC · 192 kbps", "AAC · 132 kbps", "AAC · 64 kbps"]);
+  assert.deepEqual(options.map(option => option.textContent), ["自动", "Hi-Res 无损", "杜比", "高品质", "标准", "省流"]);
+  assert.deepEqual(options.map(option => option.title), ["按可用的最高音质", "FLAC · 需大会员及视频支持", "E-AC-3 · 需大会员、视频和设备支持", "AAC · 码率随视频变化", "AAC · 中等码率", "AAC · 低码率"]);
   await selectKey(h, options[0], "Escape");
   await selectValue(h, select, "64k");
-  assert.equal(h.node("audio-quality-description").textContent, "AAC · 64 kbps");
+  assert.equal(h.node("audio-quality-description").textContent, "AAC · 低码率");
   assert.equal(h.window.localStorage.getItem("bilibili-music.audio-quality"), "64k");
   assert.equal(h.audio.src, src);
   const preparations = h.calls.filter(call => call.command === "prepare_audio");
@@ -385,7 +385,7 @@ test("quality select persists immediately and switches the current track at its 
     h.core.playListItem("ranking", items, nextIndex); await h.microtasks();
     nextIndex = 1 - nextIndex;
     assert.equal(h.doc.getElementById("player-audio-quality")?.textContent ?? null, label);
-    assert.equal(h.node("player-audio-quality").getAttribute("title"), fallback ? "通过兼容通道播放，音质以实际为准" : "当前音质");
+    assert.equal(h.node("player-audio-quality").getAttribute("title"), fallback ? "通过兼容通道播放，音质以实际为准" : id ? "省流 · AAC" : "当前音质");
     if (fallback) {
       await h.fire(h.node("player-audio-quality"), "click");
       assert.equal(h.node("player-quality-menu").querySelectorAll('[role="menuitemradio"]').length, 4);
@@ -413,7 +413,7 @@ test("quality menu opens and closes with paired transient listeners and shares t
   const menu = h.node("player-quality-menu"); assert.equal(menu.getAttribute("role"), "menu");
   const options = [...menu.querySelectorAll<HTMLButtonElement>("[role='menuitemradio']")];
   assert.deepEqual(options.map(item => item.querySelector(".quality-menu-copy > span")?.textContent), ["自动", "高品质", "标准", "省流"]);
-  assert.deepEqual(options.map(item => item.querySelector(".quality-menu-copy > small")?.textContent), ["按可用的最高音质", "AAC · 192 kbps", "AAC · 132 kbps", "AAC · 64 kbps"]);
+  assert.deepEqual(options.map(item => item.querySelector(".quality-menu-copy > small")?.textContent), ["按可用的最高音质", "AAC · 码率随视频变化", "AAC · 中等码率", "AAC · 低码率"]);
   assert.equal(options[0].getAttribute("aria-checked"), "true"); assert.equal(h.doc.activeElement, options[0]);
   assert.equal(menu.querySelector("p")?.textContent, "切换后立即生效");
   const transient = h.listeners.slice(before).filter(item => (item.target === h.doc || item.target === h.window) && !/^mouseo(ver|ut)$/.test(item.type)); // jsdom 的 :hover 监听常驻
@@ -477,7 +477,7 @@ test("late quality response cannot overwrite the current label or its cache iden
 test("choosing a quality reports the actual track in the playback bar and the preference in settings", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const items = [track(1), track(2)];
-  const audioIds = { highest: 30280, hires: 30251, "192k": 30280, "132k": 30232, "64k": 30216 };
+  const audioIds = { highest: 30280, hires: 30251, dolby: 30250, "192k": 30280, "132k": 30232, "64k": 30216 };
   Object.defineProperties(h.audio, { currentSrc: { get: () => h.audio.src }, readyState: { get: () => 1 } });
   h.reply(async (command, args) => {
     if (command !== "prepare_audio") return responses(items)(command);

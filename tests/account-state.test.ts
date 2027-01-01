@@ -5,7 +5,7 @@ import { initializeApplicationStore } from "../ui/store/application-store.ts";
 import { initializeAccountOnStartup } from "../ui/features/account/account-controller.ts";
 import { interactionCounts } from "../ui/features/interactions/interaction-state.ts";
 import { resolveVipBadge } from "../ui/features/account/account-state.ts";
-import { projectAudioQualityLabel, projectQualityMenuOptions } from "../ui/features/playback/playback-display-view.ts";
+import { projectActualQuality, projectAudioQualityLabel, projectQualityMenuOptions } from "../ui/features/playback/playback-display-view.ts";
 
 function sampleProfile(overrides: Partial<CommandContract.AccountProfile> = {}): CommandContract.AccountProfile {
   return {
@@ -276,20 +276,28 @@ test("audio quality projection renders Hi-Res label and filters menu strictly by
   assert.equal(projectAudioQualityLabel({ preference: "highest", audioId: 30251, isFallback: true, availableAudioIds: [] }), "兼容");
 
   assert.deepEqual(
-    projectQualityMenuOptions([30251, 30280, 30232, 30216]).map(o => o.value),
+    projectQualityMenuOptions({ availableAudioIds: [30251, 30280, 30232, 30216] }).map(o => o.value),
     ["highest", "hires", "192k", "132k", "64k"],
   );
   assert.deepEqual(
-    projectQualityMenuOptions([30280, 30232, 30216]).map(o => o.value),
+    projectQualityMenuOptions({ availableAudioIds: [30280, 30232, 30216] }).map(o => o.value),
     ["highest", "192k", "132k", "64k"],
   );
   assert.deepEqual(
-    projectQualityMenuOptions([30232, 30216]).map(o => o.value),
+    projectQualityMenuOptions({ availableAudioIds: [30232, 30216] }).map(o => o.value),
     ["highest", "132k", "64k"],
   );
+  assert.deepEqual(projectQualityMenuOptions({ availableAudioIds: [30251, 30250, 30255, 30280], audioBitrates: { 30251: 1857, 30250: 640, 30280: 319 } }).map(o => `${o.value}|${o.label}|${o.description}`), [
+    "highest|自动|按可用的最高音质", "hires|Hi-Res 无损|FLAC · 1857 kbps", "dolby|杜比全景声|E-AC-3 · 640 kbps · 效果取决于设备", "192k|高品质|AAC · 319 kbps",
+  ]);
+  const actual = { preference: "highest", isFallback: false, availableAudioIds: [] } as const;
+  assert.equal(projectActualQuality({ ...actual, audioId: 30250, audioBitrates: { 30250: 640 } }), "杜比全景声 · E-AC-3 · 640 kbps");
+  // 没有可信的码率就不写数字。
+  assert.equal(projectActualQuality({ ...actual, audioId: 30280 }), "高品质 · AAC");
+  assert.equal(projectActualQuality({ ...actual, audioId: null }), "");
   // Empty availableAudioIds falls back to standard AAC options and never guesses Hi-Res.
   assert.deepEqual(
-    projectQualityMenuOptions([]).map(o => o.value),
+    projectQualityMenuOptions({ availableAudioIds: [] }).map(o => o.value),
     ["highest", "192k", "132k", "64k"],
   );
 });

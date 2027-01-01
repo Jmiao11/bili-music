@@ -42,10 +42,10 @@ test("v1.1.0 local preferences restore unchanged and newer settings use defaults
   assert.equal(parseTrackColumnWidths(read("track-columns")).uploader, 200);
   assert.deepEqual(writes, []);
 
-  // 选过的音质在各平台都保留，没选过的用平台默认值。
-  actions.restoreAudioQuality("192k"); assert.equal(state.audioQuality, "192k");
-  stored["audio-quality"] = "highest"; actions.restoreAudioQuality("192k"); assert.equal(state.audioQuality, "highest");
-  delete stored["audio-quality"]; actions.restoreAudioQuality("192k"); assert.equal(state.audioQuality, "192k");
+  // 选过的音质都保留，没选过的用自动；旧安卓版没选过时按 192k，也没有写回存储。
+  actions.restoreAudioQuality(); assert.equal(state.audioQuality, "192k");
+  stored["audio-quality"] = "dolby"; actions.restoreAudioQuality(); assert.equal(state.audioQuality, "dolby");
+  delete stored["audio-quality"];
   actions.restoreAudioQuality(); assert.equal(state.audioQuality, "highest");
   assert.deepEqual(writes, []);
 });
