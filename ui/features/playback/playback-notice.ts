@@ -6,7 +6,7 @@ import { getPlaybackMessages, getPlaybackMessagesActions } from "./playback-mess
 const SKIP_NOTICE_DURATION_MS: number = 3200;
 const UNDO_NOTICE_DURATION_MS = 8000;
 
-let playbackNoticeTimer: ReturnType<typeof window.setTimeout> | null = null;
+let playbackNoticeTimer: number | null = null;
 let undoAction: (() => Promise<unknown> | void) | null = null;
 /** 被撤销提示盖住的持续错误，撤销提示收起后再显示。 */
 let coveredError = "";

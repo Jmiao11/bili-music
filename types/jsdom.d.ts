@@ -13,6 +13,10 @@ declare module "jsdom" {
       EventTarget: typeof EventTarget;
       KeyboardEvent: typeof KeyboardEvent;
       MouseEvent: typeof MouseEvent;
+      HTMLDialogElement: typeof HTMLDialogElement;
+      HTMLCanvasElement: typeof HTMLCanvasElement;
+      Image: typeof Image;
+      WheelEvent: typeof WheelEvent;
       close(): void;
     };
   }

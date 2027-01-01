@@ -24,8 +24,8 @@ function stripTypes(source: string, file: string) {
   return erased;
 }
 
-function readFileSync(file: string, options: BufferEncoding) {
-  return stripTypes(fs.readFileSync(file, options), file);
+function readFileSync(file: string | URL, options: BufferEncoding) {
+  return stripTypes(fs.readFileSync(file, options), String(file));
 }
 
 export { isTypeScript, eraseTypes, stripTypes, readFileSync };

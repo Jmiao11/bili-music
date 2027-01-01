@@ -16,7 +16,7 @@ type PageSelection = { startPage?: CommandContract.VideoPage; pages?: CommandCon
 let pageCountObserver: IntersectionObserver | null | undefined;
 let activePageCountLookups = 0;
 let lastPageCountLookupStartedAt = Number.NEGATIVE_INFINITY;
-let pageCountLookupTimer: ReturnType<typeof window.setTimeout> | null = null;
+let pageCountLookupTimer: number | null = null;
 let pageCacheLookupScheduled = false;
 let restrictedVersion = -1;
 const suspendedRowLookups = new WeakSet<HTMLElement>();
@@ -262,7 +262,7 @@ async function loadVideoPagesForModal(video: CommandContract.TrackSnapshotInput,
 }
 
 function createTrackActivationSession(item: HTMLElement, playButton: HTMLButtonElement, video: CommandContract.TrackSnapshotInput, onPlay: (selection?: PageSelection) => void, openDetails?: (trigger: HTMLElement) => void) {
-  let clickTimer: ReturnType<typeof window.setTimeout> | null = null;
+  let clickTimer: number | null = null;
   pageModalOpeners.set(playButton, (trigger: HTMLElement) => {
     void loadVideoPagesForModal(video, onPlay, trigger);
   });

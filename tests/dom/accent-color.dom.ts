@@ -1,7 +1,6 @@
 import { controlsSettingsFixture } from "./controls-settings-fixture.ts";
-import { fileURLToPath } from "node:url";
 import { renderApplicationHtml } from "../../scripts/vue/shell-html.ts";
-const mountedApplicationHtml = await renderApplicationHtml(fileURLToPath(new URL("../..", import.meta.url)));
+const mountedApplicationHtml = await renderApplicationHtml();
 import { attachSettingsVm } from "../helpers/settings-vm.ts";
 import { sourceSlice } from "../helpers/source-slice.ts";
 import assert from "node:assert/strict";

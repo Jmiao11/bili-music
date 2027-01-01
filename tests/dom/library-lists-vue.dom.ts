@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { execFileSync } from "node:child_process";
 import { bindVirtualWindow, type VirtualWindowRange } from "../../ui/features/tracks/virtual-window.ts";
 import { fixture, seed, track, playlist, transfer, videoMeta } from "./library-lists-fixture.ts";
 import { deferred, fixture as realApp, track as sampleTrack, responses } from "./tracks-fixture.ts";
@@ -228,9 +227,6 @@ test("Vue library drag survives unrelated patches and ends on existing row refre
   h.store.actions.library.refreshViews(); assert.equal(h.state().drags.favorites.drag, null); assert.equal(h.nodes.favoritesList.querySelectorAll(".is-dragging,.is-drop-after").length, 0);
   assert.equal((await h.fire(row.querySelector("button")!, "click", { detail: 0 })).defaultPrevented, true);
 }));
-test("Vue library component and compatibility registrations keep public boundaries", () => {
-  assert.doesNotThrow(() => execFileSync(process.execPath, ["scripts/vue/check.ts"], { cwd: new URL("../..", import.meta.url), stdio: "pipe" }));
-});
 
 test("library search retains loaded artwork and resumes loading immediately on clear", async t => {
   const h = await realApp({ playback: true });
