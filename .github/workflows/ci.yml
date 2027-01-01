@@ -89,10 +89,7 @@ jobs:
       - name: 安装前端开发依赖
         run: npm ci
 
-      - name: 运行安装后 DOM 测试
-        run: npm run test:dom
-
-      - name: 检查前端类型诊断清单
+      - name: 检查类型
         run: npm run typecheck
 
       - name: 检查前端构建产物与开发页面
@@ -104,6 +101,25 @@ jobs:
       - name: 检查 Tauri 平台配置一致性
         run: node scripts/check-tauri-window-config.ts
 
+  dom:
+    name: DOM 测试 (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.3
+
+      - run: npm ci
+
+      - name: 运行 DOM 测试
+        run: npm run test:dom -- --test-shard=${{ matrix.shard }}/2
+
   rust:
     name: Rust (${{ matrix.os }})
     needs: changes
@@ -114,6 +130,10 @@ jobs:
       matrix:
         # 功能分支推送只跑 Windows，合并到 master 和 PR 再跑 macOS。
         os: ${{ fromJSON(github.event_name == 'push' && github.ref_name != github.event.repository.default_branch && '["windows-latest"]' || '["windows-latest", "macos-15-intel"]') }}
+
+    env:
+      # 不生成调试信息，编译、链接和缓存都更小。失败时仍会打印出错的文件和行号。
+      CARGO_PROFILE_DEV_DEBUG: "0"
 
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -134,4 +154,8 @@ jobs:
         run: cargo build --workspace
 
       - name: 测试
+        env:
+          # 测试会写大量小文件，放到更快的工作盘。
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
         run: cargo test --workspace
