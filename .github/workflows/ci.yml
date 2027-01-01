@@ -150,6 +150,10 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: cargo fmt --all -- --check
 
+      # 先编译测试：应用和测试版的库可以同时编译，之后构建只剩链接。
+      - name: 编译测试
+        run: cargo test --workspace --no-run
+
       - name: 构建
         run: cargo build --workspace
 
