@@ -521,13 +521,21 @@ function simplify(text: string) {
   return convert(text);
 }
 
-// 正式歌词没有语言标记。按整首判断，保护只有汉字的日文句子。
+const foreign = (text: string) => ["ja", "ko"].includes(textLanguage([text]));
+
+/** 正式歌词没有语言标记，先看整首再逐句转。中文句子要明显多于日文、韩文句子：日文歌里也有只写汉字的句子，
+    原文和中文翻译交替排的又差不多各占一半，都不能转。 */
 function chinese(texts: readonly string[]) {
-  return textLanguage(texts) === "zh" && !texts.some(text => /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text));
+  return texts.filter(text => textLanguage([text]) === "zh").length > 2 * texts.filter(foreign).length;
+}
+
+/** 中文歌里夹的日文、韩文句子保持原样。 */
+function simplifyLine(text: string) {
+  return foreign(text) ? text : simplify(text);
 }
 
 function displayPlain(texts: readonly string[]) {
-  return chinese(texts) ? texts.map(simplify) : texts;
+  return chinese(texts) ? texts.map(simplifyLine) : texts;
 }
 
 // 逐字文本可能与逐行文本不同。词组可以跨时间点，按 Unicode 码点切回原来的各段。
@@ -549,9 +557,9 @@ function displayLyrics(lines: DeepReadonly<Line[]>, choice?: Choice | null, manu
   if (!original && !translation) return lines;
   return lines.map(line => ({
     ...line,
-    ...(original && { text: simplify(line.text) }),
-    ...(original && line.words && { words: displayWords(line.words) }),
-    ...(translation && line.translation && { translation: simplify(line.translation) }),
+    ...(original && { text: simplifyLine(line.text) }),
+    ...(original && line.words && !foreign(line.text) && { words: displayWords(line.words) }),
+    ...(translation && line.translation && { translation: simplifyLine(line.translation) }),
   }));
 }
 
