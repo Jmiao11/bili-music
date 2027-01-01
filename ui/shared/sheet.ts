@@ -63,6 +63,11 @@ function leave(element: HTMLElement): void {
   window.setTimeout(remove, 800);
 }
 
+/** 按 id 找浮层，跳过正在退场的副本：副本的 id 相同，还排在刚打开的前面。 */
+function liveElement(id: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`#${id}:not(.is-leaving, .is-leaving *)`);
+}
+
 /** 点遮罩：手指松开就算，不等浏览器的 click。手指挪了一点或按得久一点都不会有 click，按久了系统还会去选遮罩下面的字。
     鼠标仍走各处原有的 click。监听都在元素自己身上，随它一起回收。 */
 function bindScrim(scrim: HTMLElement, close: () => void): void {
@@ -122,4 +127,4 @@ function closeTopSheet(): boolean {
   return Boolean(close);
 }
 
-export { bindScrim, closeTopSheet, guardTaps, openSheet, registerSheet, vScrim, vSheet };
+export { bindScrim, closeTopSheet, guardTaps, liveElement, openSheet, registerSheet, vScrim, vSheet };

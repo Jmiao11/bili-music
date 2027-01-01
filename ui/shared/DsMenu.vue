@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from "vue";
 import { isMobile, isTouch } from "../platform/viewport.ts";
-import { openSheet } from "./sheet.ts";
+import { liveElement, openSheet } from "./sheet.ts";
 import { ContextMenuContent, ContextMenuRoot, DropdownMenuContent, DropdownMenuRoot } from "reka-ui";
 
 /** 每次打开都重新挂载：按钮触发用 DropdownMenu，指针坐标用 ContextMenu。 */
@@ -41,13 +41,13 @@ function keydown(event: KeyboardEvent): void {
 function scroll(event: Event): void {
   if (sheet) return;
   const scroller = event.target as Node;
-  if (trigger ? scroller.contains(trigger) : !document.getElementById(props.id)?.contains(scroller)) props.onClose();
+  if (trigger ? scroller.contains(trigger) : !liveElement(props.id)?.contains(scroller)) props.onClose();
 }
 
 let drawer: ReturnType<typeof openSheet> = null;
 onMounted(() => {
   document.addEventListener("scroll", scroll, { capture: true, passive: true });
-  const menu = document.getElementById(props.id);
+  const menu = liveElement(props.id);
   if (menu && sheet) drawer = openSheet(menu, () => props.onClose(), menu.parentElement ?? menu);
   // 抽屉的遮罩就是 Reka 的定位层，Reka 把它算作菜单里面，点了不会收起。
   if (drawer) menu?.parentElement?.addEventListener("click", event => { if (event.target === event.currentTarget) props.onClose(); });

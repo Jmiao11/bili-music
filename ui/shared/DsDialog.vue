@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from "vue";
 import DsIconButton from "./DsIconButton.vue";
-import { vSheet } from "./sheet.ts";
+import { liveElement, vSheet } from "./sheet.ts";
 
 const props = withDefaults(defineProps<{
   id: string;
@@ -28,7 +28,7 @@ const props = withDefaults(defineProps<{
 
 /** 下拉收起等于点关闭按钮，关闭流程和焦点归还只有一份。 */
 function dismiss(): void {
-  document.getElementById(props.id)?.querySelector<HTMLButtonElement>(".settings-header > .ds-ib")?.click();
+  liveElement(props.id)?.querySelector<HTMLButtonElement>(".settings-header > .ds-ib")?.click();
 }
 function bindMask(value: Element | ComponentPublicInstance | null): void {
   props.maskRef?.(value as HTMLDivElement | null);

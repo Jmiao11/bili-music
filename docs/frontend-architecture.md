@@ -132,7 +132,7 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 | `app/page-anchor.ts` | 换版式后保住滚动位置 |
 | `shared/drag.ts` | 跟手拖动：认准方向再接管，松手给出速度；系统手势占用的边缘不接管；被系统取消时走 `cancel`，和松手分开 |
 | `shared/spring.ts` | 弹簧值，`drag` 跟手，`to(目标, 速度)` 接着惯性走 |
-| `shared/sheet.ts` | 底部抽屉：`v-sheet` 处理下拉收起和立即卸载时的退场；遮罩在手指松开时就关，不等 `click`，单独放置的遮罩用 `v-scrim`，弹窗要改变点遮罩的行为传 `onScrim`；刚关上的 300 毫秒内不让连点落到底下的页面 |
+| `shared/sheet.ts` | 底部抽屉：`v-sheet` 处理下拉收起和立即卸载时的退场。退场用一份带 `.is-leaving` 的副本，id 与原件相同：进场动画的选择器要排除它，按 id 找浮层用 `liveElement`；遮罩在手指松开时就关，不等 `click`，单独放置的遮罩用 `v-scrim`，弹窗要改变点遮罩的行为传 `onScrim`；刚关上的 300 毫秒内不让连点落到底下的页面 |
 | `shared/row-gestures.ts` | 列表左滑和把手排序；排序松手后走列表原有的拖放流程 |
 | `features/immersive/player-sheet.ts` | 播放页展开进度，横竖版共用，播放条和播放页推的是同一个值 |
 | `features/playback/neighbors.ts` | 只读队列，给出说得准的相邻歌曲 |

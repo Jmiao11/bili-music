@@ -584,6 +584,39 @@ test("遮罩在手指松开时只关最上一层，不靠浏览器的 click；�
   assert.deepEqual(h.at(), page, "焦点不在列表里时，返回键也不能连设置页一起退掉");
 });
 
+test("退场的副本还在时重新打开菜单，点遮罩仍能关掉新的这份", async t => {
+  const h = await phone(t, true);
+  Object.defineProperty(h.window.HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 52 });
+  Object.assign(globalThis, { DOMMatrixReadOnly: class { m42 = 0; } });
+  t.after(() => { Reflect.deleteProperty(globalThis, "DOMMatrixReadOnly"); });
+  await h.tap('[data-tab="library"]');
+  await h.tap(".liked-card > .ds-hit");
+  const wrappers = () => [...h.doc.querySelectorAll("[data-reka-popper-content-wrapper]")];
+  const live = () => wrappers().filter(node => !node.classList.contains("is-leaving"));
+  const press = async () => {
+    for (const type of ["touchstart", "touchend"]) live()[0].dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { touches: [] }));
+    await h.microtasks(); await nextDomEventTurn();
+  };
+  await h.tap("#favorites-list .track-more-button");
+  await press();
+  assert.deepEqual([live().length, wrappers().length], [0, 1], "只剩退场的副本");
+  await h.tap("#favorites-list .track-more-button");
+  assert.deepEqual([live().length, wrappers().length], [1, 2]);
+  await press();
+  assert.equal(live().length, 0);
+});
+
+test("抽屉和弹窗的进场动画都排除退场副本，否则关上后会重新滑进来", () => {
+  // 队列和多选操作条没有退场副本；dialogs.css 里的优先级低于退场规则，不用排除。
+  const own = /track-batch-bar|player-panel/;
+  for (const name of ["mobile", "touch", "immersive", "intro", "tablet"]) {
+    const css = readFileSync(`ui/styles/${name}.css`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const [, selector] of css.matchAll(/([^{};]+)\{[^{}]*animation:\s*(?:sheet-in|dialog-in)\b/g)) {
+      if (!own.test(selector)) for (const part of selector.split(/,(?![^(]*\))/)) assert.match(part, /:not\([^)]*\.is-leaving/, `${name}.css：${part.trim()}`);
+    }
+  }
+});
+
 test("手机无歌词时只留找歌词，匹配面板里仍可选择字幕", async t => {
   const h = await fixture({ playback: true, lyrics: true, android: true, innerWidth: 390 });
   t.after(h.dispose);
