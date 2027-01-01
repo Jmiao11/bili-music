@@ -16,6 +16,7 @@ name: macOS 应用内更新
       - "scripts/release/macos/verify.sh"
       - "src-tauri/src/commands/updates/installer.rs"
       - "src-tauri/src/commands/updates/macos.rs"
+      - "src-tauri/src/main_window.rs"
       - "src-tauri/src/desktop_shell.rs"
       - "src-tauri/src/desktop_shell/macos.rs"
 
