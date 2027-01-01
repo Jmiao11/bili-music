@@ -21,14 +21,14 @@
 - 曲目快照和播放历史可选的 musicMetadata 与视频 title、uploader 分开保存，随队列、收藏、歌单、备份及云同步传递，不升级格式版本。缺少署名的旧数据沿用本地身份识别，不联网补全。旧版可读取这类数据，回写时可能丢失署名。新版合并同 BV 的收藏或歌单条目时保留另一端已有的署名，删除前的署名不跨删除记录恢复。
 - 视频条目：`{kind:"video",entryId:"video:<小写BV>",video:TrackSnapshot}`；v1 不保存 entryId，按 BV 推导。
 - 合集条目：`{kind:"collection",entryId:<UUID>,collectionId,anchorBvid,title,thumbnailUrl,videoCount,addedAt,snapshot:{fetchedAt,items:TrackSnapshot[]},sourceStatus:"active"|"invalid"}`。
-- 歌单可选来源字段 `source`：从 B 站公开收藏夹导入时保存 `{kind:"bili-fav",mediaId,url,importedAt}`；手动新建或旧版歌单不含该字段。`playlists.json` 版本号不变，旧文件照常读取，无 `source` 的歌单行为不变；改名、加歌、删歌、排序与备份导出/导入均保留 `source`。注意：v1.1.0 能读取含 `source` 的文件，但回写时会丢掉这个字段。
-- 歌单可选关联来源字段 `linkedSource`：关联 B 站收藏夹（公开/私密）、UP 主合集/系列或稍后再看时保存 `{linkId,kind,mediaId?,targetMid?,collectionId?,accountMid?,isPrivate,url?,sourceTitle?,linkedAt,lastRefreshedAt?,sourceTracks?,trackDecisions?}`，空时省略序列化；不含合集条目时继续写 v1，旧客户端可忽略该字段并当作普通歌单读取（回写可能丢失关联信息）。仅完整且可信的来源快照才允许标记 `sourceTracks` 为 `removed`；用户主动移除记录持久 `trackDecisions="excluded"`，手动加入记录 `manual`，同步与合并规则见[云同步设计说明](design/sync.md)。备份导入 `prepare_sync_import` 保留 `linkedSource` 并按导入时钟重建 `@link`、`seen`、`decision` 时间键。
+- 歌单的 `source` 记录从 B 站公开收藏夹导入的来源 `{kind:"bili-fav",mediaId,url,importedAt}`，没有则省略，不升级版本号。v1.1.0 能读取，但回写会丢掉。
+- 歌单的 `linkedSource` 记录关联的收藏夹、合集、系列或稍后再看，没有则省略，不升级版本号，旧客户端当普通歌单读，回写可能丢失。只有完整可信的来源快照才允许把 `sourceTracks` 标为 `removed`。用户移除记 `trackDecisions="excluded"`，手动加入记 `manual`，合并见[云同步](design/sync.md#合并规则)。
 - 去重键分别为 `video:<小写BV>` / `collection:<id>`；同一视频单独存在与出现在合集快照中互不影响。合集在收藏与每个歌单中独立保存 entryId、加入时间和最近完整快照，不新增独立快照文件。
 - 快照须非空、成员 BV 有效且不重复、计数一致。刷新只替换相同合集 id 的存活 entryId，保留原加入时间；删除后重加取得新 UUID，旧结果不能恢复原引用。合集缩减为一个视频仍可更新。
 
-第一次把现有 v1 文件写成 v2 前，在同一次存储锁中逐字节备份为同目录的 `favorites.v1.bak.json` / `playlists.v1.bak.json`。使用 create-new 与同步写入，已有有效 v1 备份不覆盖；不存在原文件时不伪造保护备份。创建、读取或校验备份失败均停止升级，原文件不写入。已有残缺文件不能冒充备份，目录及符号链接不作为有效备份文件。随后仍走既有原子写入。
+第一次把 v1 文件写成 v2 前，在同一次存储锁中逐字节备份为同目录的 `favorites.v1.bak.json`、`playlists.v1.bak.json`。已有有效备份不覆盖，原文件不存在就不备份；备份失败停止升级，原文件不写入。
 
-ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白名单，保护备份、写入残留和可重新获取的缓存都不导出；导入先完整预检 v1/v2，写入含合集的 v2 前同样保护现有 v1。导入收藏、歌单和听歌记录时按[同步恢复规则](design/sync.md#备份导入与分阶段提交)更新时间与墓碑。没有合集的 v2 按需降为 v1。写入失败沿用既有整体回滚，已创建的保护备份保留。不支持合集的旧程序读取 v2 会报版本或结构错误，读取失败使写操作退出；升级前应先导出备份，不承诺旧版直接读取新资料库。
+ZIP 的导出和导入共用一份文件白名单，保护备份、写入残留和可重新获取的缓存都不导出。导入先完整预检，写入 v2 前同样保护现有 v1，并按[同步规则](design/sync.md#备份导入和撤销)更新时间与墓碑。没有合集的 v2 按需降为 v1。不支持合集的旧程序读取 v2 会报错，升级前应先导出备份。
 
 [合集刷新与失效](design/collections.md#刷新与失效)不改变既有播放队列。首屏强制绕过旧内存缓存，后续分页使用本次完整列表。AI 偏好与失效视频清理只读取普通视频，不把合集锚点当成独立资料库视频。
 
@@ -36,7 +36,7 @@ ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白�
 
 `playback-state.json` 仅在 queue 含合集父条目时写 v2；否则写原 v1 字段，不保存 entryId 或 traversal。v1 读取不写回。v2 的 collection 保存独立完整快照、memberIndex、剩余成员、配额计数、已计数音频身份和历史回放成员；traversal 保存顶层随机轮次、entryId/BV/CID 历史、分P轮次及随机/循环模式。恢复冻结列表与游标，不为恢复请求新列表。
 
-首次从 v1 升为 v2 前复用存储锁、backup_before_v2 与原子写入，创建 `playback-state.v1.bak.json`；有效备份不覆盖，备份失败原文件不动。不存在原 v1 时不伪造备份。导入先验证完整快照、游标和历史身份，复用备份与整体失败回滚；导出仍使用现有 ZIP 白名单，不包含保护备份。旧程序无法恢复 v2 播放状态；库文件及独立播放历史格式不因此改变。
+首次从 v1 升为 v2 前，同样先备份为 `playback-state.v1.bak.json`。导入先验证完整快照、游标和历史身份。旧程序无法恢复 v2 播放状态。
 
 桌面恢复队列时，文件不存在返回空队列。文件损坏或版本不支持时把原件改名为 `playback-state.json.corrupt-<毫秒>.backup`，本次返回错误供界面提示，下次从空队列开始。占用、权限等读取错误不隔离。读取失败后，在用户建立新队列或主动清空之前，自动保存和关窗都不会因界面队列为空而删除原件。每次保存和清空都先检查原件，读不出或无法校验时拒绝写入。
 
@@ -81,8 +81,6 @@ ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白�
 
 `library::read_json_or_default` 和 `library::write_json_atomic` 要求 `&StorageGuard`。内部读写、迁移和路径辅助函数接收同一个令牌，不再自行加锁。测试调用 `_at` 等路径入口时，在最外层取得令牌并传入；线程局部测试目录覆盖只存在于 `cfg(test)`。
 
-全局锁替代原来的 `DISABLED_PAGES_FILE_LOCK`、`UNAVAILABLE_TRACKS_FILE_LOCK`、`LOUDNESS_FILE_LOCK` 和 `VIDEO_PAGES_CACHE_WRITE_LOCK`。任务级 busy 标志继续保留。
-
 ## 覆盖范围与入口
 
 覆盖收藏、歌单、搜索历史、播放历史、播放状态、失效曲目与 purge、禁用分P、快捷键、响度记录、AI 配置、推荐结果、歌词偏移、歌词绑定、分P缓存、背景图片副本，以及备份导入和导出涉及的根目录文件。
@@ -102,21 +100,15 @@ ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白�
 
 ## 云同步元数据与分阶段提交
 
-时间键 `times`、位置键 `positions` 及旧时间戳的规范化见[云同步数据模型](design/sync.md#数据模型时间戳规范与每条目位置键)。
+时间键 `times`、位置键 `positions` 及旧时间戳的处理见[云同步数据模型](design/sync.md#数据模型)。
 
-- 兼容与降级影响：
-  - 旧文件无 `times` / `positions` 时，存在键按条目的 `addedAt` / `createdAt` 兜底，`@name` / `@source` 按歌单 `createdAt` 兜底，位置键按现有数组顺序确定性生成（`@pos` 时间按存在时间兜底）；
-  - **v1.1.0 能正常读取含 `times` / `positions` 的新文件，但回写时会丢掉这些字段**。降级使用后再升级时，这些条目的修改时间将退回到 `addedAt` / `createdAt`，位置键将按数组顺序重新生成。
+- v1.1.0 能读取含 `times`、`positions` 的文件，但回写时会丢掉。降级用过再升级时，修改时间退回到 `addedAt`、`createdAt`，位置按数组顺序重新生成。
 - `sync-meta.json`：保存 `{version: 1, clock: number, lastSyncedAt?: number, tombstones: [{key, at}]}`，用于混合时钟单调递增、删除墓碑与上次同步时间锚点。**`sync-meta.json` 不进备份导出 ZIP，也不参与备份直接导入。**
 - 多文件分阶段提交与崩溃恢复（`storage.rs`）：
   1. 收藏、歌单、合集、听歌记录的修改与同步元数据一起提交。先读原件到内存，将新文件写为同目录 `*.stage-tmp-*` 并同步，再原子发布含文件名和 SHA-256 校验值的 `.staged-commit.manifest`。
   2. 逐个改名替换。Windows 上首次遇到文件占用后，每隔约 10 毫秒重试一次，整批清单、目标文件和回滚共用约 200 毫秒的重试时限。全部完成即生效，清理失败只记日志。启动和下次读改写前先处理残留清单，暂时无法恢复时拒绝写入。提交清单仍在时，先校验全部临时文件和已替换目标，再补完剩余替换。
   3. 替换失败时，把需要还原的原件和原先不存在的文件名写进临时回滚目录，逐件同步后原子改名为 `.staged-rollback`。此前被杀或磁盘不足时仍保留提交清单和剩余暂存文件，稍后补完提交。回滚目录生效后优先处理回滚，撤销提交清单，再逐项还原原件、删除本批新建文件。中途退出可继续，全部还原后再清理。
   4. 清单无法解析、材料缺失或校验不符时，保留当前目标并把恢复材料隔离为 `.corrupt-<毫秒>.backup`，提示核对资料。安卓只有界面进程执行恢复。
-- 备份导入语义（同一次存储锁临界区内与分阶段提交一起完成）：
-  - 导入 `favorites.json`、`playlists.json` 或 `play-history.json` 时，把备份中的每个条目与歌单字段刷新为新的混合时钟时间，按备份顺序分配递增 `pos` 与 `@pos` 时间，并仅移除这些键对应的墓碑；
-  - 对导入前存在、备份中没有的条目与歌单写入删除墓碑；
-  - 与导入无关的其他墓碑保持不变；恢复时整批处理（含 `sync-meta.json`）。
 
 ## 持锁禁止事项
 
@@ -176,12 +168,4 @@ ZIP 继续使用原白名单和容器：导出与导入共用同一份文件白�
 | `diagnostics.rs` | `append_at`、`report_at`、`export_diagnostics` | `logs/` 子目录的运行日志与用户选择的诊断输出文件，自有锁；备份只导出根目录文件，不含日志 |
 | `library/backup.rs` | `import_data_blocking` | 锁外打开用户选择的 ZIP 输入文件 |
 
-测试模块中的临时文件准备、故障注入与结果读取不受生产 I/O 棘轮限制。
-
-## 守卫与回归测试
-
-存储 I/O 棘轮复用去注释词法器，扫描 `src-tauri/src` 所有 Rust 文件，禁止存储模块外直接使用规定的文件读写 API，只有上述明确例外可以通过。它是源码棘轮，不是完整 AST 分析；别名和其它文件 API 不属于该文本守卫的检测范围。无锁 JSON 入口另有使用范围守卫。
-
-并发测试使用线程局部钩子和通道闸门，不靠 sleep 构造交错。等待“写入尚未完成”的否定断言使用 200ms 超时。覆盖两个歌词偏移 key、导入与播放历史写入、失败回滚与并发写入、导出快照与 purge。临时取消全局互斥后四项均失败，恢复后通过。
-
-导入测试覆盖白名单每种 JSON 的错误结构和不支持版本、AI 缺必需字段、补 key 后校验失败、原始字节保留、有效备份往返，以及原有回滚故障边界。重入检测和中毒后恢复读写也有测试。
+存储 I/O 守卫扫描 `src-tauri/src` 的全部 Rust 文件，禁止存储模块外直接读写文件，只有上表的例外可以通过；测试模块不受限制。它按文本匹配，别名和其它文件 API 查不出来。

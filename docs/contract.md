@@ -2,15 +2,15 @@
 
 ## 文件与边界
 
-- `types/command-contract.d.ts`：DTO、输入类型声明、命令的 Args/Result 映射及 invoke 签名。
-- `types/event-contract.d.ts`：本项目 Tauri 事件及第三方/框架边界。
-- `types/tauri.d.ts`：将上述声明接到现有 `window.__TAURI__`，主窗口、迷你窗共用。
-- `tests/fixtures/contract/`：输出金样（含 Some/None、联合条目及嵌套可空样例）及仅输入样例。
-- `src-tauri/src/contract_tests.rs` 与各 DTO 所属模块的测试区：Rust 序列化和输入反序列化检查。
-- `types/contract-fixtures.ts`：编译期 JSON 样例赋值、全部命令结果覆盖、正确调用和 `@ts-expect-error` 反例。
-- `tests/command-contract.test.ts`：注册/映射/前端调用集合，以及播放进度快照的取整特征。
+| 文件 | 内容 |
+| --- | --- |
+| `types/command-contract.d.ts` | 命令的参数、结果和 DTO，完整命令签名看这里的 `CommandMap` |
+| `types/event-contract.d.ts`、`types/tauri.d.ts` | 事件载荷；接到 `window.__TAURI__` |
+| `tests/fixtures/contract/` | 由真实 Rust DTO 生成的输出样例，以及手写的输入样例 |
+| `types/contract-fixtures.ts` | 编译期检查样例赋值、命令结果和类型反例 |
+| `src-tauri/src/contract_tests.rs`、`tests/command-contract.test.ts` | Rust 序列化检查；注册、映射和前端调用是否一致 |
 
-命令通过 Tauri 的 `invoke` 调用。`types/tauri.d.ts` 只提供类型声明，`appearance.ts` 中的 `invokeAppearance` 是原函数的别名。
+本文只写类型里看不出来的语义和限制。
 
 ## JSON 类型规则
 
@@ -20,7 +20,7 @@
 4. 整数的 JSON 表示是 number；Map 是 Record，BTreeSet 是数组。number 不保证整数性或 u64 精度范围，Rust 仍负责验证。
 5. Rust String 保持 string，不把取流方式、歌词状态、AI 接口规范擅自收窄为业务联合类型。
 6. invoke 只能使用 CommandMap 的键。无参数/只有可选参数的命令允许省略参数对象；必填参数有负向类型用例。
-7. DTO 只声明真实字段。歌词兼容性探测的 camelCase 别名不是 Rust 输出字段，不能为消除诊断而补进 DTO。
+7. DTO 只声明真实字段，不为消除诊断补字段。
 
 ### 资料库条目
 
@@ -28,11 +28,9 @@
 
 RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOptions 可携带 `musicMetadata: { title: string, artist: string }`。缺省时省略该字段。仅平台音乐署名使用此字段，普通 UP 主和 AI 推荐不作为明确署名。自动匹配仍核对视频版本、器乐标记和时长，多分 P 不套用整条视频的署名。
 
-已有视频详情和分 P 缓存（`VideoMeta`、`CachedVideoPages`）可携带单 P 唯一 BGM 的 `musicMetadata`，仅含曲名，`artist` 为空。命中相同 BV、CID 且有时长和标题佐证时，可作为 `platformMetadata` 补充曲名。它不覆盖已有署名或绑定，不用于翻唱、现场、片段等版本，不触发额外请求。
+视频详情和分 P 缓存可携带单 P 唯一 BGM 的 `musicMetadata`，只有曲名。BV、CID 相同且时长和标题能佐证时，用来补充曲名，不覆盖已有署名或绑定，不用于翻唱、现场、片段等版本。
 
-新增 `toggle_collection_favorite`、`add_collection_to_playlist`、`add_collection_videos_to_playlist`、`update_collection_entry`、`remove_collection_entry`。合集输入必须包含完整 LibraryCollection；更新/删除以 entryId 与可选 playlistId 定位，更新返回 false 表示引用已移除。批量拆分返回 playlists、added、duplicates，一次原子写入。`get_collection_page` 新增可选 refresh，首屏刷新可带完整 snapshot，分页/缓存返回中的 snapshot 可以为 null。
-
-`library-entry-video`、`library-entry-collection`、`library-collection`、`collection-page` 由真实 DTO 生成；JSON 模块把枚举判别字段推宽为 string，因此类型样例用带运行时校验的字面量转换，另有 Node 回归检查真实 fixture 的判别值。资料库文件 v1/v2 与按需写出规则见 [存储](storage.md)。
+合集输入必须带完整的 LibraryCollection。更新和删除用 entryId 加可选的 playlistId 定位，更新返回 false 表示引用已经移除。批量拆分返回 playlists、added、duplicates，一次原子写入。`get_collection_page` 刷新首屏时带完整 snapshot，分页和缓存返回的 snapshot 可以为 null。
 
 ### 撤销、播放记录与缓存标记
 
@@ -60,7 +58,7 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 自动匹配先核对歌名、歌手、版本和时长，打分只用于手选列表排序。有可靠时间轴且证据一致时直接选用。英文「姓, 名」倒序后须命中歌手词库，括号内外的署名须指向同一位歌手，才合并为同一个名字。裸曲名遇到不同歌手时，检查所有与视频相差不超过 3 秒的同版候选。只有两个来源能印证同一录音，并且 8 秒内没有其他歌手的同版候选，才自动采用。候选顺序不影响判断。
 
-时长缺失或不符（`untimed`）、有歧义或把握低（`candidates`，身份为 `pending` 或 `unknown`）时先显示视频字幕，再用已取的字幕核对最多三条不同候选。时间轴和内容都对得上才自动绑定，核对失败继续用字幕。没有候选也可以用字幕。没有可用字幕时，`untimed` 只显示不跟随播放的歌词全文，`candidates` 保留封面与手选入口。纯音乐和合集的 `skip` 只跳过正式歌词匹配，不清除已显示的字幕。播放页和小窗都优先使用手选来源，其次依次为高置信度正式歌词、人工字幕、带标识的 AI 字幕。
+时长缺失或不符（`untimed`）、有歧义或把握低（`candidates`）时，先显示视频字幕，再用已取的字幕核对最多三条候选，时间轴和内容都对得上才自动绑定。纯音乐和合集的 `skip` 只跳过正式歌词，不清除字幕。界面怎么选来源见[沉浸页](ui-spec.md#沉浸页)。
 
 `mv` 标识视频形式。单曲 MV 超出常规时长容差时，只有视频比原曲长且延长不超过原曲时长的 50%、原始标题明示的完整歌名和歌手与候选一致、版本和语种相容，才允许复用原曲。翻唱、现场和 MV 的时长超出常规容差、又没有写明倍速时，返回 `untimed`。多分 P、合集、循环、串烧、片段、剪辑和加长版不适用。复用时 `recording=originalSong`、`timeScale=1`。显示曲名去除 MV 标签，匹配保留原始标题。
 
@@ -68,33 +66,19 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 ### 字幕和自动校准
 
-主窗按[播放页匹配时机](ui-spec.md#沉浸页)调用 `list_subtitles`，小窗歌词打开或提前准备下一首时也使用同一接口，传入 BV、CID、账号代际与登录状态。先以游客请求播放器字幕元数据，明确要求登录后才带当前账号重试。优先使用现有 WBI 密钥缓存，冷缓存沿用 yt-dlp 的 BV/CID 参数，不额外请求导航或身份接口。列表只返回语言、名称、AI 标志和登录要求。`get_subtitle_lines` 按该列表查找地址，禁止重定向和 Cookie，只接受 HTTPS 字幕源，下载上限 4 MiB。播放页和小窗自动选中的字幕下载失败或正文为空时，先尝试其余人工字幕，再尝试 AI 字幕。手选字幕失败时不换到其他字幕，播放页保留已有内容，迷你窗尝试正式歌词。风控立即停止。
+`list_subtitles` 传 BV、CID、账号代际与登录状态，先以游客请求，明确要求登录后才带当前账号重试，只返回语言、名称、AI 标志和登录要求。`get_subtitle_lines` 按该列表查找地址，禁止重定向和 Cookie，只接受 HTTPS 字幕源，上限 4 MiB。
 
-`resolve_lyrics` 仅在 `status=error` 且有来源遇到网络故障、超时或 HTTP 5xx 时返回 `retryable: true`。字幕接口将这类错误标为「字幕网络请求失败」。播放页和迷你窗只对当前歌曲的匹配、字幕列表和每个字幕文件各延时 3 秒重试一次。已有 `more` 补查时不追加重试，主动 AI 识别、强制重匹配和补查本身都不自动重发。受限、验证码、需登录、空正文和格式错误不自动重试。换歌、切换账号或手选来源取消待重试任务。过期请求不报错也不重试，当前曲目仍无结果时播放页回到 `idle`，由原有播放进度触发查找。
+`resolve_lyrics` 仅在 `status=error` 且来源遇到网络故障、超时或 HTTP 5xx 时返回 `retryable: true`，字幕接口把这类错误写成「字幕网络请求失败」。前端只对当前歌曲的匹配、字幕列表和每个字幕文件各延时 3 秒重试一次；受限、验证码、需登录、空正文、格式错误，以及主动 AI 识别、强制重匹配和 `more` 补查都不自动重试。换歌、换号或手选来源取消待重试任务。
 
-提前准备只读当前队列。先查已有分 P 信息和 `get_cached_video_pages`，未命中时调用一次 `get_video_meta`。只为单 P 准备，按当前 BV、CID 和目标 BV 去重。自动模式并行调用 `resolve_lyrics`（关闭 AI 识别和强制刷新）与字幕接口，手选正式歌词或某条字幕时只准备所选来源。当前匹配、重试及补查完成后才准备下一首。切歌时可接手在途请求，只复用成功结果。遇到 `error` 或字幕请求失败时按正常流程重新获取该项，受限结果仍然有效。切歌、账号变化或下一首变更后，旧结果不得覆盖新状态。长曲目最后 30 秒复核一次已过 10 分钟的字幕列表和对应正文，仍由 Rust 缓存判断是否需要联网，不重查歌词。
+提前准备下一首时，先查分 P 缓存，未命中调用一次 `get_video_meta`，只为单 P 准备，按当前 BV、CID 和目标 BV 去重，`resolve_lyrics` 关闭 AI 识别和强制刷新。切歌时可接手在途请求，只复用成功结果，受限结果仍然有效。切歌、换号或下一首变更后，旧结果不得覆盖新状态。
 
-`align_lyrics` 接收歌词比较副本、来源、绑定歌曲、版本倍率、时长及字幕标识。未传字幕行时只查本地结果。传入字幕后由 Rust 计算剩余倍率与毫秒偏移，`force` 绕过已缓存结果。原文证据不足时再尝试逐行翻译。仅 `reason=null` 可采用，显示时间为 `原始秒数 × 版本倍率 × 剩余倍率 + biasMs / 1000`。字幕自身按视频时间显示，切换显示来源不改变校准用的语言。`set_lyrics_offset` 始终代表手动选择。`restore_lyrics_timing` 用 `automatic=false` 锁定版本时间轴，`true` 解除锁定并遵循全局开关。
+`align_lyrics` 没传字幕行时只查本地结果；传了就由 Rust 计算剩余倍率与毫秒偏移，`force` 绕过缓存。仅 `reason=null` 可采用，显示时间为 `原始秒数 × 版本倍率 × 剩余倍率 + biasMs / 1000`。`set_lyrics_offset` 始终代表手动选择。`restore_lyrics_timing` 用 `automatic=false` 锁定版本时间轴，`true` 解除锁定并遵循全局开关。
 
-固定偏移实现及版权见 [alignment.rs](../src-tauri/src/lyrics/alignment.rs) 和 [MIT 声明](../src-tauri/src/lyrics/BILIMUSIC-DESKTOP-LICENSE)。差分测试复用上游三组固定种子，在同一批规范化输入上比较偏移、行数和最大误差（拒绝时比较原因），按原顺序用 SHA-256 校验各组完整输出。WebView 使用原生 NFKC，Rust 复用 OpenCC 单字表。上游 opencc-js 还有词组转换，多义字和少数 Unicode 字符类别可能产生不同匹配，差分基准不包含这类转换差异。
+固定偏移移植自 BiliMusic-Desktop，见 [alignment.rs](../src-tauri/src/lyrics/alignment.rs) 和 [MIT 声明](../src-tauri/src/lyrics/BILIMUSIC-DESKTOP-LICENSE)，差分测试用上游的固定种子逐组核对。Rust 只有 OpenCC 单字表，没有词组转换，多义字的匹配可能和上游不同。
 
-[漂移检测](../src-tauri/src/lyrics/alignment/drift.rs)先在未按固定偏移筛选的有序匹配链上估计远距离点对的斜率中位数，再剔除离群点并拟合。缩放需要至少 8 处证据，跨度至少 60 秒且达到歌词跨度的 70%，每个时间段至少两处有效匹配。三个时间段均须明显改善。倍率区间由 `SCALE_RANGE` 传入。
+[漂移检测](../src-tauri/src/lyrics/alignment/drift.rs)需要至少 8 处证据，跨度至少 60 秒且达到歌词跨度的 70%，并且前中后三段都明显改善，才允许缩放。
 
-沉浸页和小窗只在 `align_lyrics` 返回 `timingConflict=true` 时自动改用字幕，正式歌词仍可手选。至少要有 5 处匹配，覆盖歌词的 30% 且跨越 15 秒。满足这些条件后，段落偏移冲突（`inconsistent`）和倍率越界（`range`）可以换源。非线性错位（`nonlinear`）还要求连续 3 处匹配都提前或都滞后超过 1.2 秒。漂移证据不足（`drift`）、匹配不足（`insufficient`）或存在多条可信时间轴（`ambiguous`）时保留原歌词。手选来源、手动绑定、手动校准和锁定原始时间轴都不会触发自动切换。
-
-三个样例分别覆盖缺少 `matchInfo` 的旧响应（`resolve-outcome-none.json`）、已确认且同时缩放与校准的自动绑定（`resolve-outcome-some.json`）、待确认（`resolve-outcome-pending.json`）。
-
-### 常见 DTO 的传输方向
-
-| 方向 | DTO | 样例与验证 |
-|---|---|---|
-| 仅输入 | TrackSnapshotInput | input-track-snapshot.json；Rust Deserialize 与 TS 输入赋值，不新增 Serialize |
-| 双向 | TrackSnapshot | 输出金样；同时是 PlaybackState.queue 的输入元素，Rust 单独及嵌套反序列化、TS 队列赋值 |
-| 双向 | PlaybackState | some/none 输出金样复用为输入；输出 page/cid 必有字段，输入可以省略 |
-| 双向 | ShortcutBindings | some/none 输出金样复用为输入；输入允许省略绑定字段 |
-| 仅输出 | AudioResponse（含 availableAudioIds）、AccountProfile、AccountStatusView、QrLoginSession、QrPollResult、VideoPage、SearchVideo、RankingTrack、YtDlpAvailability、BackgroundImage、AudioCacheSettings、AudioCacheUsage、FavoriteToggleResult、Playlist、ImportPage、SearchHistoryItem、PlayHistoryItem、UnavailableTrack、PurgeResult、Shortcuts、AiConfigView、AiConnectionTestResult、Lyrics、PageMeta、CachedVideoPages、VideoMeta、LyricsBinding、ResolveOutcome、Candidate、ScoredCandidate | 各自序列化金样与 TS 输出赋值；有 Option 或嵌套 Option 的样例包括 Some/None |
-
-部分“仅输出”类型也实现 Deserialize 以读取数据文件；这不意味着它是前端命令的输入类型。LyricsBinding 当前没有命令返回，金样只用于锁定存储序列化。AiConfig 含 key、AccountCredentials 含扫码 cookie 与 refresh_token，均是内部存储类型，不生成契约 fixture 也不进入前端。
+只有 `timingConflict=true` 才自动改用字幕：至少 5 处匹配、覆盖歌词的 30% 且跨越 15 秒，并且段落偏移冲突（`inconsistent`）、倍率越界（`range`），或连续 3 处都偏 1.2 秒以上（`nonlinear`）。证据不足（`drift`、`insufficient`）或有多条可信时间轴（`ambiguous`）时保留原歌词。手选来源、手动绑定、手动校准和锁定时间轴都不会触发切换。
 
 ### 账号与高音质命令
 
@@ -104,7 +88,7 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 ### 收藏夹、关联来源与关注新作命令
 
-相关命令包括 `list_account_favorite_folders`、`read_account_favorite_page`、`create_linked_playlist`、`refresh_linked_playlist`、`unlink_playlist`、`open_bilibili_source_url`、`get_following_music_feed`。`Playlist` 包含可选字段 `linkedSource?: LinkedSource`（`None` 时省略序列化，兼容原 `playlists.json`）。相关 DTO 包括 `LinkedSource`、`AccountFavoriteFolder`、`AccountFavoriteFoldersResponse`、`LinkedPlaylistResult`、`LinkedPlaylistRefreshResult`、`FollowingMusicFeedResponse`，对应 8 份金样位于 `tests/fixtures/contract/playlist-linked.json`、`account-favorite-folders.json`、`linked-playlist-result-{some,none}.json`、`linked-playlist-refresh-result-{some,none}.json`、`following-music-feed-{some,none}.json`。`open_bilibili_source_url` 仅放行严格校验后的 B 站收藏夹、空间合集/系列与稍后再看 HTTPS 链接。
+`Playlist` 的 `linkedSource` 为空时省略，兼容原 `playlists.json`。`open_bilibili_source_url` 只放行严格校验后的 B 站收藏夹、空间合集、系列和稍后再看的 HTTPS 链接。
 
 ### 视频互动与评论
 
@@ -112,7 +96,12 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 首次打开表情面板时调用 `interaction_emotes`。游客读取官方默认包，登录后读取账号的评论表情面板。只显示可用的表情，图片沿用评论的 HTTPS 域名校验，没有图片时显示文字。成功结果只在当前账号代际内缓存，失败后可手动重试。
 
-`interaction_write` 接收账号代际、BV、稿件 ID 和单一操作。Rust 复核目标、使用当前凭据提交一次。投币成功时返回接口提供的附加点赞结果（布尔值），无此字段及其余操作成功时返回 null。验证挑战立即停止，结果不明时只回查。电脑和安卓都按当前登录会话、稿件记录已确认的投币数，关系接口滞后时沿用成功回执。连接未建立或明确拒绝时释放占位，其他接口刷新个人缓存不影响结算。超时、取消或响应不完整时不重发。关系接口确认已投后按新计数显示。尚未达到预期枚数时，至少等 15 秒再重新打开投币窗口或刷新互动状态。关系与稿件投币明细都确认当前枚数且不低于已确认值时，用户可以按剩余额度重新提交。迟到的明细可上调已确认枚数，不能解除新一笔提交的占位。计时结束本身不解锁，核实失败或受限仍拦截。退出、账号过期或换号时清除内存记录。评论文本不解析 HTML，`open_comment_link` 仅允许不含凭据的 HTTP(S) 网页。命令字段见 [CommandMap](../types/command-contract.d.ts)。
+`interaction_write` 接收账号代际、BV、稿件 ID 和单一操作，Rust 复核目标后**只提交一次**。投币成功时返回附加点赞的结果，其余成功返回 null。
+
+- 验证挑战立即停止。超时、取消或响应不完整时不重发，只回查。
+- 结果不明时占住这笔额度。关系接口和稿件投币明细都确认当前枚数后才能再投，至少等 15 秒再核对；计时结束本身不解锁。连接未建立或明确拒绝时释放占位。
+- 已确认的投币数按登录会话和稿件记在内存里，关系接口滞后时沿用，退出、过期或换号时清除。
+- 评论文本不解析 HTML，`open_comment_link` 只允许不含凭据的 HTTP(S) 网页。
 
 ## fixture 生成与更新
 
@@ -131,28 +120,21 @@ cargo test --workspace
 npm run typecheck
 ```
 
-先更新输出测试再运行输入测试，避免首次生成时读取尚不存在的输出文件。`--test-threads=1` 避免更新期间同时读取正在写入的文件。仅输入 fixture 手工维护，必须同时通过 Rust Deserialize 和 TS 赋值；不要用伪造的 Serialize 实现替代验证。
-
-更新后审阅 JSON 字节变化。不要只更新 fixture 来迁就未授权的行为变化。契约校验文件及声明文件若产生诊断，会直接失败，不能收入 UI 诊断清单。
+更新后审阅 JSON 的变化，不要只改样例来迁就没授权的行为变化。
 
 ## 新增或修改命令
 
-1. 核对 Rust 签名、注入参数、cfg、返回类型和 serde 属性。State/AppHandle 不进入前端 Args。
-2. 为新增 DTO 增加输出金样或输入 fixture；双向类型两种都做，Option 覆盖 Some/None。
-3. 更新 CommandMap、DTO 与 `types/contract-fixtures.ts`；类型反例必须继续实际产生错误。
-4. 注册守卫核对 debug = CommandMap；release = CommandMap − DEBUG_ONLY_COMMANDS。当前 debug-only 只有 debug_register_local_stream，新增成员必须显式修改守卫源码。
-5. UI 调用必须属于 release 集合，实际命令名必须是字符串字面量。守卫对 `invokeWithTimeout` 的内部转发单独检查，包装函数的调用点仍必须是字面量。
-6. 执行 Rust debug/release、Node、npm typecheck 与 CRLF 克隆验证，审阅诊断变化；常规更新仅允许缩减清单。
-
-现有命令映射守卫采用每行一条声明的格式棘轮；改格式时应明确调整扫描器，不能静默跳过解析不了的条目。
+1. 核对 Rust 签名、注入参数、cfg、返回类型和 serde 属性。State 和 AppHandle 不进入前端参数。
+2. 新增 DTO 要有输出样例或输入样例，双向类型两种都做，Option 覆盖有值和空值。
+3. 更新 CommandMap、DTO 与 `types/contract-fixtures.ts`。每条命令占一行，守卫按行解析。
+4. 前端调用的命令名必须是字符串字面量。只在调试版注册的命令要登记在守卫的 `DEBUG_ONLY_COMMANDS`。
+5. 跑 `cargo test --workspace`、`node --test` 和 `npm run typecheck`。
 
 ## 时长输入与存储边界
 
 TrackSnapshotInput.durationSeconds 接受非负 JSON 整数，直接保留 u64 精度；小数先检查有限性和原值非负，再四舍五入，结果必须小于 2^64。-0 接受为 0；负数和越界值拒绝。
 
 这影响 record_play、toggle_favorite、add_to_playlist、create_imported_playlist 的外部曲目输入。TrackSnapshot、PlaybackState 的队列元素、数据文件读取和备份导入保持严格整数校验。前端 playbackTrackSnapshot 已取整；currentTrackSnapshot 的播放记录快照保留取流结果的小数。
-
-游客解析时长来源是 `u64`，yt-dlp 结果保留 `f64`。
 
 ## 事件
 
@@ -161,7 +143,7 @@ TrackSnapshotInput.durationSeconds 接受非负 JSON 整数，直接保留 u64 �
 | 名称 | 载荷 | 来源 |
 |---|---|---|
 | playback-remote | `RemotePlaybackState` | [安卓播放服务](backend-architecture.md#安卓播放服务)，完整队列另取快照 |
-| sync-status-changed | `SyncStatusEvent` | [云同步](design/sync.md#自动同步与前端契约)状态变更 |
+| sync-status-changed | `SyncStatusEvent` | [云同步](design/sync.md#前端契约)状态变更 |
 | sync-exit-notice | `SyncExitNotice` | 桌面退出前补同步 |
 | taskbar-media-control | previous / play_pause / next | Windows 任务栏、托盘和 macOS 菜单栏共用 `taskbar::send_media_control` |
 | global-shortcut | previous / play_pause / next / volume_up / volume_down | ShortcutBindings::entries，经 shortcuts.rs emit |
@@ -181,14 +163,6 @@ TrackSnapshotInput.durationSeconds 接受非负 JSON 整数，直接保留 u64 �
 本项目事件的 listen/emit/emitTo 使用精确载荷。框架 `tauri://`、`plugin:` 名称有独立边界；其它第三方名称需在 TauriExternalEventMap 中显式登记，默认载荷为 unknown。不得用这些重载掩盖业务事件载荷错误。
 
 DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护，不与 TauriEvent.payload 混用。
-
-## 当前限制
-
-- 不接入 ts-rs、specta、tauri-specta，不替换命令注册体系。
-- 类型项目继承 [`strict: true`](../scripts/typecheck/tsconfig.base.json)。诊断基线由 `npm run typecheck` 核对。
-- 金样是代表性形状验证，不是对所有合法值、范围及版本的证明；业务校验与错误契约守卫继续保留。
-- Node 的契约守卫不依赖安装 TypeScript；编译期用例由 npm run typecheck 检查。
-- 第三方事件及 Rust String 的业务枚举需手工维护。
 
 ## 播放页视频
 
@@ -228,7 +202,7 @@ DOM CustomEvent 的 detail 继续在 WindowEventMap/DocumentEventMap 中维护�
 | `get_yt_dlp_availability` | `YtDlpAvailability` | `yt-dlp-availability.json`。返回实际查找的 `path` 和 `available`，缺失时按[资源路径规则](storage.md#windows-安装版与免安装版)提示 |
 | `delete_ai_key` | `AiConfigView` | 仅清除已保存的 Key |
 | `get_lyrics_by_id` | `Lyrics` | 纯文本以 plainText 返回，hasLyric 为 true 且 lines 为空。同步歌词保留 lrc、trans、hasLyric 和 lines（time 为秒，可含 translation、words）；`lyrics.json` |
-| `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options，传本地曲名、分 P、秒数、来源和 AI 偏好。播放页未打开时静默匹配，`autoAi` 和 `useAi` 都关闭。展开时复用首轮结果，按设置决定是否补查。可选 recommendation 携带同 BV 推荐标题和已知歌手，禁止用上传者补歌手。手动绑定和缓存的已确认身份优先。推荐与 AI 提取仅用于检索。自动选择按歌名、歌手、版本、时长及实际时间轴筛选，在与最近有效时长差相距 3 秒内择优，优先逐字与翻译。score 仅用于手选列表排序。两个来源同时查，先得到有把握的结果就返回；标题没有歌手时，一个来源里同名的至少两条而且都是同一位歌手才算有把握，否则等另一个来源。每个来源可以连着发 3 个请求，长期平均仍是每 1.1 秒一个，遇到 412、429 立即停。没等完所有来源时 more 为 true（没有时省略），前端可带 `options.more=true` 在后台再查一次：等所有来源查完，质量更高才更换自动绑定，发现同名歧义无法排除时撤回刚才的自动绑定并返回 candidates，自动 AI 也只在这一次运行。none 无结果，plain 仅无时间轴，error 来源故障，blocked 风控停止，candidates 可手选或由字幕核对，skip 主动跳过，untimed 歌名、歌手和版本都对得上但时长缺失或差得多，带回歌词，不保存绑定，显示规则见[歌词匹配结果](#歌词匹配结果)，auto 自动绑定，bound 已有绑定。force 绕过候选否决和未命中缓存。matchInfo 与样例见[歌词匹配结果](#歌词匹配结果) |
+| `resolve_lyrics` | `ResolveOutcome` | 与 search_lyrics_songs 共用 options。手动绑定和缓存的已确认身份优先，推荐与 AI 提取只用于检索，禁止用上传者补歌手。两个来源同时查，先得到有把握的结果就返回；标题没有歌手时，一个来源里同名的至少两条而且都是同一位歌手才算有把握。每个来源可以连发 3 个请求，长期平均每 1.1 秒一个，遇到 412、429 立即停。`more` 为 true 表示没等完所有来源，前端可带 `options.more=true` 在后台再查一次：质量更高才更换自动绑定，发现无法排除的同名歧义就撤回。status：auto 自动绑定，bound 已有绑定，untimed 只差时长，candidates 待手选或核对，plain 无时间轴，none 无结果，skip 主动跳过，error 来源故障，blocked 风控停止。force 绕过候选否决和未命中缓存。matchInfo 见[歌词匹配结果](#歌词匹配结果) |
 | `verify_lyrics_candidate` | `boolean` | 用已取的字幕核对一条候选。时间轴校准通过、至少 5 处匹配且歌词覆盖率达到 35% 才记成自动匹配（`source` 为 `subtitle`）。用户手选过、锁定或手动校准过、已排除的候选均不改。命令本身不联网，无需额外 fixture |
 | `reject_lyrics_candidates` | `null` | 按 bvid、cid 记录本次展示的 songIds |
 | `export_data` | `string 或 null` | 电脑返回备份路径，安卓返回所选文件的显示名，取消为 null |

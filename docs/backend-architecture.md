@@ -1,8 +1,8 @@
 # 后端架构
 
-桌面主窗隐藏启动，前端没有直接显示窗口的权限。`main_window.rs` 的 `main_window_ready` 和 5 秒超时回调共用 `ReadyGate`。窗口显示并获得焦点后，重复的就绪或超时信号不再改变窗口状态。
+桌面主窗隐藏启动，前端没有直接显示窗口的权限。`main_window_ready` 和 5 秒超时共用 `ReadyGate`，窗口显示过一次后，重复的信号不再起作用。
 
-启动错误写stderr、现有前端诊断（可用时）及startup-errors.log。只写固定启动原因；未知窗口/路径错误详情用ai::safe_error整段脱敏，不读取API Key配置。head不传ErrorEvent或error对象，只记失败标志。日志每次写入覆盖旧记录，消息最多1024字符（UTF-8加时间不超过4128字节）。开发版写在 .local-data/，NSIS 安装版写在[资料目录](storage.md#windows-安装版与免安装版)，其他桌面正式版写在程序旁。startup-errors.* 已忽略。日志写入失败也不阻止watchdog显示窗口，失败详情同样脱敏。
+启动错误写 stderr 和 `startup-errors.log`（覆盖写，不追加），只记固定的启动原因，未知详情整段脱敏。写日志失败不阻止窗口显示。
 
 桌面 `run` 安装 panic hook 后立即由 `single_instance.rs` 取得[资料目录锁](storage.md#全局锁与令牌)，再初始化代理、日志、cookie 和资料恢复。重复启动只通知原进程并退出。原进程若尚未完成 `ReadyGate`，由正常启动流程显示窗口。就绪后由 `main_window::wake` 恢复、显示并聚焦主窗，按 `exit_mini_player` 收起小窗。macOS 的重新打开事件也走这条路径。
 
@@ -115,59 +115,30 @@ CSP 写在 `tauri.conf.json`，只对正式构建生效，开发页面由 Vite �
 
 ## 组合与依赖
 
-`src-tauri/src/lib.rs` 的 `run` 是组合根，`main.rs` 只调用它，安卓由系统加载动态库后进入同一个 `run`：创建共享客户端和 `AppState`，完成初始化并注册 Tauri 命令。桌面启动时绑定音频回环代理，安卓只在需要画面时启动视频代理。播放命令按 `resolve::prepare_audio` / `resolve::cancel_prepare_audio` 等子模块路径注册；debug 本地流命令仍仅在 `debug_assertions` 下注册。去注释扫描器、错误契约测试和 `contract_tests` 模块声明位于 `src-tauri/src/lib.rs`。
+`src-tauri/src/lib.rs` 的 `run` 是组合根：创建共享客户端和 `AppState`，完成初始化并注册命令。`main.rs` 只调用它，安卓由系统加载动态库后进入同一个 `run`。根目录的 `src/lib.rs` 是核心库，放 yt-dlp 解析、取消和资源路径。
 
-| 模块 | 职责与直接依赖 |
-| --- | --- |
-| proxy.rs | Axum 流代理与 StreamEntry / StreamLocation；远程域名白名单、Referer、Range 和响应头透传；本地缓存文件的字节范围；token TTL 与诊断。 |
-| ytdlp_adapter.rs | 用 spawn_blocking 适配核心库的可取消、可选分P解析；保持取消错误及原日志文本，不下载整首音频。 |
-| resolve.rs | prepare / cancel 命令、ResolveCoordinator、AudioResponse、debug 本地流注册；依赖 state、audio_cache、guest_playurl、proxy、ytdlp_adapter。 |
-| guest_playurl.rs | 同一客户端的游客身份、WBI 缓存、视频/分P信息与音频直链解析和探测；输出核心库 StreamAudioInfo。 |
-| video.rs | 播放页视频的取地址和释放。复用游客身份、签名、线路探测和代理，令牌表独立，和音频的请求、取消互不影响；代理路由 `/video/{token}` 把类型改成 video/mp4。 |
-| danmaku.rs | 弹幕读取。独立客户端，游客身份，只请求一次；解压和解析 XML，只留普通弹幕的纯文本。 |
-| wbi.rs | 共用 WBI key 获取与参数签名；guest 与 search 复用算法。 |
-| search.rs、account/search.rs | 搜索请求、按身份隔离的原始结果缓存与受限状态；游客沿用共用客户端，账号搜索走账号会话。规则见[搜索状态](design/search-state.md)。 |
-| state.rs | AppState 和 auto / guest / yt-dlp 运行时模式；保存共享游客客户端与解析协调器。 |
-| src/lib.rs | Cargo workspace 核心库：yt-dlp 音频直链解析、取消、既有资源路径策略。遗留 download_bilibili_audio 不是真实播放入口。 |
+## 桌面取流
 
-桌面取流由 `resolve` 调用 `guest_playurl`、`ytdlp_adapter`、`audio_cache` 和 `proxy`。`run` 安装代理的本地路由。代理在线透传远程流，不回退为先下载再播放。向 B 站音频 CDN 请求必须携带 `Referer: https://www.bilibili.com`，直链在登记 token 前通过域名校验。
+`resolve.rs` 的 `prepare_audio` 依次尝试缓存、游客取流（`guest_playurl.rs`）和 yt-dlp（`ytdlp_adapter.rs`），成功后在 `proxy.rs` 登记 token，由本机代理透传。规则：
 
-## prepare 入口与可注入测试边界
+- 在线透传远程流并支持 Range，**不得改成先下载再播放**。请求 B 站音频 CDN 必须带 `Referer: https://www.bilibili.com`，直链登记前先校验域名。
+- 取流方式存在 `localStorage` 的 `bilibili-music.stream-source`。`guest` 模式失败直接返回；`auto` 只在游客真实失败、任务仍有效时回退 yt-dlp。没有 yt-dlp，或游客侧是断网、受限而 yt-dlp 也跑不了时，返回游客侧的原因。
+- 新的 prepare 取消旧任务。登记 token 前后各核对一次任务身份，旧请求不得登记，结束时只清除自己的 id。
+- 探测最多读 4096 字节。HTML 或普通 JSON 换下一条线路，明确的验证挑战停止取流。
+- 断网、接口 5xx、空响应、签名刷新后仍被拒绝和受限都算环境故障（`playback-policy.ts` 的 `environmentFailure`），保留歌曲和断点，不计入连续失败。下架、无权限等按失败处理。音源加载不了时先重新取流一次再判断。
+- yt-dlp 单次最多 90 秒，取消或超时结束整个进程树。缓存文件长度和索引不符按未命中处理。
+- 代理里缺失的 token 返回 404，过期返回 410，有效期一小时。上游每次等数据最多 15 秒，整个响应不限时，下游暂停读取时不计时。
+- 离线切歌失败后，播放栏和迷你窗仍以等待重试的曲目为准。重新取流期间以用户最后一次播放或暂停为准，换源自身的暂停事件不算。
 
-`prepare_audio` 只准备参数并调用内部 `prepare_audio_with_dependencies`，生产传 `RealPrepareDependencies`。私有 `PrepareDependencies` 只替代缓存查找、游客 resolve 与 yt-dlp 适配调用；真实实现直接转发既有函数。内部入口及依赖定义留在 resolve，不为测试扩大外部可见性。
-
-缓存命中登记本地 token；缓存条目损坏回退取流。guest 模式游客失败直接返回错误；auto 仅在游客真实失败且 job 仍当前、未取消时回退 yt-dlp；没有 yt-dlp 时返回游客侧的失败原因；游客侧是断网或受限、yt-dlp 又无法运行时同样返回游客侧原因。
-
-前端 `playback-policy.ts` 的 `environmentFailure` 对断网、接口 5xx、空体或无效 JSON、刷新签名后仍被拒绝以及 412、429、验证码等受限响应保留歌曲和断点，不计入连续失败。普通 CDN 业务错误、下架、无权限等仍按原规则处理。探测最多读取 4096 字节，HTML 或普通 JSON 换下一条线路，明确的验证挑战停止取流。音源无法加载时先重新取流一次再判断。取流方式存于 `localStorage` 的 `bilibili-music.stream-source`，启动时恢复，缺少 yt-dlp 时临时改用游客，保存值不变。
-
-离线切歌失败后，播放栏和迷你窗使用等待重试的曲目。缺少分 P 列表时将已知 CID 同时用于取流与缓存。回退到同一视频的历史分 P 时清除旧断点。重新取流和等待新源元数据期间，以用户最后一次播放或暂停操作为准，换源自身的暂停事件不改变续播意图。旧源播放请求被切歌中断时不会覆盖新歌提示。
-
-yt-dlp 单次最多运行 90 秒，取消或超时会结束进程树，不等待残留子进程关闭输出管道。缓存文件长度与索引不符时按未命中处理。每次 prepare 开始替换并取消旧任务；在 streams 写锁前、后分别核验身份，旧请求不得登记 token；finish 只清除对应 id，不清除新任务。
-
-两处 `#[cfg(test)]` 钩子在缓存/远程登记路径的首轮 job 核验之后、streams 写锁之前调用 `before_streams_lock`；非测试构建不存在。测试用假依赖及通道闸门控制替换/取消交错，不用 sleep。
-
-resolve 内的测试覆盖缓存命中与损坏、guest/auto 分流、取消/非当前时不 fallback、CDN 拒绝不登记 token、两轮身份核验间替换、旧 finish 不清除新 job。允许的 CDN fixture 只作为字符串校验与登记断言，不发请求或解析 DNS；真实字节传输测试仅用本机回环假上游与临时目录。
+`PrepareDependencies` 是测试用的替身接口，只替换缓存查找、游客取流和 yt-dlp。取消和替换的交错用通道闸门构造，不用 sleep。真实 WebView 的错误码，以及暂停超过一小时后的恢复，仍要手测。
 
 ## 推荐请求预算
 
-`ai.rs` 保留 AI 配置、HTTP 鉴权、响应提取与推荐提示词；`ai/protocol.rs` 保留三种 API 的消息/token 结构，按内部请求用途选择可选思考参数。仅推荐调用对已验证的“服务商主机 + 模型”关闭思考：阿里云 qwen3.8-27b 的 Chat 使用 enable_thinking=false，DeepSeek 官方 deepseek-flash 的 Chat 使用 thinking.type=disabled；两家的 Responses 使用 reasoning.effort=none，Anthropic 使用 thinking.type=disabled。未知组合和连接测试保持原请求参数，不从模型名猜测网关能力，不改变已保存配置或自动改写 Base URL。测试和保存共用域名检查：已有 Key 且未填新 Key 时，只允许沿用原主机。连接测试与推荐只跟随同源重定向。
+`ai/recommendation.rs` 编排 AI 推荐，`ai.rs` 管配置和鉴权，`ai/protocol.rs` 管三种接口规范的消息结构。
 
-`ai/recommendation.rs` 是推荐编排入口，开始时建立 75 秒绝对截止时间，包含口味和配置读取。意图、全部候选搜索、重排阶段分别最多 20、30、20 秒，均受总剩余时间约束。配置在同一任务内只读一次。搜索复用 SearchClient、游客身份和 WBI，最多五个关键词，各取全站第一页。无口味记录也没有本次描述时，只从已缓存的音乐热门和新歌交错选取最多 12 首，不请求模型或搜索。
-
-默认请模型给出三个口味词、一个相邻风格的陌生歌手和一个大众热门词。有本次描述时，所有词都服从描述。每页先按[发现音乐的规则](design/discover-dashboard.md#推荐来源)筛选并按相关性排序，各页轮流取一条，排除[已有歌曲](design/discover-dashboard.md#去重)和重复录音，最多三十条。进程内记住最近推荐的 100 个 BV，重启沿用上次保存的一批。先用未推荐过的候选，全用完再优先回用最早出现的。部分搜索超时保留已得到的候选。
-
-模型看到 BV、标题、UP 主和时长，只接受候选内的有效 BV 并去重。默认每六首尽量给相邻风格和大众热门各留一席，模型少选时按本地相关性补到十二首，候选不足就少给。有本次描述且模型选出了有效结果时，只取模型所选，不插入探索。重排失败、无效、超时或没有剩余预算时沿用筛过的候选。无有效关键词或搜索候选返回错误，不覆盖旧缓存。
-
-所有等待都在当前 future 内由 timeout_at 截止，超时丢弃实际 HTTP/检索 future，不 spawn 后台重排；HTTP timeout 同时覆盖响应体读取。成功后仍由 discovery command 保存非空推荐，参数、Vec<SearchVideo> 返回与缓存格式不变。同步文件系统阻塞不能由异步计时器强行中止；本地丢弃 future 也不保证服务商取消生成/计费。新推荐日志仅记录阶段、结果、耗时和数量，推荐错误不回显服务端正文。
-
-前端保留 95 秒最终兜底，推荐有独立请求版本与 busy 防重入；迟到结果不影响重试，失败恢复旧列表。超时/网络错误在首页提示，只有配置/鉴权等错误提供设置入口。复用现有列表投影，不更改播放队列或播放请求版本。
-
-本地测试的 Dependencies 仅替换意图/搜索/重排外部调用，共用真实编排、deadline、候选校验和降级代码；覆盖剩余总预算、部分搜索超时、重排挂起与 future 丢弃。协议测试覆盖六种已验证组合及未知主机/模型；回环 HTTP 测试覆盖三协议关键词解析、截断、错误正文保密和响应体超时。自动测试不读取真实 AI 配置或调用外网业务服务。
-
-## 播放契约和验证
-
-AudioResponse 序列化契约仍由原 JSON fixture 校验，字段命名保持 camelCase。跨模块只开放实际需要的 pub(crate) 项；I/O 和 command 契约守卫扫描实际子模块路径，不通过搬迁绕过规则。
-
-proxy 的缺失 token 返回空体 404，过期返回空体 410，会话 TTL 为一小时。远程上游每次等待数据最多 15 秒，读到数据重新计时，暂停读取时不计时，整个响应不限时。上游断流后由媒体错误触发已有恢复流程。回环测试与模拟媒体事件分别验证两层，真实 WebView 的错误码和暂停超过 TTL 后的断点恢复仍需手测。
-
-验收范围见 [AGENTS](../AGENTS.md#ci-分档)。测试不访问外网、不启动真实 yt-dlp；真实平台媒体与 IPC 行为仍需手测。
+- 整个任务最多 75 秒，意图、搜索、重排分别最多 20、30、20 秒，都受剩余时间约束。超时就丢弃请求，不在后台继续。前端另有 95 秒兜底。
+- 最多五个关键词，默认是三个口味词、一个相邻风格的陌生歌手、一个大众热门词；有本次描述时全部服从描述。各取全站第一页，按[发现音乐的规则](design/discover-dashboard.md#推荐来源)筛选，轮流取到最多三十条，排除[已有歌曲](design/discover-dashboard.md#去重)和最近推荐过的。
+- 模型只能从候选里选，最多十二首。默认每六首给相邻风格和大众热门各留一席，少选时本地补足；有描述时只取模型所选。重排失败、无效或超时，沿用筛过的候选。
+- 没有候选或搜索失败时返回错误，不覆盖上次结果。没有口味记录也没有描述时，直接从缓存的热门和新歌里选，不请求模型。
+- 只对验证过的「服务商主机 + 模型」关闭思考，其余组合不猜。连接测试和推荐只跟随同源重定向；已有 Key 又没填新 Key 时，只允许沿用原主机。
+- 日志只记阶段、结果、耗时和数量，不回显服务端正文。自动测试不读真实配置，不请求外网。

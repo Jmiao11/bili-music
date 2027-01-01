@@ -1,104 +1,60 @@
 # 前端架构
 
-两个窗口的界面全部由 Vue 渲染。主窗口为单一 Vue 组件树，Rust 保持取流、代理、持久化与系统窗口职责。迷你窗由独立的 `ui/mini.ts` 模块入口与 `ui/mini/components/MiniApp.vue` 根组件同步渲染，主窗侧宿主发布契约保持。长期约束见 [AGENTS](../AGENTS.md)，功能定位见 [改功能指南](where-to-change.md)。
+主窗和迷你窗都由 Vue 渲染，各是一棵独立的组件树。本文讲分层、同步边界、原生端口的例外和守卫；要找某个功能的入口，看[改功能指南](where-to-change.md)。
 
-## 目录约定
+## 目录
 
-HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.css`、`mini.css` 留在 `ui/` 根目录，不改变HTML及构建产物路径。启动/外壳与跨页接线在 `ui/app/`，组合store在 `ui/store/`，平台和DOM/草稿端口在 `ui/platform/`，迷你窗宿主在 `ui/mini/`。新功能放 `ui/features/<功能>/`，同域state、控制器、投影与组件相邻；跨功能共用放 `ui/shared/` 或独立功能目录（曲目行在 `ui/features/tracks/`）。功能内部默认平铺，文件较多再设 `components/`；不引入路径别名。`store/app-state.ts`仍是原有组合工厂，`app/root-controls.ts`与`app/root-modals.ts`因跨功能接线留在app，不为目录拆实现。
+- `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.css`、`mini.css` 留在 `ui/` 根目录，路径不变。
+- `app/` 是启动、外壳和跨页接线，`store/` 是组合 store，`platform/` 是平台和 DOM 端口，`mini/` 是迷你窗及其主窗侧宿主。
+- 新功能放 `features/<功能>/`，state、控制器、投影和组件相邻；跨功能共用放 `shared/`。不用路径别名。
 
 ## 启动与同步边界
 
-启动时主题、音量和背景滑块通过 `readSettingsPreference` 读取。本地存储受限时沿用默认值，主窗按原顺序完成同步初始化后只发一次 ready。迷你窗在读写时才访问 `window.localStorage`，即使属性本身不可用，也能按默认位置、尺寸和歌词开关完成握手。
-
-`index.html` 中的 audio 在 `#app` 外。`app.ts` 第一个静态导入是 `app/root-mount.ts`：启动适配先应用平台与侧栏宽度，组合模块创建唯一 store、立即安装根订阅、读取快照，用公开 `render(h(App, props), host)` 完成首屏；之后其他控制器才求值；读取/事件节点由组件类型化ref回传到 platform/main-window-refs.ts。业务订阅不能抢在根订阅之前，尤其不能在嵌套提交后让外层旧快照成为最后一帧。
-
-每次提交都同步走根投影，组件收到完整只读快照中的切片、稳定显示模型与稳定转交回调。业务回调在原控制器阶段安装，提前存在的组件事件不会提前开展业务。主入口直接调用首页的 `getApplicationStore()`，保持首次订阅与首投影时机。首页根据 Key 状态投影推荐或发现音乐的两个数据源。主路径无 nextTick/watch/RAF 合批；RAF 只用于原有动画、焦点阶段、主题同步及音量过渡等平台行为。
-
-根渲染按引用缓存列表、播放控件、页面/设置及浮层模型。TrackRow 复用行模型和回调；纯进度不触及列表/行，高亮只改旧、新行，收藏只改对应行。数据/来源替换允许全量更新。root-shell、application-store 与真实 DOM 测试保护同步性、最先订阅、节点身份和未绑定草稿。
+- `app.ts` 的第一个静态导入是 `app/root-mount.ts`：应用平台样式和侧栏宽度，创建唯一 store，**立即安装根订阅**，用 `render(h(App, props), host)` 完成首屏，之后其他控制器才求值。业务订阅不能抢在根订阅前面，否则嵌套提交后外层旧快照会成为最后一帧。
+- 每次提交同步走根投影，不用 nextTick、watch 或 RAF 合批。RAF 只用于动画、焦点阶段、主题同步和音量过渡。
+- 根渲染按引用缓存列表、播放控件、页面和浮层模型。播放进度不触及列表，高亮只改新旧两行，收藏只改对应行。
+- 同步初始化完成后只发一次 ready，不等异步业务。`audio` 唯一，放在 `#app` 外。
+- 本地存储受限时，偏好读取返回默认值，启动照常完成。
 
 ## 各层职责
 
-| 层 | 所有权 |
-|---|---|
-| application-store / app-state / 各领域 state | 一个应用store、不可变提交、只读快照与领域actions；无DOM/IPC/平台时钟 |
-| root-mount、root-controls/settings/playback/lists/modals | 同步纯显示投影、稳定回调转交及既有显示版本缓存；不新建业务状态机 |
-| App→AppShell→子组件 | 外壳、列表、播放/歌词、页面控件、设置、分P与资料库内容；仅props/回调，独占动态绑定 |
-| home/search/library-ui/video-pages/appearance/lyrics 等控制器 | 事件、请求/版本协调、输入端口、focus/几何/scroll/RAF/transitionend、系统及媒体副作用 |
-| media-adapter、settings-adapter、runtime-api、mini host | 媒体、偏好与平台/IPC边界；audio写入只经已有适配器/命令 |
-| Rust / 核心库 | 既有游客/WBI/yt-dlp、取消与代理、持久化、快捷键/窗口、watchdog；没有被前端收口重写 |
+| 层 | 负责 | 不做 |
+| --- | --- | --- |
+| store 和各 `*-state.ts` | 不可变提交、只读快照、领域 actions | 不碰 DOM、IPC、平台时钟 |
+| 根投影（`app/root-*.ts`、`shell-projection.ts`） | 把快照变成稳定的显示模型和回调 | 不另建业务状态 |
+| 组件 | 用 props 和回调显示内容，独占写入自己的节点 | 不访问 store、actions、invoke、window |
+| 控制器（`home.ts`、`search.ts`、`library-ui.ts`、`appearance.ts` 等） | 事件、请求和版本、焦点、测量、滚动、媒体副作用 | 不写界面内容 |
+| 适配器（`media-adapter`、`settings-adapter`、`runtime-api`） | 媒体、偏好和 IPC 边界。`audio` 只从这里写 | |
 
-组件不自行访问 store/actions/invoke/window。非受控字段只在显式版本写值时更新，普通根提交不覆盖草稿。API Key 不进入模型、快照或props；输入值仅由控制器临时读取/清空。LibraryModalBody 的输入ref/同步名称更新保留，焦点仍由控制器执行。
+输入草稿是非受控的：组件只在显式版本变化时写入值，普通提交不覆盖草稿。API Key 不进入模型、快照或 props，只由控制器临时读取和清空。
 
 ## 浮层及原生部分
 
-资料库读取失败时保留最近一次成功的列表和索引，喜欢和删除仍只提交单项命令。重读期间已更新的集合不被旧结果覆盖。歌单弹窗的异步回调按会话版本更新界面，旧请求完成时不能关闭新弹窗。
+- 浮层外壳常驻，内容由 modal 或 session 决定。关闭保留内容，重新打开才替换。异步回调按会话版本更新，旧请求不能关掉新弹窗。
+- 资料库读取失败时保留上次成功的列表；重读期间已更新的集合不被旧结果覆盖。新建歌单后，只认本次请求前没有、且名称一致的歌单，认不出就提示失败，不继续加歌。
+- 分 P 列表整批替换。根在 patch 前记下焦点是否在旧行上，patch 后同步移到关闭按钮。
+- 设置、沉浸页和歌词隐藏时继续投影，打开和关闭的阶段由控制器掌握，没有用 Vue Transition。
+- `app/shell-stages.ts` 只存动画阶段、侧栏几何和最大化状态，通过 `presentation-refresh.ts` 请求同步投影，不是第二个业务 store。
+- 操作菜单统一用 `DsMenu`（Reka UI）：按钮触发以按钮为锚点，右键以指针为锚点。状态里只存是否打开，不存坐标。
+- `<html data-window-hidden>` 来自主窗最小化和迷你窗开关。WebView2 在这两种情况下 `document.hidden` 仍为 false，持续动画和逐帧任务要看这个标志。
+- 背景图由命令返回 data URL，`settings-adapter.ts` 转成 Blob 地址，先解码再替换，随后释放旧地址。动态背景和封面取色见[动态背景](ui-spec.md#动态背景)。
 
-创建歌单后，在返回列表中只识别本次请求前没有、且名称与提交值一致的歌单。同名时选创建时间最新的一个。无法确认时提示失败，不执行后续加入操作。
+### 长列表
 
-- PagesList 与 LibraryModalBody 已由 AppShell 的 VNode 子树生成，不再创建独立 renderer 或同步区域。外壳始终存在；内容由实际 modal/session 决定。generic 资料库内容序列化为空；关闭保留既有内容，重新打开才按 session.version 替换。同session输入与primary复用，忙态同步。
-- 分P的 modal 投影变化生成新key，整批行替换。根在patch前记录焦点是否落在旧行或恢复按钮上，patch后同步转移到关闭按钮；首次打开的RAF仍由原控制器选择当前行/首行/关闭按钮。
-- 设置、沉浸页和歌词隐藏时继续投影。打开/关闭的hidden、is-open、aria-hidden、RAF、transitionend、焦点与返回焦点保持，未用Vue Transition改变阶段。
-- audio唯一且在宿主外；原生播放恢复capture监听、媒体身份保护、系统命令仍走commands/adapter。bindTrackActivation保留给现有特征测试，真实行使用生命周期会话，保证计时器、observer、拖拽与ref释放。
-- 页面文案、导航与外壳由 app/shell-projection.ts 根据现有快照投影。app/shell-stages.ts 只保留动画阶段、侧栏几何和系统最大化的显示值，不建立第二个业务store。控制器保留原RAF/transitionend/焦点时序，通过 presentation-refresh.ts 请求公开render同步投影本地阶段。
-- 主窗键盘与指针的轮廓样式由文档根 `data-pointer-focus` 切换。首次键盘输入后才注册指针监听，监听只更新 CSS 标记。
-- 动态背景由 features/settings/components/DynamicBackground.vue 显示双层位图，切歌时进行500ms交叉淡化。资料库吸顶栏复用主窗位图。dynamic-background.ts 的 `renderCoverField` 把封面缩成 36×23 网格，在 OKLab 里算出适合文字的底图，再放大成位图。动态主题的主界面（`main`）和沉浸页（`dynamic`）共用[同一套算法](ui-spec.md#动态背景)，只是位图大小不同；其他主题的沉浸页和动态主题的全屏视频用 `light`、`dark`。
-- 资料库吸顶栏使用 DynamicBackground.vue 的 sticky 包装提供视口对齐的背景。支持 CSS scroll-state 时只在吸顶状态显示背板及分隔线；不支持时始终覆盖同位背景，分隔线隐藏。布局及显示均由 Vue 和 CSS 负责。
-- appearance-status只有SettingsPanel写入；shell投影按原settings文本实际变化与后续purgeStatus写入的先后保留可见值。重复相同外观文案不覆盖后来出现的清理结果，这与旧实现一致。
-- 长列表所在视图隐藏时高度为 0，`virtual-window.ts` 保留原有范围，不得退回整表渲染。滚动期间按缓存的行高和列表起点计算范围，不写滚动位置。滚动区、列表或上方页头尺寸变化时重新测量。
-- 分 P 缓存按批一次写入 store。仅数量变化时，`projectRows` 按批次和 BV 更新对应行，同一视频出现多次也一起更新。隐藏的列表错过多批变化后，恢复时按最新快照重新投影。
-- `<html data-window-hidden>` 只由 `window-controls.ts` 写入，来源是主窗最小化和迷你窗开关；WebView2 在这两种情况下 `document.hidden` 仍为 false，持续动画和逐帧任务须看这个标志。
-- 分P请求忙态与观察器data标记由pages-ui-state.ts保存节点关联的本地显示值，再进入稳定行props；每次仅受影响行变化。相关测试挂载真实的 `TrackRow`。
+- 列表所在视图隐藏时高度为 0，`virtual-window.ts` 保留原有范围，不得退回整表渲染。滚动期间只用缓存的行高计算，不写滚动位置；滚动区或上方页头变化时重新测量。
+- 分 P 缓存按批一次写入，只更新对应的行；隐藏的列表错过多批后，恢复时按最新快照重新投影。
 
-### 原生端口与精确例外
+### 原生端口与例外
 
-主窗的 `audio` 在 Vue 宿主外。其余节点由组件通过 [`main-window-refs.ts`](../ui/platform/main-window-refs.ts) 回传，只供事件、测量和焦点操作使用。
+主窗节点通过 [`main-window-refs.ts`](../ui/platform/main-window-refs.ts) 回传，只供事件、测量和焦点使用，每个端口都要有这类理由。控制器允许保留的原生写入只有这些：
 
-| ref端口 | 保留理由 |
-|---|---|
-| `queueButton` | 队列入口 ref，仅关闭后 focus；click 由 PlaybackBar 的 Vue handler 安装 |
-| `queueDrawer` | 常驻壳 ref，仅 transitionend 目标核验；关闭阶段由 Vue 投影 |
-| `queueDrawerList` | 列表容器 ref，只查询 aria-current 子节点并由控制器 scrollIntoView 居中 |
-| `queueDrawerClose` | 关闭按钮 ref，打开抽屉或清空后 focus |
-| `queueDrawerClear`、`queueDrawerConfirm` | 清空入口及确认浮层 ref，仅用于焦点返回和确认内键盘焦点约束 |
-| `searchResults` | 分页滚动几何与原生scroll监听 |
-| `homeRankingError` | 推荐首页原生重试事件接线，切换首页模式后重新挂载时恢复接线 |
-| `homeViewport` | 首页控制器进入栏目或频道详情前读取首页滚动位置，进入详情时滚到顶部，返回时恢复位置 |
-| `homeFeedBack`、`homeFeedCardOpen`、`channelOpen`、`channelPreview` | 打开栏目或音乐频道详情后聚焦返回按钮，返回首页后聚焦原栏目或频道入口；`channelPreview` 只读用于视口相交按需加载默认音乐频道 |
-| `refreshRankingButton` | 显式刷新监听 |
-| `homeHintInput` | 非受控草稿存在性降级；值经组件读写端口 |
-| `homeHintApply` | Enter转发原生click，保留事件顺序 |
-| `playbackBarNode` | ResizeObserver 的测量目标 |
-| `playerQualityButton`、`immersiveQualityButton` | 播放栏和沉浸页的音质菜单锚点与焦点恢复 |
-| `playerPagesButton` | 打开分P的opener与返回焦点 |
-| `resumePlayPauseButton` | capture恢复拦截、提示中心几何 |
-| `favoritesList` | 收藏列表宿主身份与拖拽会话 |
-| `playlistsList` | 目录宿主身份与拖拽会话 |
-| `playlistTracks` | 歌单曲目宿主身份与拖拽会话 |
-| `libraryModal` | 外壳事件、contains与焦点边界 |
-| `closeLibraryModalButton` | 关闭事件接线 |
-| `libraryModalBody` | 输入/primary焦点与select目标查询 |
-| `pagesModal` | 外壳事件、contains与焦点边界 |
-| `pagesModalRestoreAll` | 恢复全部事件与重绘焦点判定 |
-| `pagesModalList` | 当前/首行焦点及滚动目标 |
-| `pagesModalClose` | 关闭事件与重绘后焦点 |
+- `audio` 和 MediaSession；
+- `html`、`body` 上的 dataset、属性和 CSS 变量（平台、主题、强调色、背景、侧栏宽度、最大化）；
+- 系统窗口的拖动和缩放、指针捕获；
+- 焦点、几何读取、滚动位置和 observer；
+- 没有挂到页面上的 Image 和 canvas。
 
-顶栏即时搜索由 HeaderSearchPopover 的 bindDraft 回传输入框及写入端口，控制器负责焦点与显式清空、选词，结果重绘时保留输入法草稿。
-
-搜索、首页提示、歌词与Key草稿由组件安装read/write闭包，恢复/清空是组件自己的非受控字段写入，不发input、不经过store或props传值。SettingsPanel的字段directive仅在显式版本变化时写value/checked；普通根提交保持草稿。控制器没有input.value写入。
-
-| 允许保留的原生副作用 | 范围与理由 |
-|---|---|
-| 宿主外唯一audio、MediaSession | 原播放器及系统媒体接口；不得复制audio或监听 |
-| html/body的dataset、属性与CSS变量 | 平台、主题、强调色、背景、侧栏宽度、窗口最大化、启动标记；不写应用树节点 |
-| 原生窗口拖动/缩放、指针捕获 | 系统窗口行为，不属于组件界面投影 |
-| focus/select、几何读取、scrollTop/scrollTo/scrollIntoView、observer | 保留原焦点与歌词居中算法；节点由ref或ref容器的当前子节点查询取得，controller执行 |
-| 未挂载的Image/canvas | 封面采样与请求取消；不会进入Vue宿主，不是界面节点 |
-| 组件内部的非受控输入directive/ref闭包 | 组件是唯一写入方；不绑定Key到快照/props，不在控制器写DOM |
-
-控制器中剩余选择器只用于原有事件、焦点、测量和缺节点降级；不承担显示写入。守卫 scripts/vue/native-writes.ts 用TypeScript符号识别DOM/CSS写入，排除组件与两个根挂载适配器，例外按文件+完整表达式精确登记并拒绝失效登记。DOM写入别名同样被检查。
-
-文件夹封面的尺寸端口在 `ui/platform/cover-size.ts`。组件指令在挂载及更新后读取占位盒宽度和设备像素比，按档位请求缩略图。隐藏视图使用布局标称宽度，打开时复测。该端口只读，不注册尺寸监听。
-
+`scripts/vue/native-writes.ts` 用 TypeScript 符号识别 DOM 和 CSS 写入，例外按文件加完整表达式登记，失效的登记也会报错。
 
 ## 安卓播放
 
@@ -141,67 +97,27 @@ HTML直接引用的 `index.html`、`mini.html`、`app.ts`、`mini.ts`、`styles.
 
 `npm run preview:mobile` 用合成数据打开手机和平板预览，默认按触屏系统显示，也可以换成电脑窄窗口，代码在 `scripts/preview/`，不进构建产物。新增命令时，预览里没有准备的命令会报「预览里用不了这个功能」，需要时在 `mock.ts` 里补一条。
 
+## 迷你窗
+
+- `mini/window-controller.ts` 先渲染首帧，再读取测量和焦点端口，之后才发就绪。收到 `mini-player-state` 和本地展开都同步 render。
+- 组件独占标题、封面、按钮和提示；文档根上的变量由窗口控制器写入。原生拖动、测量、IPC 和存储不进组件。
+- `window.localStorage` 在读写时才访问，即使不可用也能按默认值完成握手。
+- `vite.config.ts` 构建主入口，`scripts/vite/mini-bundle.ts` 单独构建迷你窗。两份产物各自内联 Vue，不共享 chunk。
+
 ## 测试结构与守卫
 
-安装前用 Node 自带runner，依赖限内置/本地模块；安装后用精确登记的 `.dom.ts`，Vite编译实际App/SFC并由jsdom执行。`.test.ts`不能重复登记到DOM组。类型项目为主窗vue-tsc、mini vue-tsc / node tsc及SFC fixture，均零诊断；依赖精确锁定。
+- `tests/*.test.ts` 在安装依赖前就能跑，只能导入 Node 内置和本地模块。`tests/dom/*.dom.ts` 需要依赖，用 Vite 编译真实界面后在 jsdom 里执行。两类都按文件名自动发现，不用登记。
+- 界面构建由 `scripts/vue/application-bundle.ts` 统一处理：一轮测试里同一种构建只做一次，每个用例从头执行一遍代码，模块状态互不影响。夹具里会改变构建结果的开关必须写进 `variant`，否则不同构建会共用一份结果。
+- 挂载或重新渲染之后，用 `tests/dom/event-turn.ts` 等一轮再派发事件：Vue 会忽略和监听器同一毫秒的合成事件。
+- 类型检查覆盖 `ui/`、`scripts/` 和 `tests/` 的全部文件，零诊断。`tsconfig.node.json` 的 `exclude` 是还没改好的旧测试，只减不增。
 
-ESM 由 TypeScript、Vue 和 Vite 检查。局部函数单测的类型与模块擦除工具只用于保留行号。
+| 守住什么 | 在哪里 |
+| --- | --- |
+| 组件不直接访问 store 和平台、不引入运行时编译 | `scripts/vue/check.ts`、`scripts/vite/javascript-guard.ts` |
+| 命令契约、DOM id、ESM 源文件 | command-contract、`scripts/typecheck/dom-assertions.ts`、typescript-source-extensions |
+| state 模块纯净、写入归属 | state-architecture 和各领域 architecture 测试 |
+| 同步渲染、最先订阅、节点身份 | root-shell.dom、playback-tree.dom、tracks-vue.dom |
+| 产物和开发页面一致、启动顺序 | `npm run verify:dist`、real-module-startup.dom |
+| Key 和隐私 | settings-privacy.dom、Rust 备份与日志测试 |
 
-controller-context 用真实冻结store/actions与显式场景准备；保留的断言别名只读当前快照，没有业务调用/事件/Promise的进入退出回填，也不包装事件监听器或Promise。真实DOM测试直接挂App；控制器单元测试的原生输出端口复用实际纯投影，不能复制产品业务实现。
-
-`library-entry.ts` 只转换资料库条目。`collection` 切片保存快照、引用、刷新版本与回退状态，同一合集的在途请求由 actions 合并。整体播放保留合集父项，展开后播放使用普通 BV 列表，见[合集播放规则](design/collections.md#唯一队列与播放规则)。
-
-| 保留的保护 | 覆盖/反例 |
-|---|---|
-| 组件隔离、runtime-only与零eval | scripts/vue/check.ts内置反例；javascript-guard.ts内置AST反例 |
-| 类型、命令、DOM id、ESM源文件与测试分组 | typecheck、command-contract、dom-assertions、typescript-source及vue-toolchain测试 |
-| 不可变/纯状态/写入归属 | state-architecture及各领域architecture，含别名/集合/平台访问/时钟反例；真实store冻结测试 |
-| 同步渲染、最先订阅、audio宿主外 | application-store、root-shell.dom、playback-tree.dom及真实列表/浮层行为测试 |
-| G0、HTML精确比较、平台产物一致、开发入口 | verify:dist及其内置错误脚本/标签反例，real-module-startup来源与覆盖探针 |
-| 安全隐私与固化边界 | settings-privacy、备份/Rust日志隐私、media-volume-ownership、播放控制/请求/会话/mini宿主守卫 |
-
-G0 的当前基线由 [启动 fixture](../tests/fixtures/playback-startup-installation.json) 定义。`verify:dist` 和 `playback-startup-installation.dom.ts` 都将去掉调试栈的真实启动序列与同一 fixture 比较。基线变更审批与验收范围见 [AGENTS.md](../AGENTS.md#验收与审批)。
-
-列宽展示和设置初始化见[列宽规格](design/track-columns.md)。表头 ARIA 由 Vue 管理，拖动只投影文档根变量并刷新表头。
-
-## 迷你窗同步根与产物隔离
-
-`ui/mini.ts` 调用 `mini/window-controller.ts`；控制器先通过 `mini/root-mount.ts` 清理body静态占位并公开render首帧，再读取五个测量/焦点端口。每次mini-player-state到达及全文展开/关闭等本地变化都同步render，不依赖nextTick/watch/RAF合批。RAF仍只用于标题实际溢出测量与原有动画重启；命令处理函数在原先绑定阶段才生效。两个就绪通道都在首次渲染之后，位置恢复/移动持久化/卸载刷新和失败恢复沿用原控制器流程。
-
-迷你窗组件独占标题、封面、控制按钮、提示、滚动class/style的显示写权；documentElement上的主题和强调色变量仍由窗口控制器同步应用，保证原来的:root CSS与跨平台透明窗口不变。原生拖动、焦点、测量、IPC和存储不进入组件。`scripts/typecheck/check.ts` 对mini也使用官方vue-tsc，覆盖真实SFC。
-
-`vite.config.ts` 构建主入口，`scripts/vite/mini-bundle.ts` 独立构建 `mini.html` 和 `mini.ts` 并合入同一目录。两份产物各自内联 Vue，不允许静态或动态共享 chunk。`npm run verify:dist` 检查 HTML、双平台字节一致性、启动序列与 AST。
-
-### 迷你窗外观
-
-`mini-player-projection.ts` 通过原有快照同步主题、强调色和背景参数，不发送 Key 或播放地址。`MiniApp.vue` 使用 `CoverStrip.vue` 和 `cover-colors.ts` 按封面取色，不读取主窗背景图。`CoverStrip` 的 `v-sync` 保证插槽随每次渲染同步更新。字段与显示规则见[跨窗表面](ui-spec.md#主题参数与跨窗表面)。
-
-### 主窗背景图
-
-`settings-adapter.ts` 将命令返回的 data URL 转换为 Blob 地址，store 仅保留该地址和元数据。`settings-view.ts` 把外观状态交给 `dynamic-background.ts`，复用已解码的原图和 96px 离屏采样。触屏小图用 `toBlob` 异步编码。两种图都先解码再替换 CSS 地址，随后释放旧地址，迟到结果直接释放。恢复默认同时清除代表色、亮度滞回和区域前景。
-
-滑块的临时预览由设置组件按帧合并，按[界面规则](ui-spec.md#设置与浮层)提交最终值。仅拖动期间监听结束和离开事件，不新增启动监听。整窗方案和模式通过根节点 `imageScheme`、`imageMode` 投影，区域前景由 Vue 绑定，阈值见[背景图整窗方案](ui-spec.md#背景图整窗方案与低档适配)。
-
-### 浮层与列宽原生端口
-
-浮层用不透明底色，不测量几何，也不挂背景副本。交互式主题切换准备离屏图片/封面后同步提交，html 的 theme-switching 类只保留一次绘制，启动初态沿用同步入口。
-
-封面取色在 `cover-colors.ts`：对 320px 封面离屏采样一次，把播放栏、浮层和沉浸页要用的颜色写到文档根变量；迟到的结果丢弃，取不到时清空变量。写入点登记在 native-writes。
-
-`track-columns.ts` 读取所选固定列的实际宽度作为拖动起点，复用指针捕获、表头委托事件及拖动期间的 window 监听。松开后保存所选列，沿用既有偏好格式。标题和其他列的宽度由共享 CSS 模板计算。
-
-搜索页激活后绑定历史输入与关闭事件。再次点击当前搜索侧栏项时，由搜索控制器将结果容器的 `scrollTop` 置为 0，并同步分页滚动基准。
-
-操作菜单统一由 `DsMenu` 承接 Reka UI：按钮触发用 DropdownMenu 并以按钮元素为锚点，右键用 ContextMenu 并以指针坐标为锚点。定位、翻转、边界避让、键盘导航和外部点击由 Reka 处理。`DsMenu` 只负责打开时聚焦、关闭时同步归还焦点，以及触发位置随列表滚走时收起。`track-context-menu.ts` 与 `playbackDisplay.audioQualityMenu` 只保存打开状态，不保存坐标。音质菜单只调用既有音质设置 action，不进入播放/取流状态机。
-
-### 播放队列抽屉
-
-QueueDrawer/QueueDrawerRow 仅接稳定显示模型、回调、typed ref 与主题投影。queue-drawer-view 缓存 queue 引用、currentIndex 与本地阶段；同引用的纯进度提交跳过抽屉，父索引变化复用其他行模型。触屏队列关闭后只保留上次挂载的虚拟窗口，队列行或当前曲目改变时释放。展开状态只在行组件本地，子项只读。`app/main.ts` 接入队列跳转和移出操作。
-
-`queue-drawer.ts` 负责过渡阶段、焦点、滚动和打开期间的键盘事件。抽屉的操作、焦点与保存规则见[播放队列抽屉](design/queue-drawer.md)。
-
-### 基础控件端口
-
-设置和合集的下拉框由主窗共享的 DsSelect 渲染。它把只读选项和当前值传给 Reka Select，通过类型化回调提交选值。触发器和下拉项使用 Vue 公开 h 构造，随应用快照同步投影。列表由 SelectPortal 挂到 body，展开期间的定位、焦点和临时监听由 Reka 管理。设置页主题分段的方向键把事件交给外观控制器，由控制器移动焦点并调用既有主题切换入口。
-
-设置投影在 documentElement 写入 --ds-accent、--ds-ink、背景图区域用的 --ds-ink-light 及兼容的 --accent-r/g/b。根节点现有观察器同时观察 data-theme 和 data-image-scheme。迷你窗在原主题消息收到后从现有 RGB 字段识别预设，并按窗口当前亮暗方案写入根节点颜色。两窗的原生写入按完整表达式登记，迷你窗独立构建。
+**启动监听基线（G0）** 记在 [playback-startup-installation.json](../tests/fixtures/playback-startup-installation.json)，是启动时安装监听的完整顺序。它变化时，先核对播放、请求、`trackchange`、媒体监听、跨窗同步，以及 `taskbar-media-control`、`global-shortcut`、`mini-player-ready`、`mini-player-command` 是否照旧。照旧就更新基线，并在说明里写明条数和首个 `trackchange` 的索引；有变化要先和维护者确认。
