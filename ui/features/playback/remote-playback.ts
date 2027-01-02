@@ -6,11 +6,17 @@ import { readApplicationStore } from "../../store/application-store.ts";
 import { clearPlaybackNotice, showPlaybackNotice } from "./playback-notice.ts";
 
 let remoteOrder: Promise<unknown> = Promise.resolve();
+function send(command: CommandContract.RemotePlaybackCommand) {
+  // 一条一条送，点得再快顺序也不乱。
+  const result = remoteOrder.then(() => invoke("playback_remote", { command }));
+  remoteOrder = result.catch(error => { showPlaybackNotice(`播放服务没有响应：${error}`); });
+  return result;
+}
+
 /** 安卓把播放指令交给播放服务并返回 true，下一首由它决定，界面等它推回状态；电脑上返回 false，照常往下走。 */
 function remote(command: CommandContract.RemotePlaybackCommand): boolean {
   if (!isAndroid()) return false;
-  // 一条一条送，点得再快顺序也不乱。
-  remoteOrder = remoteOrder.then(() => invoke("playback_remote", { command })).catch(error => { showPlaybackNotice(`播放服务没有响应：${error}`); });
+  void send(command);
   return true;
 }
 
@@ -108,6 +114,18 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     });
   }
   let preferenceInputs: readonly unknown[] = [];
+  let pending: { text: string; command: CommandContract.RemotePlaybackCommand } | undefined;
+  let retryPreferences = false;
+  function configure(current: NonNullable<typeof pending>, retry: boolean) {
+    pending = current;
+    retryPreferences = false;
+    void send(current.command).then(() => {
+      sentPreferences = current.text;
+      if (pending === current) pending = undefined;
+    }, () => {
+      if (pending === current) retryPreferences = retry;
+    });
+  }
   function sendPreferences(): void {
     const { settings, library, account, playbackSettings: { loudnessMode: loudness } } = store.getState();
     const inputs = [library.disabledPages, settings.collection, settings.audioQuality, loudness, account.status === "expired"];
@@ -116,18 +134,17 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     const disabledPages = Object.fromEntries([...library.disabledPages].map(([bvid, cids]) => [bvid, [...cids]]));
     const command = { kind: "configure" as const, disabledPages, order: settings.collection.order, limit: settings.collection.limit, quality: settings.audioQuality, loudness, accountExpired: account.status === "expired" };
     const text = JSON.stringify(command);
-    if (text === sentPreferences) return;
-    sentPreferences = text;
-    remote(command);
+    if (text !== (pending?.text ?? sentPreferences)) configure({ text, command }, true);
   }
 
   function startPreferences() {
-    if (sentPreferences) return;
+    if (preferenceInputs.length) return;
     store.subscribe(sendPreferences);
     sendPreferences();
   }
   await window.__TAURI__.event.listen("playback-remote", ({ payload }) => {
     startPreferences();
+    if (retryPreferences && pending) configure(pending, false);
     receive(payload);
   });
   try { await invoke("playback_watch"); }
