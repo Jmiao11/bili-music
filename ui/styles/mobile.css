@@ -358,6 +358,7 @@ html:root {
 #view-search:has(.header-discover-search--open) :is(.search-idle, .search-results-panel, .ds-page-head-copy) { display: none; }
 #app #header-search-panel {
   position: absolute;
+  grid-template-columns: minmax(0, 1fr);
   /* 只到播放条上沿，键盘收起后底部标签照样能点。 */
   inset: calc(var(--page-top) + 46px + var(--ds-space-2)) 0 var(--player-height);
   width: auto;
@@ -443,7 +444,10 @@ html:root {
 /* 进场动画要排除退场的副本：这里的选择器比退场的更具体，不排除的话，关上后菜单会重新滑进来再消失。 */
 @media (prefers-reduced-motion: no-preference) {
   [data-reka-popper-content-wrapper]:not(.is-leaving):has(> :is(.ds-menu:not(.is-anchored), .ds-listbox)) { animation: ds-fade-in var(--ds-t-base) var(--ds-ease); }
-  #app [data-reka-popper-content-wrapper]:not(.is-leaving) > .ds-menu:not(.is-anchored), [data-reka-popper-content-wrapper]:not(.is-leaving) > :is(.ds-menu:not(.is-anchored), .ds-listbox) { animation: sheet-in var(--ds-spring-smooth-t) var(--ds-spring-smooth); }
+  #app [data-reka-popper-content-wrapper]:not(.is-leaving) > .ds-menu:not(.is-anchored), [data-reka-popper-content-wrapper]:not(.is-leaving) > :is(.ds-menu:not(.is-anchored), .ds-listbox) {
+    animation: sheet-in var(--ds-spring-smooth-t) var(--ds-spring-smooth);
+    transition: transform var(--ds-spring-smooth-t) var(--ds-spring-smooth);
+  }
 }
 /* Reka 展开下拉列表时关掉整页的点击，遮罩要自己开回来。 */
 [data-reka-popper-content-wrapper]:has(> .ds-listbox) { pointer-events: auto; }
@@ -559,5 +563,7 @@ html:root {
 .queue-drag-handle { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
+  /* 全局的极短过渡仍会让松手位置多停一帧。 */
+  [data-reka-popper-content-wrapper] > :is(.ds-menu:not(.is-anchored), .ds-listbox) { transition: none !important; }
   .settings-mask.is-open > .settings-panel.settings-panel:not(#_), #app #queue-drawer.is-open { transform: none; }
 }

@@ -497,7 +497,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
       & .lyrics-toolbar-row { flex-wrap: wrap; }
       /* 收进画面的左上角。 */
       & .immersive-header { left: calc(var(--picture-x, 28px) + var(--ds-space-3)); top: calc(var(--picture-y, 48px) + var(--ds-space-3)); }
-      & .immersive-close { background: var(--ds-scrim); color: var(--ds-on-cover-light); }
+      & .immersive-close { background: var(--ds-scrim-strong); color: var(--ds-on-cover-light); }
       /* 次要的按钮久未操作时淡出。 */
       & :is(.immersive-header, .bili-actions, .immersive-picture-tools, .immersive-track > .ds-ib) { transition: opacity var(--ds-t-slow) var(--ds-ease); }
       &.is-quiet :is(.immersive-header, .bili-actions, .immersive-picture-tools, .immersive-track > .ds-ib) { opacity: 0; }
@@ -747,7 +747,8 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root #app #immersive-player {
-    & :is(.immersive-stage, .immersive-art-box, .lyrics-line) { transition: none; }
+    /* 全局的极短过渡会让换档当帧量到旧布局，收起键和弹幕就跟着旧位置走。 */
+    & :is(.immersive-content, .immersive-content *) { transition: none; }
     & :is(.stage-bar, .stage-title) { transform: none; animation: none; }
     & .stage-bar { transform: translateX(-50%); }
     & .immersive-hero { display: none; }

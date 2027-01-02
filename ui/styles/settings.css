@@ -1,6 +1,7 @@
 /* 设置页：左边分类，右边一组组设置行。组和组靠标题和留白分开，不套框。 */
 
 .settings-view { padding: 0 0 0 var(--page-inset); }
+:root:not([data-touch]) .settings-view { container: page / inline-size; }
 .settings-page { flex: 1; display: flex; flex-direction: column; width: 100%; min-height: 0; }
 .settings-page-head { flex: none; padding-block: var(--ds-space-3) var(--ds-space-4); }
 .settings-page-head-start { display: flex; align-items: center; gap: var(--ds-space-1); margin-inline-start: calc(-1 * var(--ds-space-2)); }
@@ -187,6 +188,13 @@
 
 /* ---- 窄窗 ---- */
 @media (max-width: 1080px) { .settings-layout { gap: var(--ds-space-6); } }
+@container page (width <= 640px) {
+  .settings-layout { grid-template-columns: max-content minmax(0, 1fr); gap: var(--ds-space-4); }
+  .theme-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ds-settings-fields { grid-template-columns: minmax(0, 1fr); }
+  .ds-setting-row-main { flex-direction: column; align-items: stretch; gap: var(--ds-space-2); }
+  .ds-setting-row-control, .settings-control-inline { flex-wrap: wrap; }
+}
 @media (prefers-reduced-motion: reduce) {
   .settings-body > .appearance-status { animation: none; }
   .theme-preview { transition: none; }

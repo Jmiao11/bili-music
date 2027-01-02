@@ -116,6 +116,7 @@
 .header-preview-keys { flex: none; margin-inline-start: auto; }
 
 @media (pointer: coarse) {
+  .header-preview-chips button { min-width: var(--ds-touch); min-height: var(--ds-touch); }
   :is(.search-chip, .header-preview-hot button, .header-song-main, .header-related-playlist) { min-height: var(--ds-touch); }
   .header-song-actions { display: flex; }
 }
