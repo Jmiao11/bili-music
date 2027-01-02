@@ -285,6 +285,81 @@ test("手势被系统取消时一律回到原位，正常松手才执行", async
   await check("抽屉下拉关闭", "#queue-drawer", 0, 500, drawer);
 });
 
+test("展开行右滑只收回按钮，再次右滑才返回", async t => {
+  const h = await phone(t, true);
+  await h.tap('[data-tab="library"]');
+  await h.tap(".liked-card > .ds-hit");
+  const row = h.find("#favorites-list .track-row")!;
+  Object.defineProperty(row, "offsetWidth", { value: 350 });
+  Object.defineProperty(h.find(".main-panel")!, "clientWidth", { value: 390 });
+  const swipe = async (start: number, end: number) => {
+    const send = (type: string, clientX: number) => row.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true }), { button: 0, isPrimary: true, pointerId: 1, clientX, clientY: 320 }));
+    send("pointerdown", start); send("pointermove", start + Math.sign(end - start) * 10); send("pointermove", end); send("pointerup", end);
+    for (let i = 0; i < 80; i++) { await h.advance(16); h.raf(performance.now()); }
+    await nextDomEventTurn();
+  };
+  await swipe(280, 130);
+  assert.ok(row.hasAttribute("data-swiped"));
+  await swipe(70, 310);
+  assert.equal(h.at().page, "view-favorites");
+  assert.equal(row.hasAttribute("data-swiped"), false);
+  await swipe(70, 310);
+  assert.equal(h.at().page, "view-library");
+});
+
+for (const down of [true, false]) test(`触屏排序向${down ? "下" : "上"}拖过虚拟窗口，边缘续滚后按原下标提交`, async t => {
+  const h = await phone(t, true);
+  const items = Array.from({ length: 80 }, (_, i) => videoEntry(track(i + 1)));
+  h.reply(async (command, args) => {
+    if (command === "list_favorites") return items;
+    if (command === "reorder_favorite") {
+      items.splice(Number(args.toIndex), 0, ...items.splice(Number(args.fromIndex), 1));
+      return items;
+    }
+    return settingsReply(command, args);
+  });
+  Object.assign(globalThis, { DataTransfer: class { setData() {} }, DragEvent: class {
+    constructor(type: string, init: DragEventInit) { return Object.assign(new h.window.Event(type, init), { dataTransfer: init.dataTransfer }); }
+  } });
+  t.after(() => { for (const name of ["DataTransfer", "DragEvent"]) Reflect.deleteProperty(globalThis, name); });
+  await h.tap('[data-tab="library"]');
+  await h.tap(".liked-card > .ds-hit");
+  const view = h.find("#view-favorites")!, list = h.find("#favorites-list")!;
+  const from = down ? 3 : 43, to = down ? 27 : 21;
+  const row = (index: number) => list.querySelector(`[data-library-index="${index}"]`)?.closest<HTMLElement>(".track-row");
+  Object.defineProperties(h.window.HTMLElement.prototype, {
+    offsetTop: { configurable: true, get(this: HTMLElement) { return Number(this.querySelector<HTMLElement>("[data-library-index]")?.dataset.libraryIndex ?? 0) * 50; } },
+    offsetHeight: { configurable: true, get: () => 50 },
+    getBoundingClientRect: { configurable: true, value(this: HTMLElement) {
+      const top = this.style.transform && this.hasAttribute("data-sorting") ? down ? 360 : 30 : 150;
+      return { top, bottom: top + 50, height: 50 };
+    } },
+  });
+  Object.defineProperty(view, "clientHeight", { value: 500 });
+  t.mock.method(view, "getBoundingClientRect", () => ({ top: 0, bottom: 500, height: 500 }));
+  t.mock.method(list, "getBoundingClientRect", () => ({ top: -view.scrollTop }));
+  view.scrollTop = down ? 0 : 2000;
+  await h.store.actions.library.loadLibrary(); await h.microtasks();
+  await h.fire(view, "scroll");
+  const send = (target: EventTarget, type: string, clientY: number) => target.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true }), { button: 0, isPrimary: true, pointerId: 1, pointerType: "touch", clientX: 300, clientY }));
+  send(row(from)!, "pointerdown", 175); await h.advance(500); send(h.window, "pointerup", 175); await nextDomEventTurn();
+  const source = row(from)!;
+  assert.ok(source && !row(to));
+  // jsdom 没有排版。手指停在边缘时，每帧自动滚动 10px。
+  send(source.querySelector("[data-grip]")!, "pointerdown", 175);
+  send(h.window, "pointermove", down ? 185 : 165);
+  send(h.window, "pointermove", down ? 395 : 45);
+  for (let i = 0; i < 100; i++) { h.raf(16); await h.fire(view, "scroll"); }
+  assert.equal(view.scrollTop, 1000);
+  assert.ok(row(to));
+  assert.ok(list.querySelectorAll(".track-row").length <= 23, "只多留拖动行");
+  send(h.window, "pointerup", down ? 395 : 45); await h.microtasks();
+  assert.deepEqual(h.calls.filter(call => call.command === "reorder_favorite").map(call => call.args), [{ fromIndex: from, toIndex: to }]);
+  assert.equal(items[to].entryId, videoEntry(track(from + 1)).entryId);
+  h.raf(32); await h.microtasks();
+  assert.equal(list.querySelector("[data-sorting], .track-row[style*='transform']"), null);
+});
+
 test("排序拖到一半被系统取消，顺序不变", async t => {
   const h = await phone(t);
   Object.defineProperty(h.window.HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 52 });
@@ -293,18 +368,30 @@ test("排序拖到一半被系统取消，顺序不变", async t => {
   t.after(() => { for (const name of ["DataTransfer", "DragEvent"]) Reflect.deleteProperty(globalThis, name); });
   await h.tap('[data-tab="library"]');
   h.store.actions.settings.navigate("playlists"); h.store.actions.library.choosePlaylist("a"); await h.microtasks();
+  t.mock.method(h.find("#view-playlists")!, "getBoundingClientRect", () => ({ top: 0, bottom: 500, height: 500 }));
+  t.mock.method(h.find("#playlist-tracks .track-row")!, "getBoundingClientRect", () => ({ top: 200, bottom: 252, height: 52 }));
+  h.doc.querySelectorAll("#playlist-tracks .track-row").forEach((row, index) => Object.defineProperty(row, "offsetTop", { value: index * 52 }));
   // 长按进多选，才有把手。
   h.find("#playlist-tracks .track-row")!.dispatchEvent(Object.assign(new h.window.Event("pointerdown", { bubbles: true }), { button: 0, pointerType: "touch", clientX: 0, clientY: 0 }));
   await h.advance(500); await nextDomEventTurn();
-  const drag = async (last: string) => {
+  const drag = async (last: string, detach?: HTMLElement) => {
     const grip = h.find("#playlist-tracks .track-row:nth-child(1) [data-grip]"); assert.ok(grip, "缺少把手");
     const send = (node: EventTarget, type: string, y: number) => node.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { pointerId: 1, isPrimary: true, button: 0, clientX: 0, clientY: y }));
     send(grip, "pointerdown", 0); for (const y of [10, 60, 114]) send(h.window, "pointermove", y);
-    h.raf(16); assert.ok(h.find("[data-sorting]")); send(h.window, last, 114); await h.microtasks();
+    h.raf(16); assert.ok(h.find("[data-sorting]"));
+    const next = detach?.nextSibling;
+    detach?.remove();
+    send(h.window, last, 114);
+    if (detach) h.find("#playlist-tracks")!.insertBefore(detach, next ?? null);
+    await h.microtasks();
   };
   await drag("pointercancel");
   assert.deepEqual(drags, []);
   assert.equal(h.doc.querySelector('[data-sorting], #playlist-tracks .track-row[style*="transform"]'), null, "行回到原位");
+  for (const index of [0, 2]) {
+    await drag("pointerup", h.doc.querySelectorAll<HTMLElement>("#playlist-tracks .track-row")[index]);
+    assert.deepEqual(drags, [], "松手前源行或目标行失效不提交");
+  }
   await drag("pointerup");
   assert.deepEqual(drags, ["dragstart", "dragover", "drop", "dragend"], "正常松手照常排序");
 });
@@ -616,6 +703,29 @@ test("竖屏返回键先关最上面一层，再退页面，最后退到后台",
   assert.equal(await back(), false);
 });
 
+for (const width of [390, 1180]) test(`触屏播放页展开中来词等动画结束再换版式（${width}）`, async t => {
+  const h = await phone(t, true, width), { playbackDisplay, lyricsDisplay } = h.store.actions;
+  playbackDisplay.setCurrentTrack({ ...songs[0], hasCurrent: true }, songs[0]);
+  lyricsDisplay.setStatus("loading");
+  const host = h.find("#immersive-player")!, box = h.find(".immersive-art-box")!;
+  for (const node of [host, box]) Object.defineProperties(node, { offsetWidth: { value: 360 }, offsetHeight: { value: 220 } });
+  t.mock.method(h.find("#result")!, "getBoundingClientRect", () => ({ x: 8, y: 640, width: 360, height: 64 }));
+  const opening = { currentTime: 130, cancel() {}, onfinish: () => {} };
+  Object.defineProperty(h.window.HTMLElement.prototype, "animate", { value(this: HTMLElement) {
+    return this.classList.contains("immersive-backdrop") ? opening : { cancel() {}, currentTime: 130 };
+  } });
+  playbackDisplay.showImmersive(true); await h.microtasks();
+  assert.ok(host.matches(".is-moving.is-centered-mode"));
+  lyricsDisplay.subtitles({ checked: true });
+  lyricsDisplay.setStatus("auto");
+  lyricsDisplay.showLines([{ time: 0, text: "展开中返回的歌词" }]);
+  await h.microtasks();
+  assert.ok(host.matches(".is-moving.is-centered-mode"), "展开中不挪画框");
+  assert.equal(h.find(".immersive-centered-footer .lyrics-empty-actions"), null, "横屏底部的找歌词按钮也不能中途顶起画框");
+  opening.onfinish(); await h.microtasks();
+  assert.ok(!host.matches(".is-moving, .is-centered-mode"));
+});
+
 test("手机等歌词和字幕时保持封面居中，横滑期间来词要等回弹结束再让位", async t => {
   const h = await phone(t, true), { playbackDisplay, lyricsDisplay } = h.store.actions;
   playbackDisplay.setCurrentTrack({ ...songs[0], hasCurrent: true }, songs[0]);
@@ -699,7 +809,7 @@ test("手机未登录时可从无歌词提示进入登录，匹配面板隐藏�
 test("遮罩在手指松开时只关最上一层，不靠浏览器的 click；下拉列表只认从遮罩按下的", async t => {
   const h = await phone(t, true), back = backKey(h);
   const send = (node: Element, type: string, extra = {}) => {
-    const event = Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { touches: [], changedTouches: [], pointerType: "touch", button: 0, ...extra });
+    const event = Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { touches: type === "touchstart" ? [{}] : [], changedTouches: [], pointerType: "touch", button: 0, ...extra });
     node.dispatchEvent(event);
     return event.defaultPrevented;
   };
@@ -719,6 +829,17 @@ test("遮罩在手指松开时只关最上一层，不靠浏览器的 click；�
   assert.ok(menu(), "被系统手势收走不算点击");
   send(scrim, "touchend", { touches: [{}] });
   assert.ok(menu(), "还有手指没松开");
+  send(scrim, "touchend");
+  assert.ok(menu(), "取消后迟到的松手不能关闭菜单");
+  send(scrim, "touchstart", { touches: [{}] });
+  send(menu()!, "touchstart", { touches: [{}, {}] });
+  send(menu()!, "touchend", { touches: [{}] });
+  send(scrim, "touchend");
+  assert.ok(menu(), "遮罩上起手，第二指打断后不关闭");
+  send(menu()!, "touchstart", { touches: [{}] });
+  send(scrim, "touchstart", { touches: [{}, {}] });
+  send(scrim, "touchend");
+  assert.ok(menu(), "第二指落在遮罩上不关闭");
   assert.equal(send(menu()!.querySelector("button")!, "touchstart"), false, "菜单里面照常点击和滚动");
   await press(scrim);
   assert.equal(menu(), null);
@@ -741,6 +862,33 @@ test("遮罩在手指松开时只关最上一层，不靠浏览器的 click；�
   assert.deepEqual(h.at(), page, "焦点不在列表里时，返回键也不能连设置页一起退掉");
 });
 
+test("下拉选择从把手拖动关闭，内容滚动和取消不关", async t => {
+  const h = await phone(t, true);
+  Object.assign(globalThis, { DOMMatrixReadOnly: class { m42 = 0; } });
+  t.after(() => { Reflect.deleteProperty(globalThis, "DOMMatrixReadOnly"); });
+  await h.tap('[data-tab="me"]');
+  await h.tap('[data-settings-category="playback"]');
+  const page = h.at(), trigger = h.find<HTMLButtonElement>("#shuffle-collection-order")!;
+  const list = await openSelect(h, trigger), viewport = list.querySelector<HTMLElement>(".ds-select-viewport")!;
+  Object.defineProperty(list, "offsetHeight", { value: 160 });
+  const send = (target: EventTarget, type: string, clientY: number) => target.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true }), { pointerId: 1, isPrimary: true, button: 0, clientX: 170, clientY }));
+  const pull = (target: HTMLElement) => {
+    send(target, "pointerdown", 500); send(h.window, "pointermove", 510); send(h.window, "pointermove", 600);
+  };
+  viewport.scrollTop = 25; pull(viewport); send(h.window, "pointerup", 600);
+  assert.ok(list.isConnected);
+  viewport.scrollTop = 0; pull(list);
+  assert.equal(list.style.transform, "translateY(90.0px)");
+  send(h.window, "pointercancel", 600);
+  assert.equal(list.style.transform, "");
+  assert.ok(list.isConnected);
+  pull(list); send(h.window, "pointerup", 600);
+  await h.microtasks(); await nextDomEventTurn();
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(h.find(".ds-listbox"), null);
+  assert.deepEqual(h.at(), page);
+});
+
 test("退场的副本还在时重新打开菜单，点遮罩仍能关掉新的这份", async t => {
   const h = await phone(t, true);
   Object.defineProperty(h.window.HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 52 });
@@ -751,7 +899,7 @@ test("退场的副本还在时重新打开菜单，点遮罩仍能关掉新的�
   const wrappers = () => [...h.doc.querySelectorAll("[data-reka-popper-content-wrapper]")];
   const live = () => wrappers().filter(node => !node.classList.contains("is-leaving"));
   const press = async () => {
-    for (const type of ["touchstart", "touchend"]) live()[0].dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { touches: [] }));
+    for (const type of ["touchstart", "touchend"]) live()[0].dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { touches: type === "touchstart" ? [{}] : [] }));
     await h.microtasks(); await nextDomEventTurn();
   };
   await h.tap("#favorites-list .track-more-button");
@@ -1407,7 +1555,7 @@ test("安卓更新提示流量，返回取消下载，拒绝授权可重试，�
   const id = Number(calls("download_update")[0].args.id);
   h.window.updateProgress?.(id, 1048576, 6291456);
   assert.match(text(), /1.0 \/ 6.0 MB/);
-  for (const type of ["touchstart", "touchend"]) h.find("#update-dialog")!.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { touches: [] }));
+  for (const type of ["touchstart", "touchend"]) h.find("#update-dialog")!.dispatchEvent(Object.assign(new h.window.Event(type, { bubbles: true, cancelable: true }), { touches: type === "touchstart" ? [{}] : [] }));
   await h.microtasks();
   assert.ok(h.find("#update-dialog"), "下载中误触遮罩不能取消下载");
   assert.equal(await back(), true);

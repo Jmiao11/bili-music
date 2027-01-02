@@ -82,6 +82,33 @@ test("player bar, mini window, media session and immersive page show the same so
   assert.deepEqual(show({ ...track(1), title: "【4K】周杰伦 - 晴天" }), Array(4).fill("周杰伦 - 晴天"));
 });
 
+test("连续切歌保留已加载的封面，旧图的加载和动画结束不能撤掉新图的底", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const display = h.store.actions.playbackDisplay;
+  const change = (index: number) => {
+    const song = { ...track(index), thumbnailUrl: `cover-${index}.png` };
+    display.setCurrentTrack({ ...song, hasCurrent: true }, song);
+    return h.node("immersive-cover");
+  };
+  const covers = () => [...h.doc.querySelectorAll(".immersive-cover")].map(node => node.getAttribute("src"));
+  display.showImmersive(true);
+  const first = change(1); await h.fire(first, "load");
+  const skipped = change(2), third = change(3);
+  assert.deepEqual(covers(), ["cover-1.png", "cover-3.png"]);
+  await h.fire(skipped, "load");
+  assert.ok(third.classList.contains("is-waiting"));
+  await h.fire(third, "load");
+  assert.ok(third.classList.contains("is-entering"));
+  const fourth = change(4);
+  await h.fire(third, "animationend");
+  assert.deepEqual(covers(), ["cover-3.png", "cover-4.png"]);
+  assert.ok(fourth.classList.contains("is-waiting"));
+  await h.fire(fourth, "load"); await h.fire(fourth, "animationend");
+  assert.deepEqual(covers(), ["cover-4.png"]);
+  await h.fire(change(5), "error");
+  assert.ok(h.doc.querySelector(".immersive-cover-fallback"));
+});
+
 test("playback real DOM immersive phases preserve hidden projection transition and return focus", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const immersive = h.node("immersive-player");
