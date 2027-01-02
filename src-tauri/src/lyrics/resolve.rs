@@ -950,13 +950,27 @@ async fn resolve(
             if page.duration > 0 {
                 input.page_duration = page.duration;
             }
-            if meta.videos == 1 && meta.pages.len() == 1 {
+            if meta.videos == 1 && meta.pages.len() == 1
+                || input
+                    .page_part
+                    .as_deref()
+                    .is_some_and(matching::generic_part)
+            {
                 bgm = meta
                     .music_metadata
                     .as_ref()
                     .map(|music| music.title.clone());
             }
         }
+    }
+    // 这一 P 就是整首歌的另一种画面，曲名写在视频标题里。
+    if input
+        .page_part
+        .as_deref()
+        .is_some_and(matching::generic_part)
+    {
+        input.page_part = None;
+        input.videos = 1;
     }
     let credits = options.platform_credits(&input);
     let protected = bound.is_some_and(|b| !b.automatic() || initial.mode != timing::Mode::Auto);

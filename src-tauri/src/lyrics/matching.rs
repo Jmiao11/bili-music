@@ -703,6 +703,47 @@ fn song_after_work(value: &str) -> Option<&str> {
     }
 }
 
+/// 去掉只说明出处的括号，比如「【游戏《作品》角色印象曲官方MV】」「[某某印象曲MV]」，歌名写在括号外面。
+fn without_work_notes(value: &str) -> String {
+    const ROLES: &[&str] = &[
+        "主题曲",
+        "印象曲",
+        "角色曲",
+        "角色歌",
+        "插曲",
+        "片头曲",
+        "片尾曲",
+        "推广曲",
+        "宣传曲",
+    ];
+    let mut kept = String::new();
+    let mut rest = value;
+    while let Some(start) = rest.find(['【', '[', '（', '(']) {
+        let open = rest[start..].chars().next().unwrap();
+        let close = match open {
+            '【' => '】',
+            '[' => ']',
+            '（' => '）',
+            _ => ')',
+        };
+        let Some(len) = rest[start..].find(close) else {
+            break;
+        };
+        let end = start + len + close.len_utf8();
+        let note = &rest[start..end];
+        let source = contains_any(note, ROLES) && note.matches('《').count() < 2;
+        kept.push_str(&rest[..if source { start } else { end }]);
+        rest = &rest[end..];
+    }
+    kept.push_str(rest);
+    // 括号外什么也没剩，说明歌名就在括号里。
+    if normalize(&clean_keyword(&kept)).is_empty() {
+        value.to_owned()
+    } else {
+        kept
+    }
+}
+
 fn book_title(value: &str) -> Option<&str> {
     if let Some((_, rest)) = value.split_once('《') {
         if let Some((outer, _)) = rest.split_once("《") {
@@ -894,6 +935,45 @@ pub(super) fn strip_page_number(part: &str, page: i64) -> &str {
         .unwrap_or(part)
 }
 
+/// 分 P 名只说明是哪种画面或字幕（「参考字幕内嵌版」「无字幕原版」），没有写歌名。
+pub(crate) fn generic_part(part: &str) -> bool {
+    const LABELS: &[&str] = &[
+        "字幕", "歌词", "内嵌", "内封", "外挂", "参考", "官方", "原版", "原画", "正片", "本体",
+        "完整", "高清", "超清", "蓝光", "无损", "音质", "画质", "横屏", "竖屏", "双语", "中日",
+        "中英", "中文", "日文", "英文", "中字", "1080p", "60fps", "60帧", "4k", "hi-res", "hires",
+        "official", "version", "ver", "mv", "pv", "版", "无", "有", "带", "高",
+    ];
+    let folded = fold_text(part);
+    version_tags(part) == 0
+        && !normalize(part).is_empty()
+        && normalize(
+            &LABELS
+                .iter()
+                .fold(folded, |text, label| text.replace(label, " ")),
+        )
+        .is_empty()
+}
+
+/// 平台识别的曲名有时多带一个版本名（「Christmas Eve - Xmas Ver.」），视频标题里没写就不能全信，
+/// 去掉版本名的曲名也要查，由时长决定是哪一个。
+fn without_unstated_edition<'a>(title: &'a str, caption: &str) -> Option<&'a str> {
+    let (main, label) = title
+        .trim_end()
+        .strip_suffix([')', '）'])
+        .and_then(|rest| rest.rsplit_once(['(', '（']))
+        .or_else(|| title.rsplit_once(" - "))?;
+    let folded = fold_text(label);
+    let edition = label.trim_end().ends_with('版')
+        || ["ver", "version", "edit", "mix"]
+            .iter()
+            .any(|word| contains_marker(&folded, word));
+    (edition
+        && version_tags(label) == 0
+        && !normalize(main).is_empty()
+        && !normalize(caption).contains(&normalize(label)))
+    .then_some(main.trim())
+}
+
 fn extract_field_values(value: &str, field: &str) -> Vec<String> {
     let field = normalize(field);
     value
@@ -1023,6 +1103,7 @@ fn before_lyric_quote(value: &str) -> &str {
 }
 
 fn split_title_artist(value: &str, known_singer: Option<&str>) -> (String, String) {
+    let value = &without_work_notes(value);
     let decoded = super::simplify(&html_escape::decode_html_entities(value));
     let value = before_lyric_quote(decoded.trim());
     if let Some(inner) = book_title(value).filter(|s| !s.trim().is_empty()) {
@@ -1679,7 +1760,12 @@ impl Identity {
         let mut tags = input_version_tags(input);
         let (pairs, credited) = if let Some((song, artist)) = verified {
             tags |= version_tags(song);
-            (vec![(song.to_owned(), artist.to_owned())], true)
+            let base = without_unstated_edition(song, &input.title);
+            let pairs = std::iter::once(song).chain(base);
+            (
+                pairs.map(|s| (s.to_owned(), artist.to_owned())).collect(),
+                true,
+            )
         } else {
             query_pairs(input, track_artist(input))
         };
@@ -2448,6 +2534,62 @@ mod tests {
         let keywords = extract_keywords(&input);
         assert_eq!(keywords.first().map(String::as_str), Some("晴天"));
         assert!(!keywords.iter().any(|keyword| keyword == "错误歌名"));
+    }
+
+    #[test]
+    fn parts_that_only_name_the_picture_are_not_songs() {
+        for part in [
+            "参考字幕内嵌版",
+            "无字幕原版",
+            "中文字幕",
+            "MV",
+            "正片",
+            "4K 60FPS 完整版",
+        ] {
+            assert!(generic_part(part), "{part}");
+        }
+        for part in [
+            "夜曲",
+            "中文版",
+            "日语版",
+            "伴奏",
+            "现场版",
+            "P2",
+            "",
+            "无题",
+            "原版 夜曲",
+        ] {
+            assert!(!generic_part(part), "{part}");
+        }
+        let title = "[莲见蕾雅印象曲MV] ビスクドールホリック【游戏《魔法少女的魔女审判》角色印象曲官方MV】（中字）";
+        let input = MatchInput {
+            title: title.into(),
+            ..match_input()
+        };
+        assert_eq!(queries(&input)[0].0, "ビスクドールホリック");
+    }
+
+    #[test]
+    fn platform_editions_the_video_never_mentions_are_checked_by_duration() {
+        let input = MatchInput {
+            title: "milet「Christmas Eve」官方MV".into(),
+            page_duration: 255,
+            ..match_input()
+        };
+        let id = Identity::new(&input, Some(("Christmas Eve - Xmas Ver.", "milet")));
+        let plain = candidate("1", "Christmas Eve", "milet", 253);
+        let xmas = candidate("2", "Christmas Eve - Xmas Ver.", "milet", 289);
+        assert_eq!(id.eligible(&plain), Some(Eligibility::Exact));
+        assert_eq!(id.eligible(&xmas), None);
+        // 标题写明了版本，就只认这个版本。
+        let stated = MatchInput {
+            title: "milet「Christmas Eve - Xmas Ver.」".into(),
+            page_duration: 288,
+            ..match_input()
+        };
+        let id = Identity::new(&stated, Some(("Christmas Eve - Xmas Ver.", "milet")));
+        assert_eq!(id.eligible(&xmas), Some(Eligibility::Exact));
+        assert!(id.pairs.len() == 1);
     }
 
     #[test]

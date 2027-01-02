@@ -508,7 +508,7 @@ pub(crate) mod android {
             engine
                 .page()
                 .map(|p| p.part.as_str())
-                .filter(|s| !s.is_empty())
+                .filter(|s| !s.is_empty() && !crate::lyrics::generic_part(s))
         } else {
             None
         };

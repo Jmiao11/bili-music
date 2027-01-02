@@ -2,6 +2,8 @@ mod alignment;
 mod lines;
 pub mod match_info;
 mod matching;
+#[cfg(target_os = "android")]
+pub(crate) use matching::generic_part;
 pub(crate) use matching::{alternate_recording, normalize as normalize_song};
 mod sources;
 pub(crate) mod timing;

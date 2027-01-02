@@ -224,8 +224,14 @@ fn new_track(row: NewSong) -> Option<RankingTrack> {
     }
     let title = clean_required(row.music_title).unwrap_or_default();
     let artist = clean_required(row.author).unwrap_or_default();
+    let named = clean_required(Some(title.clone()));
     let music_metadata =
         (!title.is_empty() || !artist.is_empty()).then_some(MusicMetadata { title, artist });
+    // row.cover 是平台压成方形的专辑图，和视频封面不是同一张。带了原视频就用视频的。
+    let pic = archive
+        .as_ref()
+        .and_then(|v| clean_required(v.pic.clone()))
+        .or(row.cover);
     Some(RankingTrack {
         owner_mid: None,
         bvid,
@@ -237,13 +243,15 @@ fn new_track(row: NewSong) -> Option<RankingTrack> {
                     .as_ref()
                     .and_then(|v| clean_required(v.title.clone()))
             })
+            // 接口常常不给视频标题，先用曲名，播放时再换成视频的。
+            .or(named)
             .unwrap_or_else(|| "未命名视频".into()),
         uploader: row
             .owner
             .or_else(|| archive.and_then(|v| v.owner))
             .and_then(|owner| clean_required(owner.name))
             .unwrap_or_else(|| "未知 UP 主".into()),
-        thumbnail_url: normalize_url(row.cover),
+        thumbnail_url: normalize_url(pic),
         duration_seconds: row.duration.unwrap_or_default(),
         play_count: None,
     })
@@ -524,7 +532,7 @@ mod tests {
             ),
             ("BV0000000001", "曲目", "歌手", 0)
         );
-        assert_eq!(track.title, "未命名视频");
+        assert_eq!(track.title, "曲目");
         assert_eq!(track.uploader, "未知 UP 主");
         assert!(
             new_track(serde_json::from_value(serde_json::json!({"bvid":" "})).unwrap()).is_none()
