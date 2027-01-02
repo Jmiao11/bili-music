@@ -1008,8 +1008,8 @@ impl Engine {
     }
     fn fail(&mut self, class: Failure, random: &mut dyn FnMut() -> f64, out: &mut Vec<Effect>) {
         self.switching = false;
-        let broken_file =
-            self.loaded && self.stream.url.starts_with("file://") && class == Failure::CacheFile;
+        // 播放器只在读本地文件时报这一类；换账号后地址已清空，不能再靠它判断。
+        let broken_file = self.loaded && class == Failure::CacheFile;
         if broken_file {
             out.push(Effect::DiscardCache {
                 bvid: self.bvid().into(),

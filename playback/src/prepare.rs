@@ -1114,24 +1114,84 @@ mod tests {
         assert_eq!(r.e.state(0)["audioBitrates"]["30251"], 1857);
     }
 
+    fn leave_account(expired: bool) -> Command {
+        if expired {
+            Command::Configure(crate::engine::Config {
+                account_expired: true,
+                ..Default::default()
+            })
+        } else {
+            Command::AccountChanged
+        }
+    }
+
+    fn cached(id: i64) -> Event {
+        Event::Resolved {
+            url: "file:///cache/private.m4a".into(),
+            measured_lufs: None,
+            audio_id: Some(id),
+            available_audio_ids: vec![id, 30280, 30216],
+            audio_bitrates: Default::default(),
+        }
+    }
+
     #[test]
-    fn expired_account_cannot_restore_a_private_stream() {
-        let mut r = Run::new(1);
-        r.command(Command::Next);
-        r.finish(pages(1));
-        r.finish(hires());
-        r.event(Event::Playing);
-        r.command(Command::Configure(crate::engine::Config {
-            account_expired: true,
-            quality: AudioQuality::Aac192,
-            ..Default::default()
-        }));
-        assert_eq!(r.e.state(0)["availableAudioIds"], json!([30280, 30216]));
-        r.finish(resolved("游客"));
-        let out = r.event(Event::Error {
-            class: Failure::Decode,
-        });
-        assert!(!out.iter().any(|e| matches!(e, Effect::Load { .. })));
+    fn changed_account_cannot_restore_a_private_stream() {
+        for expired in [false, true] {
+            for private in [hires(), cached(30251)] {
+                let mut r = Run::new(1);
+                r.command(Command::Next);
+                r.finish(pages(1));
+                r.finish(private);
+                r.event(Event::Playing);
+                r.command(leave_account(expired));
+                assert_eq!(r.e.state(0)["availableAudioIds"], json!([30280, 30216]));
+                r.command(Command::Configure(crate::engine::Config {
+                    quality: AudioQuality::Aac192,
+                    ..r.e.config.clone()
+                }));
+                loaded(&r.finish(resolved("游客")), "游客", 0);
+                let out = r.event(Event::Error {
+                    class: Failure::Decode,
+                });
+                assert!(!out.iter().any(|e| matches!(e, Effect::Load { .. })));
+            }
+        }
+    }
+
+    #[test]
+    fn private_cache_deleted_with_the_account_refetches_in_place() {
+        for expired in [false, true] {
+            for id in [30251, 30250] {
+                for paused in [false, true] {
+                    let mut r = Run::new(1);
+                    r.command(Command::Next);
+                    r.finish(pages(1));
+                    r.finish(cached(id));
+                    r.event(Event::Playing);
+                    r.e.position = 20_000;
+                    if paused {
+                        r.command(Command::Pause);
+                    }
+                    no_fetch(&r.command(leave_account(expired)));
+                    r.event(Event::Error {
+                        class: Failure::CacheFile,
+                    });
+                    assert!(r.e.notice.is_none());
+                    assert!(matches!(
+                        r.p.pending.as_ref().unwrap().request,
+                        Request::Resolve {
+                            cid: Some(1),
+                            online_only: true,
+                            ..
+                        }
+                    ));
+                    let out = r.finish(resolved("重新取流"));
+                    assert!(out.iter().any(|e| matches!(e, Effect::Load { url, position_ms: 20_000, play, .. } if url == "重新取流" && *play != paused)));
+                    assert_eq!(r.e.wanted, !paused);
+                }
+            }
+        }
     }
 
     #[test]
