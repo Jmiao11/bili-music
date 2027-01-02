@@ -20,7 +20,7 @@ import { playerSheet } from "../player-sheet.ts";
 import type { StageCallbacks } from "../stage-port.ts";
 import type { StageSnapshot } from "../stage-state.ts";
 import StageOverlay from "./StageOverlay.vue";
-import { formatPlayCount, formatPubdate, normalizeDisplayTitle, parseLocalTrackIdentity, playingIdentity } from "../../../shared/track-utils.ts";
+import { formatPlayCount, formatPubdate, normalizeDisplayTitle, playingIdentity } from "../../../shared/track-utils.ts";
 import type { draftBindings } from "../../../platform/draft-ports.ts";
 import type { ApplicationSnapshot } from "../../../store/application-store.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../../playback/root-playback.ts";
@@ -130,30 +130,10 @@ const prepared = computed(() => visible.value || props.embedded && !!bv.value);
 const timeline = computed(() => projectPlaybackProgress(props.display));
 const playingAttr = computed(() => props.display.view.buttonVersion ? String(props.display.buttonPlaying) : undefined);
 
-// 从首帧开始即优先展示可靠的 musicMetadata 或本地标题识别结果，避免等待歌词匹配后再跳变；同时保留查看原视频信息的能力。
-const localIdentity = computed(() => {
-  const current = props.display.currentTrack;
-  if (!current.hasCurrent && !current.title) return { title: "", artist: "", source: "raw" as const };
-  return parseLocalTrackIdentity({
-    title: current.title,
-    uploader: current.uploader,
-    musicMetadata: current.actionTrack?.musicMetadata,
-    isMultiPage: props.controls.pagesHidden === false && current.title !== current.actionTrack?.title,
-  });
-});
-
-// 与播放栏、迷你窗和系统媒体卡一致，不随歌词匹配结果改名。
-const primaryTitle = computed(() => playingIdentity(props.display.currentTrack, props.controls.pagesHidden === false, props.lyrics.resolvedTrack).title || "尚未播放");
-
-const primaryArtist = computed(() => {
-  if (localIdentity.value.artist) {
-    return localIdentity.value.artist;
-  }
-  if (props.lyrics.resolvedTrack?.confirmed && props.lyrics.resolvedTrack.singer) {
-    return props.lyrics.resolvedTrack.singer;
-  }
-  return props.display.currentTrack.uploader || "—";
-});
+// 和播放栏、迷你窗、系统媒体用同一份歌名和歌手。
+const identity = computed(() => playingIdentity(props.display.currentTrack, props.controls.pagesHidden === false, props.lyrics.resolvedTrack));
+const primaryTitle = computed(() => identity.value.title || "尚未播放");
+const primaryArtist = computed(() => identity.value.artist || "—");
 
 const rawVideoTitle = computed(() => {
   const raw = props.display.currentTrack.actionTrack?.title || props.display.renderedTrack.videoTitle || props.display.currentTrack.title;

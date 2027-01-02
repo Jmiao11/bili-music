@@ -113,6 +113,17 @@ test("playback Media Session metadata state position and unsupported probes pres
   await h.track({ hasCurrent: false }); assert.equal(h.session.metadata, null); h.context.navigator = {}; assert.doesNotThrow(() => h.context.syncMediaSessionPosition());
 });
 
+test("播放中才认出歌手时系统媒体跟着改，换歌后不留上一首的歌手", async () => {
+  const h = await fixture(), artist = () => (h.session.metadata as { artist: string } | null)?.artist;
+  const meta = { matchInfo: null, timeScale: 1, userCalibrated: false, wordSyncReliable: false, bestCandidate: null };
+  const match = (recording: "sameRecording" | "originalSong" | null) => h.store.actions.lyricsDisplay.setMatchMeta({ ...meta, resolvedTrack: recording && { songName: "歌", singer: "歌手甲", confirmed: true, recording } });
+  const song = (id: number) => ({ hasCurrent: true, title: `曲目${id}`, uploader: `UP${id}`, thumbnailUrl: "", bvid: `BV${id}`, durationSeconds: 60 });
+  await h.track(song(1)); assert.equal(artist(), "UP1");
+  const written = h.session.metadata; match("originalSong"); assert.equal(h.session.metadata, written, "翻唱不重写系统媒体");
+  match("sameRecording"); assert.equal(artist(), "歌手甲");
+  match(null); assert.equal(artist(), "UP1"); await h.track(song(2)); assert.equal(artist(), "UP2");
+});
+
 test("playback Media Session actions retain click forwarding guards and seek boundaries", async () => {
   const h = await fixture(); h.audio.duration = 100; h.handlers.get("play")!({}); await h.flush(); assert.deepEqual(h.audio.operations, ["play"]); h.handlers.get("play")!({}); await h.flush(); assert.deepEqual(h.audio.operations, ["play"]);
   h.handlers.get("pause")!({}); await h.flush(); h.handlers.get("pause")!({}); await h.flush(); assert.deepEqual(h.audio.operations, ["play", "pause"]);

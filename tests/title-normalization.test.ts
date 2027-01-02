@@ -143,8 +143,22 @@ test("歌手已经显示时，歌名里不再重复写歌手和序号；没把�
 
   const part = { title: "031.周杰伦-不能说的秘密", uploader: "某音乐搬运" };
   assert.deepEqual(playingIdentity(part, true), { title: part.title, artist: part.uploader });
-  assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: false }), { title: part.title, artist: part.uploader });
-  assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: true }), { title: "不能说的秘密", artist: "周杰伦" });
+  assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: false, recording: "sameRecording" }), { title: part.title, artist: part.uploader });
+  assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: true, recording: "sameRecording" }), { title: "不能说的秘密", artist: "周杰伦" });
+  assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: true, recording: "originalSong" }), { title: part.title, artist: part.uploader });
+});
+
+test("歌词认出的歌手只在同一录音时才用，标题和平台信息里写明的歌手始终优先", () => {
+  const matched = (recording: CommandContract.LyricMatchInfo["recording"], confirmed = true) => ({ singer: "原唱", confirmed, recording });
+  const plain = { title: "晴天", uploader: "小明" };
+  assert.deepEqual(playingIdentity(plain, false, matched("sameRecording")), { title: "晴天", artist: "原唱" });
+  for (const other of [matched("originalSong"), matched("unknown"), matched("sameRecording", false), null, undefined]) {
+    assert.deepEqual(playingIdentity(plain, false, other), { title: "晴天", artist: "小明" });
+  }
+  const metadata = (title: string, artist: string) => ({ ...plain, actionTrack: { title: plain.title, musicMetadata: { title, artist } } });
+  assert.equal(playingIdentity(metadata("晴天", "平台歌手"), false, matched("sameRecording")).artist, "平台歌手");
+  assert.equal(playingIdentity(metadata("", "平台歌手"), false, matched("sameRecording")).artist, "平台歌手");
+  assert.equal(playingIdentity({ title: "《晴天》-标题歌手", uploader: "小明" }, false, matched("sameRecording")).artist, "标题歌手");
 });
 
 test("分 P 不沿用整条视频的署名，标题明确写出歌手的除外", () => {

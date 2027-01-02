@@ -4,6 +4,7 @@ import { deferred, fixture, responses, track } from "./tracks-fixture.ts";
 import { playbackFixture } from "./playback-ui-fixture.ts";
 import { controlsSettingsFixture, openSelect, selectKey, selectValue, settingsReply } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
+import { selectMiniPlayerSnapshot } from "../../ui/mini/mini-player-projection.ts";
 
 type PlaybackFixture = Awaited<ReturnType<typeof playbackFixture>>;
 
@@ -1282,7 +1283,7 @@ test("点切歌的同时撤下上一首的歌词和由它认出的歌手，取�
     const first = args.bvId === track(7).bvid || args.bvid === track(7).bvid;
     if (command === "get_video_pages") return [{ page: 1, cid: first ? 70 : 80, part: "", durationSeconds: 60 }];
     if (command === "prepare_audio") return first ? { audioUrl: "http://127.0.0.1/audio/7", title: "曲目7", uploader: "UP7", thumbnailUrl: "", durationSeconds: 60 } : gate.promise;
-    if (command === "resolve_lyrics") return official("7", "上一首", { song_name: "曲目7", singer: "歌手甲" });
+    if (command === "resolve_lyrics") return official("7", "上一首", { song_name: "曲目7", singer: "歌手甲", matchInfo: { timeScale: 1, source: "vkeys", identity: { state: "confirmed" }, recording: "sameRecording" } });
     if (command === "list_subtitles") return { choices: [] };
     return responses()(command);
   });
@@ -1318,6 +1319,35 @@ test("点切歌的同时撤下上一首的歌词和由它认出的歌手，取�
   gate.reject("Bilibili playurl returned HTTP 412 or restricted response"); await retry;
   assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
   assert.equal(resolveCalls(h).length, 1);
+});
+
+test("播放页、播放栏、迷你窗和系统媒体显示同一个歌手：同一录音用歌词认出的，翻唱和无法判断的仍是 UP 主", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const session = { metadata: null as { artist: string } | null, playbackState: "none", setPositionState() {}, setActionHandler() {} };
+  Object.defineProperty(h.window.navigator, "mediaSession", { configurable: true, value: session });
+  Object.defineProperty(globalThis, "MediaMetadata", { configurable: true, value: class { constructor(init: object) { Object.assign(this, init); } } });
+  t.after(() => { Reflect.deleteProperty(globalThis, "MediaMetadata"); });
+  const ids = [7, 8, 9], relations = ["sameRecording", "originalSong", "unknown"];
+  h.reply(async (command, args) => {
+    const index = ids.findIndex(id => track(id).bvid === (args.bvId ?? args.bvid));
+    if (command === "get_video_pages") return [{ page: 1, cid: 70 + index, part: "", durationSeconds: 60 }];
+    if (command === "prepare_audio") return { audioUrl: `http://127.0.0.1/audio/${index}`, title: `曲目${ids[index]}`, uploader: `UP${ids[index]}`, thumbnailUrl: "", durationSeconds: 60 };
+    if (command === "resolve_lyrics") return official(String(index), "词", { song_name: "曲目", singer: "原唱",
+      matchInfo: { timeScale: 1, source: "vkeys", identity: { state: "confirmed" }, recording: relations[index] } });
+    return responses()(command);
+  });
+  const shown = () => [h.node("immersive-uploader").textContent, h.node("uploader").textContent, selectMiniPlayerSnapshot(h.store.getState()).uploader, session.metadata?.artist];
+  openImmersive(h);
+  h.core.playListItem("direct", ids.map(track), 0); await h.microtasks();
+  for (const [index, id] of ids.entries()) {
+    assert.deepEqual(shown(), Array(4).fill(`UP${id}`), "歌词还没回来");
+    for (const time of [1, 2]) { h.media.paused = false; h.media.currentTime = time; await h.fire(h.audio, "timeupdate"); await h.advance(800); }
+    assert.equal(h.store.getState().lyricsDisplay.resolvedTrack?.singer, "原唱");
+    assert.deepEqual(shown(), Array(4).fill(index === 0 ? "原唱" : `UP${id}`), relations[index]);
+    h.core.playNext();
+    if (index < ids.length - 1) assert.ok(!shown().includes("原唱"), "切歌当场撤下");
+    h.media.currentTime = 0; await h.microtasks();
+  }
 });
 
 const captionRows = [{ time: 0, end: 9, text: "字幕一" }, { time: 10, end: 19, text: "字幕二" }, { time: 20, end: 29, text: "字幕三" }];

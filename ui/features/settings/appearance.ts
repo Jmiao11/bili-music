@@ -231,7 +231,11 @@ function getPlaybackDisplayActions() {
   if (!playbackDisplayMounted) {
     playbackDisplayMounted = true;
     let previous: ReturnType<typeof store.getState>["playbackDisplay"] | null = null;
+    let matched = store.getState().lyricsDisplay.resolvedTrack;
     const render = () => {
+      // 歌词播了一会儿才认出歌手，或换歌撤下时，系统媒体跟着改。
+      const { resolvedTrack } = store.getState().lyricsDisplay;
+      if (resolvedTrack !== matched) { matched = resolvedTrack; syncMediaSessionTrack(store.getState().playbackDisplay.currentTrack, true); }
       const state = store.getState().playbackDisplay;
       if (state === previous) return;
       renderPlaybackMediaSession(state, previous, {
@@ -281,9 +285,10 @@ function withMediaSession(callback: (mediaSession: MediaSession) => void) {
   }
 }
 
-function syncMediaSessionTrack(track: CurrentTrackDetail) {
+function syncMediaSessionTrack(track: CurrentTrackDetail, onlyChanged = false) {
   const { lyricsDisplay, playbackDisplay, playbackSession } = getApplicationStore().getState();
   const { title, artist } = playingIdentity({ ...track, actionTrack: playbackDisplay.currentTrack.actionTrack }, playbackSession.currentPages.length > 1, lyricsDisplay.resolvedTrack);
+  if (onlyChanged && playbackDisplay.track?.title === title && playbackDisplay.track.uploader === artist) return;
   getPlaybackDisplayActions().setTrack({ ...track, title, uploader: artist });
 }
 

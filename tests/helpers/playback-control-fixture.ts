@@ -6,6 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { createApplicationStore } from "../../ui/store/app-state.ts";
+import { playingIdentity } from "../../ui/shared/track-utils.ts";
 import { moduleDeclarations, stripModuleSyntax } from "./module-syntax.ts";
 
 type FixtureEvent = { type: string; detail?: unknown; prevented: boolean; immediate: boolean; preventDefault(): void; stopImmediatePropagation(): void };
@@ -70,7 +71,7 @@ async function createPlaybackControlFixture() {
   const context = createSessionContext({ document: { documentElement: node("root"), activeElement: focused, querySelector: node, querySelectorAll: () => [] },
     window: { __TAURI__: { core: { invoke }, event: { listen: async (name: string, handler: (event: { payload: string }) => void) => { registration.push(name); events.set(name, handler); return () => {}; } } }, addEventListener: windowNode.addEventListener.bind(windowNode), recordPlaybackDiag() {} },
     navigator: { mediaSession: session }, MediaMetadata: class { constructor(data: object) { Object.assign(this, data); } },
-    installPlaybackCallbacks, openCurrentPagesModal() {}, getApplicationStore: () => store, getQualitySwitchIntent: () => null, choosePlaylistAndAdd() {}, showLoudnessDialog() {}, syncImmersiveTrack() {}, console,
+    installPlaybackCallbacks, openCurrentPagesModal() {}, getApplicationStore: () => store, getQualitySwitchIntent: () => null, playingIdentity, choosePlaylistAndAdd() {}, showLoudnessDialog() {}, syncImmersiveTrack() {}, console,
     pendingResume: false, resumeInProgress: false, resumes: 0, resumePendingPlayback() { context.resumes++; },
     playPrevious() { navigation.push("previous"); }, playNext() { navigation.push("next"); }, retreatPageWithinCurrentBv: () => false, advancePageWithinCurrentBv: () => false });
   // Explicitly load actual state/view/media dependencies from the appearance import graph, including future display modules.

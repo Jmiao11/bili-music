@@ -6,7 +6,7 @@ type MergedLyricsCandidateValue = {
 };
 type MergedLyricsCandidate = DeepReadonly<MergedLyricsCandidateValue>;
 type LyricsOutcomeStatus = "idle" | "loading" | "auto" | "bound" | "candidates" | /** 是这首歌，时间没核对过，保留手动入口。 */ "untimed" | "plain" | "skip" | "none" | "error" | "blocked";
-type ResolvedTrackIdentity = { songName: string; singer: string; confirmed: boolean };
+type ResolvedTrackIdentity = { songName: string; singer: string; confirmed: boolean; recording: CommandContract.LyricMatchInfo["recording"] };
 type LyricsPreviewState = {
   songId: string; candidate: MergedLyricsCandidate; status: "loading" | "ready" | "plain" | "empty" | "error";
   lines: LyricsLine[]; plainLines: string[]; sync: CommandContract.LyricMatchInfo["sync"]; message: string;

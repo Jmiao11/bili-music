@@ -224,17 +224,18 @@ function withoutArtist(title: string, artist: string): string {
 }
 
 /**
- * 沉浸页、播放栏、迷你窗和系统媒体卡共用，保证同一首歌显示同一个歌名和歌手。
- * matched 是歌词匹配的结果，确认过、标题里也写着这个歌手时才用。
+ * 播放页、播放栏、迷你窗和系统媒体共用，保证同一首歌显示同一个歌名和歌手。
+ * matched 是歌词匹配的结果，只有确认是同一录音才用：翻唱、现场套用原曲歌词时，认出的是原唱，不是这一版的歌手。
  */
-function playingIdentity(track: { title: string; uploader: string; actionTrack?: Pick<CommandContract.TrackSnapshotInput, "title" | "musicMetadata"> | null }, multi: boolean, matched?: { readonly singer: string; readonly confirmed: boolean } | null): { title: string; artist: string } {
+function playingIdentity(track: { title: string; uploader: string; actionTrack?: Pick<CommandContract.TrackSnapshotInput, "title" | "musicMetadata"> | null }, multi: boolean, matched?: { readonly singer: string; readonly confirmed: boolean; readonly recording: CommandContract.LyricMatchInfo["recording"] } | null): { title: string; artist: string } {
   const { musicMetadata } = track.actionTrack ?? {}, isMultiPage = multi && track.title !== track.actionTrack?.title;
   const { title, artist } = parseLocalTrackIdentity({ title: track.title, uploader: track.uploader, musicMetadata, isMultiPage });
-  for (const known of [artist, matched?.confirmed ? matched.singer : "", musicMetadata?.artist, track.uploader]) {
+  const singer = matched?.confirmed && matched.recording === "sameRecording" ? matched.singer : "";
+  for (const known of [artist, singer, musicMetadata?.artist, track.uploader]) {
     const song = known ? withoutArtist(title, known) : title;
     if (known && song !== title) return { title: song, artist: known };
   }
-  return { title, artist: artist || (!isMultiPage && musicMetadata?.artist) || track.uploader };
+  return { title, artist: artist || (!isMultiPage && musicMetadata?.artist) || singer || track.uploader };
 }
 
 function playbackFailureMessage(error: unknown, isPage: boolean = false): string {

@@ -1158,7 +1158,7 @@ function initializeLyrics() {
     const songName = (result?.songName ?? result?.song_name ?? "").trim();
     const singer = result?.singer ?? "";
     pending = identityCandidates(result);
-    const resolvedTrack = songName ? { songName, singer, confirmed: result?.matchInfo?.identity?.state === "confirmed" } : null;
+    const resolvedTrack = songName ? { songName, singer, confirmed: result?.matchInfo?.identity?.state === "confirmed", recording: matchInfo.recording } : null;
     const candidates = (result?.candidates ?? []).map(candidateDetails).filter(candidate => candidate.songId && candidate.name);
     const merged = mergeLyricsCandidates(candidates);
     const identity = matchInfo.identity;
@@ -1525,7 +1525,7 @@ function initializeLyrics() {
         source: detectLyricSource(candidate.songId), evidence: ["manualBinding"] };
       pending = [];
       display.setStatus("bound");
-      updateMatchMeta(parsed, userCalibrated, { songName, singer, confirmed: true }, null);
+      updateMatchMeta(parsed, userCalibrated, { songName, singer, confirmed: true, recording: matchInfo.recording }, null);
       if (follow && displayMode === "full") toggleDisplayMode();
       render(parsed);
       showResolvedActions(songName, singer, previousCandidates);

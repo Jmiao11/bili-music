@@ -172,8 +172,9 @@ function createMiniPlayerHost({
       const resume = state.playbackSession.pendingResume;
       const changedResume = resume !== before.playbackSession.pendingResume ||
         (resume && before.playbackDisplay.renderedTrack !== state.playbackDisplay.renderedTrack);
+      const changedMatch = state.lyricsDisplay.resolvedTrack !== before.lyricsDisplay.resolvedTrack;
       before = state;
-      if (changedResume && sampleProgress()) publish();
+      if (changedResume && sampleProgress() || changedMatch) publish();
     });
     stopProgress = () => {
       for (const name of events) audio.removeEventListener(name, observe);

@@ -88,7 +88,7 @@ test("timed, plain and preview lyrics own their nested data and clear companion 
   const best = candidates[0];
   const info = resolveEffectiveMatchInfo(null);
   info.identity = { state: "pending", bestCandidate: { name: "歌", song_id: "1", singer: "甲", duration: 80 } };
-  const resolvedTrack = { songName: "歌", singer: "甲", confirmed: false };
+  const resolvedTrack = { songName: "歌", singer: "甲", confirmed: false, recording: "unknown" as const };
   a.setMatchMeta({ matchInfo: info, timeScale: 1, userCalibrated: false, wordSyncReliable: true, resolvedTrack, bestCandidate: best });
   a.setMergedCandidates(candidates, best);
   a.setMergedResults(candidates);

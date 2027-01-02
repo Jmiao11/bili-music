@@ -50,6 +50,21 @@ test("mini favorite ignores a delayed click captured before the main window chan
   assert.equal(h.emissions.length, emitted);
 });
 
+test("播放中才认出歌手时迷你窗当场更新，歌词的其他变化不推送", async () => {
+  const h = await createMiniHostFixture();
+  h.setTrack();
+  await h.fire("mini-player-ready");
+  const before = h.emissions.length, uploader = h.emissions.at(-1)!.payload.uploader;
+  const meta = { matchInfo: null, timeScale: 1, userCalibrated: false, wordSyncReliable: false, bestCandidate: null };
+  const resolvedTrack = { songName: "歌", singer: "歌手甲", confirmed: true, recording: "sameRecording" as const };
+  h.store.actions.lyricsDisplay.setMatchMeta({ ...meta, resolvedTrack });
+  assert.deepEqual(h.emissions.slice(before).map(item => item.payload.uploader), ["歌手甲"]);
+  h.store.actions.lyricsDisplay.setMatchMeta({ ...meta, timeScale: 1.02, resolvedTrack: h.store.getState().lyricsDisplay.resolvedTrack });
+  assert.equal(h.emissions.length, before + 1);
+  h.store.actions.lyricsDisplay.setMatchMeta({ ...meta, resolvedTrack: null });
+  assert.equal(h.emissions.at(-1)!.payload.uploader, uploader);
+});
+
 test("mini play during pending or active resume runs only recovery and unknown commands do nothing", async () => {
   const h = await createMiniHostFixture(); h.context.getSessionActions().setPendingResume(true);
   await h.fire("mini-player-command", "toggle_play"); assert.equal(h.context.resumes, 1);
