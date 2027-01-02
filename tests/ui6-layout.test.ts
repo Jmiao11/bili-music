@@ -197,6 +197,11 @@ test("手机即时搜索的长历史词不能撑宽结果列", () => {
   assert.match(mobile, /#app #header-search-panel \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
 });
 
+test("触屏搜索页的热门榜按自己的宽度换列，平板竖屏和分屏不固定三列", () => {
+  const touch = readFileSync(new URL("../ui/styles/touch.css", import.meta.url), "utf8");
+  assert.match(touch, /#app \.view :is\([^)]*\.search-idle\) \{ container: page \/ inline-size; \}/);
+});
+
 test("即时搜索的历史按钮和横屏平板歌单行能随文字长高", () => {
   const search = readFileSync(new URL("../ui/styles/search.css", import.meta.url), "utf8");
   const tablet = readFileSync(new URL("../ui/styles/tablet.css", import.meta.url), "utf8");

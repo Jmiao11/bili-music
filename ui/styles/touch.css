@@ -22,7 +22,7 @@
 
 /* 翻页时只移动外层。旧 WebView 每次移动查询容器都会重算整棵子树。 */
 #app .main-panel .view { container: none; -webkit-mask-image: none; mask-image: none; transition: none; }
-#app .view :is(.home-stage, .library-hero, #bili-favorites) { container: page / inline-size; }
+#app .view :is(.home-stage, .library-hero, #bili-favorites, .search-idle) { container: page / inline-size; }
 #app .view .track-surface { container-name: track-list-surface page; }
 
 /* 放不下三个完整触控区时，把喜欢收进「更多」。 */
