@@ -61,7 +61,7 @@ async function settleQueue(command: Command, before: Queue, undoMessage?: string
 }
 
 let remoteOrder: Promise<unknown> = Promise.resolve();
-let settled = Promise.resolve();
+let queueSettled = Promise.resolve();
 function send(request: RemoteRequest, undoMessage?: string) {
   const store = readApplicationStore(), original = store.getState().playbackQueue;
   const seekSource = typeof request !== "function" && request.kind === "seek" ? audio.currentSrc : undefined;
@@ -70,7 +70,7 @@ function send(request: RemoteRequest, undoMessage?: string) {
   const rows = [...indexes];
   if (rows.length || typeof request === "function") waitingRows.set(rows, original);
   const result = remoteOrder.then(async () => {
-    if (typeof request === "function" || request.kind === "playIndex" || queueCommands.has(request.kind)) await settled;
+    if (typeof request === "function" || request.kind === "playIndex" || queueCommands.has(request.kind)) await queueSettled;
     if (seekSource !== undefined && seekSource !== audio.currentSrc) return;
     const valid = waitingRows.delete(rows);
     const before = store.getState().playbackQueue;
@@ -87,7 +87,7 @@ function send(request: RemoteRequest, undoMessage?: string) {
     } finally {
       // 服务同步执行指令，回执丢失也可能已经改了队列。
       if (queueCommands.has(command.kind)) {
-        settled = settleQueue(command, before, succeeded ? undoMessage : undefined).catch(error => {
+        queueSettled = settleQueue(command, before, succeeded ? undoMessage : undefined).catch(error => {
           waitingRows.clear();
           console.warn("playback queue refresh failed:", error);
         });
