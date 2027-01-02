@@ -18,3 +18,9 @@ test("paired library controls share one sticky header and one backdrop", () => {
   assert.match(css, /\.library-sticky-header > \.track-columns, \.library-sticky-bar > \.library-filter-bar, \.is-stuck > \.library-sticky-bar \{ pointer-events: auto; \}/);
   assert.doesNotMatch(css, /\.library-filter-bar\s*\+\s*\.track-columns\s*\{/);
 });
+
+test("窄内容区的库内搜索在聚焦或有筛选词时给页头操作让出一行", () => {
+  const css = readFileSync(new URL("../ui/styles/tracks.css", import.meta.url), "utf8");
+  assert.match(css, /@container page \(width <= 720px\)[^@]*\.library-hero \+ \.track-surface:has\(\.library-filter-input:focus, \.ds-input-clear\) \{ margin-top: 0;/);
+  assert.match(css, /\.library-sticky-bar > \.library-filter-bar \{[^}]*flex-shrink: 1;[^}]*min-width: 0;/);
+});

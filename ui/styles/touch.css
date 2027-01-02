@@ -285,6 +285,9 @@
     & .immersive-mode-mark { display: none; }
     &:not(.is-folded) .bili-actions { display: none; }
     & .lyrics-pane { grid-area: 4 / 1; position: relative; min-width: 0; gap: 0; touch-action: pan-y; }
+    & .lyrics-pane:has(.lyrics-calibration-tray.is-open) { z-index: var(--ds-z-menu); container-type: size; }
+    /* 面板可以盖过封面，但要扣掉工具栏换行后的实际高度，避开顶部安全区。 */
+    & .lyrics-calibration-tray.is-open { max-height: min(45dvh, calc(100cqh + var(--compact-art) - 100%)); }
     & .lyrics-lines { padding-block: 12cqh 60cqh; --edge: linear-gradient(transparent, var(--ds-thumb) 10%, var(--ds-thumb) 82%, transparent); padding-inline-end: 0; overscroll-behavior: contain; }
     & .lyrics-line { transform: scale(.95); }
     & .lyrics-line.is-active { transform: none; }

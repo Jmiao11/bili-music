@@ -442,7 +442,7 @@
 @media (min-width: 761px) {
   .library-hero + .track-surface { margin-top: calc(-1 * var(--ds-control-md) - var(--ds-space-1)); pointer-events: none; }
   .library-hero + .track-surface > :not(.library-sticky-header) { pointer-events: auto; }
-  @container track-list-surface (width > 340px) {
+  @container track-list-surface (width > 480px) {
     .track-columns, .track-row {
       display: grid;
       grid-template-columns:
@@ -538,6 +538,8 @@
   }
   /* 页头也跟着收一档：随机播放只留图标，搜索收成图标，点开再展开。 */
   @container page (width <= 720px) {
+    :root:not([data-touch]) .library-hero + .track-surface:has(.library-filter-input:focus, .ds-input-clear) { margin-top: 0; }
+    :root:not([data-touch]) .library-sticky-bar > .library-filter-bar { flex-shrink: 1; min-width: 0; }
     .library-hero > .stacked-cover { width: 160px; }
     .library-hero-copy :is(h1, h2) { font-size: var(--ds-font-page-title); line-height: 36px; }
     .library-hero-actions > .library-shuffle { width: var(--ds-control-md); padding: 0; }

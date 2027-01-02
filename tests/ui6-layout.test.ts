@@ -186,11 +186,59 @@ test("队列分段标题保留虚拟列表的半行高度，避免二次放大�
   assert.match(section, /line-height: calc\(var\(--queue-half\) \/ var\(--text-scale, 1\)\);/);
 });
 
+test("底部菜单和下拉列表只在允许动效且未退场时过渡回原位", () => {
+  const css = readFileSync(new URL("../ui/styles/mobile.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{[^@]*\[data-reka-popper-content-wrapper\]:not\(\.is-leaving\) > :is\(\.ds-menu:not\(\.is-anchored\), \.ds-listbox\) \{[^}]*transition: transform var\(--ds-spring-smooth-t\) var\(--ds-spring-smooth\);/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^@]*:is\(\.ds-menu:not\(\.is-anchored\), \.ds-listbox\) \{ transition: none !important;/);
+});
+
+test("手机即时搜索的长历史词不能撑宽结果列", () => {
+  const mobile = readFileSync(new URL("../ui/styles/mobile.css", import.meta.url), "utf8");
+  assert.match(mobile, /#app #header-search-panel \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+});
+
 test("即时搜索的历史按钮和横屏平板歌单行能随文字长高", () => {
   const search = readFileSync(new URL("../ui/styles/search.css", import.meta.url), "utf8");
   const tablet = readFileSync(new URL("../ui/styles/tablet.css", import.meta.url), "utf8");
   assert.match(search, /\.header-preview-chips button \{[^}]*min-height: 24px;/);
+  assert.match(search, /@media \(pointer: coarse\) \{[^}]*\.header-preview-chips button[^}]*min-height: var\(--ds-touch\);/);
   assert.match(tablet, /#sidebar \.sidebar-playlist \{[^}]*height: auto;[^}]*min-height: calc\(var\(--ds-touch\) \+ var\(--ds-space-1\)\);/);
+});
+
+test("桌面设置按队列让位后的可用宽度收起主题和表单列", () => {
+  const css = readFileSync(new URL("../ui/styles/settings.css", import.meta.url), "utf8");
+  assert.match(css, /\.settings-view \{[^}]*container: page \/ inline-size;/);
+  const narrow = css.split("@container page (width <= 640px)")[1]?.split("@media")[0] ?? "";
+  assert.match(narrow, /\.theme-cards \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(narrow, /\.ds-settings-fields \{ grid-template-columns: minmax\(0, 1fr\);/);
+});
+
+test("横屏平板的进度条和设置行各占一行完整点击区", () => {
+  const css = readFileSync(new URL("../ui/styles/tablet.css", import.meta.url), "utf8");
+  assert.match(css, /#immersive-progress-slider \{ height: var\(--ds-touch\); margin-block: 0;/);
+  assert.match(css, /\.immersive-timeline \.immersive-time-row \{ margin-top: 0;/);
+});
+
+test("平板大画面在顶栏以下、底部安全区以上排完，剩余空间留给画面", () => {
+  const css = readFileSync(new URL("../ui/styles/tablet.css", import.meta.url), "utf8");
+  assert.match(css, /\[data-base="large"\] \{[^@]*\.immersive-stage \{ inset: calc\(var\(--safe-top\) \+ 60px\) auto calc\(var\(--safe-bottom\)[^}]*grid-template-rows: minmax\(0, 1fr\) auto auto;/);
+});
+
+test("手机校准面板打开时歌词栏盖过紧凑封面", () => {
+  const css = readFileSync(new URL("../ui/styles/touch.css", import.meta.url), "utf8");
+  assert.match(css, /\.lyrics-pane:has\(\.lyrics-calibration-tray\.is-open\) \{ z-index: var\(--ds-z-menu\);/);
+  assert.match(css, /\.lyrics-pane:has\(\.lyrics-calibration-tray\.is-open\) \{[^}]*container-type: size;/);
+  assert.match(css, /\.lyrics-calibration-tray\.is-open \{ max-height: min\(45dvh, calc\(100cqh \+ var\(--compact-art\) - 100%\)\);/, "工具栏换行时扣掉实际高度");
+});
+
+test("减少动态效果时播放页内容不留过渡，换画面大小的当帧就能量到新位置", () => {
+  const css = readFileSync(new URL("../ui/styles/immersive.css", import.meta.url), "utf8");
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*:root #app #immersive-player \{[^{}]*& :is\(\.immersive-content, \.immersive-content \*\) \{ transition: none; \}/);
+});
+
+test("大画面的白字收起键在亮背景上也使用强遮罩", () => {
+  const css = readFileSync(new URL("../ui/styles/immersive.css", import.meta.url), "utf8");
+  assert.match(css, /\.immersive-close \{ background: var\(--ds-scrim-strong\); color: var\(--ds-on-cover-light\);/);
 });
 
 test("悬浮播放栏优先保证歌曲信息宽度，主滚动区末项可完整滚动到渐隐与播放栏上方", () => {

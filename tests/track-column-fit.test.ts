@@ -49,6 +49,13 @@ test("narrow lists drop dates first, then the uploader, so the title keeps a rea
   assert.ok(fit(TRACK_COLUMN_DEFAULTS, 641, ["uploader", "pages"]).title >= 160);
   assert.ok(fit(TRACK_COLUMN_DEFAULTS, 480, ["pages"]).title >= 160);
 });
+test("打开队列后，搜索表头和行在歌名被挤掉前一起改成两行布局", () => {
+  const limit = Number(tracks.match(/@container track-list-surface \(width > (\d+)px\) \{\s*\.track-columns, \.track-row \{/)?.[1]);
+  assert.ok(limit >= 344 && limit < 536, "最小窗口宽侧栏用两行，600px 竖屏平板仍用多列");
+  const firstWide = fit(TRACK_COLUMN_DEFAULTS, limit + 1, ["pages", "plays"]);
+  assert.ok(firstWide.title >= 112, "还需留出滚动条、标题内边距和悬停按钮");
+});
+
 test("the image mask keeps a continuous zero-to-ninety-five mapping", () => {
   const main = css.match(/\.window-background-overlay \{ display: block; background: rgba\(12, 12, 12, (.*)\); \}/)![1];
   for (const [value, expected] of [[0, 0], [20, .275], [40, .55], [70, .55 + 30 * .4 / 55], [95, .95]]) {

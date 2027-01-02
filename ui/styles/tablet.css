@@ -169,6 +169,11 @@
     & .immersive-keys { gap: var(--ds-space-8); }
     & .immersive-track { margin-top: var(--ds-space-4); }
     & .immersive-controls { margin-top: var(--ds-space-3); }
+    & .immersive-timeline #immersive-progress-slider { height: var(--ds-touch); margin-block: 0; }
+    & .immersive-timeline .immersive-time-row { margin-top: 0; }
+    /* 触控区不互相借位，矮窗口只缩画面。 */
+    &:not([data-tier="full"]) .immersive-slot { container-type: size; flex-shrink: 1; min-height: 64px; }
+    &:not([data-tier="full"]) .immersive-art-box { width: min(100%, calc(100cqh * var(--ratio))); }
     & .immersive-track .immersive-byline .ds-chip { min-height: 0; }
     & .player-panel, &:not([data-tier="full"]) .lyrics-pane { position: absolute; inset: 0 var(--edge) 0 52.5vw; }
     & .player-panel { border-radius: var(--ds-radius-xl); pointer-events: none; }
@@ -190,13 +195,13 @@
     & :is(.immersive-track-copy > *, .immersive-time-row, .bili-actions, .stage-title, .stage-progress) { zoom: var(--cap); }
     &[data-base="large"] {
       --stage-w: min(var(--room-w), calc(var(--room-h) * 1.78));
-      --stage-h: var(--room-h);
+      --stage-h: auto;
+      & .immersive-header { left: calc(var(--edge) + var(--ds-space-3)); }
       & .immersive-content { inset: 0; }
-      & .immersive-stage { left: var(--edge); }
-      & .player-panel, &:not([data-tier="full"]) .lyrics-pane { inset: calc(var(--safe-top) + 64px) var(--edge) var(--ds-space-4) auto; width: var(--side); }
+      & .immersive-stage { inset: calc(var(--safe-top) + 60px) auto calc(var(--safe-bottom) + var(--ds-space-3)) var(--edge); grid-template-rows: minmax(0, 1fr) auto auto; }
+      & .player-panel, &:not([data-tier="full"]) .lyrics-pane { inset: calc(var(--safe-top) + 64px) var(--edge) calc(var(--safe-bottom) + var(--ds-space-4)) auto; width: var(--side); }
       & .immersive-keys { gap: var(--ds-space-2); }
       & .bili-actions, & #immersive-add-playlist-button { display: none; }
-      & .immersive-time-row { height: var(--ds-touch); }
     }
   }
   @media (max-height: 600px) {
