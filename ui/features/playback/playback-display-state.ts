@@ -77,7 +77,8 @@ function createPlaybackDisplayActions(read: () => PlaybackDisplaySnapshot, commi
     setSeeking(isSeeking: boolean) { commit({ ...read(), isSeeking }); },
     observeProgress(media: PlaybackMediaObservation, value?: number | string) {
       const state = observed(media), mediaDuration = Number.isFinite(media.duration) ? media.duration : 0;
-      if (value === undefined && !mediaDuration && state.presentation.restoredPosition !== null) return commit(state);
+      // 还没有音源时一直停在上次的位置，拖动或换源清零都不算数。
+      if (!mediaDuration && state.presentation.restoredPosition !== null) return commit(state);
       const position = Math.min(Math.max(Number(value ?? media.currentTime) || 0, 0), mediaDuration || 0);
       commit({ ...state, progress: { position, duration: mediaDuration },
         presentation: { ...state.presentation, duration: formatPlaybackTime(mediaDuration), restoredPosition: null },

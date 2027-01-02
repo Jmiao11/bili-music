@@ -20,6 +20,19 @@ test("playback display actions preserve observations preview phases and immutabl
   assert.throws(() => { (store.getState().progress as { position: number }).position = 99; });
 });
 
+test("还没有音源时进度停在上次的位置，拖动预览和换源清零都不改它，有了时长才跟着声音走", () => {
+  const store = createStateStore(initialPlaybackDisplayState(), createPlaybackDisplayActions, { freeze: true }), empty = { ...media, currentTime: 0, duration: NaN, paused: true };
+  store.actions.restoreProgress(83, 217, "3:37");
+  for (const value of ["120", 0, undefined]) {
+    store.actions.observeProgress(empty, value);
+    const { restoredPosition, restoredMax, duration } = store.getState().presentation;
+    assert.deepEqual([restoredPosition, restoredMax, duration], [83, 217, "3:37"]);
+  }
+  store.actions.observeProgress({ ...media, currentTime: 83.4, duration: 217 });
+  assert.equal(store.getState().presentation.restoredPosition, null);
+  assert.deepEqual(store.getState().progress, { position: 83.4, duration: 217 });
+});
+
 test("playback display actions isolate other domains and retain Media Session position and metadata semantics", () => {
   const store = createApplicationStore({ invoke: async () => null, setTimeout: () => 0, clearTimeout() {}, report() {} }, { freeze: true }), initial = store.getState();
   const track = { hasCurrent: true, title: "曲目", uploader: "作者", thumbnailUrl: "" }; store.actions.playbackDisplay.setTrack(track); track.title = "later"; assert.equal(store.getState().playbackDisplay.track?.title, "曲目");
