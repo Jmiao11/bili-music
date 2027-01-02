@@ -11,10 +11,12 @@ name: macOS 应用内更新
       - "scripts/release/mac-update.sh"
       - "scripts/release/mac-bridge.ts"
       - "scripts/release/macos/codesign"
+      - "scripts/release/macos/hdiutil"
       - "scripts/release/macos/prepare.sh"
       - "scripts/release/macos/verify.sh"
       - "src-tauri/src/commands/updates/installer.rs"
       - "src-tauri/src/commands/updates/macos.rs"
+      - "src-tauri/src/main_window.rs"
       - "src-tauri/src/desktop_shell.rs"
       - "src-tauri/src/desktop_shell/macos.rs"
 
@@ -63,10 +65,16 @@ jobs:
           printf '\nimport "../scripts/release/mac-bridge.ts";\n' >> ui/app.ts
       - id: arm64
         name: 打包并检查 Apple 芯片签名
+        env:
+          # 每种芯片要编新旧两个版本，第二个版本只差版本号。
+          CARGO_INCREMENTAL: "1"
         run: bash scripts/release/desktop.sh arm64
       - id: x64
         name: 打包并检查 Intel 芯片签名
         if: "!cancelled() && steps.setup.outcome == 'success'"
+        env:
+          # 每种芯片要编新旧两个版本，第二个版本只差版本号。
+          CARGO_INCREMENTAL: "1"
         run: bash scripts/release/desktop.sh x64
       - name: 从应用程序目录验证拒绝错误签名、替换失败和成功重启
         timeout-minutes: 9

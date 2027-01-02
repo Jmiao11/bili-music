@@ -13,12 +13,12 @@
 | 要找什么 | 看哪里 |
 | --- | --- |
 | 颜色、字号、间距、圆角、阴影、动效的数值 | [tokens.json](tokens.json)，唯一的数值来源 |
-| 改令牌、跑样式检查 | [令牌维护与样式检查](migration.md) |
-| 按钮、开关、分段等基础控件 | [components/](components/) 和 `ui/shared/Ds*.vue`、`ui/styles/ds-components.css` |
+| 改令牌、跑样式检查 | [令牌维护与样式检查](#令牌维护与样式检查) |
+| 按钮、开关、分段等基础控件 | [基础控件](components.md) |
 | 页面骨架、列表、播放栏、沉浸页、浮层 | [现行界面规则](../../ui-spec.md) |
 | 动画 | [动效原则](motion.md) |
 | 手机端版式、手势和抽屉 | [手机端](../../ui-spec.md#手机端) |
-| 背景滤镜和色场的限制 | [材质与浏览器约束](materials.md) |
+| 背景滤镜和色场的限制 | [浏览器约束](#浏览器约束) |
 | 提示、确认、错误的措辞和时长 | [用户操作反馈规范](../../notification-guidelines.md) |
 
 ## 用法约定
@@ -36,3 +36,14 @@
 - 选中、播放中、已喜欢用图标的 `active` 表达，外部样式只改颜色，不写 `fill`、`stroke`。大小默认是 `--ds-icon`，要换档用 `size`（对应 `icon-*` 令牌），只在某处特殊时在外层改 `--icon-size`。`tests/icons.test.ts` 检查这几条。
 - 图标按钮要有名称，键盘焦点要看得见，触屏点击区不小于 `--ds-touch`。
 - 尚未迁移的页面仍有旧变量（`ui/styles/tokens.css` 把它们指向令牌）。改到哪里就换到哪里，不再新增旧变量的用法。
+
+## 令牌维护与样式检查
+
+- 改 [tokens.json](tokens.json) 后运行 `node scripts/design/generate-ds-tokens.ts`，生成 `ui/styles/ds-tokens*.css` 和 `settings-state.ts` 里的 `ACCENT_COLORS`。测试会检查两边一致。
+- `npm run lint:css` 检查颜色、圆角、字号、时长、缓动和 z-index 字面值，并统计裸按钮。存量记在 [stylelint-baseline.json](../stylelint-baseline.json)，只减不增；数量下降后用 `npm run lint:css -- --update` 收紧。合理的例外写行内禁用注释并说明理由。
+
+## 浏览器约束
+
+- `backdrop-filter` 只用在文件夹封面的夹面。背板必须不透明，元素不能做 3D 旋转，否则 Chromium 会漏出没模糊的画面或裁掉一块。带这个属性的元素还会成为背景根，里面的滤镜只能采样它自己的内容。
+- 整窗不用大半径的 CSS 模糊，开销大而且有条纹。动态主题用预先缩小的位图，见[动态背景](../../ui-spec.md#动态背景)。
+- 封面延伸底图要把封面右缘裁掉 2%（避开自带的边框），再接一段镜像，两张连成一片用同一个遮罩化开，否则边上会看出竖缝。

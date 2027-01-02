@@ -7,7 +7,8 @@ use tokio_util::sync::CancellationToken;
 
 const NO_VERSION: &str = "更新清单中没有这个版本，请重新检查更新。";
 const BAD_SIGNATURE: &str = "安装包签名校验失败，请重新下载或打开下载页。";
-const NETWORK: &str = "下载中断。可以换个网络，或打开代理后重试。";
+const NETWORK: &str = "自动重试后仍然下载中断。可以换个网络，或打开代理后重试。";
+const READ_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 15 });
 
 struct Downloads {
     // 取消命令可能先于异步下载执行，空闲时也保留编号。
@@ -56,13 +57,25 @@ fn message(error: Error) -> &'static str {
         | Error::SignatureUtf8(_)
         | Error::SignedVersionMismatch { .. }
         | Error::MissingSignedVersion => BAD_SIGNATURE,
-        Error::Reqwest(error) if error.is_timeout() => "下载超时。可以换个网络，或打开代理后重试。",
+        Error::Reqwest(error) if error.is_timeout() => {
+            "自动重试后仍然下载超时。可以换个网络，或打开代理后重试。"
+        }
         Error::Reqwest(error) if error.is_decode() => "无法读取更新清单，请稍后重试。",
         Error::Reqwest(_) | Error::Network(_) => NETWORK,
         Error::ReleaseNotFound | Error::TargetsNotFound(_) | Error::TargetNotFound(_) => NO_VERSION,
         Error::Io(_) | Error::TempDirNotFound => "无法写入或启动安装包，请检查磁盘空间和权限。",
         Error::InvalidUpdaterFormat => "安装包格式不正确，请打开下载页。",
         _ => "更新配置或清单无效，请打开下载页。",
+    }
+}
+
+/// 插件把清单和安装包的错误状态码分别报成 ReleaseNotFound 和 Network，分不出临时还是永久，都再试。
+/// 签名、格式和版本不对不在此列。
+fn again<T>(result: &Result<T, Error>) -> bool {
+    match result {
+        Err(Error::Reqwest(error)) => super::transient(error),
+        Err(Error::Network(_) | Error::ReleaseNotFound) => true,
+        _ => false,
     }
 }
 
@@ -89,17 +102,21 @@ async fn fetch<R: Runtime>(
             let client = client.no_proxy();
             client
                 .https_only(https_only)
-                .connect_timeout(Duration::from_secs(5))
-                .read_timeout(Duration::from_secs(15))
+                .connect_timeout(Duration::from_secs(10))
+                .read_timeout(READ_TIMEOUT)
         })
         .build()
         .map_err(message)?;
-    let update = updater
-        .check()
-        .await
-        .map_err(message)?
-        .filter(|update| update.version == version)
-        .ok_or(NO_VERSION)?;
+    let mut retries = super::Retries::default();
+    let update = loop {
+        let result = updater.check().await;
+        if !again(&result) || !retries.wait().await {
+            break result;
+        }
+    }
+    .map_err(message)?
+    .filter(|update| update.version == version)
+    .ok_or(NO_VERSION)?;
     #[cfg(all(feature = "update-test", not(test)))]
     if !update
         .download_url
@@ -108,28 +125,36 @@ async fn fetch<R: Runtime>(
     {
         return Err(NO_VERSION);
     }
-    let mut received = 0;
-    let mut last = None;
-    let bytes = update
-        .download(
-            |size, total| {
-                received += size as u64;
-                let now = Instant::now();
-                if last.is_none_or(|time| now.duration_since(time) >= Duration::from_millis(100))
-                    || total == Some(received)
-                {
-                    progress(received, total);
-                    last = Some(now);
-                }
-            },
-            || {},
-        )
-        .await
-        .map_err(|error| match error {
-            // 下载到一半断开时，reqwest 报的是解码错误，不是清单有问题。
-            Error::Reqwest(error) if error.is_decode() && !error.is_timeout() => NETWORK,
-            error => message(error),
-        })?;
+    // 插件不支持续传，每次重试都从头下载，进度也从头算。
+    let mut retries = super::Retries::default();
+    let bytes = loop {
+        let mut received = 0;
+        let mut last = None;
+        let result = update
+            .download(
+                |size, total| {
+                    received += size as u64;
+                    let now = Instant::now();
+                    if last
+                        .is_none_or(|time| now.duration_since(time) >= Duration::from_millis(100))
+                        || total == Some(received)
+                    {
+                        progress(received, total);
+                        last = Some(now);
+                    }
+                },
+                || {},
+            )
+            .await;
+        if !again(&result) || !retries.wait().await {
+            break result;
+        }
+    }
+    .map_err(|error| match error {
+        // 下载到一半断开时，reqwest 报的是解码错误，不是清单有问题。
+        Error::Reqwest(error) if error.is_decode() && !error.is_timeout() => NETWORK,
+        error => message(error),
+    })?;
     #[cfg(windows)]
     if !bytes.starts_with(b"MZ") {
         return Err(message(Error::InvalidUpdaterFormat));

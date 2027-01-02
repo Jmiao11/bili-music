@@ -1,6 +1,5 @@
-import { fileURLToPath } from "node:url";
 import { renderApplicationHtml } from "../../scripts/vue/shell-html.ts";
-const mountedApplicationHtml = await renderApplicationHtml(fileURLToPath(new URL("../..", import.meta.url)));
+const mountedApplicationHtml = await renderApplicationHtml();
 import assert from "node:assert/strict";
 import { readFileSync } from "../helpers/module-syntax.ts";
 import { existsSync } from "node:fs";

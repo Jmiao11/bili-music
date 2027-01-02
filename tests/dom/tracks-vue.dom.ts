@@ -87,10 +87,6 @@ test("legacy and component activation sessions produce identical event sequences
     assert.deepEqual(outcomes[0], outcomes[1]);
   }
 }));
-import { execFileSync } from "node:child_process";
-test("Vue track components retain registered props-only highlight and platform boundaries", () => {
-  assert.doesNotThrow(() => execFileSync(process.execPath, ["scripts/vue/check.ts"], { cwd: new URL("../..", import.meta.url), stdio: "pipe" }));
-});
 
 test("Vue duplicate BV rows retain independent playback indexes", () => run(async h => {
   const list = await seed(h, "search", [track(1), { ...track(1), title: "重复曲目" }]);

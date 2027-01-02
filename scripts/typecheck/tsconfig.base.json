@@ -1,5 +1,6 @@
 {
   "include": ["../../types/tauri.d.ts"],
+  "vueCompilerOptions": { "checkUnknownDirectives": true },
   "compilerOptions": {
     "noEmit": true,
     "allowImportingTsExtensions": true,

@@ -191,7 +191,8 @@ fn startup_log_root() -> Result<std::path::PathBuf, String> {
     }
     #[cfg(all(desktop, not(debug_assertions)))]
     {
-        if crate::is_nsis() {
+        // macOS 的程序旁就是应用包内部，写进去会破坏代码签名。
+        if crate::is_nsis() || cfg!(target_os = "macos") {
             return crate::library::library_root();
         }
         std::env::current_exe()

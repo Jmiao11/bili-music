@@ -210,6 +210,16 @@ test("繁简词组跨逐字时间边界，原文和时间不变", () => {
   }
 });
 
+test("中文歌夹着假名照样转简体，夹在里面的日文、韩文句子不动", () => {
+  const song = ["你是我の夢", "看著雲裡的後臺", "夢を見て", "愛を歌う", "사랑해 愛", "Baby 我愛你", "後來", "陽光", "風聲", "歲月", "無聲"];
+  const shown = ["你是我の梦", "看着云里的后台", "夢を見て", "愛を歌う", "사랑해 愛", "Baby 我爱你", "后来", "阳光", "风声", "岁月", "无声"];
+  assert.deepEqual(displayPlain(song), shown);
+  const lines = song.map((text, time) => ({ text, time, words: [{ text, time }] }));
+  assert.deepEqual(displayLyrics(lines).map(line => [line.text, line.words?.[0].text]), shown.map(text => [text, text]));
+  // 日文歌里只写汉字的句子，和日文、中文交替排的歌词，都不转。
+  for (const text of [["夢を見て", "永遠", "君の声が聞こえる", "愛してる", "無限"], ["夢を見て", "做著夢", "愛を歌う", "歌唱愛"], ["사랑해", "愛", "하늘"], ["I love you", "Je t'aime"]]) assert.deepEqual(displayPlain(text), text);
+});
+
 test("日文和韩文整首保留汉字，中文翻译仍转简体", () => {
   for (const text of ["夢の続き", "하늘"]) {
     const lines = [{ time: 0, text }, { time: 1, text: "後臺", translation: "看著雲裡的夢" }];

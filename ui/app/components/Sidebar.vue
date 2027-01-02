@@ -10,6 +10,8 @@ import DsIconButton from "../../shared/DsIconButton.vue";
 import BrandMark from "./BrandMark.vue";
 import Icon from "./Icon.vue";
 const props = defineProps<{wide?:boolean;model:SidebarPresentation;currentView:string;playlists:ApplicationSnapshot["library"]["playlists"];selectedPlaylistId:string;playlistDetail:boolean;onPlaylist:(id:string)=>void;onFolders:()=>void;foldersOpen:boolean;sync:ShellProjection["sync"];onSync:()=>void;account:ApplicationSnapshot["account"];onAccount:()=>void}>();
+// 插槽里的图标和文字要跟父组件同步更新，与 AppShell 相同。
+const vSync = {};
 const avatarFailed = ref(false);
 watch(() => props.account.profile?.avatarUrl, () => { avatarFailed.value = false; });
 /** 触屏侧栏收起后仍保留歌单缩略图，桌面收起后由「我的歌单」代表全部子项。 */

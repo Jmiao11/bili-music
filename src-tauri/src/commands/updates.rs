@@ -214,6 +214,37 @@ async fn fetch_update(
     ))
 }
 
+const RETRY_DELAYS: [Duration; 2] = if cfg!(test) {
+    [Duration::from_millis(1); 2]
+} else {
+    [Duration::from_secs(1), Duration::from_secs(3)]
+};
+
+/// 临时的网络故障自动再试两次。取消时调用方丢弃整个 future，等待也随之结束。
+#[derive(Default)]
+struct Retries(usize);
+
+impl Retries {
+    /// 等一会儿再试，返回 false 表示次数用完了。
+    async fn wait(&mut self) -> bool {
+        let Some(delay) = RETRY_DELAYS.get(self.0) else {
+            return false;
+        };
+        self.0 += 1;
+        tokio::time::sleep(*delay).await;
+        true
+    }
+}
+
+/// 地址或重定向不合规矩，再试也一样，其余都可能是网络抖动。
+fn transient(error: &reqwest::Error) -> bool {
+    !error.is_builder() && !error.is_redirect()
+}
+
+fn busy(status: reqwest::StatusCode) -> bool {
+    status.is_server_error() || matches!(status.as_u16(), 408 | 429)
+}
+
 fn update_client(version: &str) -> Result<reqwest::Client, String> {
     update_client_builder(version)
         .build()
@@ -232,32 +263,37 @@ fn update_client_builder(version: &str) -> reqwest::ClientBuilder {
         HeaderValue::from_static("2022-11-28"),
     );
     crate::http::client_builder()
-        .connect_timeout(Duration::from_secs(4))
-        .timeout(Duration::from_secs(8))
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(12))
         .redirect(reqwest::redirect::Policy::none())
         .default_headers(headers)
         .user_agent(format!("Bili-Music/{version}"))
 }
 
 async fn fetch_release(client: &reqwest::Client, url: &str) -> Result<Option<Release>, String> {
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| "无法连接到发布服务，请检查网络后重试。".to_owned())?;
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
+    let mut retries = Retries::default();
+    let (status, body) = loop {
+        let result = async {
+            let response = client.get(url).send().await?;
+            Ok::<_, reqwest::Error>((response.status(), response.bytes().await?))
+        }
+        .await;
+        let again = match &result {
+            Ok((status, _)) => busy(*status),
+            Err(error) => transient(error),
+        };
+        if !again || !retries.wait().await {
+            break result;
+        }
+    }
+    .map_err(|_| "无法连接到发布服务，请检查网络后重试。".to_owned())?;
+    if status == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
-    if response.status() != reqwest::StatusCode::OK {
-        return Err(format!(
-            "发布服务返回错误（HTTP {}）。",
-            response.status().as_u16()
-        ));
+    if status != reqwest::StatusCode::OK {
+        return Err(format!("发布服务返回错误（HTTP {}）。", status.as_u16()));
     }
-    let release = response
-        .json::<Release>()
-        .await
-        .map_err(|_| "无法读取发布信息。".to_owned())?;
+    let release = serde_json::from_slice(&body).map_err(|_| "无法读取发布信息。".to_owned())?;
     Ok(Some(release))
 }
 
@@ -391,6 +427,8 @@ mod tests {
     async fn http_status_body_headers_redirect_and_timeout_handling() {
         use axum::{routing::get, Json, Router};
         use reqwest::StatusCode;
+        let hits = std::sync::atomic::AtomicUsize::new(0);
+        let hits: &'static _ = Box::leak(Box::new(hits));
         let app = Router::new()
             .route("/latest", get(|headers: HeaderMap| async move {
                 assert_eq!(headers["accept"], "application/vnd.github+json");
@@ -408,6 +446,13 @@ mod tests {
             .route("/bad-json", get(|| async { "invalid json" }))
             .route("/incomplete", get(|| async { Json(serde_json::json!({"tag_name":"v0.9.0"})) }))
             .route("/redirect", get(|| async { axum::response::Redirect::temporary("/latest") }))
+            .route("/flaky", get(move || async move {
+                match hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                    0 => Err(StatusCode::BAD_GATEWAY),
+                    1 => Err(StatusCode::TOO_MANY_REQUESTS),
+                    _ => Ok(Json(serde_json::json!({"tag_name":"v0.9.0","draft":false,"prerelease":false,"assets":[]}))),
+                }
+            }))
             .route("/slow", get(|| async { tokio::time::sleep(Duration::from_millis(300)).await; "{}" }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -425,6 +470,10 @@ mod tests {
                 .version,
             "0.9.0"
         );
+        assert!(fetch_release(&client, &format!("{base}/flaky"))
+            .await
+            .unwrap()
+            .is_some());
         assert!(fetch_release(&client, &format!("{base}/not-found"))
             .await
             .unwrap()

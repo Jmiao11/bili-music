@@ -6,7 +6,7 @@ import { bindRowGestures, closeSwipe, setFullSwipe } from "../../../shared/row-g
 import { swipeButton } from "../../tracks/row-swipe.ts";
 import { queueLayout, queueWindow, type QueueDrawerView, type QueueDrawerRow as Row } from "../queue-drawer-view.ts";
 import type { queueDrawerCallbacks } from "../queue-drawer.ts";
-import { vSheet } from "../../../shared/sheet.ts";
+import { vScrim, vSheet } from "../../../shared/sheet.ts";
 import type { PlaybackCallbacks, PlaybackControls } from "../root-playback.ts";
 import type { mainWindowRefs } from "../../../platform/main-window-refs.ts";
 import { rowDragHandlers } from "../../../shared/controller-runtime.ts";
@@ -189,7 +189,7 @@ const vSync = {};
       :on-clear="callbacks.clearSelection"
     />
     <Teleport v-if="model.stage.confirming" to="#app" :disabled="!embedded">
-      <div class="queue-clear-backdrop" :class="{ 'is-centered': embedded }" @click.self="embedded && callbacks.dismissClear()">
+      <div v-scrim="() => { if (embedded) callbacks.dismissClear(); }" class="queue-clear-backdrop" :class="{ 'is-centered': embedded }" @click.self="embedded && callbacks.dismissClear()">
         <section :ref="element => refs.queueDrawerConfirm(element as HTMLElement | null)" class="queue-clear-confirm is-open" role="alertdialog" :aria-modal="embedded || undefined" aria-labelledby="queue-clear-title" aria-describedby="queue-clear-description">
           <h3 id="queue-clear-title">清空播放队列</h3>
           <p id="queue-clear-description">将停止播放并清空队列。</p>

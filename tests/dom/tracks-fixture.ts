@@ -1,16 +1,9 @@
 import {feedReply} from "../helpers/home-feed.ts";
-import { instrumentComponentRender } from "./render-counter.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { JSDOM } from "jsdom";
-import { build } from "vite";
-import vue from "@vitejs/plugin-vue";
-import { fixtureAlias } from "./fixture-alias.ts";
-import { vueFeatureFlags } from "../../scripts/vue/features.ts";
+import { applicationDom } from "./application-dom.ts";
+import { bundleApplication } from "../../scripts/vue/application-bundle.ts";
 
 // Track output: search.rs:32-44, ranking.rs:18-29; timestamp: library.rs:329.
 const track = (i: number) => ({ bvid: "BV" + String(i).padStart(10, "0"), title: "曲目" + i, uploader: "作者", thumbnailUrl: "", durationSeconds: 60, addedAt: "1760000000000", playCount: 1, pubdate: 1 });
@@ -38,8 +31,63 @@ type Modules = {
 };
 
 async function fixture(options: { /** 按安卓系统启动，和宽度无关。 */ desktop?: boolean | "macos"; android?: boolean; /** 窗口宽度，不传就是桌面。 */ innerWidth?: number; coverCounters?: boolean; queueLifecycle?: boolean; queueCounters?: boolean; updateReply?: Promise<unknown>; trackColumns?: string; nativeWrites?: boolean; homeSpy?: boolean; saved?: string; searchState?: CommandContract.SavedSearchState; draft?: string; legacySortTabs?: boolean; playback?: boolean; lyrics?: boolean; settingsPrivacy?: boolean; displayCounters?: boolean; shortcutReply?: Promise<unknown>; normalizationFailure?: boolean; rootRenderProbe?: RootRenderProbe; initialSync?: CommandContract.SyncConfigView; epoch?: number } = {}) {
-  const project = path.resolve(import.meta.dirname, "../.."), source = path.join(project, "ui");
-  const tracked = execFileSync("git", ["ls-files", "-z", "--", "ui"], { cwd: project, encoding: "utf8" }).split("\0").filter(Boolean);
+  const project = path.resolve(import.meta.dirname, "../..");
+  // 只有这些开关会改变构建结果，构建步骤只能读 flags。
+  const flags = { queueLifecycle: !!options.queueLifecycle, legacySortTabs: !!options.legacySortTabs, homeSpy: !!options.homeSpy, normalizationFailure: !!options.normalizationFailure, coverCounters: !!options.coverCounters, displayCounters: !!options.displayCounters, queueCounters: !!options.queueCounters, rootRenderProbe: !!options.rootRenderProbe };
+  const load = await bundleApplication<Modules>({
+  variant: flags,
+  entry: 'import "./app/root-mount.ts";' + (options.homeSpy ? 'import { initializeRootLists } from "./features/tracks/track-list-ui.ts"; initializeRootLists();' : 'import "./app/main.ts";') + 'export { initializeDiscoveryHeader } from "./app/header-discovery.ts"; export * as home from "./features/home/home.ts"; export * as search from "./features/search/search.ts"; export * as core from "./features/playback/playback-core.ts"; export * as pages from "./features/pages/video-pages.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();' + 'export * as appearance from "./features/settings/appearance.ts"; export * as notice from "./features/playback/playback-notice.ts";' + (options.playback ? 'import { startAppearance } from "./features/settings/appearance.ts"; startAppearance(); import { initializeVideo } from "./features/video/video-controller.ts"; initializeVideo(); import { initializeDanmaku } from "./features/danmaku/danmaku-controller.ts"; initializeDanmaku(); import { initializeStage } from "./features/immersive/stage-controller.ts"; initializeStage();' : '') + (options.nativeWrites ? 'import {initializeDynamicBackground} from "./features/settings/dynamic-background.ts";initializeDynamicBackground();' : '') + (options.lyrics ? 'import { initializeLyrics } from "./features/immersive/lyrics.ts"; initializeLyrics();' : '') + (options.desktop ? 'import { initializeDesktopShell } from "./app/desktop-shell.ts"; initializeDesktopShell();' : '') + (options.android ? 'import { initializeAndroid } from "./app/android.ts"; initializeAndroid();' : '') + (options.settingsPrivacy ? 'import {startMiniPlayerHost} from "./mini/mini-player-host.ts"; startMiniPlayerHost(); import {initializeMainWindowReady} from "./app/main-window-ready.ts"; initializeMainWindowReady();' : '') + (flags.rootRenderProbe ? 'export * as presentation from "./app/presentation-refresh.ts"; export * as stages from "./app/shell-stages.ts"; export * as rootLists from "./features/tracks/root-lists.ts";' : ""),
+  prepare(root) {
+  fs.copyFileSync(path.join(project, "tests/dom/application-nodes.ts"), path.join(root, "application-nodes.fixture.ts"));
+  if (flags.queueLifecycle) {
+    const row = path.join(root, "features/playback/components/QueueDrawerRow.vue");
+    const source = fs.readFileSync(row, "utf8");
+    fs.writeFileSync(row, source.replace('<script setup lang="ts">', '<script setup lang="ts">\nimport { onMounted, onUnmounted } from "vue"; onMounted(() => globalThis.__rootRenderCounts.mount++); onUnmounted(() => globalThis.__rootRenderCounts.unmount++);'));
+  }
+  if(flags.legacySortTabs) {
+    const file=path.join(root,"features/search/components/SearchTabs.vue");
+    const source=fs.readFileSync(file,"utf8");
+    const start=source.indexOf('<div id="search-sort-modes"'),end=source.indexOf('</div>',start);
+    if(start<0||end<0) throw Error("Missing real sort component fixture");
+    const opening=source.indexOf('>',start)+1;
+    const buttons=["all","title","description"].map(mode=>'<button class="music-tab" type="button" role="tab" data-sort-mode="'+mode+'" :aria-selected="sort === \''+mode+'\'" :class="{ \'is-active\':sort === \''+mode+'\' }" @click="callbacks.sort(\''+mode+'\')">'+mode+'</button>').join('');
+    fs.writeFileSync(file,source.slice(0,opening)+buttons+source.slice(end));
+  }
+  },
+  async plugins() {
+    const { instrumentComponentRender } = await import("./render-counter.ts");
+    return [{ name: "region-call-recorder", transform(code, id) {
+      const file = id.replaceAll("\\", "/");
+      if (flags.rootRenderProbe && file.endsWith("/app/root-mount.ts")) {
+        const imported = 'import { h, render } from "vue";';
+        if (!code.includes(imported) || !code.includes("render(h(App, {")) throw Error("Root render probe no longer matches the real entry");
+        return code.replace(imported, 'import { h, render as vueRender } from "vue"; function render(...args) { const probe=globalThis.__rootRenderProbe; probe.depth++; probe.calls++; probe.maxDepth=Math.max(probe.maxDepth,probe.depth); try { probe.before?.(); vueRender(...args); probe.after?.(); } finally { probe.depth--; } }')
+          .replace("render(h(App, {", "render(h(App, { onVnodeUpdated: () => globalThis.__rootRenderProbe.during?.(),");
+      }
+      if(flags.normalizationFailure && file.endsWith("/features/settings/appearance.ts")) return code.replace(/function applyLoudnessMode[^{]+\{/, match => match + ' if(mode === "standard") throw Error("normalization test failure");');
+      if (flags.coverCounters) {
+        const cover = /\/components\/(PlaylistCard|StackedCover)\.vue/.exec(file);
+        if (cover) return instrumentComponentRender(code, cover[1]);
+      }
+      const component = /\/components\/(TrackList|TrackRow|PlaylistList|PlaybackBar|PlaybackNotice|ImmersivePlayer|LyricsDisplay|SettingsPanel|QueueDrawer|QueueDrawerRow)\.vue/.exec(file)?.[1];
+      if (component && (flags.displayCounters && !component.startsWith("QueueDrawer") || flags.queueCounters && component.startsWith("QueueDrawer") || ["TrackList","TrackRow","PlaylistList"].includes(component))) return instrumentComponentRender(code, component);
+      if (file.includes("/features/tracks/components/ListHost.vue") && /h\((?:TrackList|PlaylistList),/.test(code)) {
+        const hooks = "function rootListHooks(id) { const host = () => document.getElementById(String(id)); return { onVnodeMounted: () => globalThis.__tracksVueRecords.push({operation: 'create', host: host()}), onVnodeUpdated: () => globalThis.__tracksVueRecords.push({operation: 'update', host: host()}), onVnodeBeforeUnmount: () => globalThis.__tracksVueRecords.push({operation: 'unmount', host: host()}) }; }\n";
+        return hooks + code.replace(/h\(TrackList,\s*\{/g, "h(TrackList, { ...rootListHooks(attrs.id),").replace(/h\(PlaylistList,\s*\{/g, "h(PlaylistList, { ...rootListHooks(attrs.id),");
+      }
+      if (file.endsWith("/app/root-mount.ts")) return code.replace("mountApplication();", "mountApplication(); globalThis.__rootFixtureBeforeMain();");
+      if (flags.homeSpy && file.endsWith("/features/playback/playback-core.ts")) {
+        return code.replace(/function playListItem\([^]*?\) \{/, match => match + " globalThis.__tracksHarness.played.push([...arguments]); return;")
+          .replace("function updateQueueUi() {", "function updateQueueUi() { globalThis.__tracksHarness.updated();");
+      }
+      if (flags.homeSpy && file.endsWith("/features/pages/video-pages.ts")) {
+        // Preserve the old home fixture's playback spy and absent observer collaborator.
+        return code.replace(/function queueCachedVideoPagesLookup[^]*?\)(?:: void)? \{/, match => match + " return;")
+          .replace(/function (?:bindTrackActivation|createTrackActivationSession)[^]*?\) \{/, match => match + " item.activate = (_index, selection) => onPlay(selection);");
+      }
+    } }];
+  },
+  });
   const renderCounts: Record<string, number> = { TrackList: 0, TrackRow: 0, PlaylistList: 0 };
   if (options.coverCounters) for (const name of ["PlaylistCard","StackedCover"]) renderCounts[name] = 0;
   if(options.displayCounters) for(const name of ["PlaybackBar","PlaybackNotice","ImmersivePlayer","LyricsDisplay","SettingsPanel"]) renderCounts[name]=0;
@@ -51,26 +99,7 @@ async function fixture(options: { /** 按安卓系统启动，和宽度无关。
   const regions: { operation: string; host: Element }[] = [], warnings: unknown[][] = [];
   const savedWarn = console.warn;
   console.warn = (...args: unknown[]) => { warnings.push(args); };
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bili-tracks-dom-"));
-  for (const file of tracked) {
-    const target = path.join(root, file.slice(3)); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(project, file), target);
-  }
-  if (options.queueLifecycle) {
-    const row = path.join(root, "features/playback/components/QueueDrawerRow.vue");
-    const source = fs.readFileSync(row, "utf8");
-    fs.writeFileSync(row, source.replace('<script setup lang="ts">', '<script setup lang="ts">\nimport { onMounted, onUnmounted } from "vue"; onMounted(() => globalThis.__rootRenderCounts.mount++); onUnmounted(() => globalThis.__rootRenderCounts.unmount++);'));
-  }
-  if(options.legacySortTabs) {
-    const file=path.join(root,"features/search/components/SearchTabs.vue");
-    const source=fs.readFileSync(file,"utf8");
-    const start=source.indexOf('<div id="search-sort-modes"'),end=source.indexOf('</div>',start);
-    if(start<0||end<0) throw Error("Missing real sort component fixture");
-    const opening=source.indexOf('>',start)+1;
-    const buttons=["all","title","description"].map(mode=>'<button class="music-tab" type="button" role="tab" data-sort-mode="'+mode+'" :aria-selected="sort === \''+mode+'\'" :class="{ \'is-active\':sort === \''+mode+'\' }" @click="callbacks.sort(\''+mode+'\')">'+mode+'</button>').join('');
-    fs.writeFileSync(file,source.slice(0,opening)+buttons+source.slice(end));
-  }
-  for (const name of [".local-data", "cookies.txt", "tools"]) if (fs.existsSync(path.join(root, name))) throw Error("Runtime data in library fixture: " + name);
-  const dom = new JSDOM(fs.readFileSync(path.join(source, "index.html"), "utf8"), { url: "http://127.0.0.1/" });
+  const dom = await applicationDom();
   const window = dom.window as typeof dom.window & { CompositionEvent: typeof CompositionEvent; InputEvent: typeof InputEvent; CustomEvent: typeof CustomEvent; MutationObserver: typeof MutationObserver };
   const widthChanges: (() => void)[] = [];
   if (options.desktop === "macos") Object.defineProperty(window.navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
@@ -163,45 +192,9 @@ async function fixture(options: { /** 按安卓系统启动，和宽度无关。
     for (const observer of mutations) observer.disconnect();
     listeners.length = 0; frames.clear(); timers.clear(); observed.clear(); window.close();
     for (const [name, descriptor] of descriptors) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
-    if (path.dirname(root) !== os.tmpdir() || !path.basename(root).startsWith("bili-tracks-dom-")) throw Error("Unsafe library fixture cleanup");
-    fs.rmSync(root, { recursive: true, force: true });
   };
   try {
-    fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
-    fs.copyFileSync(path.join(project,"tests/dom/application-nodes.ts"),path.join(root,"application-nodes.fixture.ts"));
-    fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'import "./app/root-mount.ts";' + (options.homeSpy ? 'import { initializeRootLists } from "./features/tracks/track-list-ui.ts"; initializeRootLists();' : 'import "./app/main.ts";') + 'export { initializeDiscoveryHeader } from "./app/header-discovery.ts"; export * as home from "./features/home/home.ts"; export * as search from "./features/search/search.ts"; export * as core from "./features/playback/playback-core.ts"; export * as pages from "./features/pages/video-pages.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();' + 'export * as appearance from "./features/settings/appearance.ts"; export * as notice from "./features/playback/playback-notice.ts";' + (options.playback ? 'import { startAppearance } from "./features/settings/appearance.ts"; startAppearance(); import { initializeVideo } from "./features/video/video-controller.ts"; initializeVideo(); import { initializeDanmaku } from "./features/danmaku/danmaku-controller.ts"; initializeDanmaku(); import { initializeStage } from "./features/immersive/stage-controller.ts"; initializeStage();' : '') + (options.nativeWrites ? 'import {initializeDynamicBackground} from "./features/settings/dynamic-background.ts";initializeDynamicBackground();' : '') + (options.lyrics ? 'import { initializeLyrics } from "./features/immersive/lyrics.ts"; initializeLyrics();' : '') + (options.desktop ? 'import { initializeDesktopShell } from "./app/desktop-shell.ts"; initializeDesktopShell();' : '') + (options.android ? 'import { initializeAndroid } from "./app/android.ts"; initializeAndroid();' : '') + (options.settingsPrivacy ? 'import {startMiniPlayerHost} from "./mini/mini-player-host.ts"; startMiniPlayerHost(); import {initializeMainWindowReady} from "./app/main-window-ready.ts"; initializeMainWindowReady();' : ''));
-    if (options.rootRenderProbe) fs.appendFileSync(path.join(root, "fixture-entry.ts"), 'export * as presentation from "./app/presentation-refresh.ts"; export * as stages from "./app/shell-stages.ts"; export * as rootLists from "./features/tracks/root-lists.ts";');
-    await build({ configFile: false, root, logLevel: "silent", plugins: [vue(), { name: "region-call-recorder", transform(code, id) {
-      const file = id.replaceAll("\\", "/");
-      if (options.rootRenderProbe && file.endsWith("/app/root-mount.ts")) {
-        const imported = 'import { h, render } from "vue";';
-        if (!code.includes(imported) || !code.includes("render(h(App, {")) throw Error("Root render probe no longer matches the real entry");
-        return code.replace(imported, 'import { h, render as vueRender } from "vue"; function render(...args) { const probe=globalThis.__rootRenderProbe; probe.depth++; probe.calls++; probe.maxDepth=Math.max(probe.maxDepth,probe.depth); try { probe.before?.(); vueRender(...args); probe.after?.(); } finally { probe.depth--; } }')
-          .replace("render(h(App, {", "render(h(App, { onVnodeUpdated: () => globalThis.__rootRenderProbe.during?.(),");
-      }
-      if(options.normalizationFailure && file.endsWith("/features/settings/appearance.ts")) return code.replace(/function applyLoudnessMode[^{]+\{/, match => match + ' if(mode === "standard") throw Error("normalization test failure");');
-      if (options.coverCounters) {
-        const cover = /\/components\/(PlaylistCard|StackedCover)\.vue/.exec(file);
-        if (cover) return instrumentComponentRender(code, cover[1]);
-      }
-      const component = /\/components\/(TrackList|TrackRow|PlaylistList|PlaybackBar|PlaybackNotice|ImmersivePlayer|LyricsDisplay|SettingsPanel|QueueDrawer|QueueDrawerRow)\.vue/.exec(file)?.[1];
-      if (component && (options.displayCounters && !component.startsWith("QueueDrawer") || options.queueCounters && component.startsWith("QueueDrawer") || ["TrackList","TrackRow","PlaylistList"].includes(component))) return instrumentComponentRender(code, component);
-      if (file.includes("/features/tracks/components/ListHost.vue") && /h\((?:TrackList|PlaylistList),/.test(code)) {
-        const hooks = "function rootListHooks(id) { const host = () => document.getElementById(String(id)); return { onVnodeMounted: () => globalThis.__tracksVueRecords.push({operation: 'create', host: host()}), onVnodeUpdated: () => globalThis.__tracksVueRecords.push({operation: 'update', host: host()}), onVnodeBeforeUnmount: () => globalThis.__tracksVueRecords.push({operation: 'unmount', host: host()}) }; }\n";
-        return hooks + code.replace(/h\(TrackList,\s*\{/g, "h(TrackList, { ...rootListHooks(attrs.id),").replace(/h\(PlaylistList,\s*\{/g, "h(PlaylistList, { ...rootListHooks(attrs.id),");
-      }
-      if (file.endsWith("/app/root-mount.ts")) return code.replace("mountApplication();", "mountApplication(); globalThis.__rootFixtureBeforeMain();");
-      if (options.homeSpy && file.endsWith("/features/playback/playback-core.ts")) {
-        return code.replace(/function playListItem\([^]*?\) \{/, match => match + " globalThis.__tracksHarness.played.push([...arguments]); return;")
-          .replace("function updateQueueUi() {", "function updateQueueUi() { globalThis.__tracksHarness.updated();");
-      }
-      if (options.homeSpy && file.endsWith("/features/pages/video-pages.ts")) {
-        // Preserve the old home fixture's playback spy and absent observer collaborator.
-        return code.replace(/function queueCachedVideoPagesLookup[^]*?\)(?:: void)? \{/, match => match + " return;")
-          .replace(/function (?:bindTrackActivation|createTrackActivationSession)[^]*?\) \{/, match => match + " item.activate = (_index, selection) => onPlay(selection);");
-      }
-    } }], define: vueFeatureFlags, resolve: { alias: fixtureAlias(project) }, build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } } });
-    const modules = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as Modules;
+    const modules = await load();
     await microtasks(); const searchStateReads = calls.filter(call => call.command === "get_search_state").length;
     calls.length = 0; platform.length = 0;
     return { ...modules, searchStateReads, clock:()=>epoch+now, renderCounts, rowRenders, cardRenders, ipcListeners, emissions, window, doc, calls, listeners, platform, regions, warnings, fire, raf, microtasks, dispose, timers, observed, played, queueUpdates: () => queueUpdates, reply(next: Reply) { reply = next; },

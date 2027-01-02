@@ -1,7 +1,8 @@
 <script lang="ts">
-import { defineComponent, h, mergeProps, onBeforeUnmount, type PropType } from "vue";
+import { defineComponent, h, mergeProps, onBeforeUnmount, type PropType, type VNode } from "vue";
 import Icon from "../app/components/Icon.vue";
-import { registerSheet } from "./sheet.ts";
+import { isMobile } from "../platform/viewport.ts";
+import { bindScrim, guardTaps, registerSheet } from "./sheet.ts";
 import { SelectContent, SelectItem, SelectItemText, SelectPortal, SelectRoot, SelectTrigger, SelectValue, SelectViewport, type AcceptableValue } from "reka-ui";
 
 type Option = Readonly<{ value: string; label: string; title?: string; disabled?: boolean }>;
@@ -21,10 +22,22 @@ export default defineComponent({
       if (typeof value === "string" && value !== props.value) emit("change", value);
     }
     let unregister: (() => void) | null = null;
-    // 系统返回键关掉展开的列表，和按 Esc 走同一条路。
+    // 返回键和点遮罩都等于在列表上按 Esc。点过遮罩以后焦点可能已经不在列表里，不能发给当前焦点，否则设置页会当成自己的返回。
+    const close = () => document.querySelector(".ds-listbox")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    // 手机上列表外面那层就是遮罩，Reka 把它算作列表里面。
+    function mounted({ el }: VNode): void {
+      const scrim = isMobile() && (el as Node | null)?.parentElement?.closest<HTMLElement>("[data-reka-popper-content-wrapper]");
+      if (!scrim) return;
+      bindScrim(scrim, close);
+      // 列表在手指抬起时就打开，打开它的那次点击随后会落到遮罩上，只认从遮罩上按下的。
+      let pressed = false;
+      scrim.addEventListener("pointerdown", event => { pressed = event.target === scrim; });
+      scrim.addEventListener("click", event => { if (pressed && event.target === scrim) close(); });
+    }
     function opened(open: boolean): void {
       unregister?.();
-      unregister = open ? registerSheet(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))) : null;
+      if (!open && isMobile()) guardTaps();
+      unregister = open ? registerSheet(close) : null;
     }
     onBeforeUnmount(() => unregister?.());
     return () => h(SelectRoot, {
@@ -41,7 +54,7 @@ export default defineComponent({
         h(SelectPortal, { to: "body" }, {
           default: () => h(SelectContent, { class: ["ds-popover ds-listbox", { "ds-listbox--menu": props.menu }], position: "popper", collisionPadding: 8, sideOffset: 4 }, {
             default: () => [
-              h(SelectViewport, { class: "ds-select-viewport" }, {
+              h(SelectViewport, { class: "ds-select-viewport", onVnodeMounted: mounted }, {
                 default: () => props.options.map(option => h(SelectItem, {
                   key: option.value, value: option.value, class: "ds-option ds-body", disabled: option.disabled,
                   onSelect: option.value === props.value ? () => emit("reselect", option.value) : undefined,

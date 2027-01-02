@@ -1,14 +1,8 @@
 import {nativeTrackFixtureSource} from "./native-track-fixture.ts";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { JSDOM } from "jsdom";
-import { build } from "vite";
-import vue from "@vitejs/plugin-vue";
-import { fixtureAlias } from "./fixture-alias.ts";
-import { vueFeatureFlags } from "../../scripts/vue/features.ts";
+import { applicationDom } from "./application-dom.ts";
+import { bundleApplication } from "../../scripts/vue/application-bundle.ts";
 
 const track = (i: number) => ({ bvid: "BV" + String(i).padStart(10, "0"), title: "曲目" + i, uploader: "作者", thumbnailUrl: "", durationSeconds: 60, addedAt: "2026-01-01" });
 // get_video_meta: commands/media.rs:13; disabled commands: library/disabled_pages.rs:66,95,106.
@@ -29,9 +23,21 @@ type Pages = {
 };
 async function fixture() {
   const project = path.resolve(import.meta.dirname, "../.."), source = path.join(project, "ui");
-  const tracked = new Set(execFileSync("git", ["ls-files", "--", "ui"], { cwd: project, encoding: "utf8" }).trim().split(/\r?\n/));
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bili-pages-dom-"));
-  const dom = new JSDOM(fs.readFileSync(path.join(source, "index.html"), "utf8"), { url: "http://127.0.0.1/" });
+  const load = await bundleApplication<{ nodes: PageNodes; pages: Pages; library: { loadLibrary(): Promise<void> }; home: { getApplicationStore(): Store }; disposeVue(): void; mountFixtureRow(video:ReturnType<typeof track>,play:(selection?:unknown)=>void,store:Store):{item:HTMLElement;button:HTMLButtonElement;actions:HTMLElement;badges:HTMLElement|null};disposeFixtureRows():void }>({
+  entry: 'export * from "./native-track.fixture.ts";import {refreshFixtureRows,disposeFixtureRows} from "./native-track.fixture.ts";import {installFixtureRefresh} from "./app/presentation-refresh.ts";installFixtureRefresh(refreshFixtureRows);import "./app/root-mount.ts"; import "./app/main.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; export * as pages from "./features/pages/video-pages.ts"; export * as library from "./features/library/library-ui.ts"; export * as home from "./features/home/home.ts"; import { render } from "vue"; export function disposeVue() { disposeFixtureRows(); render(null, document.getElementById("pages-modal-list")); }',
+  prepare(root) {
+    fs.copyFileSync(path.join(project, "tests/dom/application-nodes.ts"), path.join(root, "application-nodes.fixture.ts"));
+    fs.writeFileSync(path.join(root, "platform/runtime-api.ts"), 'const invoke = globalThis.__pagesFixture.invoke; export { invoke };');
+    for (const name of ["features/playback/playback-core.ts", "features/settings/appearance.ts", "features/playback/playback-notice.ts", "features/playback/playback-diagnostics.ts"]) {
+      const exports = /export\s*\{([^}]+)\};/.exec(fs.readFileSync(path.join(source, name), "utf8"))![1].split(",").map(x => x.trim()).filter(Boolean);
+      const bodies: Record<string, string> = { currentPlayableTrack: 'return globalThis.__pagesFixture.current;', currentVideoPage: 'return globalThis.__pagesFixture.pages[0];', hasMultipleCurrentPages: 'return globalThis.__pagesFixture.pages.length > 1;', playCurrentVideoPage: 'globalThis.__pagesFixture.onPlay(arguments[0]);', isLoudnessNormalizationEnabled: 'return false;' };
+      fs.writeFileSync(path.join(root, name), exports.map(x => 'function '+x+'() {'+(bodies[x] ?? '')+'}').join("\n")+'\nexport { '+exports.join(", ")+' };');
+    }
+    fs.writeFileSync(path.join(root,"native-track.fixture.ts"),nativeTrackFixtureSource);
+  },
+  plugins: () => [{name:"native-row-fixture-refresh",transform(code,id){if(id.replaceAll("\\","/").endsWith("/app/presentation-refresh.ts"))return code.replace('renderPresentation?.();','renderPresentation?.();fixtureRefresh?.();')+'\nlet fixtureRefresh;export function installFixtureRefresh(callback){fixtureRefresh=callback;}';}}],
+  });
+  const dom = await applicationDom();
   const window = dom.window, doc = window.document;
   let now = 0, serial = 0;
   const timers = new Map<number, { at: number; callback: () => void }>(), frames = new Map<number, FrameRequestCallback>();
@@ -83,8 +89,6 @@ async function fixture() {
     for (const listener of listeners) listener.target.removeEventListener(listener.type, listener.callback, listener.options);
     listeners.length = 0; timers.clear(); frames.clear(); observed.clear(); window.close(); console.warn = originalWarn;
     for (const [name, descriptor] of descriptors) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
-    if (!root.startsWith(path.join(os.tmpdir(), "bili-pages-dom-"))) throw Error("Fixture cleanup outside temporary directory");
-    fs.rmSync(root, { recursive: true, force: true });
   };
   const microtasks = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
   const fire = async (target: EventTarget, type: string, fields: EventFields = {}) => {
@@ -94,29 +98,7 @@ async function fixture() {
   };
   Object.defineProperty(window.HTMLElement.prototype, "fire", { value(this: HTMLElement, type: string, fields?: EventFields) { return fire(this, type, fields); }, configurable: true });
   try {
-    if (!tracked.has("ui/index.html")) throw Error("Untracked fixture HTML");
-    for (const file of tracked) {
-      if (!file.startsWith("ui/")) continue;
-      const name = file.slice(3), target = path.join(root, name);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.copyFileSync(path.join(source, name), target);
-    }
-    for (const name of [".local-data", "cookies.txt", "tools"]) if (fs.existsSync(path.join(root, name))) throw Error(`Runtime file in fixture: ${name}`);
-    fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
-    fs.writeFileSync(path.join(root, "platform/runtime-api.ts"), 'const invoke = globalThis.__pagesFixture.invoke; export { invoke };');
-    for (const name of ["features/playback/playback-core.ts", "features/settings/appearance.ts", "features/playback/playback-notice.ts", "features/playback/playback-diagnostics.ts"]) {
-      const exports = /export\s*\{([^}]+)\};/.exec(fs.readFileSync(path.join(source, name), "utf8"))![1].split(",").map(x => x.trim()).filter(Boolean);
-      const bodies: Record<string, string> = { currentPlayableTrack: 'return globalThis.__pagesFixture.current;', currentVideoPage: 'return globalThis.__pagesFixture.pages[0];', hasMultipleCurrentPages: 'return globalThis.__pagesFixture.pages.length > 1;', playCurrentVideoPage: 'globalThis.__pagesFixture.onPlay(arguments[0]);', isLoudnessNormalizationEnabled: 'return false;' };
-      fs.writeFileSync(path.join(root, name), exports.map(x => 'function '+x+'() {'+(bodies[x] ?? '')+'}').join("\n")+'\nexport { '+exports.join(", ")+' };');
-    }
-    fs.writeFileSync(path.join(root,"native-track.fixture.ts"),nativeTrackFixtureSource);
-    fs.copyFileSync(path.join(project,"tests/dom/application-nodes.ts"),path.join(root,"application-nodes.fixture.ts"));
-    fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'export * from "./native-track.fixture.ts";import {refreshFixtureRows,disposeFixtureRows} from "./native-track.fixture.ts";import {installFixtureRefresh} from "./app/presentation-refresh.ts";installFixtureRefresh(refreshFixtureRows);import "./app/root-mount.ts"; import "./app/main.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; export * as pages from "./features/pages/video-pages.ts"; export * as library from "./features/library/library-ui.ts"; export * as home from "./features/home/home.ts"; import { render } from "vue"; export function disposeVue() { disposeFixtureRows(); render(null, document.getElementById("pages-modal-list")); }');
-    await build({ configFile: false, root, plugins: [vue(),{name:"native-row-fixture-refresh",transform(code,id){if(id.replaceAll("\\","/").endsWith("/app/presentation-refresh.ts"))return code.replace('renderPresentation?.();','renderPresentation?.();fixtureRefresh?.();')+'\nlet fixtureRefresh;export function installFixtureRefresh(callback){fixtureRefresh=callback;}';}}], logLevel: "silent", define: vueFeatureFlags,
-      resolve: { alias: fixtureAlias(project) },
-      build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } },
-    });
-    const compiled = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as { nodes: PageNodes; pages: Pages; library: { loadLibrary(): Promise<void> }; home: { getApplicationStore(): Store }; disposeVue(): void; mountFixtureRow(video:ReturnType<typeof track>,play:(selection?:unknown)=>void,store:Store):{item:HTMLElement;button:HTMLButtonElement;actions:HTMLElement;badges:HTMLElement|null};disposeFixtureRows():void };
+    const compiled = await load();
     const { nodes, pages, library, home } = compiled;
     disposeVue = compiled.disposeVue;
     const store = home.getApplicationStore(); store.actions.playbackSession.setCurrentPages(bridge.pages);

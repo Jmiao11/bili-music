@@ -51,3 +51,12 @@ test("CI runs every branch and cancels superseded runs only for the same workflo
   assert.match(workflow, /  pull_request:/);
   assert.match(workflow, /concurrency:\r?\n  group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\r?\n  cancel-in-progress: true/);
 });
+
+test("Rust checks run when any workspace member changes", () => {
+  const root = path.join(import.meta.dirname, "..");
+  const workflow = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
+  const filter = new RegExp(/grep -Eq '([^']+)'/.exec(workflow)![1]);
+  const members = /members = \[([^\]]+)\]/.exec(fs.readFileSync(path.join(root, "Cargo.toml"), "utf8"))![1];
+  for (const member of ["src", ...[...members.matchAll(/"([^"]+)"/g)].map(match => match[1])]) assert.match(`${member}/lib.rs`, filter);
+  assert.doesNotMatch("ui/app.ts", filter);
+});

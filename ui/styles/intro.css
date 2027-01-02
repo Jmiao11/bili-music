@@ -13,7 +13,7 @@
   --inset: var(--ds-space-8);
 }
 @media (prefers-reduced-motion: no-preference) {
-  #app #intro.is-open .intro-panel.settings-panel { animation: dialog-in var(--ds-spring-snappy-t) var(--ds-spring-snappy), ds-fade-in var(--ds-t-fast) var(--ds-ease); }
+  #app #intro.is-open:not(.is-leaving) .intro-panel.settings-panel { animation: dialog-in var(--ds-spring-snappy-t) var(--ds-spring-snappy), ds-fade-in var(--ds-t-fast) var(--ds-ease); }
 }
 #intro .settings-header { position: relative; padding: 0; }
 #intro .settings-header > .ds-ib {

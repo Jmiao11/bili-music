@@ -4,7 +4,7 @@ import { renderApplicationHtml } from "../vue/shell-html.ts";
 
 const root = path.resolve(import.meta.dirname, "../..");
 try {
-  checkRepository(root, await renderApplicationHtml(root));
+  checkRepository(root, await renderApplicationHtml());
   checkEsmSources(root);
 } catch (error) {
   console.error((error as { message?: unknown }).message);

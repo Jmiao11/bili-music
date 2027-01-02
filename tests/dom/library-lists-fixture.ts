@@ -1,15 +1,9 @@
 import {feedReply} from "../helpers/home-feed.ts";
 import fs from "node:fs";
 import { nextDomEventTurn } from "./event-turn.ts";
-import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { JSDOM } from "jsdom";
-import { build } from "vite";
-import vue from "@vitejs/plugin-vue";
-import { fixtureAlias } from "./fixture-alias.ts";
-import { vueFeatureFlags } from "../../scripts/vue/features.ts";
+import { applicationDom } from "./application-dom.ts";
+import { bundleApplication } from "../../scripts/vue/application-bundle.ts";
 
 // Track output: search.rs:32-44, ranking.rs:18-29; timestamp: library.rs:329.
 const track = (i: number) => ({ bvid: "BV" + String(i).padStart(10, "0"), title: "曲目" + i, uploader: "作者", thumbnailUrl: "", durationSeconds: 60, addedAt: "1760000000000", playCount: 1, pubdate: 1 });
@@ -29,7 +23,7 @@ type Modules = {
   library: { loadLibrary(): Promise<void>; toggleFavorite(video?: CommandContract.TrackSnapshotInput): Promise<void>; getLibrarySnapshot(): Snapshot["library"] };
   home: { getApplicationStore(): Store; getHomeSnapshot(): Snapshot["home"]; refreshAiKeyState(): Promise<void>; loadHomeRanking(options?: { forceRefresh?: boolean }): Promise<void>; loadRecommendationHome(): Promise<void>; loadRecommendations(options?: { forceRefresh?: boolean }): Promise<void> };
   search: { getSearchSnapshot(): Snapshot["search"]; readLastSearchKeyword(): string; runSearch(options?: { userKeyword?: string; recordHistory?: boolean }): Promise<void>; loadMoreSearchResults(): Promise<void>; fillSearchMetadata(index: number, version: number, metadata: Pick<CommandContract.AudioResponse, "title" | "uploader" | "thumbnailUrl" | "durationSeconds">): void; renderSearchResults(): void };
-  core: { removeQueueEntry(index: number): void; updateQueueUi(): void; playListItem(source: string, items: readonly import("../../ui/features/playback/playback-queue-state.ts").QueueInput[], index: number): void;
+  core: { getSessionSnapshot(): Snapshot["playbackSession"]; getQueueSnapshot(): Snapshot["playbackQueue"]; getRequestSnapshot(): Snapshot["playbackRequest"]; savePlaybackStateOnUnload(): void; advancePageWithinCurrentBv(options?: {automatic: boolean}): boolean; removeQueueEntry(index: number): void; updateQueueUi(): void; playListItem(source: string, items: readonly import("../../ui/features/playback/playback-queue-state.ts").QueueInput[], index: number): void;
     currentPlayableTrack(): CommandContract.TrackSnapshotInput | null; currentVideoPage(): CommandContract.VideoPage | null;
     playPrevious(): void; playNext(): boolean; savePlaybackState(): void; restorePlaybackState(): Promise<void>; resumePendingPlayback(): Promise<void> };
   pages: { bindTrackActivation(item: HTMLElement, button: HTMLButtonElement, video: CommandContract.TrackSnapshotInput, play: (selection?: Selection) => void): void };
@@ -37,17 +31,22 @@ type Modules = {
 };
 
 async function fixture(options: { playback?: boolean } = {}) {
-  const project = path.resolve(import.meta.dirname, "../.."), source = path.join(project, "ui");
-  const tracked = execFileSync("git", ["ls-files", "-z", "--", "ui"], { cwd: project, encoding: "utf8" }).split("\0").filter(Boolean);
+  const project = path.resolve(import.meta.dirname, "../..");
+  const load = await bundleApplication<Modules>({
+  entry: 'import "./app/root-mount.ts"; import "./app/main.ts";' + 'export * as library from "./features/library/library-ui.ts"; export * as home from "./features/home/home.ts"; export * as search from "./features/search/search.ts"; export * as core from "./features/playback/playback-core.ts"; export * as pages from "./features/pages/video-pages.ts"; export { initializeDiscoveryHeader } from "./app/header-discovery.ts"; export { installPlaybackCallbacks } from "./features/playback/root-playback.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();',
+  prepare: root => fs.copyFileSync(path.join(project, "tests/dom/application-nodes.ts"), path.join(root, "application-nodes.fixture.ts")),
+  plugins: () => [{ name: "region-call-recorder", transform(code, id) {
+      const file = id.replaceAll("\\", "/");
+      if (file.includes("/features/tracks/components/ListHost.vue") && /h\((?:TrackList|PlaylistList),/.test(code)) {
+        const hooks = "function rootListHooks(id) { const host = () => document.getElementById(String(id)); return { onVnodeMounted: () => globalThis.__tracksVueRecords.push({operation: 'create', host: host()}), onVnodeUpdated: () => globalThis.__tracksVueRecords.push({operation: 'update', host: host()}), onVnodeBeforeUnmount: () => globalThis.__tracksVueRecords.push({operation: 'unmount', host: host()}) }; }\n";
+        return hooks + code.replace(/h\(TrackList,\s*\{/g, "h(TrackList, { ...rootListHooks(attrs.id),").replace(/h\(PlaylistList,\s*\{/g, "h(PlaylistList, { ...rootListHooks(attrs.id),");
+      }
+    } }],
+  });
   const regions: { operation: string; host: Element }[] = [], warnings: unknown[][] = [];
   const savedWarn = console.warn;
   console.warn = (...args: unknown[]) => { warnings.push(args); };
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bili-tracks-dom-"));
-  for (const file of tracked) {
-    const target = path.join(root, file.slice(3)); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(project, file), target);
-  }
-  for (const name of [".local-data", "cookies.txt", "tools"]) if (fs.existsSync(path.join(root, name))) throw Error("Runtime data in library fixture: " + name);
-  const dom = new JSDOM(fs.readFileSync(path.join(source, "index.html"), "utf8"), { url: "http://127.0.0.1/" });
+  const dom = await applicationDom();
   const window = dom.window as typeof dom.window & { CompositionEvent: typeof CompositionEvent; InputEvent: typeof InputEvent; CustomEvent: typeof CustomEvent; MutationObserver: typeof MutationObserver };
   const doc = window.document, frames = new Map<number, FrameRequestCallback>(), timers = new Map<number, { callback: () => void; delay: number; at: number }>();
   const platform: { operation: string; target?: EventTarget; detail?: unknown }[] = [], calls: { command: string; args: Record<string, unknown> }[] = [];
@@ -123,21 +122,9 @@ async function fixture(options: { playback?: boolean } = {}) {
     for (const observer of mutations) observer.disconnect();
     listeners.length = 0; frames.clear(); timers.clear(); observed.clear(); window.close();
     for (const [name, descriptor] of descriptors) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
-    if (path.dirname(root) !== os.tmpdir() || !path.basename(root).startsWith("bili-tracks-dom-")) throw Error("Unsafe library fixture cleanup");
-    fs.rmSync(root, { recursive: true, force: true });
   };
   try {
-    fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
-    fs.copyFileSync(path.join(project,"tests/dom/application-nodes.ts"),path.join(root,"application-nodes.fixture.ts"));
-    fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'import "./app/root-mount.ts"; import "./app/main.ts";' + 'export * as library from "./features/library/library-ui.ts"; export * as home from "./features/home/home.ts"; export * as search from "./features/search/search.ts"; export * as core from "./features/playback/playback-core.ts"; export * as pages from "./features/pages/video-pages.ts"; export { initializeDiscoveryHeader } from "./app/header-discovery.ts"; export { installPlaybackCallbacks } from "./features/playback/root-playback.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();');
-    await build({ configFile: false, root, logLevel: "silent", plugins: [vue(), { name: "region-call-recorder", transform(code, id) {
-      const file = id.replaceAll("\\", "/");
-      if (file.includes("/features/tracks/components/ListHost.vue") && /h\((?:TrackList|PlaylistList),/.test(code)) {
-        const hooks = "function rootListHooks(id) { const host = () => document.getElementById(String(id)); return { onVnodeMounted: () => globalThis.__tracksVueRecords.push({operation: 'create', host: host()}), onVnodeUpdated: () => globalThis.__tracksVueRecords.push({operation: 'update', host: host()}), onVnodeBeforeUnmount: () => globalThis.__tracksVueRecords.push({operation: 'unmount', host: host()}) }; }\n";
-        return hooks + code.replace(/h\(TrackList,\s*\{/g, "h(TrackList, { ...rootListHooks(attrs.id),").replace(/h\(PlaylistList,\s*\{/g, "h(PlaylistList, { ...rootListHooks(attrs.id),");
-      }
-    } }], define: vueFeatureFlags, resolve: { alias: fixtureAlias(project) }, build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } } });
-    const modules = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as Modules;
+    const modules = await load();
     await microtasks(); calls.length = 0; platform.length = 0; events.length = 0;
     return { ...modules, window, doc, calls, events, requests, platform, regions, warnings, fire, raf, microtasks, dispose, timers, observed, reply(next: Reply) { reply = next; }, time(next: number) { now = next; }, state: () => modules.store.getState().library,
       visible(target: Element) { intersection([{ target, isIntersecting: true }]); },

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# 打包时放在 PATH 最前面。系统索引和安全扫描会短暂占用刚挂载的磁盘映像，hdiutil 因此报 Resource busy，
+# Tauri 自带的脚本只等约 6 秒。这里只对这一种错误多等几次，其他错误和最后一次的错误码原样返回。
+set -uo pipefail
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+for delay in 2 5 10 15 stop; do
+  code=0
+  /usr/bin/hdiutil "$@" 2>"$log" || code=$?
+  cat "$log" >&2
+  if [[ $code == 0 || $delay == stop ]] || ! grep -q 'Resource busy' "$log"; then exit "$code"; fi
+  echo "磁盘映像仍被占用，$delay 秒后再试：hdiutil $1" >&2
+  sleep "$delay"
+done

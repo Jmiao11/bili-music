@@ -11,7 +11,7 @@ import LyricsEmpty from "./LyricsEmpty.vue";
 import DsHit from "../../../shared/DsHit.vue";
 import { reducedMotion as reduced, screenOrigin, watchResize } from "../../../platform/viewport.ts";
 import { bindDrag, flung } from "../../../shared/drag.ts";
-import { registerSheet } from "../../../shared/sheet.ts";
+import { registerSheet, vScrim } from "../../../shared/sheet.ts";
 import { createSpring } from "../../../shared/spring.ts";
 import CoverImage from "../../library/components/CoverImage.vue";
 import { neighborTrack } from "../../playback/neighbors.ts";
@@ -1025,7 +1025,7 @@ const vSync = {};
 
         <DanmakuPage v-if="danmakuPlace === 'page' && danmakuComments.length" :comments="danmakuComments" :density="danmaku.page.density" :mobile="!!mobile" :playing="display.buttonPlaying" :pulse="display.view.progressVersion" :audio="videoCallbacks.audio" :picture="pictureNow" :full="tier === 'full'" :layout="danmakuLayout" />
 
-        <div v-if="!embedded && mobile && showing" class="sheet-scrim is-open" @click="comments(false)"></div>
+        <div v-if="!embedded && mobile && showing" v-scrim="() => comments(false)" class="sheet-scrim is-open" @click="comments(false)"></div>
         <div v-if="embedded" id="player-panel" ref="panel" class="player-panel" :hidden="mobile && !panelOpen">
           <div v-if="prepared" class="player-tabs" role="group" aria-label="播放内容">
             <DsButton v-if="!mobile" variant="quiet" :aria-pressed="!panelOpen" @click="showLyrics">歌词</DsButton>

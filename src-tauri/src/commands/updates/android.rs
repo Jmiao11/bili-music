@@ -1,13 +1,13 @@
 //! 安卓只从本次检查选中的发布文件下载。校验和系统授权由 SystemPlugin 执行。
-use reqwest::Url;
+use reqwest::{header, StatusCode, Url};
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "android")]
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-const NETWORK: &str = "下载中断。可以换个网络，或打开代理后重试。";
+const NETWORK: &str = "自动重试后仍然下载中断。可以换个网络，或打开代理后重试。";
 const SPACE: &str = "存储空间不足，请清理空间后重试。";
 const SIZE: &str = "安装包大小与发布信息不一致，请重新下载。";
 
@@ -63,7 +63,7 @@ fn client() -> Result<reqwest::Client, &'static str> {
     #[cfg(test)]
     let builder = builder.no_proxy();
     builder
-        .connect_timeout(Duration::from_secs(5))
+        .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() <= 5 && allowed(attempt.url()) {
@@ -110,13 +110,7 @@ async fn fetch(
     if available < size {
         return Err(SPACE);
     }
-    let mut response = client()?.get(url).send().await.map_err(|_| NETWORK)?;
-    if response.status() != reqwest::StatusCode::OK {
-        return Err("无法下载安装包，请稍后重试或打开下载页。");
-    }
-    if response.content_length().is_some_and(|len| len != size) {
-        return Err(SIZE);
-    }
+    let client = client()?;
     let temp = dest.with_extension("part");
     let output = std::fs::File::create(&temp).map_err(write_error)?;
     let _cleanup = PartialFile(&temp);
@@ -124,22 +118,80 @@ async fn fetch(
         tokio::io::BufWriter::with_capacity(64 * 1024, tokio::fs::File::from_std(output));
     let mut received = 0;
     let mut last = None;
-    while let Some(chunk) = response.chunk().await.map_err(|_| NETWORK)? {
-        received += chunk.len() as u64;
-        if received > size {
-            return Err(SIZE);
+    // 错误里的 true 表示值得再试。已经下好的部分留着，下次从断开的地方接着下，整包最后由 SystemPlugin 校验。
+    let network = |error: reqwest::Error| (super::transient(&error), NETWORK);
+    let mut retries = super::Retries::default();
+    loop {
+        let result = async {
+            if received == size {
+                return Ok(());
+            }
+            let mut request = client.get(url.clone());
+            if received > 0 {
+                request = request.header(header::RANGE, format!("bytes={received}-"));
+            }
+            let mut response = request.send().await.map_err(network)?;
+            let status = response.status();
+            let resumed = status == StatusCode::PARTIAL_CONTENT
+                && received > 0
+                && response
+                    .headers()
+                    .get(header::CONTENT_RANGE)
+                    .and_then(|range| range.to_str().ok())
+                    .is_some_and(|range| range.starts_with(&format!("bytes {received}-")));
+            if status != StatusCode::OK && !resumed {
+                return Err((
+                    super::busy(status),
+                    "无法下载安装包，请稍后重试或打开下载页。",
+                ));
+            }
+            if !resumed && received > 0 {
+                output.rewind().await.map_err(|e| (false, write_error(e)))?;
+                output
+                    .get_ref()
+                    .set_len(0)
+                    .await
+                    .map_err(|e| (false, write_error(e)))?;
+                received = 0;
+            }
+            if response
+                .content_length()
+                .is_some_and(|len| len != size - received)
+            {
+                return Err((false, SIZE));
+            }
+            while let Some(chunk) = response.chunk().await.map_err(network)? {
+                if received + chunk.len() as u64 > size {
+                    return Err((false, SIZE));
+                }
+                output
+                    .write_all(&chunk)
+                    .await
+                    .map_err(|e| (false, write_error(e)))?;
+                received += chunk.len() as u64;
+                let now = Instant::now();
+                if last.is_none_or(|time| now.duration_since(time) >= Duration::from_millis(100))
+                    || received == size
+                {
+                    progress(received);
+                    last = Some(now);
+                }
+            }
+            if received == size {
+                Ok(())
+            } else {
+                Err((false, SIZE))
+            }
         }
-        output.write_all(&chunk).await.map_err(write_error)?;
-        let now = Instant::now();
-        if last.is_none_or(|time| now.duration_since(time) >= Duration::from_millis(100))
-            || received == size
-        {
-            progress(received);
-            last = Some(now);
+        .await;
+        match result {
+            Ok(()) => break,
+            Err((again, message)) => {
+                if !again || !retries.wait().await {
+                    return Err(message);
+                }
+            }
         }
-    }
-    if received != size {
-        return Err(SIZE);
     }
     output.flush().await.map_err(write_error)?;
     drop(output);
@@ -382,6 +434,68 @@ mod tests {
         cached_name(&cache, None).unwrap();
         assert_eq!(std::fs::read_dir(cache.join("updates")).unwrap().count(), 0);
         std::fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[tokio::test]
+    async fn dropped_connections_resume_or_restart_without_user_action() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        // 每条连接依次返回：响应头、正文。正文比 content-length 短就是中途断开。
+        let run = async |replies: Vec<(&str, &str)>, size| {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url: Url = format!("http://{}/apk", listener.local_addr().unwrap())
+                .parse()
+                .unwrap();
+            let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            std::fs::create_dir(&dir).unwrap();
+            let dest = staged(&dir);
+            let mut asked = Vec::new();
+            let serve = async {
+                for (head, body) in &replies {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let mut buffer = [0; 4096];
+                    let n = stream.read(&mut buffer).await.unwrap();
+                    let request = String::from_utf8_lossy(&buffer[..n]).to_lowercase();
+                    asked.push(
+                        request
+                            .lines()
+                            .find_map(|line| line.strip_prefix("range: ").map(str::to_owned)),
+                    );
+                    let reply = format!("HTTP/1.1 {head}\r\nconnection: close\r\n\r\n{body}");
+                    stream.write_all(reply.as_bytes()).await.unwrap();
+                }
+            };
+            let (result, ()) = tokio::join!(fetch(url, &dest, size, 99, |_| {}), serve);
+            let saved = std::fs::read_to_string(&dest).ok();
+            std::fs::remove_dir_all(dir).unwrap();
+            (result, saved, asked)
+        };
+        let partial = ("200 OK\r\ncontent-length: 6", "abc");
+        let resumed = "206 Partial Content\r\ncontent-length: 3\r\ncontent-range: bytes 3-5/6";
+        let from_three = Some("bytes=3-".to_owned());
+        let (result, saved, asked) = run(
+            vec![
+                ("502 Bad Gateway\r\ncontent-length: 0", ""),
+                partial,
+                (resumed, "def"),
+            ],
+            6,
+        )
+        .await;
+        assert_eq!((result, saved.as_deref()), (Ok(()), Some("abcdef")));
+        assert_eq!(asked, [None, None, from_three.clone()]);
+        // 服务器不认续传就从头下，不能拼在旧内容后面。
+        let (result, saved, asked) =
+            run(vec![partial, ("200 OK\r\ncontent-length: 6", "ABCDEF")], 6).await;
+        assert_eq!((result, saved.as_deref()), (Ok(()), Some("ABCDEF")));
+        assert_eq!(asked, [None, from_three]);
+        // 找不到文件、大小不对不再试，一直断开时试三次后停下，都不留文件。
+        let (result, saved, _) = run(vec![("404 Not Found\r\ncontent-length: 0", "")], 6).await;
+        assert!(result.is_err() && saved.is_none());
+        let (result, saved, _) = run(vec![("200 OK\r\ncontent-length: 9", "")], 6).await;
+        assert_eq!((result, saved), (Err(SIZE), None));
+        let empty = ("200 OK\r\ncontent-length: 6", "");
+        let (result, saved, _) = run(vec![empty; 3], 6).await;
+        assert_eq!((result, saved), (Err(NETWORK), None));
     }
 
     #[tokio::test]

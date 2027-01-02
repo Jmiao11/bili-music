@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { initializeWindowControls } from "../../ui/app/window-controls.ts";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
-import vue from "@vitejs/plugin-vue";
-import { vueFeatureFlags } from "../../scripts/vue/features.ts";
+import { bundleApplication } from "../../scripts/vue/application-bundle.ts";
 import type { ApplicationStore } from "../../ui/store/application-store.ts";
 
 test("root mounts before all player DOM queries and preserves controller writes through 1000 synchronous renders", async () => {
-  const project = path.resolve(import.meta.dirname, "../.."), output = fs.mkdtempSync(path.join(os.tmpdir(), "bili-root-shell-"));
+  const project = path.resolve(import.meta.dirname, "../..");
+  const load = await bundleApplication<{ nodes: Record<string, Element | Element[] | NodeListOf<Element> | null>; readApplicationStore(): ApplicationStore; setRootPlaylistList(rows: readonly never[]): void }>({ entry: 'import "./app/root-mount.ts"; export * as nodes from "./platform/main-window-refs.ts"; export { readApplicationStore } from "./store/application-store.ts"; export { setRootPlaylistList } from "./features/tracks/root-lists.ts";' });
   const html = fs.readFileSync(path.join(project, "ui/index.html"), "utf8");
   const dom = new JSDOM(html, { url: "http://localhost/" });
   const descriptors = new Map<string, PropertyDescriptor | undefined>();
@@ -23,13 +20,7 @@ test("root mounts before all player DOM queries and preserves controller writes 
       Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
     }
     Object.defineProperty(dom.window, "__TAURI__", { value: { core: { invoke: () => new Promise(() => {}) } } });
-    const entry = path.join(output, "entry.ts");
-    fs.writeFileSync(entry, `import ${JSON.stringify(project + "/ui/app/root-mount.ts")}; export * as nodes from ${JSON.stringify(project + "/ui/platform/main-window-refs.ts")}; export { readApplicationStore } from ${JSON.stringify(project + "/ui/store/application-store.ts")}; export { setRootPlaylistList } from ${JSON.stringify(project + "/ui/features/tracks/root-lists.ts")};`);
-    await build({ configFile: false, root: project, logLevel: "silent", plugins: [vue()], define: vueFeatureFlags,
-      resolve: { alias: { vue: path.join(project, "node_modules/vue/dist/vue.runtime.esm-bundler.js") } },
-      build: { outDir: path.join(output, "compiled"), minify: false, lib: { entry, formats: ["es"], fileName: "root" } },
-    });
-    const loaded = await import(pathToFileURL(path.join(output, "compiled/root.js")).href) as { nodes: Record<string, Element | Element[] | NodeListOf<Element> | null>; readApplicationStore(): ApplicationStore; setRootPlaylistList(rows: readonly never[]): void };
+    const loaded = await load();
     for (const [name, node] of Object.entries(loaded.nodes)) assert.ok(node !== null, "Missing early DOM handle: " + name);
     const doc = dom.window.document, title = doc.querySelector<HTMLElement>("#home-title")!, input = doc.querySelector<HTMLInputElement>("#search-keyword")!;
     title.classList.add("controller-class"); title.setAttribute("data-controller", "kept"); title.textContent = "控制器内容";
@@ -49,8 +40,6 @@ test("root mounts before all player DOM queries and preserves controller writes 
   } finally {
     dom.window.close();
     for (const [name, descriptor] of descriptors) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
-    if (path.dirname(output) !== os.tmpdir()) throw new Error("Unsafe temporary runtime cleanup");
-    fs.rmSync(output, { recursive: true, force: true });
   }
 });
 

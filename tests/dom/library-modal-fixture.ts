@@ -1,13 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { JSDOM } from "jsdom";
-import { build } from "vite";
-import vue from "@vitejs/plugin-vue";
-import { fixtureAlias } from "./fixture-alias.ts";
-import { vueFeatureFlags } from "../../scripts/vue/features.ts";
+import { applicationDom } from "./application-dom.ts";
+import { bundleApplication } from "../../scripts/vue/application-bundle.ts";
 
 // Rust camelCase output: library.rs:42-49, playlists.rs:12-16; timestamp library.rs:329.
 const track = (i: number) => ({ bvid: "BV" + String(i).padStart(10, "0"), title: "曲目" + i, uploader: "作者", thumbnailUrl: "", durationSeconds: 60, addedAt: "1760000000000" });
@@ -25,16 +19,14 @@ type Store = ReturnType<typeof import("../../ui/store/app-state.ts").createAppli
 type Modules = { library: { loadLibrary: () => Promise<void>; closeLibraryModal: () => void; createPlaylist: () => void }; nodes: import("./application-nodes.ts").ApplicationNodes & { status: HTMLParagraphElement }; store: Store };
 
 async function fixture(options: {captureWarnings?:boolean} = {}) {
+  const project = path.resolve(import.meta.dirname, "../..");
+  const load = await bundleApplication<Modules>({
+  entry: 'import "./app/root-mount.ts"; import "./app/main.ts"; import { startAppearance } from "./features/settings/appearance.ts"; startAppearance(); export * as library from "./features/library/library-ui.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();',
+  prepare: root => fs.copyFileSync(path.join(project, "tests/dom/application-nodes.ts"), path.join(root, "application-nodes.fixture.ts")),
+  });
   const warnings:unknown[][]=[], savedWarn=console.warn;
   if(options.captureWarnings) console.warn=(...args:unknown[])=>{warnings.push(args);};
-  const project = path.resolve(import.meta.dirname, "../.."), source = path.join(project, "ui");
-  const tracked = execFileSync("git", ["ls-files", "-z", "--", "ui"], { cwd: project, encoding: "utf8" }).split("\0").filter(Boolean);
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bili-library-modal-dom-"));
-  for (const file of tracked) {
-    const target = path.join(root, file.slice(3)); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(project, file), target);
-  }
-  for (const name of [".local-data", "cookies.txt", "tools"]) if (fs.existsSync(path.join(root, name))) throw Error("Runtime data in library fixture: " + name);
-  const dom = new JSDOM(fs.readFileSync(path.join(source, "index.html"), "utf8"), { url: "http://127.0.0.1/" });
+  const dom = await applicationDom();
   const window = dom.window as typeof dom.window & { CompositionEvent: typeof CompositionEvent; InputEvent: typeof InputEvent; CustomEvent: typeof CustomEvent; MutationObserver: typeof MutationObserver };
   const doc = window.document, frames = new Map<number, FrameRequestCallback>(), timers = new Map<number, { callback: () => void; delay: number }>();
   const platform: { operation: string; target?: EventTarget; detail?: unknown }[] = [], calls: { command: string; args: Record<string, unknown> }[] = [];
@@ -93,15 +85,9 @@ async function fixture(options: {captureWarnings?:boolean} = {}) {
     for (const observer of mutations) observer.disconnect();
     listeners.length = 0; frames.clear(); timers.clear(); window.close();
     for (const [name, descriptor] of descriptors) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); }
-    if (path.dirname(root) !== os.tmpdir() || !path.basename(root).startsWith("bili-library-modal-dom-")) throw Error("Unsafe library fixture cleanup");
-    fs.rmSync(root, { recursive: true, force: true });
   };
   try {
-    fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
-    fs.copyFileSync(path.join(project,"tests/dom/application-nodes.ts"),path.join(root,"application-nodes.fixture.ts"));
-    fs.writeFileSync(path.join(root, "fixture-entry.ts"), 'import "./app/root-mount.ts"; import "./app/main.ts"; import { startAppearance } from "./features/settings/appearance.ts"; startAppearance(); export * as library from "./features/library/library-ui.ts"; import { readApplicationNodes } from "./application-nodes.fixture.ts"; export const nodes = { ...readApplicationNodes(document), status: document.querySelector("#status") }; import { getApplicationStore } from "./features/home/home.ts"; export const store = getApplicationStore();');
-    await build({ configFile: false, root, logLevel: "silent", plugins: [vue()], define: vueFeatureFlags, resolve: { alias: fixtureAlias(project) }, build: { outDir: path.join(root, "compiled"), minify: false, lib: { entry: path.join(root, "fixture-entry.ts"), formats: ["es"], fileName: "fixture" } } });
-    const modules = await import(pathToFileURL(path.join(root, "compiled/fixture.js")).href) as Modules;
+    const modules = await load();
     await microtasks(); raf(); await microtasks(); calls.length = 0; platform.length = 0;
     return { ...modules, window, doc, calls, platform, warnings, fire, raf, microtasks, dispose, reply(next: Reply) { reply = next; },
       state: () => modules.store.getState().library,

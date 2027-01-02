@@ -1,55 +1,63 @@
 # 改功能指南
 
-两个窗口都用 Vue 渲染。在所属领域的 actions 中修改状态和流程，组件通过 props 接收显示数据，不直接调用 IPC。原生端口、焦点与转场见[前端架构](frontend-architecture.md)。
+先在表里找到入口，再按需看右边的规则。状态和流程改在所属功能的 `*-state.ts` 和控制器，组件只接收 props，不直接调用 IPC。分层和例外见[前端架构](frontend-architecture.md)。
 
-路径以 `ui/` 为基准：应用组合在 `store/`，原生端口在 `platform/`，功能在 `features/`。下表组件名在对应功能的 `components/`；外壳在 `app/components/`，共用曲目行在 `features/tracks/components/`。
+- 路径以 `ui/` 为准，组件在对应功能的 `components/`，外壳在 `app/components/`。Rust 在 `src-tauri/src/`，Kotlin 在 `src-tauri/gen/android/app/src/main/java/com/bili/music/`。
+- 测试按功能名找：纯逻辑在 `tests/<名字>.test.ts`，真实界面在 `tests/dom/<名字>.dom.ts`，Rust 测试在模块内。下表只列名字对不上的。
+- 界面任务先看[设计系统](design/system/README.md)和[界面规则](ui-spec.md)；动到命令、存储或提示时，再看[契约](contract.md)、[存储规则](storage.md)、[操作反馈规范](notification-guidelines.md)。
 
-UI 任务先查[设计系统](design/system/README.md)与[现行界面规则](ui-spec.md)。涉及 IPC、持久化或反馈时，再读[命令契约](contract.md)、[存储层规则](storage.md)或[操作反馈规范](notification-guidelines.md)。
+## 界面与外壳
 
-| 功能 | 状态切片 | 界面 | 流程/副作用 | 主要测试 |
-|---|---|---|---|---|
-| 现行界面变量、外壳、四页与行/播放栏 | 沿用既有切片 | [现行界面规则](ui-spec.md)、styles/shell.css（侧栏、播放栏）、styles/tracks.css（列表、页头）、styles/home.css（首页）、styles/search.css（搜索）、styles/library.css（歌单总览、收藏夹）、styles/dialogs.css（弹窗）、styles/settings.css（设置）、styles/queue.css（队列）、styles/cover-strip.css（封面延伸底图）、styles/immersive.css（沉浸页）、styles.css（其余）、AppShell、Sidebar、TrackRow、PlaybackBar、app/components/Icon.vue | 仅展示与变量映射，不改控制器；侧栏默认宽度和折叠规则见[外壳与四页](ui-spec.md#外壳与四页) | tracks-baseline.dom、playback-tree.dom、verify:dist（G0 不变） |
-| 曲目列宽/分P列 | 独立表头显示模型（非业务store） | TrackColumns、TrackRow；[列宽规格](design/track-columns.md) | app/track-columns.ts，appearance原设置初始化；track-column-state校验 | track-column-state、playback-tree.dom、G0 |
-| 动态背景 | 组件本地显示投影，不新增业务store切片 | features/settings/components/DynamicBackground.vue | features/settings/dynamic-background.ts取色/取消 | native-writes-baseline.dom、dynamic-background.dom |
-| 页面导航/外壳/提示优先级 | 现有home/search/library/settings；本地动画阶段 | AppShell、Sidebar、WindowTitlebar | app/shell-projection.ts、app/shell-stages.ts、app/sidebar.ts、app/window-controls.ts；platform/main-window-refs.ts只回传节点 | native-writes-baseline.dom、controls-settings-characterization.dom、pages/library浮层测试 |
-| 首页榜单/频道/推荐与顶栏即时搜索 | home、header | AppShell、HomeDiscovery（HomeSpotlight、HomeShelf、HomeSongList、HomeAiBanner）、WindowTitlebar/HeaderSearchPopover、TrackList/TrackRow、HomeHint/HomeSetupHint；[发现音乐](design/discover-dashboard.md) | features/home/home.ts、home-view.ts、discover-content.ts、app/header-discovery.ts、features/search/header-search-state.ts；请求与频道缓存在 store/app-state.ts，榜单 Rust ranking.rs，推荐预算/降级 ai/recommendation.rs，协议参数 ai/protocol.rs | home-characterization.dom、root-shell.dom、header-search-state、root-lists.dom、home-actions、Rust ai::recommendation/ai::protocol |
-| 首次欢迎、升级亮点和不足与计划 | home.intro | IntroDialog、ReleaseRecord、SettingsAboutSection | features/home/intro-startup.ts、highlights.ts；app/main.ts、mobile-routes.ts、安卓 MainActivity 开屏结束回调 | intro-startup、mobile.dom |
-| 检查更新与安装 | home.update | HomeUpdateNotice、SettingsAboutSection、UpdateDialog | store/app-state.ts、features/home/update-install.ts；Rust commands/updates.rs、commands/updates/{installer,macos,android}.rs；安卓 SystemPlugin、UpdateApk；[更新规则](design/updates.md) | home-actions、home-characterization.dom、update-install.dom、mobile.dom、Rust commands::updates |
-| 搜索/BV/分页 | search；播放另属 playbackQueue | SearchForm、SearchIdle（没搜索时）、SearchTabs、TrackList、AppShell 的受限提示与底部重试 | features/search/search.ts、features/search/search-state.ts、app/main.ts、platform/draft-ports.ts；BV入口 features/playback/playback-core.ts；请求缓存与受限 Rust search.rs，账号搜索 account/search.rs；[缓存/受限/重试/账号搜索](design/search-state.md) | search-characterization.dom、search-restore-characterization.dom、search-actions、pasted-bv-pages |
-| 多 BV 合集/通用视频列表 | collection；播放沿用 playbackQueue | AppShell、PlaybackNotice、TrackList/TrackRow | features/collections/collection-state.ts、collection-controller.ts；Rust lyrics.rs、commands/media.rs；详情使用独立8秒无cookie客户端，合集附加字段宽松解析 | tracks-vue.dom、Rust lyrics/detail_tests.rs 与合集测试 |
-| 最近播放/缓存标记 | recent；听歌记录沿用按BV合并 | AppShell、Sidebar、TrackRow/TrackColumns | features/recent/recent-state.ts、recent-controller.ts；playback-core仅接线分P提示/失败回退；Rust history/audio_cache；[设计](design/recent-plays.md) | recent-plays、recent-plays.dom；Rust history兼容与缓存判断 |
-| 收藏 | library | TrackList/TrackRow | features/library/library-ui.ts、features/library/library-state.ts；Rust library | library-characterization.dom、library-actions、library-lists-baseline.dom |
-| 合集进入资料库 | library 的 video/collection 条目；collection 的完整快照、引用与刷新版本 | CollectionToolbar（页头操作）、CollectionSource（快照提示）、TrackRow 的合集角标、LibraryModalBody 的三种加入意图 | features/library/library-entry.ts、library-state.ts；features/collections/collection-state.ts、collection-controller.ts；Rust library/entries.rs、collections.rs、favorites.rs、playlists.rs、backup.rs | collections-library-actions、collections-library.dom；Rust entries 与 backup 的 v1/v2/备份/回滚回归 |
-| 歌单总览/详情、侧栏/三处拖拽 | library、library.view.playlistDetail（不持久化）、library.drags | PlaylistList、PlaylistActions/PlaylistCreateActions、TrackList | features/library/library-ui.ts、features/library/library-state.ts；Rust playlists | library-lists-vue.dom、library-lists-characterization.dom、library-drag-null.dom |
-| 分P/禁用恢复 | pages、library.disabledPages/disabledPagePending | PagesList；AppShell外壳 | features/pages/video-pages.ts、features/pages/pages-view.ts、app/root-modals.ts、features/pages/page-selection.ts | pages-characterization.dom、pages-real-dom.dom、pages-list.dom、disabled-page-navigation |
-| 资料库全部浮层 | library.session | LibraryModalBody | features/library/library-ui.ts、features/library/library-view.ts、app/root-modals.ts；shared/focus-trap.ts | library-modal-actions/focus/input/render.dom、library-modal-vue.dom、favorite-import.dom |
-| 队列编辑/下一首播放、移出与撤销 | 插入视频或合集、移出或清空父项并可撤销，编辑后保存 | TrackRow、track-list-ui、QueueDrawerRow、queue-drawer | playback-core.queueVideoNext/removeQueueEntry/prepareQueueUndo、playback-queue-state.insertNextVideo/removeNonCurrentEntry | playback-queue-edit.test、queue-edit.dom |
-| 播放队列抽屉 | playbackQueue 的父项跳转、移出与成员展示；展开/开关不持久化 | QueueDrawer、QueueDrawerRow；PlaybackBar #queue-position | features/playback/queue-drawer.ts、queue-drawer-view.ts；app/main.ts 接线 playQueueIndex 与 removeQueueEntry；[现行行为与实现](design/queue-drawer.md) | queue-drawer-view、queue-drawer.dom |
-| 播放栏/进度 | playbackQueue/Session/Display | PlaybackBar | features/playback/playback-core.ts、features/playback/playback-commands.ts、platform/media-adapter.ts、features/settings/appearance.ts | playback-core-characterization、playback-ui-characterization.dom、playback-control-characterization |
-| 音量/响度 | playbackSettings | PlaybackBar、SettingsPanel | features/settings/appearance.ts、features/playback/playback-settings-view.ts、platform/media-adapter.ts | playback-volume-characterization、loudness-normalization、playback-tree.dom |
-| 音频音质（AAC / Hi-Res / 杜比） | settings.audioQuality、playbackDisplay.audioQuality（含 availableAudioIds） | SettingsPanel、PlaybackBar、AudioQualityMenu | settings-state、playback-core（含解码能力探测与高规格音轨降级）；Rust guest_playurl/resolve/audio_cache/loudness_store/loudness；[设计](design/audio-quality.md) | audio-quality、account-state、playback-tree.dom、account.dom、Rust quality/memo/FLAC loudness tests |
-| B 站登录与账号管理（电脑扫码，安卓用[登录页](backend-architecture.md#安卓登录)） | account（含 generation/epoch 代际隔离，不含凭据） | Sidebar 账号入口、AccountDialog、SettingsPlaybackSection 凭据来源行 | features/account/account-state.ts、account-port.ts、account-controller.ts；Rust account/{mod,credentials,client}.rs（独立钥匙串命名空间 `bili-music-account`）与 `src/lib.rs` cookie 状态检测 | account-state、account.dom、Rust account 单元测试与契约 fixture |
-| 收藏夹浏览、关联来源与关注新作 | library.view（biliFavoritesOpen/folders/linkFeedback）、playlists.linkedSource、home.following | BiliFavoritesPage、PlaylistSource、PlaylistCard、TrackRow（「来源已移除」）、HomeDiscovery 关注新作区与栏目页 | features/library/library-state.ts、library-ui.ts、store/app-state.ts、home.ts、app/main.ts；Rust library/linked.rs、library/linked/fetch.rs、home_feed/personal.rs、library/sync/merge.rs | account-state、account.dom、ui6-layout、Rust linked/sync/for_you/personal 测试与契约 fixture |
-| 状态/失败提示 | playbackMessages | PlaybackNotice | features/playback/playback-messages.ts、features/playback/playback-notice.ts；计时/定位仍属控制器 | playback-messages-characterization、playback-notice、playback-ui-characterization.dom |
-| 沉浸页 | playbackDisplay、playbackSession | ImmersivePlayer | features/settings/appearance.ts、features/playback/playback-commands.ts；hidden/RAF/焦点原阶段 | playback-ui-characterization.dom、playback-tree.dom |
-| 画面三档（标准、大画面、全屏） | stage | ImmersivePlayer（「画面的三档」一节）、StageOverlay（全屏的歌名和按钮）；styles/immersive.css；[规则](ui-spec.md#画面的三档) | features/immersive/picture.ts（点击判断、过渡、全屏位置）、stage-controller.ts（系统全屏、退层） | picture-stage、video.dom |
-| 播放页的视频 | video | VideoStage（画面里的一层）、VideoLayer（画面）、VideoQualityMenu；styles/video.css；[设计](design/video.md) | features/video/video-port.ts（回调）、video-controller.ts（取地址、重取、释放）、video-sync.ts（跟随声音）；Rust video.rs | video-sync、video.dom、Rust video |
-| 播放页的弹幕 | danmaku | DanmakuPage（歌词页背景）、DanmakuVideo（画面里）、DanmakuMenu；styles/danmaku.css；[设计](design/danmaku.md) | features/danmaku/danmaku-controller.ts（请求和保留）、danmaku-list.ts（过滤）、danmaku-layout.ts（排布）、danmaku-painter.ts（绘制）；Rust danmaku.rs | danmaku、danmaku.dom、Rust danmaku |
-| 歌词/候选/偏移 | lyricsDisplay（只承载显示） | LyricsDisplay | features/immersive/lyrics.ts 管匹配与滚动，subtitles.ts 管显示来源和校准请求；Rust account/subtitles、lyrics/{alignment,timing}；[字幕契约](contract.md#字幕和自动校准) | lyrics-display-state、lyrics-*、playback-ui-characterization.dom |
-| 设置主题/背景/三滑块 | settings | SettingsPanel | features/settings/appearance.ts、features/settings/settings-state.ts、features/settings/settings-controls.ts、features/settings/settings-adapter.ts | settings-characterization、controls-settings-characterization.dom、dynamic-background.dom、accent-color.dom |
-| 设置AI/Key | settings.ai（不含Key） | SettingsPanel 非受控Key输入 | features/settings/appearance.ts 临时参数、features/settings/settings-state.ts；Rust ai.rs | settings-actions、settings-privacy.dom、controls-settings-characterization.dom |
-| WebDAV 云同步 | settings | SettingsSyncSection | features/settings/appearance.ts、settings-state.ts；Rust library/sync/；[合并和调度](design/sync.md) | sync-settings.dom、Rust library::sync |
-| 设置快捷键/缓存/备份 | settings | SettingsPanel | features/settings/appearance.ts、features/settings/settings-state.ts；Rust shortcuts/audio_cache/library::backup | shortcut-settings、settings-privacy.dom、controls-settings-characterization.dom、Rust backup隐私测试 |
-| 迷你窗 | 主窗快照、歌词→跨窗payload | mini/components/MiniApp.vue（独立同步根） | mini.ts→mini/window-controller.ts、mini/root-mount.ts；主窗mini/mini-player-host.ts、mini-player-projection.ts、mini-lyrics.ts（歌词来源）；Rust mini_player.rs、mini_hover.rs（macOS 悬停） | mini-player-window.dom、mini-lyrics、mini-host-characterization、mini-snapshot.dom、mini-player-config.dom |
-| 手机端导航、返回键、抽屉和手势 | 由现有切片推出，不新增业务状态 | MobileTabs、MobileNavBar、MobileLibrary、MobileMe；styles/mobile.css、tablet.css、touch.css、styles/immersive.css 的手机一节；版式与触屏判断 platform/viewport.ts、touch-styles.ts；[规则](ui-spec.md#手机端) | app/mobile-nav.ts（页面栈、转场）、app/mobile-routes.ts（打开页面、返回键）、shared/{drag,sheet,row-gestures}.ts、features/immersive/player-sheet.ts；[架构](frontend-architecture.md#手机端) | mobile.dom、mobile-gestures、neighbors |
-| 安卓播放 | 队列和播放状态来自播放服务，store 只搬运 | 沿用 PlaybackBar、ImmersivePlayer、QueueDrawer | features/playback/remote-playback.ts、platform/remote-audio.ts；Rust playback/、playback_android.rs；Kotlin 见[安卓播放服务](backend-architecture.md#安卓播放服务) | mobile.dom.ts、playback-queue-cases.test.ts；bili-playback |
-| 安卓开屏 | 不新增业务状态 | 独立 SurfaceView，图层在 Android 的 res/drawable-nodpi | MainActivity、SplashView、SplashScene、SplashGl、SplashShaders、SplashCover、SplashTarget；见[安卓](backend-architecture.md#安卓) | mobile.dom.ts；模拟器冷启动、转屏和中断 |
-| 安卓的系统能力 | 不新增业务状态 | 无专用组件，沿用手机端；提示走 PlaybackNotice | app/android.ts、platform/viewport.ts 的 isAndroid；Rust mobile.rs；Kotlin 见[安卓](backend-architecture.md#安卓) | mobile.dom.ts；mobile.rs |
-| 电脑的关闭、托盘和退出 | settings.closeAction（存本机）、closeAsking | CloseDialog、SettingsAppearanceSection 的「窗口」 | app/desktop-shell.ts（Rust 直接调用 `window.desktopShell`，不加启动监听）、app/window-controls.ts 的 refreshMainWindowHidden、playback-core 的 flushPlaybackState；Rust desktop_shell.rs、single_instance.rs；[后端架构](backend-architecture.md) | desktop-shell.dom、root-shell.dom；Rust 对应模块 |
-| 启动/watchdog | application-store组合；Rust ReadyGate | App/AppShell、WindowTitlebar、Sidebar、ResizeHotspots | app.ts→app/root-mount.ts→app/startup-before-main.ts→app/main.ts；app/main-window-ready.ts、Rust main_window.rs | root-shell.dom、real-module-startup.dom、playback-startup-installation.dom、main-window-ready、Rust ReadyGate |
+| 功能 | 入口 | 规则和测试 |
+| --- | --- | --- |
+| 外壳、侧栏、标题栏、页面切换 | AppShell、Sidebar、WindowTitlebar；`app/shell-projection.ts`（文案和导航）、`shell-stages.ts`（动画阶段）、`sidebar.ts`、`window-controls.ts` | [外壳与四页](ui-spec.md#外壳与四页)；root-shell.dom |
+| 样式 | `styles/`：`shell`（侧栏、播放栏）、`tracks`（列表、页头）、`home`、`search`、`library`、`dialogs`、`settings`、`queue`、`cover-strip`、`immersive`、`video`、`danmaku`、`mobile`、`tablet`、`touch`；其余在 `styles.css` | tracks-baseline.dom、ui6-layout |
+| 曲目列和列宽 | TrackColumns、TrackRow；`app/track-columns.ts`、`features/tracks/track-column-state.ts` | [曲目列](design/track-columns.md) |
+| 主题、强调色、背景图 | `features/settings/appearance.ts`、`settings-adapter.ts`、`settings-view.ts` | [背景图方案](ui-spec.md#背景图整窗方案与低档适配)；accent-color.dom、image-scheme |
+| 动态背景 | DynamicBackground；`features/settings/dynamic-background.ts`、`features/playback/cover-colors.ts` | [动态背景](ui-spec.md#动态背景)；cover-colors |
+| 启动和窗口就绪 | `app.ts` → `app/root-mount.ts` → `startup-before-main.ts` → `main.ts`；`main-window-ready.ts`；Rust `main_window.rs` | real-module-startup.dom、playback-startup-installation.dom |
+| 欢迎页和升级亮点 | IntroDialog、ReleaseRecord；`features/home/intro-startup.ts`、`highlights.ts` | intro-startup、mobile.dom |
+| 更新检查与安装 | HomeUpdateNotice、UpdateDialog；`features/home/update-install.ts`；Rust `commands/updates.rs`、`commands/updates/` | [更新规则](design/updates.md)；update-install.dom |
 
-文件无后缀的测试在 `tests/*.test.ts`；`.dom` 在 `tests/dom/*.dom.ts`。输入草稿不加 v-model，异步结果不得捕获旧分页草稿；Key、cookie、直链不进显示状态/日志。新节点一旦动态绑定，原控制器的同属性写入必须同时退出。
+## 找歌与资料库
 
-例外只有架构登记的audio、文档根主题、窗口/几何/焦点副作用与离屏取色。组件内非受控草稿端口保持唯一写入；新增控制器原生显示写入由scripts/vue/native-writes.ts拒绝。
+| 功能 | 入口 | 规则和测试 |
+| --- | --- | --- |
+| 首页、频道、推荐 | HomeDiscovery 及同目录组件；`features/home/home.ts`、`home-view.ts`、`discover-content.ts`；请求和频道缓存在 `store/app-state.ts`；Rust `home_feed/`、`ranking.rs`、`ai/recommendation.rs` | [发现音乐](design/discover-dashboard.md)；home-characterization.dom |
+| 顶栏即时搜索 | HeaderSearchPopover；`app/header-discovery.ts`、`features/search/header-search-state.ts` | root-shell.dom |
+| 搜索 | SearchForm、SearchIdle、SearchTabs；`features/search/search.ts`、`search-state.ts`；Rust `search.rs`、`account/search.rs` | [搜索状态](design/search-state.md)；search-characterization.dom |
+| 合集页 | `features/collections/`；Rust `lyrics.rs`、`commands/media.rs` | [多 BV 合集](design/collections.md)；collections-library.dom |
+| 收藏、歌单、弹窗、拖拽、库内搜索 | `features/library/`（`library-ui.ts`、`library-state.ts`、`library-entry.ts`）、`app/root-modals.ts`；Rust `library/` | [资料库内搜索](ui-spec.md#资料库内搜索)；library-lists-vue.dom、library-modal-*.dom |
+| 收藏夹浏览、关联歌单、关注新作 | BiliFavoritesPage、PlaylistSource；Rust `library/linked.rs`、`library/linked/fetch.rs`、`home_feed/personal.rs` | account.dom；Rust linked、personal |
+| 最近播放、缓存标记 | `features/recent/`；Rust `library/history.rs`、`audio_cache.rs` | [最近播放](design/recent-plays.md)；recent-plays.dom |
+| 分 P 选择和禁用 | PagesList；`features/pages/video-pages.ts`、`pages-view.ts`、`page-selection.ts` | pages-*.dom、disabled-page-navigation |
 
-[合集播放](design/collections.md)由 `playback-queue-state.ts` 选择父条目、冻结成员和分 P，`playback-core.ts` 接入实际 BV / CID。回归见 `collection-playback-queue.test.ts`、`collection-playback.dom.ts` 与 Rust 的 `playback_state`、`backup` 测试。
+## 播放
+
+| 功能 | 入口 | 规则和测试 |
+| --- | --- | --- |
+| 播放栏、进度、切歌 | PlaybackBar；`features/playback/playback-core.ts`、`playback-commands.ts`、`platform/media-adapter.ts` | playback-ui-characterization.dom、playback-retry.dom |
+| 队列规则（合集、分 P、随机） | `features/playback/playback-queue-state.ts`，安卓同一套规则在 `playback/src/queue.rs`，两边一起改 | playback-queue-cases、collection-playback-queue |
+| 队列抽屉 | QueueDrawer、QueueDrawerRow；`features/playback/queue-drawer.ts`、`queue-drawer-view.ts` | [队列抽屉](design/queue-drawer.md)；queue-drawer.dom、queue-edit.dom |
+| 取流 | Rust `resolve.rs`、`guest_playurl.rs`、`proxy.rs`、`ytdlp_adapter.rs`；安卓 `playback/src/source.rs` | [后端架构](backend-architecture.md#桌面取流) |
+| 音质 | AudioQualityMenu、SettingsPanel；`features/playback/playback-core.ts`；Rust `guest_playurl.rs`、`audio_cache.rs` | [音质](design/audio-quality.md)；audio-quality、account.dom |
+| 音量、响度 | `features/playback/playback-settings-state.ts`；Rust `loudness.rs`、`loudness_store.rs` | [响度平衡](design/audio-quality.md#响度平衡)；loudness-normalization |
+| 提示 | PlaybackNotice；`features/playback/playback-notice.ts` | [操作反馈规范](notification-guidelines.md)；playback-notice |
+| 播放页、画面三档 | ImmersivePlayer、StageOverlay；`features/immersive/picture.ts`、`stage-controller.ts` | [画面的三档](ui-spec.md#画面的三档)；picture-stage、video.dom |
+| 歌词、字幕、校准 | LyricsDisplay、LyricsMatchPanel；`features/immersive/lyrics.ts`（匹配、滚动）、`subtitles.ts`（来源、校准）；Rust `lyrics/`、`account/subtitles.rs` | [沉浸页](ui-spec.md#沉浸页)、[匹配结果](contract.md#歌词匹配结果)；lyrics-sources.dom |
+| 视频 | VideoStage、VideoLayer；`features/video/`；Rust `video.rs` | [视频](design/video.md) |
+| 弹幕 | `features/danmaku/`；Rust `danmaku.rs` | [弹幕](design/danmaku.md) |
+| 迷你窗 | MiniApp；`mini/window-controller.ts`；主窗侧 `mini/mini-player-host.ts`、`mini-player-projection.ts`、`mini-lyrics.ts`；Rust `mini_player.rs`、`mini_hover.rs` | [设置与浮层](ui-spec.md#设置与浮层)；mini-player-window.dom、mini-snapshot.dom |
+
+## 账号、设置与平台
+
+| 功能 | 入口 | 规则和测试 |
+| --- | --- | --- |
+| B 站登录 | AccountDialog、MobileMe；`features/account/`；Rust `account/` | [安卓登录](backend-architecture.md#安卓登录)；account.dom |
+| 点赞、投币、评论 | `features/interactions/`；Rust `account/interactions.rs` | [视频互动与评论](contract.md#视频互动与评论) |
+| 设置（主题、AI、快捷键、缓存、备份） | SettingsPanel 及各 Section；`features/settings/appearance.ts`、`settings-state.ts`；Rust `ai.rs`、`shortcuts.rs`、`library/backup.rs` | settings-privacy.dom、controls-settings-characterization.dom |
+| WebDAV 同步 | SettingsSyncSection；Rust `library/sync/` | [云同步](design/sync.md)；sync-settings.dom |
+| 托盘、关闭、退出、单实例 | CloseDialog；`app/desktop-shell.ts`；Rust `desktop_shell.rs`、`single_instance.rs` | [桌面托盘与退出](backend-architecture.md#桌面托盘与退出)；desktop-shell.dom |
+| 手机和平板：导航、返回、抽屉、手势 | `app/mobile-nav.ts`（页面栈、转场）、`mobile-routes.ts`（打开页面、返回键）、`shared/{drag,sheet,row-gestures}.ts`、`features/immersive/player-sheet.ts`、`platform/viewport.ts` | [手机端规则](ui-spec.md#手机端)、[实现](frontend-architecture.md#手机端)；mobile.dom、mobile-gestures |
+| 安卓播放 | `features/playback/remote-playback.ts`、`platform/remote-audio.ts`；Rust `playback/`、`playback_android.rs`；PlaybackService、PlaybackPlugin | [安卓播放服务](backend-architecture.md#安卓播放服务) |
+| 安卓系统能力、开屏、打包 | `app/android.ts`；Rust `mobile.rs`；MainActivity、SystemPlugin、Splash*；`scripts/android/` | [安卓](backend-architecture.md#安卓) |

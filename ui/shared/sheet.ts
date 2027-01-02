@@ -4,7 +4,7 @@ import { bindDrag, flung } from "./drag.ts";
 
 /* 手机的底部抽屉：和桌面的菜单、弹窗、队列是同一份内容，位置和进出场由 mobile.css 决定，
    这里只补两件 CSS 做不到的事：跟手下拉收起，和立即卸载的浮层的退场。 */
-type SheetBinding = Readonly<{ close(): void; disabled?: boolean; /** 宽版式里不是抽屉，是并排的一栏（播放页的评论）。 */ aside?: boolean; /** 抽屉连同遮罩的最外层，缺省是元素自己。 */ root?: string }>;
+type SheetBinding = Readonly<{ close(): void; disabled?: boolean; /** 宽版式里不是抽屉，是并排的一栏（播放页的评论）。 */ aside?: boolean; /** 抽屉连同遮罩的最外层，缺省是元素自己。 */ root?: string; /** 点遮罩做什么，缺省等于 close。 */ scrim?: () => void }>;
 
 /** 手指下面有没有还能往上滚的内容，有就让它先滚。 */
 function scrolled(target: Element, panel: HTMLElement): boolean {
@@ -35,9 +35,22 @@ function attach(panel: HTMLElement, close: () => void, docked: () => boolean): (
   });
 }
 
+/** 抽屉刚关上时，连点的第二下别点到底下的页面。程序触发的点击照常。 */
+function guardTaps(): void {
+  const swallow = (event: MouseEvent) => {
+    if (!event.isTrusted) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener("click", swallow, true);
+  window.setTimeout(() => window.removeEventListener("click", swallow, true), 300);
+}
+
 /** 浮层被直接移除时，留一份不能操作的副本把退场走完。 */
 function leave(element: HTMLElement): void {
-  if (!isMobile() || reducedMotion() || !element.offsetHeight) return;
+  if (!isMobile() || !element.offsetHeight) return;
+  guardTaps();
+  if (reducedMotion()) return;
   const copy = element.cloneNode(true) as HTMLElement, panel = element.querySelector<HTMLElement>("[data-sheet]") ?? element;
   const scrollers = [...element.querySelectorAll<HTMLElement>("*")].map(node => node.scrollTop);
   copy.inert = true;
@@ -50,22 +63,41 @@ function leave(element: HTMLElement): void {
   window.setTimeout(remove, 800);
 }
 
+/** 按 id 找浮层，跳过正在退场的副本：副本的 id 相同，还排在刚打开的前面。 */
+function liveElement(id: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`#${id}:not(.is-leaving, .is-leaving *)`);
+}
+
+/** 点遮罩：手指松开就算，不等浏览器的 click。手指挪了一点或按得久一点都不会有 click，按久了系统还会去选遮罩下面的字。
+    鼠标仍走各处原有的 click。监听都在元素自己身上，随它一起回收。 */
+function bindScrim(scrim: HTMLElement, close: () => void): void {
+  scrim.addEventListener("touchstart", event => { if (event.target === scrim && event.cancelable) event.preventDefault(); }, { passive: false });
+  scrim.addEventListener("touchend", event => {
+    if (event.target !== scrim || event.touches.length || !event.cancelable) return;
+    event.preventDefault();
+    close();
+  });
+}
+/** v-scrim：单独放置的遮罩；抽屉外层的遮罩由 openSheet 接好。 */
+const vScrim: ObjectDirective<HTMLElement, () => void> = { mounted: (scrim, { value }) => bindScrim(scrim, value) };
+
 type Sheet = { close(): void; /** 退场后再移除；隐藏但不卸载的抽屉也用它。 */ leave(): void; dispose(): void };
 /** 把一个面板变成抽屉。桌面宽度下返回 null，什么都不做。 */
-function openSheet(panel: HTMLElement, close: () => void, root: HTMLElement = panel, aside = false): Sheet | null {
+function openSheet(panel: HTMLElement, close: () => void, root: HTMLElement = panel, aside = false, scrim?: () => void): Sheet | null {
   if (!isMobile()) return null;
   panel.dataset.sheet = "";
   const docked = () => aside && !isNarrow();
   const sheet: Sheet = { close, leave: () => { if (!docked()) leave(root); }, dispose: attach(panel, () => sheet.close(), docked) };
+  if (root !== panel) bindScrim(root, scrim ?? (() => sheet.close()));
   return sheet;
 }
 
 const sheets = new WeakMap<HTMLElement, Sheet>();
 /** v-sheet="{ close, root }"：放在抽屉的面板上。 */
 const vSheet: ObjectDirective<HTMLElement, SheetBinding> = {
-  mounted(panel, { value: { close, root, aside, disabled } }) {
+  mounted(panel, { value: { close, root, aside, disabled, scrim } }) {
     if (disabled) return;
-    const sheet = openSheet(panel, close, root && panel.closest<HTMLElement>(root) || panel, aside);
+    const sheet = openSheet(panel, close, root && panel.closest<HTMLElement>(root) || panel, aside, scrim);
     if (sheet) sheets.set(panel, sheet);
   },
   beforeUpdate(panel, { value }, vnode) {
@@ -95,4 +127,4 @@ function closeTopSheet(): boolean {
   return Boolean(close);
 }
 
-export { closeTopSheet, openSheet, registerSheet, vSheet };
+export { bindScrim, closeTopSheet, guardTaps, liveElement, openSheet, registerSheet, vScrim, vSheet };

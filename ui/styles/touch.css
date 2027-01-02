@@ -445,6 +445,7 @@
   }
   & .settings-panel::before { display: none; }
   &.is-open .settings-panel.settings-panel:not(#_) { transform: none; }
+  &.is-leaving .settings-panel.settings-panel:not(#_) { animation: dialog-out var(--ds-t-slow) var(--ds-ease) both; }
 }
 
 @media (prefers-reduced-motion: no-preference) and (max-width: 899px) {

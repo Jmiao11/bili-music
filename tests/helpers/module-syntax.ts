@@ -6,7 +6,7 @@ type Declaration = { names: string[]; start: number; end: number } & ({ kind: "i
 
 // Extract static declarations for VM tests; product ESM is checked by its compiler.
 function moduleDeclarations(source: string, file = "source.js") {
-  source = stripTypes(source, file);
+  source = stripTypes(source, String(file));
   const code = maskCommentsAndStrings(source);
   const declarations: Declaration[] = [];
   let depth = 0;
@@ -31,7 +31,7 @@ function moduleDeclarations(source: string, file = "source.js") {
 }
 
 function stripModuleSyntax(source: string, file = "source.js") {
-  source = stripTypes(source, file);
+  source = stripTypes(source, String(file));
   let result = source;
   for (const declaration of moduleDeclarations(source, "source.js").reverse()) {
     result = result.slice(0, declaration.start)
@@ -41,7 +41,7 @@ function stripModuleSyntax(source: string, file = "source.js") {
   return result;
 }
 
-function readFileSync(file: string, options: BufferEncoding) {
+function readFileSync(file: string | URL, options: BufferEncoding) {
   const source = fs.readFileSync(file, options);
   return /\.(?:js|ts)$/.test(String(file)) ? stripModuleSyntax(source, "source.js") : source;
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+hdiutil=scripts/release/macos/hdiutil
 case "$(uname -m)" in
   arm64) arch=arm64; platform=darwin-aarch64; signature=$ARM_SIG; wrong=$INTEL_SIG ;;
   x86_64) arch=x64; platform=darwin-x86_64; signature=$INTEL_SIG; wrong=$ARM_SIG ;;
@@ -19,15 +20,15 @@ cleanup() {
   if [[ -n ${pid:-} ]] && kill -0 "$pid" 2>/dev/null; then kill "$pid"; fi
   if [[ -n ${server:-} ]]; then kill "$server"; fi
   if [[ -n ${old_keychain:-} ]]; then security default-keychain -d user -s "$old_keychain"; security delete-keychain "$keychain"; fi
-  if [[ -n ${mounted:-} ]]; then hdiutil detach "$mount"; fi
+  if [[ -n ${mounted:-} ]]; then "$hdiutil" detach "$mount"; fi
   if [[ -d $app ]]; then chflags nouchg "$app"; fi
   rm -rf "$installed"
 }
 trap cleanup EXIT
-hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$out/OLD-Bili-Music-v$BASE_VERSION-macos-$arch.dmg"
+"$hdiutil" attach -readonly -nobrowse -mountpoint "$mount" "$out/OLD-Bili-Music-v$BASE_VERSION-macos-$arch.dmg"
 mounted=true
 ditto "$mount/Bili Music Update Test.app" "$app"
-hdiutil detach "$mount"
+"$hdiutil" detach "$mount"
 mounted=
 verify() {
   bash scripts/release/macos/verify.sh "$app"
