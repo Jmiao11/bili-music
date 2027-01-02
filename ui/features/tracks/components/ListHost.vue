@@ -2,6 +2,7 @@
 import { defineComponent, h, onBeforeUnmount, shallowRef, watch } from "vue";
 import type { PropType } from "vue";
 import TrackList from "./TrackList.vue";
+import TrackRow from "./TrackRow.vue";
 import PlaylistList from "../../library/components/PlaylistList.vue";
 import type { PlaylistListModel, TrackListModel } from "../root-lists.ts";
 import { GROUP_HEAD_HEIGHT, virtualThreshold, bindVirtualWindow, estimatedRowHeightPx } from "../virtual-window.ts";
@@ -19,6 +20,8 @@ export default defineComponent({
   },
   setup(props, { attrs }) {
     const virtualRange = shallowRef<VirtualWindowRange | null>(null);
+    const pinned = shallowRef<number>();
+    const pin = (row: HTMLElement | null) => { pinned.value = row ? Number(row.querySelector<HTMLElement>("[data-library-index]")!.dataset.libraryIndex) : undefined; };
     let hostNode: HTMLUListElement | null = null;
     let disposeVirtual: (() => void) | null = null;
     let stopGestures: (() => void) | null = null;
@@ -60,9 +63,25 @@ export default defineComponent({
           const start = Math.min(virtualRange.value.start, model.rows.length);
           const end = Math.min(virtualRange.value.end, model.rows.length);
           const rowHeight = virtualRange.value.rowHeight;
-          content = [
+          const rows = model.rows.slice(start, end);
+          if (rows[0]?.draggable && rows[0].selectionMode === "mobile") {
+            // 拖动行和窗口内的行必须是同级的带键节点，跨过占位行时才能保留原节点。
+            const index = pinned.value;
+            if (index !== undefined && model.rows[index]) {
+              if (index < start) rows.unshift(model.rows[index]);
+              if (index >= end) rows.push(model.rows[index]);
+            }
+            content = [];
+            let at = 0;
+            for (const row of rows) {
+              if (row.index > at) content.push(spacer(model.rows.slice(at, row.index), rowHeight));
+              content.push(h(TrackRow, { key: row.key, row }));
+              at = row.index + 1;
+            }
+            if (at < model.rows.length) content.push(spacer(model.rows.slice(at), rowHeight));
+          } else content = [
             ...(start > 0 ? [spacer(model.rows.slice(0, start), rowHeight)] : []),
-            h(TrackList, { rows: model.rows.slice(start, end), skeleton: false }),
+            h(TrackList, { rows, skeleton: false }),
             ...(end < model.rows.length ? [spacer(model.rows.slice(end), rowHeight)] : []),
           ];
         } else {
@@ -78,7 +97,7 @@ export default defineComponent({
           if (hostNode !== next) {
             stopGestures?.();
             hostNode = next;
-            stopGestures = next && bindRowGestures(next, ".track-row");
+            stopGestures = next && bindRowGestures(next, ".track-row", pin);
             syncVirtual();
           }
           props.onHost?.(next);

@@ -386,7 +386,7 @@ function install(host: HTMLElement): () => void {
     axis: "x",
     start(_axis, delta, target) {
       const sideways = target.closest<HTMLElement>(SIDEWAYS);
-      if (delta < 0 || stacks[tab].length < (joined(stacks[tab]) ? 3 : 2) || target.closest(".is-swiped") || sideways && sideways.scrollWidth > sideways.clientWidth) return false;
+      if (delta < 0 || stacks[tab].length < (joined(stacks[tab]) ? 3 : 2) || target.closest("[data-swiped]") || sideways && sideways.scrollWidth > sideways.clientWidth) return false;
       const live = livePage();
       // 拖动中每帧都在写位移，再读宽度会逼浏览器立刻排版。
       width = host.clientWidth || 1;

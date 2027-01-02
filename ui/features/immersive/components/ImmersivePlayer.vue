@@ -194,9 +194,10 @@ const layout = computed<Layout>(old => {
       : Boolean(old?.centered) && (visible.value || old?.track === track)),
   };
 });
-// 横滑和松手后的弹簧都在移动同一张封面，等它停稳再应用新歌词的版式。
+// 展开和横滑都按起手时的版式计算位移，等封面停稳再应用新歌词的版式。
+const sheetLayout = shallowRef<{ centered: boolean; footer: typeof props.lyrics }>();
 const swipeCentered = shallowRef<boolean>();
-const isCenteredMode = computed(() => swipeCentered.value ?? layout.value.centered);
+const isCenteredMode = computed(() => sheetLayout.value?.centered ?? swipeCentered.value ?? layout.value.centered);
 const expanded = computed(() => wordsOpen.value && !folded.value && (!props.embedded || !isCenteredMode.value));
 
 /** 电脑窄窗保留当前句和下一句。 */
@@ -265,23 +266,27 @@ let layer = 0;
 let swiped = false;
 /* 封面：新图读完再盖上去，旧图留在下面垫着；连续切歌只留最后一首。 */
 const covers = shallowRef<readonly Layer[]>([]);
-let coverOf = "", fieldOf = "";
+let coverOf = "", fieldOf = "", loadedCover = 0;
 watch(() => props.display.currentTrack.thumbnailUrl, url => {
   const refined = coverOf === bv.value;
   coverOf = bv.value;
   if (swiped && url) { covers.value = [{ id: ++layer, url, entering: false }]; return; }
-  covers.value = url ? [...covers.value.slice(-1), { id: ++layer, url, entering: false, refined }] : [];
+  covers.value = url ? [...covers.value.filter(cover => cover.id === loadedCover), { id: ++layer, url, entering: false, refined }] : [];
 }, { immediate: true });
 function coverReady(id: number, image: HTMLImageElement): void {
   const top = covers.value.at(-1);
   if (top?.id !== id) return;
+  loadedCover = id;
   if (image.naturalHeight) coverPixels.value = image.naturalWidth;
   covers.value = visible.value && covers.value.length > 1 ? [...covers.value.slice(0, -1), { ...top, entering: true }] : [top];
 }
 function coverFailed(id: number): void {
   if (covers.value.at(-1)?.id === id) covers.value = [];
 }
-function settleCover(): void { covers.value = covers.value.slice(-1).map(cover => ({ ...cover, entering: false })); }
+function settleCover(id: number): void {
+  const top = covers.value.at(-1);
+  if (top?.id === id) covers.value = [{ ...top, entering: false }];
+}
 
 /* 背景色场：每首歌的颜色从封面往外漫开，走完再撤掉下面几层。 */
 const fields = shallowRef<readonly Layer[]>([]);
@@ -430,6 +435,8 @@ const compact = [".immersive-timeline", ".immersive-keys", ".bili-actions"];
 function touchSheet(values: number[], options?: KeyframeAnimationOptions): Animation[] {
   const g = geometry;
   if (!g) return [];
+  // 横屏底部的歌词提示也占高度，按钮中途出现会顶起画框。
+  sheetLayout.value ??= { centered: isCenteredMode.value, footer: props.lyrics };
   const { frames, apply, picture } = motion(options);
   const screen = { x: 0, y: 0, w: g.width, h: g.height, r: 0 };
   apply(part(".immersive-backdrop"), values.map(v => props.mobile ? {
@@ -456,6 +463,7 @@ function touchSheet(values: number[], options?: KeyframeAnimationOptions): Anima
   return frames;
 }
 function clearSheet(): void {
+  sheetLayout.value = undefined;
   sheetArt = null;
   for (const node of [...panels, ...compact, ".immersive-backdrop"].map(part)) {
     node?.style.removeProperty("transform");
@@ -898,7 +906,7 @@ const vSync = {};
                 :src="cover.url"
                 @load="coverReady(cover.id, $event.currentTarget as HTMLImageElement)"
                 @error="coverFailed(cover.id)"
-                @animationend="settleCover"
+                @animationend="settleCover(cover.id)"
               />
               <div v-if="!covers.length" class="immersive-cover-fallback" aria-hidden="true">
                 <Icon name="music" />
@@ -1039,7 +1047,7 @@ const vSync = {};
               {{ entry.error }}
               <DsButton v-if="mid || !video" variant="quiet" @click="account.interactions.inspect(bv, true)">刷新状态</DsButton>
             </div>
-            <LyricsEmpty v-if="visible && isCenteredMode && !mobile" class="immersive-centered-footer" :model="lyrics" :callbacks="callbacks" :on-login="embedded ? account.open : undefined" visible />
+            <LyricsEmpty v-if="visible && isCenteredMode && !mobile" class="immersive-centered-footer" :model="sheetLayout?.footer ?? lyrics" :callbacks="callbacks" :on-login="embedded ? account.open : undefined" visible />
           </div>
 
         </div>

@@ -71,8 +71,15 @@ function liveElement(id: string): HTMLElement | null {
 /** 点遮罩：手指松开就算，不等浏览器的 click。手指挪了一点或按得久一点都不会有 click，按久了系统还会去选遮罩下面的字。
     鼠标仍走各处原有的 click。监听都在元素自己身上，随它一起回收。 */
 function bindScrim(scrim: HTMLElement, close: () => void): void {
-  scrim.addEventListener("touchstart", event => { if (event.target === scrim && event.cancelable) event.preventDefault(); }, { passive: false });
+  let pressed = false;
+  scrim.addEventListener("touchstart", event => {
+    pressed = event.target === scrim && event.touches.length === 1;
+    if (event.target === scrim && event.cancelable) event.preventDefault();
+  }, { capture: true, passive: false });
+  scrim.addEventListener("touchcancel", () => { pressed = false; });
   scrim.addEventListener("touchend", event => {
+    if (!pressed) return;
+    pressed = false;
     if (event.target !== scrim || event.touches.length || !event.cancelable) return;
     event.preventDefault();
     close();
