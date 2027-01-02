@@ -34,8 +34,11 @@ function remapRows(command: Command, before: Queue, after: Queue) {
     order.splice(command.to, 0, ...order.splice(command.from, 1));
   } else if (command.kind === "restore") {
     for (const i of command.indexes) order.splice(i, 0, -1);
-  } else if (command.kind === "insertNext") order.splice(before.currentIndex + 1, 0, -1);
-  else if (command.kind === "clear" || command.kind === "playList") order.length = 0;
+  } else if (command.kind === "insertNext") {
+    // 服务可能已经自动切歌，界面的当前行还没跟上。
+    const inserted = before.queue.findIndex((entry, i) => !sameEntry(after.queue[i], entry));
+    if (inserted >= 0) order.splice(inserted, 0, -1);
+  } else if (command.kind === "clear" || command.kind === "playList") order.length = 0;
   const positions = new Map<number, number>();
   order.forEach((old, index) => { if (old >= 0) positions.set(old, index); });
   for (const [rows, source] of waitingRows) {
@@ -46,14 +49,29 @@ function remapRows(command: Command, before: Queue, after: Queue) {
   }
 }
 
+async function settleQueue(command: Command, before: Queue, undoMessage?: string) {
+  const after = await refresh(before);
+  if (!after) { waitingRows.clear(); return; }
+  if (sameQueue(before, after)) return;
+  remapRows(command, before, after);
+  if (undoMessage) {
+    const removed = command.kind === "remove" ? command.indexes : before.queue.map((_, i) => i);
+    if (removed.length) offerUndo(undoMessage, () => { remote({ kind: "restore", before, indexes: removed }); });
+  }
+}
+
 let remoteOrder: Promise<unknown> = Promise.resolve();
+let settled = Promise.resolve();
 function send(request: RemoteRequest, undoMessage?: string) {
   const store = readApplicationStore(), original = store.getState().playbackQueue;
+  const seekSource = typeof request !== "function" && request.kind === "seek" ? audio.currentSrc : undefined;
   const indexes = typeof request === "function" ? [] : request.kind === "move" ? [request.from, request.to]
     : request.kind === "remove" ? request.indexes : request.kind === "playIndex" ? [request.index] : [];
   const rows = [...indexes];
   if (rows.length || typeof request === "function") waitingRows.set(rows, original);
   const result = remoteOrder.then(async () => {
+    if (typeof request === "function" || request.kind === "playIndex" || queueCommands.has(request.kind)) await settled;
+    if (seekSource !== undefined && seekSource !== audio.currentSrc) return;
     const valid = waitingRows.delete(rows);
     const before = store.getState().playbackQueue;
     let command = typeof request === "function" ? request(before) : request;
@@ -62,23 +80,18 @@ function send(request: RemoteRequest, undoMessage?: string) {
     if (command.kind === "remove") command = { kind: "remove", indexes: rows.sort((a, b) => a - b) };
     if (command.kind === "move") command = { kind: "move", from: rows[0], to: rows[1] };
     if (command.kind === "playIndex" && rows.length) command = { kind: "playIndex", index: rows[0] };
-    let changed = false;
+    let succeeded = false;
     try {
       await invoke("playback_remote", { command });
+      succeeded = true;
     } finally {
       // 服务同步执行指令，回执丢失也可能已经改了队列。
       if (queueCommands.has(command.kind)) {
-        const after = await refresh(before);
-        if (!after) waitingRows.clear();
-        else if (!sameQueue(before, after)) {
-          changed = true;
-          remapRows(command, before, after);
-        }
+        settled = settleQueue(command, before, succeeded ? undoMessage : undefined).catch(error => {
+          waitingRows.clear();
+          console.warn("playback queue refresh failed:", error);
+        });
       }
-    }
-    if (undoMessage && changed) {
-      const removed = command.kind === "remove" ? command.indexes : before.queue.map((_, i) => i);
-      if (removed.length) offerUndo(undoMessage, () => { remote({ kind: "restore", before, indexes: removed }); });
     }
   });
   remoteOrder = result.catch(error => { remoteError(`播放服务没有响应：${error}`); });
@@ -127,7 +140,7 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
   const journalErrors = new Set<string>();
   let waitingNotice = false;
   let revision = -1, noticeId = 0, journal = -1, sentPreferences = "", phase: CommandContract.RemotePlaybackPhase = "idle";
-  let pulling: Promise<boolean> | undefined, outdated: number | undefined;
+  let pulling: Promise<boolean> | undefined, outdated = false, lastPushAt = 0;
 
   function pull() {
     return pulling ??= readSnapshots();
@@ -135,15 +148,16 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
   async function readSnapshots(): Promise<boolean> {
     try {
       do {
-        outdated = undefined;
+        outdated = false;
         const snapshot = await invoke("playback_snapshot");
         if (!snapshot) return false;
-        if (snapshot.state.queueRevision !== revision) {
+        const changed = snapshot.state.queueRevision !== revision;
+        if (changed) {
           revision = snapshot.state.queueRevision;
           host.show(snapshot);
-          receive(snapshot.state);
         }
-      } while (outdated !== undefined && outdated !== revision);
+        if (changed || snapshot.state.at >= lastPushAt) receive(snapshot.state);
+      } while (outdated);
       return true;
     } catch (error) {
       console.warn("playback snapshot failed:", error);
@@ -159,7 +173,7 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     if (state.cacheUpdated) window.dispatchEvent(new Event("bilibili-music-audio-cache-updated"));
     // 换歌时先换队列和歌名，再动进度。
     if (state.queueRevision !== revision) {
-      if (pulling) outdated = state.queueRevision;
+      if (pulling) outdated = true;
       else void pull();
       return;
     }
@@ -240,6 +254,8 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
   await window.__TAURI__.event.listen("playback-remote", ({ payload }) => {
     startPreferences();
     if (retryPreferences && pending) configure(pending, false);
+    // 系统校时后推送时间可以倒退，只用它拦截同版本的旧快照。
+    if (payload.queueRevision === revision) lastPushAt = payload.at;
     receive(payload);
   });
   try { await invoke("playback_watch"); }

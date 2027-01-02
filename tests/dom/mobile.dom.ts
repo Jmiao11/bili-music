@@ -1478,6 +1478,89 @@ test("安卓恢复未加载的歌曲保留播放服务的位置，加载后改�
   assert.deepEqual([slider.value, slider.max], ["21", "55"]);
 });
 
+test("安卓快照在途时同一新版本从加载变暂停，补读状态但只换歌一次", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const first = deferred(), next = h.snapshot(2, songs, 1), count = h.counts.trackchange;
+  const loading = { ...next.state, phase: "loading" as const, positionMs: 0 };
+  const paused = { ...loading, phase: "paused" as const, playWhenReady: false, positionMs: 7000, at: loading.at + 1 };
+  const replies = [first.promise, { ...next, state: paused }];
+  h.reply(async command => command === "playback_snapshot" ? replies.shift() : null);
+  await h.push(loading);
+  await h.push(paused);
+  first.resolve({ ...next, state: loading });
+  await h.microtasks();
+  assert.equal(h.audio.paused, true);
+  assert.equal(h.audio.currentTime, 7);
+  assert.equal(h.store.getState().search.playbackBusy, false);
+  assert.equal(h.counts.trackchange, count + 1);
+});
+
+test("安卓未改队列的旧快照不能覆盖较新的推送，系统校时后仍接收推送和新快照", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const old = deferred(), count = h.counts.trackchange;
+  const paused = { ...h.state, phase: "paused" as const, playWhenReady: false, positionMs: 9000, at: h.state.at + 100 };
+  h.reply(async command => command === "playback_snapshot" ? old.promise : null);
+  h.core.queueVideoNext(songs[1]);
+  await h.microtasks();
+  await h.push(paused);
+  old.resolve(h.snapshot(1, songs));
+  await h.microtasks();
+  assert.equal(h.audio.paused, true);
+  assert.equal(h.audio.currentTime, 9);
+  const at = h.state.at - 5000;
+  await h.push({ ...paused, at, positionMs: 13000 });
+  assert.equal(h.audio.currentTime, 13);
+  h.reply(async command => command === "playback_snapshot"
+    ? { ...h.snapshot(1, songs), state: { ...paused, at, positionMs: 15000 } } : null);
+  h.core.queueVideoNext(songs[1]);
+  await h.microtasks();
+  assert.equal(h.audio.currentTime, 15);
+  assert.equal(h.counts.trackchange, count);
+});
+
+test("安卓搜索追加已回执，快照慢时拖动和暂停立即发出", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const slow = deferred(), search = { queueSource: "search", queueSearchVersion: 1 };
+  const current = h.snapshot(2, songs), next = h.snapshot(3, [...songs, track(6)]);
+  const replies = [{ ...current, queue: { ...current.queue, ...search } }, slow.promise];
+  h.reply(async command => command === "playback_snapshot" ? replies.shift() : null);
+  await h.push(current.state);
+  h.core.extendRemoteQueue([track(6)], 1, "search");
+  await h.microtasks();
+  assert.equal(replies.length, 0, "追加已回执，正在回读快照");
+  h.audio.currentTime = 10;
+  h.audio.pause();
+  await h.microtasks();
+  assert.deepEqual(h.commands().slice(-2), [{ kind: "seek", positionMs: 10000 }, { kind: "pause" }]);
+  slow.resolve({ ...next, queue: { ...next.queue, ...search } });
+  await h.microtasks();
+});
+
+test("安卓拖动还在等上条指令回执时切歌，旧位置不能发给下一首", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const ack = deferred(), next = h.snapshot(2, songs, 1);
+  h.reply(async command => command === "playback_remote" ? ack.promise : next);
+  h.audio.pause();
+  await h.microtasks();
+  h.audio.currentTime = 10;
+  await h.push(next.state);
+  assert.equal(h.audio.currentSrc, `remote:${songs[1].bvid}:7`);
+  ack.resolve(null);
+  await h.microtasks();
+  assert.deepEqual(h.commands().slice(1), [{ kind: "pause" }]);
+});
+
+for (const inserted of [track(6), songs[1]]) test(`安卓服务先切到第二首再插播${inserted.title}，按实际插入位置换算批量移出`, async t => {
+  const h = await playbackConnection(t, () => 0);
+  const after = [h.snapshot(2, [songs[0], songs[1], inserted, ...songs.slice(2)], 1),
+    h.snapshot(3, [songs[0], inserted, ...songs.slice(3)], 1)];
+  h.reply(async command => command === "playback_snapshot" ? after.shift() : null);
+  h.core.queueVideoNext(inserted);
+  h.core.removeQueueEntries([1, 2]);
+  await h.microtasks();
+  assert.deepEqual(h.commands().at(-1), { kind: "remove", indexes: [1, 3] });
+});
+
 test("安卓连续移出不等推送，撤销按第二次实际移出的位置放回", async t => {
   const h = await playbackConnection(t, () => 0);
   const first = deferred(), queue = [songs[0], ...songs.slice(2)];
