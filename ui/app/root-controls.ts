@@ -34,7 +34,7 @@ type PageCallbacks = {
   submit(event: SubmitEvent): void; hint(): void; hintKey(event: KeyboardEvent): void; setup(): void;
   division(tids: string): void; sort(mode: string): void; searchWithAccount(): void;
   showSearchHistory():void; closeSearchHistory(target:EventTarget|null):void;
-  selectSearchHistory(keyword:string):void; deleteSearchHistory(keyword:string):void; clearSearchHistory():void; refreshSearch():void; retrySearch():void;
+  selectSearchHistory(keyword:string):void; deleteSearchHistory(keyword:string):void; clearSearchHistory():void; scrollSearchToTop():void; retrySearch():void;
   browseFolders(): void;
   closeFolders(): void;
   reloadFolders(): void;
@@ -79,7 +79,7 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   selectSearchHistory: keyword => pageHandlers.selectSearchHistory?.(keyword),
   deleteSearchHistory: keyword => pageHandlers.deleteSearchHistory?.(keyword),
   clearSearchHistory: () => pageHandlers.clearSearchHistory?.(),
-  refreshSearch: () => pageHandlers.refreshSearch?.(),
+  scrollSearchToTop: () => pageHandlers.scrollSearchToTop?.(),
   retrySearch: () => pageHandlers.retrySearch?.(),
   browseFolders: () => pageHandlers.browseFolders?.(),
   closeFolders: () => pageHandlers.closeFolders?.(),

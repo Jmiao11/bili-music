@@ -725,7 +725,7 @@ for (const item of navItems) {
     if (isTouch()) return showSidebarPage(item.dataset.view === "playlists" ? "library" : item.dataset.view);
     const state = getApplicationStore().getState();
     if (item.dataset.view === "search" && state.settings.session.currentView === "search" && !state.collection.active) {
-      pageCallbacks.refreshSearch();
+      pageCallbacks.scrollSearchToTop();
       return;
     }
     if (item.dataset.view === "playlists") getApplicationStore().actions.library.showPlaylistOverview();

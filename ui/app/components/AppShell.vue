@@ -251,14 +251,19 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
 
         <section id="view-search" class="view" :class="{'is-active':shell.currentView === 'search'}" :hidden="shell.currentView !== 'search'">
           <DsPageHead v-sync title="搜索" class="search-head">
-            <HeaderSearchPopover v-if="mobile && snapshot.header.ready && headerCallbacks" :keyword="snapshot.search.requestKeyword" :model="snapshot.header" :history="snapshot.search.history" :hot="snapshot.home.ranking" :library="snapshot.library" :callbacks="headerCallbacks" />
+            <HeaderSearchPopover v-if="mobile && snapshot.header.ready && headerCallbacks" mobile :model="snapshot.header" :history="snapshot.search.history" :hot="snapshot.home.ranking" :library="snapshot.library" :callbacks="headerCallbacks" />
             <SearchForm :ranking="snapshot.home.ranking" :draft-bindings="draftBindings" :disabled="snapshot.search.view.buttonDisabled" :active="shell.currentView === 'search'" :idle="searchIdle" :search="snapshot.search" :callbacks="pageCallbacks" />
           </DsPageHead>
           <SearchIdle v-if="searchIdle && shell.currentView === 'search'" :history="snapshot.search.history" :ranking="snapshot.home.ranking" :fetched-at="snapshot.home.feed.ranking.fetchedAt" :day="shell.homeDay" :current-bvid="currentBvid" :playing="snapshot.playbackDisplay.sessionState === 'playing'" :favorites="snapshot.library.favoriteBvids" :callbacks="pageCallbacks" />
           <section class="search-results-panel" aria-label="搜索结果" :hidden="searchIdle">
               <div class="search-tools">
                 <SearchTabs :tids="snapshot.search.tids" :sort="snapshot.search.sortMode" :active="shell.currentView === 'search'" :callbacks="pageCallbacks" />
-                <p class="search-summary ds-caption"><span id="queue-count" :hidden="!!mobile && snapshot.search.searchBusy">{{ shell.queueCount }}</span><span v-if="shell.searchRestored" class="search-restored"> · {{ shell.searchRestored }}</span><span v-if="snapshot.search.account" title="游客没有搜到，或者被限制，这次用你的 B 站账号搜的"> · 用账号搜到</span></p>
+                <p class="search-summary ds-caption">
+                  <span v-if="mobile && snapshot.search.requestKeyword && !snapshot.search.searchBusy && snapshot.search.userKeyword !== snapshot.header.query.trim()">当前列表 · {{ snapshot.search.userKeyword || "分区热门" }} · </span>
+                  <span id="queue-count" :hidden="!!mobile && snapshot.search.searchBusy">{{ shell.queueCount }}</span>
+                  <span v-if="shell.searchRestored" class="search-restored"> · {{ shell.searchRestored }}</span>
+                  <span v-if="snapshot.search.account" title="游客没有搜到，或者被限制，这次用你的 B 站账号搜的"> · 用账号搜到</span>
+                </p>
               </div>
               <h2 id="queue-heading" class="sr-only">搜索结果</h2>
               <p id="search-status" :class="mobile && snapshot.search.searchBusy ? 'search-notice ds-body' : 'sr-only'" role="status">{{ shell.searchStatus }}</p>

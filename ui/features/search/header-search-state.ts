@@ -17,8 +17,11 @@ type HeaderSearchState = {
   tab: SearchTab;
   selected: number;
   results: CommandContract.SearchVideo[];
+  /** 已拿到当前词的有效响应，包括确实返回零首的情况。 */
+  hasPreview: boolean;
   loading: boolean;
   error: string;
+  cooldownRemaining: number;
   pill: PillEvent | null;
   pillText: string;
 };
@@ -36,7 +39,8 @@ type HeaderAdapter = {
 };
 
 function initialHeaderSearch(): HeaderSearchState {
-  return { ready: false, open: false, query: "", tab: "all", selected: -1, results: [], loading: false, error: "", pill: null, pillText: "" };
+  return { ready: false, open: false, query: "", tab: "all", selected: -1, results: [], hasPreview: false,
+    loading: false, error: "", cooldownRemaining: 0, pill: null, pillText: "" };
 }
 
 function isMusicVideo(title: string): boolean {
@@ -90,7 +94,7 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
     if (request !== version) return;
     const remaining = cooldown.remaining();
     if (remaining > 0) {
-      update({ loading: false, error: searchRestrictionMessage(remaining) });
+      update({ loading: false, cooldownRemaining: remaining, error: searchRestrictionMessage(remaining) });
       return;
     }
     const startedEpoch = cooldown.epoch();
@@ -105,32 +109,44 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
         return true;
       }).map(normalizeTrack);
       rememberResults(keyword, results);
-      update({ results, loading: false });
+      update({ results, loading: false, hasPreview: true });
     } catch (error) {
       const restricted = searchRestrictionSeconds(error);
       const effective = restricted !== null ? cooldown.restrict(restricted) : null;
       if (request !== version) return;
       update({
         loading: false,
+        cooldownRemaining: effective ?? 0,
         error: effective !== null ? searchRestrictionMessage(effective) : "即时搜索失败，请稍后再试",
       });
     }
   }
 
-  function query(value: string): void {
+  function syncCooldown(): void {
+    const state = read();
+    if (!state.open || !state.cooldownRemaining) return;
+    const remaining = cooldown.remaining();
+    if (remaining !== state.cooldownRemaining) {
+      update({ cooldownRemaining: remaining, error: remaining ? searchRestrictionMessage(remaining) : "" });
+    }
+  }
+
+  function query(value: string, mode: "input" | "select" | "draft" | "open" = "input"): void {
     const draft = [...value].slice(0, 100).join("");
     const keyword = draft.trim();
-    if (read().open && draft === read().query) return;
+    const state = read();
+    // 输入法可能连续派发相同内容。主动选词仍可重新预览被取消的草稿。
+    if (state.open && draft === state.query && (mode === "input" || (mode === "select" && state.loading))) return;
     cancelQuery();
-    const now = adapter.now();
-    const cached = keyword ? cachedResults(keyword, now) : null;
-    const shouldFetch = Boolean(keyword && !cached && !isBvId(keyword));
-    const remaining = shouldFetch ? cooldown.remaining() : 0;
-    if (shouldFetch && remaining > 0) {
-      update({ open: true, query: draft, selected: -1, results: [], loading: false, error: searchRestrictionMessage(remaining) });
-      return;
-    }
-    update({ open: true, query: draft, selected: -1, results: cached ?? [], loading: shouldFetch, error: "" });
+    // 重开只核对本地缓存和共享冷却，不排入防抖请求。
+    const cached = keyword ? cachedResults(keyword) : null;
+    const needsPreview = Boolean(keyword && cached === null && !isBvId(keyword));
+    const remaining = needsPreview && mode !== "draft" ? cooldown.remaining() : 0;
+    const shouldFetch = needsPreview && !remaining && (mode === "input" || mode === "select");
+    update({
+      open: mode !== "draft", query: draft, selected: -1, results: cached ?? [], hasPreview: cached !== null,
+      loading: shouldFetch, cooldownRemaining: remaining, error: remaining ? searchRestrictionMessage(remaining) : "",
+    });
     if (shouldFetch) {
       const request = version;
       queryTimer = adapter.setTimeout(() => {
@@ -143,7 +159,7 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
   function close(): void {
     if (!read().open) return;
     cancelQuery();
-    update({ open: false, loading: false, selected: -1, tab: "all" });
+    update({ open: false, loading: false, selected: -1, tab: "all", error: "", cooldownRemaining: 0 });
   }
 
   function move(direction: number): void {
@@ -189,7 +205,8 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
 
   return {
     enable: () => { if (!read().ready) update({ ready: true }); },
-    open: () => { if (!read().open) query(read().query); },
+    open: () => { if (!read().open) query(read().query, "open"); },
+    syncCooldown,
     close,
     query,
     move,

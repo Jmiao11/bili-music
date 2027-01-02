@@ -218,6 +218,24 @@ function fakeIntervals(h: { window: Awaited<ReturnType<typeof realFixture>>["win
   };
 }
 
+test("即时预览面板保持打开时冷却提示到期自动消失，不重新请求", async t => {
+  const h = await realFixture({ playback: true }); t.after(h.dispose);
+  const intervals = fakeIntervals(h);
+  h.initializeDiscoveryHeader();
+  h.reply(async command => {
+    if (command === "search_videos") throw "SEARCH_TEMPORARILY_RESTRICTED:3";
+    return null;
+  });
+  h.store.actions.header.query("受限");
+  await h.advance(450);
+  assert.match(h.store.getState().header.error, /3 秒/);
+  await h.advance(3000);
+  intervals.tick();
+  assert.equal(h.store.getState().header.error, "");
+  assert.equal(intervals.size(), 0);
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, 1);
+});
+
 test("restricted search shows the shared Chinese notice without leaking the backend error", async () => {
   const h = await fixture(); try {
     fakeIntervals(h);
@@ -320,7 +338,7 @@ test("clicking the active search sidebar item during cooldown only refreshes the
   const count = h.calls.filter(call => call.command === "search_videos").length;
   await h.advance(3000);
   await h.fire(sidebar, "click");
-  assert.equal(h.calls.filter(call => call.command === "search_videos").length, count, "cooldown blocks the sidebar refresh");
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, count, "冷却中点击侧栏不发请求");
   assert.equal(h.nodes.searchStatus.textContent, "B 站暂时限制了搜索，请约 60 秒后再试");
   intervals.tick();
   assert.equal(h.nodes.searchStatus.textContent, "B 站暂时限制了搜索，请约 59 秒后再试");
@@ -329,6 +347,8 @@ test("clicking the active search sidebar item during cooldown only refreshes the
   assert.equal(intervals.size(), 0);
   await h.advance(3000);
   await h.fire(sidebar, "click");
+  assert.equal(h.calls.filter(call => call.command === "search_videos").length, count, "冷却结束后点击侧栏也不发请求");
+  await h.fire(h.nodes.searchForm, "submit");
   assert.equal(h.calls.filter(call => call.command === "search_videos").length, count + 1);
 });
 
