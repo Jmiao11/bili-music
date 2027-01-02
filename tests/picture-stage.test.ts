@@ -63,7 +63,10 @@ test("画面中途改道从当前位置接着走；窗口自己挪了位置，�
   const small: Box = { x: 50, y: 100, w: 400, h: 250, r: 16 }, full: Box = { x: 0, y: 0, w: 1280, h: 800, r: 0 }, seen: Box[] = [];
   let rested = 0;
   const flight = createPictureFlight(box => { seen.push(box); }, () => { rested++; });
-  flight.set(small); flight.to(full); step(8);
+  flight.set(small); flight.to({ ...small });
+  assert.equal(flight.moving, false, "目标没变就不动，也不受窗口位置补偿影响");
+  assert.equal(rested, 2); rested = 0;
+  flight.to(full); step(8);
   const middle = flight.box!;
   assert.ok(middle.w > 420 && middle.w < 1280);
   seen.length = 0;
@@ -77,7 +80,7 @@ test("画面中途改道从当前位置接着走；窗口自己挪了位置，�
   step(200);
   assert.deepEqual(flight.box, full);
   assert.equal(flight.moving, false);
-  assert.equal(rested, 2);
+  assert.equal(rested, 1);
   assert.match(poseBox(full, full).transform, /^translate\(0\.00px, 0\.00px\) scale\(1\.00000\)$/);
 });
 

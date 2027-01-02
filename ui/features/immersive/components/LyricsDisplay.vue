@@ -33,7 +33,8 @@ const lines = computed(() => props.model.lines), translationMode = computed(() =
 const rows = computed(() => {
   const layout = lyricRows(lines.value), mode = translationMode.value;
   return lines.value.map((line, index) => {
-    const translation = line.translation?.trim(), only = mode === "zh" ? translation : "";
+    // 制作信息不需要译文，平台常在这里塞版权声明。
+    const translation = layout[index].credit ? "" : line.translation?.trim(), only = mode === "zh" ? translation : "";
     return {
       ...layout[index], text: lyricPhrases(only || line.text), words: only ? undefined : line.words,
       translation: translation && mode === "both" ? lyricPhrases(translation) : null,
@@ -41,6 +42,12 @@ const rows = computed(() => {
   });
 });
 const languages = [{ value: "original", label: "原文" }, { value: "zh", label: "中文" }, { value: "both", label: "双语" }];
+/** 全文：和同步歌词一样分句、缩小制作信息，空行当作段落。 */
+const plainRows = computed(() => {
+  const texts = props.model.plainLines, layout = lyricRows(texts.map(text => ({ text, time: 0 })));
+  return texts.map((text, index) => ({ credit: layout[index].credit, stanza: layout[index].stanza || index > 0 && !texts[index - 1], text: lyricPhrases(text), blank: !text })).filter(row => !row.blank);
+});
+const untimed = computed(() => props.model.status === "untimed" ? props.model.mergedCandidates[0] : undefined);
 const showWordSync = computed(() =>
   hasSyncedLyrics.value &&
   !props.model.full &&
@@ -190,11 +197,12 @@ const vSync = {};
 
       <div v-if="hasPlainLyrics" class="lyrics-plain-view">
         <div class="lyrics-plain-header">
-          <span class="lyrics-plain-badge">{{ model.status === "untimed" ? "时间未核对 · 仅显示全文" : "纯文本歌词 · 仅支持阅读" }}</span>
-          <DsButton v-sync size="sm" variant="quiet" v-if="visible" class="lyrics-banner-action" @click.stop="callbacks.openLyricsMatchPanel(false)">{{ model.status === "untimed" ? "找歌词" : "切换匹配" }}</DsButton>
+          <span class="lyrics-plain-badge">{{ model.status === "untimed" ? "时间未核对，先显示全文" : "这份歌词没有时间轴" }}</span>
+          <DsButton v-if="visible && untimed" size="sm" variant="quiet" class="lyrics-banner-action lyrics-plain-follow" title="按歌词的时间滚动，再点一下正在唱的那句对齐" @click.stop="callbacks.bindLyrics(untimed)"><Icon name="lyricsTiming" />跟随播放</DsButton>
+          <DsButton v-if="visible" size="sm" variant="quiet" class="lyrics-banner-action" @click.stop="callbacks.openLyricsMatchPanel(false)">找歌词</DsButton>
         </div>
         <div class="lyrics-plain-scroll">
-          <p v-for="(line, index) in model.plainLines" :key="index" class="lyrics-plain-line">{{ line }}</p>
+          <p v-for="(row, index) in plainRows" :key="index" class="lyrics-plain-line" :class="{ 'is-credit': row.credit, 'is-stanza': row.stanza }"><LyricText :phrases="row.text" /></p>
         </div>
       </div>
 
@@ -300,7 +308,7 @@ const vSync = {};
             <template #badge><Icon name="translation" size="sm" /></template>
           </DsSelect>
 
-          <DsButton v-sync size="sm" variant="quiet"
+          <DsButton v-sync v-show="hasSyncedLyrics" size="sm" variant="quiet"
             id="lyrics-mode-toggle"
             :class="{ 'is-active': model.full }"
           ><Icon name="lyrics" /><span>{{ model.full ? '同步' : '全文' }}</span></DsButton>

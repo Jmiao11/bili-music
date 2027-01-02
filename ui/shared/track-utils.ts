@@ -112,6 +112,13 @@ const VERSION_RE = /(?<![a-z])(?:live|cover|remix|acoustic|slowed|sped\s*up|nigh
 const WORK_SUFFIX_RE = /^\s*(?:中文|国语|官方|电影|动画|动漫|游戏|电视剧|剧场版|tv|同名)*\s*(?:主题曲|片头曲|片尾曲|印象曲|推广曲|宣传曲|插曲|原声|ost|op|ed)/iu;
 const WORK_PREFIX_RE = /(?:电影|动画|动漫|游戏|电视剧|剧场版)\s*$/u;
 
+const PART_LABEL_RE = /字幕|歌词|内嵌|内封|外挂|参考|官方|原版|原画|正片|本体|完整|高清|超清|蓝光|无损|音质|画质|横屏|竖屏|双语|中日|中英|中文|日文|英文|中字|1080p|60fps|60帧|4k|hi-?res|official|version|ver|mv|pv|版|无|有|带|高/giu;
+/** 分 P 名只说明是哪种画面或字幕（「参考字幕内嵌版」「无字幕原版」），没有写歌名。和 Rust 的 generic_part 一致。 */
+function isGenericPart(part: string): boolean {
+  const text = part.normalize("NFKC").trim();
+  return Boolean(text) && !VERSION_RE.test(text) && !/(?:[中日韩英]文|国语|粤语)版/u.test(text) && !/[\p{L}\p{N}]/u.test(text.replace(PART_LABEL_RE, ""));
+}
+
 function trimEdgeMarkers(value: string): string {
   return value.replace(EDGE_MARKERS_RE, "").trim();
 }
@@ -220,8 +227,8 @@ function withoutArtist(title: string, artist: string): string {
  * 沉浸页、播放栏、迷你窗和系统媒体卡共用，保证同一首歌显示同一个歌名和歌手。
  * matched 是歌词匹配的结果，确认过、标题里也写着这个歌手时才用。
  */
-function playingIdentity(track: { title: string; uploader: string; actionTrack?: Pick<CommandContract.TrackSnapshotInput, "musicMetadata"> | null }, isMultiPage: boolean, matched?: { readonly singer: string; readonly confirmed: boolean } | null): { title: string; artist: string } {
-  const { musicMetadata } = track.actionTrack ?? {};
+function playingIdentity(track: { title: string; uploader: string; actionTrack?: Pick<CommandContract.TrackSnapshotInput, "title" | "musicMetadata"> | null }, multi: boolean, matched?: { readonly singer: string; readonly confirmed: boolean } | null): { title: string; artist: string } {
+  const { musicMetadata } = track.actionTrack ?? {}, isMultiPage = multi && track.title !== track.actionTrack?.title;
   const { title, artist } = parseLocalTrackIdentity({ title: track.title, uploader: track.uploader, musicMetadata, isMultiPage });
   for (const known of [artist, matched?.confirmed ? matched.singer : "", musicMetadata?.artist, track.uploader]) {
     const song = known ? withoutArtist(title, known) : title;
@@ -434,7 +441,7 @@ function buildDisplayTrack(video: TrackInput | null | undefined, info: Pick<Comm
   }
   return {
     bvid: base.bvid,
-    title: page.part || info.title || base.title,
+    title: isGenericPart(page.part) ? base.title : page.part || info.title || base.title,
     uploader: info.uploader || base.uploader,
     thumbnailUrl: displayThumbnailUrl(info.thumbnailUrl || base.thumbnailUrl),
     durationSeconds: page.durationSeconds || Math.round(Number(info.durationSeconds) || 0),
@@ -496,4 +503,4 @@ function formatPubdate(value: unknown): string {
   ).padStart(2, "0")}`;
 }
 
-export { isSongPick, recordingKey, buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingIdentity, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, isVideoFault, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };
+export { isGenericPart, isSongPick, recordingKey, buildDisplayTrack, displaySongTitle, normalizeMatchKey, parseLocalTrackIdentity, playingIdentity, splitTitleTags, stripMvLabel, trimEdgeMarkers, displayThumbnailUrl, formatDuration, formatHomeTrackDuration, formatPlayCount, formatPubdate, homeTrackThumbnail, isBvId, isVideoFault, normalizeDisplayTitle, normalizeTrack, normalizeVideoPage, playbackFailureMessage, playbackTrackSnapshot, shouldOpenPastedBvPages, snapshotForLibrary, songArtist, songTitle, unavailableTrackLocations, unavailableTrackReason };

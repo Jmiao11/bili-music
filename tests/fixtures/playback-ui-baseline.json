@@ -733,12 +733,12 @@
     "attributes": {
       "aria-hidden": "true",
       "aria-label": "沉浸播放页",
-      "class": "immersive-player is-centered-mode",
+      "class": "immersive-player is-resting is-centered-mode",
       "data-base": "normal",
       "data-tier": "normal",
       "hidden": "",
       "id": "immersive-player",
-      "style": "--dir: 1; --ratio: 1.6000; --sharp: 1560px;"
+      "style": "--dir: 1; --ratio: 1.7778;"
     },
     "children": [
       {
@@ -1506,6 +1506,7 @@
                                 "attributes": {
                                   "class": "ds-btn ds-btn--sm ds-btn--quiet ds-caption",
                                   "id": "lyrics-mode-toggle",
+                                  "style": "display: none;",
                                   "type": "button"
                                 },
                                 "children": [

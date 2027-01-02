@@ -56,7 +56,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     animation: immersive-spread var(--ds-t-spread) var(--ds-ease-emph) both;
   }
   & .immersive-dim { background: var(--ds-immersive-dim); opacity: 0; transition: opacity var(--ds-t-slow) var(--ds-ease); }
-  &:not(.is-playing) .immersive-dim { opacity: 1; }
+  &.is-resting .immersive-dim { opacity: 1; }
 
   /* ---- 展开中的封面：始终是最终尺寸，只动 transform 和 clip-path，图片不拉伸 ---- */
   /* 起点 a 和落点 b 由 ImmersivePlayer 测量。 */
@@ -97,7 +97,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   /* ---- 封面 ---- */
   /* 画面的框跟着封面或视频的比例走（--ratio）。换档时 ImmersivePlayer 直接写 transform 和 clip-path，这里只写停稳后的样子。 */
   & .immersive-art-box { position: relative; flex: none; width: 100%; aspect-ratio: var(--ratio, 1.6); border-radius: var(--ds-radius-xl); transition: scale var(--ds-spring-bouncy-t) var(--ds-spring-bouncy); }
-  &:not(.is-playing, .is-shifting, [data-tier="full"]) .immersive-art-box { scale: .96; }
+  &.is-resting:not(.is-shifting, [data-tier="full"]) .immersive-art-box { scale: .96; }
   /* 换档时画面由 transform 从看到的大小接着走（ImmersivePlayer 已经算进这里的缩放），这一层立刻归位。 */
   &.is-shifting .immersive-art-box { transition: none; }
   & .immersive-art { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; background: var(--ds-sel); }
@@ -111,7 +111,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
       & .immersive-shade::after { opacity: .5; }
       &:active:not(:has(button:active)) { scale: .985; }
     }
-    &[data-tier="normal"]:not(.is-playing, .is-shifting, .is-moving) .immersive-art-box:hover {
+    &.is-resting[data-tier="normal"]:not(.is-shifting, .is-moving) .immersive-art-box:hover {
       scale: .975;
       &:active:not(:has(button:active)) { scale: .945; }
     }
@@ -124,6 +124,7 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .immersive-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   & .immersive-cover.is-waiting { opacity: 0; }
   & .immersive-cover.is-entering { animation: immersive-cover-in var(--ds-spring-smooth-t) var(--ds-spring-smooth), ds-fade-in var(--ds-t-base) var(--ds-ease); }
+  & .immersive-cover.is-entering.is-refined { animation: ds-fade-in var(--ds-t-slow) var(--ds-ease); }
   & .immersive-cover-fallback { --icon-size: 56px; display: grid; place-items: center; height: 100%; color: var(--ds-text-3); }
 
   /* ---- 歌名、歌手、操作 ---- */
@@ -237,7 +238,12 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .lyrics-lines.is-tap-calibrating .lyrics-line { opacity: .95; cursor: crosshair; }
   & .lyrics-lines.is-tap-calibrating .lyrics-line:hover { color: var(--ds-ink); }
   & .lyrics-lines.mode-full { padding-block: 10cqh 14cqh; }
-  & .lyrics-lines.mode-full .lyrics-line { padding-block: var(--ds-space-1); opacity: .9; font-size: var(--ds-font-section); font-weight: var(--ds-weight-500); line-height: 1.6; transform: none; }
+  /* 通读全文：比跟唱时小一号，制作信息和段落与同步歌词一致。 */
+  /* stylelint-disable-next-line ds/font-size -- 跟随歌词行的字号 */
+  & :is(.lyrics-lines.mode-full .lyrics-line, .lyrics-plain-line) { margin: 0; padding-block: .3em; opacity: .92; font-size: calc(var(--lyric-size) * .76); font-weight: var(--ds-weight-600); line-height: 1.4; overflow-wrap: anywhere; text-wrap: balance; transform: none; }
+  & :is(.lyrics-lines.mode-full .lyrics-line, .lyrics-plain-line).is-stanza { margin-top: 1em; }
+  /* stylelint-disable-next-line ds/font-size -- 跟随歌词行的字号 */
+  & :is(.lyrics-lines.mode-full .lyrics-line, .lyrics-plain-line).is-credit { padding-block: .2em; opacity: .6; font-size: calc(var(--lyric-size) * .52); font-weight: var(--ds-weight-500); }
   & .lyrics-line-text { display: block; }
   /* 短句和词各成一块：先在短句之间换行，一句放不下再在词之间换，几行长短相近。 */
   & :is(.lyric-phrase, .lyric-unit) { display: inline-block; white-space: pre-wrap; }
@@ -263,9 +269,20 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   & .lyrics-find.ds-btn { padding-inline: var(--ds-space-2); color: var(--ds-text-3); }
   & .lyrics-find.ds-btn:hover { color: var(--ds-text); }
   & .lyrics-plain-view { display: flex; flex-direction: column; height: 100%; }
-  & .lyrics-plain-header { display: flex; align-items: center; gap: var(--ds-space-2); color: var(--ds-text-3); font-size: var(--ds-font-caption); }
-  & .lyrics-plain-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-block: var(--ds-space-3) var(--ds-space-8); }
-  & .lyrics-plain-line { margin: 0; padding-block: var(--ds-space-1); font-size: var(--ds-font-section); font-weight: var(--ds-weight-500); line-height: 1.6; }
+  & .lyrics-plain-header { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0 var(--ds-space-1); min-height: var(--ds-control-sm); color: var(--ds-text-3); font-size: var(--ds-font-caption); }
+  & .lyrics-plain-badge { margin-inline-end: auto; }
+  & .lyrics-plain-scroll {
+    --edge: linear-gradient(transparent, var(--ds-thumb) 7%, var(--ds-thumb) 86%, transparent);
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--ds-space-8) var(--ds-space-6) 14cqh 0;
+    scrollbar-width: none;
+    user-select: text;
+    -webkit-mask-image: var(--edge);
+    mask-image: var(--edge);
+  }
   & .lyrics-status-banner { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); min-height: var(--ds-control-sm); color: var(--ds-text-2); font-size: var(--ds-font-caption); }
   & .lyrics-banner-action { color: var(--ds-ink); }
 
@@ -413,11 +430,10 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
   /* ---- 桌面：左边封面和操作，右边歌词或评论。高度不够时缩小封面，不出现滚动条 ---- */
   @media (min-width: 981px) {
     /* --stage-w 是按钮和进度条的宽度，不随画面比例变，换视频时文字不动；画面在它上方的位置里按自己的比例放到最大。 */
-    --rest: 352px;
+    --rest: 382px;
     --stage-w: min(46vw, 900px, calc((100vh - var(--rest)) * 1.6));
     --stage-h: calc(var(--stage-w) / 1.6);
     --side: clamp(280px, 25vw, 440px);
-    &.is-long { --rest: 382px; }
     &.is-centered-mode { --stage-w: min(78vw, 1160px, calc((100vh - var(--rest) - 24px) * 1.6)); }
     & .immersive-header { position: absolute; z-index: var(--ds-z-drag); left: var(--ds-space-6); top: var(--ds-drag-strip); }
     & .immersive-content { position: absolute; inset: 56px 0 20px; }
@@ -431,12 +447,14 @@ body:has(#immersive-player.is-flying) #app #thumbnail { visibility: hidden; }
     }
     & .is-centered .immersive-stage { left: calc(50vw - var(--stage-w) / 2); bottom: 28px; }
     & .immersive-slot { display: grid; flex: none; place-items: end center; height: var(--stage-h); }
-    & .immersive-art-box { width: min(100%, calc(var(--stage-h) * var(--ratio)), var(--sharp)); }
+    & .immersive-art-box { width: min(100%, calc(var(--stage-h) * var(--ratio))); }
     & .immersive-controls { position: relative; }
     /* 歌词提示挂在下面，不参与排版，所以不会把画面顶上去。 */
     & .immersive-centered-footer { position: absolute; inset: 100% 0 auto; }
     & .immersive-track, & .immersive-controls { z-index: var(--ds-z-content); }
-    & .immersive-track { margin-top: var(--ds-space-6); }
+    & .immersive-track { margin-top: var(--ds-space-4); }
+    /* 歌名固定留两行的位置，换歌时上面的画面和下面的按钮都不动。 */
+    &[data-base="normal"] .immersive-track-copy { display: flex; flex-direction: column; justify-content: center; min-height: 84px; }
     & .immersive-controls { margin-top: 14px; }
     & :is(.lyrics-pane, .bili-comments) { position: absolute; inset: 0 44px 0 53.5vw; }
     & .is-centered .lyrics-pane { display: none; }

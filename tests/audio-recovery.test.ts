@@ -140,6 +140,7 @@ function trackContext(recoveryPromise: Promise<unknown> | null) {
   const context = createQueueContext({
     recoveryPromise,
     playerState: { currentIndex: 0, queue: [{ bvid: "BV1xx411c7mD" }], requestVersion: 0 },
+    renderPlaybackTrack() {}, currentTrackSnapshot() {},
     stopAudioElement() {},
     searchButton: { disabled: false },
     setSearchPlaybackBusy(busy: boolean): void { context.searchButton.disabled = busy; },

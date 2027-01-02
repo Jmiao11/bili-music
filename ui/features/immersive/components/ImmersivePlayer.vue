@@ -58,6 +58,8 @@ const props = defineProps<{
   queue: ApplicationSnapshot["playbackQueue"];
   refs: typeof mainWindowRefs;
   audioReady: boolean;
+  /** 正在取流。这时没有声音，但不是用户暂停，画面不缩小、背景不变暗。 */
+  loading?: boolean;
   draftBindings: typeof draftBindings;
   display: ApplicationSnapshot["playbackDisplay"];
   controls: PlaybackControls;
@@ -133,7 +135,7 @@ const localIdentity = computed(() => {
     title: current.title,
     uploader: current.uploader,
     musicMetadata: current.actionTrack?.musicMetadata,
-    isMultiPage: props.controls.pagesHidden === false,
+    isMultiPage: props.controls.pagesHidden === false && current.title !== current.actionTrack?.title,
   });
 });
 
@@ -173,17 +175,25 @@ const hasOriginDiff = computed(() =>
   ),
 );
 
-/* 触屏初次打开先居中，播放页内切歌沿用上一首的版式，等歌词和字幕有结论再变。 */
-const sideFilled = computed(() => panelOpen.value || props.lyrics.matchPanelOpen || props.lyrics.lines.length > 0 ||
-  props.lyrics.plainLines.length > 0);
+/* 触屏初次打开先居中，播放页内切歌沿用上一首的版式，等歌词和字幕有结论再变。
+   两栏里偶尔一首没有歌词时不变回居中，连着两首都没有才变，免得画面来回换大小。竖版的封面大小不随它变，照旧。 */
+const hasWords = computed(() => props.lyrics.lines.length > 0 || props.lyrics.plainLines.length > 0);
+const sideFilled = computed(() => panelOpen.value || props.lyrics.matchPanelOpen || hasWords.value);
 const lyricsSettled = computed(() => !props.display.currentTrack.hasCurrent || props.lyrics.status === "blocked" ||
   props.lyrics.status !== "loading" && props.lyrics.status !== "idle" && props.lyrics.subtitles.checked);
-const layout = computed<Readonly<{ bvid: string; centered: boolean }>>(old => ({
-  bvid: bv.value,
-  centered: !sideFilled.value && (lyricsSettled.value || (props.embedded
-    ? !visible.value || (old?.centered ?? true)
-    : Boolean(old?.centered) && (visible.value || old?.bvid === bv.value))),
-}));
+type Layout = Readonly<{ centered: boolean; /** 视频和第几 P。 */ track: string; /** 打开以后显示过歌词。 */ worded: boolean; /** 最近一首确定没有歌词的。 */ wordless: string }>;
+const layout = computed<Layout>(old => {
+  const track = `${bv.value}:${props.pageNumber}`;
+  const settled = lyricsSettled.value && !hasWords.value, worded = visible.value && (hasWords.value || Boolean(old?.worded));
+  const stay = !props.mobile && worded && Boolean(old) && !old!.centered && (!old!.wordless || old!.wordless === track);
+  return {
+    track, worded,
+    wordless: hasWords.value ? "" : settled ? track : old?.wordless ?? "",
+    centered: !sideFilled.value && (settled ? !stay : props.embedded
+      ? !visible.value || (old?.centered ?? true)
+      : Boolean(old?.centered) && (visible.value || old?.track === track)),
+  };
+});
 // 横滑和松手后的弹簧都在移动同一张封面，等它停稳再应用新歌词的版式。
 const swipeCentered = shallowRef<boolean>();
 const isCenteredMode = computed(() => swipeCentered.value ?? layout.value.centered);
@@ -246,7 +256,7 @@ function toggleOriginInfo(): void {
 const group = computed(() => props.queue.queue[props.queue.currentIndex]?.collection);
 const qualityLabel = computed(() => projectAudioQualityLabel(props.display.audioQuality));
 
-type Layer = Readonly<{ id: number; url: string; entering: boolean; style?: Record<string, string> }>;
+type Layer = Readonly<{ id: number; url: string; entering: boolean; /** 同一首歌换成更准的封面，只淡入。 */ refined?: boolean; style?: Record<string, string> }>;
 const root = useTemplateRef<HTMLElement>("root");
 const art = useTemplateRef<HTMLElement>("art");
 let layer = 0;
@@ -255,14 +265,17 @@ let layer = 0;
 let swiped = false;
 /* 封面：新图读完再盖上去，旧图留在下面垫着；连续切歌只留最后一首。 */
 const covers = shallowRef<readonly Layer[]>([]);
+let coverOf = "", fieldOf = "";
 watch(() => props.display.currentTrack.thumbnailUrl, url => {
+  const refined = coverOf === bv.value;
+  coverOf = bv.value;
   if (swiped && url) { covers.value = [{ id: ++layer, url, entering: false }]; return; }
-  covers.value = url ? [...covers.value.slice(-1), { id: ++layer, url, entering: false }] : [];
+  covers.value = url ? [...covers.value.slice(-1), { id: ++layer, url, entering: false, refined }] : [];
 }, { immediate: true });
 function coverReady(id: number, image: HTMLImageElement): void {
   const top = covers.value.at(-1);
   if (top?.id !== id) return;
-  if (image.naturalHeight) { coverRatio.value = image.naturalWidth / image.naturalHeight; coverPixels.value = image.naturalWidth; }
+  if (image.naturalHeight) coverPixels.value = image.naturalWidth;
   covers.value = visible.value && covers.value.length > 1 ? [...covers.value.slice(0, -1), { ...top, entering: true }] : [top];
 }
 function coverFailed(id: number): void {
@@ -284,9 +297,10 @@ watch([() => props.display.currentTrack.thumbnailUrl, visible, () => props.theme
   const field = url ? await readCoverField(url, scheme) : "";
   if (key !== fieldKey) return;
   const image = { backgroundImage: `url(${field})` };
-  const box = art.value?.getBoundingClientRect();
+  const box = art.value?.getBoundingClientRect(), same = fieldOf === bv.value;
+  fieldOf = bv.value;
   if (!field) fields.value = [];
-  else if (!props.display.presentation.immersiveOpen || !fields.value.length || !box?.width) fields.value = [{ id: ++layer, url: field, entering: false, style: image }];
+  else if (same || !props.display.presentation.immersiveOpen || !fields.value.length || !box?.width) fields.value = [{ id: ++layer, url: field, entering: false, style: image }];
   else {
     const { clientWidth, clientHeight } = document.documentElement;
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -624,11 +638,14 @@ watch(visible, shown => { if (!shown) { wordsOpen.value = false; words.set(0); }
 const tier = computed(() => props.mobile && props.stage.tier === "large" ? "normal" : props.stage.tier);
 /** 全屏时下面的版式停在来处那一档，退出时画面有地方可回。 */
 const base = computed(() => tier.value === "full" ? props.mobile ? "normal" : props.stage.back : tier.value);
-const coverRatio = shallowRef(1.6), coverPixels = shallowRef(1200), videoRatio = shallowRef(0);
+const coverPixels = shallowRef(1200), videoRatio = shallowRef(0), shownRatio = shallowRef(0);
 const videoShown = computed(() => props.videoMode.enabled && !!props.videoMode.source && props.videoMode.status === "shown");
-watch(() => props.videoMode.source, source => { if (!source) videoRatio.value = 0; });
-/** 框跟着画面的比例走，竖屏和超宽都不留大块空边。 */
-const ratio = computed(() => Math.min(2.6, Math.max(.5, videoShown.value && videoRatio.value || coverRatio.value)));
+/* 封面一律放进 16:9 的框，和多数视频一样大，换歌、换图时框不动。视频有了画面才跟着它的比例，
+   竖屏和超宽都不留大块空边；看视频时切歌先沿用上一首的比例，关掉或放不出来才回到 16:9。 */
+watch([videoShown, videoRatio, () => props.videoMode.enabled && props.videoMode.status !== "failed"], ([shown, value, on]) => {
+  if (!on) shownRatio.value = 0; else if (shown && value) shownRatio.value = value;
+});
+const ratio = computed(() => Math.min(2.6, Math.max(.5, shownRatio.value || 16 / 9)));
 /** 小封面不硬拉大：最多放到原图的 1.3 倍。视频不限。 */
 const sharp = computed(() => videoShown.value ? 9999 : Math.max(360, coverPixels.value * 1.3));
 const stageWords = computed(() => props.stage.captions && (props.lyrics.lines.length > 0 && !(props.videoMode.enabled && props.lyrics.full) || !props.videoMode.enabled && props.lyrics.plainLines.length > 0));
@@ -697,6 +714,8 @@ function movePicture(animated: boolean, shift?: { x: number; y: number }): void 
   const from = props.mobile && !flight.moving && tier.value === "full" ? phoneBox : null, target = pictureTarget();
   if (!target) return;
   if (from && !flight.box) flight.set(from);
+  // 补偿只算这次移动开始以后窗口挪了多少，之前拖动窗口的不算。
+  if (!shift && !flight.moving && performance.now() - changedAt > 50) screenAt = screenOrigin();
   if (animated && !reduced() && !moving.value && props.display.presentation.immersiveOpen) flight.to(target, shift); else flight.set(target);
 }
 /** 停着的画面可能正被暂停、悬停或按下缩放着，换档要从看到的大小出发，不能跳一下。 */
@@ -733,6 +752,8 @@ watch(() => [tier.value, base.value, ratio.value, sharp.value, isCenteredMode.va
   if (props.mobile && tier.value !== "full" && performance.now() - changedAt > 50 && (props.embedded || !flight.moving)) return;
   movePicture(true);
 }, { flush: "post" });
+// 电脑和横屏在居中和两栏之间变化时，文字也在新位置淡入，不从旧位置跳过去。
+watch(isCenteredMode, () => { if (!props.mobile && tier.value !== "full") shifting.value = flight.moving; }, { flush: "post" });
 watch(tier, (now, before) => {
   props.callbacks.resumeLyricsAutoScroll();
   if (before === "full" && now !== "full" && props.display.presentation.immersiveOpen) part(".immersive-picture-full")?.focus({ preventScroll: true });
@@ -803,7 +824,7 @@ function focused(event: FocusEvent): void {
 }
 const danmakuLayout = computed(() => [showing.value, props.lyrics.matchPanelOpen, isCenteredMode.value, moving.value, tier.value, stageWords.value, props.videoMode.enabled].join());
 // 报时只改进度条，不把相同的继承变量重新写给整棵播放页。
-const playerStyle = computed(() => ({ "--dir": trackDirection(props.queue), "--ratio": ratio.value.toFixed(4), "--sharp": sharp.value.toFixed(0) + "px" }));
+const playerStyle = computed(() => ({ "--dir": trackDirection(props.queue), "--ratio": ratio.value.toFixed(4) }));
 const pictureNow = () => tier.value === "full" || flight.moving || !props.mobile ? flight.box : phoneBox;
 
 // 插槽里的文字要跟父组件同步更新。
@@ -820,13 +841,13 @@ const vSync = {};
       'uses-panels': embedded,
       'is-open': display.presentation.immersiveOpen,
       'is-playing': display.buttonPlaying,
+      'is-resting': !display.buttonPlaying && !loading,
       'is-centered-mode': isCenteredMode,
       'is-mobile-lyrics': mobile && expanded,
       'is-folded': folded,
       'is-matching': lyrics.matchPanelOpen,
       'is-moving': moving,
       'is-flying': flying,
-      'is-long': primaryTitle.length > 17,
       'has-video': videoMode.enabled,
       'has-words': stageWords,
       'is-quiet': quiet,
@@ -871,7 +892,7 @@ const vSync = {};
                 :id="index === covers.length - 1 ? 'immersive-cover' : undefined"
                 :key="cover.id"
                 class="immersive-cover"
-                :class="{ 'is-entering': cover.entering, 'is-waiting': index > 0 && !cover.entering }"
+                :class="{ 'is-entering': cover.entering, 'is-refined': cover.refined, 'is-waiting': index > 0 && !cover.entering }"
                 :alt="index === covers.length - 1 ? '当前歌曲封面' : ''"
                 referrerpolicy="no-referrer"
                 :src="cover.url"

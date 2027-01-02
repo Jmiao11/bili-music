@@ -266,7 +266,7 @@ test("pending best candidate, duplicate recording merge, preview-then-confirm an
   assert.deepEqual(plainLines, ["第一段纯文本", "第二段纯文本"]);
 });
 
-test("manual scroll pauses auto-follow, resume button restores it, and skip enters centered mode", async t => {
+test("manual scroll pauses auto-follow, resume button restores it, and two tracks in a row without lyrics enter centered mode", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   h.reply(async command => command === "resolve_lyrics" ? {
     status: "auto",
@@ -297,11 +297,14 @@ test("manual scroll pauses auto-follow, resume button restores it, and skip ente
   assert.equal(h.store.getState().lyricsDisplay.userScrolling, false);
   assert.ok(h.scrolls.length > scrollsBefore);
 
-  // 纯音乐状态切换为居中沉浸模式
+  // 偶尔一首没有歌词时保持两栏，连着两首都没有才居中。
   h.reply(async command => command === "resolve_lyrics" ? { status: "skip", offset_ms: 0, lyrics: null } : responses()(command));
-  changeTrack(h, track(2).bvid, 22);
-  await h.microtasks();
-  assert.equal(h.doc.querySelector(".immersive-content")?.classList.contains("is-centered"), true);
+  for (const id of [2, 3]) {
+    h.store.actions.playbackDisplay.setCurrentTrack({ ...track(id), hasCurrent: true }, track(id));
+    changeTrack(h, track(id).bvid, id * 11);
+    await h.microtasks();
+    assert.equal(h.doc.querySelector(".immersive-content")?.classList.contains("is-centered"), id === 3);
+  }
 });
 
 test("回到当前句：按实际进度重新定位，第一句之前回到开头；惯性和版式变化不算用户在滚动", async t => {
@@ -409,7 +412,7 @@ test("immediate local track recognition, clean search prefill and match panel pr
   await h.microtasks();
 
   assert.equal(h.node("immersive-title").textContent?.trim(), "稻香");
-  const centeredMatchBtn = h.doc.querySelector<HTMLButtonElement>(".immersive-centered-footer .lyrics-find");
+  const centeredMatchBtn = h.doc.querySelector<HTMLButtonElement>(".immersive-lyrics .lyrics-find");
   assert.ok(centeredMatchBtn);
   await h.fire(centeredMatchBtn, "click");
   assert.equal(h.node<HTMLInputElement>("lyrics-manual-input").value, "稻香");

@@ -15,7 +15,7 @@ const code = sourceSlice(core, "ui/features/playback/playback-core.ts", "let cac
   + sourceSlice(appearance, "ui/features/settings/appearance.ts", "const VOLUME_KEY", "const root =")
   + sourceSlice(appearance, "ui/features/settings/appearance.ts", "function clampNumber(", "function isShortcutModifierCode(")
   + sourceSlice(appearance, "ui/features/settings/appearance.ts", "function applyVolume(", "function startAppearance()", {"endAfterStart":true})
-  + sourceSlice(core, "ui/features/playback/playback-core.ts", "function emitCurrentTrackChanged(", "function resetRandomRemaining(")
+  + sourceSlice(core, "ui/features/playback/playback-core.ts", "let announcedTrack", "function resetRandomRemaining(")
   + sourceSlice(policy, "ui/features/playback/playback-policy.ts", "// 与 src-tauri/", "\n}", { endAfterStart: true, includeEnd: true }) + "\n\n"
   + sourceSlice(core, "ui/features/playback/playback-core.ts", "function refreshTrackLoudness(", "async function loadCurrentTrack(");
 const cacheListenerCode = sourceSlice(core, "ui/features/playback/playback-core.ts", "audio.addEventListener(\"timeupdate\"", "\n}\n", { startLastBefore: "if (getSessionSnapshot().cacheRequestedForCurrentTrack) return;", endAfterStart: true }) + "\n\n"

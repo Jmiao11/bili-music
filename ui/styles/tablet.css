@@ -158,8 +158,7 @@
   :root #app #immersive-player.uses-panels {
     --edge: max(var(--ds-space-6), 3.4vw);
     --stage-w: min(44.5vw, 900px);
-    --stage-h: min(var(--stage-w) / 1.6, max(72px, 100dvh - var(--safe-top) - var(--safe-bottom) - 360px));
-    &.is-long { --stage-h: min(var(--stage-w) / 1.6, max(72px, 100dvh - var(--safe-top) - var(--safe-bottom) - 390px)); }
+    --stage-h: min(var(--stage-w) / 1.6, max(72px, 100dvh - var(--safe-top) - var(--safe-bottom) - 390px));
     & .immersive-header { top: calc(var(--safe-top) + var(--ds-space-2)); }
     & .immersive-close { min-height: var(--ds-touch); }
     & .immersive-content { inset: calc(var(--safe-top) + 60px) 0 calc(var(--safe-bottom) + var(--ds-space-3)); }

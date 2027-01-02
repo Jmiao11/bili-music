@@ -4,7 +4,7 @@ import {readLyricsDraft,writeLyricsDraft} from "../../platform/draft-ports.ts";
 import { installPlaybackCallbacks } from "../playback/root-playback.ts";
 import { getApplicationStore } from "../home/home.ts";
 import type { ApplicationSnapshot } from "../../store/application-store.ts";
-import { normalizeDisplayTitle, parseLocalTrackIdentity, stripMvLabel } from "../../shared/track-utils.ts";
+import { isGenericPart, normalizeDisplayTitle, parseLocalTrackIdentity, stripMvLabel } from "../../shared/track-utils.ts";
 import { getPlaybackCommands } from "../settings/appearance.ts";
 import { calibrationOffsetMsForLine, createLyricClock, lyricDisplayTime, seekTimeForLyricLine } from "./lyric-clock.ts";
 import { publishLyricFrame, resetLyricFrame } from "./lyric-frame.ts";
@@ -23,7 +23,8 @@ function lyricsOptions(state: ApplicationSnapshot, bvid: string, cid: number, us
   const cached = state.pages.videoPagesByBvid.get(bvid);
   const page = pages.find(entry => entry.cid === cid);
   const cachedPage = cached?.pages.find(entry => entry.cid === cid);
-  const multi = pages.length > 1 || (cached?.videos ?? 0) > 1 || (page?.page ?? cachedPage?.page ?? 1) > 1;
+  // 「无字幕原版」这样的分 P 就是整首歌，曲名在视频标题里。
+  const multi = (pages.length > 1 || (cached?.videos ?? 0) > 1 || (page?.page ?? cachedPage?.page ?? 1) > 1) && !isGenericPart(page?.part || cachedPage?.part || "");
   // 多分 P 播放时 current.title 是分 P 标题，actionTrack 保留视频原标题。
   const original = multi && current.actionTrack?.bvid === bvid ? current.actionTrack.title : "";
   const rawTitle = original || (current.hasCurrent ? current.title : active?.title ?? "");
@@ -1426,14 +1427,15 @@ function initializeLyrics() {
       void flushOffsetSave();
       ++lyricsRequestVersion;
       ++manualSearchVersion;
-      prepared = attempt = progress = undefined;
+      // 提前准备好的可能正是要换的这一首，先留着，分 P 确定后对不上再丢。
+      attempt = progress = undefined;
       lastTrackKey = currentBvid = "";
       currentCid = currentOffsetMs = 0;
       display.setStatus("idle");
       offsetRevision++;
       loadedTrackKey = "";
       updateOffsetValue();
-      showPlaceholder();
+      if (store.getState().playbackQueue.currentIndex < 0) showPlaceholder(); else setPlaceholder("正在匹配歌词…");
       resetMatchUi();
       return;
     }
@@ -1479,7 +1481,7 @@ function initializeLyrics() {
     const cid = currentCid;
     if (!invoke || !bvid || cid <= 0 || !candidate.songId) return;
 
-    const version = ++lyricsRequestVersion;
+    const version = ++lyricsRequestVersion, unchecked = model().status === "untimed";
     retries.cancel();
     subtitles = null;
     closeLyricsPreview();
@@ -1526,6 +1528,8 @@ function initializeLyrics() {
       showResolvedActions(songName, singer, previousCandidates);
       loadedTrackKey = currentTrackKey();
       setMusic(candidate.songId, parsed, [], true);
+      // 时长和视频对不上的，直接请用户点一下正在唱的那句。
+      if (unchecked && !userCalibrated) display.setTapCalibrateMode(true);
     } catch (error) {
       if (!isCurrentRequest(version, bvid, cid)) return;
       console.warn("加载已选歌词失败：", error);

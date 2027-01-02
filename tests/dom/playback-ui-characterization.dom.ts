@@ -260,7 +260,7 @@ const splitPages = (id: number) => [1, 2].map(page => ({
 }));
 const videoId = (args: Record<string, unknown>) => Number(String(args.bvId).slice(2));
 
-test("播放栏标题与所属视频在普通曲目、合集及合集成员切换时同步", async t => {
+test("播放栏标题与所属视频在普通曲目、合集及合集成员切换时同步，不等取流成功", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const data = collection(2), gates = [deferred(), deferred(), deferred()];
   const queue = [track(7), track(8), ...libraryQueueEntries([collectionEntry(data)])];
@@ -272,21 +272,20 @@ test("播放栏标题与所属视频在普通曲目、合集及合集成员切�
     return responses()(cmd);
   });
   h.core.playListItem("favorites", queue, 0); await h.microtasks();
-  let previous = ["分P 7-1", "UP7", "曲目7"];
-  assert.deepEqual(visibleTrackText(h), previous);
+  assert.deepEqual(visibleTrackText(h), ["分P 7-1", "UP7", "曲目7"]);
   for (const [i, id] of [8, 1, 2].entries()) {
     if (i < 2) h.core.playQueueIndex(i + 1);
     else h.core.playNext();
     await h.microtasks();
     assert.equal(h.calls.filter(c => c.command === "prepare_audio").at(-1)?.args.bvId, track(id).bvid);
-    assert.deepEqual(visibleTrackText(h), previous);
+    const now = [`分P ${id}-1`, `UP${id}`, `曲目${id}`];
+    assert.deepEqual([visibleTrackText(h)[0], visibleTrackText(h)[2]], [now[0], now[2]]);
     gates[i].resolve(audioResult(id)); await h.microtasks();
-    previous = [`分P ${id}-1`, `UP${id}`, `曲目${id}`];
-    assert.deepEqual(visibleTrackText(h), previous);
+    assert.deepEqual(visibleTrackText(h), now);
   }
 });
 
-test("自动跳过解析失败项时保留上一首完整文字，下一首成功后一起更新", async t => {
+test("自动跳过解析失败项时播放栏跟着当前这首，不停在上一首", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const failed = deferred(), next = deferred();
   h.reply(async (cmd, args) => {
@@ -295,13 +294,12 @@ test("自动跳过解析失败项时保留上一首完整文字，下一首成�
     if (cmd === "prepare_audio") return id === 7 ? audioResult(id) : id === 8 ? failed.promise : next.promise;
     return responses()(cmd);
   });
-  const old = ["分P 7-1", "UP7", "曲目7"];
   h.core.playListItem("direct", [track(7), track(8), track(9)], 0); await h.microtasks();
-  h.core.playNext(); await h.microtasks(); assert.deepEqual(visibleTrackText(h), old);
+  h.core.playNext(); await h.microtasks(); assert.equal(visibleTrackText(h)[2], "曲目8");
   failed.reject(Error("synthetic audio failure")); await h.microtasks();
   assert.equal(h.core.getQueueSnapshot().currentIndex, 2);
   assert.equal(h.calls.filter(c => c.command === "prepare_audio").at(-1)?.args.bvId, track(9).bvid);
-  assert.deepEqual(visibleTrackText(h), old);
+  assert.equal(visibleTrackText(h)[2], "曲目9");
   next.resolve(audioResult(9)); await h.microtasks();
   assert.deepEqual(visibleTrackText(h), ["分P 9-1", "UP9", "曲目9"]);
 });
@@ -331,7 +329,7 @@ test("恢复冻结合集时所属视频来自保存的成员位置，续播后�
   assert.deepEqual(visibleTrackText(h), ["历史成员标题", "历史作者", "曲目1"]);
   await h.fire(h.node("play-pause-button"), "click"); await h.microtasks();
   assert.equal(h.calls.filter(c => c.command === "prepare_audio").at(-1)?.args.cid, 302);
-  assert.deepEqual(visibleTrackText(h), ["历史成员标题", "历史作者", "曲目1"]);
+  assert.deepEqual(visibleTrackText(h), ["分P 3-2", "历史作者", "曲目1"]);
   gate.resolve(audioResult(3)); await h.microtasks();
   assert.deepEqual(visibleTrackText(h), ["分P 3-2", "UP3", "曲目1"]);
   assert.equal(h.calls.filter(c => c.command === "prepare_audio").length, 1);
@@ -393,7 +391,7 @@ async function actionFixture() {
   return { ...h, group, capture, last, press, verifyFavorite, verifyPlaylist, verifyOpen };
 }
 
-test("播放栏和沉浸页在普通切歌等待解析时各自操作可见曲目", async t => {
+test("普通切歌等待解析时，播放栏和沉浸页显示同一首，操作也针对这一首", async t => {
   const h = await actionFixture(); t.after(h.dispose);
   const bar = ["favorite-current-button", "add-playlist-current-button", "open-bilibili-bar-button"];
   for (const id of [...bar, "immersive-favorite-button", "immersive-add-playlist-button"]) {
@@ -402,18 +400,16 @@ test("播放栏和沉浸页在普通切歌等待解析时各自操作可见曲�
   const first = h.capture(7), second = h.capture(8);
   h.core.playListItem("direct", [track(7), track(8)], 0); await h.microtasks();
   assert.equal(h.last("prepare_audio")?.bvId, track(7).bvid);
-  assert.equal(h.node("title").textContent, "尚未播放");
-  for (const id of bar) assert.equal(h.node<HTMLButtonElement>(id).disabled, true);
+  assert.equal(h.node("title").textContent, "分P 7-1");
+  for (const id of bar) assert.equal(h.node<HTMLButtonElement>(id).disabled, false);
   first.resolve(audioResult(7)); await h.microtasks();
 
   h.core.playNext(); await h.microtasks();
   assert.equal(h.last("prepare_audio")?.bvId, track(8).bvid);
-  assert.equal(h.node("title").textContent, "分P 7-1");
-  assert.equal(h.node("immersive-title").textContent, "曲目8");
-  await h.verifyFavorite(bar[0], 7, true);
-  await h.verifyFavorite(bar[0], 7, false);
-  await h.verifyPlaylist(bar[1], 7);
-  await h.verifyOpen(7);
+  assert.equal(h.node("title").textContent, "分P 8-1");
+  assert.equal(h.node("immersive-title").textContent, "分P 8-1");
+  await h.verifyPlaylist(bar[1], 8);
+  await h.verifyOpen(8);
   await h.verifyFavorite("immersive-favorite-button", 8, false);
   await h.verifyPlaylist("immersive-add-playlist-button", 8);
 
@@ -424,7 +420,7 @@ test("播放栏和沉浸页在普通切歌等待解析时各自操作可见曲�
   await h.verifyOpen(8);
 });
 
-test("普通切入合集和合集成员切换时，操作使用各界面的成员身份", async t => {
+test("普通切入合集和合集成员切换时，播放栏和沉浸页都换成新成员，操作也针对它", async t => {
   const h = await actionFixture(); t.after(h.dispose);
   const first = h.capture(1), second = h.capture(2);
   h.core.playListItem("favorites", [track(7), ...libraryQueueEntries([collectionEntry(h.group)])], 0);
@@ -432,9 +428,9 @@ test("普通切入合集和合集成员切换时，操作使用各界面的成�
 
   h.core.playNext(); await h.microtasks();
   assert.equal(h.last("prepare_audio")?.bvId, track(1).bvid);
-  assert.equal(h.node("title").textContent, "分P 7-1");
-  assert.equal(h.node("immersive-title").textContent, "曲目1");
-  await h.verifyOpen(7);
+  assert.equal(h.node("title").textContent, "分P 1-1");
+  assert.equal(h.node("immersive-title").textContent, "分P 1-1");
+  await h.verifyOpen(1);
   await h.verifyFavorite("immersive-favorite-button", 1, false);
   first.resolve(audioResult(1)); await h.microtasks();
   assert.equal(h.node("title").textContent, "分P 1-1");
@@ -442,18 +438,18 @@ test("普通切入合集和合集成员切换时，操作使用各界面的成�
 
   h.core.playNext(); await h.microtasks();
   assert.equal(h.last("prepare_audio")?.bvId, track(2).bvid);
-  assert.equal(h.node("title").textContent, "分P 1-1");
-  assert.equal(h.node("immersive-title").textContent, "分P 1-1");
-  await h.verifyFavorite("favorite-current-button", 1, true);
-  await h.verifyPlaylist("immersive-add-playlist-button", 1);
+  assert.equal(h.node("title").textContent, "分P 2-1");
+  assert.equal(h.node("immersive-title").textContent, "分P 2-1");
+  await h.verifyFavorite("favorite-current-button", 2, false);
+  await h.verifyPlaylist("immersive-add-playlist-button", 2);
   second.resolve(audioResult(2)); await h.microtasks();
   assert.equal(h.node("title").textContent, "分P 2-1");
   assert.equal(h.node("immersive-title").textContent, "分P 2-1");
-  await h.verifyFavorite("immersive-favorite-button", 2, false);
+  await h.verifyFavorite("immersive-favorite-button", 2, true);
   await h.verifyOpen(2);
 });
 
-test("自动跳过解析失败项时播放栏操作仍针对上一首，解析成功后切换", async t => {
+test("自动跳过解析失败项时播放栏操作针对正在解析的这一首", async t => {
   const h = await actionFixture(); t.after(h.dispose);
   const failed = h.capture(9), next = h.capture(8);
   h.core.playListItem("direct", [track(7), track(9), track(8)], 0); await h.microtasks();
@@ -461,10 +457,9 @@ test("自动跳过解析失败项时播放栏操作仍针对上一首，解析�
   assert.equal(h.last("prepare_audio")?.bvId, track(9).bvid);
   failed.reject(Error("synthetic resolution failure")); await h.microtasks();
   assert.equal(h.last("prepare_audio")?.bvId, track(8).bvid);
-  assert.equal(h.node("title").textContent, "分P 7-1");
-  await h.verifyFavorite("favorite-current-button", 7, true);
-  await h.verifyPlaylist("add-playlist-current-button", 7);
-  await h.verifyOpen(7);
+  assert.equal(h.node("title").textContent, "分P 8-1");
+  await h.verifyPlaylist("add-playlist-current-button", 8);
+  await h.verifyOpen(8);
   next.resolve(audioResult(8)); await h.microtasks();
   assert.equal(h.node("title").textContent, "分P 8-1");
   await h.verifyOpen(8);

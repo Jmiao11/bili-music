@@ -39,7 +39,8 @@ function createPictureFlight(paint: (box: Box, target: Box) => void, rest: () =>
     /** shift 是窗口自己挪动造成的偏移（例如进出系统全屏），画面在屏幕上的位置不变。 */
     to(next: Box, shift: Readonly<{ x: number; y: number }> = { x: 0, y: 0 }): void {
       const current = this.box;
-      if (!current) { this.set(next); return; }
+      // 本来就停在那里：不走动画，免得途中的窗口位置补偿把它推开再弹回来。
+      if (!current || !moving && !shift.x && !shift.y && keys.every(key => Math.abs(next[key] - current[key]) < .5)) { this.set(next); return; }
       const start = { ...current, x: current.x + shift.x, y: current.y + shift.y }, before = moving && from && target ? { from, target } : null;
       const length = keys.reduce((sum, key) => sum + (next[key] - start[key]) ** 2, 0);
       const pace = spring.velocity;

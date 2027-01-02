@@ -154,9 +154,18 @@ async function loadPagesForCurrentVideo(video: CommandContract.TrackSnapshotInpu
   return getRequestActions().isCurrent(requestVersion);
 }
 
+/** 已经交给歌词的曲目，「BV:CID」。 */
+let announcedTrack = "";
+function announceLyricTrack(bvid: string, cid: number): void {
+  announcedTrack = bvid ? `${bvid}:${cid}` : "";
+  window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: { bvid, cid } }));
+}
+
 function emitCurrentTrackChanged() {
   const snapshot = currentTrackSnapshot();
   const cid = currentAudioCacheCid();
+  // 上一首的歌词和由它认出的歌手先撤下，再换标题和封面，不等取流成功。
+  if (announcedTrack && (cid ? announcedTrack !== `${snapshot.bvid}:${cid}` : !announcedTrack.startsWith(`${snapshot.bvid}:`))) announceLyricTrack("", 0);
   const identity = JSON.stringify([snapshot.bvid, cid === null ? "page" : "cid", cid ?? getQueueSnapshot().currentPageIndex]);
   if (identity !== getSessionSnapshot().lastEmittedTrackIdentity) {
     getSessionActions().setTrackIdentity(identity);
@@ -360,7 +369,7 @@ function refreshAfterMerge(): void {
   void getApplicationStore().actions.library.loadLibrary();
 }
 
-let remoteIdentity = "", pastedBvid = "";
+let pastedBvid = "";
 /** 播放服务的队列变了：换上它的队列和分 P，再走和电脑一样的换歌通知。 */
 function showRemotePlayback({ queue, pages, state }: CommandContract.RemotePlaybackSnapshot): void {
   getQueueActions().restoreQueue(queue);
@@ -379,11 +388,7 @@ function showRemotePlayback({ queue, pages, state }: CommandContract.RemotePlayb
   } else getApplicationStore().actions.playbackDisplay.clearRenderedPlayback();
   emitCurrentTrackChanged();
   // 歌词等分 P 编号确定了再找。
-  const identity = track.hasCurrent ? cid ? `${track.bvid}:${cid}` : remoteIdentity : "";
-  if (identity !== remoteIdentity) {
-    remoteIdentity = identity;
-    window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: identity && cid ? { bvid: track.bvid, cid } : { bvid: "", cid: 0 } }));
-  }
+  if (track.hasCurrent && cid && announcedTrack !== `${track.bvid}:${cid}`) announceLyricTrack(track.bvid, cid);
   if (pastedBvid && track.bvid.toLowerCase() !== pastedBvid.toLowerCase()) pastedBvid = "";
   else if (pastedBvid && pages.length > 1) { pastedBvid = ""; openCurrentPagesModal(); }
 }
@@ -1061,6 +1066,7 @@ async function loadCurrentTrack({
   setSearchPlaybackBusy(true);
   revealPlaybackBar();
   setPlaybackStatus("正在解析音频…");
+  renderPlaybackTrack(currentTrackSnapshot());
   let isAccountStale = () => false;
 
   try {
@@ -1086,6 +1092,8 @@ async function loadCurrentTrack({
       if (!stillCurrent) {
         return;
       }
+      // 读分 P 时补上了原视频标题。
+      video = getQueueActions().activeTrack() ?? video;
     }
 
     const selectDefaultPage = (random = false) => {
@@ -1116,6 +1124,12 @@ async function loadCurrentTrack({
     }
 
     const page = currentVideoPage();
+    // 分 P 名这时已经知道，不等取流成功再换一次标题。
+    if (page && hasMultipleCurrentPages()) {
+      getQueueActions().setDisplayTrack(buildDisplayTrack(video, video, page));
+      renderPlaybackTrack(currentTrackSnapshot());
+      emitCurrentTrackChanged();
+    }
     if (recoveryPromise) {
       const recovery = recoveryPromise;
       void invoke("cancel_prepare_audio").catch(() => {});
@@ -1168,6 +1182,8 @@ async function loadCurrentTrack({
     const displayTrack = buildDisplayTrack(video, info, page);
     getQueueActions().setDisplayTrack(displayTrack);
     const index = getQueueSnapshot().currentIndex;
+    // 换到另一 P 时不再退回列表里的旧封面。
+    if (displayTrack && !owner.collection && getQueueSnapshot().queue[index]?.bvid === video.bvid) getQueueActions().fillTrackMetadata(index, { thumbnailUrl: displayTrack.thumbnailUrl });
     if (!displayTrack && getQueueSnapshot().queue[index] === owner) {
       getQueueActions().fillTrackMetadata(index, {
         title: info.title,
@@ -1196,7 +1212,8 @@ async function loadCurrentTrack({
     renderPlaybackTrack(visibleTrack);
     getApplicationStore().actions.playbackDisplay.setTrackDuration(formatDuration(visibleTrack.durationSeconds));
     emitCurrentTrackChanged();
-    (page?.cid ?? getSessionSnapshot().currentPages[0]?.cid) && window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: { bvid: video.bvid, cid: page?.cid ?? getSessionSnapshot().currentPages[0].cid } }));
+    const lyricCid = page?.cid ?? getSessionSnapshot().currentPages[0]?.cid;
+    if (lyricCid) announceLyricTrack(video.bvid, lyricCid);
     getRequestActions().activateAudio(requestVersion, info.audioUrl, performance.now());
     refreshTrackLoudness();
     audio.src = info.audioUrl;
@@ -1454,7 +1471,7 @@ function stopEditedQueue() {
   getApplicationStore().actions.playbackDisplay.clearRenderedPlayback();
   setNormalizationGain(1);
   setPlaybackStatus("");
-  window.dispatchEvent(new CustomEvent("bili-track-changed", { detail: { bvid: "", cid: 0 } }));
+  announceLyricTrack("", 0);
 }
 
 function playbackWanted(): boolean {
@@ -1775,7 +1792,7 @@ installPageCallbacks({submit: async event => {
 function initPastedBvPages() {
 window.addEventListener("bili-track-changed", (event) => {
   const pending = getSessionSnapshot().pendingPastedBvPages;
-  if (!pending) return;
+  if (!pending || !event.detail?.bvid) return;
   const shouldOpen = shouldOpenPastedBvPages(
     getSessionSnapshot().pendingPastedBvPages,
     event.detail?.bvid,

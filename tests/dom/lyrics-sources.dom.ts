@@ -732,8 +732,8 @@ test("纯音乐和合集也按人工、AI 顺序用字幕，迟到的 skip 不�
   assert.equal(h.store.getState().lyricsDisplay.subtitles.active?.ai, true);
   changeTrack(h, track(2).bvid, 44); await h.microtasks();
   assert.equal(h.store.getState().lyricsDisplay.lines.length, 0);
-  assert.equal(h.doc.querySelector(".is-centered .immersive-centered-footer .lyrics-placeholder")?.textContent, "暂无歌词");
-  assert.ok(h.doc.querySelector(".is-centered .immersive-centered-footer .lyrics-find"));
+  assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
+  assert.ok(h.doc.querySelector(".immersive-lyrics .lyrics-find"));
 });
 
 test("自动字幕失败后按优先级换下一条，翻译和歌词晚到都不重试，手选失败保留原文", async t => {
@@ -1097,17 +1097,23 @@ test("正式歌词没有翻译时用对得准的中文字幕补上，不进校�
 const untimed = () => official("9", "全文", { status: "untimed", song_name: "唱首歌", singer: "歌手甲",
   candidates: [{ candidate: { song_id: "9", name: "唱首歌", singer: "歌手甲", duration: 215 }, score: 1 }] });
 
-test("时长未核对且没有字幕时显示不跟唱的全文，仍可找歌词", async t => {
+test("时长未核对且没有字幕时显示全文，可以找歌词，也可以直接跟随播放再点句对齐", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   h.reply(async command => command === "resolve_lyrics" ? untimed() : command === "list_subtitles" ? { choices: [] } : responses()(command));
   openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
   assert.equal(h.doc.querySelectorAll(".lyrics-line").length, 0);
   assert.deepEqual([...h.doc.querySelectorAll(".lyrics-plain-line")].map(line => line.textContent), ["全文0", "全文1", "全文2"]);
   assert.match(h.doc.querySelector(".lyrics-plain-badge")!.textContent!, /时间未核对/);
-  const find = h.doc.querySelector(".lyrics-plain-header button")!;
-  assert.equal(find.textContent?.trim(), "找歌词");
+  const [follow, find] = h.doc.querySelectorAll(".lyrics-plain-header button");
+  assert.deepEqual([follow, find].map(button => button.textContent?.trim()), ["跟随播放", "找歌词"]);
   await h.fire(find, "click");
   assert.equal(h.store.getState().lyricsDisplay.matchPanelOpen, true);
+  h.reply(async command => command === "get_lyrics_by_id" ? { hasLyric: true, lines: captionRows } : command === "list_subtitles" ? { choices: [] } : responses()(command));
+  await h.fire(follow, "click"); await h.microtasks();
+  const { status, tapCalibrateMode, matchPanelOpen } = h.store.getState().lyricsDisplay;
+  assert.deepEqual({ status, tapCalibrateMode, matchPanelOpen }, { status: "bound", tapCalibrateMode: true, matchPanelOpen: false });
+  assert.equal(h.calls.find(call => call.command === "set_lyrics_binding")?.args?.songId, "9");
+  assert.equal(h.doc.querySelectorAll(".lyrics-line").length, 3);
 });
 
 test("时长未核对时等字幕先显示，核对成功后采用正式歌词并校准", async t => {
@@ -1147,7 +1153,7 @@ test("拿不准又没有字幕时只显示封面，找歌词可手动选择；�
   const select = async () => {
     assert.equal(h.doc.querySelector(".lyrics-best"), null);
     assert.equal(h.store.getState().lyricsDisplay.matchPanelOpen, false);
-    await h.fire(h.doc.querySelector(".immersive-centered-footer .lyrics-find")!, "click");
+    await h.fire(h.doc.querySelector(".immersive-centered-footer .lyrics-find, .immersive-lyrics .lyrics-find")!, "click");
     await h.fire(h.doc.querySelector("#lyrics-candidates .lyrics-candidate")!, "click");
   };
   openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
@@ -1191,6 +1197,38 @@ test("左栏等歌词和字幕都有结论才居中，等待期间不来回切",
   lyrics[1].resolve({ status: "auto", offset_ms: 0, lyrics: { hasLyric: true, lines: [{ time: 0, text: "有歌词" }] } }); await h.microtasks();
   assert.equal(centered(), false);
   assert.deepEqual(seen, [false, true, false]);
+});
+
+test("点切歌的同时撤下上一首的歌词和由它认出的歌手，取流成功后再找新的", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred();
+  h.reply(async (command, args) => {
+    const first = args.bvId === track(7).bvid || args.bvid === track(7).bvid;
+    if (command === "get_video_pages") return [{ page: 1, cid: first ? 70 : 80, part: "", durationSeconds: 60 }];
+    if (command === "prepare_audio") return first ? { audioUrl: "http://127.0.0.1/audio/7", title: "曲目7", uploader: "UP7", thumbnailUrl: "", durationSeconds: 60 } : gate.promise;
+    if (command === "resolve_lyrics") return official("7", "上一首", { song_name: "曲目7", singer: "歌手甲" });
+    if (command === "list_subtitles") return { choices: [] };
+    return responses()(command);
+  });
+  openImmersive(h);
+  h.core.playListItem("direct", [track(7), track(8)], 0); await h.microtasks();
+  // 声音走起来以后才开始找歌词。
+  h.media.paused = false;
+  for (const time of [1, 2]) { h.media.currentTime = time; await h.fire(h.audio, "timeupdate"); await h.advance(800); }
+  assert.equal(h.node("lyrics-lines").textContent, "上一首0上一首1上一首2");
+  assert.equal(h.node("immersive-uploader").textContent, "歌手甲");
+  const mixed: string[] = [];
+  h.store.subscribe(() => {
+    const title = h.node("immersive-title").textContent!, words = h.node("lyrics-lines").textContent!, singer = h.node("immersive-uploader").textContent!;
+    if (title === "曲目8" && (words || singer === "歌手甲")) mixed.push(`${singer} ${words}`);
+  });
+  h.core.playNext(); await h.microtasks();
+  assert.equal(h.node("immersive-title").textContent, "曲目8");
+  assert.equal(h.node("title").textContent, "曲目8");
+  assert.equal(h.node("lyrics-lines").textContent, "");
+  assert.equal(h.node("lyrics-placeholder").textContent, "正在匹配歌词…");
+  assert.ok(!h.doc.querySelector(".immersive-content.is-centered"));
+  assert.deepEqual(mixed, []);
 });
 
 const captionRows = [{ time: 0, end: 9, text: "字幕一" }, { time: 10, end: 19, text: "字幕二" }, { time: 20, end: 29, text: "字幕三" }];
@@ -1259,7 +1297,7 @@ test("两次加载失败后停止，点击重试正常查找，不强制重匹�
   assert.equal(h.node("lyrics-lines").textContent, "恢复0恢复1恢复2");
   changeTrack(h, track(1).bvid, 22); await h.microtasks(); await h.advance(6_000);
   assert.equal(resolveCalls(h).length, 4);
-  assert.equal(hint(), "暂无歌词");
+  assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
   assert.equal(h.doc.querySelector(".lyrics-retry"), null);
 });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { displaySongTitle, normalizeDisplayTitle, parseLocalTrackIdentity, playingIdentity, songTitle } from "../ui/shared/track-utils.ts";
+import { buildDisplayTrack, displaySongTitle, isGenericPart, normalizeDisplayTitle, parseLocalTrackIdentity, playingIdentity, songTitle } from "../ui/shared/track-utils.ts";
 import { libraryFilterTerms, libraryTitleParts, matchesLibraryTerms } from "../ui/features/library/library-entry.ts";
 import { parseDisplayTitle } from "../ui/features/home/discover-content.ts";
 import { computeVirtualRange } from "../ui/features/tracks/virtual-window.ts";
@@ -156,4 +156,16 @@ test("标题里引用的歌词不当成歌手，拿不准时用 UP 主", () => {
     assert.deepEqual(shown(title), { title: "发如雪", artist: "搬运工" }, title);
   }
   assert.equal(shown("《千里之外》-周杰伦 费玉清").artist, "周杰伦 费玉清");
+});
+
+test("分 P 名只写了画面或字幕时，显示视频的歌名，不把它当成歌名", () => {
+  for (const part of ["参考字幕内嵌版", "无字幕原版", "中文字幕", "MV", "正片", "4K 60FPS 完整版"]) assert.ok(isGenericPart(part), part);
+  for (const part of ["夜曲", "中文版", "日语版", "伴奏", "现场版", "P2", "", "无题", "原版 夜曲"]) assert.ok(!isGenericPart(part), part);
+  const video = { bvid: "BV1xx411c7mD", title: "印象曲官方MV", uploader: "官方", thumbnailUrl: "", durationSeconds: 250, musicMetadata: { title: "歌名", artist: "" } };
+  const shown = (part: string) => {
+    const track = buildDisplayTrack(video, video, { page: 1, cid: 1, part, durationSeconds: 250 })!;
+    return playingIdentity({ ...track, actionTrack: video }, true).title;
+  };
+  assert.equal(shown("参考字幕内嵌版"), "歌名");
+  assert.equal(shown("第二首"), "第二首");
 });

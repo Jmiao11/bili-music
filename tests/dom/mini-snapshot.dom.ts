@@ -46,7 +46,7 @@ test("mini snapshot uses applied accent variant and exposes only approved non-se
   assert.equal(selectMiniPlayerSnapshot(store.getState()).title, "尚未播放");
 });
 
-test("real playback projects the restored member through failed resolution until the next audio resolves", async t => {
+test("real playback projects the restored member, then each track as soon as it starts resolving", async t => {
   const h = await playbackFixture();
   t.after(h.dispose);
   const group = collection(2), member = group.snapshot.items[1], failed = track(3), next = track(4);
@@ -68,11 +68,11 @@ test("real playback projects the restored member through failed resolution until
   assert.equal(snapshot().favoriteBvid, member.bvid);
   h.core.playListItem("direct", [failed, next], 0);
   await h.microtasks();
-  assert.equal(snapshot().favoriteBvid, member.bvid);
+  assert.equal(snapshot().favoriteBvid, failed.bvid);
   rejected.reject(Error("synthetic resolution failure"));
   await h.microtasks();
   assert.equal(h.calls.filter(call => call.command === "prepare_audio").at(-1)?.args.bvId, next.bvid);
-  assert.equal(snapshot().favoriteBvid, member.bvid);
+  assert.equal(snapshot().favoriteBvid, next.bvid);
   resolved.resolve({ audioUrl: "http://127.0.0.1/audio/fixture", title: next.title, uploader: next.uploader, thumbnailUrl: "", durationSeconds: 60 });
   await h.microtasks();
   assert.equal(snapshot().favoriteBvid, next.bvid);

@@ -409,7 +409,8 @@ test("audit: shuffle previous clears the interrupted page before playing its his
   h.core.playPrevious();
   await h.microtasks();
   t.diagnostic(JSON.stringify(counts));
-  assert.deepEqual(counts, { trackchange: 1, cover: 0, title: 1 });
+  // 先换成视频名，分 P 名一读到就换上，不等取流成功。
+  assert.deepEqual(counts, { trackchange: 2, cover: 0, title: 2 });
   assert.equal(h.prepared().at(-1)!.cid, 11);
   assert.equal(h.media.paused, false);
   assert.equal(h.core.getSessionSnapshot().pendingResume, null);

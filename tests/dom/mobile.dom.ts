@@ -1051,13 +1051,13 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
   await push({ ...third, cid: null });
   assert.equal(h.find("#title")?.textContent, songs[2].title);
   assert.equal(merges, 2);
-  assert.deepEqual(lyrics, [`${songs[1].bvid}:7`], "分 P 编号还是上一首的时候不去找歌词");
+  assert.deepEqual(lyrics, [`${songs[1].bvid}:7`, ":0"], "换歌就撤下上一首的歌词，等分 P 编号确定了再找新的");
   const parts = [{ page: 1, cid: 31, part: "上半场", durationSeconds: 90 }, { page: 2, cid: 32, part: "下半场", durationSeconds: 95 }];
   const second = { ...third, queueRevision: 3, cid: 32, at: Date.now() + 15 };
   snapshot = { state: second, queue: { ...queue, currentIndex: 2, currentPageIndex: 1 }, pages: parts, pagesBvid: songs[2].bvid };
   await push(second);
   assert.equal(h.find("#title")?.textContent, "下半场", "多 P 显示这一 P 的名字");
-  assert.deepEqual(lyrics.splice(0), [`${songs[1].bvid}:7`, `${songs[2].bvid}:32`]);
+  assert.deepEqual(lyrics.splice(0), [`${songs[1].bvid}:7`, ":0", `${songs[2].bvid}:32`]);
   assert.ok(!events.includes("ended") && !events.includes("error"), "自动切歌由播放服务决定，页面不再推进");
   await push({ ...second, phase: "offline", playWhenReady: false, at: Date.now() + 20, notice: { id: 1, text: "网络断了，已停在当前位置", kind: "error" } });
   assert.match(h.store.getState().playbackMessages.notice.text, /网络断了/);
