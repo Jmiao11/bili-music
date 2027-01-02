@@ -30,6 +30,7 @@ startup-errors.*
 
 # 依赖与杂项
 node_modules/
+/.agent-collab/
 .DS_Store
 
 # Local cover drafts
