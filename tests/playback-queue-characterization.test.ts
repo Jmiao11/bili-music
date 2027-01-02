@@ -72,6 +72,12 @@ test("queue sources preserve normalized items identity and selected source when 
   }
 });
 
+test("direct playback normalizes only the BV prefix", async () => {
+  const h = await fixture();
+  h.context.playBvId("bV1xx411c7mD");
+  assert.equal(h.snapshot().queue[0].bvid, "BV1xx411c7mD");
+});
+
 test("queue direct BV reuse and restored playback retain existing selection and persistence payload", async () => {
   const h = await fixture(); h.context.playBvId(track(1).bvid); assert.equal(h.snapshot().queueSource, "direct"); assert.equal(h.snapshot().currentIndex, 0);
   h.context.playBvId(track(1).bvid.toLowerCase()); assert.equal(h.snapshot().queue.length, 1); assert.equal(h.loads.length, 2);

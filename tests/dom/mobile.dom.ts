@@ -1459,8 +1459,301 @@ async function playbackConnection(t: import("node:test").TestContext, merge: () 
   try { await h.core.restorePlaybackState(); }
   catch (error) { assert.equal(timeout, true); assert.equal(String(error), "连接超时"); }
   await h.microtasks();
-  return { ...h, commands, push, counts, audio };
+  const snapshot = (queueRevision: number, entries: typeof songs, currentIndex = 0) => ({
+    state: { ...state, queueRevision, bvid: entries[currentIndex]?.bvid ?? "" },
+    queue: { ...queue, queue: entries, currentIndex }, pages: [], pagesBvid: "",
+  });
+  return { ...h, commands, push, counts, audio, state, queue, snapshot };
 }
+
+test("安卓恢复未加载的歌曲保留播放服务的位置，加载后改用媒体进度", async t => {
+  const h = await fixture({ playback: true, android: true, innerWidth: 390 }); t.after(h.dispose);
+  const state = { queueRevision: 1, journalSeq: 0, phase: "paused", playWhenReady: false, positionMs: 17000, durationMs: 0, at: 1, speed: 1, bvid: songs[0].bvid, cid: null, notice: null, frozenAt: null, audioId: null, availableAudioIds: [] };
+  const queue = { ...h.store.getState().playbackQueue, queue: songs.slice(0, 2), currentIndex: 0 };
+  h.reply(async command => command === "playback_snapshot" ? { state, queue, pages: [] } : command === "merge_playback_journal" ? { merged: 0 } : null);
+  await h.core.restorePlaybackState();
+  const slider = h.doc.querySelector<HTMLInputElement>("#progress-slider")!;
+  assert.deepEqual([slider.value, slider.max], ["17", "60"]);
+  h.ipcListeners.get("playback-remote")!({ payload: { ...state, positionMs: 21000, durationMs: 55000 } });
+  assert.deepEqual([slider.value, slider.max], ["21", "55"]);
+});
+
+test("安卓连续移出不等推送，撤销按第二次实际移出的位置放回", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const first = deferred(), queue = [songs[0], ...songs.slice(2)];
+  const after = [first.promise, h.snapshot(3, [songs[0], ...songs.slice(3)]), h.snapshot(4, queue)];
+  h.reply(async command => command === "playback_snapshot" ? after.shift() : null);
+  h.core.removeQueueEntry(1);
+  h.core.removeQueueEntry(2);
+  await h.microtasks();
+  const removals = () => h.commands().filter(c => c.kind === "remove").map(c => c.indexes);
+  assert.deepEqual(removals(), [[1]]);
+  first.resolve(h.snapshot(2, queue));
+  await h.microtasks();
+  assert.deepEqual(removals(), [[1], [1]]);
+  assert.match(h.find("#playback-notice")!.textContent!, /曲目3/);
+  await h.tap("#playback-notice button");
+  const undo = h.commands().at(-1);
+  assert.ok(undo?.kind === "restore");
+  assert.deepEqual(undo.indexes, [1]);
+  assert.deepEqual(undo.before.queue, queue);
+  assert.deepEqual(h.store.getState().playbackQueue.queue, queue);
+  const count = h.counts.trackchange;
+  await h.push({ queueRevision: 4 });
+  assert.equal(h.counts.trackchange, count, "迟到的同版本推送不重复换歌");
+});
+
+test("安卓批量移出后按出现位置移动重复 BV，移动后核对条目标识", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const after = [
+    h.snapshot(2, [songs[0], songs[1], songs[2], songs[1], songs[4]]),
+    h.snapshot(3, [songs[1], songs[1], songs[4]]),
+    h.snapshot(4, [songs[3], songs[4], songs[1]]),
+  ];
+  h.reply(async command => command === "playback_snapshot" ? after.shift() : null);
+  await h.push({ queueRevision: 2 });
+  h.core.removeQueueEntries([0, 2]);
+  h.core.moveQueueEntry(3, 4);
+  h.core.removeQueueEntry(1);
+  await h.microtasks();
+  assert.deepEqual(h.commands().slice(1), [
+    { kind: "remove", indexes: [0, 2] }, { kind: "move", from: 1, to: 2 },
+  ], "同一 BV 的两处不能合并，下标相同但条目已换也不能移出");
+});
+
+test("安卓移出指令失败也先读回实际队列，不显示失败操作的撤销", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const first = deferred(), latest = deferred();
+  let attempt = 0;
+  h.reply(async command => {
+    if (command === "playback_remote" && ++attempt === 1) return first.promise;
+    if (command === "playback_snapshot") return attempt === 1 ? latest.promise : h.snapshot(2, songs.filter((_, i) => i !== 2));
+    return null;
+  });
+  h.core.removeQueueEntry(1);
+  h.core.removeQueueEntry(2);
+  await h.microtasks();
+  first.reject("播放服务已断开");
+  await h.microtasks();
+  assert.equal(h.store.getState().playbackMessages.notice.action, undefined);
+  assert.equal(attempt, 1);
+  latest.resolve(h.snapshot(1, songs));
+  await h.microtasks();
+  assert.deepEqual(h.commands().at(-1), { kind: "remove", indexes: [2] });
+});
+
+test("安卓回执丢失但服务已移出，仍按新快照换算下一条", async t => {
+  const h = await playbackConnection(t, () => 0);
+  h.reply(async command => {
+    if (command === "playback_remote" && h.commands().length === 2) throw "回执超时";
+    if (command === "playback_snapshot") return h.commands().length === 2
+      ? h.snapshot(2, [songs[0], ...songs.slice(2)]) : h.snapshot(3, [songs[0], ...songs.slice(3)]);
+    return null;
+  });
+  h.core.removeQueueEntry(1);
+  h.core.removeQueueEntry(2);
+  await h.microtasks();
+  assert.deepEqual(h.commands().at(-1), { kind: "remove", indexes: [1] });
+  assert.equal(h.commands().length, 3);
+});
+
+test("安卓推送先到时复用快照，新界面上的点击不重复换算", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const ack = deferred(), next = deferred();
+  let reads = 0;
+  h.reply(async command => {
+    if (command === "playback_remote" && h.commands().length === 2) return ack.promise;
+    if (command === "playback_snapshot") { reads++; return next.promise; }
+    return null;
+  });
+  h.core.removeQueueEntry(1);
+  h.core.playQueueIndex(2);
+  await h.microtasks();
+  await h.push({ queueRevision: 2 });
+  ack.resolve(null);
+  await h.microtasks();
+  assert.equal(h.commands().at(-1)?.kind, "remove");
+  next.resolve(h.snapshot(2, [songs[0], ...songs.slice(2)]));
+  await h.microtasks();
+  assert.deepEqual(h.commands().at(-1), { kind: "playIndex", index: 1 });
+  assert.equal(reads, 1);
+  const restoreAck = deferred();
+  h.reply(async command => command === "playback_remote" ? restoreAck.promise : h.snapshot(3, songs));
+  await h.tap("#playback-notice button");
+  h.core.playQueueIndex(1);
+  await h.push({ queueRevision: 3 });
+  h.core.playQueueIndex(3);
+  restoreAck.resolve(null);
+  await h.microtasks();
+  assert.deepEqual(h.commands().slice(-2), [{ kind: "playIndex", index: 2 }, { kind: "playIndex", index: 3 }]);
+});
+
+test("安卓重播当前行、重复插入和随机模式移动均未改队列，后续移出和暂停立即执行", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const current = h.snapshot(2, songs);
+  current.queue.shuffle = true;
+  const removed = h.snapshot(3, songs.filter((_, i) => i !== 3));
+  h.reply(async command => command === "playback_snapshot" ? h.commands().at(-1)?.kind === "remove" ? removed : current : null);
+  await h.push(current.state);
+  const count = h.counts.trackchange;
+  h.core.playListItem("favorites", songs, 0);
+  h.core.queueVideoNext(songs[1]);
+  h.core.moveQueueEntry(3, 1);
+  h.core.removeQueueEntry(3);
+  h.audio.pause();
+  await h.microtasks(); await h.microtasks();
+  assert.deepEqual(h.commands().slice(-2), [{ kind: "remove", indexes: [3] }, { kind: "pause" }]);
+  assert.equal(h.counts.trackchange, count + 1, "没改队列的回读不重复换歌");
+});
+
+test("安卓取快照失败作废排队的旧行号，仍能暂停", async t => {
+  const h = await playbackConnection(t, () => 0);
+  h.reply(async command => {
+    if (command === "playback_snapshot") throw "快照读取失败";
+    return null;
+  });
+  h.core.removeQueueEntry(1);
+  h.core.moveQueueEntry(2, 3);
+  h.core.removeQueueEntries([0, 2]);
+  h.core.playQueueIndex(3);
+  h.core.playBvId(songs[3].bvid);
+  h.audio.pause();
+  await h.microtasks(); await h.microtasks();
+  assert.deepEqual(h.commands().slice(1), [{ kind: "remove", indexes: [1] }, { kind: "pause" }]);
+});
+
+test("安卓没有当前曲时插入下一首由服务起播，不能再按旧下标点播", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const empty = h.snapshot(2, songs, -1);
+  h.reply(async command => command === "playback_snapshot" ? empty : null);
+  await h.push(empty.state);
+  h.reply(async command => command === "playback_snapshot" ? h.snapshot(3, [track(6), ...songs]) : null);
+  h.core.queueVideoNext(track(6));
+  await h.microtasks();
+  assert.equal(h.commands().at(-1)?.kind, "insertNext");
+});
+
+test("安卓换列表后粘贴原队列中的 BV，等快照再决定复用还是新建", async t => {
+  for (const present of [false, true]) {
+    const h = await playbackConnection(t, () => 0);
+    const queue = [songs[3], songs[4], ...(present ? [songs[1]] : [])];
+    const next = deferred();
+    h.reply(async command => command === "playback_snapshot" ? h.commands().length === 2 ? next.promise : h.snapshot(3, [songs[1]]) : null);
+    h.core.playListItem("ranking", queue, 0);
+    h.core.playBvId(songs[1].bvid);
+    await h.microtasks();
+    assert.equal(h.commands().filter(c => c.kind === "playIndex").length, 0);
+    next.resolve(h.snapshot(2, queue));
+    await h.microtasks();
+    const last = h.commands().at(-1);
+    if (present) assert.deepEqual(last, { kind: "playIndex", index: 2 });
+    else {
+      assert.ok(last?.kind === "playList");
+      assert.deepEqual(last.entries.map(e => e.bvid), [songs[1].bvid]);
+    }
+  }
+});
+
+test("安卓换列表前已在取旧快照，先等它结束再补取，不能按旧下标播", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const old = deferred(), next = deferred();
+  let reads = 0;
+  h.reply(async command => command === "playback_snapshot" ? ++reads === 1 ? old.promise : next.promise : null);
+  await h.push({ queueRevision: 2 });
+  h.core.playListItem("ranking", [songs[1], songs[2]], 0);
+  h.core.playBvId(songs[1].bvid);
+  await h.microtasks();
+  assert.equal(reads, 1);
+  old.resolve(h.snapshot(2, songs));
+  await h.microtasks();
+  assert.equal(h.commands().at(-1)?.kind, "playList");
+  assert.equal(reads, 2);
+  next.resolve(h.snapshot(3, [songs[1], songs[2]]));
+  await h.microtasks();
+  assert.deepEqual(h.commands().at(-1), { kind: "playIndex", index: 0 });
+});
+
+test("安卓同一列表切歌后移出仍在原位的条目，撤销记录新的当前项", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const after = [h.snapshot(2, songs, 1), h.snapshot(3, songs.filter((_, i) => i !== 3), 1), h.snapshot(4, songs, 1)];
+  h.reply(async command => command === "playback_snapshot" ? after.shift() : null);
+  h.core.playListItem("favorites", songs, 1);
+  h.core.removeQueueEntry(3);
+  await h.microtasks();
+  assert.deepEqual(h.commands().at(-1), { kind: "remove", indexes: [3] });
+  await h.tap("#playback-notice button");
+  const undo = h.commands().at(-1);
+  assert.ok(undo?.kind === "restore");
+  assert.equal(undo.before.currentIndex, 1);
+});
+
+test("安卓粘贴 BV 只规范前缀，合集详情先到也等本曲快照，错误和换歌清掉提示", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const bv = "BV1xx411c7mD", summary = { id: 9, title: "合集", total: 3 };
+  const state = { ...h.state, bvid: bv, queueRevision: 2 }, delayed = deferred();
+  h.reply(async (command, args) => command === "get_video_meta" ? { collection: summary }
+    : command === "playback_snapshot" ? delayed.promise
+    : command === "playback_remote" ? null : settingsReply(command, args));
+  h.store.actions.header.enable();
+  await h.tap('[data-tab="search"]');
+  h.store.actions.header.open(); h.store.actions.header.query("bv1xx411c7mD");
+  await h.tap(".header-preview-bv .ds-btn");
+  const command = h.commands().at(-1);
+  assert.ok(command?.kind === "playList");
+  assert.equal(command.entries[0].bvid, bv);
+  assert.equal(h.calls.find(c => c.command === "get_video_meta")?.args.bvid, bv);
+  assert.equal(h.store.getState().collection.prompt, null);
+  delayed.resolve(h.snapshot(2, [{ ...songs[0], bvid: bv }]));
+  await h.microtasks();
+  await h.push(state);
+  assert.equal(h.store.getState().collection.prompt?.summary.id, 9);
+  await h.push({ ...state, phase: "restricted", notice: { id: 1, kind: "error", text: "受限停播" } });
+  assert.match(h.find("#playback-notice")!.textContent!, /受限停播/);
+});
+
+test("安卓粘贴 BV 详情晚到只认当次粘贴，换歌后不留下原合集", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const old = deferred(), latest = deferred();
+  let metadata = old, revision = 1, current = h.snapshot(1, songs);
+  h.reply(async (command, args) => {
+    if (command === "get_video_meta") return metadata.promise;
+    if (command === "playback_snapshot") return current;
+    if (command === "playback_remote") {
+      const c = args.command as CommandContract.RemotePlaybackCommand;
+      if (c.kind === "playList" || c.kind === "playIndex") current = h.snapshot(++revision, songs, c.index);
+      return null;
+    }
+    return settingsReply(command, args);
+  });
+  const update = async (index: number) => {
+    current = h.snapshot(++revision, songs, index);
+    await h.push(current.state);
+  };
+  h.store.actions.header.enable();
+  await h.tap('[data-tab="search"]');
+  for (metadata of [old, latest]) {
+    h.store.actions.header.open(); h.store.actions.header.query(songs[1].bvid);
+    await h.tap(".header-preview-bv .ds-btn");
+  }
+  await h.push(current.state);
+  latest.resolve({ collection: { id: 2, title: "新合集", total: 3 } });
+  await h.microtasks();
+  old.resolve({ collection: { id: 1, title: "旧合集", total: 3 } });
+  await h.microtasks();
+  assert.equal(h.store.getState().collection.prompt?.summary.id, 2);
+  await update(2);
+  assert.equal(h.store.getState().collection.prompt, null);
+  metadata = deferred();
+  h.store.actions.header.open(); h.store.actions.header.query(songs[1].bvid);
+  await h.tap(".header-preview-bv .ds-btn");
+  h.core.playListItem("favorites", songs, 3);
+  await h.microtasks();
+  await h.push(current.state);
+  metadata.resolve({ collection: { id: 3, title: "错过的合集", total: 3 } });
+  await h.microtasks();
+  await update(1);
+  assert.equal(h.store.getState().collection.prompt, null, "被新点播取代的粘贴不再补提示");
+});
 
 test("R06 首次监听超时后收到状态补发配置且只订阅一次", async t => {
   const h = await playbackConnection(t, () => 0, true);

@@ -3,20 +3,92 @@ import { attachRemoteAudio, sourceOf } from "../../platform/remote-audio.ts";
 import { audio } from "../../platform/main-window-refs.ts";
 import { isAndroid } from "../../platform/viewport.ts";
 import { readApplicationStore } from "../../store/application-store.ts";
-import { clearPlaybackNotice, showPlaybackNotice } from "./playback-notice.ts";
+import { formatPlaybackTime } from "./playback-display-state.ts";
+import { sameQueue } from "./playback-queue-state.ts";
+import { clearPlaybackNotice, offerUndo, showPlaybackNotice } from "./playback-notice.ts";
+
+function remoteError(message: string, persistent = false) {
+  readApplicationStore().actions.collection.setPrompt("", null);
+  showPlaybackNotice(message, { persistent });
+}
+
+type Command = CommandContract.RemotePlaybackCommand;
+type Queue = CommandContract.RemoteQueue;
+type RemoteRequest = Command | ((queue: Queue) => Command);
+const queueCommands = new Set<Command["kind"]>(["playList", "insertNext", "append", "appendSearch", "move", "remove", "clear", "restore"]);
+const waitingRows = new Map<number[], Queue>();
+let refresh: (before: Queue) => Promise<Queue | null> = async () => null;
+
+function sameEntry(a: CommandContract.RemoteQueueEntry | undefined, b: CommandContract.RemoteQueueEntry) {
+  return a && a.entryId === b.entryId && a.bvid === b.bvid && a.collection?.data.collectionId === b.collection?.data.collectionId;
+}
+
+// 同一首歌可能入队多次，先按操作移动位置，发送前再核对身份。
+function remapRows(command: Command, before: Queue, after: Queue) {
+  if (!waitingRows.size) return;
+  let order = before.queue.map((_, i) => i);
+  if (command.kind === "remove") {
+    const removed = new Set(command.indexes);
+    order = order.filter(i => !removed.has(i));
+  } else if (command.kind === "move") {
+    order.splice(command.to, 0, ...order.splice(command.from, 1));
+  } else if (command.kind === "restore") {
+    for (const i of command.indexes) order.splice(i, 0, -1);
+  } else if (command.kind === "insertNext") order.splice(before.currentIndex + 1, 0, -1);
+  else if (command.kind === "clear" || command.kind === "playList") order.length = 0;
+  const positions = new Map<number, number>();
+  order.forEach((old, index) => { if (old >= 0) positions.set(old, index); });
+  for (const [rows, source] of waitingRows) {
+    // 推送可能先于回执，已经按新快照点的行不用再换算。
+    if (!sameQueue(source, before)) continue;
+    rows.forEach((old, i) => { rows[i] = positions.get(old) ?? -1; });
+    waitingRows.set(rows, after);
+  }
+}
 
 let remoteOrder: Promise<unknown> = Promise.resolve();
-function send(command: CommandContract.RemotePlaybackCommand) {
-  // 一条一条送，点得再快顺序也不乱。
-  const result = remoteOrder.then(() => invoke("playback_remote", { command }));
-  remoteOrder = result.catch(error => { showPlaybackNotice(`播放服务没有响应：${error}`); });
+function send(request: RemoteRequest, undoMessage?: string) {
+  const store = readApplicationStore(), original = store.getState().playbackQueue;
+  const indexes = typeof request === "function" ? [] : request.kind === "move" ? [request.from, request.to]
+    : request.kind === "remove" ? request.indexes : request.kind === "playIndex" ? [request.index] : [];
+  const rows = [...indexes];
+  if (rows.length || typeof request === "function") waitingRows.set(rows, original);
+  const result = remoteOrder.then(async () => {
+    const valid = waitingRows.delete(rows);
+    const before = store.getState().playbackQueue;
+    let command = typeof request === "function" ? request(before) : request;
+    if (!valid && (rows.length || command.kind === "playIndex")) return;
+    if (indexes.some((index, i) => !sameEntry(before.queue[rows[i]], original.queue[index]))) return;
+    if (command.kind === "remove") command = { kind: "remove", indexes: rows.sort((a, b) => a - b) };
+    if (command.kind === "move") command = { kind: "move", from: rows[0], to: rows[1] };
+    if (command.kind === "playIndex" && rows.length) command = { kind: "playIndex", index: rows[0] };
+    let changed = false;
+    try {
+      await invoke("playback_remote", { command });
+    } finally {
+      // 服务同步执行指令，回执丢失也可能已经改了队列。
+      if (queueCommands.has(command.kind)) {
+        const after = await refresh(before);
+        if (!after) waitingRows.clear();
+        else if (!sameQueue(before, after)) {
+          changed = true;
+          remapRows(command, before, after);
+        }
+      }
+    }
+    if (undoMessage && changed) {
+      const removed = command.kind === "remove" ? command.indexes : before.queue.map((_, i) => i);
+      if (removed.length) offerUndo(undoMessage, () => { remote({ kind: "restore", before, indexes: removed }); });
+    }
+  });
+  remoteOrder = result.catch(error => { remoteError(`播放服务没有响应：${error}`); });
   return result;
 }
 
 /** 安卓把播放指令交给播放服务并返回 true，下一首由它决定，界面等它推回状态；电脑上返回 false，照常往下走。 */
-function remote(command: CommandContract.RemotePlaybackCommand): boolean {
+function remote(command: RemoteRequest, undoMessage?: string): boolean {
   if (!isAndroid()) return false;
-  void send(command);
+  void send(command, undoMessage);
   return true;
 }
 
@@ -54,26 +126,43 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
   const store = readApplicationStore(), applyAudio = attachRemoteAudio(audio, remote);
   const journalErrors = new Set<string>();
   let waitingNotice = false;
-  let revision = -1, pulling = false, outdated = false, noticeId = 0, journal = -1, sentPreferences = "", phase: CommandContract.RemotePlaybackPhase = "idle";
+  let revision = -1, noticeId = 0, journal = -1, sentPreferences = "", phase: CommandContract.RemotePlaybackPhase = "idle";
+  let pulling: Promise<boolean> | undefined, outdated: number | undefined;
 
-  async function pull(): Promise<void> {
-    if (pulling) { outdated = true; return; }
-    pulling = true;
-    try {
-      const snapshot = await invoke("playback_snapshot");
-      if (!snapshot) return;
-      revision = snapshot.state.queueRevision;
-      host.show(snapshot);
-      receive(snapshot.state);
-    } catch (error) { console.warn("playback snapshot failed:", error); }
-    finally { pulling = false; }
-    // 取的时候又变过，手上这份可能已经旧了。
-    if (outdated) { outdated = false; await pull(); }
+  function pull() {
+    return pulling ??= readSnapshots();
   }
+  async function readSnapshots(): Promise<boolean> {
+    try {
+      do {
+        outdated = undefined;
+        const snapshot = await invoke("playback_snapshot");
+        if (!snapshot) return false;
+        if (snapshot.state.queueRevision !== revision) {
+          revision = snapshot.state.queueRevision;
+          host.show(snapshot);
+          receive(snapshot.state);
+        }
+      } while (outdated !== undefined && outdated !== revision);
+      return true;
+    } catch (error) {
+      console.warn("playback snapshot failed:", error);
+      return false;
+    } finally { pulling = undefined; }
+  }
+  refresh = async before => {
+    if (pulling) await pulling;
+    if (sameQueue(before, store.getState().playbackQueue) && !await pull()) return null;
+    return store.getState().playbackQueue;
+  };
   function receive(state: CommandContract.RemotePlaybackState): void {
     if (state.cacheUpdated) window.dispatchEvent(new Event("bilibili-music-audio-cache-updated"));
     // 换歌时先换队列和歌名，再动进度。
-    if (state.queueRevision !== revision) { void pull(); return; }
+    if (state.queueRevision !== revision) {
+      if (pulling) outdated = state.queueRevision;
+      else void pull();
+      return;
+    }
     const { settings, playbackDisplay: { audioQuality } } = store.getState();
     const { audioId, availableAudioIds, audioBitrates } = state;
     if (audioId !== audioQuality.audioId || settings.audioQuality !== audioQuality.preference ||
@@ -84,6 +173,11 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     const waiting = state.phase === "offline" && state.playWhenReady;
     if (waiting) store.actions.playbackDisplay.setWaitingForNetwork(true);
     applyAudio(state);
+    // 首次接到音源时 emptied 会清零，等媒体事件处理完再恢复服务记下的位置。
+    if (!state.durationMs && state.bvid) {
+      const { durationSeconds } = store.getState().playbackDisplay.currentTrack;
+      store.actions.playbackDisplay.restoreProgress(audio.currentTime, Math.max(durationSeconds, audio.currentTime), formatPlaybackTime(durationSeconds));
+    }
     if (!waiting) store.actions.playbackDisplay.setWaitingForNetwork(false);
     // 重取到地址后仍可能断流，保留服务给出的同一条等待提示。
     const keepNotice = waitingNotice && (waiting || state.phase === "buffering") && state.notice?.id === noticeId;
@@ -94,7 +188,8 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
     waitingNotice = waiting || keepNotice;
     if (state.notice && state.notice.id !== noticeId) {
       noticeId = state.notice.id;
-      showPlaybackNotice(state.notice.text, { kind: state.notice.kind, persistent: stuck.has(state.phase) });
+      if (state.notice.kind === "error") remoteError(state.notice.text, stuck.has(state.phase));
+      else showPlaybackNotice(state.notice.text, { kind: "info", persistent: stuck.has(state.phase) });
     }
     noteFrozen(state.frozenAt);
     if (state.journalSeq !== journal) {
@@ -108,7 +203,7 @@ async function connectRemotePlayback(host: RemoteHost): Promise<void> {
       const message = error instanceof Error ? error.message : String(error);
       if (!journalErrors.has(message)) {
         journalErrors.add(message);
-        showPlaybackNotice(message);
+        remoteError(message);
       }
       if (retry && sequence === journal) mergeJournal(sequence, false);
     });
