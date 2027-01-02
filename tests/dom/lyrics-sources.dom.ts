@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deferred, responses, track } from "./tracks-fixture.ts";
+import { deferred, fixture, responses, track } from "./tracks-fixture.ts";
 import { playbackFixture } from "./playback-ui-fixture.ts";
 import { controlsSettingsFixture, openSelect, selectKey, selectValue, settingsReply } from "./controls-settings-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
@@ -1236,6 +1236,45 @@ test("左栏等歌词和字幕都有结论才居中，等待期间不来回切",
   assert.deepEqual(seen, [false, true, false]);
 });
 
+test("安卓首曲还没拿到 CID 就暂停，歌词区退出匹配中", async t => {
+  const h = await fixture({ playback: true, lyrics: true, android: true, innerWidth: 390 }); t.after(h.dispose);
+  const song = track(1);
+  const state = { queueRevision: 1, journalSeq: 0, phase: "loading", playWhenReady: true, positionMs: 0, durationMs: 0,
+    at: Date.now(), speed: 1, bvid: song.bvid, cid: null, notice: null, frozenAt: null, audioId: null, availableAudioIds: [] };
+  const queue = { ...h.store.getState().playbackQueue, queue: [song], currentIndex: 0 };
+  h.reply(async command => command === "playback_snapshot" ? { state, queue, pages: [], pagesBvid: "" }
+    : command === "merge_playback_journal" ? { merged: 0 } : responses()(command));
+  await h.core.restorePlaybackState();
+  h.store.actions.playbackDisplay.showImmersive();
+  h.store.actions.playbackDisplay.setImmersiveOpen(true);
+  const hint = () => h.doc.getElementById("lyrics-placeholder")!.textContent;
+  assert.equal(hint(), "正在匹配歌词…");
+  h.ipcListeners.get("playback-remote")!({ payload: { ...state, phase: "paused", playWhenReady: false, at: state.at + 1 } });
+  await h.advance(30_000);
+  assert.equal(h.store.getState().search.playbackBusy, false);
+  assert.equal(hint(), "暂无歌词");
+  assert.equal(h.calls.some(c => c.command === "resolve_lyrics" || c.command === "list_subtitles"), false);
+});
+
+test("电脑首次分 P 查询失败且没有缓存，取流成功后不再显示正在匹配歌词", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const gate = deferred();
+  h.reply(async command => {
+    if (command === "get_video_pages") throw Error("分 P 查询失败");
+    if (command === "prepare_audio") await gate.promise;
+    return responses()(command);
+  });
+  openImmersive(h);
+  h.core.playListItem("direct", [track(1)], 0); await h.microtasks();
+  assert.equal(h.node("lyrics-placeholder").textContent, "正在匹配歌词…");
+  gate.resolve(null); await h.microtasks();
+  await playFor(h, 25_000);
+  assert.equal(h.store.getState().search.playbackBusy, false);
+  assert.equal(h.store.getState().playbackSession.currentPages.length, 0);
+  assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
+  assert.equal(h.calls.some(c => c.command === "resolve_lyrics" || c.command === "list_subtitles"), false);
+});
+
 test("点切歌的同时撤下上一首的歌词和由它认出的歌手，取流成功后再找新的", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   let gate = deferred();
@@ -1255,8 +1294,10 @@ test("点切歌的同时撤下上一首的歌词和由它认出的歌手，取�
   assert.equal(h.node("lyrics-lines").textContent, "上一首0上一首1上一首2");
   assert.equal(h.node("immersive-uploader").textContent, "歌手甲");
   const mixed: string[] = [];
+  const placeholders = new Set<string>();
   h.store.subscribe(() => {
     const title = h.node("immersive-title").textContent!, words = h.node("lyrics-lines").textContent!, singer = h.node("immersive-uploader").textContent!;
+    if (!words) placeholders.add(h.node("lyrics-placeholder").textContent!);
     if (title === "曲目8" && (words || singer === "歌手甲")) mixed.push(`${singer} ${words}`);
   });
   h.core.playNext(); await h.microtasks();
@@ -1266,6 +1307,7 @@ test("点切歌的同时撤下上一首的歌词和由它认出的歌手，取�
   assert.equal(h.node("lyrics-placeholder").textContent, "正在匹配歌词…");
   assert.ok(!h.doc.querySelector(".immersive-content.is-centered"));
   assert.deepEqual(mixed, []);
+  assert.deepEqual([...placeholders], ["正在匹配歌词…"]);
   gate.reject("Bilibili view request failed: connection closed"); await h.microtasks();
   assert.ok(h.store.getState().playbackSession.pendingResume);
   assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
@@ -1865,4 +1907,15 @@ test("补查受限后保留正在显示的歌词，也不再预取下一首", as
   assert.equal(f.text(), "正式0正式1正式2");
   assert.equal(h.store.getState().lyricsDisplay.status, "blocked");
   assert.equal(f.count("get_cached_video_pages"), count);
+});
+
+test("暂停时移出当前歌曲，换上的下一首还没取流，歌词区写暂无歌词", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  openImmersive(h);
+  h.core.playListItem("direct", [track(1), track(2)], 0); await h.microtasks();
+  h.media.paused = true; h.dispatch(h.audio, "pause"); await h.microtasks();
+  h.core.removeQueueEntry(0); await h.microtasks();
+  assert.equal(h.store.getState().playbackDisplay.currentTrack.bvid, track(2).bvid);
+  assert.equal(h.store.getState().search.playbackBusy, false);
+  assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
 });
