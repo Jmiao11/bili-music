@@ -625,7 +625,9 @@ pub(crate) mod tests {
             "成员已删除".to_owned(),
         )
         .unwrap();
-        let removed = super::super::unavailable::purge_unavailable_tracks().unwrap();
+        let removed =
+            super::super::unavailable::purge_unavailable_tracks(vec![collection().anchor_bvid])
+                .unwrap();
         assert_eq!(
             (removed.removed_favorites, removed.removed_playlist_items),
             (1, 1)

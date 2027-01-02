@@ -132,17 +132,26 @@ fn purge_unavailable_tracks_at(
     favorites_path: &Path,
     playlists_path: &Path,
     unavailable_path: &Path,
+    bvids: Vec<String>,
 ) -> Result<PurgeResult, String> {
-    let unavailable: UnavailableTracksFile = read_json_or_default(guard, unavailable_path)?;
-    if unavailable.items.is_empty() {
-        return Ok(PurgeResult::default());
-    }
-
+    let confirmed = bvids
+        .iter()
+        .map(|id| normalize_bvid(id).map(|id| id.to_ascii_lowercase()))
+        .collect::<Result<HashSet<_>, _>>()?;
+    let mut unavailable: UnavailableTracksFile = read_json_or_default(guard, unavailable_path)?;
+    // 确认框打开期间，旧歌可能恢复，也可能有新歌失效。
     let unavailable_bvids: HashSet<String> = unavailable
         .items
         .iter()
         .map(|item| item.bvid.to_lowercase())
+        .filter(|id| confirmed.contains(id))
         .collect();
+    if unavailable_bvids.is_empty() {
+        return Ok(PurgeResult::default());
+    }
+    unavailable
+        .items
+        .retain(|item| !unavailable_bvids.contains(&item.bvid.to_lowercase()));
     let mut favorites: FavoritesFile = read_json_or_default(guard, favorites_path)?;
     let mut playlists: PlaylistsFile = read_json_or_default(guard, playlists_path)?;
 
@@ -234,7 +243,7 @@ fn purge_unavailable_tracks_at(
     }
     files.push((
         UNAVAILABLE_TRACKS_FILE.into(),
-        serde_json::to_vec(&UnavailableTracksFile::default()).map_err(|_| "无法编码失效标记。")?,
+        serde_json::to_vec(&unavailable).map_err(|_| "无法编码失效标记。")?,
     ));
     crate::storage::staged_commit(guard, favorites_path.parent().unwrap(), &files)?;
     if changed {
@@ -244,12 +253,12 @@ fn purge_unavailable_tracks_at(
     Ok(PurgeResult {
         removed_favorites,
         removed_playlist_items,
-        cleared_marks: unavailable.items.len(),
+        cleared_marks: unavailable_bvids.len(),
     })
 }
 
 #[tauri::command]
-pub fn purge_unavailable_tracks() -> Result<PurgeResult, String> {
+pub fn purge_unavailable_tracks(bvids: Vec<String>) -> Result<PurgeResult, String> {
     let storage_guard = crate::storage::lock_storage()?;
     let guard = &storage_guard;
     purge_unavailable_tracks_at(
@@ -257,6 +266,7 @@ pub fn purge_unavailable_tracks() -> Result<PurgeResult, String> {
         &favorites_path(guard)?,
         &playlists_path(guard)?,
         &library_file_path(guard, UNAVAILABLE_TRACKS_FILE)?,
+        bvids,
     )
 }
 
@@ -491,12 +501,39 @@ mod tests {
                 &root.join(FAVORITES_FILE),
                 &root.join(PLAYLISTS_FILE),
                 &root.join(UNAVAILABLE_TRACKS_FILE),
+                vec!["BV1GF4X6MEb1".into(), "BV0000000000".into()],
             );
             let after = snapshot();
             fs::remove_dir_all(root).unwrap();
             assert!(result.unwrap_err().contains("同步时钟"));
             assert_eq!(after, before);
         }
+    }
+
+    #[test]
+    fn purge_keeps_new_marks_and_ignores_recovered_tracks() {
+        let kept = "BV1rW4y1Q7o7";
+        let root = purge_fixture(kept);
+        let guard = &crate::storage::lock_storage().unwrap();
+        let marks = root.join(UNAVAILABLE_TRACKS_FILE);
+        let confirmed = list_unavailable_tracks_at(guard, &marks).unwrap();
+        clear_track_unavailable_at(guard, &marks, &confirmed[0].bvid).unwrap();
+        mark_track_unavailable_at(guard, &marks, kept, "后来失效".into(), 3).unwrap();
+        let result = purge_unavailable_tracks_at(
+            guard,
+            &root.join(FAVORITES_FILE),
+            &root.join(PLAYLISTS_FILE),
+            &marks,
+            confirmed.into_iter().map(|item| item.bvid).collect(),
+        )
+        .unwrap();
+        let remaining = list_unavailable_tracks_at(guard, &marks).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(result.removed_favorites, 0);
+        assert_eq!(result.removed_playlist_items, 0);
+        assert_eq!(result.cleared_marks, 1);
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].bvid, kept);
     }
 
     #[test]
@@ -511,6 +548,7 @@ mod tests {
             &favorites_path,
             &playlists_path,
             &unavailable_path,
+            vec!["BV1GF4X6MEB1".into(), "BV0000000000".into()],
         )
         .unwrap();
 
@@ -546,6 +584,7 @@ mod tests {
             &root.join("favorites.json"),
             &root.join("playlists.json"),
             &root.join("unavailable-tracks.json"),
+            vec!["BV1GF4X6MEb1".into()],
         )
         .unwrap();
 
@@ -620,6 +659,7 @@ mod tests {
                 &favorites_path,
                 &playlists_path,
                 &unavailable_path,
+                vec![bvid.into()],
             )
             .unwrap_err();
             assert!(

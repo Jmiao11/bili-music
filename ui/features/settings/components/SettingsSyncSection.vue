@@ -54,10 +54,10 @@ function onSyncActionClick(event: Event): void {
       <h3 class="settings-group-title ds-label">WebDAV 服务器</h3>
       <div class="settings-card sync-settings">
         <div class="ds-settings-fields">
-          <DsTextField id="sync-url-input" label="WebDAV 地址" type="url" autocomplete="off" :spellcheck="false" placeholder="https://你的 WebDAV 地址" :wide="true" :field="field('syncUrlInput')" />
-          <DsTextField id="sync-remote-dir-input" label="远端目录" type="text" autocomplete="off" :spellcheck="false" placeholder="bili-music-sync" :field="field('syncRemoteDirInput')" />
-          <DsTextField id="sync-username-input" label="用户名" type="text" autocomplete="off" :spellcheck="false" placeholder="WebDAV 用户名" :field="field('syncUsernameInput')" />
-          <DsTextField id="sync-password-input" label="应用密码" type="password" autocomplete="new-password" :placeholder="state.sync.hasPassword ? '已保存（留空沿用，改地址或用户名需重填）' : '应用密码或 WebDAV 密码'" :wide="true" :input-ref="bindSyncPasswordInput" />
+          <DsTextField id="sync-url-input" :disabled="state.sync.request === 'saving'" label="WebDAV 地址" type="url" autocomplete="off" :spellcheck="false" placeholder="https://你的 WebDAV 地址" :wide="true" :field="field('syncUrlInput')" />
+          <DsTextField id="sync-remote-dir-input" :disabled="state.sync.request === 'saving'" label="远端目录" type="text" autocomplete="off" :spellcheck="false" placeholder="bili-music-sync" :field="field('syncRemoteDirInput')" />
+          <DsTextField id="sync-username-input" :disabled="state.sync.request === 'saving'" label="用户名" type="text" autocomplete="off" :spellcheck="false" placeholder="WebDAV 用户名" :field="field('syncUsernameInput')" />
+          <DsTextField id="sync-password-input" :disabled="state.sync.request === 'saving'" label="应用密码" type="password" autocomplete="new-password" :placeholder="state.sync.hasPassword ? '已保存（留空沿用，改地址或用户名需重填）' : '应用密码或 WebDAV 密码'" :wide="true" :input-ref="bindSyncPasswordInput" />
         </div>
         <small class="setting-note">支持任意 WebDAV 服务，例如坚果云、Nextcloud、群晖 NAS。</small>
         <details class="sync-service-examples">

@@ -356,7 +356,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
       detail(open: boolean) {
         if (home().channelDetail !== open) update({ channelDetail: open });
       },
-      sort(order: ChannelOrder) { patchChannel(home().channel, { order }); },
+      sort(order: ChannelOrder) { patchChannel(home().channel, { order }); persistChannels(); },
       batch(offset: number, more: boolean) {
         if (more) return loadChannel("more", offset);
         patchChannel(home().channel, { offset });
@@ -722,7 +722,7 @@ function createApplicationStore(adapter: HomeAdapter, options: ApplicationStoreO
         playbackMessages: next.view.playbackVersion !== current.library.view.playbackVersion && next.view.playbackStatus !== null
           ? messagesWithStatus(current.playbackMessages, next.view.playbackStatus) : current.playbackMessages,
         ...(disabledResult ? { pages: pagesWithDisabledError(current.pages, disabledResult.bvid, disabledResult.error) } : {}) });
-    }, adapter, () => getState().account);
+    }, adapter, () => getState().account, () => getState().settings.session);
     const playbackMessages = createPlaybackMessagesActions(() => getState().playbackMessages, next => commit({ ...getState(), playbackMessages: next }));
     const video = createVideoActions(() => getState().video, next => commit({ ...getState(), video: next }));
     const danmaku = createDanmakuActions(() => getState().danmaku, next => commit({ ...getState(), danmaku: next }));

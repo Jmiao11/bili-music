@@ -372,6 +372,9 @@ invoke("interaction_folders", { generation: 1, aid: "123" });
 invoke("interaction_comments", { query: { generation: 1, aid: "123", loggedIn: true, latest: false, page: 1, root: null } });
 invoke("interaction_write", { generation: 1, aid: "123", bvid: "BV0000000001", action: { kind: "delete", rpid: "9007199254740993" } });
 invoke("open_comment_link", { url: "https://example.org/" });
+invoke("purge_unavailable_tracks", { bvids: [fixtureUnavailableTrack.bvid] });
+// @ts-expect-error 必须指定用户确认的 BV 清单。
+invoke("purge_unavailable_tracks");
 invoke("list_account_favorite_folders");
 invoke("read_account_favorite_page", { mediaId: "42", page: 1, existing: [] });
 invoke("create_linked_playlist", { kind: "bili-toview" });

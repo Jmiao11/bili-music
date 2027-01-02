@@ -170,6 +170,43 @@ test("library modal actions publish complete CRUD preview and failure phases", a
   assert.equal(phases[1].session.busy, false); assert.equal(phases[1].session.data.nameVisible, true);
 });
 
+for (const kind of ["删除", "批量加入", "清理"] as const) test(kind + "的迟到结果不改写新开的歌单弹窗", async () => {
+  const h = fixture(); await h.actions.loadLibrary();
+  h.actions.choosePlaylist("a");
+  if (kind === "删除") h.actions.showDelete();
+  else if (kind === "批量加入") h.actions.showBatchChoose([2, 3].map(i => ({ kind: "video", track: { ...track(i), addedAt: "1" } })));
+  else await h.actions.showPurge();
+  const gate = deferred<unknown>();
+  h.reply(() => gate.promise);
+  const pending = kind === "删除" ? h.actions.submitDelete() : kind === "清理" ? h.actions.submitPurge() : h.actions.submitChoose("a");
+  h.actions.closeModal();
+  h.actions.choosePlaylist("b");
+  h.actions.showName("rename", h.read().playlists[1]);
+  h.actions.setModalName("新草稿");
+  const current = h.read().session;
+  if (kind === "删除") gate.resolve([playlist("c"), playlist("b")]);
+  else if (kind === "清理") { h.reply(async c => c === "list_playlists" ? [playlist("b")] : []); gate.resolve({ clearedMarks: 1 }); }
+  else gate.reject(Error("失败"));
+  await pending;
+  assert.equal(h.read().session, current);
+  assert.equal(h.read().selectedPlaylistId, "b");
+  assert.equal(h.read().view.playlistDetail, true);
+  if (kind === "删除") assert.deepEqual(h.read().playlists.map(p => p.id), ["c", "b"]);
+});
+
+for (const target of ["另一页", "新弹窗"]) test("读取清理清单时打开" + target + "不会被覆盖", async () => {
+  const h = fixture(), gate = deferred<unknown>();
+  h.store.actions.settings.openCategory("data");
+  h.reply(() => gate.promise);
+  const pending = h.actions.showPurge();
+  if (target === "另一页") h.store.actions.settings.navigate("home");
+  else h.actions.showName("create");
+  const current = h.read().session;
+  gate.resolve([]); await pending;
+  assert.equal(h.read().session, current);
+  assert.equal(h.read().view.purgeBusy, false);
+});
+
 test("library purge read failure never writes and explicit success reloads through immutable phases", async () => {
   const h = fixture(); await h.actions.loadLibrary(() => {}); const before = h.read(); h.calls.length = 0;
   h.reply(async () => { throw Error("读取失败"); }); await h.actions.showPurge();

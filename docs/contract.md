@@ -32,6 +32,8 @@ RankingTrack、TrackSnapshot、TrackSnapshotInput、PlayHistoryItem 和 LyricsOp
 
 合集输入必须带完整的 LibraryCollection。更新和删除用 entryId 加可选的 playlistId 定位，更新返回 false 表示引用已经移除。批量拆分返回 playlists、added、duplicates，一次原子写入。`get_collection_page` 刷新首屏时带完整 snapshot，分页和缓存返回的 snapshot 可以为 null。
 
+`purge_unavailable_tracks` 的 `bvids` 必填，传确认框列出的 BV 号。`clearedMarks` 只计本次实际清除的标记。范围见[存储规则](storage.md#覆盖范围与入口)。
+
 ### 撤销、播放记录与缓存标记
 
 - `restore_favorites`、`restore_playlist_items` 接收 `RestoredEntry[]`：`{ index, entry }`，`entry` 是移除前的完整条目，`index` 是它原来的位置。Rust 重新校验条目，按位置从前往后插回，保留原来的添加时间，已经在里面的跳过；关联歌单同时取消「手动排除」。

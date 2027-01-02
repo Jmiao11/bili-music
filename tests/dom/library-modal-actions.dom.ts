@@ -135,7 +135,8 @@ for (const success of [true, false]) test("library purge " + (success ? "reloads
   const h = await fixture(); try {
     await h.seed(); await open(h, "purge"); h.raf(); h.calls.length = 0; const gate = deferred();
     h.reply(command => command === "purge_unavailable_tracks" ? gate.promise : Promise.resolve(command === "list_disabled_pages" ? {} : []));
-    await h.click(h.primary()); await h.click(h.primary()); assert.deepEqual(h.calls, [{ command: "purge_unavailable_tracks", args: {} }]);
+    h.store.actions.library.markUnavailable(track(2).bvid, "后来失效");
+    await h.click(h.primary()); await h.click(h.primary()); assert.deepEqual(h.calls, [{ command: "purge_unavailable_tracks", args: { bvids: [track(1).bvid] } }]);
     assert.equal(h.primary().disabled, true); assert.equal(h.nodes.libraryModalStatus.textContent, "正在清理…");
     if (success) gate.resolve({ removedFavorites: 1, removedPlaylistItems: 1, clearedMarks: 1 }); else gate.reject(Error("清理错误")); await h.microtasks();
     assert.equal(h.state().session.open, !success); assert.equal(h.state().session.busy, false);

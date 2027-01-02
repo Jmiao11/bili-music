@@ -329,6 +329,7 @@ test("cross-restart channel cache serves fresh data with zero requests and uses 
   assert.equal(calls1.filter(c => c === "search_videos").length, 3, "cold acg channel fetches its 3 terms once");
   assert.ok(savedChannels !== null, "channel snapshot persisted");
   assert.equal(store1.getState().home.channels.original.tracks.length, 0, "unselected channels remain empty");
+  store1.actions.discovery.sort("playCount");
 
   // 5 分钟后热重启：直接命中跨重启缓存，0 次 search_videos 请求。
   now += 300_000;
@@ -345,6 +346,7 @@ test("cross-restart channel cache serves fresh data with zero requests and uses 
     report() {},
   }, { freeze: true });
   assert.equal(store2.getState().home.channels.acg.tracks.length, 2, "hydrated immediately before any request");
+  assert.equal(store2.getState().home.channels.acg.order, "playCount", "改排序后不必再翻页就能恢复");
   await store2.actions.discovery.load();
   assert.equal(calls2.length, 0, "warm restart within 10min skips all channel search requests");
 

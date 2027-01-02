@@ -318,6 +318,18 @@ test("游客没搜到且已登录时用账号补搜一次；未登录、热门�
   assert.match(h.read().view.status!, /没有找到普通视频。用账号再搜时：B 站暂时限制了搜索/);
 });
 
+test("游客查询等待期间换号不会把旧词交给新账号补搜", async () => {
+  const h = fixture(), late = deferred<CommandContract.SearchVideo[]>();
+  h.reply(() => late.promise);
+  const pending = h.actions.runSearch({ userKeyword: "旧词", loggedIn: true });
+  h.actions.resetAccount();
+  late.resolve([]);
+  await pending;
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.read().searchBusy, false);
+  assert.equal(h.read().account, false);
+});
+
 test("账号身份变化丢弃在途账号搜索并回到游客", async () => {
   const h = fixture();
   const late = deferred<CommandContract.SearchVideo[]>();

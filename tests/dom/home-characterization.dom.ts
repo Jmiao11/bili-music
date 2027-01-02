@@ -321,6 +321,26 @@ test("discovery sections render timestamps and start isolated real queues", asyn
   }
   assert.equal(h.calls.some(call => call.command === "search_videos"), false, "没打开频道时不请求频道");
 });
+test("首页受限时展示等待原因，推荐和热门到期后可单独重试", async t => {
+  const h = await realFixture(); t.after(h.dispose);
+  h.reply(async (command, args) => command === "get_ai_config" ? { hasKey: false } : command === "get_music_ranking"
+    ? { section: { items: [], date: "", fetchedAt: 0 }, newSongs: [], sequence: 1, requestAt: h.clock(), error: "受限", restricted: true }
+    : null);
+  await h.home.refreshAiKeyState();
+  await h.fire(h.doc.querySelector("#home-tab-ranking")!, "click");
+  const retry = (selector: string) => [...h.doc.querySelectorAll<HTMLButtonElement>(selector + " button")].find(button => button.textContent === "重试")!;
+  for (const selector of ["#home-explore-panel", "#home-for-you"]) {
+    assert.match(h.doc.querySelector(selector)!.textContent!, /稍后再试/);
+    assert.doesNotMatch(h.doc.querySelector(selector)!.textContent!, /点击重试/);
+    assert.equal(retry(selector).disabled, true);
+  }
+  await h.advance(60000);
+  assert.equal(retry("#home-explore-panel").disabled, false);
+  const start = h.calls.length;
+  await h.fire(retry("#home-for-you"), "click");
+  assert.deepEqual(h.calls.slice(start).filter(c => c.command === "get_music_ranking").map(c => c.args.source), ["forYou"]);
+});
+
 test("empty, stale automatic and manual failures use independent retry controls", async t => {
   const h=await realFixture(); t.after(h.dispose);
   const stamp=new Date(h.clock()); stamp.setDate(stamp.getDate()-1);

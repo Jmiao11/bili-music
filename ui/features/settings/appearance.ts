@@ -17,7 +17,7 @@ import { clearPlaybackNotice } from "../playback/playback-notice.ts";
 import { remote } from "../playback/remote-playback.ts";
 import { markIntroSeen, reviewFrom } from "../home/intro-startup.ts";
 import { getApplicationStore } from "../home/home.ts";
-import { choosePlaylistAndAdd } from "../library/library-ui.ts";
+import { choosePlaylistAndAdd, confirmAiKeyDeletion } from "../library/library-ui.ts";
 import { advancePageWithinCurrentBv, clearPendingResume, getQualitySwitchIntent, getQueueSnapshot, getSessionSnapshot, holdPlaybackState, playNext, playPrevious, refreshTrackLoudness, resumePendingPlayback, retreatPageWithinCurrentBv, setRecoveryIntent, showLoudnessDialog, switchCurrentAudioQuality } from "../playback/playback-core.ts";
 import { refreshPresentation } from "../../app/presentation-refresh.ts";
 import { cancelDynamicThemePreparation, prepareDynamicTheme, prepareImageTheme } from "./dynamic-background.ts";
@@ -829,11 +829,9 @@ installSettingsCallbacks({
   openUpdateDownload: () => { void getApplicationStore().actions.openUpdateDownload(); },
   theme: switchTheme, themeKey: changeThemeWithArrow, slider: (kind,value) => { if(kind === "blur") setGlassBlur(value); else setBackgroundDim(value); },
   chooseBackground: async () => { await getSettingsActions().chooseBackground(() => switchTheme("image")); }, resetBackground: () => resetBackground(),
-  deleteAiKey: () => {
-    if (window.confirm("确定删除已保存的 API Key？服务地址、模型配置与历史推荐将保留。")) {
-      void getSettingsActions().deleteAiKey(() => window.dispatchEvent(new Event("ai-config-updated")));
-    }
-  },
+  deleteAiKey: () => confirmAiKeyDeletion(() => {
+    void getSettingsActions().deleteAiKey(() => window.dispatchEvent(new Event("ai-config-updated")));
+  }),
   saveAi: saveAiConfig, testAi: testAiConnection, aiFormat: value => getSettingsActions().setAiFormat(value),
   aiProvider: value => getSettingsActions().setAiProvider(value), aiBaseUrl: value => getSettingsActions().setAiBaseUrl(value),
   saveSync: saveSyncConfig, testSync: testSyncConnection, syncNow: runSyncNow, clearSync: clearSyncConfig,

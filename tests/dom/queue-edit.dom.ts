@@ -6,6 +6,22 @@ import { collection, collectionEntry, collectionPage, videoEntry } from "../help
 import { libraryQueueEntries } from "../../ui/features/playback/playback-queue-state.ts";
 
 const selector = 'button[aria-label="下一首播放"]';
+test("混合多选按列表顺序追加单曲与合集", async t => {
+  const h = await fixture({ playback: true }); t.after(h.dispose);
+  const items = [videoEntry(track(9)), collectionEntry(collection(2)), videoEntry(track(8))];
+  h.reply(async command => command === "list_favorites" ? items : command === "list_disabled_pages" ? {} : []);
+  await h.store.actions.library.loadLibrary();
+  h.store.actions.settings.navigate("favorites");
+  h.store.actions.playbackQueue.replaceQueue([track(7)]);
+  h.store.actions.playbackQueue.selectIndex(0, false, null);
+  for (const row of [...h.nodes.favoritesList.children].reverse()) await h.fire(row, "click", { detail: 1, ctrlKey: true });
+  const add = [...h.doc.querySelectorAll(".track-batch-controls button")].find(button => button.textContent === "加入队列")!;
+  await h.fire(add, "click");
+  const queue = h.store.getState().playbackQueue.queue;
+  assert.deepEqual(queue.map(item => item.title), ["曲目7", "曲目9", "测试合集", "曲目8"]);
+  assert.equal(queue[2].collection?.data.collectionId, 31);
+});
+
 test("普通行加入下一首、空队列起播、插入位置和抽屉同步", async t => {
   const h = await fixture({playback: true, queueCounters: true});
   t.after(h.dispose);

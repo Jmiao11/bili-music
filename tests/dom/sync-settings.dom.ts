@@ -31,6 +31,22 @@ function serialize(value: unknown): string {
   }) ?? "";
 }
 
+test("WebDAV 保存期间禁止继续编辑，失败后恢复输入并保留草稿", async t => {
+  const h = await controlsSettingsFixture(); t.after(h.dispose);
+  await h.open(); await h.fire(h.node("settings-tab-sync"), "click");
+  const pending = deferred();
+  h.reply(async command => command === "save_sync_config" ? pending.promise : settingsReply(command));
+  const fields = ["url", "remote-dir", "username", "password"].map(name => h.node<HTMLInputElement>(`sync-${name}-input`));
+  fields[1].value = "待保存";
+  fields[3].value = "合成草稿";
+  await h.fire(h.node("save-sync-config-button"), "click");
+  assert.ok(fields.every(field => field.disabled));
+  pending.reject(Error("保存失败")); await h.microtasks();
+  assert.ok(fields.every(field => !field.disabled));
+  assert.equal(fields[1].value, "待保存");
+  assert.equal(fields[3].value, "合成草稿");
+});
+
 test("settings WebDAV sync buttons, privacy, library reload, and import warning", async t => {
   const h = await controlsSettingsFixture({ privacy: true, initialSync: syncConfig });
   const snapshots: string[] = [], props: string[] = [];

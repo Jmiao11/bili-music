@@ -36,7 +36,7 @@ function streamOptions() {
 }
 const accountDescription = android
   ? "登录后能用收藏夹、点赞投币、AI 字幕和账号推荐。自动、Hi-Res 和杜比档位会用账号尝试获取高规格音轨，其他档位使用游客身份。"
-  : "扫码登录仅用于应用内直连高音质取流与账号信息，搜索保持游客身份；cookies.txt 仅保留用于 yt-dlp 兜底与游客基础标识补充。";
+  : "登录后可直连获取高音质音轨。搜索默认用游客身份，手动搜索没有结果时会用账号补搜一次。游客受限时，只有点击「用账号搜索」才会使用账号。cookies.txt 仅用于 yt-dlp 兜底与补充游客标识。";
 function activeAuthSourceText(): string {
   const account = props.account;
   if (!account) return "当前直连取流：游客";

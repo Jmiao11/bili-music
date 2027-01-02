@@ -690,7 +690,13 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
       }
     });
   }
-  async function saveShortcut(action: ShortcutAction, value: string | null): Promise<void> {
+  let shortcutSave = Promise.resolve();
+  function saveShortcut(action: ShortcutAction, value: string | null): Promise<void> {
+    // 命令整份写入，等上一笔完成再查冲突和组装绑定。
+    shortcutSave = shortcutSave.then(() => persistShortcut(action, value));
+    return shortcutSave;
+  }
+  async function persistShortcut(action: ShortcutAction, value: string | null): Promise<void> {
     const used = value && (Object.keys(SHORTCUT_TITLES) as ShortcutAction[]).find(other => other !== action && read().shortcutBindings[other]?.toLowerCase() === value.toLowerCase());
     if (used) return notice(`${value} 已经用在「${SHORTCUT_TITLES[used]}」上，换一个组合键，或者先清除那一个。`);
     const bindings = {
@@ -743,15 +749,15 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
     };
   }
   let savedAiUrl = "";
-  function needsNewKey(input: AiInput): boolean {
+  function needsNewKey(input: AiInput, prefix = ""): boolean {
     if (!read().ai.hasKey || input.apiKey.trim()) return false;
     try {
       if (new URL(aiBaseUrl(input.baseUrl)).hostname === new URL(aiBaseUrl(savedAiUrl)).hostname) return false;
     } catch {
-      aiView({ text: "请检查接口地址并重新填写 API Key。" });
+      aiView({ text: prefix + "请检查接口地址并重新填写 API Key。" });
       return true;
     }
-    aiView({ text: "接口地址的域名已更改，请重新填写 API Key。" });
+    aiView({ text: prefix + "接口地址的域名已更改，请重新填写 API Key。" });
     return true;
   }
   async function restoreAi(): Promise<void> {
@@ -794,9 +800,13 @@ function createSettingsActions(read: () => SettingsSnapshot, commit: (next: Sett
         return;
       }
       const next = latest();
-      if (needsNewKey(next)) return;
-      keys.push(next.apiKey);
-      const config = await adapter.invoke("set_ai_config", next);
+      const changed = "验证期间内容有改动，没有保存，请重新保存";
+      if (needsNewKey(next, changed + "。")) return;
+      if (next.apiFormat !== input.apiFormat || next.baseUrl !== input.baseUrl || next.model !== input.model || next.apiKey !== input.apiKey) {
+        aiView({ text: changed });
+        return;
+      }
+      const config = await adapter.invoke("set_ai_config", input);
       savedAiUrl = config.baseUrl;
       aiView({
         clearKeyVersion: read().view.ai.clearKeyVersion + 1, text: "连接正常，配置已保存。"

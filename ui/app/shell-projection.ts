@@ -3,6 +3,7 @@ import type { ApplicationSnapshot } from "../store/application-store.ts";
 import type { DeepReadonly } from "../store/state-store.ts";
 import { isHomePopular } from "../store/app-state.ts";
 import { accountMid } from "../features/account/account-state.ts";
+import { searchRestrictionMessage } from "../features/search/search-state.ts";
 import { linkPaused } from "../features/library/library-state.ts";
 import type { readLibraryFilter } from "../features/tracks/root-lists.ts";
 import { librarySummary } from "../features/library/library-entry.ts";
@@ -59,7 +60,7 @@ function createShellProjection() {
       if (!home.cooling && accountMid(snapshot.account)) view.homeRefreshTitle += "及关注新作";
     }
     if(search.view.status !== null && search.view.status !== previous?.search.view.status) view.searchStatus=search.view.status;
-    if(search.view.alert !== previous?.search.view.alert) view.searchAlert=search.view.alert ?? "";
+    view.searchAlert=search.view.alert ?? (search.restricted && search.requestKeyword && !search.cooldownRemaining ? searchRestrictionMessage(0) : "");
     view.searchRestored=restoredSearchLabel(search.restoredAt, now);
     if(search.view.resultVisible !== null && search.view.resultVisible !== previous?.search.view.resultVisible) view.resultHidden=!search.view.resultVisible;
     if(revealVersion !== readPlaybackRevealVersion()) {revealVersion=readPlaybackRevealVersion();view.resultHidden=false;}

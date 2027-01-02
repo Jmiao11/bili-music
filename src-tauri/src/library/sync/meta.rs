@@ -484,7 +484,7 @@ mod tests {
         }
 
         unavailable::mark_track_unavailable("BV1rW4y1Q7o7".to_owned(), "失效".to_owned()).unwrap();
-        let purged = unavailable::purge_unavailable_tracks().unwrap();
+        let purged = unavailable::purge_unavailable_tracks(vec!["BV1rW4y1Q7o7".into()]).unwrap();
         assert_eq!(
             (purged.removed_favorites, purged.removed_playlist_items),
             (1, 1)

@@ -34,6 +34,31 @@ test("Vue track projections skip fifty unrelated store commits", () => run(async
   assert.equal(h.regions.filter(record => record.operation === "update").length, 0);
 }));
 
+test("虚拟列表换词后释放从未挂载的旧行会话", async t => {
+  const h = await fixture({ android: true, innerWidth: 390, playback: true, rootRenderProbe: { depth: 0, maxDepth: 0, calls: 0 } });
+  t.after(h.dispose);
+  await h.fire(h.doc.querySelector('[data-tab="search"]')!, "click");
+  const list = h.nodes.searchResults;
+  Object.defineProperty(list, "clientHeight", { value: 372 });
+  list.style.overflowY = "auto";
+  for (let n = 0; n < 3; n++) {
+    await seed(h, "search", Array.from({ length: 20 }, (_, i) => track(20 * n + i)));
+    h.raf(); await h.microtasks();
+    assert.ok(list.querySelectorAll(".track-row").length < 20);
+    assert.equal(h.renderCounts.searchSessions, 20);
+  }
+});
+
+test("分 P 弹窗打开后列表换了歌，旧回调不能播放同下标的新歌", () => run(async h => {
+  h.store.actions.pages.remember(track(1).bvid, videoMeta);
+  const list = await seed(h, "search", [track(1)]);
+  await h.fire(list.querySelector(".page-count-badge")!, "click"); h.raf();
+  await seed(h, "search", [track(2)]);
+  await h.fire(h.doc.querySelectorAll(".pages-row .ds-hit")[1], "click");
+  assert.equal(h.store.getState().playbackQueue.queue.length, 0);
+  assert.match(h.store.getState().playbackMessages.status, /列表已更新/);
+}));
+
 test("Vue search paging retains nodes focus observation and controller dataset", () => run(async h => {
   const batch = Array.from({ length: 20 }, (_, i) => track(i + 1));
   const list = await seed(h, "search", batch), row = list.children[0], button = row.querySelector<HTMLButtonElement>("button.track")!;

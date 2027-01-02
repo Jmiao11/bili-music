@@ -338,7 +338,7 @@ async fn private_folders_import_refresh_reorder_decisions_and_unlink() {
     .unwrap();
     playlists::remove_from_playlist(id.clone(), "BV0000000001".into()).unwrap();
     unavailable::mark_track_unavailable("BV0000000002".into(), "不可用".into()).unwrap();
-    unavailable::purge_unavailable_tracks().unwrap();
+    unavailable::purge_unavailable_tracks(vec!["BV0000000002".into()]).unwrap();
     assert_eq!(m.refresh(&id, true).await.added, 0);
     let link = current(&m.file(), &id).unwrap();
     for k in ["video:bv0000000001", "video:bv0000000002"] {

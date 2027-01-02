@@ -122,6 +122,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   const rows = () => (read().view.rowsVersion ?? 0) + 1;
   const closedHistory = { historyOpen: false, historyIndex: -1 };
   let countdownEpoch = 0;
+  let accountVersion = 0;
   // 仅首屏、交互前允许合并一次补查结果。页数始终由 pages 切片持有。
   let orderVersion = -1;
   let orderTimer: number | undefined;
@@ -234,6 +235,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   async function searchNow({ userKeyword, recordHistory = false, account = false, loggedIn = false, saveKeyword, saveResult }: { userKeyword: string; recordHistory?: boolean; account?: boolean; loggedIn?: boolean; saveKeyword?: (keyword: string) => void; saveResult?: SaveSearchPage }): Promise<void> {
     const trimmed = userKeyword.trim();
     const limit = account ? undefined : adapter.cooldown;
+    const startedAccount = accountVersion;
     const version = read().requestVersion + 1;
     freezePageOrder();
     if (trimmed && ["single", "collection"].includes(read().sortMode)) orderVersion = version;
@@ -253,7 +255,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       if (version !== read().requestVersion) return;
       const activeCooldown = limit ? limit.clear(startedEpoch) : 0;
       if (activeCooldown > 0) countdownEpoch = limit?.epoch() ?? countdownEpoch;
-      if (!videos.length && trimmed && loggedIn && !withAccount) {
+      if (!videos.length && trimmed && loggedIn && !withAccount && startedAccount === accountVersion) {
         updateSearch({ account: true }, { status: "游客没有搜到，正在用账号再搜一次…" });
         try {
           videos = await adapter.invoke("search_videos", { ...payload, account: true });
@@ -279,7 +281,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       }, 2500);
       updateSearch({ account: withAccount, results, hasMore, searchBusy: false, loadMoreFailed: false, cooldownRemaining: activeCooldown }, {
         rowsVersion: rows(), resultVisible: true, buttonDisabled: false, buttonSource: "search",
-        status: found, alert: null,
+        status: found, alert: accountError ? found : null,
       });
       if (read().requestVersion === version) savePage(1, read().results, saveResult);
     } catch (error) {
@@ -420,6 +422,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
 
   // 账号身份变化时丢弃在途的账号搜索，由调用方随账号状态一并提交。
   function resetAccount(): SearchSnapshot {
+    accountVersion++;
     const state = read();
     if (!state.account) return state;
     return { ...state, account: false, requestVersion: state.requestVersion + 1, hasMore: false, isLoadingMore: false, searchBusy: false,

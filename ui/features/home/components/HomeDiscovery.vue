@@ -70,7 +70,7 @@ const explore = computed(() => {
     return { rows, busy, empty: error || (tracks.length ? "这一批都在上面出现过了，可以换一批或查看全部" : "频道暂无曲目"), play: (index: number) => props.callbacks.playDiscovery(rows, index) };
   }
   const entries = content.value[tab];
-  return { rows: entries.map(entry => entry.track), busy: props.home.feed[tab].busy, empty: props.home.feed[tab].notice || "暂无更多曲目", play: (index: number) => playEntry(entries[index]) };
+  return { rows: entries.map(entry => entry.track), busy: props.home.feed[tab].busy, empty: feedNotice(tab) || "暂无更多曲目", play: (index: number) => playEntry(entries[index]) };
 });
 
 function pickChannel(id: string): void {
@@ -101,6 +101,13 @@ function openMenu(track: Readonly<CommandContract.TrackSnapshotInput>, play: () 
   openVideoMenu(track, favorites.value.has(track.bvid.toLowerCase()), play, props.callbacks, anchor);
 }
 
+function waiting(source: Exclude<HomeFeed, "ai">): boolean {
+  return source !== "following" && props.home.cooling && props.home.feed[source].restricted;
+}
+function feedNotice(source: Exclude<HomeFeed, "ai">): string {
+  const { notice } = props.home.feed[source];
+  return notice && waiting(source) ? "请求受限，请稍后再试" : notice;
+}
 function updated(source: Exclude<HomeFeed, "ai">): string {
   const { notice, fetchedAt } = props.home.feed[source], time = formatHomeUpdatedAt(fetchedAt, props.day);
   return [notice && "更新失败", time && `${time} 更新`].filter(Boolean).join(" · ");
@@ -129,7 +136,7 @@ const detail = computed(() => {
   return { source: section === "forYou" && seedLabel() || homeFeeds[section].source, title: homeFeeds[section].title, tracks, busy,
     // 更新失败可以马上重试，被限制时才要等冷却。
     cooling: home.cooling && (restricted || !notice),
-    meta: [tracks.length ? tracksSummary(tracks) : "", updated(section)].filter(Boolean).join(" · "), notice };
+    meta: [tracks.length ? tracksSummary(tracks) : "", updated(section)].filter(Boolean).join(" · "), notice: feedNotice(section) };
 });
 function playDetail(shuffle: boolean): void {
   const { tracks } = detail.value!, { section } = props.home.view;
@@ -201,6 +208,10 @@ const vSync = {};
       </template>
       <HomeSongList v-if="content.recommended.rows.length" :tracks="content.recommended.rows" :current-bvid="currentBvid" :playing="playing" :favorites="favorites" :callbacks="callbacks" :on-play="index => callbacks.playDiscovery(content.recommended.rows, index)" :on-menu="openMenu" />
       <div v-else-if="home.feed.forYou.busy || home.loading" class="home-songs is-loading" role="status"><i v-for="n in 9" :key="n" class="home-song"></i><span class="sr-only">正在加载推荐…</span></div>
+      <p v-else-if="home.feed.forYou.notice" class="home-empty ds-body" role="status">
+        {{ feedNotice("forYou") }}
+        <DsButton variant="quiet" size="sm" :disabled="waiting('forYou')" @click="callbacks.retryFeed('forYou')">重试</DsButton>
+      </p>
       <p v-else class="home-empty ds-body">暂无更多推荐</p>
     </HomeSection>
 
@@ -240,9 +251,9 @@ const vSync = {};
           <DsButton :button-ref="focusRefs.channelOpen" variant="quiet" size="sm" @click="callbacks.channelDetail(true)">查看全部<Icon name="enter" /></DsButton>
         </footer>
         <footer v-else class="home-explore-foot">
-          <span class="ds-caption">{{ updated(exploreTab) }}</span>
+          <span class="ds-caption">{{ updated(exploreTab) }}<template v-if="explore.rows.length && waiting(exploreTab) && home.feed[exploreTab].notice"> · {{ feedNotice(exploreTab) }}</template></span>
           <DsButton variant="quiet" size="sm" :disabled="!home[exploreTab].length" @click="callbacks.playFeed(exploreTab)"><Icon name="play" />播放全部</DsButton>
-          <DsButton v-if="home.feed[exploreTab].notice" variant="quiet" size="sm" :disabled="home.feed[exploreTab].busy" @click="callbacks.retryFeed(exploreTab)">重试</DsButton>
+          <DsButton v-if="home.feed[exploreTab].notice" variant="quiet" size="sm" :disabled="home.feed[exploreTab].busy || waiting(exploreTab)" @click="callbacks.retryFeed(exploreTab)">重试</DsButton>
           <DsButton :button-ref="node => focusRefs.homeFeedCardOpen(exploreTab as 'ranking' | 'newSongs', node)" variant="quiet" size="sm" @click="callbacks.openFeed(exploreTab)">查看全部<Icon name="enter" /></DsButton>
         </footer>
       </div>

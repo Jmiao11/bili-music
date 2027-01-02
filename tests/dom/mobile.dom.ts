@@ -285,6 +285,39 @@ test("手势被系统取消时一律回到原位，正常松手才执行", async
   await check("抽屉下拉关闭", "#queue-drawer", 0, 500, drawer);
 });
 
+for (const batch of [false, true]) test("手机关联歌单移出先确认，取消保留选择：" + (batch ? "批量" : "菜单"), async t => {
+  const h = await phone(t, true);
+  const playlist = { id: "linked", name: "关联", createdAt: "1", items: songs.map(videoEntry),
+    linkedSource: { kind: "bili-fav", linkId: "link", mediaId: "123", isPrivate: true, accountMid: 22, linkedAt: 1, lastRefreshedAt: 1, url: "" } };
+  h.reply(async (command, args) => {
+    if (command === "remove_from_playlist") playlist.items = playlist.items.filter(entry => entry.kind !== "video" || entry.video.bvid !== args.bvid);
+    return command === "list_playlists" || command === "remove_from_playlist" ? [playlist] : settingsReply(command, args);
+  });
+  await h.store.actions.library.loadLibrary();
+  await h.tap('[data-tab="library"]');
+  h.store.actions.settings.navigate("playlists"); h.store.actions.library.choosePlaylist("linked");
+  if (batch) {
+    h.find("#playlist-tracks .track-row")!.dispatchEvent(Object.assign(new h.window.Event("pointerdown", { bubbles: true }), { button: 0, pointerType: "touch", clientX: 0, clientY: 0 }));
+    await h.advance(500); await nextDomEventTurn();
+    await h.tap("#playlist-tracks .track-row:nth-child(2)");
+  }
+  const remove = async () => {
+    if (!batch) await h.tap("#playlist-tracks .track-more-button");
+    await h.tap(batch ? ".track-batch-controls .ds-btn--danger" : "#track-context-menu .track-menu-item--danger");
+  };
+  const calls = () => h.calls.filter(call => call.command === "remove_from_playlist");
+  await remove();
+  assert.equal(calls().length, 0);
+  assert.match(h.store.getState().library.session.subtitle, /不会再加回来/);
+  await h.tap("#library-modal-body .library-modal-actions button");
+  assert.equal(calls().length, 0);
+  if (batch) assert.equal(h.find(".track-batch-count")?.textContent, "已选 2 项");
+  await remove();
+  await h.tap("#library-modal-body [data-library-primary]");
+  assert.deepEqual(calls().map(c => c.args.bvid), songs.slice(0, batch ? 2 : 1).map(item => item.bvid));
+  assert.equal(h.find(".track-batch-count"), null);
+});
+
 test("排序拖到一半被系统取消，顺序不变", async t => {
   const h = await phone(t);
   Object.defineProperty(h.window.HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 52 });

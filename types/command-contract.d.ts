@@ -364,7 +364,7 @@ interface CommandMap {
   list_disabled_pages: { args: undefined; result: Record<string, number[]> };
   set_page_disabled: { args: { bvid: string; cid: number; disabled: boolean }; result: null };
   clear_disabled_pages: { args: { bvid: string }; result: null };
-  purge_unavailable_tracks: { args: undefined; result: CommandContract.PurgeResult };
+  purge_unavailable_tracks: { args: { bvids: string[] }; result: CommandContract.PurgeResult };
   get_ai_config: { args: undefined; result: CommandContract.AiConfigView };
   set_ai_config: { args: { apiFormat: string; baseUrl: string; model: string; apiKey: string }; result: CommandContract.AiConfigView };
   test_ai_connection: { args: { apiFormat?: string | null; baseUrl?: string | null; model?: string | null; apiKey?: string | null }; result: CommandContract.AiConnectionTestResult };

@@ -58,6 +58,9 @@ async function fixture(options: { /** 按安卓系统启动，和宽度无关。
     const { instrumentComponentRender } = await import("./render-counter.ts");
     return [{ name: "region-call-recorder", transform(code, id) {
       const file = id.replaceAll("\\", "/");
+      if (flags.rootRenderProbe && file.endsWith("/features/tracks/track-list-ui.ts")) {
+        return code.replace("projection.rowsByKey = rowsByKey;", "$& if (target === 'search') globalThis.__rootRenderCounts.searchSessions = projection.sessions.size;");
+      }
       if (flags.rootRenderProbe && file.endsWith("/app/root-mount.ts")) {
         const imported = 'import { h, render } from "vue";';
         if (!code.includes(imported) || !code.includes("render(h(App, {")) throw Error("Root render probe no longer matches the real entry");

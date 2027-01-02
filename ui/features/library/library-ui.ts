@@ -1,6 +1,7 @@
 import { rowDragHandlers } from "../../shared/controller-runtime.ts";
 import { installModalBindings } from "../../app/root-modals.ts";
 import { readLibraryFilter, refreshRootLists, setRootPlaylistList } from "../tracks/root-lists.ts";
+import { isTouch } from "../../platform/viewport.ts";
 import { accountMid } from "../account/account-state.ts";
 import { linkPaused, isLibraryDragClickSuppressed } from "./library-state.ts";
 import type { BatchLibraryItem, BatchRemoveItem, LibrarySnapshot } from "./library-state.ts";
@@ -134,7 +135,14 @@ function playlistMeta({ items, linkedSource }: Readonly<{ items: LibrarySnapshot
 
 function libraryBindings(): LibraryBindings {
   const actions = getApplicationStore().actions.library;
-  return { choosePlaylist: actions.choosePlaylist, closeModal: actions.closeModal, submitName: actions.submitName, submitDelete: () => { if (getLibrarySnapshot().session.data.mode !== "exclude") return actions.submitDelete(); actions.closeModal(); confirmedRemoval?.(); return Promise.resolve(); }, submitChoose: actions.submitChoose, createAndAdd: actions.createAndAdd, submitImport: actions.submitImport, submitPurge: () => actions.submitPurge(), setModalName: actions.setModalName, setModalLink: actions.setModalLink };
+  async function submitDelete() {
+    const { mode } = getLibrarySnapshot().session.data;
+    if (mode !== "exclude" && mode !== "deleteAiKey") return actions.submitDelete();
+    const remove = confirmedRemoval;
+    actions.closeModal();
+    remove?.();
+  }
+  return { choosePlaylist: actions.choosePlaylist, closeModal: actions.closeModal, submitName: actions.submitName, submitDelete, submitChoose: actions.submitChoose, createAndAdd: actions.createAndAdd, submitImport: actions.submitImport, submitPurge: () => actions.submitPurge(), setModalName: actions.setModalName, setModalLink: actions.setModalLink };
 }
 function getLibraryActions() {
   getPlaybackMessagesActions();
@@ -143,6 +151,7 @@ function getLibraryActions() {
     libraryMounted = true; installModalBindings(null, libraryBindings()); let previous: LibrarySnapshot | null = null;
     const render = (state: ReturnType<typeof store.getState>) => {
       const before = previous; previous = state.library;
+      if (!state.library.session.open) confirmedRemoval = null;
       if (state.library.view.rowsVersion !== before?.view.rowsVersion) {
         if (state.library.view.rowsKind === "all" && getLibrarySnapshot().drags.favorites.drag) finishLibraryDrag("favorites");
         if (getLibrarySnapshot().drags.playlistItems.drag) finishLibraryDrag("playlistItems");
@@ -206,12 +215,18 @@ function batchRemovePlaylistEntries(id: string, items: readonly BatchRemoveItem[
 function importFavoritePlaylist(): void { getLibraryActions().showImport(); }
 function openPurgeUnavailableTracksModal(): Promise<void> { return getLibraryActions().showPurge(); }
 let confirmedRemoval: (() => void) | null = null;
+function confirmAiKeyDeletion(remove: () => void): void {
+  const actions = getLibraryActions();
+  confirmedRemoval = remove;
+  actions.openModal("delete", "删除 API Key", "确定删除已保存的 API Key？", { mode: "deleteAiKey" });
+}
 /** 从关联歌单移出前先说明后果；自建歌单直接移出，靠撤销兜底。 */
 function confirmLinkedRemoval(id: string, title: string, remove: () => void): void {
   const playlist = getLibrarySnapshot().playlists.find(item => item.id === id);
-  if (!playlist?.linkedSource) { remove(); return; }
+  if (!isTouch() || !playlist?.linkedSource) { remove(); return; }
+  const actions = getLibraryActions();
   confirmedRemoval = remove;
-  getLibraryActions().openModal("delete", "移出歌单", `以后自动更新时，「${title}」也不会再加回来。`, { playlist, mode: "exclude", primaryLabel: "移出" });
+  actions.openModal("delete", "移出歌单", `以后自动更新时，「${title}」也不会再加回来。`, { playlist, mode: "exclude", primaryLabel: "移出" });
 }
 function removeTrackFromPlaylist(id: string, bvid: string): Promise<void> { return removeWithUndo(id, () => getLibraryActions().removeTrack(id, bvid)); }
 function toggleFavoriteCollection(entry: DeepReadonly<CommandContract.LibraryCollection>): Promise<void> { return removeWithUndo(null, () => getLibraryActions().toggleCollectionFavorite(entry)); }
@@ -235,4 +250,4 @@ function copySelectedPlaylistSource(): void {
 }
 function openSelectedPlaylistSource(): void { void getLibraryActions().openPlaylistSource(); }
 
-export { confirmLinkedRemoval, deletePlays, batchRemovePlaylistEntries, batchUnfavoriteEntries, cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, choosePlaylistAndAddBatch, clearLibraryUnavailable, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };
+export { confirmAiKeyDeletion, confirmLinkedRemoval, deletePlays, batchRemovePlaylistEntries, batchUnfavoriteEntries, cancelLibraryFilterDrag, toggleFavoriteCollection, choosePlaylistAndAddCollection, removeCollectionFromPlaylist, choosePlaylistAndAdd, choosePlaylistAndAddBatch, clearLibraryUnavailable, closeLibraryModal, copySelectedPlaylistSource, createPlaylist, deleteSelectedPlaylist, getLibrarySnapshot, importFavoritePlaylist, loadLibrary, markLibraryUnavailable, openLoudnessModal, openPurgeUnavailableTracksModal, openSelectedPlaylistSource, playPlaylistEntry, projectLibraryLists, removeTrackFromPlaylist, renameSelectedPlaylist, renderLibraryViews, toggleCurrentFavorite, toggleFavorite };
