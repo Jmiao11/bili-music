@@ -12,7 +12,7 @@
 
 - 开工先 fetch，看分支、基线和工作区，有不明改动先弄清来源。分支用 `feat/`、`fix/`、`style/`、`refactor/`、`chore/`、`test/` 加英文短名。提交信息用中文 Conventional Commits，只暂存本任务的文件。
 - 功能分支落后时，可以自己把 master 合进来：两边的成果都保留，检查自动合并的部分有没有语义冲突。推送过的提交不改写，不用 rebase、`reset --hard`、强制推送，也不改 remote、凭证和 Git 配置。master 和远程分叉时停下来问。
-- 用户手测通过并授权后，用 `git merge --ff-only` 合入 master；外部 PR 用 squash。同一个提交在分支上 CI 已全绿，合并后只确认 master 的 CI 结果，本地不再重跑。
+- 用户手测通过并授权后，用 `git merge --ff-only` 合入 master；外部 PR 用 squash。功能分支的 CI 不跑 macOS 的 Rust 测试，合并后要等 master 的 CI 出结果才算完，本地不用再跑一遍。
 - 只改文档可以直接提交到 master。CI 本来就忽略纯文档改动，不要加 `[skip ci]`：它和代码一起推送时，会把代码的检查也跳过。
 - 同一任务的修正攒到一起推送。手测反馈也尽量一批改完再出新包。
 

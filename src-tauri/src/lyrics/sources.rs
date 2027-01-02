@@ -815,6 +815,19 @@ mod tests {
     // 请求代次和限速是全局的，发请求的测试一个一个跑。
     static NETWORK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+    /// 轮到自己时清空限速名额，前一个测试用掉的不影响这一个的先后顺序。
+    async fn network() -> tokio::sync::MutexGuard<'static, ()> {
+        let guard = NETWORK.lock().await;
+        reset_pace();
+        guard
+    }
+
+    fn reset_pace() {
+        for pace in &PACE {
+            *pace.lock().unwrap() = Pace(None);
+        }
+    }
+
     #[test]
     fn challenges_interrupt_even_success_responses() {
         for value in [
@@ -887,7 +900,7 @@ mod tests {
 
     #[tokio::test]
     async fn fallback_caching_and_binding_protection() {
-        let _network = NETWORK.lock().await;
+        let _network = network().await;
         let root = std::env::temp_dir().join(format!("lyrics-source-{}", uuid::Uuid::new_v4()));
         crate::storage::set_test_root(root.clone());
         let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1149,6 +1162,7 @@ mod tests {
             .await
             .unwrap();
         set_lyrics_offset(bv.into(), 1, 500).await.unwrap();
+        reset_pace();
         let retry = resolve_lyrics(bv, 1, true, options()).await.unwrap();
         assert_eq!(retry.status, "candidates");
         assert_eq!(retry.offset_ms, 500);
@@ -1203,6 +1217,7 @@ mod tests {
             assert!(lyrics.has_lyric && lyrics.lines.is_empty());
         }
         clear_search_cache().unwrap();
+        reset_pace();
         let fallback = resolve_lyrics(bv, 3, false, options()).await.unwrap();
         assert_eq!(fallback.status, "auto");
         assert!(!fallback.retryable);
@@ -1462,7 +1477,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_slow_source_never_holds_back_the_fast_one() {
-        let _network = NETWORK.lock().await;
+        let _network = network().await;
         let root = std::env::temp_dir().join(format!("lyrics-fast-{}", uuid::Uuid::new_v4()));
         crate::storage::set_test_root(root.clone());
         let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1481,8 +1496,9 @@ mod tests {
                     let path = request.split(['?', ' ']).nth(1).unwrap().to_owned();
                     log.lock().unwrap().push((path.clone(), Instant::now()));
                     let (delay, body) = match path.as_str() {
+                        // 比 LRCLIB 先到后再等的 1 秒长得多，慢机器上也分得清。
                         "/v2/music/tencent/search/song" => (
-                            1500,
+                            2500,
                             r#"{"code":200,"data":[{"id":71,"song":"慢来源之歌","singer":"歌手甲","interval":"4分0秒"}]}"#,
                         ),
                         "/v2/music/tencent/lyric" => (
@@ -1515,7 +1531,7 @@ mod tests {
         let started = Instant::now();
         let first = resolve_lyrics(bv, 1, false, options(false)).await.unwrap();
         // 只等快的那个来源和它自己的请求间隔，不等慢的。
-        assert!(started.elapsed() < Duration::from_millis(1450));
+        assert!(started.elapsed() < Duration::from_millis(2450));
         assert_eq!((first.song_id.as_str(), first.more), ("lrclib-72", true));
         // 后台补查接着用已经发出的搜索，换成带翻译的版本。
         let better = resolve_lyrics(bv, 1, false, options(true)).await.unwrap();
@@ -1545,11 +1561,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_bare_title_skips_the_slow_source_only_when_one_singer_is_certain() {
-        let _network = NETWORK.lock().await;
+        let _network = network().await;
         let root = std::env::temp_dir().join(format!("lyrics-bare-{}", uuid::Uuid::new_v4()));
         crate::storage::set_test_root(root.clone());
-        PACE.iter()
-            .for_each(|pace| *pace.lock().unwrap() = Pace(None));
         let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         TEST_SERVER.with(|slot| *slot.borrow_mut() = Some(server.local_addr().unwrap()));
         let serve = tokio::spawn(async move {
@@ -1634,11 +1648,9 @@ mod tests {
 
     #[tokio::test]
     async fn word_timings_come_from_the_mirror_or_netease_without_holding_back_lyrics() {
-        let _network = NETWORK.lock().await;
+        let _network = network().await;
         let root = std::env::temp_dir().join(format!("lyrics-words-{}", uuid::Uuid::new_v4()));
         crate::storage::set_test_root(root.clone());
-        PACE.iter()
-            .for_each(|pace| *pace.lock().unwrap() = Pace(None));
         let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         TEST_SERVER.with(|slot| *slot.borrow_mut() = Some(server.local_addr().unwrap()));
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
