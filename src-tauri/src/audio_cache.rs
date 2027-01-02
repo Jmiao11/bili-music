@@ -214,30 +214,14 @@ fn memo_key(bvid: &str, cid: Option<u64>, quality: AudioQuality) -> Option<Strin
 fn quality_memo<'a>(
     index: &'a AudioCacheIndex,
     key: &str,
-    quality: AudioQuality,
     scope: CacheScope,
-    now: u128,
 ) -> Option<&'a AudioQualityMemo> {
     let memos = match scope.auth_uid {
         Some(uid) if index.account_memo_uid == Some(uid) => &index.account_quality_memos,
         Some(_) => return None,
         None => &index.quality_memos,
     };
-    memos.get(key).filter(|memo| {
-        // 选轨条件变了（换输出设备、音源恢复可用）就重新选，不沿用当时的结果。
-        let choice = quality
-            .candidates_for(scope.allowed())
-            .into_iter()
-            .find(|id| memo.available_audio_ids.contains(id));
-        PLAYABLE_AUDIO_IDS.contains(&memo.audio_id)
-            && scope.allowed().includes(memo.audio_id)
-            && choice.is_none_or(|id| id == memo.audio_id || Premium::of(id).is_none())
-            // 旧版的账号备忘没有杜比和码率，重新取一次。
-            && (scope.auth_uid.is_none() || !memo.audio_bitrates.is_empty())
-            && now
-                .checked_sub(memo.recorded_at)
-                .is_some_and(|age| age < QUALITY_MEMO_TTL_MS)
-    })
+    memos.get(key)
 }
 
 pub(crate) fn remember_audio_quality(
@@ -416,7 +400,7 @@ fn cached_file_path_for_analysis_at(
 
 /// 被截断的文件不能算命中，否则这首歌会一直播放失败。
 fn is_complete_file(path: &Path, bytes: u64) -> bool {
-    fs::metadata(path).is_ok_and(|file| file.is_file() && file.len() == bytes)
+    bytes > 0 && fs::metadata(path).is_ok_and(|file| file.is_file() && file.len() == bytes)
 }
 
 enum CacheLookup {
@@ -460,8 +444,28 @@ fn inspect_cached_file_at(
     if !index.enabled {
         return Ok(CacheLookup::Miss);
     }
-    let memo = quality_memo(index, &memo_key, quality, scope, now);
+    let memo = quality_memo(index, &memo_key, scope);
+    // 旧账号备忘要回源补齐音轨，按 ID 恢复或离线播放仍可用原文件。
+    if audio_id.is_none()
+        && scope.auth_uid.is_some()
+        && memo.is_some_and(|m| m.audio_bitrates.is_empty())
+    {
+        return Ok(CacheLookup::Miss);
+    }
     let allowed = scope.allowed();
+    let memo = memo.filter(|memo| {
+        // 选轨条件变了（换输出设备、音源恢复可用）就重新选，不沿用当时的结果。
+        let choice = quality
+            .candidates_for(allowed)
+            .into_iter()
+            .find(|id| memo.available_audio_ids.contains(id));
+        PLAYABLE_AUDIO_IDS.contains(&memo.audio_id)
+            && allowed.includes(memo.audio_id)
+            && choice.is_none_or(|id| id == memo.audio_id || Premium::of(id).is_none())
+            && now
+                .checked_sub(memo.recorded_at)
+                .is_some_and(|age| age < QUALITY_MEMO_TTL_MS)
+    });
     let audio_id = audio_id
         .or_else(|| memo.map(|memo| memo.audio_id))
         .unwrap_or_else(|| quality.candidates_for(allowed)[0]);
@@ -630,24 +634,36 @@ fn finish_download_at(
     key: &str,
     metadata: AudioCacheMetadata,
     bytes: u64,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let _lock = AUDIO_CACHE_INDEX_LOCK
         .lock()
         .map_err(|_| "音频缓存索引锁异常。")?;
     let index_path = dir.join(INDEX_FILE);
     let mut index = read_index_at(&index_path)?;
+    if !index.enabled || !should_cache_length(Some(bytes), index.max_bytes) {
+        return Ok(false);
+    }
     let file_name = cache_file_name(key);
     let final_path = dir.join(&file_name);
-    if final_path.exists() {
-        fs::remove_file(&final_path)
-            .map_err(|error| format!("无法替换音频缓存文件 {}：{error}", final_path.display()))?;
+    if index
+        .items
+        .iter()
+        .any(|item| item.key == key && is_complete_file(&final_path, item.bytes))
+    {
+        return Ok(false);
     }
     fs::rename(part_path, &final_path)
         .map_err(|error| format!("无法保存音频缓存文件 {}：{error}", final_path.display()))?;
     record_item(&mut index, key, &file_name, bytes, now_millis(), metadata);
-    write_index_at(&index_path, &index)?;
+    if let Err(error) = write_index_at(&index_path, &index) {
+        // 未登记的私有文件在退出账号时无法按索引清理。
+        fs::remove_file(&final_path)
+            .map_err(|cleanup| format!("{error} 无法撤回音频缓存：{cleanup}"))?;
+        return Err(error);
+    }
     evict_excess_at(dir, &mut index)?;
-    write_index_at(&index_path, &index)
+    write_index_at(&index_path, &index)?;
+    Ok(true)
 }
 
 fn evict_excess_at(dir: &Path, index: &mut AudioCacheIndex) -> Result<(), String> {
@@ -927,13 +943,17 @@ pub(crate) async fn cache_track_audio(
     let token = proxy_token(&audio_url, &state.proxy_base_url)?;
     #[cfg(debug_assertions)]
     eprintln!("[audio-cache] start token={token} key={key}");
-    metadata.measured_lufs = state
-        .proxy
-        .streams
-        .read()
-        .await
-        .get(token)
-        .and_then(|stream| stream.measured_lufs);
+    {
+        let streams = state.proxy.streams.read().await;
+        let Some(stream) = streams.get(token) else {
+            return Ok("skipped".into());
+        };
+        // 换号后旧流仍可播放，但不能写进新账号的私有缓存。
+        if generation.is_some() && stream.auth_generation != generation {
+            return Ok("skipped".into());
+        }
+        metadata.measured_lufs = stream.measured_lufs;
+    }
 
     let max_bytes = match cache_status(&key, metadata.measured_lufs)? {
         CachePreflight::Disabled => return Ok("disabled".to_owned()),
@@ -974,6 +994,7 @@ pub(crate) async fn cache_track_audio(
         })?;
         let mut response = response;
         let mut bytes = 0u64;
+        let mut prefix = Vec::new();
         while let Some(chunk) = response
             .chunk()
             .await
@@ -983,10 +1004,14 @@ pub(crate) async fn cache_track_audio(
             if bytes > max_bytes / 4 {
                 return Ok("too_large".to_owned());
             }
+            let remaining = crate::guest_playurl::AUDIO_PROBE_BYTES - prefix.len();
+            prefix.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
             file.write_all(&chunk)
                 .await
                 .map_err(|error| format!("音频缓存写入失败：{error}"))?;
         }
+        crate::guest_playurl::validate_audio_prefix(&prefix)
+            .map_err(|_| "缓存下载未返回有效音频。".to_owned())?;
         file.sync_all()
             .await
             .map_err(|error| format!("音频缓存同步失败：{error}"))?;
@@ -995,15 +1020,15 @@ pub(crate) async fn cache_track_audio(
             return Err("音频缓存下载字节数与 Content-Length 不一致。".to_owned());
         }
         let finish = || finish_download_at(&dir, &part_path, &key, metadata, bytes);
-        if let Some(generation) = generation {
+        let saved = if let Some(generation) = generation {
             let Some(result) = state.account.with_generation(generation, finish).await else {
                 return Ok("skipped".into());
             };
-            result?;
+            result?
         } else {
-            finish()?;
-        }
-        Ok("cached".to_owned())
+            finish()?
+        };
+        Ok(if saved { "cached" } else { "skipped" }.to_owned())
     })
     .await
     .unwrap_or_else(|_| Ok("skipped".to_owned()));
@@ -1424,7 +1449,16 @@ mod tests {
         assert_eq!(hit(scope(false, false), Some(30250)), None);
         assert_eq!(hit(CacheScope::default(), Some(30250)), None);
         remember(30280, &BTreeMap::new());
+        assert_eq!(hit(scope(false, false), None), None);
         assert_eq!(hit(scope(false, false), Some(30280)), Some(30280));
+        remember(30250, &BTreeMap::new());
+        assert_eq!(hit(scope(false, true), None), None);
+        assert_eq!(hit(scope(false, true), Some(30250)), Some(30250));
+        remember_audio_quality_at(dir, memo.clone(), 30250, 0, &ids, &BTreeMap::new(), Some(1))
+            .unwrap();
+        assert_eq!(hit(scope(false, true), None), None);
+        remember(30250, &bitrates);
+        assert_eq!(hit(scope(false, true), None), Some(30250));
 
         let path = dir.join(INDEX_FILE);
         let mut index = read_index_at(&path).unwrap();
@@ -2277,6 +2311,62 @@ mod tests {
     }
 
     #[test]
+    fn zero_bytes_are_not_a_complete_cache_file() {
+        let temp = TempDir::new();
+        let path = temp.path().join("empty.m4a");
+        fs::write(&path, []).unwrap();
+        assert!(!is_complete_file(&path, 0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_index_replacement_leaves_no_private_audio() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let temp = TempDir::new();
+        let dir = temp.path();
+        quality_cache(dir, &[30280]);
+        let index = dir.join(INDEX_FILE);
+        let before = fs::read(&index).unwrap();
+        let _busy = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(&index)
+            .unwrap();
+        let part = dir.join("private.part");
+        fs::write(&part, b"flac").unwrap();
+        let key = "BV1xx411c7mD:42:30251";
+        assert!(finish_download_at(dir, &part, key, metadata(), 4).is_err());
+        assert!(!dir.join(cache_file_name(key)).exists());
+        assert_eq!(fs::read(index).unwrap(), before);
+        assert_eq!(usage_at(dir).unwrap().items, 1);
+    }
+
+    #[test]
+    fn cache_commit_rechecks_settings_after_download() {
+        for (enabled, max_bytes) in [(false, DEFAULT_MAX_BYTES), (true, 16)] {
+            let temp = TempDir::new();
+            let dir = temp.path();
+            let key = "BV1xx411c7mD:42:30280";
+            assert!(matches!(
+                cache_status_at(dir, key, None).unwrap(),
+                CachePreflight::Download { .. }
+            ));
+            let part = dir.join("test.part");
+            fs::write(&part, b"audio").unwrap();
+            let path = dir.join(INDEX_FILE);
+            let index = AudioCacheIndex {
+                enabled,
+                max_bytes,
+                ..Default::default()
+            };
+            write_index_at(&path, &index).unwrap();
+            assert!(!finish_download_at(dir, &part, key, metadata(), 5).unwrap());
+            assert_eq!(read_index_at(&path).unwrap(), index);
+            assert!(!dir.join(cache_file_name(key)).exists());
+        }
+    }
+
+    #[test]
     fn finish_download_renames_and_records_metadata() {
         let temp = TempDir::new();
         let key = "BV1xx411c7mD:1";
@@ -2298,16 +2388,16 @@ mod tests {
         let temp = TempDir::new();
         let old_key = "old";
         let old_file = cache_file_name(old_key);
-        fs::write(temp.path().join(&old_file), b"old!").unwrap();
+        fs::write(temp.path().join(&old_file), [0; 16]).unwrap();
         let mut index = AudioCacheIndex {
-            max_bytes: 5,
+            max_bytes: 16,
             ..AudioCacheIndex::default()
         };
         record_item(
             &mut index,
             old_key,
             &old_file,
-            4,
+            16,
             1,
             AudioCacheMetadata::default(),
         );

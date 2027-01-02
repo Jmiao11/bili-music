@@ -10,26 +10,19 @@ use std::time::Duration;
 const NAV_URL: &str = "https://api.bilibili.com/x/web-interface/nav";
 pub const WBI_CACHE_TTL: Duration = Duration::from_secs(60 * 60);
 
-pub async fn fetch_mixin_key(
-    client: &reqwest::Client,
-    cookie_header: Option<&str>,
-) -> Result<String, String> {
-    fetch_mixin_key_inner(client, cookie_header, None).await
-}
-
 pub async fn fetch_mixin_key_cancellable(
     client: &reqwest::Client,
     cookie_header: Option<&str>,
     cancellation: &AtomicBool,
 ) -> Result<String, String> {
-    fetch_mixin_key_inner(client, cookie_header, Some(cancellation)).await
+    decode_nav(request_nav(client, cookie_header, Some(cancellation)).await?).await
 }
 
-async fn fetch_mixin_key_inner(
+pub(crate) async fn request_nav(
     client: &reqwest::Client,
     cookie_header: Option<&str>,
     cancellation: Option<&AtomicBool>,
-) -> Result<String, String> {
+) -> Result<reqwest::Response, String> {
     let mut request = client
         .get(NAV_URL)
         .header(ACCEPT_ENCODING, "identity")
@@ -39,15 +32,12 @@ async fn fetch_mixin_key_inner(
         request = request.header(COOKIE, cookie_header);
     }
 
-    let response = crate::guest_playurl::send_with_guest_retry(request, "WBI keys", cancellation)
+    crate::guest_playurl::send_with_guest_retry(request, "WBI keys", cancellation)
         .await
-        .map_err(|error| {
-            crate::guest_playurl::format_send_error(error, "failed to fetch WBI keys")
-        })?;
-    decode_nav(response).await
+        .map_err(|error| crate::guest_playurl::format_send_error(error, "failed to fetch WBI keys"))
 }
 
-async fn decode_nav(response: reqwest::Response) -> Result<String, String> {
+pub(crate) async fn decode_nav(response: reqwest::Response) -> Result<String, String> {
     let status = response.status();
     if matches!(status.as_u16(), 412 | 429) {
         return Err(format!(

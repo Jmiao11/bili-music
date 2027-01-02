@@ -412,7 +412,7 @@ impl SearchClient {
         Instant::now()
     }
 
-    async fn fetch_wbi_key(&self, cookie_header: &str) -> Result<String, String> {
+    async fn fetch_wbi_key(&self, cookie_header: &str) -> Result<String, SearchAttemptError> {
         #[cfg(test)]
         if let Some(server) = &self.test_server {
             return self
@@ -426,9 +426,15 @@ impl SearchClient {
                 .expect("test WBI endpoint should respond successfully")
                 .text()
                 .await
-                .map_err(|error| error.to_string());
+                .map_err(|error| SearchAttemptError::Fatal(error.to_string()));
         }
-        crate::wbi::fetch_mixin_key(&self.client, Some(cookie_header)).await
+        let response = crate::wbi::request_nav(&self.client, Some(cookie_header), None)
+            .await
+            .map_err(SearchAttemptError::Fatal)?;
+        let wait = retry_after(&response);
+        crate::wbi::decode_nav(response)
+            .await
+            .map_err(|error| guest_attempt_error(error, wait))
     }
 
     async fn cookie_header(&self) -> Result<String, String> {
@@ -446,6 +452,7 @@ impl SearchClient {
                     eprintln!("[search] ignored guest cookie header without buvid3");
                 }
             }
+            Err(error) if guest_restricted(&error) => return Err(error),
             Err(error) => {
                 eprintln!(
                     "[search] failed to obtain guest identity for search; falling back to buvid-only cookies.txt/SPI: {error}"
@@ -494,26 +501,7 @@ impl SearchClient {
             .send()
             .await
             .map_err(|error| format!("failed to request buvid3: {error}"))?;
-        if response.status().as_u16() == 412 {
-            return Err("Bilibili rejected the buvid3 request with HTTP 412".to_owned());
-        }
-        let envelope: SpiEnvelope = response
-            .json()
-            .await
-            .map_err(|error| format!("invalid buvid3 response: {error}"))?;
-        if envelope.code != 0 {
-            return Err(format!(
-                "failed to request buvid3 (code {}): {}",
-                envelope.code, envelope.message
-            ));
-        }
-
-        let mut issued = BTreeMap::new();
-        issued.insert("buvid3".to_owned(), envelope.data.b_3);
-        if !envelope.data.b_4.is_empty() {
-            issued.insert("buvid4".to_owned(), envelope.data.b_4);
-        }
-        Ok(issued)
+        crate::guest_playurl::decode_spi_buvid(response).await
     }
 }
 
@@ -633,9 +621,13 @@ async fn send_search(
 }
 
 // The WBI key and buvid3 endpoints share the search risk control.
-fn guest_attempt_error(error: String) -> SearchAttemptError {
-    if error.ends_with("HTTP 412") {
-        SearchAttemptError::Restricted(None)
+fn guest_restricted(error: &str) -> bool {
+    error.contains("HTTP 412") || error.contains("HTTP 429")
+}
+
+fn guest_attempt_error(error: String, wait: Option<Duration>) -> SearchAttemptError {
+    if guest_restricted(&error) {
+        SearchAttemptError::Restricted(wait)
     } else {
         SearchAttemptError::Fatal(error)
     }
@@ -654,11 +646,11 @@ impl SearchIdentity for SearchClient {
             }
         }
 
-        let cookie_header = self.cookie_header().await.map_err(guest_attempt_error)?;
-        let mixin_key = self
-            .fetch_wbi_key(&cookie_header)
+        let cookie_header = self
+            .cookie_header()
             .await
-            .map_err(guest_attempt_error)?;
+            .map_err(|error| guest_attempt_error(error, None))?;
+        let mixin_key = self.fetch_wbi_key(&cookie_header).await?;
 
         *self.wbi_cache.write().await = Some(CachedWbiKey {
             mixin_key: mixin_key.clone(),
@@ -668,7 +660,10 @@ impl SearchIdentity for SearchClient {
     }
 
     async fn request(&self, query: &str) -> Result<reqwest::RequestBuilder, SearchAttemptError> {
-        let cookie_header = self.cookie_header().await.map_err(guest_attempt_error)?;
+        let cookie_header = self
+            .cookie_header()
+            .await
+            .map_err(|error| guest_attempt_error(error, None))?;
         let search_url = format!("https://api.bilibili.com{SEARCH_PATH}");
         #[cfg(test)]
         let search_url = self
@@ -706,19 +701,6 @@ impl SearchVideo {
             collection_rank: None,
         })
     }
-}
-
-#[derive(Deserialize)]
-struct SpiEnvelope {
-    code: i64,
-    message: String,
-    data: SpiData,
-}
-
-#[derive(Deserialize)]
-struct SpiData {
-    b_3: String,
-    b_4: String,
 }
 
 #[derive(Deserialize)]
@@ -2654,6 +2636,49 @@ mod restriction_tests {
             fetched_at: Instant::now(),
         });
         (search, requests)
+    }
+
+    #[test]
+    fn guest_identity_and_wbi_challenges_share_the_search_gate() {
+        for error in [
+            "Bilibili homepage returned HTTP 412 while issuing guest buvid",
+            "Bilibili SPI returned HTTP 412 while issuing buvid",
+            "Bilibili rejected the WBI key request with HTTP 429",
+            crate::guest_playurl::PLAYURL_RESTRICTED,
+        ] {
+            assert!(
+                matches!(
+                    guest_attempt_error(error.into(), None),
+                    SearchAttemptError::Restricted(None)
+                ),
+                "{error}"
+            );
+        }
+        assert!(matches!(
+            guest_attempt_error("invalid WBI key response".into(), None),
+            SearchAttemptError::Fatal(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn nav_challenges_preserve_the_wait_time_before_search() {
+        for (status, body) in [
+            (429, json!({})),
+            (200, json!({"code":-352})),
+            (200, json!({"data":{"v_voucher":"test"}})),
+        ] {
+            let response: reqwest::Response = axum::http::Response::builder()
+                .status(status)
+                .header(RETRY_AFTER, "90")
+                .body(body.to_string())
+                .unwrap()
+                .into();
+            let wait = retry_after(&response);
+            let error = crate::wbi::decode_nav(response).await.unwrap_err();
+            assert!(
+                matches!(guest_attempt_error(error, wait), SearchAttemptError::Restricted(Some(d)) if d.as_secs() == 90)
+            );
+        }
     }
 
     #[tokio::test]

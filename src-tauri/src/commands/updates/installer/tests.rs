@@ -46,6 +46,24 @@ async fn only_configured_nsis_builds_can_download() {
 }
 
 #[tokio::test]
+async fn manifest_outage_is_not_reported_as_a_missing_version() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let app = app(
+        &format!("http://{}/latest.json", listener.local_addr().unwrap()),
+        PUBLIC,
+        true,
+    );
+    let router = Router::new().route(
+        "/latest.json",
+        get(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let error = download(app.handle(), "1.2.0", 1).await.unwrap_err();
+    server.abort();
+    assert!(error.contains("无法获取更新清单") && error.contains("网络"));
+}
+
+#[tokio::test]
 async fn cancel_reject_tampering_and_retry_on_loopback() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

@@ -216,6 +216,36 @@ async fn empty_cursor_downloads_and_emits_a_library_update_only_for_changed_cont
 }
 
 #[tokio::test]
+async fn manual_sync_notifies_once_if_upload_fails_after_merge() {
+    let server = DavServer::start().await;
+    let uploader = Device::new(&server);
+    uploader.toggle_favorite(A);
+    uploader.sync().await.unwrap();
+    let scheduled = ScheduledDevice::new(&server);
+    scheduled.toggle(B);
+    let device = &scheduled.device;
+    let record = |event| scheduled.record(event);
+    for disconnect in [true, false] {
+        server.state.lock().await.disconnect_put = disconnect;
+        let result = device
+            .scheduler
+            .manual(&device.root, &device.credentials, &device.lock, &record)
+            .await;
+        assert_eq!(result.is_err(), disconnect);
+        assert_eq!(device.favorites().len(), 2);
+        assert_eq!(
+            scheduled
+                .events
+                .borrow()
+                .iter()
+                .filter(|e| e["libraryUpdated"] == true)
+                .count(),
+            1
+        );
+    }
+}
+
+#[tokio::test]
 async fn startup_checks_at_fifteen_seconds_and_uploads_pending_changes_from_previous_session() {
     let server = DavServer::start().await;
     let device = ScheduledDevice::new(&server);
@@ -414,6 +444,13 @@ async fn mobile_edits_during_a_slow_manual_upload_are_not_forgotten() {
     let server = DavServer::start().await;
     let device = ScheduledDevice::new(&server);
     device.device.scheduler.set_foreground(true);
+    check_slow_upload(&device, &server).await;
+    assert!(!device.tick(3600).await);
+    let server = DavServer::start().await;
+    check_slow_upload(&ScheduledDevice::new(&server), &server).await;
+}
+
+async fn check_slow_upload(device: &ScheduledDevice, server: &DavServer) {
     device.toggle(A);
     let gate = server.gate_put().await;
     let started = async {
@@ -429,7 +466,6 @@ async fn mobile_edits_during_a_slow_manual_upload_are_not_forgotten() {
         server.remote_state().await.snapshot.favorites.items.len(),
         2
     );
-    assert!(!device.tick(3600).await);
 }
 
 #[tokio::test]

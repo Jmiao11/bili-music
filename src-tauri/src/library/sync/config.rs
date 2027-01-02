@@ -357,12 +357,25 @@ pub(super) fn save_config(
     config.auto_sync = auto_sync;
     config.check_interval_minutes = check_interval_minutes;
     files.push(config.staged_file()?);
+    let previous_password = credentials.get_password(&keyring_account);
     if let Some(password) = password {
         credentials.set_password(&keyring_account, password)?;
-    } else if credentials.get_password(&keyring_account)?.is_none() {
+    } else if previous_password.as_ref().map_err(Clone::clone)?.is_none() {
         return Err(REENTER_PASSWORD.to_owned());
     }
-    storage::staged_commit(&guard, root, &files)?;
+    if let Err(error) = storage::staged_commit(&guard, root, &files) {
+        // 保留提交清单时下次会补完新配置，密码也要保留新值。
+        if password.is_some() && !error.contains("稍后会自动完成") {
+            let restored = previous_password.and_then(|previous| match previous {
+                Some(old) => credentials.set_password(&keyring_account, &old),
+                None => credentials.delete_password(&keyring_account),
+            });
+            if restored.is_err() {
+                return Err(format!("{error} 原 WebDAV 凭据未能恢复，请重新输入密码。"));
+            }
+        }
+        return Err(error);
+    }
     Ok(config_view(config, true, &meta))
 }
 

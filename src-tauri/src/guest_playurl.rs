@@ -12,6 +12,7 @@ const SPI_URL: &str = "https://api.bilibili.com/x/frontend/finger/spi";
 const VIEW_URL: &str = "https://api.bilibili.com/x/web-interface/wbi/view";
 const PLAYURL_URL: &str = "https://api.bilibili.com/x/player/wbi/playurl";
 const AUDIO_PROBE_RANGE: &str = "bytes=0-4095";
+pub(crate) const AUDIO_PROBE_BYTES: usize = 4096;
 use bili_playback::source::{codec_matches, kbps};
 pub use bili_playback::source::{
     Allowed, AudioQuality, Premium, AAC_AUDIO_IDS, PLAYABLE_AUDIO_IDS,
@@ -791,8 +792,11 @@ async fn issue_guest_identity(
         .map_err(|error| {
             format_send_error(error, "failed to request Bilibili homepage for buvid")
         })?;
-    if response.status().as_u16() == 412 {
-        return Err("Bilibili homepage returned HTTP 412 while issuing guest buvid".to_owned());
+    if matches!(response.status().as_u16(), 412 | 429) {
+        return Err(format!(
+            "Bilibili homepage returned HTTP {} while issuing guest buvid",
+            response.status().as_u16()
+        ));
     }
 
     for value in response.headers().get_all(SET_COOKIE) {
@@ -841,12 +845,26 @@ async fn issue_spi_buvid(
     let response = send_with_guest_retry(request, "SPI buvid", cancellation)
         .await
         .map_err(|error| format_send_error(error, "failed to request SPI buvid"))?;
-    if response.status().as_u16() == 412 {
-        return Err("Bilibili SPI returned HTTP 412 while issuing buvid".to_owned());
+    decode_spi_buvid(response).await
+}
+
+pub(crate) async fn decode_spi_buvid(
+    response: reqwest::Response,
+) -> Result<BTreeMap<String, String>, String> {
+    if matches!(response.status().as_u16(), 412 | 429) {
+        return Err(format!(
+            "Bilibili SPI returned HTTP {} while issuing buvid",
+            response.status().as_u16()
+        ));
     }
-    let envelope: SpiEnvelope = response
+    let body = response
         .json()
         .await
+        .map_err(|error| format!("invalid SPI buvid response: {error}"))?;
+    if restricted_response(&body) {
+        return Err(PLAYURL_RESTRICTED.into());
+    }
+    let envelope: SpiEnvelope = serde_json::from_value(body)
         .map_err(|error| format!("invalid SPI buvid response: {error}"))?;
     if envelope.code != 0 {
         return Err(format!(
@@ -1311,20 +1329,26 @@ where
                 return "invalid Bilibili playurl response".to_owned();
             }
             format!(
-                "invalid Bilibili playurl response: {error}; content-encoding={}; first-bytes-hex={}; first-text={}",
-                content_encoding.as_deref().unwrap_or("<none>"),
-                first_bytes_hex(&body),
-                first_text_lossy(&body)
+                "invalid Bilibili playurl response: {:?}; length={}; content-encoding={}",
+                error.classify(),
+                body.len(),
+                content_encoding.as_deref().unwrap_or("<none>")
             )
         })?;
         if envelope.code != 0 {
             return Err(format!(
                 "Bilibili playurl failed with code {}: {}",
-                envelope.code, if auth_cookie.is_some() { "request rejected" } else { &envelope.message }
+                envelope.code,
+                if auth_cookie.is_some() {
+                    "request rejected"
+                } else {
+                    &envelope.message
+                }
             ));
         }
         Ok(envelope)
-    }.await;
+    }
+    .await;
     parsed.map_err(WbiAttemptError::Fatal)
 }
 
@@ -1379,7 +1403,7 @@ fn select_audio_tracks(
     if !choices.is_empty() {
         let tracks = tracks
             .iter()
-            .map(|track| (track.id, track.bandwidth.and_then(kbps)))
+            .map(|track| (track.id, track.bandwidth.as_u64().and_then(kbps)))
             .collect();
         return Ok((choices, tracks));
     }
@@ -1479,7 +1503,7 @@ async fn probe_media_url(
             .unwrap_or_else(|| "<none>".to_owned()),
     );
     let status = response.status();
-    if video && status.as_u16() == 412 {
+    if status.as_u16() == 412 {
         return Err(PLAYURL_RESTRICTED.into());
     }
     if status.as_u16() != 200 && status.as_u16() != 206 {
@@ -1489,39 +1513,41 @@ async fn probe_media_url(
     }
     // 部分线路忽略 Range 并返回整个视频，只取探测所需的前缀。
     let mut bytes = Vec::new();
-    while bytes.len() < 4096 {
+    while bytes.len() < AUDIO_PROBE_BYTES {
         let Some(chunk) = response.chunk().await.map_err(|error| {
             format!("failed to read audio probe bytes: {}", error.without_url())
         })?
         else {
             break;
         };
-        bytes.extend_from_slice(&chunk[..chunk.len().min(4096 - bytes.len())]);
+        bytes.extend_from_slice(&chunk[..chunk.len().min(AUDIO_PROBE_BYTES - bytes.len())]);
     }
-    if let Ok(value) = serde_json::from_slice(&bytes) {
-        if restricted_response(&value) {
-            return Err(PLAYURL_RESTRICTED.into());
-        }
-        return Err("audio URL probe returned JSON".into());
-    }
-    if bytes.trim_ascii_start().starts_with(b"<") {
-        return Err("audio URL probe returned HTML".into());
-    }
+    validate_audio_prefix(&bytes)?;
     #[cfg(debug_assertions)]
     eprintln!("[stream-diag] probe host={} HTTP={} elapsed_ms={} bytes={} Content-Length={} Content-Range={}", stream_diag_host(audio_url), status.as_u16(), started.elapsed().as_millis(), bytes.len(), content_length, content_range);
-    if bytes.is_empty() {
-        #[cfg(debug_assertions)]
-        eprintln!(
-            "[stream-diag] probe host={} elapsed_ms={} error=audio URL probe returned zero bytes",
-            stream_diag_host(audio_url),
-            started.elapsed().as_millis()
-        );
-        return Err("audio URL probe returned zero bytes".to_owned());
-    }
     Ok(ProbeResult {
         status: status.as_u16(),
         head: bytes[..bytes.len().min(16)].to_vec(),
     })
+}
+
+pub(crate) fn validate_audio_prefix(bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Err("audio URL probe returned zero bytes".into());
+    }
+    match serde_json::from_slice(bytes) {
+        Ok(value) if restricted_response(&value) => return Err(PLAYURL_RESTRICTED.into()),
+        Ok(_) => return Err("audio URL probe returned JSON".into()),
+        // 错误页的 JSON 可能比探测前缀更长。
+        Err(error) if bytes.len() == AUDIO_PROBE_BYTES && error.is_eof() => {
+            return Err("audio URL probe returned JSON".into());
+        }
+        Err(_) => {}
+    }
+    if bytes.trim_ascii_start().starts_with(b"<") {
+        return Err("audio URL probe returned HTML".into());
+    }
+    Ok(())
 }
 
 fn parse_set_cookie(value: &str) -> Option<(String, String)> {
@@ -1531,21 +1557,6 @@ fn parse_set_cookie(value: &str) -> Option<(String, String)> {
         return None;
     }
     Some((name.to_owned(), value.to_owned()))
-}
-
-fn first_bytes_hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .take(32)
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn first_text_lossy(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(&bytes[..bytes.len().min(120)])
-        .replace('\n', "\\n")
-        .replace('\r', "\\r")
 }
 
 fn normalize_url(value: &str) -> String {
@@ -1754,7 +1765,7 @@ struct AudioStream {
     #[serde(default)]
     codecs: Option<String>,
     #[serde(default)]
-    bandwidth: Option<u64>,
+    bandwidth: serde_json::Value,
     #[serde(default, rename = "mimeType")]
     mime_type_camel: Option<String>,
     #[serde(default, rename = "mime_type")]
@@ -1809,6 +1820,26 @@ mod tests {
         ] {
             let data: PlayurlData = serde_json::from_value(json!({"volume":volume})).unwrap();
             assert_eq!(measured_lufs(&data.volume), expected);
+        }
+    }
+
+    #[test]
+    fn invalid_optional_bitrate_does_not_discard_playable_audio() {
+        for bad in [serde_json::json!(-1), serde_json::json!("640000")] {
+            let data: PlayurlData = serde_json::from_value(serde_json::json!({"dash":{
+                "audio":[{"id":30280,"baseUrl":"aac","bandwidth":319000}],
+                "dolby":{"audio":[{"id":30250,"baseUrl":"dolby","codecs":"ec-3","bandwidth":bad}]}
+            }}))
+            .unwrap();
+            let (choices, tracks) = super::select_audio_tracks(
+                Some(&data),
+                AudioQuality::Highest,
+                true,
+                Default::default(),
+            )
+            .unwrap();
+            assert_eq!(choices[0].id, 30280);
+            assert_eq!(tracks, [(30250, None), (30280, Some(319))]);
         }
     }
 
@@ -2232,7 +2263,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn guest_non_wbi_decode_errors_keep_original_text_and_url() {
+    async fn guest_decode_errors_keep_view_reason_but_omit_playurl_body() {
         use reqwest::ResponseBuilderExt;
         for endpoint in ["view", "playurl"] {
             for body in [
@@ -2253,10 +2284,7 @@ mod tests {
                     let error = response.json::<super::ViewEnvelope>().await.err().unwrap();
                     format!("invalid Bilibili view response: {error}")
                 } else {
-                    let error = serde_json::from_slice::<super::PlayurlEnvelope>(text.as_bytes())
-                        .err()
-                        .unwrap();
-                    format!("invalid Bilibili playurl response: {error}; content-encoding=<none>; first-bytes-hex={}; first-text={}", super::first_bytes_hex(text.as_bytes()), super::first_text_lossy(text.as_bytes()))
+                    format!("invalid Bilibili playurl response: Data; length={}; content-encoding=<none>", text.len())
                 };
                 assert_eq!(result, Err(expected));
                 assert_eq!((urls.len(), refreshes), (1, 0));
@@ -2357,7 +2385,7 @@ mod tests {
             backup_url_camel: vec![],
             backup_url_snake: vec![],
             codecs: Some("mp4a.40.2".to_owned()),
-            bandwidth: None,
+            bandwidth: Default::default(),
             mime_type_camel: Some("audio/mp4".to_owned()),
             mime_type_snake: None,
         };
@@ -2368,7 +2396,7 @@ mod tests {
             backup_url_camel: vec![],
             backup_url_snake: vec![],
             codecs: Some("mp4a.40.2".to_owned()),
-            bandwidth: None,
+            bandwidth: Default::default(),
             mime_type_camel: Some("audio/mp4".to_owned()),
             mime_type_snake: None,
         };
@@ -2490,10 +2518,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn audio_http_412_stops_before_switching_tracks() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = axum::Router::new()
+            .route(
+                "/blocked",
+                axum::routing::get(|| async { axum::http::StatusCode::PRECONDITION_FAILED }),
+            )
+            .route("/aac", axum::routing::get(|| async { "audio" }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut flac = audio_stream(vec![&format!("{base}/blocked")]);
+        flac.id = 30251;
+        let aac = audio_stream(vec![&format!("{base}/aac")]);
+        let result =
+            super::first_working_track(&super::build_client().unwrap(), &[&flac, &aac]).await;
+        server.abort();
+        assert_eq!(result.err().as_deref(), Some(super::PLAYURL_RESTRICTED));
+    }
+
+    #[tokio::test]
     async fn audit_audio_probe_rejects_challenge_body() {
         let body = br#"{"code":-352}"#;
         let result = audit_audio_probe(body, body.len()).await;
         assert_eq!(result.err().as_deref(), Some(super::PLAYURL_RESTRICTED));
+    }
+
+    #[tokio::test]
+    async fn audio_probe_rejects_json_larger_than_the_probe() {
+        let body = serde_json::json!({"message":"x".repeat(5000)}).to_string();
+        assert!(audit_audio_probe(body.as_bytes(), body.len())
+            .await
+            .is_err());
     }
 
     #[tokio::test]
@@ -2715,7 +2771,7 @@ mod tests {
             backup_url_camel: iter.map(str::to_owned).collect(),
             backup_url_snake: vec![],
             codecs: Some("mp4a.40.2".to_owned()),
-            bandwidth: None,
+            bandwidth: Default::default(),
             mime_type_camel: Some("audio/mp4".to_owned()),
             mime_type_snake: None,
         }
