@@ -1584,7 +1584,8 @@ mod backup_tests {
         });
         read_rx.recv().unwrap();
         let (second, attempted, done) = concurrent_writer(root.clone(), || {
-            super::super::unavailable::purge_unavailable_tracks().map(|_| ())
+            super::super::unavailable::purge_unavailable_tracks(vec!["BV1GF4X6MEb1".into()])
+                .map(|_| ())
         });
         attempted.recv().unwrap();
         let blocked = wait_for_blocked_writer(&done);

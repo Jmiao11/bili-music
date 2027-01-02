@@ -413,8 +413,8 @@ test("controls real DOM playlist toolbar dispatches unchanged library sessions",
 
 test("deleting a saved API Key requires confirmation and returns from AI to discovery", async t => {
   const h = await controlsSettingsFixture(); t.after(h.dispose);
-  let hasKey = true, approved = false, confirms = 0;
-  h.window.confirm = () => { confirms++; return approved; };
+  let hasKey = true, nativeConfirms = 0;
+  h.window.confirm = () => { nativeConfirms++; return false; };
   h.reply(async (cmd,args) => {
     if (cmd === "delete_ai_key") hasKey=false;
     if (cmd === "get_ai_config" || cmd === "delete_ai_key") return {...await settingsReply("get_ai_config") as object, hasKey};
@@ -424,10 +424,13 @@ test("deleting a saved API Key requires confirmation and returns from AI to disc
   await h.fire(h.doc.querySelector(".home-ai-open")!, "click");
   await h.open();
   await h.fire(h.node("delete-ai-key-button"), "click");
+  assert.equal(h.node("library-modal-title").textContent, "删除 API Key");
+  await h.fire(h.doc.querySelector("#library-modal-body .library-modal-actions button")!, "click");
   assert.equal(h.calls.filter(c=>c.command==="delete_ai_key").length,0);
-  approved = true;
   await h.fire(h.node("delete-ai-key-button"), "click");
-  assert.equal(confirms,2);
+  assert.equal(h.node("library-modal-title").textContent, "删除 API Key");
+  await h.fire(h.doc.querySelector("#library-modal-body [data-library-primary]")!, "click");
+  assert.equal(nativeConfirms, 0);
   assert.equal(h.calls.filter(c=>c.command==="delete_ai_key").length,1);
   assert.equal(h.doc.querySelector(".home-feed-detail, .home-ai, #delete-ai-key-button"),null);
   assert.ok(h.doc.querySelector(".home-discovery"));

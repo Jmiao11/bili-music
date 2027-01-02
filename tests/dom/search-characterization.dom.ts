@@ -6,6 +6,24 @@ import { fixture as realFixture, deferred, responses } from "./tracks-fixture.ts
 import { nextDomEventTurn } from "./event-turn.ts";
 const track = (index: number) => ({ bvid: "BV" + String(index).padStart(10, "0"), title: "曲目" + index, uploader: "作者", thumbnailUrl: "", durationSeconds: 60, playCount: 1, pubdate: 1 });
 const batch = (start = 1) => Array.from({ length: 20 }, (_, i) => track(start + i));
+
+test("首屏受限到期仍提示手动重试，补搜失败可见，真正空结果才显示无匹配", async t => {
+  const h = await realFixture(); t.after(h.dispose);
+  const actions = h.store.actions.search;
+  h.reply(async () => { throw "SEARCH_TEMPORARILY_RESTRICTED:1"; });
+  await actions.runSearch({ userKeyword: "受限" });
+  await h.advance(1001); actions.syncSharedCooldown();
+  const panel = h.doc.querySelector(".search-results-panel")!;
+  assert.match(panel.querySelector("#search-alert")?.textContent ?? "", /手动重试/);
+  assert.doesNotMatch(panel.textContent, /没有找到相关/);
+  h.reply(async (_, args) => { if (args.account) throw "ACCOUNT_SEARCH_LOGIN_REQUIRED"; return []; });
+  await actions.runSearch({ userKeyword: "补搜", loggedIn: true });
+  assert.match(panel.querySelector("#search-alert")?.textContent ?? "", /请重新登录/);
+  assert.doesNotMatch(panel.textContent, /没有找到相关/);
+  await actions.runSearch({ userKeyword: "空" });
+  assert.equal(panel.querySelector("#search-alert"), null);
+  assert.match(panel.textContent, /没有找到相关/);
+});
 type Snapshot = { results: ReturnType<typeof track>[]; requestVersion: number; page: number; isLoadingMore: boolean; hasMore: boolean; tids: number; sortMode: string; rerank: boolean; userKeyword: string; requestKeyword: string };
 
 type FixtureNode = HTMLElement & { readonly children: HTMLCollectionOf<FixtureNode>; fire(type: string, detail?: unknown): Promise<void> };

@@ -68,6 +68,23 @@ test("settings shortcut actions isolate conflicts retain bindings and recording 
   h.reply(async () => ({})); await h.actions.saveShortcut("next", "Ctrl+N"); assert.equal(h.read().shortcutBindings.next, "Ctrl+N");
 });
 
+test("快捷键连录按最新保存结果检查冲突，不覆盖前一项", async () => {
+  const h = fixture(), pending = gate();
+  h.reply(async () => pending.promise);
+  const first = h.actions.saveShortcut("previous", "Ctrl+P");
+  const second = h.actions.saveShortcut("next", "Ctrl+N");
+  const conflict = h.actions.saveShortcut("playPause", "Ctrl+P");
+  await Promise.resolve();
+  assert.equal(h.calls.length, 1);
+  pending.resolve(null);
+  await Promise.all([first, second, conflict]);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.read().shortcutBindings.previous, "Ctrl+P");
+  assert.equal(h.read().shortcutBindings.next, "Ctrl+N");
+  assert.equal(h.read().shortcutBindings.playPause, null);
+  assert.match(h.read().view.notice!.text, /上一曲/);
+});
+
 test("settings AI save and connection tests serialize every snapshot without temporary secrets", async () => {
   const h = fixture(), secret = "state6-synthetic-api-key-private", second = "state6-replaced-api-key-private", serialized: string[] = [];
   const capture = () => { const json = JSON.stringify(h.store.getState()); serialized.push(json); assert.equal(json.includes(secret), false); assert.equal(json.includes(second), false); }; capture(); h.store.subscribe(capture);
@@ -75,19 +92,25 @@ test("settings AI save and connection tests serialize every snapshot without tem
   // ai.rs:182-191,878-886: set_ai_config returns a view with a four-bullet suffix hint.
   // Deliberately taint connection messages/exceptions below to prove argument-secret redaction.
   h.reply(async command => command === "test_ai_connection" ? { ok: true, message: secret } : { hasKey: true, keyHint: "••••" + [...second].slice(-4).join("") }); let eventBusy: boolean | null = null;
-  await h.actions.saveAi(input, () => ({ ...input, apiKey: second }), () => { eventBusy = h.read().view.ai.saveDisabled; }); assert.equal(eventBusy, true); assert.equal(h.read().view.ai.clearKeyVersion, 1); assert.equal(h.read().ai.hasKey, true); assert.equal(h.read().view.ai.saveDisabled, false);
-  assert.equal((h.calls.at(-1)!.args as { apiKey: string }).apiKey, second);
+  await h.actions.saveAi(input, () => ({ ...input }), () => { eventBusy = h.read().view.ai.saveDisabled; }); assert.equal(eventBusy, true); assert.equal(h.read().view.ai.clearKeyVersion, 1); assert.equal(h.read().ai.hasKey, true); assert.equal(h.read().view.ai.saveDisabled, false);
+  assert.equal((h.calls.at(-1)!.args as { apiKey: string }).apiKey, secret);
   h.reply(async () => ({ ok: false, message: secret })); await h.actions.saveAi(input); await h.actions.testAi(input); assert.match(h.read().view.ai.text!, /已隐藏/); assert.equal(h.read().view.ai.clearKeyVersion, 1);
   h.reply(async () => { throw Error(secret); }); await h.actions.saveAi(input); await h.actions.testAi(input); assert.equal(h.read().ai.request, "idle"); assert.deepEqual(h.reports, []);
   h.reply(async () => ({ ok: true, message: "正常" })); await h.actions.testAi(input); assert.equal(h.read().view.ai.text, "AI 连接正常。"); assert.equal(serialized.length, 19); assert.deepEqual(h.reports, []);
 });
 
-test("settings AI save rereads input after connection succeeds without retaining either key", async () => {
+for (const field of ["apiFormat", "baseUrl", "model", "apiKey"] as const) test("AI 验证期间修改 " + field + " 后不保存也不清空草稿", async () => {
   const h = fixture(), pending = gate(), secret = "state6-initial-private-key", later = "state6-later-private-key";
   const snapshots: string[] = []; h.store.subscribe(state => snapshots.push(JSON.stringify(state)));
   h.reply(async command => command === "test_ai_connection" ? pending.promise : { hasKey: true });
-  const saving = h.actions.saveAi({ apiFormat: "openai-chat-completions", baseUrl: "old", model: "old", apiKey: secret }, () => ({ apiFormat: "anthropic-messages", baseUrl: "new", model: "new", apiKey: later }));
-  assert.equal(h.read().ai.request, "saving"); pending.resolve({ ok: true }); await saving; assert.deepEqual(h.calls.at(-1)!.args, { apiFormat: "anthropic-messages", baseUrl: "new", model: "new", apiKey: later });
+  const input = { apiFormat: "openai-chat-completions", baseUrl: "https://first.test", model: "old", apiKey: secret };
+  const next = { apiFormat: "anthropic-messages", baseUrl: "https://second.test", model: "new", apiKey: later };
+  const saving = h.actions.saveAi(input, () => ({ ...input, [field]: next[field] }));
+  assert.equal(h.read().ai.request, "saving"); pending.resolve({ ok: true }); await saving;
+  assert.deepEqual(h.calls.map(c => c.command), ["test_ai_connection"]);
+  assert.equal(h.read().view.ai.clearKeyVersion, 0);
+  assert.equal(h.read().view.ai.text, "验证期间内容有改动，没有保存，请重新保存");
+  assert.equal(h.read().view.ai.saveDisabled, false);
   for (const json of snapshots) { assert.equal(json.includes(secret), false); assert.equal(json.includes(later), false); }
 });
 
@@ -101,6 +124,7 @@ test("AI 保存验证期间更换域名，旧 Key 不能随最新表单保存", 
   pending.resolve({ ok: true });
   await saving;
   assert.deepEqual(h.calls.map(call => call.command), ["get_ai_config", "test_ai_connection"]);
+  assert.match(h.read().view.ai.text!, /验证期间内容有改动，没有保存，请重新保存/);
   assert.match(h.read().view.ai.text!, /重新填写 API Key/);
   assert.equal(h.read().view.ai.saveDisabled, false);
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fixture, responses, track, deferred } from "./tracks-fixture.ts";
 import { nextDomEventTurn } from "./event-turn.ts";
+import { openSelect, selectKey, settingsReply } from "./controls-settings-fixture.ts";
 import { libraryQueueEntries } from "../../ui/features/playback/playback-queue-state.ts";
 import { collection, collectionEntry } from "../helpers/collections.ts";
 
@@ -12,6 +13,28 @@ async function setup() {
   const open = async () => { await click(node("queue-position")); h.raf(); await nextDomEventTurn(); };
   return {...h,node,click,open};
 }
+
+test("队列打开时 Esc 先收起即时搜索、设置下拉和设置页", async t => {
+  const h = await setup(); t.after(h.dispose);
+  h.reply(settingsReply); h.initializeDiscoveryHeader();
+  h.store.actions.playbackQueue.replaceQueue([track(1)]);
+  h.store.actions.playbackQueue.selectIndex(0, false, null);
+  await h.open();
+  const input = h.node("header-search-input");
+  input.focus(); await nextDomEventTurn();
+  assert.ok(h.store.getState().header.open);
+  await h.fire(input, "keydown", { key: "Escape" });
+  assert.equal(h.store.getState().header.open, false);
+  await h.click(h.node("open-settings-button")); h.raf(); await h.microtasks();
+  await h.click(h.node("settings-tab-playback"));
+  const trigger = h.node<HTMLButtonElement>("audio-quality-select");
+  await selectKey(h, await openSelect(h, trigger), "Escape");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(h.store.getState().settings.session.panelOpen, true);
+  await h.fire(trigger, "keydown", { key: "Escape" });
+  assert.equal(h.store.getState().settings.session.panelOpen, false);
+  assert.equal(h.node("queue-position").getAttribute("aria-expanded"), "true");
+});
 
 test("queue drawer phases focus three close paths modal Esc and listener pairing", async t => {
   const h=await setup();t.after(h.dispose);

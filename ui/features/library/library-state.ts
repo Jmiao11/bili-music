@@ -1,3 +1,4 @@
+import type { SettingsSnapshot } from "../settings/settings-state.ts";
 import type { AccountSnapshot } from "../account/account-state.ts";
 import { accountMid } from "../account/account-state.ts";
 import type { DeepReadonly } from "../../store/state-store.ts";
@@ -45,7 +46,7 @@ function linkPaused(source: DeepReadonly<CommandContract.LinkedSource>, mid: num
   return (source.isPrivate || source.kind === "bili-toview") && (!mid || source.accountMid !== mid);
 }
 
-function createLibraryActions(read: () => LibrarySnapshot, commit: (next: LibrarySnapshot, disabledResult?: { bvid: string; error: string | null }) => void, adapter: LibraryAdapter, readAccount?: () => AccountSnapshot) {
+function createLibraryActions(read: () => LibrarySnapshot, commit: (next: LibrarySnapshot, disabledResult?: { bvid: string; error: string | null }) => void, adapter: LibraryAdapter, readAccount?: () => AccountSnapshot, readSettingsSession?: () => SettingsSnapshot["session"]) {
   const update = (fields: Partial<LibrarySnapshot>, view: Partial<LibrarySnapshot["view"]> = {}) => {
     if (fields.favorites) { const favorites = fields.favorites.map(normalizeLibraryEntry); fields = { ...fields, favorites, favoriteBvids: libraryVideoBvids(favorites) }; }
     if (fields.playlists) fields = { ...fields, playlists: fields.playlists.map(p => ({ ...p, items: p.items.map(normalizeLibraryEntry) })) };
@@ -63,7 +64,7 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
   function open(kind: ModalKind, title: string, subtitle: string, data: LibrarySnapshot["session"]["data"] = {}): void { update({ session: openedSession(kind, title, subtitle, data) }); }
   const finishedSession = () => ({ ...read().session, open: false, busy: false, version: read().session.version + 1 });
   function finish(fields: Partial<LibrarySnapshot>, view: Partial<LibrarySnapshot["view"]> = {}): void { update({ ...fields, session: finishedSession() }, { ...refreshFields(), ...view }); }
-  function close(): void { modal({ open: false, version: read().session.version + 1 }); }
+  function close(): void { update({ session: finishedSession() }); }
   function validateName(name: string, { excludeId = "" }: { excludeId?: string } = {}): { ok: false; message: string } | { ok: true; name: string } {
     const normalized = name.trim();
     if (!normalized) return { ok: false, message: "歌单名不能为空。" };
@@ -274,9 +275,14 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
       return;
     }
     modal({ busy: true, status: "正在删除…" });
-    try { const playlists = await adapter.invoke("delete_playlist", { id: p.id }); finish({ playlists, selectedPlaylistId: playlists[0]?.id ?? "" }, p.id === read().selectedPlaylistId ? { playlistDetail: false } : {}); }
-    catch (error) { modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `删除失败：${error}` }); }
-    finally { if (read().session.busy && (read().session.version === version || !read().session.open)) modal({ busy: false }); }
+    try {
+      const playlists = await adapter.invoke("delete_playlist", { id: p.id });
+      const view = p.id === read().selectedPlaylistId ? { playlistDetail: false } : {};
+      if (read().session.version === version) finish({ playlists }, view);
+      else update({ playlists }, { ...refreshFields("playlists"), ...view });
+    } catch (error) {
+      if (read().session.version === version) modal({ busy: false, status: `删除失败：${error}` });
+    }
   }
   function showChoose(video: CommandContract.TrackSnapshotInput | null): void {
     const track = video ? snapshotForLibrary(video) : null;
@@ -333,8 +339,8 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
       if (read().session.version === version) finish({ ...(latest ? { playlists: latest } : {}), selectedPlaylistId: playlist.id }, { playbackStatus: message });
       else if (latest) update({ playlists: latest }, { ...refreshFields(), playbackStatus: message });
     } catch (error) {
-      if (latest) update({ playlists: latest });
-      modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `加入歌单失败：${error}` });
+      if (latest) update({ playlists: latest }, refreshFields("playlists"));
+      if (read().session.version === version) modal({ busy: false, status: `加入歌单失败：${error}` });
     }
   }
   async function addTrack(playlist: LibrarySnapshot["playlists"][number], track: CommandContract.TrackSnapshotInput, playlists?: LibrarySnapshot["playlists"], version = read().session.version): Promise<void> {
@@ -491,9 +497,15 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     finally { if (read().session.busy && (active() || read().session.version === version + 1 && !read().session.open)) modal({ busy: false }); }
   }
   async function showPurge(): Promise<void> {
+    const version = read().session.version, page = readSettingsSession?.();
+    const current = () => version === read().session.version && page === readSettingsSession?.();
     update({}, { purgeBusy: true }); let unavailable;
     try { unavailable = await adapter.invoke("list_unavailable_tracks"); }
-    catch (error) { update({}, { purgeBusy: false, purgeStatus: { text: `读取失效曲目失败：${error}`, kind: "error" } }); return; }
+    catch (error) {
+      update({}, { purgeBusy: false, ...(current() && { purgeStatus: { text: `读取失效曲目失败：${error}`, kind: "error" } }) });
+      return;
+    }
+    if (!current()) return update({}, { purgeBusy: false });
     update({ session: openedSession("purge", "清理失效曲目", "以下歌曲已无法播放，确认后会从收藏和所有歌单中移除。", { unavailable }) }, { purgeBusy: false });
   }
   async function toggleCollectionFavorite(collection: DeepReadonly<CommandContract.LibraryCollection>): Promise<void> {
@@ -550,9 +562,18 @@ function createLibraryActions(read: () => LibrarySnapshot, commit: (next: Librar
     return true;
   }
   async function submitPurge(onDisabledPages: Parameters<typeof load>[0] = () => {}): Promise<void> {
-    const version = read().session.version; modal({ busy: true, status: "正在清理…" });
-    try { const result = await adapter.invoke("purge_unavailable_tracks"); const fields = await readLibrary(onDisabledPages); update({ ...fields, session: finishedSession() }, { ...refreshFields(), purgeStatus: { text: `已清理 ${result.clearedMarks} 首失效曲目。`, kind: "success" } }); }
-    catch (error) { modal({ ...(read().session.version === version || !read().session.open ? { busy: false } : {}), status: `清理失效曲目失败：${error}` }); }
+    const { version, data } = read().session;
+    if (!data.unavailable) return;
+    const bvids = data.unavailable.map(item => item.bvid);
+    modal({ busy: true, status: "正在清理…" });
+    try {
+      const result = await adapter.invoke("purge_unavailable_tracks", { bvids });
+      const fields = await readLibrary(onDisabledPages);
+      if (read().session.version === version) finish(fields, { purgeStatus: { text: `已清理 ${result.clearedMarks} 首失效曲目。`, kind: "success" } });
+      else update(fields, refreshFields());
+    } catch (error) {
+      if (read().session.version === version) modal({ busy: false, status: `清理失效曲目失败：${error}` });
+    }
   }
   function startDrag(kind: LibraryDragKind, index: number, playlistId?: string): boolean {
     if (read().drags[kind].saving) return false;

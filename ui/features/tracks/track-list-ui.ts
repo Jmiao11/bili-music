@@ -14,6 +14,7 @@ import type { BatchLibraryItem, BatchRemoveItem } from "../library/library-state
 import { createTrackActivationSession, observeTrackRow, suspendTrackRowLookup, unobserveTrackRow } from "../pages/video-pages.ts";
 import { libraryEntryMatch, libraryFilterTerms, libraryTitleParts, matchesLibraryTerms } from "../library/library-entry.ts";
 import { appendVideosToQueue, playListItem, playSearchResult, queueVideoNext } from "../playback/playback-core.ts";
+import { setPlaybackStatus } from "../playback/playback-messages.ts";
 import { libraryQueueEntries } from "../playback/playback-queue-state.ts";
 import { playCollectionItem, openLibraryCollection } from "../collections/collection-controller.ts";
 import { pageCallbacks } from "../../app/root-controls.ts";
@@ -116,11 +117,10 @@ function selectedItemsForScope(scope: string): { batchLibrary: BatchLibraryItem[
   const projection = scopeProjections.get(scope);
   const sel = readTrackSelection(scope);
   const batchLibrary: BatchLibraryItem[] = [];
-  const queueEntries: Entry[] = [];
-  const rawVideos: Readonly<CommandContract.TrackSnapshotInput>[] = [];
+  const queueItems: ReturnType<typeof libraryQueueEntries> = [];
   const removeItems: BatchRemoveItem[] = [];
   let playlistId = "";
-  if (!projection || !sel.keys.size) return { batchLibrary, queueItems: [], removeItems, playlistId };
+  if (!projection || !sel.keys.size) return { batchLibrary, queueItems, removeItems, playlistId };
   for (const key of projection.visibleKeys) {
     if (!sel.keys.has(key)) continue;
     const info = projection.rowsByKey.get(key);
@@ -128,17 +128,14 @@ function selectedItemsForScope(scope: string): { batchLibrary: BatchLibraryItem[
     if (!playlistId && info.playlistId) playlistId = info.playlistId;
     if (info.entry?.kind === "collection") {
       batchLibrary.push({ kind: "collection", collection: info.entry });
-      queueEntries.push(info.entry);
+      queueItems.push(libraryQueueEntries([info.entry])[0]);
       removeItems.push({ kind: "collection", entryId: info.entry.entryId });
     } else {
       batchLibrary.push({ kind: "video", track: info.video });
-      rawVideos.push(info.video);
+      queueItems.push(info.video);
       removeItems.push({ kind: "video", bvid: info.video.bvid });
     }
   }
-  const queueItems = queueEntries.length
-    ? [...libraryQueueEntries(queueEntries), ...rawVideos]
-    : [...rawVideos];
   return { batchLibrary, queueItems, removeItems, playlistId };
 }
 
@@ -175,8 +172,10 @@ function buildBatchActions(scope: string): BatchBarModel | null {
         const { removeItems, playlistId } = selectedItemsForScope(scope);
         const targetId = playlistId || scope.slice("playlist:".length);
         if (targetId && removeItems.length) {
-          clearTrackSelection();
-          void batchRemovePlaylistEntries(targetId, removeItems);
+          confirmLinkedRemoval(targetId, `选中的 ${removeItems.length} 项`, () => {
+            clearTrackSelection();
+            void batchRemovePlaylistEntries(targetId, removeItems);
+          });
         }
       },
     } : {}),
@@ -342,7 +341,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
           onQueueNext: () => queueVideoNext(rowCollection ? libraryQueueEntries([rowCollection])[0] : targetSession.video),
           onFavorite: () => { void (rowCollection ? toggleFavoriteCollection(rowCollection) : toggleFavorite(targetSession.video)); },
           onAddToPlaylist: () => rowCollection ? choosePlaylistAndAddCollection(rowCollection) : choosePlaylistAndAdd(targetSession.video),
-          onRemoveFromPlaylist: targetSession.playlistId ? () => { void (rowCollection ? removeCollectionFromPlaylist(targetSession.playlistId, rowCollection.entryId) : removeTrackFromPlaylist(targetSession.playlistId, targetSession.video.bvid)); } : undefined,
+          onRemoveFromPlaylist: targetSession.playlistId ? targetSession.callbacks.onRemove : undefined,
           onRemoveFromHistory: targetSession.scope === "recent" ? () => { void deletePlays([bvid]); } : undefined,
           onOpenPages: rowCollection ? undefined : () => { if (targetSession.button) targetSession.activation?.badge(targetSession.button); },
           onOpenCollection: rowCollection ? () => openLibraryCollection(rowCollection, targetSession.playlistId || null) : undefined,
@@ -356,6 +355,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
         item: null, button: null, badge: null, activation: null, entry, video,
         longPressTimer: null, longPressOrigin: null, suppressClick: false,
         play: selection => {
+          if (!projection.rowsByKey.has(key)) return setPlaybackStatus("列表已更新，请重新选择歌曲。");
           if (current.openCollection && current.entry?.kind === "collection") openLibraryCollection(current.entry, current.playlistId || null);
           else projection.play(current.index, selection);
         },
@@ -435,12 +435,16 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
           onFavorite: () => { void (current.entry?.kind === "collection" ? toggleFavoriteCollection(current.entry) : toggleFavorite(current.video)); },
           onAdd: () => current.entry?.kind === "collection" ? choosePlaylistAndAddCollection(current.entry) : choosePlaylistAndAdd(current.video),
           onSwipe: () => {
-            const { entry, video, playlistId } = current;
-            if (current.scope === "recent") void deletePlays([video.bvid]);
-            else if (!playlistId) current.model?.onFavorite();
-            else confirmLinkedRemoval(playlistId, displaySongTitle(songTitle(video)), () => { void (entry?.kind === "collection" ? removeCollectionFromPlaylist(playlistId, entry.entryId) : removeTrackFromPlaylist(playlistId, video.bvid)); });
+            if (current.scope === "recent") void deletePlays([current.video.bvid]);
+            else if (!current.playlistId) current.model?.onFavorite();
+            else current.callbacks.onRemove?.();
           },
-          onRemove: () => { void (current.entry?.kind === "collection" ? removeCollectionFromPlaylist(current.playlistId, current.entry.entryId) : removeTrackFromPlaylist(current.playlistId, current.video.bvid)); },
+          onRemove: () => {
+            const { entry, video, playlistId } = current;
+            confirmLinkedRemoval(playlistId, displaySongTitle(songTitle(video)), () => {
+              void (entry?.kind === "collection" ? removeCollectionFromPlaylist(playlistId, entry.entryId) : removeTrackFromPlaylist(playlistId, video.bvid));
+            });
+          },
           onCapture: event => current.drag?.capture(event),
           onDragStart: event => current.drag?.start(event, current.index, key),
           onDragOver: event => current.drag?.over(event, current.index, key),
@@ -518,6 +522,8 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
   }
   projection.rows = rows;
   projection.visibleKeys = visibleKeys;
+  // 虚拟窗口外的行可能从未挂载，不能只靠卸载回调释放。
+  for (const key of projection.sessions.keys()) if (!rowsByKey.has(key)) projection.sessions.delete(key);
   projection.rowsByKey = rowsByKey;
   const isFilteredTarget = target.endsWith("Filtered");
   const isActiveTargetForScope = !filterable || (isFilteredTarget ? Boolean(filter.terms.length) : !filter.terms.length);

@@ -44,6 +44,7 @@ const linked: CommandContract.LinkedSource = {
   linkedAt: now - 30 * DAY, lastRefreshedAt: now - HOUR, sourceTracks: { [mixed[7].entryId]: "removed" }, trackDecisions: {},
 };
 
+let unavailable = empty ? [] : [{ bvid: bvid(9), reason: "该视频已被删除或设为私密", markedAt: now }];
 let favorites: CommandContract.LibraryEntry[] = empty ? [] : mixed.slice(0, many ? 400 : 22);
 let playlists: CommandContract.Playlist[] = empty ? [] : [
   { id: "p1", name: "夏夜驾驶", createdAt: String(now), items: mixed.slice(8, 24) },
@@ -130,8 +131,21 @@ const handlers: Handlers = {
   reorder_playlist_item: ({ id, fromIndex, toIndex }) => playlists = playlists.map(item => item.id === id ? { ...item, items: moved(item.items, fromIndex, toIndex) } : item), reorder_playlist: ({ fromIndex, toIndex }) => playlists = moved(playlists, fromIndex, toIndex),
   unlink_playlist: ({ playlistId }) => playlists = playlists.map(({ linkedSource, ...item }) => item.id === playlistId ? item : { ...item, ...(linkedSource ? { linkedSource } : {}) }),
   update_collection_entry: () => true, refresh_linked_playlist: async () => { await wait(800); throw new Error("预览里没有真的更新"); },
-  list_unavailable_tracks: () => empty ? [] : [{ bvid: bvid(9), reason: "该视频已被删除或设为私密", markedAt: now }] as unknown as CommandContract.UnavailableTrack[], list_disabled_pages: () => ({}), set_page_disabled: () => null, clear_disabled_pages: () => null,
-  mark_track_unavailable: () => null, clear_track_unavailable: () => null, purge_unavailable_tracks: () => ({ favoritesRemoved: 0, playlistsRemoved: 0 }) as unknown as CommandContract.PurgeResult,
+  list_unavailable_tracks: () => unavailable, list_disabled_pages: () => ({}), set_page_disabled: () => null, clear_disabled_pages: () => null,
+  mark_track_unavailable: () => null, clear_track_unavailable: () => null, purge_unavailable_tracks: ({ bvids }) => {
+    const confirmed = unavailable.filter(item => bvids.includes(item.bvid));
+    const keep = (entry: CommandContract.LibraryEntry) => !confirmed.some(item => same(entry, item.bvid));
+    const count = favorites.length;
+    favorites = favorites.filter(keep);
+    let removedPlaylistItems = 0;
+    for (const playlist of playlists) {
+      const before = playlist.items.length;
+      playlist.items = playlist.items.filter(keep);
+      removedPlaylistItems += before - playlist.items.length;
+    }
+    unavailable = unavailable.filter(item => !confirmed.includes(item));
+    return { removedFavorites: count - favorites.length, removedPlaylistItems, clearedMarks: confirmed.length };
+  },
   get_play_history: () => history, record_play: () => null, delete_play_history: ({ bvids }) => history = history.filter(item => !bvids.includes(item.bvid)),
   restore_play_history: ({ items }) => history = [...history, ...items].sort((a, b) => Number(b.lastPlayedAt) - Number(a.lastPlayedAt)),
   get_cached_video_pages: ({ bvids }) => Object.fromEntries(bvids.map(id => [id, { videos: pagesOf(indexOf(id)).length, cached_at: now, owner: { mid: 9 }, pages: pagesOf(indexOf(id)).map(page => ({ ...page, duration: page.durationSeconds })) }])) as unknown as Commands["get_cached_video_pages"]["result"],

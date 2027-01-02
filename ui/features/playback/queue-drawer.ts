@@ -77,11 +77,12 @@ function confirmClear(): void {
 }
 function keydown(event: KeyboardEvent): void {
   const modals = readShellStages();
-  const { playbackDisplay: display, video, danmaku, interactions } = readApplicationStore().getState();
+  const { playbackDisplay: display, video, danmaku, interactions, settings, header } = readApplicationStore().getState();
   if (isTouch() && (video.menu || danmaku.menu || interactions.dialog)) return;
   if ((!display.presentation.immersiveHidden && !isTouch()) || display.audioQualityMenu || readTrackContextMenu() || !modals.library.hidden || !modals.pages.hidden) return;
   if (stage.confirming && queueDrawerRefs.confirm) trapFocus(event, queueDrawerRefs.confirm);
   if (event.key !== "Escape") return;
+  if (!isTouch() && !stage.confirming && (settings.session.panelOpen || header.open || document.querySelector(".ds-listbox"))) return;
   event.preventDefault(); event.stopPropagation();
   if (stage.confirming) dismissClear();
   else if (readTrackSelection().scope === "queue" && readTrackSelection().keys.size) clearTrackSelection();
