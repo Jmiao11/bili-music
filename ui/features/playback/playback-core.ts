@@ -369,7 +369,16 @@ function refreshAfterMerge(): void {
   void getApplicationStore().actions.library.loadLibrary();
 }
 
-let pastedBvid = "";
+type PastedBv = { bvid: string; stage: "queued" | "sent" | "matched"; pagesOpened: boolean; collection: CommandContract.CollectionSummary | null };
+let pasted: PastedBv | null = null;
+
+function showPastedCollection() {
+  if (pasted?.stage !== "matched" || !pasted.collection) return;
+  const store = getApplicationStore(), { notice } = store.getState().playbackMessages;
+  if (!notice.visible || notice.kind !== "error") store.actions.collection.setPrompt(pasted.bvid, pasted.collection);
+  pasted.collection = null;
+}
+
 /** 播放服务的队列变了：换上它的队列和分 P，再走和电脑一样的换歌通知。 */
 function showRemotePlayback({ queue, pages, state }: CommandContract.RemotePlaybackSnapshot): void {
   getQueueActions().restoreQueue(queue);
@@ -382,15 +391,19 @@ function showRemotePlayback({ queue, pages, state }: CommandContract.RemotePlayb
   if (track.hasCurrent) {
     revealPlaybackBar();
     renderPlaybackTrack(track);
-    // 重新打开时声音还没加载，进度条先停在上次的位置。
-    if (!state.durationMs) getApplicationStore().actions.playbackDisplay.restoreProgress(state.positionMs / 1000, Math.max(track.durationSeconds, state.positionMs / 1000), formatDuration(track.durationSeconds));
-    else getApplicationStore().actions.playbackDisplay.setTrackDuration(formatDuration(track.durationSeconds));
+    if (state.durationMs) getApplicationStore().actions.playbackDisplay.setTrackDuration(formatDuration(track.durationSeconds));
   } else getApplicationStore().actions.playbackDisplay.clearRenderedPlayback();
   emitCurrentTrackChanged();
   // 歌词等分 P 编号确定了再找。
   if (track.hasCurrent && cid && announcedTrack !== `${track.bvid}:${cid}`) announceLyricTrack(track.bvid, cid);
-  if (pastedBvid && track.bvid.toLowerCase() !== pastedBvid.toLowerCase()) pastedBvid = "";
-  else if (pastedBvid && pages.length > 1) { pastedBvid = ""; openCurrentPagesModal(); }
+  if (pasted && track.bvid.toLowerCase() === pasted.bvid.toLowerCase()) {
+    pasted.stage = "matched";
+    showPastedCollection();
+    if (!pasted.pagesOpened && pages.length > 1) { pasted.pagesOpened = true; openCurrentPagesModal(); }
+  } else {
+    if (pasted?.stage !== "queued") pasted = null;
+    getApplicationStore().actions.collection.setPrompt("", null);
+  }
 }
 const remoteStatus: Partial<Record<CommandContract.RemotePlaybackPhase, string>> = { loading: "正在解析音频…", playing: "在线播放中。", idle: "" };
 function showRemotePhase(phase: CommandContract.RemotePlaybackPhase): void {
@@ -1401,17 +1414,24 @@ async function resumePendingPlayback() {
 }
 
 function playBvId(bvId: string) {
-  const queueIndex = getQueueSnapshot().queue.findIndex(
+  bvId = normalizeBvPrefix(bvId);
+  const find = (queue: CommandContract.RemoteQueue) => queue.queue.findIndex(
     (video) => !video.collection && video.bvid.toLowerCase() === bvId.toLowerCase(),
   );
+  const entries = [{ bvid: bvId, title: bvId, uploader: "", thumbnailUrl: "", durationSeconds: 0 }];
+  // 上一次换列表的快照可能还在路上，轮到这次播放时再查下标。
+  if (remote(queue => {
+    if (pasted?.bvid === bvId && pasted.stage === "queued") pasted.stage = "sent";
+    const index = find(queue);
+    return index >= 0 ? { kind: "playIndex", index }
+      : { kind: "playList", entries, source: "direct", searchVersion: null, playlistId: null, index: 0, startPage: null, recentPages: null };
+  })) return;
+  const queueIndex = find(getQueueSnapshot());
   if (queueIndex >= 0) {
     playQueueIndex(queueIndex);
     return;
   }
 
-  const entries = [{ bvid: bvId, title: bvId, uploader: "", thumbnailUrl: "", durationSeconds: 0 }];
-  // 安卓的队列在播放服务里，要把新列表交过去，只说播第几首它找不到。
-  if (remote({ kind: "playList", entries, source: "direct", searchVersion: null, playlistId: null, index: 0, startPage: null, recentPages: null })) return;
   setQueue(entries);
   playQueueIndex(0);
 }
@@ -1524,16 +1544,8 @@ function prepareQueueUndo(indexes: readonly number[]): (message: string) => void
   };
 }
 
-/** 安卓的队列在播放服务里，撤销也由它放回。 */
-function removeRemotely(command: CommandContract.RemotePlaybackCommand, indexes: readonly number[], message: string): boolean {
-  const before = getQueueSnapshot();
-  if (!remote(command)) return false;
-  if (indexes.length) offerUndo(message, () => { remote({ kind: "restore", before, indexes }); });
-  return true;
-}
-
 function clearPlaybackQueue(): void {
-  if (removeRemotely({ kind: "clear" }, getQueueSnapshot().queue.map((_, index) => index), "已清空播放队列")) return;
+  if (remote({ kind: "clear" }, "已清空播放队列")) return;
   const { queue } = getQueueSnapshot(), offer = queue.length ? prepareQueueUndo(queue.map((_, index) => index)) : null;
   getQueueActions().clearQueue();
   resetEditedPlaybackSelection();
@@ -1579,7 +1591,7 @@ function queueVideoNext(video: QueueInput): void {
   }
 
   const inserted = !remote({ kind: "insertNext", entry: video }) && getQueueActions().insertNextVideo(video);
-  if (state.currentIndex < 0) playQueueIndex(0, { recordCurrent: false });
+  if (inserted && state.currentIndex < 0) playQueueIndex(0, { recordCurrent: false });
   if (inserted) savePlaybackState();
   if (state.currentIndex < 0) return;
 
@@ -1607,7 +1619,7 @@ function removeQueueEntries(indexes: readonly number[]): void {
   const removed = [...new Set(indexes)].filter(index => queue[index]).sort((a, b) => a - b);
   if (!removed.length) return;
   const message = removed.length > 1 ? `已移出队列 ${removed.length} 首` : `已移出队列「${displaySongTitle(songTitle(queue[removed[0]]))}」`;
-  if (removeRemotely({ kind: "remove", indexes: removed }, removed, message)) return;
+  if (remote({ kind: "remove", indexes: removed }, message)) return;
   const offer = prepareQueueUndo(removed);
   // 最后再移出当前项，避免选到也要移出的后继或提前失去当前索引。
   for (const index of [...removed].reverse()) if (index !== currentIndex) getQueueActions().removeNonCurrentEntry(index);
@@ -1758,20 +1770,24 @@ function playPrevious() {
 function initPlaybackSearch() {
 installPageCallbacks({submit: async event => {
   event.preventDefault();
-  const query = readSearchDraft().trim();
+  let query = readSearchDraft().trim();
   if (!query) {
     return;
   }
 
   if (isBvId(query)) {
+    query = normalizeBvPrefix(query);
     getApplicationStore().actions.collection.setPrompt(query, null);
     if (isAndroid()) {
       resetSearchForBv();
-      pastedBvid = query;
+      const request: PastedBv = { bvid: query, stage: "queued", pagesOpened: false, collection: null };
+      pasted = request;
       playBvId(query);
       recognizeSearchBv(query);
       void invoke("get_video_meta", { bvid: query }).then(meta => {
-        if (currentPlayableTrack()?.bvid.toLowerCase() === query.toLowerCase()) getApplicationStore().actions.collection.setPrompt(query, meta.collection);
+        if (pasted !== request) return;
+        request.collection = meta.collection;
+        showPastedCollection();
       }).catch(() => {});
       return;
     }
@@ -1798,6 +1814,10 @@ installPageCallbacks({submit: async event => {
   await runSearch({ userKeyword: query, recordHistory: true });
   return;
 }});
+}
+
+function normalizeBvPrefix(bvid: string): string {
+  return bvid.replace(/^bv/i, "BV");
 }
 
 function initPastedBvPages() {
