@@ -173,12 +173,13 @@ function removedText(count: number, what: string, only: Removable, unit = "项")
 }
 /** 移除喜欢或歌单里的条目，成功后可以撤销。playlistId 为空时是「我喜欢的」。 */
 async function removeWithUndo<T>(playlistId: string | null, remove: () => Promise<T>): Promise<T> {
-  const entries = () => playlistId === null ? getLibrarySnapshot().favorites : getLibrarySnapshot().playlists.find(p => p.id === playlistId)?.items;
+  const playlist = () => getLibrarySnapshot().playlists.find(p => p.id === playlistId);
+  const entries = () => playlistId === null ? getLibrarySnapshot().favorites : playlist()?.items;
   const before = entries() ?? [], result = await remove(), after = entries();
   const removed = after ? removedEntries(before, after) : [];
   if (removed.length) {
-    const { entry } = removed[0];
-    offerUndo(removedText(removed.length, playlistId === null ? "已取消喜欢" : "已移出歌单", removed.length > 1 ? null : entry.kind === "video" ? entry.video : entry),
+    const { entry } = removed[0], excluded = !isTouch() && playlist()?.linkedSource ? "，以后更新也不会再加回来" : "";
+    offerUndo(removedText(removed.length, playlistId === null ? "已取消喜欢" : "已移出歌单", removed.length > 1 ? null : entry.kind === "video" ? entry.video : entry) + excluded,
       () => getLibraryActions().restoreEntries(playlistId, removed));
   }
   return result;
@@ -220,7 +221,7 @@ function confirmAiKeyDeletion(remove: () => void): void {
   confirmedRemoval = remove;
   actions.openModal("delete", "删除 API Key", "确定删除已保存的 API Key？", { mode: "deleteAiKey" });
 }
-/** 从关联歌单移出前先说明后果；自建歌单直接移出，靠撤销兜底。 */
+/** 手机从关联歌单移出前先说明后果；电脑直接移出，后果写在撤销提示里。自建歌单只靠撤销兜底。 */
 function confirmLinkedRemoval(id: string, title: string, remove: () => void): void {
   const playlist = getLibrarySnapshot().playlists.find(item => item.id === id);
   if (!isTouch() || !playlist?.linkedSource) { remove(); return; }

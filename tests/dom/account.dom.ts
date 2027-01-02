@@ -5,6 +5,7 @@ import { nextDomEventTurn } from "./event-turn.ts";
 import { fixture as libraryFixture, deferred, importPage, playlist } from "./library-modal-fixture.ts";
 import { playbackFixture } from "./playback-ui-fixture.ts";
 import { fixture, responses, track } from "./tracks-fixture.ts";
+import { collection, collectionEntry, videoEntry } from "../helpers/collections.ts";
 
 function guestView(cookiesFileState: CommandContract.CookiesFileState = "missing", generation = 0): CommandContract.AccountStatusView {
   return {
@@ -636,6 +637,38 @@ test("linked playlist refresh, playable removed row, local removal and confirmed
   await h.clickSelector("#library-modal-body [data-library-primary]");
   assert.equal(h.calls.some(c => c.command === "unlink_playlist"), true);
   assert.equal(h.doc.querySelector("#playlist-source"), null);
+});
+
+test("电脑从关联歌单移出不加确认，单首、合集和批量都在撤销提示里说明以后不会再加回来，自建歌单不写", async t => {
+  const h = await linkedFixture();
+  t.after(h.dispose);
+  const entries = [videoEntry(track(2)), collectionEntry(collection(3)), videoEntry(track(4)), videoEntry(track(5))];
+  const notice = () => h.doc.querySelector("#playback-notice")!.textContent!.replace(/\s*撤销$/, "").trim();
+  for (const [source, tail] of [[linked.linkedSource, "，以后更新也不会再加回来"], [undefined, ""]] as const) {
+    let items = entries;
+    h.reply(async (command, args) => {
+      if (command === "remove_from_playlist") items = items.filter(entry => entry.kind !== "video" || entry.video.bvid !== args.bvid);
+      if (command === "remove_collection_entry") { items = items.filter(entry => entry.entryId !== args.entryId); return null; }
+      if (command === "list_favorites" || command === "list_unavailable_tracks") return [];
+      return command === "list_playlists" || command === "remove_from_playlist"
+        ? [{ id: "mine", name: "歌单", createdAt: "1", items, ...(source ? { linkedSource: source } : {}) }] : h.respond(command);
+    });
+    await h.library.loadLibrary();
+    h.settings.navigate("playlists");
+    h.store.actions.library.choosePlaylist("mine"); await h.microtasks();
+    await h.clickSelector("#playlist-tracks .track-playlist-button");
+    assert.equal(notice(), `已移出歌单「曲目2」${tail}`);
+    await h.clickSelector("#playlist-tracks .track-playlist-button");
+    assert.equal(notice(), `已移出歌单「测试合集」${tail}`);
+    for (const row of [...h.doc.querySelectorAll("#playlist-tracks .track-row button.track")]) {
+      await nextDomEventTurn();
+      row.dispatchEvent(new h.window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, detail: 1 })); await h.microtasks();
+    }
+    await h.clickSelector(".track-batch-controls .ds-btn--danger");
+    assert.equal(notice(), `已移出歌单 2 项${tail}`);
+    assert.equal(h.state().session.open, false, "全程没有确认框");
+    assert.equal(items.length, 0);
+  }
 });
 
 test("guest has no following section, login loads a full feed, logout clears account data and pauses private links", async t => {

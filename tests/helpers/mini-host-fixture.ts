@@ -37,7 +37,7 @@ async function createMiniHostFixture() {
       return { favorited, items: favorited ? [{ kind: "video", entryId: `video:${track.bvid.toLowerCase()}`, video: { ...track, addedAt: "1700000000000" } }] : [] } as CommandMap[typeof command]["result"];
     }, setTimeout: () => 0, clearTimeout() {}, report() {},
   });
-  Object.assign(h.context, { removedEntries, displaySongTitle, songTitle, offerUndo() {} });
+  Object.assign(h.context, { removedEntries, displaySongTitle, songTitle, offerUndo() {}, isTouch: () => false });
   h.context.getLibraryActions = () => library.actions.library;
   h.context.getLibrarySnapshot = () => library.getState().library;
   h.context.currentPlayableTrack = () => h.store.getState().playbackQueue.queue[h.store.getState().playbackQueue.currentIndex] ?? null;

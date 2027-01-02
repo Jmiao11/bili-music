@@ -316,6 +316,7 @@ for (const batch of [false, true]) test("手机关联歌单移出先确认，取
   await h.tap("#library-modal-body [data-library-primary]");
   assert.deepEqual(calls().map(c => c.args.bvid), songs.slice(0, batch ? 2 : 1).map(item => item.bvid));
   assert.equal(h.find(".track-batch-count"), null);
+  assert.equal(h.store.getState().playbackMessages.notice.text, batch ? "已移出歌单 2 项" : `已移出歌单「${songs[0].title}」`, "确认框已经说过，提示不重复");
 });
 
 test("展开行右滑只收回按钮，再次右滑才返回", async t => {
