@@ -1379,15 +1379,10 @@ function playBvId(bvId: string) {
     return;
   }
 
-  setQueue([
-    {
-      bvid: bvId,
-      title: bvId,
-      uploader: "",
-      thumbnailUrl: "",
-      durationSeconds: 0,
-    },
-  ]);
+  const entries = [{ bvid: bvId, title: bvId, uploader: "", thumbnailUrl: "", durationSeconds: 0 }];
+  // 安卓的队列在播放服务里，要把新列表交过去，只说播第几首它找不到。
+  if (remote({ kind: "playList", entries, source: "direct", searchVersion: null, playlistId: null, index: 0, startPage: null, recentPages: null })) return;
+  setQueue(entries);
   playQueueIndex(0);
 }
 

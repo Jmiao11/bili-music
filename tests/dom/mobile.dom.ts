@@ -903,6 +903,11 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
   assert.ok(play?.kind === "playList");
   assert.deepEqual([play.source, play.index, play.entries.length], ["favorites", 1, 5]);
   assert.equal(h.store.getState().playbackQueue.queue.length, 0, "播放服务还没答应之前不显示成正在播放");
+  // 粘贴 BV 号：新列表要整个交给播放服务，只说播第几首它找不到。
+  h.core.playBvId("BV1999999999"); await h.microtasks();
+  const pasted = commands().at(-1);
+  assert.ok(pasted?.kind === "playList");
+  assert.deepEqual([pasted.index, pasted.entries.map(entry => "bvid" in entry ? entry.bvid : "")], [0, ["BV1999999999"]]);
   // 播放服务开始播这一首。
   const at = Date.now();
   const state = { queueRevision: 1, journalSeq: 0, phase: "playing", playWhenReady: true, positionMs: 5000, durationMs: 200_000, at, speed: 1, bvid: songs[1].bvid, cid: 7, notice: null, frozenAt: null, audioId: 30251, availableAudioIds: [30251, 30280, 30216] } as const;
