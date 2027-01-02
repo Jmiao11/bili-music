@@ -78,6 +78,14 @@ test("画面失败只露出封面，不碰声音，也不自己重试；断网�
   assert.equal(h.soundCalls(), before);
   assert.equal(h.store.getState().playbackQueue, queue);
   assert.equal(h.store.getState().playbackDisplay.buttonPlaying, true);
+  let online = false;
+  Object.defineProperty(h.window.navigator, "onLine", { configurable: true, get: () => online });
+  await h.fire(h.window, "offline");
+  online = true; await h.fire(h.window, "online");
+  assert.equal(h.count("prepare_video"), 1, "受限时恢复网络不重试");
+  h.store.actions.account.applyView({ ...h.store.getState().account, generation: 2 });
+  await h.microtasks();
+  assert.equal(h.count("prepare_video"), 1, "同一分 P 不换身份重试");
   fail = false;
   await h.press(".video-hint button"); await h.microtasks();
   assert.ok(h.layer());

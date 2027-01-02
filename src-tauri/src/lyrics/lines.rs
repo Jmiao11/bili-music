@@ -43,11 +43,16 @@ pub(super) fn parse(lrc: &str, trans: &str, yrc: &str) -> Vec<LyricLine> {
     let yrc_lines = parse_yrc(yrc);
 
     let (words, attached) = attach_words(&lrc_lines, &yrc_lines);
-    // 两份对不上时，有译文就保留逐行版本，没有就用逐字版本自己的分行。
+    // 两份对不上时可以沿用逐字稿的分行，但它只录了开头时要保留全文。
     let words_only = lrc_lines.is_empty()
         || translations.is_empty()
             && yrc_lines.iter().any(|line| line.words.is_some())
-            && attached * 2 < yrc_lines.len();
+            && attached * 2 < yrc_lines.len()
+            && {
+                let original: Vec<_> = lrc_lines.iter().flat_map(|line| key(&line.text)).collect();
+                let sung: Vec<_> = yrc_lines.iter().flat_map(|line| key(&line.text)).collect();
+                sung.len() >= original.len() || !original.starts_with(&sung)
+            };
     let mut lines: Vec<LyricLine> = if words_only {
         yrc_lines
             .into_iter()
@@ -141,20 +146,30 @@ fn attach_words(lrc: &[TimedText], yrc: &[YrcLine]) -> (Vec<Option<Vec<LyricWord
         else {
             continue;
         };
-        let mut timed = words.iter().zip(&sizes).peekable();
+        let mut timed = words.iter().zip(sizes);
+        let (mut word_end, mut line_end) = (0, 0);
         for index in span {
-            let mut left = keys[index].len();
+            let aligned = word_end == line_end;
+            line_end += keys[index].len();
             let mut part = Vec::new();
-            while left > 0 {
-                let Some((word, &size)) = timed.next() else {
+            while word_end < line_end {
+                let Some((word, size)) = timed.next() else {
                     break;
                 };
-                // 一个词跨了两句时整个归前一句。
-                let size = size.min(left);
-                left -= size;
-                part.push((word.time, size));
+                word_end += size;
+                if size > 0 {
+                    part.push((word.time, size));
+                }
             }
-            result[index] = Some(respace(&lrc[index].text, &part));
+            // 词跨过句界时两句都保留逐行时间，从下一个对齐的句界继续。
+            if aligned
+                && word_end == line_end
+                && part
+                    .first()
+                    .is_some_and(|(time, _)| (time - lrc[index].time).abs() <= WORDS_TOLERANCE_SECS)
+            {
+                result[index] = respace(&lrc[index].text, &part);
+            }
         }
         attached += 1;
     }
@@ -162,36 +177,37 @@ fn attach_words(lrc: &[TimedText], yrc: &[YrcLine]) -> (Vec<Option<Vec<LyricWord
 }
 
 /// 按每个词的字数把整句切开，空格和标点跟着前一个词，左括号跟着后一个词。
-fn respace(text: &str, words: &[(f64, usize)]) -> Vec<LyricWord> {
+fn respace(text: &str, words: &[(f64, usize)]) -> Option<Vec<LyricWord>> {
     let mut letters = text
         .char_indices()
         .filter(|(_, ch)| ch.is_alphanumeric())
         .flat_map(|(at, ch)| ch.to_lowercase().map(move |_| (at, at + ch.len_utf8())));
     let mut starts: Vec<(f64, usize)> = Vec::new();
     let mut before = 0;
-    for &(time, size) in words.iter().filter(|(_, size)| *size > 0) {
-        let Some((first, mut end)) = letters.next() else {
-            break;
-        };
-        let start = text[before..first]
+    for &(time, size) in words {
+        let (first, mut end) = letters.next()?;
+        // İ 转小写会展开为两个码点，不能在同一个原字符中间断词。
+        let start = text
+            .get(before..first)?
             .find(['(', '（', '[', '【', '「', '『', '《', '“', '‘'])
             .map_or(first, |at| before + at);
         starts.push((time, if starts.is_empty() { 0 } else { start }));
         for _ in 1..size {
-            if let Some((_, last)) = letters.next() {
-                end = last;
-            }
+            end = letters.next()?.1;
         }
         before = end;
     }
-    starts
-        .iter()
-        .enumerate()
-        .map(|(index, &(time, start))| LyricWord {
-            time,
-            text: text[start..starts.get(index + 1).map_or(text.len(), |next| next.1)].to_owned(),
-        })
-        .collect()
+    Some(
+        starts
+            .iter()
+            .enumerate()
+            .map(|(index, &(time, start))| LyricWord {
+                time,
+                text: text[start..starts.get(index + 1).map_or(text.len(), |next| next.1)]
+                    .to_owned(),
+            })
+            .collect(),
+    )
 }
 
 /// 连续的空白只留一个空格，去掉首尾的。只有空格的词并到前一个词。
@@ -466,7 +482,11 @@ pub(super) fn split_crowded(lines: &mut Vec<LyricLine>) -> bool {
             result.push(line.clone());
             continue;
         }
-        let words = line.words.as_ref().zip(word_starts(line));
+        let words = line
+            .words
+            .as_ref()
+            .filter(|words| words.windows(2).all(|pair| pair[0].time <= pair[1].time))
+            .zip(word_starts(line));
         let next = lines[index + 1..]
             .iter()
             .map(|next| next.time)
@@ -497,6 +517,8 @@ pub(super) fn split_crowded(lines: &mut Vec<LyricLine>) -> bool {
             });
         }
     }
+    // 拆出的短句可能晚于同时起唱的另一行。
+    result.sort_by(|left, right| left.time.total_cmp(&right.time));
     *lines = result;
     mostly
 }
@@ -867,6 +889,22 @@ mod tests {
     }
 
     #[test]
+    fn splitting_preserves_time_order_with_duplicates_and_overlapping_words() {
+        for lrc in [
+            "[00:01]甲乙丙丁戊己庚辛 丑寅卯辰巳午未申 天地玄黄宇宙洪荒\n[00:01]同唱\n[00:10]尾声",
+            "[00:01]<00:01>甲乙丙丁戊己庚辛 <00:04>丑寅卯辰巳午未申 <00:07>天地玄黄宇宙洪荒\n[00:05]和声",
+            "[00:01]<00:01>甲乙丙丁戊己庚辛 <00:07>丑寅卯辰巳午未申 <00:04>天地玄黄宇宙洪荒\n[00:10]尾声",
+        ] {
+            let (mut lines, _) = split(lrc);
+            assert_eq!(lines[0].text, "甲乙丙丁戊己庚辛");
+            assert!(lines.windows(2).all(|pair| pair[0].time <= pair[1].time));
+            let once = lines.clone();
+            split_crowded(&mut lines);
+            assert_eq!(lines, once);
+        }
+    }
+
+    #[test]
     fn crowded_lines_are_split_at_phrases_and_stay_split() {
         let (mut lines, crowded) = split(
             "[00:20.00]雨停以后街灯亮起 我们走过旧的路口 谁还记得那年夏天\n\
@@ -1028,6 +1066,43 @@ mod tests {
         // 译文按逐行时间对应，不受逐字起点影响。
         assert_eq!(lines[1].translation.as_deref(), Some("After the rain"));
         assert!(lines[3].words.is_none());
+    }
+
+    #[test]
+    fn word_boundaries_never_split_one_lowercased_character() {
+        let lines = parse(
+            "[00:01]İstanbul",
+            "",
+            "[1000,5000](1000,200,0)i(1200,400,0)istanbul",
+        );
+        assert_lines(&lines, &[(1., "İstanbul")]);
+        assert!(lines[0].words.is_none());
+    }
+
+    #[test]
+    fn truncated_word_lyrics_do_not_replace_the_whole_song() {
+        let lrc = "[00:01]甲乙丙丁\n[00:05]戊己庚辛\n[00:09]壬癸子丑\n[00:13]寅卯辰巳";
+        let yrc = "[1000,1000](1000,500,0)甲乙(1500,500,0)丙";
+        assert_eq!(parse(lrc, "", yrc), parse(lrc, "", ""));
+    }
+
+    #[test]
+    fn merged_words_check_each_line_and_never_borrow_the_next_word() {
+        let lines = parse(
+            "[00:01]甲乙\n[00:20]丙丁",
+            "",
+            "[1000,4000](1000,500,0)甲(1500,500,0)乙(2000,500,0)丙(2500,500,0)丁",
+        );
+        assert_eq!(lines[1].time, 20.);
+        assert!(lines[1].words.is_none());
+        assert_eq!(pieces(&lines[0]), [(1., "甲"), (1.5, "乙")]);
+        let lines = parse(
+            "[00:01]甲乙\n[00:03]丙丁\n[00:05]戊己庚",
+            "",
+            "[1000,6000](1000,500,0)甲(1500,2000,0)乙丙(3500,1500,0)丁(5000,400,0)戊(5400,400,0)己(5800,400,0)庚",
+        );
+        assert!(lines[1].words.is_none());
+        assert_eq!(pieces(&lines[2]), [(5., "戊"), (5.4, "己"), (5.8, "庚")]);
     }
 
     #[test]

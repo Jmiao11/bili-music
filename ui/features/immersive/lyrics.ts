@@ -92,7 +92,7 @@ function takePreparedCaptions(scope: CommandContract.SubtitleScope) {
       item.scope.generation !== scope.generation || item.scope.loggedIn !== scope.loggedIn) return;
   const captions = item.captions;
   item.captions = undefined;
-  if (captions && performance.now() - captions.at < SUBTITLE_TTL) return captions;
+  if (captions && (item.blocked || performance.now() - captions.at < SUBTITLE_TTL)) return captions;
 }
 
 function prepareCaptions(invoke: CommandInvoke, item: PreparedTrack, current: () => boolean) {
@@ -120,8 +120,9 @@ function prepareCaptions(invoke: CommandInvoke, item: PreparedTrack, current: ()
       if (chinese && !item.blocked && current()) await download(chinese);
       return;
     }
-  }, error => {
-    if (!subtitleRestricted(error)) item.captions = undefined;
+  }).catch(error => {
+    if (subtitleRestricted(error)) item.blocked = true;
+    else if (!batch.lines.size) item.captions = undefined;
     throw error;
   });
 }
@@ -1227,7 +1228,7 @@ function initializeLyrics() {
       if (!isCurrentRequest(version, bvid, cid)) return;
     }
     const { active, manual } = model().subtitles;
-    const keep = Boolean(active) && (manual || !sure);
+    const keep = Boolean(active) && (manual || subtitles?.manualChoice || !sure);
     applyOutcome(result, revision, keep);
     const text = result.status === "untimed" ? rows.map(line => line.text)
       : result.status === "plain" ? splitPlainLyrics(lyric?.plainText) : [];
@@ -1339,7 +1340,7 @@ function initializeLyrics() {
     setPlaceholder(message);
     resetMatchUi();
     loadedTrackKey = "";
-    startSubtitles();
+    if (!prepared?.blocked || prepared.scope.bvid !== bvid || prepared.scope.cid !== cid) startSubtitles();
     try {
       await resolveAt(version, bvid, cid, force, useAi);
     } catch (error) {
@@ -1482,6 +1483,7 @@ function initializeLyrics() {
     if (!invoke || !bvid || cid <= 0 || !candidate.songId) return;
 
     const version = ++lyricsRequestVersion, unchecked = model().status === "untimed";
+    const follow = unchecked && !model().matchPanelOpen;
     retries.cancel();
     subtitles = null;
     closeLyricsPreview();
@@ -1493,8 +1495,8 @@ function initializeLyrics() {
     /** 没有改成，写明原因；是在歌词页直接点的，就打开匹配面板让人看到原因和其他结果。 */
     const refused = (reason: string) => {
       setMatchHint(reason);
-      if (!empty) return;
-      display.setPlaceholder(placeholder);
+      if (!empty && !follow) return;
+      if (empty) display.setPlaceholder(placeholder);
       if (!model().matchPanelOpen) openLyricsMatchPanel(false);
     };
     loadedTrackKey = "";
@@ -1524,6 +1526,7 @@ function initializeLyrics() {
       pending = [];
       display.setStatus("bound");
       updateMatchMeta(parsed, userCalibrated, { songName, singer, confirmed: true }, null);
+      if (follow && displayMode === "full") toggleDisplayMode();
       render(parsed);
       showResolvedActions(songName, singer, previousCandidates);
       loadedTrackKey = currentTrackKey();
@@ -1687,6 +1690,7 @@ function initializeLyrics() {
   });
 
   let lastVisible = false;
+  let lastWindowShown = store.getState().video.windowShown;
   let lastAiConfigured = false;
   let lastSources = store.getState().settings.lyrics;
   const accountScope = () => {
@@ -1698,6 +1702,17 @@ function initializeLyrics() {
     const state = store.getState();
     const presentation = state.playbackDisplay.presentation;
     const visible = presentation.immersiveOpen && !presentation.immersiveHidden;
+    if (!currentBvid && state.lyricsDisplay.status === "idle" && (state.search.playbackBusy || state.playbackSession.pendingResume)) {
+      display.setPlaceholder(state.search.playbackBusy ? "正在匹配歌词…" : "暂无歌词");
+    }
+    // Windows 最小化没有 visibilitychange，恢复时接着查被丢弃的字幕。
+    if (lastWindowShown !== state.video.windowShown) {
+      lastWindowShown = state.video.windowShown;
+      if (visible && lastWindowShown) {
+        if (model().status === "idle") resolveCurrentTrack();
+        else startSubtitles();
+      }
+    }
     const configured = state.home.aiHasKey === true;
     if (configured !== lastAiConfigured) {
       lastAiConfigured = configured;
