@@ -175,6 +175,49 @@ test("a Hi-Res source that still cannot be loaded after a new request falls back
   assert.match(h.notice(), /这首歌的 Hi-Res 音轨无法播放/);
 });
 
+test("解码降级后成功起播打断连续失败计数，同视频下一 P 失败仍能跳过", async t => {
+  const h = await harness(t);
+  const pages = tracks.map((_, i) => ({ ...page, page: i + 1, cid: i + 1 }));
+  h.reply(async (command, args) => {
+    if (command === "get_video_pages") return pages;
+    if (command !== "prepare_audio") return null;
+    if (args.page !== 5 && args.page !== 7) throw Error("bad page");
+    const audioId = args.page === 5 && args.allowHires !== false ? 30251 : 30280;
+    return { ...tracks[0], audioId, audioUrl: `http://127.0.0.1/audio/${h.prepared().length}` };
+  });
+  h.onPlay(async () => {
+    h.onPlay(async () => {});
+    h.media.error = { code: 3 };
+    h.audio.dispatchEvent(new h.window.Event("error"));
+    throw Error("decode failed");
+  });
+  await h.start(); await h.microtasks();
+  assert.equal(h.store.getState().playbackDisplay.audioQuality.audioId, 30280);
+  assert.equal(h.media.paused, false);
+  assert.equal(h.core.getRequestSnapshot().consecutiveResolveFailures, 0);
+  assert.equal(h.store.getState().playbackMessages.status, "在线播放中。");
+  h.core.advancePageWithinCurrentBv({ automatic: true }); await h.microtasks();
+  assert.deepEqual(h.prepared().map(args => args.page), [1, 2, 3, 4, 5, 5, 6, 7]);
+});
+
+test("断网后在分 P 弹窗重选当前页，播放键仍能重试", async t => {
+  const h = await harness(t);
+  h.reply(async (command, args) => {
+    if (command === "get_video_pages") return [page, { ...page, page: 2, cid: 22, part: "P2" }];
+    if (command !== "prepare_audio") return null;
+    if (h.prepared().length === 2) throw offline;
+    return { ...tracks[0], audioUrl: `http://127.0.0.1/audio/${args.cid}` };
+  });
+  await h.start();
+  await h.fire(h.doc.querySelector("#next-button")!, "click");
+  assert.equal(h.core.getSessionSnapshot().pendingResume?.cid, 22);
+  await h.fire(h.doc.querySelector("#player-pages-button")!, "click"); h.raf();
+  await h.fire(h.doc.querySelector(".pages-row.is-current button")!, "click");
+  await h.toggle();
+  assert.deepEqual(h.prepared().map(args => args.cid), [11, 22, 22]);
+  assert.equal(h.media.paused, false);
+});
+
 test("reopening offline keeps the selected page at zero and never skips ahead", async t => {
   const h = await harness(t);
   h.reply(async command => {
@@ -228,16 +271,33 @@ test("a second outage while recovery is buffering ends the recovery and can be r
 
 test("recovery attempts are returned after thirty seconds of steady playback", async t => {
   const h = await harness(t);
+  let played = 0;
+  Object.defineProperty(h.audio, "played", { value: { length: 1, start: () => 0, end: () => played } });
   await h.start();
   for (let round = 0; round < 3; round++) {
+    played = 0;
     await h.fail(2);
     assert.equal(h.prepared().length, round + 2);
     await h.fire(h.audio, "timeupdate");
     assert.equal(h.core.getSessionSnapshot().recoveryAttempts, 1);
     await h.advance(30_000);
+    played = 30;
     await h.fire(h.audio, "timeupdate");
     assert.equal(h.core.getSessionSnapshot().recoveryAttempts, 0);
   }
+});
+
+test("暂停和拖动不归还断流恢复次数", async t => {
+  const h = await harness(t);
+  await h.start();
+  await h.fail(2); await h.fail(2);
+  h.audio.pause(); await h.advance(90_000);
+  await h.audio.play(); h.media.position = 120;
+  await h.fire(h.audio, "timeupdate");
+  assert.equal(h.core.getSessionSnapshot().recoveryAttempts, 2);
+  await h.fail(2);
+  assert.equal(h.prepared().length, 3);
+  assert.equal(h.core.getSessionSnapshot().pendingResume?.positionSeconds, 120);
 });
 
 test("recovering a Hi-Res song after logout no longer asks for the account-only track", async t => {
@@ -321,9 +381,15 @@ for (const number of [2, null]) test(`retry keeps an explicit CID without page l
   assert.deepEqual([cid, page, cacheCid], [22, number ?? 1, 22]);
 });
 
-test("audit: pausing while a replacement URL is pending prevents automatic restart", async t => {
+for (const [code, started] of [[2, true], [3, true], [3, false]] as const) test(`换源取流期间暂停后不自动续播（错误 ${code}，已出声=${started}）`, async t => {
   const h = await harness(t);
-  await h.start();
+  if (code === 3) h.prepare.audioId = 30251;
+  if (started) await h.start();
+  else {
+    h.onPlay(() => new Promise(() => {}));
+    h.core.playListItem("favorites", tracks, 0); await h.microtasks();
+    h.onPlay(async () => {});
+  }
   h.media.position = 95;
   const recovery = deferred();
   h.reply(async command => {
@@ -331,7 +397,7 @@ test("audit: pausing while a replacement URL is pending prevents automatic resta
     await recovery.promise;
     return { audioUrl: "http://127.0.0.1/audio/recovery", audioId: 30280 };
   });
-  await h.fail(2);
+  await h.fail(code);
   h.audio.pause();
   assert.equal(h.core.getSessionSnapshot().playbackIntended, false);
   recovery.resolve(null);

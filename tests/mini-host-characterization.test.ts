@@ -175,6 +175,18 @@ test("mini progress samples actual media, calibrates at ten seconds and stops on
   assert.deepEqual(progress(), { seq: progress().seq });
 });
 
+test("分 P 中断时小窗进度按待恢复的 CID 计算", async () => {
+  const h = await createMiniHostFixture();
+  h.setTrack(2);
+  const session = h.store.actions.playbackSession;
+  session.setCurrentPages([{ page: 1, cid: 11, part: "一", durationSeconds: 20 }, { page: 2, cid: 22, part: "二", durationSeconds: 40 }]);
+  session.setPendingResume({ positionSeconds: 30, page: 2, cid: 22 });
+  await h.fire("mini-player-ready");
+  assert.partialDeepStrictEqual(h.emissions.at(-1)!.payload.progress, { positionSeconds: 30, durationSeconds: 40, advancing: false });
+  session.setPendingResume({ positionSeconds: 30, page: 2, cid: 99 });
+  assert.partialDeepStrictEqual(h.emissions.at(-1)!.payload.progress, { durationSeconds: 60 });
+});
+
 test("mini progress clears old audio across same-request recovery and samples the saved position before resume", async () => {
   const h = await createMiniHostFixture();
   h.setTrack();

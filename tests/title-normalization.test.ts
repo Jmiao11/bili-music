@@ -147,6 +147,14 @@ test("歌手已经显示时，歌名里不再重复写歌手和序号；没把�
   assert.deepEqual(playingIdentity(part, true, { singer: "周杰伦", confirmed: true }), { title: "不能说的秘密", artist: "周杰伦" });
 });
 
+test("分 P 不沿用整条视频的署名，标题明确写出歌手的除外", () => {
+  const actionTrack = { title: "选集", musicMetadata: { title: "视频歌曲", artist: "三号月台" } };
+  const part = { title: "晚风", uploader: "电台", actionTrack };
+  assert.deepEqual(playingIdentity(part, true), { title: "晚风", artist: "电台" });
+  assert.deepEqual(playingIdentity({ ...part, title: "三号月台-晚风" }, true), { title: "晚风", artist: "三号月台" });
+  assert.deepEqual(playingIdentity(part, false), { title: "视频歌曲", artist: "三号月台" });
+});
+
 test("标题里引用的歌词不当成歌手，拿不准时用 UP 主", () => {
   const shown = (title: string) => playingIdentity({ title, uploader: "搬运工" }, false);
   for (const title of ["《发如雪》-周杰伦 -‘你发如雪 纷飞了眼泪 我等待苍老了谁’", "《发如雪》- 周杰伦 ‘你发如雪’", "《发如雪》-周杰伦-“你发如雪 纷飞了眼泪”"]) {

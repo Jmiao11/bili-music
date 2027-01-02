@@ -119,7 +119,8 @@ function createMiniPlayerHost({
     const { playbackDisplay, playbackSession } = readStore().getState();
     const resume = playbackSession.pendingResume;
     const media = sourceReady && hasMetadata() ? audio : null;
-    const duration = resume ? playbackDisplay.renderedTrack.actionTrack?.durationSeconds ?? 0 : media?.duration ?? 0;
+    const page = resume && playbackSession.currentPages.find(page => page.cid === resume.cid);
+    const duration = resume ? page?.durationSeconds || playbackDisplay.renderedTrack.actionTrack?.durationSeconds || 0 : media?.duration ?? 0;
     const position = resume ? resume.positionSeconds : media?.currentTime ?? 0;
     const rate = media?.playbackRate ?? 1;
     const playing = !resume && !!media && advancing && canAdvance();

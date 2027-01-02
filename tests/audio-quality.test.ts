@@ -221,6 +221,22 @@ test("choosing the same quality again retries a track that was downgraded", asyn
   assert.equal(h.store.getState().playbackDisplay.audioQuality.audioId, 30251);
 });
 
+for (const [playing, ids, channels, retry] of [
+  [30250, [30251, 30250], 8, true],
+  [30250, [30250, 30280], 8, false],
+  [30251, [30250, 30251], 8, false],
+  [30280, [30250, 30280], 2, false],
+  [30280, [30250, 30280], 8, true],
+] as const) test(`再选自动只重试可用且更优的音轨：${playing} / ${ids} / ${channels} 声道`, async () => {
+  const h = qualityFixture({ audioId: playing, codecs: ["mp4a.40.2", "flac", "ec-3"] });
+  h.signIn(); h.output.channels = channels;
+  h.store.actions.playbackDisplay.setAudioQuality({ preference: "highest", audioId: playing, availableAudioIds: ids, isFallback: false });
+  const switching = h.choose("highest"); await h.flush();
+  assert.equal(h.calls.length, Number(retry));
+  if (retry) h.calls[0].resolve(qualityInfo(playing));
+  await switching;
+});
+
 test("loading, pending resume and recovery only save quality, with no delayed switch", async () => {
   const h = qualityFixture();
   h.search.playbackBusy = true;

@@ -178,6 +178,20 @@ test("save confirmation retries failures and compares queued snapshots only afte
   assert.equal(h.calls.length, 4);
 });
 
+test("读队列尚未返回时退出和卸载都不清空原件，也不能确认已保存", async () => {
+  const h = setup();
+  const restoring = h.context.restorePlaybackState();
+  const pending = await h.request("get_playback_state");
+  const saved = await h.context.flushPlaybackState();
+  h.context.savePlaybackStateOnUnload();
+  assert.equal(h.calls.some((call: Call) => call.command === "clear_playback_state"), false);
+  assert.equal(saved, false);
+  pending.resolve({ queue: [track("BV0000000001")], currentIndex: 0 });
+  await restoring;
+  assert.equal(await h.context.flushPlaybackState(), true);
+  assert.equal((await h.request("save_playback_state")).args.state.queue.length, 1);
+});
+
 test("final save cannot acknowledge an earlier selection while the next track is loading", async () => {
   const h = setup({ manual: ["save_playback_state"] });
   h.context.seedQueue({ queue: [track("BV0000000001"), track("BV0000000002")], currentIndex: 0 });
@@ -448,6 +462,20 @@ test("unavailable marking, failure skip, successful clear and persistence errors
   assert.equal(h.playerState.consecutiveResolveFailures, 0);
   assert.equal(h.warnings.length, 2);
 });
+
+for (const [source, sameBv] of [["collection", false], ["collection", true], ["search", false], ["search", true]] as const) {
+  test(`仅搜索来源且 BV 相同才回填同版本搜索行：${source}，同 BV=${sameBv}`, async () => {
+    const h = setup(), row = track("BV0000000001");
+    h.searchState.results = [row];
+    const song = sameBv ? row : track("BV0000000002");
+    h.context.playListItem(source, [song], 0, { searchVersion: h.searchState.requestVersion });
+    (await h.request("get_video_pages")).resolve(pages());
+    (await h.request("prepare_audio")).resolve(info("resolved"));
+    await h.request("play");
+    assert.equal(h.playerState.queue[0].title, "resolved");
+    assert.equal(h.searchState.results[0].title, source === "search" && sameBv ? "resolved" : row.bvid);
+  });
+}
 
 test("new search and old pagination update only the display until an explicit result click", async () => {
   const h = setup();

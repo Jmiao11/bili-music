@@ -440,6 +440,20 @@ for (const paused of [false,true]) test(`清空队列后撤销，恢复歌曲、
   }
 });
 
+test("批量移出末尾正在播放的歌和前面的歌，保留未选项且可撤销", async t => {
+  const {h, audio, prepared} = await playing(t);
+  Object.defineProperty(audio, "paused", { configurable: true, value: false });
+  h.core.playQueueIndex(3); await h.microtasks();
+  const count = prepared().length;
+  h.core.removeQueueEntries([0, 3, 2]); await h.microtasks();
+  assert.deepEqual(h.core.getQueueSnapshot().queue.map(item => item.bvid), [track(2).bvid]);
+  assert.equal(h.core.getQueueSnapshot().currentIndex, -1);
+  assert.equal(prepared().length, count);
+  await h.fire(undoButton(h), "click");
+  assert.equal(h.core.getQueueSnapshot().currentIndex, 3);
+  assert.deepEqual(h.core.getQueueSnapshot().queue.map(item => item.bvid), [1, 2, 3, 4].map(i => track(i).bvid));
+});
+
 test("清空后又放了别的歌，撤销只把原队列放回，不打断现在的播放", async t => {
   const {h,prepared}=await playing(t);
   h.core.clearPlaybackQueue();

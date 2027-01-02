@@ -81,7 +81,7 @@ initPastedBvPages();
 installPlaybackCallbacks({
   pages: () => openCurrentPagesModal(),
   undo: () => void runUndo(),
-  skip: () => { if (playNext()) { clearPendingResume(); clearPlaybackNotice(); } },
+  skip: () => { if (playNext({ skipGroup: true })) { clearPendingResume(); clearPlaybackNotice(); } },
   previous: () => { getPlaybackCommands().previous(); }, next: () => { getPlaybackCommands().next(); },
 });
 initPlaybackResume();
