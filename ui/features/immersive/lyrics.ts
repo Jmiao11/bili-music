@@ -1690,6 +1690,7 @@ function initializeLyrics() {
   });
 
   let lastVisible = false;
+  let lastPlaybackBusy = store.getState().search.playbackBusy;
   let lastWindowShown = store.getState().video.windowShown;
   let lastAiConfigured = false;
   let lastSources = store.getState().settings.lyrics;
@@ -1702,8 +1703,11 @@ function initializeLyrics() {
     const state = store.getState();
     const presentation = state.playbackDisplay.presentation;
     const visible = presentation.immersiveOpen && !presentation.immersiveHidden;
-    if (!currentBvid && state.lyricsDisplay.status === "idle" && (state.search.playbackBusy || state.playbackSession.pendingResume)) {
-      display.setPlaceholder(state.search.playbackBusy ? "正在匹配歌词…" : "暂无歌词");
+    // 切歌先清空歌词、再标记取流中，中间那一下不算停住；取流刚结束或等着点播放才算。
+    const busy = state.search.playbackBusy, stopped = lastPlaybackBusy && !busy || state.playbackSession.pendingResume;
+    lastPlaybackBusy = busy;
+    if (!currentBvid && state.playbackQueue.currentIndex >= 0 && state.lyricsDisplay.status === "idle" && (busy || stopped)) {
+      display.setPlaceholder(busy ? "正在匹配歌词…" : "暂无歌词");
     }
     // Windows 最小化没有 visibilitychange，恢复时接着查被丢弃的字幕。
     if (lastWindowShown !== state.video.windowShown) {
