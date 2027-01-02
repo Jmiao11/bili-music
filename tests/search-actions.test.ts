@@ -127,7 +127,7 @@ test("新搜索被限制后保留旧列表，但滚到底不再自动请求", as
   assert.equal(h.read(), limited, "提示和「用账号搜索」仍指向受限的新词");
   h.reply(async () => page);
   await h.actions.runSearch({ userKeyword: limited.userKeyword, account: true });
-  assert.equal(h.calls.at(-1)!.args!.keyword, "乙");
+  assert.deepEqual(h.calls.at(-1)!.args, { keyword: "乙", page: 1, tids: 3, sortMode: "all", rerank: true, account: true });
 });
 
 test("账号列表遇到游客新词失败后仍以原身份翻页，退出后不再使用原账号", async () => {
