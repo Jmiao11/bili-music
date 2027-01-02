@@ -254,6 +254,44 @@ test("both progress sliders commit on pointer release without requiring a native
   }
 });
 
+test("换歌后旧拖动不预览也不提交，松手后键盘和新拖动仍能定位", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.store.actions.playbackDisplay.showImmersive(true);
+  h.store.actions.stage.go("full", "normal");
+  await h.microtasks(); await nextDomEventTurn();
+  for (const selector of ["#progress-slider", "#immersive-progress-slider", ".stage-progress input"]) {
+    const slider = h.doc.querySelector<HTMLInputElement>(selector)!;
+    const input = async (value: string) => { slider.value = value; await h.fire(slider, "input"); };
+    for (const end of ["pointerup", "pointercancel", "lostpointercapture", "change"]) {
+      h.media.currentTime = 99; h.dispatch(h.audio, "timeupdate");
+      await h.fire(slider, "pointerdown"); await input("72");
+      h.store.actions.playbackRequest.beginRequest();
+      h.media.currentTime = 0; h.dispatch(h.audio, "emptied");
+      h.media.currentTime = 1; h.dispatch(h.audio, "loadedmetadata");
+      if (end !== "lostpointercapture") {
+        await input("73"); await input("74");
+        assert.equal(h.store.getState().playbackDisplay.progress.position, 1, selector);
+        assert.equal(slider.value, "1");
+        h.media.currentTime = 1.5; h.dispatch(h.audio, "timeupdate");
+        assert.equal(slider.value, "1.5", "按住不放时新歌进度仍在走");
+      }
+      h.media.currentTime = 2;
+      await h.fire(slider, end);
+      assert.equal(h.audio.currentTime, 2);
+      assert.equal(slider.value, "2", "原地松手也恢复当前进度");
+      assert.equal(h.store.getState().playbackDisplay.isSeeking, false);
+      await input("3"); await h.fire(slider, "change");
+      assert.equal(h.audio.currentTime, 3, "键盘定位没有 pointerdown");
+    }
+    await h.fire(slider, "pointerdown"); await input("12");
+    h.dispatch(h.audio, "emptied");
+    await h.fire(slider, "pointerup");
+    assert.equal(h.audio.currentTime, 3, "同一请求已清掉的拖动不再提交");
+    await h.fire(slider, "pointerdown"); await input("18"); await h.fire(slider, "pointerup");
+    assert.equal(h.audio.currentTime, 18);
+  }
+});
+
 test("触屏拖进度被系统打断时撤回预览，不跳播放位置", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   h.store.actions.playbackDisplay.showImmersive();

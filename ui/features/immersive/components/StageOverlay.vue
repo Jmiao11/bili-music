@@ -59,10 +59,10 @@ onUnmounted(() => clearTimeout(timer));
         <input class="ds-range ds-range--line" type="range" min="0" step="0.01" aria-label="播放进度" :max="timeline.max" :value="timeline.value" :style="{ '--progress': timeline.progress }"
           @pointerdown="playback.seekStart()"
           @input="playback.preview(($event.target as HTMLInputElement).value)"
-          @pointerup="display.isSeeking && playback.seek(($event.target as HTMLInputElement).value)"
-          @pointercancel="display.isSeeking && playback.cancelSeek($event)"
-          @lostpointercapture="display.isSeeking && playback.seek(($event.target as HTMLInputElement).value)"
-          @change="display.isSeeking && playback.seek(($event.target as HTMLInputElement).value)" />
+          @pointerup="playback.seek(($event.target as HTMLInputElement).value)"
+          @pointercancel="playback.cancelSeek($event)"
+          @lostpointercapture="playback.seek(($event.target as HTMLInputElement).value)"
+          @change="playback.seek(($event.target as HTMLInputElement).value)" />
         <span>{{ timeline.duration }}</span>
       </div>
       <div class="stage-tools">

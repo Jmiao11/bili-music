@@ -88,7 +88,7 @@ test("playback display dragging either progress slider preserves preview until c
 
 test("playback display unknown duration and emptied reset preserve old formatting and dragging rules", async () => {
   const h = await fixture(); h.audio.currentTime = 75; await h.audio.fire("timeupdate"); assert.equal(h.node("#current-time").textContent, "0:00"); assert.equal(h.node("#duration").textContent, "0:00"); assert.equal(h.node("#progress-slider").max, "0"); assert.equal(h.positions.length, 0);
-  h.node("#progress-slider").value = "50"; await h.node("#progress-slider").fire("change"); assert.equal(h.audio.currentTime, 75);
+  h.node("#progress-slider").value = "50"; await h.node("#progress-slider").fire("input"); await h.node("#progress-slider").fire("change"); assert.equal(h.audio.currentTime, 75);
   h.audio.duration = 100; await h.node("#progress-slider").fire("pointerdown"); h.audio.currentTime = 20; await h.audio.fire("durationchange"); assert.equal(h.node("#progress-slider").value, "20");
   h.audio.paused = true; h.audio.duration = NaN; await h.audio.fire("emptied"); assert.equal(h.node("#progress-slider").value, "0"); assert.equal(h.node("#immersive-current-time").textContent, "0:00"); assert.equal(h.session.playbackState, "none");
   h.audio.duration = 100; h.audio.currentTime = 3; await h.audio.fire("timeupdate"); assert.equal(h.node("#progress-slider").value, "3");

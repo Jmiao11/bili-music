@@ -113,7 +113,10 @@ function showLyrics(): void {
   else if (showing.value) comments(false);
 }
 function seek(time: number) {
-  if (props.audioReady && time >= 0 && time < props.display.duration) props.callbacks.seek(String(time));
+  if (props.audioReady && time >= 0 && time < props.display.duration) {
+    props.callbacks.seekStart();
+    props.callbacks.seek(String(time));
+  }
 }
 const originOpen = shallowRef(false);
 watch(originOpen, (open, _, cleanup) => {
@@ -997,10 +1000,10 @@ const vSync = {};
                 :style="timeline.styled ? { '--progress': timeline.progress } : undefined"
                 @pointerdown="callbacks.seekStart()"
                 @input="callbacks.preview(($event.target as HTMLInputElement).value)"
-                @pointerup="display.isSeeking && callbacks.seek(($event.target as HTMLInputElement).value)"
-                @pointercancel="display.isSeeking && callbacks.cancelSeek($event)"
-                @lostpointercapture="display.isSeeking && callbacks.seek(($event.target as HTMLInputElement).value)"
-                @change="display.isSeeking && callbacks.seek(($event.target as HTMLInputElement).value)"
+                @pointerup="callbacks.seek(($event.target as HTMLInputElement).value)"
+                @pointercancel="callbacks.cancelSeek($event)"
+                @lostpointercapture="callbacks.seek(($event.target as HTMLInputElement).value)"
+                @change="callbacks.seek(($event.target as HTMLInputElement).value)"
               />
               <div class="immersive-time-row">
                 <span id="immersive-current-time">{{ timeline.currentTime }}</span>

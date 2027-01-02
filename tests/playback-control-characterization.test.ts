@@ -71,7 +71,7 @@ test("external Media Session seek and both slider changes preserve exact targets
   h.handlers.get("seekbackward")!({ seekOffset: 50 }); assert.equal(h.audio.currentTime, 0);
   h.handlers.get("seekforward")!({ seekOffset: 200 }); assert.equal(h.audio.currentTime, 100);
   for (const prefix of ["", "immersive-"]) {
-    const slider = h.node(`#${prefix}progress-slider`); slider.value = "47"; await slider.fire("change"); assert.equal(h.audio.currentTime, 47);
+    const slider = h.node(`#${prefix}progress-slider`); slider.value = "47"; await slider.fire("input"); await slider.fire("change"); assert.equal(h.audio.currentTime, 47);
   }
   assert.equal(h.context.document.activeElement, h.focused);
 });

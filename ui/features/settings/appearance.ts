@@ -961,6 +961,23 @@ window.addEventListener("bilibili-music-trackchange", (event) => {
   syncMediaSessionTrack(event.detail);
 });
 
+// 安卓的 currentSrc 按 BV 和分 P 区分曲目，电脑换音质会换地址但播放请求不变。
+const seekTarget = () => isAndroid() ? getPlaybackMedia().getCurrentSource() : getApplicationStore().getState().playbackRequest.requestVersion;
+let pressedTarget: string | number | undefined;
+const seekChanged = () => pressedTarget !== undefined && pressedTarget !== seekTarget();
+function restoreSeekProgress() {
+  if (getPlaybackDisplaySnapshot().isSeeking) getPlaybackDisplayActions().setSeeking(false);
+  updateProgress();
+}
+function finishSeek(time?: number) {
+  const changed = seekChanged();
+  pressedTarget = undefined;
+  if (changed) return restoreSeekProgress();
+  if (!getPlaybackDisplaySnapshot().isSeeking) return;
+  if (time === undefined) return restoreSeekProgress();
+  getPlaybackCommands().seekSlider(time);
+}
+
 installPlaybackCallbacks({
   qualityChoose: changeAudioQuality,
   toggle: () => { void getPlaybackCommands().togglePlayPause(); },
@@ -973,14 +990,14 @@ installPlaybackCallbacks({
   openVideo: openBilibiliVideo,
   addPlaylist: track => { if (track) choosePlaylistAndAdd(track); },
   volume: value => applyVolume(value),
-  seekStart: () => getPlaybackDisplayActions().setSeeking(true),
-  preview: value => { getPlaybackDisplayActions().setSeeking(true); updateProgress(Number(value)); },
-  seek: value => getPlaybackCommands().seekSlider(Number(value)),
-  cancelSeek: event => {
-    if (event.pointerType !== "touch") return getPlaybackCommands().seekSlider((event.target as HTMLInputElement).valueAsNumber);
-    getPlaybackDisplayActions().setSeeking(false);
-    updateProgress();
+  seekStart: () => { pressedTarget = seekTarget(); getPlaybackDisplayActions().setSeeking(true); },
+  preview: value => {
+    if (seekChanged()) return restoreSeekProgress();
+    getPlaybackDisplayActions().setSeeking(true);
+    updateProgress(Number(value));
   },
+  seek: value => finishSeek(Number(value)),
+  cancelSeek: event => finishSeek(event.pointerType === "touch" ? undefined : (event.target as HTMLInputElement).valueAsNumber),
 });
 installSettingsCallbacks({loudness: mode => {
   const wasOff = !isLoudnessEnabled();

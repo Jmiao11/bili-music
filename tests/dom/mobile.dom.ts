@@ -1391,9 +1391,16 @@ test("安卓上播放只发指令，队列、进度和歌名以播放服务推�
   assert.equal(merges, 2);
   assert.deepEqual(lyrics, [`${songs[1].bvid}:7`, ":0"], "换歌就撤下上一首的歌词，等分 P 编号确定了再找新的");
   const parts = [{ page: 1, cid: 31, part: "上半场", durationSeconds: 90 }, { page: 2, cid: 32, part: "下半场", durationSeconds: 95 }];
+  const slider = h.find<HTMLInputElement>("#progress-slider")!;
+  const seeks = () => commands().filter(c => c.kind === "seek").length, before = seeks();
+  await h.fire(slider, "pointerdown");
+  slider.value = "145"; await h.fire(slider, "input");
   const second = { ...third, queueRevision: 3, cid: 32, at: Date.now() + 15 };
   snapshot = { state: second, queue: { ...queue, currentIndex: 2, currentPageIndex: 1 }, pages: parts, pagesBvid: songs[2].bvid };
   await push(second);
+  slider.value = "149"; await h.fire(slider, "input"); await h.fire(slider, "pointerup");
+  assert.equal(seeks(), before, "播放服务换分 P 后，旧手势不再发定位指令");
+  assert.ok(slider.valueAsNumber < 2);
   assert.equal(h.find("#title")?.textContent, "下半场", "多 P 显示这一 P 的名字");
   assert.deepEqual(lyrics.splice(0), [`${songs[1].bvid}:7`, ":0", `${songs[2].bvid}:32`]);
   assert.ok(!events.includes("ended") && !events.includes("error"), "自动切歌由播放服务决定，页面不再推进");
