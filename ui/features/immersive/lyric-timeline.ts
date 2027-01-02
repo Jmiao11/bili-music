@@ -151,17 +151,39 @@ const segmenters = new Map<string, Intl.Segmenter>();
 /** 最窄的手机一行也放得下这么多字，更短的短句不会从中间断。 */
 const PHRASE_FITS = 9;
 
+const particle = /^[的了着过得地吗呢吧啊呀嘛们么]$/u;
+/** 这些字前面多半是词的边界。 */
+const starter = /[我你他她它这那谁在把被让给和与跟就都也却还又再才而但若如想要会能可不没别是有像从向对为只多更最很太当]/u;
+/** 例外：和前一个字合成一个词。 */
+const fixed = /^(?:[现存自实所内正]在|[只还也就都要可不却又总]是|[我你他她它]们|[这那]些|如此|[只没还]有|[不只才可]能|[不只想需重]要|[不学体机]会|再也|[好就]像|[因成认以作]为|多[少么]|而[且是]|可[以爱]|从来)$/u;
+
+/** 安卓的 Chromium 不带中文词典，只会切成单字。改按虚词的位置分块，绝大多数时候不会断在词中间。 */
+function chineseUnits(phrase: string): string[] {
+  const units: string[] = [];
+  let last = "";
+  for (const character of phrase) {
+    const before = units.at(-1);
+    const joins = before !== undefined && (opening.test(last) || particle.test(character) || /[^\p{L}\p{N}]/u.test(character) && !opening.test(character)
+      || !opening.test(character) && !(starter.test(character) && !fixed.test(last + character)) && !/[的了着吗呢吧\p{P}]$/u.test(before) && [...before].length < PHRASE_FITS);
+    if (joins) units[units.length - 1] = before + character; else units.push(character);
+    last = character;
+  }
+  return units;
+}
+
 /** 长短句再分成词，只在词之间换行。助词跟着前面的词，标点不落在行首，左括号不落在行尾。 */
 function wrapUnits(phrase: string): string[] {
   if ([...phrase.trimEnd()].length <= PHRASE_FITS || typeof Intl.Segmenter !== "function") return [phrase];
   const locale = /[\u3040-\u30ff]/u.test(phrase) ? "ja" : "zh";
   let segmenter = segmenters.get(locale);
   if (!segmenter) segmenters.set(locale, segmenter = new Intl.Segmenter(locale, { granularity: "word" }));
+  const segments = [...segmenter.segment(phrase)].map(({ segment }) => segment);
+  if (locale === "zh" && segments.every(segment => !/[\u3400-\u9fff]{2}/u.test(segment))) return chineseUnits(phrase);
   const units: string[] = [];
-  for (const { segment } of segmenter.segment(phrase)) {
+  for (const segment of segments) {
     const before = units.at(-1);
     const joins = before !== undefined && (opening.test(before) || !/[\p{L}\p{N}]/u.test(segment) && !opening.test(segment)
-      || /^[的了着过得地吗呢吧啊呀嘛们么]$/u.test(segment) || /^[\u3040-\u309fー]+$/u.test(segment) && (segment.length <= 2 || before.length + segment.length <= 6));
+      || particle.test(segment) || /^[\u3040-\u309fー]+$/u.test(segment) && (segment.length <= 2 || before.length + segment.length <= 6));
     if (joins) units[units.length - 1] = before + segment; else units.push(segment);
   }
   return units;
@@ -239,4 +261,4 @@ function formatLyricsSearchKeyword(song: string, artist = ""): string {
   return `${cleanSong} ${cleanArtist}`;
 }
 
-export { detectLyricSource, lyricSourceLabel, extractCandidateDisplay, formatCandidateDuration, mergeLyricsCandidates, resolveEffectiveMatchInfo, isWordSyncReliable, activeLineIndexAt, buildLineWordRanges, computeWordProgress, groupTimedWords, lyricPhrases, lyricRows, splitPlainLyrics, formatLyricsSearchKeyword };
+export { detectLyricSource, lyricSourceLabel, extractCandidateDisplay, formatCandidateDuration, mergeLyricsCandidates, resolveEffectiveMatchInfo, isWordSyncReliable, activeLineIndexAt, buildLineWordRanges, chineseUnits, computeWordProgress, groupTimedWords, lyricPhrases, lyricRows, splitPlainLyrics, formatLyricsSearchKeyword };

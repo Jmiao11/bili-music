@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  activeLineIndexAt, buildLineWordRanges, computeWordProgress, detectLyricSource, extractCandidateDisplay,
+  activeLineIndexAt, buildLineWordRanges, chineseUnits, computeWordProgress, detectLyricSource, extractCandidateDisplay,
   formatCandidateDuration, formatLyricsSearchKeyword, isWordSyncReliable, lyricSourceLabel, mergeLyricsCandidates,
   resolveEffectiveMatchInfo, groupTimedWords, lyricPhrases, lyricRows, splitPlainLyrics,
 } from "../ui/features/immersive/lyric-timeline.ts";
@@ -248,4 +248,17 @@ test("only the title, credits and long pauses change how a line is laid out", ()
   assert.deepEqual(rows.map(row => row.credit), [true, true, true, false, false, false, false, true]);
   assert.deepEqual(rows.map(row => row.stanza), [false, false, false, true, false, false, true, true]);
   assert.deepEqual(lyricRows([]), []);
+});
+
+test("without a Chinese dictionary lines still avoid breaking inside common words", () => {
+  for (const [line, expected] of [
+    ["小船在安静的海面上慢慢漂远", ["小船", "在安静的", "海面上慢慢漂远"]],
+    ["现在我们还是没有离开这座岛", ["现在", "我们", "还是", "没有离开", "这座岛"]],
+    ["灯塔（晚安）亮着，我还不想睡", ["灯塔", "（晚安）", "亮着，", "我", "还", "不", "想睡"]],
+  ] as const) assert.deepEqual(chineseUnits(line), expected);
+  // 换成单字切分的环境时走这条路，文字不增不减。
+  const segmenter = Intl.Segmenter.prototype.segment;
+  Intl.Segmenter.prototype.segment = function (text) { return [...text].map(segment => ({ segment })) as unknown as Intl.Segments; };
+  try { assert.deepEqual(lyricPhrases("小船在安静的海面上慢慢漂远"), [["小船", "在安静的", "海面上慢慢漂远"]]); }
+  finally { Intl.Segmenter.prototype.segment = segmenter; }
 });
