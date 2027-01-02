@@ -1257,6 +1257,40 @@ test("R06 首次监听超时后收到状态补发配置且只订阅一次", asyn
   assert.deepEqual(h.commands().filter(c => c.kind === "configure").map(c => c.loudness), ["standard", "off"]);
 });
 
+test("安卓播放配置断开后收到状态只补发一次，旧失败不能覆盖新设置", async t => {
+  const h = await playbackConnection(t, () => 0);
+  const sent = () => h.commands().filter(c => c.kind === "configure").map(c => c.loudness);
+  const settings = h.store.actions.playbackSettings;
+  let disconnected = true;
+  h.reply(async (command, args) => {
+    if (command !== "playback_remote") return settingsReply(command, args);
+    if (disconnected) throw "播放服务已断开";
+    return null;
+  });
+  settings.setLoudnessMode("off");
+  await h.microtasks();
+  assert.deepEqual(sent(), ["standard", "off"]);
+  disconnected = false;
+  await h.push(); await h.push();
+  assert.deepEqual(sent(), ["standard", "off", "off"]);
+
+  disconnected = true;
+  settings.setLoudnessMode("light");
+  await h.microtasks();
+  await h.push(); await h.push(); await h.push();
+  assert.deepEqual(sent().slice(3), ["light", "light"], "补发失败不随心跳反复请求");
+
+  const old = deferred();
+  h.reply(async (command, args) => command !== "playback_remote" ? settingsReply(command, args)
+    : (args.command as { loudness: string }).loudness === "standard" ? old.promise : null);
+  settings.setLoudnessMode("standard");
+  await h.microtasks();
+  settings.setLoudnessMode("off");
+  old.reject("旧连接超时");
+  await h.microtasks(); await h.push();
+  assert.deepEqual(sent().slice(5), ["standard", "off"]);
+});
+
 test("R07 播放日志归并同一序号失败只补试一次，新序号可再试", async t => {
   let attempts = 0;
   const h = await playbackConnection(t, () => {

@@ -891,12 +891,6 @@ mod tests {
     fn switching_uses_last_choice_position_and_intent_and_rolls_back_once() {
         let mut r = Run::new(1);
         r.e.position = 20_000;
-        let configure = |quality| {
-            Command::Configure(crate::engine::Config {
-                quality,
-                ..Default::default()
-            })
-        };
         let initial = r.e.token;
         r.command(configure(AudioQuality::HiRes));
         let superseded = r.p.pending_id();
@@ -959,6 +953,217 @@ mod tests {
         assert_eq!(r.p.pending_id(), 0);
     }
 
+    fn configure(quality: AudioQuality) -> Command {
+        Command::Configure(crate::engine::Config {
+            quality,
+            ..Default::default()
+        })
+    }
+
+    fn track(id: i64, available: Vec<i64>) -> Event {
+        Event::Resolved {
+            url: format!("音轨{id}"),
+            measured_lufs: None,
+            audio_id: Some(id),
+            available_audio_ids: available,
+            audio_bitrates: Default::default(),
+        }
+    }
+
+    fn hires() -> Event {
+        Event::Resolved {
+            url: "无损".into(),
+            measured_lufs: None,
+            audio_id: Some(30251),
+            available_audio_ids: vec![30251, 30280, 30216],
+            audio_bitrates: [(30251, 1857)].into(),
+        }
+    }
+
+    #[test]
+    fn premium_decode_during_switch_restores_local_once_and_remembers_failure() {
+        let mut r = Run::new(1);
+        r.command(Command::Next);
+        r.finish(pages(1));
+        let local = "file:///cache/old.m4a";
+        r.finish(resolved(local));
+        r.event(Event::Playing);
+        r.command(configure(AudioQuality::HiRes));
+        r.finish(hires());
+        r.command(Command::Seek {
+            position_ms: 22_000,
+        });
+        r.command(Command::Pause);
+        let out = r.event(Event::Error {
+            class: Failure::Decode,
+        });
+        no_fetch(&out);
+        assert!(out.iter().any(|e| matches!(e, Effect::Load { url, position_ms: 22_000, play: false, .. } if url == local)));
+        assert!(!allowed(&r).hires);
+        assert_eq!(r.e.state(0)["availableAudioIds"], json!([30251, 30280]));
+        let out = r.event(Event::Error {
+            class: Failure::Decode,
+        });
+        assert!(!out.iter().any(|e| matches!(e, Effect::Load { .. })));
+    }
+
+    #[test]
+    fn last_quality_choice_waits_for_handoff_and_keeps_intent() {
+        for paused in [false, true] {
+            let mut r = Run::new(1);
+            r.e.position = 20_000;
+            r.command(configure(AudioQuality::HiRes));
+            r.finish(hires());
+            no_fetch(&r.command(configure(AudioQuality::Aac132)));
+            no_fetch(&r.command(configure(AudioQuality::Aac64)));
+            r.command(Command::Seek {
+                position_ms: 33_000,
+            });
+            if paused {
+                r.command(Command::Pause);
+                r.event(Event::Ready);
+            } else {
+                r.event(Event::Playing);
+            }
+            assert!(matches!(
+                r.p.pending.as_ref().map(|p| &p.request),
+                Some(Request::Resolve {
+                    quality: AudioQuality::Aac64,
+                    switching: true,
+                    ..
+                })
+            ));
+            let out = r.finish(track(30216, vec![30280, 30216]));
+            assert!(out.iter().any(
+                |e| matches!(e, Effect::Load { position_ms: 33_000, play, .. } if *play != paused)
+            ));
+            no_fetch(&r.event(Event::Ready));
+        }
+    }
+
+    #[test]
+    fn handoff_does_not_replay_a_choice_after_track_or_account_changes() {
+        for change in [Command::Next, Command::AccountChanged, Command::Dismiss] {
+            let mut r = Run::new(1);
+            r.e.position = 20_000;
+            r.command(configure(AudioQuality::HiRes));
+            r.finish(hires());
+            r.command(configure(AudioQuality::Aac64));
+            let token = r.e.token;
+            r.command(change);
+            no_fetch(&r.p.handle(&mut r.e, Some(player(token, Event::Ready)), r.at));
+            if r.e.phase == Phase::Loading {
+                r.finish(pages(1));
+                r.finish(resolved("下一首"));
+            } else if !r.e.wanted {
+                r.command(Command::Play);
+                r.finish(resolved("重新播放"));
+            }
+            no_fetch(&r.event(Event::Playing));
+        }
+    }
+
+    #[test]
+    fn guest_fallback_keeps_only_the_failed_track_until_identity_changes() {
+        for change in [
+            Command::AccountChanged,
+            Command::Configure(crate::engine::Config {
+                account_expired: true,
+                ..Default::default()
+            }),
+        ] {
+            let mut r = Run::new(1);
+            r.command(Command::Next);
+            r.finish(pages(1));
+            r.finish(hires());
+            r.event(Event::Error {
+                class: Failure::Decode,
+            });
+            assert!(!r.p.job(r.p.pending_id()).unwrap().0.needs_account());
+            loaded(&r.finish(resolved("AAC")), "AAC", 0);
+            r.event(Event::Playing);
+            assert_eq!(r.e.state(0)["availableAudioIds"], json!([30251, 30280]));
+            assert_eq!(r.e.state(0)["audioBitrates"]["30251"], 1857);
+            r.command(configure(AudioQuality::Aac192));
+            r.finish(resolved("同一条 AAC"));
+            assert_eq!(r.e.state(0)["availableAudioIds"], json!([30251, 30280]));
+            r.command(change);
+            assert_eq!(r.e.state(0)["availableAudioIds"], json!([30280]));
+            assert_eq!(r.e.state(0)["audioBitrates"], json!({}));
+            no_fetch(&r.command(Command::RetryQuality));
+        }
+    }
+
+    #[test]
+    fn rollback_keeps_the_new_bitrate_for_an_existing_menu_item() {
+        let mut r = Run::new(1);
+        r.command(Command::Next);
+        r.finish(pages(1));
+        r.finish(track(30280, vec![30251, 30280]));
+        r.event(Event::Playing);
+        r.command(configure(AudioQuality::HiRes));
+        r.finish(hires());
+        loaded(
+            &r.event(Event::Error {
+                class: Failure::Decode,
+            }),
+            "音轨30280",
+            0,
+        );
+        assert_eq!(r.e.state(0)["availableAudioIds"], json!([30251, 30280]));
+        assert_eq!(r.e.state(0)["audioBitrates"]["30251"], 1857);
+    }
+
+    #[test]
+    fn expired_account_cannot_restore_a_private_stream() {
+        let mut r = Run::new(1);
+        r.command(Command::Next);
+        r.finish(pages(1));
+        r.finish(hires());
+        r.event(Event::Playing);
+        r.command(Command::Configure(crate::engine::Config {
+            account_expired: true,
+            quality: AudioQuality::Aac192,
+            ..Default::default()
+        }));
+        assert_eq!(r.e.state(0)["availableAudioIds"], json!([30280, 30216]));
+        r.finish(resolved("游客"));
+        let out = r.event(Event::Error {
+            class: Failure::Decode,
+        });
+        assert!(!out.iter().any(|e| matches!(e, Effect::Load { .. })));
+    }
+
+    #[test]
+    fn automatic_retries_lossless_before_dolby_only_if_offered() {
+        use crate::engine::DolbySupport;
+        let mut r = Run::new(1);
+        r.command(Command::Dolby {
+            support: DolbySupport::Atmos,
+        });
+        r.command(Command::Next);
+        r.finish(pages(1));
+        premium(&mut r, 30251);
+        r.event(Event::Error {
+            class: Failure::Decode,
+        });
+        premium(&mut r, 30250);
+        assert!(!allowed(&r).hires);
+        r.command(Command::RetryQuality);
+        assert!(r.e.switching && allowed(&r).hires);
+        r.finish(track(30250, vec![30250, 30280]));
+        no_fetch(&r.command(Command::RetryQuality));
+        r.command(Command::Dolby {
+            support: DolbySupport::Decode,
+        });
+        r.event(Event::Error {
+            class: Failure::Decode,
+        });
+        r.finish(track(30280, vec![30250, 30280]));
+        r.event(Event::Playing);
+        no_fetch(&r.command(Command::RetryQuality));
+    }
+
     #[test]
     fn account_change_discards_preload_and_decode_failure_skips_only_that_track() {
         let mut r = Run::new(1);
@@ -997,13 +1202,7 @@ mod tests {
     }
 
     fn premium(r: &mut Run, id: i64) {
-        r.finish(Event::Resolved {
-            url: format!("音轨{id}"),
-            measured_lufs: None,
-            audio_id: Some(id),
-            available_audio_ids: vec![30251, 30250, 30280],
-            audio_bitrates: Default::default(),
-        });
+        r.finish(track(id, vec![30251, 30250, 30280]));
         r.event(Event::Playing);
     }
     fn allowed(r: &Run) -> Allowed {
@@ -1088,6 +1287,9 @@ mod tests {
             serde_json::json!([30280])
         );
         r.command(Command::RetryQuality);
+        assert!(!r.e.switching, "新响应只有 AAC，重选同档不再取流");
+        r.command(Command::Next);
+        r.finish(pages(1));
         premium(&mut r, 30251);
         r.command(Command::RetryQuality);
         assert!(!r.e.switching, "已经在播这一档，不重复取流");
