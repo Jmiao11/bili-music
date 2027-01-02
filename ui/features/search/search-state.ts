@@ -12,11 +12,12 @@ const ACCOUNT_SEARCH_LOGIN_MESSAGE = "账号登录已失效，请重新登录";
 
 type SearchState = {
   results: ReturnType<typeof normalizeTrack>[];
+  /** 首屏成功才换列表，等待或失败时仍按原来的条件播放和翻页。 */
+  displayed: { version: number; keyword: string; tids: number; sortMode: string; account: boolean };
   userKeyword: string; requestKeyword: string; tids: number; order: string | null;
   rerank: boolean; sortMode: string; page: number; isLoadingMore: boolean; hasMore: boolean; requestVersion: number;
   searchBusy: boolean; playbackBusy: boolean;
   loadMoreFailed: boolean; cooldownRemaining: number;
-  /** 当前结果是用账号搜到的，翻页沿用；每次新搜索都从游客开始。 */
   account: boolean; restricted: boolean;
   history: CommandContract.SearchStateHistoryItem[];
   historyOpen: boolean; historyQuery: string; historyIndex: number;
@@ -109,6 +110,7 @@ function createSearchCooldown(now: (() => number) | undefined, current: () => nu
 
 function initialSearchState(): SearchState {
   return { results: [], userKeyword: "", requestKeyword: "", tids: DEFAULT_MUSIC_TIDS, order: null, rerank: true, sortMode: "all", page: 0, isLoadingMore: false, hasMore: false, requestVersion: 0,
+    displayed: { version: 0, keyword: "", tids: DEFAULT_MUSIC_TIDS, sortMode: "all", account: false },
     searchBusy: false, playbackBusy: false, loadMoreFailed: false, cooldownRemaining: 0, account: false, restricted: false,
     history: [], historyOpen: false, historyQuery: "", historyIndex: -1, restoredAt: null,
     view: { rowsVersion: null, musicVersion: null, sortVersion: null, status: null, alert: null, buttonDisabled: null, buttonSource: null, resultVisible: null } };
@@ -135,11 +137,10 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   }
   function isPageOrderOpen() {
     const s = read();
-    return orderVersion === s.requestVersion && s.page === 1 && !s.searchBusy && !s.restricted && !s.isLoadingMore;
+    return orderVersion === s.displayed.version && s.page === 1 && !s.searchBusy && !s.restricted && !s.isLoadingMore;
   }
-  function byPages<T extends Readonly<CommandContract.SearchVideo>>(videos: readonly T[]): readonly T[] {
-    const { sortMode, rerank } = read();
-    if (!rerank || (sortMode !== "single" && sortMode !== "collection")) return videos;
+  function byPages<T extends Readonly<CommandContract.SearchVideo>>(videos: readonly T[], { keyword, sortMode } = read().displayed): readonly T[] {
+    if (!keyword || (sortMode !== "single" && sortMode !== "collection")) return videos;
     const counts = adapter.pageCounts();
     const rank = (video: T) => {
       const multiple = (counts.get(video.bvid) ?? 0) > 1;
@@ -157,7 +158,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   function pageCacheReady(bvids: readonly string[]): void {
     if (!isPageOrderOpen() || pending || !read().results.some(row => bvids.includes(row.bvid))) return;
     refinePageOrder();
-    if (read().sortMode === "single") { freezePageOrder(); return; }
+    if (read().displayed.sortMode === "single") { freezePageOrder(); return; }
     const counts = adapter.pageCounts();
     const parts = /分集|多p|分p|(?:^|[^a-z0-9])(?:[2-9]|[1-9]\d|[12]\d\d|300)\s*p\b/i;
     const candidates = read().results.filter(row => row.collectionRank !== undefined && bvids.includes(row.bvid)
@@ -200,6 +201,7 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   function restoreResult(saved: NonNullable<CommandContract.SavedSearchState["lastResult"]>): void {
     const { keyword, tids, sortMode, items, page, hasMore, savedAt } = saved;
     updateSearch({
+      displayed: { version: read().requestVersion, keyword, tids, sortMode, account: false },
       userKeyword: keyword, requestKeyword: keyword || MUSIC_HOT_KEYWORD, tids, sortMode,
       order: keyword ? null : "click", rerank: Boolean(keyword), results: items.map(normalizeTrack),
       page, hasMore, restoredAt: savedAt, loadMoreFailed: false, cooldownRemaining: 0,
@@ -207,9 +209,9 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   }
   function savePage(page: number, items: readonly SearchSnapshot["results"][number][], saveResult?: SaveSearchPage): void {
     // 恢复的结果以游客身份翻页，账号结果不写入。
-    if (!saveResult || read().account) return;
-    const { userKeyword, tids, sortMode, hasMore } = read();
-    saveResult({ keyword: userKeyword, tids, sortMode, hasMore, page, items: items.slice(0, 100) });
+    const { displayed: { keyword, tids, sortMode, account }, hasMore } = read();
+    if (!saveResult || account) return;
+    saveResult({ keyword, tids, sortMode, hasMore, page, items: items.slice(0, 100) });
   }
 
   function appendResults(videos: readonly CommandContract.SearchVideo[], beforeCommit?: (unique: SearchSnapshot["results"]) => void, page?: SearchPageCommit): SearchSnapshot["results"] {
@@ -233,15 +235,18 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
 
   /** loggedIn：游客没搜到时可以用账号补搜一次；account：用户点了「用账号搜索」。 */
   async function searchNow({ userKeyword, recordHistory = false, account = false, loggedIn = false, saveKeyword, saveResult }: { userKeyword: string; recordHistory?: boolean; account?: boolean; loggedIn?: boolean; saveKeyword?: (keyword: string) => void; saveResult?: SaveSearchPage }): Promise<void> {
-    const trimmed = userKeyword.trim();
+    const start = read();
+    const retryPage = account && start.loadMoreFailed ? start.displayed : null;
+    const { tids, sortMode } = retryPage ?? start;
+    const trimmed = retryPage?.keyword ?? userKeyword.trim();
     const limit = account ? undefined : adapter.cooldown;
     const startedAccount = accountVersion;
-    const version = read().requestVersion + 1;
+    const version = start.requestVersion + 1;
     freezePageOrder();
-    if (trimmed && ["single", "collection"].includes(read().sortMode)) orderVersion = version;
-    updateSearch({ account, ...(account ? { cooldownRemaining: 0 } : {}), userKeyword: trimmed, requestKeyword: trimmed || MUSIC_HOT_KEYWORD, order: trimmed ? null : "click", rerank: !!trimmed,
-      ...closedHistory, restoredAt: null, loadMoreFailed: false, restricted: false,
-      page: 1, hasMore: false, isLoadingMore: false, requestVersion: version, searchBusy: true }, {
+    if (trimmed && ["single", "collection"].includes(sortMode)) orderVersion = version;
+    updateSearch({ tids, sortMode, account, ...(account ? { cooldownRemaining: 0 } : {}), userKeyword: trimmed, requestKeyword: trimmed || MUSIC_HOT_KEYWORD, order: trimmed ? null : "click", rerank: !!trimmed,
+      ...closedHistory, loadMoreFailed: false, restricted: false,
+      isLoadingMore: false, requestVersion: version, searchBusy: true }, {
       buttonDisabled: true, buttonSource: "search", status: trimmed ? "正在搜索…" : "正在加载该分区热门…", alert: null,
     });
     try {
@@ -272,14 +277,15 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
       if (read().userKeyword) saveKeyword?.(read().userKeyword);
       const modeLabel = read().userKeyword ? "" : "（分区热门）";
       const found = videos.length ? `找到 ${videos.length} 个普通视频${modeLabel}。${hasMore ? "" : "没有更多了"}` : accountError ? `没有找到普通视频。用账号再搜时：${accountError}` : "没有找到普通视频。";
-      const results = byPages(videos).map(video => video.collectionRank === undefined
+      const displayed = { version, keyword: trimmed, tids, sortMode, account: withAccount };
+      const results = byPages(videos, displayed).map(video => video.collectionRank === undefined
         ? normalizeTrack(video) : { ...normalizeTrack(video), collectionRank: video.collectionRank });
       if (orderVersion === version) orderTimer = adapter.setTimeout(() => {
         if (orderVersion !== version) return;
         refinePageOrder();
         freezePageOrder();
       }, 2500);
-      updateSearch({ account: withAccount, results, hasMore, searchBusy: false, loadMoreFailed: false, cooldownRemaining: activeCooldown }, {
+      updateSearch({ displayed, account: withAccount, results, page: 1, hasMore, restoredAt: null, searchBusy: false, loadMoreFailed: false, cooldownRemaining: activeCooldown }, {
         rowsVersion: rows(), resultVisible: true, buttonDisabled: false, buttonSource: "search",
         status: found, alert: accountError ? found : null,
       });
@@ -302,32 +308,35 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
 
   async function loadNextPage(readDraft: () => string, appendPage?: (videos: readonly CommandContract.SearchVideo[], page: SearchPageCommit) => number, saveResult?: SaveSearchPage, options: { retry?: boolean } = {}): Promise<void> {
     const start = read();
-    const limit = cooldown();
-    if (start.loadMoreFailed && options.retry !== true) return;
-    if (!start.requestKeyword || !start.hasMore || start.isLoadingMore || readDraft().trim() !== start.userKeyword) return;
-    const activeRestriction = limit ? limit.remaining() : start.cooldownRemaining;
+    // 新搜索被限制后旧列表还在，滚到底不能接着请求。
+    if ((start.loadMoreFailed || start.restricted) && options.retry !== true) return;
+    if (start.searchBusy || !start.hasMore || start.isLoadingMore) return;
+    const { keyword, tids, sortMode, account } = start.displayed;
+    const draft = readDraft().trim();
+    if (!options.retry && draft !== start.userKeyword && draft !== keyword) return;
+    const limit = account ? undefined : adapter.cooldown;
+    const activeRestriction = limit ? limit.remaining() : account === start.account ? start.cooldownRemaining : 0;
     if (activeRestriction > 0) {
       countdownEpoch = limit?.epoch() ?? countdownEpoch;
       const status = searchRestrictionMessage(activeRestriction);
-      updateSearch({ isLoadingMore: false, loadMoreFailed: true, restricted: true, cooldownRemaining: activeRestriction }, { status, alert: status });
+      updateSearch({ account, isLoadingMore: false, loadMoreFailed: true, restricted: true, cooldownRemaining: activeRestriction }, { status, alert: status });
       return;
     }
     freezePageOrder();
     const nextPage = start.page + 1;
     const version = start.requestVersion;
-    updateSearch({ isLoadingMore: true, loadMoreFailed: false, restricted: false }, { status: `正在加载第 ${nextPage} 页…`, alert: null });
+    updateSearch({ account, isLoadingMore: true, loadMoreFailed: false, restricted: false }, { status: `正在加载第 ${nextPage} 页…`, alert: null });
     try {
-      const state = read();
       const startedEpoch = limit?.epoch() ?? 0;
-      const payload: CommandMap["search_videos"]["args"] = { keyword: state.requestKeyword, page: nextPage, tids: state.tids, order: state.order, rerank: state.rerank };
+      const payload: CommandMap["search_videos"]["args"] = { keyword: keyword || MUSIC_HOT_KEYWORD, page: nextPage, tids, order: keyword ? null : "click", rerank: !!keyword };
       if (options.retry) payload.manual = true;
-      if (state.rerank) payload.sortMode = state.sortMode;
-      if (state.account) payload.account = true;
+      if (keyword) payload.sortMode = sortMode;
+      if (account) payload.account = true;
       const videos = await adapter.invoke("search_videos", payload);
       if (version !== read().requestVersion) return;
       const activeCooldown = limit ? limit.clear(startedEpoch) : 0;
       if (activeCooldown > 0) countdownEpoch = limit?.epoch() ?? countdownEpoch;
-      if (readDraft().trim() !== read().userKeyword) {
+      if (readDraft().trim() !== draft) {
         updateSearch({ isLoadingMore: false, cooldownRemaining: activeCooldown }, !read().hasMore && read().results.length > 0 ? { status: "没有更多了", alert: null } : { status: start.view.status, alert: null }); return;
       }
       const page = { page: nextPage, responseLength: videos.length, cooldownRemaining: activeCooldown };
@@ -424,20 +433,22 @@ function createSearchActions(read: () => SearchSnapshot, commitSearch: (next: Se
   function resetAccount(): SearchSnapshot {
     accountVersion++;
     const state = read();
-    if (!state.account) return state;
-    return { ...state, account: false, requestVersion: state.requestVersion + 1, hasMore: false, isLoadingMore: false, searchBusy: false,
+    const displayed = state.displayed.account ? { ...state.displayed, account: false } : state.displayed;
+    if (!state.account) return state.displayed.account ? { ...state, displayed, hasMore: false } : state;
+    return { ...state, displayed, account: false, requestVersion: state.requestVersion + 1, hasMore: false, isLoadingMore: false, searchBusy: false,
       loadMoreFailed: false, restricted: false, cooldownRemaining: 0,
       view: { ...state.view, status: "账号已变更", alert: null, buttonDisabled: state.playbackBusy, buttonSource: "search" } };
   }
 
   function resetForBv(): number {
     const version = read().requestVersion + 1;
-    updateSearch({ userKeyword: "", requestKeyword: "", order: null, rerank: true, page: 0, hasMore: false, isLoadingMore: false, searchBusy: false, requestVersion: version, results: [], restoredAt: null, loadMoreFailed: false, ...closedHistory }, { rowsVersion: rows(), alert: null });
+    const displayed = { version, keyword: "", tids: read().tids, sortMode: read().sortMode, account: false };
+    updateSearch({ displayed, account: false, userKeyword: "", requestKeyword: "", order: null, rerank: true, page: 0, hasMore: false, isLoadingMore: false, searchBusy: false, requestVersion: version, results: [], restoredAt: null, loadMoreFailed: false, ...closedHistory }, { rowsVersion: rows(), alert: null });
     return version;
   }
   function updateMetadata(index: number, version: number, metadata: Pick<CommandContract.AudioResponse, "title" | "uploader" | "thumbnailUrl" | "durationSeconds">): void {
     const state = read();
-    if (version !== state.requestVersion || !state.results[index]) return;
+    if (version !== state.displayed.version || !state.results[index]) return;
     updateSearch({ results: state.results.map((video, current) => current === index ? { ...video, ...metadata } : video) });
   }
   function playbackButtonBusy(busy: boolean): void { updateSearch({ playbackBusy: busy }, { buttonDisabled: busy, buttonSource: "playback" }); }

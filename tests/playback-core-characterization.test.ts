@@ -483,6 +483,7 @@ test("new search and old pagination update only the display until an explicit re
   h.audio.src = "http://127.0.0.1/audio/current";
   const queue = h.playerState.queue, version = h.playerState.requestVersion;
   h.searchState.requestKeyword = "旧搜索"; h.searchState.userKeyword = "旧搜索"; h.searchState.page = 1; h.searchState.hasMore = true;
+  h.searchState.displayed.keyword = "旧搜索";
   h.context.searchKeyword.value = "旧搜索";
   const pagination = h.context.loadMoreSearchResults();
   h.context.searchKeyword.value = "新搜索";
@@ -532,6 +533,7 @@ test("pagination extends the playback queue only when it belongs to this search"
     const h = setup();
     h.searchState.results = [track("BV0000000001")];
     h.searchState.requestVersion = 3; h.searchState.requestKeyword = "音乐"; h.searchState.userKeyword = "音乐";
+    h.searchState.displayed = { ...h.searchState.displayed, version: 3, keyword: "音乐" };
     h.searchState.page = 1; h.searchState.hasMore = true; h.context.searchKeyword.value = "音乐";
     h.context.seedQueue({queue:[track("BV0000000001")]}); h.context.seedQueue({currentIndex:0}); h.context.seedQueue({shuffle:true});
     h.context.seedQueue({queueSource:"search",queueSearchVersion:sameSearch ? 3 : null});

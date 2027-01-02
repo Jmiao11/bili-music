@@ -59,6 +59,44 @@ test("分 P 弹窗打开后列表换了歌，旧回调不能播放同下标的�
   assert.match(h.store.getState().playbackMessages.status, /列表已更新/);
 }));
 
+for (const android of [false, true]) for (const channel of [false, true]) {
+  test(`${android ? "安卓" : "电脑"}${channel ? "频道" : "合集"}详情选第 2P 保留列表顺序和起始分 P`, async t => {
+    const h = await fixture({ playback: true, android, innerWidth: android ? 390 : 1024 });
+    t.after(h.dispose);
+    const items = [track(1), { ...track(2), pubdate: 2 }];
+    const reply = responses(items);
+    h.reply(async command => {
+      if (command === "get_ai_config") return { hasKey: false };
+      if (command === "get_music_ranking") return [];
+      if (command === "get_collection_page") return { items, total: 2, hasMore: false };
+      return reply(command);
+    });
+    if (channel) {
+      await h.home.refreshAiKeyState();
+      await h.store.actions.discovery.select("cover");
+      h.store.actions.discovery.sort("pubdate");
+      h.store.actions.discovery.detail(true);
+    } else {
+      h.store.actions.collection.open({ kind: "collection", bvid: items[0].bvid, id: 42 }, "测试合集", 2, "home", 0);
+    }
+    await h.microtasks();
+    h.store.actions.pages.remember(items[1].bvid, videoMeta);
+    await h.fire(h.doc.querySelector((channel ? "#home-channel" : "#collection-results") + " .page-count-badge")!, "click");
+    h.raf(); await h.microtasks();
+    await h.fire(h.doc.querySelectorAll(".pages-row .ds-hit")[1], "click");
+    const { playbackQueue: queue, collection } = h.store.getState();
+    const remote = h.calls.filter(c => c.command === "playback_remote").map(c => c.args.command as CommandContract.RemotePlaybackCommand).find(c => c.kind === "playList");
+    const request = h.calls.find(c => c.command === "prepare_audio");
+    if (android) assert.ok(remote);
+    else assert.equal(request?.args.bvId, items[1].bvid);
+    assert.equal(android ? remote?.startPage?.cid : request?.args.cid, 22);
+    assert.equal(android ? remote?.index : queue.currentIndex, channel ? 0 : 1);
+    assert.deepEqual((remote?.entries ?? queue.queue).map(item => item.bvid), (channel ? [...items].reverse() : items).map(item => item.bvid));
+    if (channel) assert.match(remote?.source ?? queue.queueSource, /^discovery:/);
+    else assert.equal(android ? remote?.searchVersion : queue.queueSearchVersion, collection.requestVersion);
+  });
+}
+
 test("Vue search paging retains nodes focus observation and controller dataset", () => run(async h => {
   const batch = Array.from({ length: 20 }, (_, i) => track(i + 1));
   const list = await seed(h, "search", batch), row = list.children[0], button = row.querySelector<HTMLButtonElement>("button.track")!;

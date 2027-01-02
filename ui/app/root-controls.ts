@@ -1,6 +1,7 @@
 import type { ApplicationSnapshot } from "../store/application-store.ts";
 import { isHomePopular } from "../store/app-state.ts";
 import type { ChannelId, ChannelOrder, ChannelRequest } from "../store/app-state.ts";
+import type { PageSelection } from "../features/tracks/track-list-model.ts";
 import type { HomeFeed } from "../features/home/home-view.ts";
 type PageCallbacks = {
   retryFeed(source:Exclude<HomeFeed,"ai">):void;
@@ -14,7 +15,7 @@ type PageCallbacks = {
   recommendationBatch(offset: number): void;
   nextSpotlight(bvid: string): void;
   togglePlay(): void;
-  playDiscovery(tracks: readonly CommandContract.SearchVideo[], index: number, shuffle?: boolean): void;
+  playDiscovery(tracks: readonly CommandContract.SearchVideo[], index: number, shuffle?: boolean, selection?: PageSelection): void;
   queueNext(track: CommandContract.TrackSnapshotInput): void;
   addToPlaylist(track: CommandContract.TrackSnapshotInput): void;
   discoverSearch(keyword:string,tids?:number):void;
@@ -57,7 +58,7 @@ const pageCallbacks = Object.freeze<PageCallbacks>({
   recommendationBatch: offset => pageHandlers.recommendationBatch?.(offset),
   nextSpotlight: bvid => pageHandlers.nextSpotlight?.(bvid),
   togglePlay: () => pageHandlers.togglePlay?.(),
-  playDiscovery: (tracks, index, shuffle) => pageHandlers.playDiscovery?.(tracks, index, shuffle),
+  playDiscovery: (tracks, index, shuffle, selection) => pageHandlers.playDiscovery?.(tracks, index, shuffle, selection),
   queueNext: track => pageHandlers.queueNext?.(track),
   addToPlaylist: track => pageHandlers.addToPlaylist?.(track),
   discoverSearch: (keyword, tids) => pageHandlers.discoverSearch?.(keyword, tids),

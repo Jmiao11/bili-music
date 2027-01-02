@@ -158,6 +158,9 @@ test("search restart renders cached filters and rows with zero requests, then re
   assert.equal(h.searchStateReads, 1);
   assert.equal(searchCalls(h).length, 0);
   assert.equal(h.nodes.searchKeyword.value, "合成前次");
+  assert.deepEqual(h.store.getState().search.displayed, { version: 0, keyword: saved.keyword, tids: 31, sortMode: "single", account: false });
+  h.store.actions.playbackQueue.replaceQueue(saved.items, "search", h.store.getState().search.displayed.version);
+  h.store.actions.playbackQueue.selectIndex(0, false, null);
   assert.equal(list.scrollTop, 0);
   assert.equal(list.querySelector(".track-title")?.textContent, "曲目1");
   assert.equal(h.doc.querySelector('[data-tids="31"]')?.getAttribute("aria-selected"), "true");
@@ -165,6 +168,7 @@ test("search restart renders cached filters and rows with zero requests, then re
   assert.match(h.doc.querySelector(".search-restored")?.textContent ?? "", /上次搜索 · 今天 \d\d:\d\d$/);
   list.scrollTop = 690; await h.fire(list, "scroll");
   assert.deepEqual(searchCalls(h)[0].args, { keyword: "合成前次", tids: 31, sortMode: "single", page: 4, rerank: true, order: null });
+  assert.deepEqual(h.store.getState().playbackQueue.queue.map(item => item.bvid), [track(1).bvid, track(2).bvid]);
   assert.deepEqual([...list.querySelectorAll(".track-title")].map(row => row.textContent), ["曲目1", "曲目2"]);
   assert.equal(h.calls.find(call => call.command === "write_search_state")?.args.page !== undefined, true);
   await h.fire(h.nodes.searchForm, "submit");

@@ -89,7 +89,6 @@ let collectionProjection: Projection | null = null;
 let favoritesProjection: Projection | null = null;
 let playlistProjection: Projection | null = null;
 let playlistSearchProjection: Projection | null = null;
-let committedSearchVersion: number | null = null;
 let projectedHomeContent: Snapshot["home"]["view"]["content"] | null = null;
 let projectedSearchRows: number | null = null;
 let projectedChannel: Snapshot["home"]["channels"][Snapshot["home"]["channel"]] | null = null;
@@ -236,7 +235,7 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
   const queueIndex = projection.source === "collection"
     ? queue.queueSource === "collection" && queue.queueSearchVersion === state.collection.requestVersion ? queue.currentIndex : -1
     : search
-    ? queue.queueSearchVersion === state.search.requestVersion ? queue.currentIndex : -1
+    ? queue.queueSource === "search" && queue.queueSearchVersion === state.search.displayed.version ? queue.currentIndex : -1
     : projection.source === "channel" ? channelIndex(projection.videos, queue)
     : projection.source === "recent" ? queue.queueSource === "recent" ? queue.currentIndex : -1
     : queue.queueSource === projection.source ? queue.currentIndex : -1;
@@ -274,7 +273,8 @@ function projectRows(target: TrackListTarget, projection: Projection, state: Sna
   projection.pageVersion = version;
   projection.pageRows.clear();
   projection.inputs = inputs;
-  const searchTerms = target === "search" && !isBvId(state.search.userKeyword.trim()) ? libraryFilterTerms(state.search.userKeyword) : noTerms;
+  const keyword = state.search.displayed.keyword;
+  const searchTerms = target === "search" && !isBvId(keyword) ? libraryFilterTerms(keyword) : noTerms;
   const duplicates = new Map<string, number>();
   const rows: TrackRowModel[] = [];
   // 栏目的响应不一定带发布时间，整列都没有就不占位置。
@@ -568,9 +568,7 @@ function renderHomeRows(state: Snapshot, videos: Videos, source: string, skeleto
 function refreshHomeRows(state: Snapshot): void { if (homeProjection) projectRows("home", homeProjection, state, false); }
 function renderSearchRows(state: Snapshot, search: SearchSnapshot, play: Play): void {
   searchProjection ??= createProjection(state, "search", play);
-  if (!search.searchBusy && search.page === 1 && search.results !== searchProjection.videos && search.requestVersion !== committedSearchVersion) {
-    searchProjection.generation++; committedSearchVersion = search.requestVersion;
-  }
+  searchProjection.generation = search.displayed.version;
   searchProjection.videos = search.results; searchProjection.play = play;
   projectRows("search", searchProjection, state, true);
 }
@@ -679,7 +677,7 @@ function projectApplicationLists(state: Snapshot): void {
         projection.generation++;
         projection.videos = sortedChannel(channel);
       }
-      projection.play = index => pageCallbacks.playDiscovery(sortedChannel(home.channels[home.channel]), index);
+      projection.play = (index, selection) => pageCallbacks.playDiscovery(sortedChannel(channel), index, false, selection);
       projection.skeleton = channel.busy && !channel.tracks.length;
       projection.unavailable = state.library.unavailableBvids;
       projectRows("channel", projection, state, false);

@@ -245,7 +245,7 @@ installPageCallbacks({
   recommendationBatch: offset => getApplicationStore().actions.discovery.recommend(offset),
   nextSpotlight: bvid => getApplicationStore().actions.discovery.spotlight(bvid),
   togglePlay: () => { void getPlaybackCommands().togglePlayPause(); },
-  playDiscovery: (tracks, index, shuffle) => {
+  playDiscovery: (tracks, index, shuffle, selection) => {
     if (!tracks.length) return;
     if (shuffle) {
       playbackCallbacks.shuffle(true);
@@ -256,7 +256,7 @@ installPageCallbacks({
     const sameList = playback.queueSource.startsWith("discovery:") && playback.queue.length === tracks.length
       && tracks.every((track, i) => track.bvid === playback.queue[i].bvid);
     const source = sameList ? playback.queueSource : "discovery:" + ++discoveryQueueVersion;
-    playListItem(source, tracks, index);
+    playListItem(source, tracks, index, selection);
   },
   queueNext: queueVideoNext,
   addToPlaylist: choosePlaylistAndAdd,
@@ -333,7 +333,7 @@ installPageCallbacks({
     setSearchSort(mode);
     searchAfterFilterChange();
   },
-  searchWithAccount: () => { void runSearch({ account: true }); },
+  searchWithAccount: () => { void runSearch({ account: true, userKeyword: getSearchSnapshot().userKeyword }); },
 });
 installHomeRankingRetry(() => {
   if (getHomeSnapshot().error) {

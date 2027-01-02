@@ -45,6 +45,35 @@ async function fixture(saved = "", draft = "") {
     queueActions: h.store.actions.playbackQueue, get player() { return h.store.getState().playbackQueue; }, state: () => h.search.getSearchSnapshot(), flush: h.microtasks };
 }
 
+test("新词等待时播放旧行，重合的 BV 不回填新列表，翻页也不串队列", async t => {
+  const h = await realFixture({ playback: true }); t.after(h.dispose);
+  const next = deferred(), audio = deferred();
+  h.reply(async (command, args) => {
+    if (command === "search_videos") return args.keyword === "甲" ? [track(1)] : args.page === 1 ? next.promise : [track(21)];
+    if (command === "prepare_audio") return audio.promise;
+    if (command === "get_video_pages" || command === "write_search_state") return [];
+    return responses()(command);
+  });
+  await h.fire(h.doc.querySelector('#sidebar [data-view="search"]')!, "click");
+  h.nodes.searchKeyword.value = "甲"; await h.search.runSearch();
+  const first = h.store.getState().search.requestVersion;
+  h.nodes.searchKeyword.value = "乙";
+  const pending = h.search.runSearch();
+  await h.fire(h.nodes.searchResults.querySelector(".track")!, "click");
+  const queue = () => h.store.getState().playbackQueue;
+  assert.equal(queue().queueSearchVersion, first);
+  assert.equal(h.nodes.searchResults.querySelector(".track")?.getAttribute("aria-current"), "true");
+  next.resolve(batch()); await pending;
+  audio.resolve({ ...track(1), title: "旧标题", audioUrl: "http://127.0.0.1/audio/fixture" });
+  await h.microtasks();
+  assert.equal(queue().queue[0].title, "旧标题");
+  assert.equal(h.nodes.searchResults.querySelector(".track-title")?.textContent, "曲目1");
+  assert.equal(h.nodes.searchResults.querySelector('[aria-current="true"]'), null);
+  await h.search.loadMoreSearchResults();
+  assert.equal(h.store.getState().search.results.length, 21);
+  assert.equal(queue().queue.length, 1);
+});
+
 test("search ignores late old search success and failure while retaining the latest button state", async () => {
   const h = await fixture(); try {
     const old = deferred(); const current = deferred(); h.reply((_c, args) => args.keyword === "旧" ? old.promise : current.promise);

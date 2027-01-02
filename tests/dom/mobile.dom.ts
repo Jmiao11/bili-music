@@ -487,6 +487,32 @@ async function searchPhone(t: import("node:test").TestContext, searchState?: Com
   return { ...h, input, edit };
 }
 
+test("安卓新词失败后摘要和翻页沿用旧列表，重试仍搜新词", async t => {
+  const h = await searchPhone(t);
+  const first = Array.from({ length: 20 }, (_, i) => track(i + 1));
+  h.reply(async (command, args) => {
+    if (command === "search_videos") {
+      if (args.keyword === "新词") throw Error("断网");
+      return args.page === 1 ? first : [track(21)];
+    }
+    return command === "write_search_state" ? [] : settingsReply(command, args);
+  });
+  const enter = async () => { await nextDomEventTurn(); await h.fire(h.input, "keydown", { key: "Enter" }); };
+  await h.edit("旧词"); await enter();
+  const version = h.store.getState().search.requestVersion;
+  await h.edit("新词"); await enter();
+  assert.match(h.find(".search-summary")!.textContent, /当前列表 · 旧词/);
+  assert.equal(h.input.value, "新词");
+  await h.tap("#search-results .track");
+  await h.search.loadMoreSearchResults(); await h.microtasks();
+  const commands = h.calls.filter(c => c.command === "playback_remote").map(c => c.args.command as CommandContract.RemotePlaybackCommand);
+  assert.equal(commands.find(c => c.kind === "playList")?.searchVersion, version);
+  assert.equal(commands.find(c => c.kind === "appendSearch")?.version, version);
+  h.input.focus(); await enter();
+  assert.deepEqual(h.calls.filter(c => c.command === "search_videos").map(c => [c.args.keyword, c.args.page]),
+    [["旧词", 1], ["新词", 1], ["旧词", 2], ["新词", 1]]);
+});
+
 test("安卓切回搜索保留即时输入，旧的完整搜索词不会覆盖它", async t => {
   const h = await searchPhone(t);
   const { input, edit } = h;
