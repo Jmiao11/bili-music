@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fixture, deferred, responses } from "./library-lists-fixture.ts";
+import { nextDomEventTurn } from "./event-turn.ts";
+import { playbackFixture } from "./playback-ui-fixture.ts";
 import { collection, collectionEntry, collectionPage, videoEntry } from "../helpers/collections.ts";
 import { libraryQueueEntries } from "../../ui/features/playback/playback-queue-state.ts";
 import { selectMiniPlayerSnapshot } from "../../ui/mini/mini-player-projection.ts";
@@ -36,6 +38,49 @@ test("跳过本次合集直接进入下一父项，上一首仍返回实际成�
   h.core.playPrevious(); await h.microtasks();
   assert.equal(h.core.currentPlayableTrack()?.bvid, h.data.snapshot.items[0].bvid);
   assert.equal(h.core.currentVideoPage()?.cid, 11);
+});
+
+test("合集切到下一个视频时当场通知换歌，取流没回来点喜欢也是这一首，记录、缓存、响度和歌词各归各的", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const data = collection(3), [first, second] = data.snapshot.items, gate = deferred();
+  const cid = (bvid: unknown) => bvid === first.bvid ? 11 : 22;
+  Object.defineProperties(h.audio, { currentSrc: { get: () => h.audio.src }, readyState: { get: () => 1 } });
+  h.reply(async (command, args) => {
+    if (command === "get_collection_page") return collectionPage(data);
+    if (command === "update_collection_entry") return true;
+    if (command === "get_video_pages") return [{ page: 1, cid: cid(args.bvId), part: "", durationSeconds: 100 }];
+    if (command === "prepare_audio") {
+      if (args.bvId === second.bvid) await gate.promise;
+      return { audioUrl: `http://127.0.0.1/audio/${args.bvId}`, title: args.bvId === first.bvid ? "曲目1" : "曲目2", uploader: "作者", thumbnailUrl: "https://example.test/cover", durationSeconds: 100, audioId: 30280 };
+    }
+    if (command === "resolve_lyrics") return { status: "none", lyrics: null, offset_ms: 0 };
+    return responses()(command);
+  });
+  const seen: string[] = [], state = h.store.getState;
+  h.window.addEventListener("bili-track-changed", event => { const { bvid, cid } = (event as CustomEvent).detail; seen.push(`歌词 ${bvid}:${cid}`); });
+  h.window.addEventListener("bilibili-music-trackchange", event => { seen.push(`换歌 ${(event as CustomEvent).detail.bvid} 分P${state().playbackSession.currentPages.map(page => page.cid).join()}`); });
+  h.store.actions.playbackDisplay.showImmersive(true);
+  h.core.playListItem("favorites", libraryQueueEntries([collectionEntry(data)]), 0); await h.microtasks();
+  const play = async () => { h.media.paused = false; for (const time of [1, 2, 31, 32]) { h.media.currentTime = time; await nextDomEventTurn(); await h.fire(h.audio, "timeupdate"); await h.advance(800); } };
+  await play();
+  seen.length = 0;
+  await nextDomEventTurn(); h.node("next-button").click();
+  assert.deepEqual(seen, ["歌词 :0", `换歌 ${second.bvid} 分P`], "先撤上一首的歌词，再带着新视频通知一次，不带上一个视频的分 P");
+  await h.microtasks();
+  assert.equal(h.node("title").textContent, "曲目2");
+  assert.equal(h.node("immersive-title").textContent, "曲目2");
+  assert.equal(state().playbackDisplay.track?.title, "曲目2");
+  await h.fire(h.node("immersive-favorite-button"), "click");
+  assert.deepEqual(h.calls.filter(call => call.command === "toggle_favorite").map(call => (call.args.track as { bvid: string }).bvid), [second.bvid]);
+  await h.fire(h.audio, "timeupdate");
+  gate.resolve(null); await h.microtasks(); h.media.currentTime = 0;
+  await play();
+  assert.deepEqual(seen, ["歌词 :0", `换歌 ${second.bvid} 分P`, `换歌 ${second.bvid} 分P22`, `歌词 ${second.bvid}:22`]);
+  const sent = (command: string, pick: (args: Record<string, unknown>) => unknown) => h.calls.filter(call => call.command === command).map(call => pick(call.args));
+  assert.deepEqual(sent("record_play", args => [(args.track as { bvid: string }).bvid, args.lastCid]), [[first.bvid, 11], [second.bvid, 22]]);
+  assert.deepEqual(sent("cache_track_audio", args => [args.bvid, args.cid]), [[first.bvid, 11], [second.bvid, 22]]);
+  assert.deepEqual(sent("resolve_lyrics", args => [args.bvid, args.cid]), [[first.bvid, 11], [second.bvid, 22]]);
+  assert.deepEqual(sent("get_track_loudness", args => args.key), [`${first.bvid}:11`, `${second.bvid}:22`]);
 });
 
 test("collection controller shares one quota across member pages and displays the real audio", async () => {

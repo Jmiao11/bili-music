@@ -1687,6 +1687,13 @@ function playQueueIndex(
 
 function takeRandomNext() { return getQueueActions().takeRandomNext(Math.random); }
 
+/** 合集换到另一个视频，和普通切歌一样当场通知。先清掉上一个视频的分 P，免得和新视频配在一起。 */
+function loadCollectionMember() {
+  resetCurrentPageState();
+  emitCurrentTrackChanged();
+  loadCurrentTrack({ randomStartPage: getQueueSnapshot().shuffle && readShuffleCollectionPrefs().order === "random" });
+}
+
 function advancePageWithinCurrentBv({ automatic = false, skipFailed = false } = {}) {
   // 先换分 P 还是先换歌由播放服务决定，这里算已经处理。
   if (remote({ kind: "next" })) return true;
@@ -1698,7 +1705,9 @@ function advancePageWithinCurrentBv({ automatic = false, skipFailed = false } = 
     const recordCurrent = getRequestSnapshot().activeAudioVersion === getRequestSnapshot().requestVersion;
     const navigation = getQueueActions().advanceCollection(getSessionSnapshot().currentPages, getLibrarySnapshot().disabledPages, Math.random, readShuffleCollectionPrefs(), getSessionSnapshot().currentPages[getQueueSnapshot().currentPageIndex]?.cid ?? null, recordCurrent);
     if (!navigation) return false;
-    loadCurrentTrack({ keepPage: navigation === "page", ...(navigation === "member" ? { randomStartPage: getQueueSnapshot().shuffle && readShuffleCollectionPrefs().order === "random" } : {}) }); return true;
+    if (navigation === "member") loadCollectionMember();
+    else loadCurrentTrack({ keepPage: true });
+    return true;
   }
   if (!hasMultipleCurrentPages()) return false;
   if (automatic && getQueueSnapshot().loopMode === "single" && !skipFailed) {
@@ -1727,7 +1736,7 @@ function playNext({ automatic = false, skipFailed = false, skipGroup = false } =
   if (!skipGroup && getQueueSnapshot().queue[getQueueSnapshot().currentIndex]?.collection) {
     const recordCurrent = getRequestSnapshot().activeAudioVersion === getRequestSnapshot().requestVersion;
     if (getQueueActions().advanceCollection([], getLibrarySnapshot().disabledPages, Math.random, readShuffleCollectionPrefs(), getSessionSnapshot().currentPages[getQueueSnapshot().currentPageIndex]?.cid ?? null, recordCurrent)) {
-      loadCurrentTrack({ randomStartPage: getQueueSnapshot().shuffle && readShuffleCollectionPrefs().order === "random" }); return true;
+      loadCollectionMember(); return true;
     }
   }
   const navigation = getQueueActions().nextNavigation(automatic, skipFailed, Math.random);
