@@ -393,9 +393,12 @@ test("account search stays opt-in, answers a guest restriction only on request, 
   assert.equal(h.store.getState().search.restricted, true);
   assert.equal(h.store.getState().search.account, false, "a restriction never switches identity by itself");
   assert.match(h.doc.getElementById("search-alert")?.textContent ?? "", /暂时限制/);
+  h.nodes.searchKeyword.value = "还未提交的草稿";
   await h.fire(h.doc.getElementById("search-use-account")!, "click"); await h.microtasks();
   assert.equal(searches().length, guestCalls + 1);
   assert.equal(searches().at(-1)!.args.account, true);
+  assert.equal(searches().at(-1)!.args.keyword, "测试");
+  assert.equal(h.nodes.searchKeyword.value, "还未提交的草稿");
   assert.match(h.doc.querySelector(".search-summary")!.textContent!, /用账号搜到/);
   assert.equal(h.store.getState().search.results[0].bvid, track(2).bvid);
 

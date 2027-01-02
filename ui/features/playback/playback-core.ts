@@ -468,8 +468,9 @@ function extendRemoteQueue(entries: readonly CommandContract.TrackSnapshotInput[
 
 function appendSearchResults(videos: readonly CommandContract.SearchVideo[], page?: SearchPageCommit) {
   const uniqueVideos = appendSearchDisplay(videos, (unique) => {
-    if (extendRemoteQueue(unique, getSearchSnapshot().requestVersion, "search")) return;
-    if (getQueueActions().appendSearchQueue(unique, getSearchSnapshot().requestVersion, Math.random)) {
+    const version = getSearchSnapshot().displayed.version;
+    if (extendRemoteQueue(unique, version, "search")) return;
+    if (getQueueActions().appendSearchQueue(unique, version, Math.random)) {
       savePlaybackState();
     }
   }, page);
@@ -1205,10 +1206,10 @@ async function loadCurrentTrack({
       });
       if (
         getQueueSnapshot().queueSource === "search" &&
-        getQueueSnapshot().queueSearchVersion === getSearchSnapshot().requestVersion &&
+        getQueueSnapshot().queueSearchVersion === getSearchSnapshot().displayed.version &&
         getSearchSnapshot().results[index]?.bvid === video.bvid
       ) {
-        fillSearchMetadata(index, getSearchSnapshot().requestVersion, {
+        fillSearchMetadata(index, getSearchSnapshot().displayed.version, {
           title: info.title,
           uploader: info.uploader,
           thumbnailUrl: displayThumbnailUrl(info.thumbnailUrl),
@@ -1422,7 +1423,7 @@ function playSearchResult(index: number, pageSelection: PageSelection | null = n
   }
 
   playListItem("search", getSearchSnapshot().results, index, {
-    searchVersion: getSearchSnapshot().requestVersion,
+    searchVersion: getSearchSnapshot().displayed.version,
     ...(pageSelection ?? {}),
   });
 }

@@ -259,10 +259,10 @@ function openFromAccount(target: "favorites" | "playlists" | "folders"): void {
               <div class="search-tools">
                 <SearchTabs :tids="snapshot.search.tids" :sort="snapshot.search.sortMode" :active="shell.currentView === 'search'" :callbacks="pageCallbacks" />
                 <p class="search-summary ds-caption">
-                  <span v-if="mobile && snapshot.search.requestKeyword && !snapshot.search.searchBusy && snapshot.search.userKeyword !== snapshot.header.query.trim()">当前列表 · {{ snapshot.search.userKeyword || "分区热门" }} · </span>
+                  <span v-if="mobile && snapshot.search.page && !snapshot.search.searchBusy && snapshot.search.displayed.keyword !== snapshot.header.query.trim()">当前列表 · {{ snapshot.search.displayed.keyword || "分区热门" }} · </span>
                   <span id="queue-count" :hidden="!!mobile && snapshot.search.searchBusy">{{ shell.queueCount }}</span>
                   <span v-if="shell.searchRestored" class="search-restored"> · {{ shell.searchRestored }}</span>
-                  <span v-if="snapshot.search.account" title="游客没有搜到，或者被限制，这次用你的 B 站账号搜的"> · 用账号搜到</span>
+                  <span v-if="snapshot.search.displayed.account" title="游客没有搜到，或者被限制，这次用你的 B 站账号搜的"> · 用账号搜到</span>
                 </p>
               </div>
               <h2 id="queue-heading" class="sr-only">搜索结果</h2>

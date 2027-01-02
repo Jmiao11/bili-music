@@ -37,7 +37,7 @@ async function fixture() {
   const names = /export\s*\{([^}]+)\};/.exec(fs.readFileSync(path.join(ui, "platform/main-window-refs.ts"), "utf8"))![1].split(",").map(x => x.trim()).filter(Boolean).concat(legacyPlaybackNodeNames);
   const nodes = Object.fromEntries(names.map(name => [name, new QueueNode()]));
   const audio = { paused: true, currentSrc: "", currentTime: 0, play: async () => { audio.paused = false; }, pause() {}, load() {} };
-  const search = { results: [] as ReturnType<typeof track>[], requestVersion: 8 };
+  const search = { results: [] as ReturnType<typeof track>[], displayed: { version: 8 } };
   const context = vm.createContext({ ...nodes, audio, invoke, getApplicationStore: () => store,
     getSearchSnapshot: () => search, getHomeSnapshot: () => ({ mode: "ranking" }), getLibrarySnapshot: () => store.getState().library,
     appendSearchDisplay(videos: ReturnType<typeof track>[], onAppend: (values: ReturnType<typeof track>[]) => void) { const unique = videos.filter(v => !search.results.some(old => old.bvid === v.bvid)); search.results.push(...unique); onAppend(unique); return unique; },
@@ -112,7 +112,7 @@ test("queue navigation history and matching search pagination keep random remain
   h.audio.currentTime = 33.25; h.context.savePlaybackState();
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(h.calls.at(-1), { command: "save_playback_state", args: { state: { version: 1, queue: [track(1), track(2), track(3), track(4)], currentIndex: 0, positionSeconds: 0, page: null, cid: null, savedAt: 1700000000 } } });
-  h.search.requestVersion++; h.context.appendSearchResults([track(5)]); assert.equal(h.snapshot().queue.length, 4); assert.deepEqual(plain(h.snapshot().randomRemaining), [3, 2]);
+  h.search.displayed.version++; h.context.appendSearchResults([track(5)]); assert.equal(h.snapshot().queue.length, 4); assert.deepEqual(plain(h.snapshot().randomRemaining), [3, 2]);
 });
 
 test("queue random part rounds retain exact draws history and disabled preference filtering", async () => {

@@ -157,7 +157,7 @@ function activePageSignature(state: ApplicationSnapshot): string {
   if (view === "playlists") {
     return `playlists:${state.library.view.playlistDetail ? state.library.selectedPlaylistId : "overview"}`;
   }
-  if (view === "search") return `search:${state.search.requestVersion}`;
+  if (view === "search") return `search:${state.search.displayed.version}`;
   return view;
 }
 

@@ -3,6 +3,7 @@ import { extendRemoteQueue, playListItem, savePlaybackState, updateQueueUi } fro
 import { playbackCallbacks } from "../playback/root-playback.ts";
 import { installCollectionCallbacks } from "./collection-port.ts";
 import { LOAD_MORE_THRESHOLD_PX } from "../../shared/controller-runtime.ts";
+import type { PageSelection } from "../tracks/track-list-model.ts";
 import type { CollectionEntry } from "../library/library-entry.ts";
 import type { BeforeCommit, CollectionSnapshot } from "./collection-state.ts";
 
@@ -53,9 +54,9 @@ function loadMoreCollection(): Promise<void> { return readApplicationStore().act
 /** 手机切回这一格时用；离开时没加载完的那一页照样接进队列。 */
 function resumeCollection(saved: CollectionSnapshot): void { readApplicationStore().actions.collection.resume(saved, extendQueue); }
 
-function playCollectionItem(index: number): void {
+function playCollectionItem(index: number, selection?: PageSelection): void {
   const state = readApplicationStore().getState().collection;
-  playListItem("collection", state.items, index, { searchVersion: state.requestVersion });
+  playListItem("collection", state.items, index, { ...selection, searchVersion: state.requestVersion });
 }
 
 function playCollectionAll(shuffle: boolean): void {
