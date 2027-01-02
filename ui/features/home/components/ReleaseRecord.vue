@@ -73,6 +73,14 @@ function move(event: KeyboardEvent, index: number) {
               <div class="song">服务商<i></i><Icon name="selectArrow" /></div>
               <div class="song">接口地址<i></i><Icon name="checked" /></div>
             </div>
+            <div v-else-if="scene === 'quality'" class="library">
+              <div class="toolbar"><Icon name="quality" />音质<Icon name="more" /></div>
+              <div class="song">Hi-Res 无损</div>
+              <div class="song">杜比<Icon name="selectCheck" /></div>
+            </div>
+            <div v-else-if="scene === 'words'" class="words">
+              <span>把喜欢的视频</span><strong>一字一句当歌听</strong><span>再听一遍</span>
+            </div>
             <div v-else class="download">
               <div class="symbol"><Icon :name="scene === 'saved' ? 'success' : 'import'" /></div>
               <strong>{{ scene === 'saved' ? '已保存队列' : '下载更新' }}</strong>
@@ -99,9 +107,9 @@ function move(event: KeyboardEvent, index: number) {
       </div>
     </section>
     <section v-else class="liner">
-      <h3>更新亮点 <span v-if="combined" class="ds-caption">含 v2.0 和 v2.1</span></h3>
+      <h3>更新亮点 <span v-if="combined" class="ds-caption">含 v2.0 以来的更新</span></h3>
       <ol>
-        <li v-for="(item,i) in items" :key="item.scene" :class="{ selected: active === i }">
+        <li v-for="(item,i) in items" :key="item.title" :class="{ selected: active === i }">
           <span class="index" aria-hidden="true">{{ number(i) }}</span>
           <div><strong>{{ item.title }}</strong><p class="ds-body">{{ item.detail }}</p></div>
           <DsHit v-if="items.length > 1" :label="item.title + '。' + item.detail" :aria-pressed="active === i"

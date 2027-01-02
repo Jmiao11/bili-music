@@ -2,16 +2,17 @@ import { APP_VERSION } from "../../shared/app-info.ts";
 import { isAndroid, isMacOS } from "../../platform/viewport.ts";
 
 type Platform = "windows" | "macos" | "android";
-type Scene = "level" | "video" | "mobile" | "windows" | "layout" | "sync" | "download" | "mac" | "queue" | "saved" | "lyrics" | "ai";
+type Scene = "level" | "video" | "mobile" | "windows" | "layout" | "sync" | "download" | "mac" | "queue" | "saved" | "lyrics" | "ai" | "quality" | "words";
 type Highlight = { scene: Scene; title: string; detail: string; platforms?: Platform[] };
 type Release = { plan?: (platform: Platform) => { title: string; lines: string[] }[]; items: Highlight[] };
 
-const plan = (platform: Platform, search: string) => [
+const plan = (platform: Platform) => [
   { title: "现在的不足", lines: [
     "歌词不是每首都能匹配，少数会配错，可以手动更换。",
-    search,
+    "搜索还不能把繁体和简体当成同一个词。",
     "更新从 GitHub 下载，部分网络会比较慢。",
     ...(platform === "macos" ? ["安装包没有 Apple 公证，首次打开需要手动放行。"] : []),
+    ...(platform === "android" ? ["来电时，应用里的播放按钮没有反应。", "改了系统的显示大小，要重新打开应用才生效。"] : []),
   ] },
   { title: "先改这些", lines: [
     "搜索支持繁简体互通。",
@@ -36,7 +37,6 @@ const releases: Record<string, Release> = {
     ],
   },
   "2.1.0": {
-    plan: platform => plan(platform, "搜索还不能把繁体和简体当成同一个词。"),
     items: [
       { scene: "mac", title: "关掉窗口，音乐继续", detail: "点菜单栏或程序坞里的图标，就能回到播放器。", platforms: ["macos"] },
       { scene: "download", title: "应用内更新", detail: "下次更新可以边听边下载，确认后再安装。", platforms: ["macos", "android"] },
@@ -46,10 +46,18 @@ const releases: Record<string, Release> = {
     ],
   },
   "2.1.1": {
-    plan: platform => plan(platform, "中文歌词和字幕默认显示简体，搜索还不能把繁体和简体当成同一个词。"),
     items: [
       { scene: "lyrics", title: "歌词默认显示简体", detail: "繁体字幕和歌词会自动转成简体，外语原文不变。" },
       { scene: "ai", title: "AI 推荐更容易设置", detail: "选好服务商，接口地址会自动填好。" },
+    ],
+  },
+  "2.2.0": {
+    plan,
+    items: [
+      { scene: "quality", title: "支持杜比音轨", detail: "大会员可以在音质里选，需要视频和设备支持。" },
+      { scene: "mobile", title: "默认优先高音质", detail: "大会员用流量时也会播放无损，可以在设置里改。", platforms: ["android"] },
+      { scene: "words", title: "歌词更准、更好读", detail: "新增网易云来源，不少歌可以逐字高亮。" },
+      { scene: "windows", title: "切歌更稳", detail: "封面、歌名和歌词一起换，画面不再跳动。" },
     ],
   },
 };
@@ -68,20 +76,9 @@ function hasHighlights(from: string | null): boolean {
 
 function highlights(platform: Platform, from: string | null, version = APP_VERSION) {
   const versions = Object.keys(releases).filter(v => (!from || compare(v, from) > 0) && compare(v, version) <= 0);
-  const unique = new Map<Scene, Highlight>();
-  for (const v of versions) {
-    for (const item of releases[v].items) {
-      if (!item.platforms || item.platforms.includes(platform)) unique.set(item.scene, item);
-    }
-  }
-  // 按编写顺序保留前四条，跨版时给响度平衡留一个位置。
-  const level = unique.get("level");
-  if (unique.size > 5 && level) {
-    if (platform === "macos" && unique.has("mac")) unique.delete("layout");
-    unique.delete("level");
-    return [...unique.values()].slice(0, 4).concat(level);
-  }
-  return [...unique.values()].slice(0, 5);
+  // 最新一版排在最前，跨版升级也不会被挤掉；剩下的位置按编写顺序补旧版的。
+  return [...versions.slice(-1), ...versions.slice(0, -1)].flatMap(v => releases[v].items)
+    .filter(item => !item.platforms || item.platforms.includes(platform)).slice(0, 5);
 }
 
 const tips = (platform: Platform) => [

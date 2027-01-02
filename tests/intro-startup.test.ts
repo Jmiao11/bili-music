@@ -74,7 +74,7 @@ test("正常启动和手动查看后不再自动弹，已知旧版则保留升�
   assert.deepEqual(store.getState().home.intro, { kind: "news", from: "1.1.0", page: 1 });
   assert.equal(captureIntroStartup(), null);
   assert.equal(reviewFrom(), "1.1.0");
-  assert.deepEqual(highlights("windows", reviewFrom()).map(item => item.scene), ["video", "mobile", "windows", "sync", "level"]);
+  assert.deepEqual(highlights("windows", reviewFrom()).map(item => item.scene), ["quality", "words", "windows", "video", "mobile"]);
   const manual = fixture();
   const before = captureIntroStartup();
   assert.ok(before);
@@ -84,7 +84,7 @@ test("正常启动和手动查看后不再自动弹，已知旧版则保留升�
   assert.equal(manual.getState().home.intro, null);
 });
 
-test("从 2.1.0 升级只弹一次本版亮点，关于页保留这两条和计划", async () => {
+test("从 2.1.0 升级只弹一次，关于页仍能重看这段区间", async () => {
   const store = fixture();
   window.localStorage.setItem(key, "2.1.0");
   const startup = captureIntroStartup();
@@ -95,11 +95,6 @@ test("从 2.1.0 升级只弹一次本版亮点，关于页保留这两条和计�
   store.actions.setIntro(null);
   assert.equal(captureIntroStartup(), null);
   assert.equal(reviewFrom(), "2.1.0");
-  for (const platform of ["windows", "macos", "android"] as const) {
-    assert.deepEqual(highlights(platform, reviewFrom()).map(item => item.scene), ["lyrics", "ai"]);
-    assert.deepEqual(highlights(platform, "1.1.0"), highlights(platform, "1.1.0", "2.1.0"));
-  }
-  assert.ok(releases["2.1.1"].plan);
 });
 
 test("备份导入后刷新不再等开屏或弹欢迎，导入结果仍由设置页读取", () => {
@@ -111,15 +106,25 @@ test("备份导入后刷新不再等开屏或弹欢迎，导入结果仍由设�
   assert.equal(window.onSplashFinished, undefined);
 });
 
-test("跨版本按平台合并去重，区间内没有亮点不展示，计划只取当前版本", () => {
-  const windows = highlights("windows", "1.1.0", "2.1.0");
-  assert.deepEqual(windows.map(item => item.scene), ["video", "mobile", "windows", "sync", "level"]);
-  assert.deepEqual(highlights("windows", null, "2.1.0"), windows);
-  assert.deepEqual(highlights("macos", "1.1.0", "2.1.0").map(item => item.scene), ["video", "mobile", "sync", "mac", "level"]);
-  assert.deepEqual(highlights("macos", "2.0.0", "2.1.0").map(item => item.scene), ["mac", "download", "level", "queue"]);
-  assert.deepEqual(highlights("android", "2.0.0", "2.1.0").map(item => item.scene), ["download", "level"]);
-  assert.deepEqual(highlights("android", "2.1.1", "2.1.1"), []);
+test("跨版本升级先列本版亮点，再用旧版补满五条，安卓的音质提醒一直在", () => {
+  const titles = (...args: Parameters<typeof highlights>) => highlights(...args).map(item => item.title);
+  for (const platform of ["windows", "macos", "android"] as const) {
+    const current = titles(platform, "2.1.1");
+    assert.deepEqual(current, ["支持杜比音轨", ...(platform === "android" ? ["默认优先高音质"] : []), "歌词更准、更好读", "切歌更稳"]);
+    for (const from of [null, "1.1.0", "2.0.0", "2.1.0"]) {
+      const all = titles(platform, from);
+      assert.deepEqual(all.slice(0, current.length), current, `${platform} ${from}`);
+      assert.equal(all.length, 5);
+      assert.equal(new Set(highlights(platform, from).map(item => item.scene)).size, 5, "封套画面不重复");
+    }
+  }
+  assert.deepEqual(titles("windows", "2.1.0").slice(3), ["歌词默认显示简体", "AI 推荐更容易设置"]);
+  assert.deepEqual(titles("macos", "2.0.0").slice(3), ["关掉窗口，音乐继续", "应用内更新"]);
+  assert.deepEqual(titles("android", "2.0.0").slice(4), ["应用内更新"]);
+});
+
+test("区间内没有亮点不展示，计划只写在当前版本", () => {
+  assert.deepEqual(highlights("android", APP_VERSION), []);
   assert.deepEqual(highlights("android", "2.10.0", "2.1.0"), []);
-  assert.equal(releases["2.0.0"].plan, undefined);
-  assert.ok(releases["2.1.0"].plan);
+  assert.deepEqual(Object.keys(releases).filter(version => releases[version].plan), [APP_VERSION]);
 });
