@@ -261,7 +261,7 @@ fn best_candidate(rows: &[(Candidate, Lyrics)], seconds: i64) -> Option<usize> {
         .filter(|(_, (row, _))| delta(row) <= closest + 3)
         .min_by_key(|(_, (row, lyrics))| {
             (
-                std::cmp::Reverse(quality(lyrics)),
+                std::cmp::Reverse(rank(&row.song_id, lyrics)),
                 Source::of(&row.song_id) != Source::Vkeys,
                 delta(row),
                 &row.song_id,
@@ -421,20 +421,13 @@ impl Plan {
                         .await?;
                 }
                 let mut exact_timed = false;
+                let mut instrumental = false;
                 for row in rows {
                     if self.rejected.contains(&row.song_id) || !ids.insert(row.song_id.clone()) {
                         continue;
                     }
                     if row.instrumental {
-                        // 排在前面的已经有带歌词的同一首，这条是没写明的伴奏，不能据此跳过。
-                        let sung = found
-                            .rows
-                            .iter()
-                            .any(|other| self.identity.confirms_instrumental(other));
-                        if !sung && self.identity.confirms_instrumental(&row) {
-                            found.instrumental = true;
-                            return Ok(());
-                        }
+                        instrumental |= self.identity.confirms_instrumental(&row);
                         continue;
                     }
                     if params.is_some() && self.identity.selection(&row).is_some() {
@@ -442,6 +435,16 @@ impl Plan {
                             read_lyrics_cache(&row.song_id)?.is_some_and(|l| !l.lines.is_empty());
                     }
                     found.rows.push(row);
+                }
+                // 同名伴奏可能排在演唱版前面，整批看完再判断。
+                if instrumental
+                    && !found
+                        .rows
+                        .iter()
+                        .any(|row| self.identity.confirms_instrumental(row))
+                {
+                    found.instrumental = true;
+                    return Ok(());
                 }
                 if exact_timed {
                     break;
@@ -598,15 +601,17 @@ async fn find(
         .iter()
         .map(|&source| {
             let (plan, send) = (plan.clone(), send.clone());
-            tokio::spawn(async move {
+            let task = tokio::spawn(async move {
                 let mut result = plan.search(source).await;
                 if decisive && result.error.is_none() && !result.instrumental {
                     plan.fetch(&mut result, &send).await;
                 }
                 let _ = send.send(Found::Done(result));
-            })
+            });
+            (source, task)
         })
         .collect();
+    drop(send);
     let enough = |rows: &[Candidate]| {
         !decisive
             && !options.more
@@ -664,12 +669,14 @@ async fn find(
                         instrumental: false,
                         error: None,
                     };
-                    tokio::spawn(async move {
+                    let task = tokio::spawn(async move {
                         plan.fetch(&mut result, &send).await;
                         let _ = send.send(Found::Done(result));
-                    })
+                    });
+                    (source, task)
                 })
                 .collect();
+            drop(send);
             let fetched = gather(
                 &mut found,
                 tasks,
@@ -741,7 +748,7 @@ struct Gathered {
 /// 不耐心等时，有了歌词就先返回；`enough` 认为已有的候选够用时也不再等。没查完的在后台写进缓存。
 async fn gather(
     found: &mut tokio::sync::mpsc::UnboundedReceiver<Found>,
-    tasks: Vec<tokio::task::JoinHandle<()>>,
+    tasks: Vec<(Source, tokio::task::JoinHandle<()>)>,
     patient: bool,
     enough: impl Fn(&[Candidate]) -> bool,
     generation: Option<u64>,
@@ -783,7 +790,7 @@ async fn gather(
                 if let Some(error) = source.error {
                     let failed = state.failure(source.source, error, generation);
                     if failed.is_err() || state.blocked {
-                        tasks.iter().for_each(|task| task.abort());
+                        tasks.iter().for_each(|(_, task)| task.abort());
                         failed?;
                         break;
                     }
@@ -794,7 +801,7 @@ async fn gather(
                 let settled = enough(&source.rows);
                 done.push((source.source, source.rows));
                 if result.instrumental {
-                    tasks.iter().for_each(|task| task.abort());
+                    tasks.iter().for_each(|(_, task)| task.abort());
                     break;
                 }
                 if settled && done.len() < tasks.len() {
@@ -802,7 +809,15 @@ async fn gather(
                     break;
                 }
             }
-            None => break,
+            None => {
+                // 发送端已全部退出，没有发回 Done 的来源不能算作未命中。
+                for (source, _) in tasks {
+                    if !done.iter().any(|(reported, _)| *reported == source) {
+                        state.failure(source, "歌词来源任务异常退出".into(), generation)?;
+                    }
+                }
+                break;
+            }
         }
     }
     // 候选按来源的固定顺序排，不看谁先到。
@@ -1739,6 +1754,10 @@ mod tests {
             Some(1)
         );
         assert_eq!(
+            best_candidate(&[timed("lrclib-1", 260), timed("netease-2", 260)], 260),
+            Some(1)
+        );
+        assert_eq!(
             best_candidate(
                 &[
                     timed("lrclib-1", 260),
@@ -1749,6 +1768,25 @@ mod tests {
             ),
             Some(0)
         );
+    }
+
+    #[tokio::test]
+    async fn missing_source_report_is_a_failure() {
+        let (send, mut found) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(async move { drop(send) });
+        let mut state = SearchState::default();
+        gather(
+            &mut found,
+            vec![(Source::Netease, task)],
+            true,
+            |_| false,
+            None,
+            &mut state,
+        )
+        .await
+        .unwrap();
+        assert_eq!(state.status(), "error");
+        assert_eq!(state.failed, [Source::Netease]);
     }
 
     #[test]

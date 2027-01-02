@@ -108,7 +108,7 @@ function reconcile(): void {
   if (state.video.enabled || immersiveOpen) watchWindow();
   const currentIdentity = identity(state), changed = currentIdentity !== videoIdentity;
   videoIdentity = currentIdentity;
-  if (isAndroid() && changed && key === videoKey && state.video.enabled && state.video.error === RESTRICTED) return;
+  if (changed && key === videoKey && state.video.enabled && state.video.error === RESTRICTED) return;
   if (key !== videoKey || changed || !state.video.enabled) {
     if (key !== videoKey || changed) videoRecoveries = 0;
     videoKey = key;
@@ -133,7 +133,7 @@ function watchWindow(): void {
   const check = () => {
     const windowShown = !paused && !document.hidden && root.dataset.windowHidden !== "true", online = navigator.onLine;
     update({ windowShown, online });
-    if (!online && video().status === "failed" && !(isAndroid() && video().error === RESTRICTED)) drop();
+    if (!online && video().status === "failed" && video().error !== RESTRICTED) drop();
   };
   new MutationObserver(check).observe(root, { attributes: true, attributeFilter: ["data-window-hidden"] });
   if (isAndroid()) {

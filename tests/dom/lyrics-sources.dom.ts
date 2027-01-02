@@ -1116,6 +1116,43 @@ test("时长未核对且没有字幕时显示全文，可以找歌词，也可�
   assert.equal(h.doc.querySelectorAll(".lyrics-line").length, 3);
 });
 
+test("上一首在读全文，下一首点跟随播放并校准后按实际进度换句", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return args.cid === 11 ? official("1", "旧") : untimed();
+    if (command === "list_subtitles") return { choices: [] };
+    if (command === "get_lyrics_by_id") return { hasLyric: true, lines: captionRows };
+    return responses()(command);
+  });
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  await h.fire(h.node("lyrics-mode-toggle"), "click");
+  assert.equal(h.store.getState().lyricsDisplay.full, true);
+  changeTrack(h, "", 0); changeTrack(h, track(2).bvid, 22); await h.microtasks();
+  h.media.currentTime = 12;
+  await h.fire(h.doc.querySelector(".lyrics-plain-follow")!, "click");
+  await h.fire(h.doc.querySelectorAll(".lyrics-line")[1], "click");
+  h.media.currentTime = 23; await h.fire(h.audio, "timeupdate");
+  const { full, activeIndex, offsetMs } = h.store.getState().lyricsDisplay;
+  assert.deepEqual({ full, activeIndex, offsetMs }, { full: false, activeIndex: 2, offsetMs: 2000 });
+});
+
+test("全文直接点跟随播放，保存失败时可见原因且全文仍在", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  h.reply(async command => {
+    if (command === "resolve_lyrics") return untimed();
+    if (command === "list_subtitles") return { choices: [] };
+    if (command === "get_lyrics_by_id") return { hasLyric: true, lines: captionRows };
+    if (command === "set_lyrics_binding") throw Error("保存失败");
+    return responses()(command);
+  });
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  await h.fire(h.doc.querySelector(".lyrics-plain-follow")!, "click");
+  assert.equal(h.store.getState().lyricsDisplay.plainLines.length, 3);
+  assert.match(h.node("lyrics-match-hint").textContent!, /加载歌词失败，未更改绑定/);
+  assert.equal(h.store.getState().lyricsDisplay.matchPanelOpen, true);
+  assert.equal(h.node("lyrics-match-hint").closest(".is-compact, [hidden]"), null);
+});
+
 test("时长未核对时等字幕先显示，核对成功后采用正式歌词并校准", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const captions = deferred(), verified = deferred();
@@ -1201,7 +1238,7 @@ test("左栏等歌词和字幕都有结论才居中，等待期间不来回切",
 
 test("点切歌的同时撤下上一首的歌词和由它认出的歌手，取流成功后再找新的", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
-  const gate = deferred();
+  let gate = deferred();
   h.reply(async (command, args) => {
     const first = args.bvId === track(7).bvid || args.bvid === track(7).bvid;
     if (command === "get_video_pages") return [{ page: 1, cid: first ? 70 : 80, part: "", durationSeconds: 60 }];
@@ -1229,6 +1266,16 @@ test("点切歌的同时撤下上一首的歌词和由它认出的歌手，取�
   assert.equal(h.node("lyrics-placeholder").textContent, "正在匹配歌词…");
   assert.ok(!h.doc.querySelector(".immersive-content.is-centered"));
   assert.deepEqual(mixed, []);
+  gate.reject("Bilibili view request failed: connection closed"); await h.microtasks();
+  assert.ok(h.store.getState().playbackSession.pendingResume);
+  assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
+  gate = deferred();
+  const retry = h.core.resumePendingPlayback(); await h.microtasks();
+  assert.equal(h.store.getState().search.playbackBusy, true);
+  assert.equal(h.node("lyrics-placeholder").textContent, "正在匹配歌词…");
+  gate.reject("Bilibili playurl returned HTTP 412 or restricted response"); await retry;
+  assert.equal(h.node("lyrics-placeholder").textContent, "暂无歌词");
+  assert.equal(resolveCalls(h).length, 1);
 });
 
 const captionRows = [{ time: 0, end: 9, text: "字幕一" }, { time: 10, end: 19, text: "字幕二" }, { time: 20, end: 29, text: "字幕三" }];
@@ -1485,6 +1532,33 @@ test("歌词没把握、出错或受限都不清掉已显示的字幕；手动�
   assert.equal(f.text(), "字幕一字幕二字幕三");
 });
 
+test("等换句时手选另一条字幕，下载失败也保留原来的字幕、来源和偏移", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const lyrics = deferred(), download = deferred();
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics") return lyrics.promise;
+    if (command === "list_subtitles") return { choices: [human, ai] };
+    if (command === "get_subtitle_lines") return args.ai ? download.promise : captionRows;
+    return responses()(command);
+  });
+  h.media.paused = false;
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  h.media.currentTime = 2; await h.fire(h.audio, "timeupdate");
+  lyrics.resolve(official("1", "正式", { offset_ms: 5000 })); await h.microtasks();
+  await selectValue(h, h.node("lyrics-source"), "ai:ai-zh");
+  h.media.currentTime = 11; await h.fire(h.audio, "timeupdate");
+  const during = h.node("lyrics-lines").textContent;
+  download.resolve([]); await h.microtasks();
+  assert.equal(during, "字幕一字幕二字幕三");
+  assert.equal(h.node("lyrics-lines").textContent, during);
+  assert.equal(h.node("lyrics-source").textContent?.trim(), "B 站字幕 · 中文自动");
+  assert.equal(h.store.getState().lyricsDisplay.offsetMs, 0);
+  assert.equal(h.store.getState().lyricsDisplay.subtitles.message, "字幕加载失败");
+  await selectValue(h, h.node("lyrics-source"), "music");
+  assert.equal(h.node("lyrics-lines").textContent, "正式0正式1正式2");
+  assert.equal(h.store.getState().lyricsDisplay.offsetMs, 5000);
+});
+
 test("等换句时切分 P，旧歌既不显示也不补查抢占新歌", async t => {
   const f = await captionFixture(); t.after(f.h.dispose);
   f.lyrics[0].resolve(official("1", "旧歌", { more: true })); await f.h.microtasks();
@@ -1537,6 +1611,28 @@ test("播放稳定才静默找词和字幕，打开沿用在途结果，只有�
   assert.equal(resolveCalls(h).length, 3);
   await progress(1100);
   assert.deepEqual(resolveCalls(h).slice(3).map(call => call.args.cid), [77]);
+});
+
+test("Windows 最小化期间字幕列表返回，恢复主窗继续字幕且不重查正式歌词", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  Object.defineProperty(h.doc, "hidden", { configurable: true, value: false });
+  const list = deferred();
+  h.reply(async command => {
+    if (command === "resolve_lyrics") return { status: "none", lyrics: null };
+    if (command === "list_subtitles") return list.promise;
+    if (command === "get_subtitle_lines") return captionRows;
+    return responses()(command);
+  });
+  openImmersive(h); changeTrack(h, track(1).bvid, 11); await h.microtasks();
+  const hidden = async (value: boolean) => { h.doc.documentElement.dataset.windowHidden = String(value); await h.microtasks(); };
+  await hidden(true);
+  list.resolve({ choices: [human] }); await h.microtasks();
+  assert.equal(h.calls.some(c => c.command === "get_subtitle_lines"), false);
+  await hidden(false);
+  assert.equal(h.node("lyrics-lines").textContent, "字幕一字幕二字幕三");
+  assert.equal(h.store.getState().lyricsDisplay.subtitles.checked, true);
+  assert.equal(resolveCalls(h).length, 1);
+  assert.equal(h.calls.filter(c => c.command === "get_subtitle_lines").length, 1);
 });
 
 test("静默取字幕时退到后台不下载正文，再打开只继续字幕，保留正式歌词的查询结果", async t => {
@@ -1706,6 +1802,43 @@ test("切换随机只准备已经排好的下一首，不消耗顺序，迟到�
   await play(3);
   assert.deepEqual(counts(3), [1, 1, 1, 1]);
 });
+
+test("下一首预取受限不阻塞当前歌曲重匹配时的字幕", async t => {
+  const { h, play, reply, counts } = await prefetchFixture(); t.after(h.dispose);
+  const rematch = deferred();
+  h.reply(async (command, args) => {
+    if (command === "resolve_lyrics" && args.cid === 22) return { status: "blocked", lyrics: null };
+    if (command === "resolve_lyrics" && args.force) return rematch.promise;
+    return reply(command, args);
+  });
+  await play(1); await playFor(h, 10_500);
+  assert.equal(counts(2)[1], 1);
+  await h.fire(h.node("lyrics-match-rematch"), "click");
+  assert.equal(h.node("lyrics-lines").textContent, "字幕一字幕二字幕三");
+  rematch.resolve(official("1", "当前")); await h.microtasks();
+});
+
+for (const blocked of ["resolve_lyrics", "list_subtitles", "get_subtitle_lines"]) {
+  test(`预取 ${blocked} 受限，十分钟后切歌仍不再请求`, async t => {
+    const { h, play, reply, counts } = await prefetchFixture(); t.after(h.dispose);
+    h.reply(async (command, args) => {
+      if (args.cid === 22) {
+        if (command === "resolve_lyrics") return { status: command === blocked ? "blocked" : "none", lyrics: null };
+        if (command === blocked) throw Error("字幕请求受限");
+      }
+      return reply(command, args);
+    });
+    h.media.duration = 640;
+    await play(1); await playFor(h, 10_500);
+    const before = counts(2);
+    assert.equal(h.calls.filter(c => c.command === blocked && c.args.cid === 22).length, 1);
+    await playFor(h, 601_000);
+    changeTrack(h, "", 0); await play(2); await playFor(h, 11_000);
+    assert.deepEqual(counts(2), before);
+    assert.deepEqual(counts(3), [0, 0, 0, 0]);
+    assert.match(h.node("lyrics-placeholder").textContent!, /受限/);
+  });
+}
 
 test("当前字幕未读完不预取，长歌进入尾段后仅复核一次下一首的字幕", async t => {
   const { h, play, counts, reply } = await prefetchFixture(); t.after(h.dispose);

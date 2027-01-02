@@ -14,7 +14,7 @@ const QQ_SEARCH_SLOW: &str = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
 const VKEYS: &str = "https://api.vkeys.cn/v2/music/tencent";
 /// 直连已经拿到歌词时，最多等落月这么久。
 const VKEYS_PATIENCE: Duration = Duration::from_secs(1);
-/// 落月连不上时，隔这么久再试。
+/// 落月连不上或受限时，隔这么久再试。
 const VKEYS_REST: Duration = Duration::from_secs(1800);
 const NETEASE: &str = "https://music.163.com/api";
 const AGENT: &str = concat!(
@@ -274,9 +274,11 @@ fn vkeys_up() -> bool {
         .is_ok_and(|until| until.is_none_or(|until| Instant::now() >= until))
 }
 
-/// 连不上就歇一阵，不让每首歌都等它超时。
 fn note_vkeys<T>(result: &Result<T, String>) {
-    if result.as_ref().is_err_and(|error| is_retryable(error)) {
+    if result
+        .as_ref()
+        .is_err_and(|error| is_retryable(error) || is_blocked(error))
+    {
         if let Ok(mut until) = VKEYS_DOWN_UNTIL.lock() {
             *until = Some(Instant::now() + VKEYS_REST);
         }
@@ -599,7 +601,7 @@ impl Source {
         }
         let candidates = match self {
             Self::Vkeys => match qq_search(keyword, generation).await {
-                Err(_) if vkeys_up() => {
+                Err(error) if !is_blocked(&error) && vkeys_up() => {
                     let rows = vkeys_search(keyword, generation).await;
                     note_vkeys(&rows);
                     rows?
@@ -716,12 +718,19 @@ impl Source {
                     found
                 });
                 let direct = qq_lyrics(id, generation).await;
+                if direct.as_ref().is_err_and(|error| is_blocked(error)) {
+                    mirror.abort();
+                    return direct;
+                }
                 let patience = if direct.is_ok() {
                     VKEYS_PATIENCE
                 } else {
                     TIMEOUT
                 };
                 match tokio::time::timeout(patience, mirror).await {
+                    Ok(Ok(Err(error))) if direct.is_err() && is_blocked(&error) => {
+                        return Err(error)
+                    }
                     Ok(Ok(Ok(found))) if direct.is_err() || resolve::has_words(&found) => found,
                     _ => direct?,
                 }
@@ -909,6 +918,16 @@ mod tests {
             // 两个来源同时查，先后不定：按路径从头找第一条还没用过的。
             let mut script = vec![
                 (
+                    "/v2/music/tencent/search/song?word=Reverse",
+                    "200 OK",
+                    r#"{"code":200,"data":[{"id":71,"song":"Reverse","singer":"歌手甲","interval":"4分0秒","instrumental":true},{"id":72,"song":"Reverse","singer":"歌手甲","interval":"4分0秒"}]}"#,
+                ),
+                (
+                    "/v2/music/tencent/lyric?id=72",
+                    "200 OK",
+                    r#"{"code":200,"data":{"lrc":"[00:01]有演唱的版本"}}"#,
+                ),
+                (
                     "/v2/music/tencent/search/song?word=",
                     "200 OK",
                     r#"{"code":200,"data":[]}"#,
@@ -963,6 +982,12 @@ mod tests {
                     "/v2/music/tencent/search/song?word=",
                     "200 OK",
                     r#"{"code":200,"data":[{"id":10,"song":"梦中的婚礼","singer":"理查德","interval":"2分44秒","instrumental":true},{"id":11,"song":"梦中的婚礼","singer":"理查德","interval":"2分44秒"}]}"#,
+                ),
+                // 同名的第二条未标语种，正文也明确是纯音乐。
+                (
+                    "/v2/music/tencent/lyric?id=11",
+                    "200 OK",
+                    r#"{"code":200,"data":{"lrc":"[00:01]纯音乐，请欣赏"}}"#,
                 ),
                 // 手动搜索只用输入的词，不沿用带歌手的结果。
                 (
@@ -1112,6 +1137,13 @@ mod tests {
         });
         use match_info::{Evidence, Recording, SongIdentity, Synchronization, VersionTag};
         let bv = "BV0000000001";
+        let reverse = serde_json::from_value(serde_json::json!({
+            "title":"歌手甲《Reverse》","duration":240,"lrclib":false
+        }))
+        .unwrap();
+        let sung = resolve_lyrics(bv, 17, false, reverse).await.unwrap();
+        assert_eq!(sung.song_id, "72");
+        reset_pace();
         let options = || {
             serde_json::from_value(serde_json::json!({"title":"周杰伦《晴天》","duration":240}))
                 .unwrap()
@@ -1667,6 +1699,11 @@ mod tests {
                     let path = request.split(' ').nth(1).unwrap().to_owned();
                     log.lock().unwrap().push(format!("{direct} {path}"));
                     let (status, body) = match path.as_str() {
+                        "/v2/music/tencent/search/song?word=blocked" if direct => ("412 Precondition Failed", "{}".into()),
+                        "/v2/music/tencent/search/song?word=blocked" => ("200 OK", r#"{"code":200,"data":[]}"#.into()),
+                        "/v2/music/tencent/lyric?id=99" if direct => ("429 Too Many Requests", "{}".into()),
+                        "/v2/music/tencent/lyric?id=98" if direct => ("503 Service Unavailable", "{}".into()),
+                        "/v2/music/tencent/lyric?id=99" => ("200 OK", r#"{"code":200,"data":{"lrc":"[00:01]不应采用"}}"#.into()),
                         _ if direct && path.contains("/search/song") => (
                             "200 OK",
                             from_mirror(r#"{"code":200,"data":[{"id":91,"song":"灯塔","singer":"歌手甲","interval":"4分0秒"},{"id":98,"song":"灯塔","singer":"歌手甲","interval":"3分53秒","instrumental":true}]}"#),
@@ -1680,6 +1717,7 @@ mod tests {
                             r#"{"code":200,"data":{"lrc":"[00:01]灯塔","yrc":"[1000,800](1000,400,0)灯(1400,400,0)塔"}}"#.into(),
                         ),
                         "/v2/music/tencent/lyric?id=92" => ("503 Service Unavailable", "{}".into()),
+                        "/v2/music/tencent/lyric?id=96" => ("429 Too Many Requests", "{}".into()),
                         _ if path.starts_with("/api/search/get") => (
                             "200 OK",
                             r#"{"code":200,"result":{"songs":[{"id":93,"name":"灯塔","artists":[{"name":"歌手甲"}],"duration":240400}]}}"#.into(),
@@ -1712,6 +1750,23 @@ mod tests {
             .lock()
             .unwrap()
             .contains(&"false /v2/music/tencent/lyric?id=95".into()));
+        // 落月限流不影响直连已经取到的歌词，下一首只走直连。
+        reset_pace();
+        *VKEYS_DOWN_UNTIL.lock().unwrap() = None;
+        let direct = Source::Vkeys.fetch("96", None).await.unwrap();
+        assert_eq!(direct.lines[0].text, "灯塔's");
+        assert!(!vkeys_up());
+        Source::Vkeys.fetch("97", None).await.unwrap();
+        {
+            let requests = seen.lock().unwrap();
+            assert!(requests.contains(&"false /v2/music/tencent/lyric?id=96".into()));
+            assert!(requests.contains(&"true /v2/music/tencent/lyric?id=97".into()));
+            assert!(!requests.contains(&"false /v2/music/tencent/lyric?id=97".into()));
+        }
+        *VKEYS_DOWN_UNTIL.lock().unwrap() = None;
+        let failed = Source::Vkeys.fetch("98", None).await.unwrap_err();
+        assert!(is_blocked(&failed));
+        assert!(!vkeys_up());
         TEST_VKEYS.set(false);
         *VKEYS_DOWN_UNTIL.lock().unwrap() = None;
 
@@ -1788,6 +1843,18 @@ mod tests {
             (better.status.as_str(), better.song_id.as_str()),
             ("auto", "91")
         );
+        TEST_VKEYS.set(true);
+        reset_pace();
+        let search = Source::Vkeys.search("blocked", None, None).await;
+        let lyrics = Source::Vkeys.fetch("99", None).await;
+        TEST_VKEYS.set(false);
+        assert!(search.is_err_and(|e| is_blocked(&e)));
+        assert!(lyrics.is_err_and(|e| is_blocked(&e)));
+        assert!(!seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == "false /v2/music/tencent/search/song?word=blocked"));
         serve.abort();
         fs::remove_dir_all(root).unwrap();
     }

@@ -486,6 +486,7 @@ function createSubtitleSession(options: {
   return {
     start: (again: boolean) => track(start(again)), settle: () => track(settle()),
     select: (value: string) => track(select(value)), halt,
+    get manualChoice() { return manualChoice; },
     get pending() { return pending > 0; }, get restricted() { return stopped; },
   };
 }
