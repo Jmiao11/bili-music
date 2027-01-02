@@ -821,6 +821,10 @@ test("visible interaction targets, folder delta, comment replies and time links 
   assert.equal(h.calls.filter(call => call.command === "open_comment_link").length, 0);
   await click(".comment-message button");
   assert.equal(h.media.currentTime, 32);
+  assert.equal(h.store.getState().playbackDisplay.isSeeking, false);
+  const slider = h.node<HTMLInputElement>("immersive-progress-slider");
+  slider.value = "33"; await h.fire(slider, "input"); await h.fire(slider, "change");
+  assert.equal(h.media.currentTime, 33, "评论时间跳转后键盘仍可定位");
   await click(".bili-comments .ds-seg button:last-child");
   assert.equal(queries.at(-1)?.latest, true);
   await click(".comment-item footer button:last-child");
