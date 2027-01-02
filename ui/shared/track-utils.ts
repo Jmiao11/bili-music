@@ -234,7 +234,7 @@ function playingIdentity(track: { title: string; uploader: string; actionTrack?:
     const song = known ? withoutArtist(title, known) : title;
     if (known && song !== title) return { title: song, artist: known };
   }
-  return { title, artist: artist || musicMetadata?.artist || track.uploader };
+  return { title, artist: artist || (!isMultiPage && musicMetadata?.artist) || track.uploader };
 }
 
 function playbackFailureMessage(error: unknown, isPage: boolean = false): string {

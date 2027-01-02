@@ -83,6 +83,35 @@ test("mixed random rounds select parents and preserve actual entry BV CID histor
   assert.deepEqual(store.actions.nextNavigation(false, false, () => 0), { kind: "end" });
 });
 
+test("首次加入合集时为此前的普通视频历史补齐 v2 身份，保留重排后的索引", () => {
+  const store = fixture(false), q = store.actions;
+  const [first, second] = collection(2).snapshot.items;
+  const [group] = libraryQueueEntries([collectionEntry()]);
+  for (const insert of [true, false]) {
+    q.replaceQueue([first, { ...second, entryId: "saved" }]);
+    q.selectIndex(0, false, null);
+    q.selectIndex(1, true, 11);
+    q.selectIndex(0, true, 22);
+    if (insert) q.insertNextVideo(group);
+    else q.appendVideos([group], () => 0);
+    assert.deepEqual(q.persistedTraversal().history, [
+      { index: 0, cid: 11, entryId: "video:" + first.bvid.toLowerCase(), bvid: first.bvid },
+      { index: insert ? 2 : 1, cid: 22, entryId: "saved", bvid: second.bvid },
+    ]);
+  }
+});
+
+test("重取分 P 变少时随机轮次只保留仍存在的候选", () => {
+  const q = fixture().actions, prefs = () => ({ order: "random", limit: 0 });
+  const four = [...pages, { ...pages[0], page: 4, cid: 44 }];
+  assert.equal(q.advancePage(four, disabled, () => 0, prefs), true);
+  assert.equal(q.advancePage(pages, disabled, () => 0, prefs), true);
+  assert.equal(q.advancePage(pages, disabled, () => 0, prefs), false);
+  q.changeShuffle(true, () => 0); q.selectPage(0);
+  assert.equal(q.advancePage(four, disabled, () => 0, prefs), true);
+  assert.equal(q.advancePage(pages.slice(0, 2), disabled, () => 0, prefs), false);
+});
+
 test("collection persistence restores frozen members cursor rounds history and quota without refresh", () => {
   const store = fixture(); store.actions.settleCollectionUnit();
   store.actions.advanceCollection([], disabled, () => 0, { order: "sequential", limit: 3 }, 11, true);

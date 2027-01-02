@@ -27,6 +27,17 @@ async function setup(count = 12) {
   return { ...h, data, entry, entries, pages, audio, start, units, baseReply: reply };
 }
 
+test("跳过本次合集直接进入下一父项，上一首仍返回实际成员", async t => {
+  const h = await setup(3); t.after(h.dispose);
+  h.start(); await h.microtasks();
+  await h.fire(h.doc.querySelector("#skip-video-button")!, "click");
+  assert.equal(h.core.getQueueSnapshot().currentIndex, 1);
+  assert.equal(h.core.currentPlayableTrack()?.bvid, "BV9999999999");
+  h.core.playPrevious(); await h.microtasks();
+  assert.equal(h.core.currentPlayableTrack()?.bvid, h.data.snapshot.items[0].bvid);
+  assert.equal(h.core.currentVideoPage()?.cid, 11);
+});
+
 test("collection controller shares one quota across member pages and displays the real audio", async () => {
   const h = await setup();
   try {

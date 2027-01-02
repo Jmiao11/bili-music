@@ -316,6 +316,33 @@ test("cover artwork crossfades and presentation refreshes never redraw track row
   } finally { h.dispose();if(originalImage)Object.defineProperty(globalThis,"Image",originalImage);else Reflect.deleteProperty(globalThis,"Image"); }
 });
 
+test("换音质等元数据时清空再撤销，保留待定位的进度", async t => {
+  const h = await playbackFixture(); t.after(h.dispose);
+  const song = track(1);
+  Object.defineProperties(h.audio, {
+    currentSrc: { get: () => h.audio.src },
+    readyState: { get: () => h.audio.src.endsWith("/30280") ? 1 : 0 },
+    load: { value: () => { h.media.currentTime = 0; h.media.duration = NaN; } },
+  });
+  h.reply(async (command, args) => {
+    if (command === "get_video_pages") return [];
+    if (command !== "prepare_audio") return responses()(command);
+    const audioId = args.quality === "64k" ? 30216 : 30280;
+    return { ...song, audioId, audioUrl: `http://127.0.0.1/audio/${audioId}` };
+  });
+  h.core.playListItem("ranking", [song], 0); await h.microtasks();
+  h.media.duration = 60; h.media.currentTime = 37;
+  await h.fire(h.node("open-settings-button"), "click"); h.raf(); await h.microtasks();
+  await selectValue(h, h.node<HTMLButtonElement>("audio-quality-select"), "64k");
+  assert.equal(h.audio.readyState, 0);
+  assert.equal(h.media.currentTime, 0);
+  h.core.clearPlaybackQueue(); await h.microtasks();
+  await h.fire(h.doc.querySelector("#playback-notice button")!, "click");
+  assert.equal(h.core.getSessionSnapshot().pendingResume?.positionSeconds, 37);
+  assert.equal(h.node<HTMLInputElement>("progress-slider").value, "37");
+  assert.equal(h.node("duration").textContent, "1:00");
+});
+
 test("quality select persists immediately and switches the current track at its live position", async t => {
   const h = await playbackFixture(); t.after(h.dispose);
   const items = [track(1), track(2)];
@@ -527,8 +554,8 @@ test("next wins over a late manual quality result without cancelling the next re
   assert.equal(cache.args.audioUrl, info("second", 30216).audioUrl);
 });
 
-for (const action of ["先播放再暂停", "只暂停", "没有操作"]) {
-  test(`R03 换源等元数据期间${action}，按最后的意图恢复`, async t => {
+for (const code of [2, 3]) for (const action of ["先播放再暂停", "只暂停", "没有操作"]) {
+  test(`R03 换源等元数据期间${action}，按最后的意图恢复（错误 ${code}）`, async t => {
     const h = await playbackFixture(); t.after(h.dispose);
     const item = track(1);
     let ready = 1, error: { code: number } | null = null, urls = 0;
@@ -547,12 +574,12 @@ for (const action of ["先播放再暂停", "只暂停", "没有操作"]) {
       pause: { value: () => { if (!h.media.paused) { h.media.paused = true; h.dispatch(h.audio, "pause"); } } },
     });
     h.reply(async command => command === "prepare_audio"
-      ? { ...item, audioUrl: `http://127.0.0.1/audio/${++urls}`, audioId: 30280 }
+      ? { ...item, audioUrl: `http://127.0.0.1/audio/${++urls}`, audioId: code === 3 && urls === 1 ? 30251 : 30280 }
       : responses([item])(command));
     h.core.playListItem("ranking", [item], 0); await h.microtasks();
     await h.fire(h.audio, "playing");
     h.media.duration = 300; h.media.currentTime = 122;
-    error = { code: 2 };
+    error = { code };
     await h.fire(h.audio, "error"); await h.microtasks();
     assert.equal(ready, 0);
     const button = h.node("play-pause-button");

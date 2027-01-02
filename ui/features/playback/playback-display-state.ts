@@ -31,6 +31,13 @@ function createPlaybackDisplayActions(read: () => PlaybackDisplaySnapshot, commi
     restoreProgress(position: number, max: number, durationText: string) {
       const state = read(); commit({ ...state, presentation: { ...state.presentation, duration: durationText, restoredPosition: position, restoredMax: max } });
     },
+    clearRestoredProgress() {
+      const state = read();
+      if (state.presentation.restoredPosition === null) return;
+      commit({ ...state, progress: { position: 0, duration: 0 },
+        presentation: { ...state.presentation, duration: "0:00", restoredPosition: null, restoredMax: 0 },
+        view: { ...state.view, progressVersion: state.view.progressVersion + 1 } });
+    },
     showImmersive(open = false) {
       const state = read(); commit({ ...state, presentation: { ...state.presentation, immersiveHidden: false, immersiveOpen: open || state.presentation.immersiveOpen } });
     },
@@ -68,9 +75,10 @@ function createPlaybackDisplayActions(read: () => PlaybackDisplaySnapshot, commi
     },
     observeMedia(media: PlaybackMediaObservation) { commit(observed(media)); },
     setSeeking(isSeeking: boolean) { commit({ ...read(), isSeeking }); },
-    observeProgress(media: PlaybackMediaObservation, value: number | string = media.currentTime) {
+    observeProgress(media: PlaybackMediaObservation, value?: number | string) {
       const state = observed(media), mediaDuration = Number.isFinite(media.duration) ? media.duration : 0;
-      const position = Math.min(Math.max(Number(value) || 0, 0), mediaDuration || 0);
+      if (value === undefined && !mediaDuration && state.presentation.restoredPosition !== null) return commit(state);
+      const position = Math.min(Math.max(Number(value ?? media.currentTime) || 0, 0), mediaDuration || 0);
       commit({ ...state, progress: { position, duration: mediaDuration },
         presentation: { ...state.presentation, duration: formatPlaybackTime(mediaDuration), restoredPosition: null },
         view: { ...state.view, progressVersion: state.view.progressVersion + 1 } });

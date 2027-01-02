@@ -42,7 +42,13 @@ function playbackQueueEntries(state: PlaybackQueueSnapshot): CommandContract.Pla
 }
 
 function playbackTraversal(state: PlaybackQueueSnapshot): CommandContract.PlaybackTraversal {
-  return { randomRemaining: [...state.randomRemaining], history: state.history.map(entry => ({ ...entry, ...(entry.track ? { track: { ...entry.track } } : {}) })),
+  const history = state.history.map(entry => {
+    if (entry.entryId) return { ...entry, ...(entry.track ? { track: { ...entry.track } } : {}) };
+    // 播到一半首次加入合集，之前的普通视频历史还没有 v2 身份。
+    const video = state.queue[entry.index];
+    return { ...entry, entryId: video.entryId ?? `video:${video.bvid.toLowerCase()}`, bvid: video.bvid };
+  });
+  return { randomRemaining: [...state.randomRemaining], history,
     randomPageRound: state.randomPageRound ? { ...state.randomPageRound, remaining: [...state.randomPageRound.remaining] } : null, shuffle: state.shuffle, loopMode: state.loopMode };
 }
 
@@ -246,7 +252,7 @@ function createPlaybackQueueActions(read: () => PlaybackQueueSnapshot, commit: (
       const { order, limit } = readPreferences();
       if (limit > 0 && round.playedCount >= limit) { update({ randomPageRound: round }); return false; }
       if (order === "random") {
-        const picked = takeRandomPageFromRound(round.remaining, index => index === state.currentPageIndex || unavailable(pages[index]), random);
+        const picked = takeRandomPageFromRound(round.remaining, index => index === state.currentPageIndex || index >= pages.length || unavailable(pages[index]), random);
         next = picked.index; round = { ...round, remaining: picked.remaining };
       } else { next = findEnabledPageIndex(pages, state.currentPageIndex + 1, 1, unavailable); round = { ...round, remaining: round.remaining.filter(index => index !== next) }; }
     } else next = findEnabledPageIndex(pages, state.currentPageIndex + 1, 1, unavailable);

@@ -53,12 +53,12 @@ test("skip video calls playNext directly and clears state only on a successful s
   });
   vm.runInContext(sourceSlice(source, "ui/app/main.ts", "installPlaybackCallbacks({", "initPlaybackResume();"), context);
   handlers.skip();
-  assert.deepEqual(calls, [
-    ["playNext", []], ["clearPendingResume"], ["clearPlaybackNotice"],
+  assert.deepEqual(structuredClone(calls), [
+    ["playNext", [{ skipGroup: true }]], ["clearPendingResume"], ["clearPlaybackNotice"],
   ]);
 
   nextSucceeds = false;
   calls.length = 0;
   handlers.skip();
-  assert.deepEqual(calls, [["playNext", []]]);
+  assert.deepEqual(structuredClone(calls), [["playNext", [{ skipGroup: true }]]]);
 });
