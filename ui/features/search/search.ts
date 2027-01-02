@@ -112,7 +112,8 @@ function persistSearchPage(page: CommandContract.SearchStatePage): void {
   void persistHistoryChange(() => invoke("write_search_state", { page }));
 }
 
-function initializeSearchState(): Promise<void> {
+/** restored 在恢复列表前收到它的关键词，手机用来填回自己的搜索框。 */
+function initializeSearchState(restored: (keyword: string) => void): Promise<void> {
   const originalDraft = readSearchDraft();
   searchStorage = invoke("get_search_state").then(saved => {
     if (!Array.isArray(saved?.history)) return;
@@ -120,6 +121,7 @@ function initializeSearchState(): Promise<void> {
     actions.setHistory(saved.history);
     if (saved.lastResult && getSearchSnapshot().requestVersion === 0 && readSearchDraft() === originalDraft) {
       writeSearchDraft(saved.lastResult.keyword);
+      restored(saved.lastResult.keyword);
       actions.restoreResult(saved.lastResult);
     }
   }).catch(error => console.warn("search state read failed:", error));

@@ -56,8 +56,8 @@ test("安卓开屏只飞向当前歌曲的播放条封面，播放状态晚到�
 });
 
 const songs = Array.from({ length: 5 }, (_, i) => track(i + 1));
-async function phone(t: import("node:test").TestContext, android = false, innerWidth = 390) {
-  const h = await fixture({ playback: true, innerWidth, android });
+async function phone(t: import("node:test").TestContext, android = false, innerWidth = 390, searchState?: CommandContract.SavedSearchState | Promise<CommandContract.SavedSearchState>) {
+  const h = await fixture({ playback: true, innerWidth, android, searchState });
   t.after(h.dispose);
   const playlists = [{ id: "a", name: "自建", createdAt: "1", items: songs.map(videoEntry) }, { id: "b", name: "另一个", createdAt: "1", items: [collectionEntry(collection(2))] }];
   h.reply(async (command, args) => command === "list_favorites" ? songs.map(videoEntry) : command === "list_playlists" ? playlists : settingsReply(command, args));
@@ -344,8 +344,11 @@ test("搜索面板开着时切到别的格，面板跟着关掉", async t => {
   assert.equal(h.find('[aria-label="关闭即时搜索"]'), null, "不留遮罩挡住新页面");
 });
 
-async function searchPhone(t: import("node:test").TestContext) {
-  const h = await phone(t, true);
+const savedSearch = (keyword: string): CommandContract.SavedSearchState => ({ version: 1, history: [],
+  lastResult: { keyword, tids: 3, sortMode: "all", items: songs, page: 1, hasMore: false, savedAt: 1 } });
+
+async function searchPhone(t: import("node:test").TestContext, searchState?: CommandContract.SavedSearchState | Promise<CommandContract.SavedSearchState>) {
+  const h = await phone(t, true, 390, searchState);
   h.initializeDiscoveryHeader();
   h.reply(async (command, args) => {
     if (command === "search_videos") return songs;
@@ -440,16 +443,39 @@ test("安卓返回搜索、重复点标签和聚焦都不自动搜索或写历�
   assert.equal(searches().at(-1)?.args.keyword, "精气神");
 });
 
-test("安卓恢复缓存只展示列表，不把旧词填进即时搜索框", async t => {
-  const h = await phone(t, true);
-  h.initializeDiscoveryHeader();
-  await h.tap('[data-tab="search"]');
-  h.store.actions.search.restoreResult({ keyword: "精气神", tids: 3, sortMode: "all", items: songs, page: 1, hasMore: false, savedAt: h.clock() });
-  await h.microtasks();
+test("安卓重启恢复列表时填回关键词，不开面板不发请求，切换类型和分区仍按它搜索", async t => {
+  const h = await searchPhone(t, savedSearch("精气神"));
+  const requests = () => h.calls.filter(call => call.command === "search_videos").map(call => call.args);
   await h.advance(500);
-  assert.equal(h.find<HTMLInputElement>("#header-search-input")!.value, "");
+  assert.equal(h.input.value, "精气神");
+  assert.equal(h.store.getState().header.open, false);
   assert.equal(h.find("#search-results .track-title")?.textContent, songs[0].title);
-  assert.equal(h.calls.some(call => call.command === "search_videos"), false);
+  assert.doesNotMatch(h.find(".search-summary")!.textContent, /当前列表/);
+  assert.equal(requests().length, 0);
+  await h.tap('[data-sort-mode="single"]');
+  await h.tap('[data-tids="28"]');
+  assert.deepEqual(requests().map(({ keyword, sortMode, tids }) => ({ keyword, sortMode, tids })),
+    [{ keyword: "精气神", sortMode: "single", tids: 3 }, { keyword: "精气神", sortMode: "single", tids: 28 }]);
+});
+
+test("安卓列表恢复得晚，不覆盖用户先输入、先清空或正在拼写的内容", async t => {
+  for (const typed of ["凤凰传奇", "", "feng"]) {
+    const saved = deferred(), h = await searchPhone(t, saved.promise as Promise<CommandContract.SavedSearchState>);
+    if (typed === "feng") h.input.value = typed;
+    else { await h.edit("凤凰传奇"); if (!typed) await h.tap(".header-search-clear"); }
+    saved.resolve(savedSearch("精气神"));
+    await h.microtasks();
+    assert.equal(h.find("#search-results .track-title")?.textContent, songs[0].title, "列表照常恢复");
+    assert.equal(h.input.value, typed);
+    assert.notEqual(h.store.getState().header.query, "精气神");
+  }
+});
+
+test("安卓没有恢复出列表时搜索框留空", async t => {
+  const h = await searchPhone(t);
+  await h.advance(500);
+  assert.equal(h.input.value, "");
+  assert.equal(h.store.getState().header.query, "");
 });
 
 test("安卓主动点击历史词时显示所选关键词，只提交一次完整搜索", async t => {

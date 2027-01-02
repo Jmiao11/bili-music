@@ -57,6 +57,8 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
   const update = (fields: Partial<HeaderSearchSnapshot>) => commit({ ...read(), ...fields });
   let queryTimer: number | undefined;
   let version = 0;
+  /** 用户动过输入，改过或清空都算。 */
+  let edited = false;
   const { cooldown } = adapter;
   const cache = new Map<string, { results: readonly CommandContract.SearchVideo[]; fetchedAt: number }>();
   let pillTimer: number | undefined;
@@ -137,6 +139,7 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
     const state = read();
     // 输入法可能连续派发相同内容。主动选词仍可重新预览被取消的草稿。
     if (state.open && draft === state.query && (mode === "input" || (mode === "select" && state.loading))) return;
+    if (mode !== "open") edited = true;
     cancelQuery();
     // 重开只核对本地缓存和共享冷却，不排入防抖请求。
     const cached = keyword ? cachedResults(keyword) : null;
@@ -154,6 +157,11 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
         void load(keyword, request);
       }, HEADER_SEARCH_DEBOUNCE_MS);
     }
+  }
+
+  /** 启动恢复列表时填回它的关键词。用户动过输入就不填；不开关面板，也不发请求。 */
+  function restore(keyword: string): void {
+    if (!edited) update({ query: keyword });
   }
 
   function close(): void {
@@ -207,6 +215,7 @@ function createHeaderSearchActions(read: () => HeaderSearchSnapshot, commit: (st
     enable: () => { if (!read().ready) update({ ready: true }); },
     open: () => { if (!read().open) query(read().query, "open"); },
     syncCooldown,
+    restore,
     close,
     query,
     move,

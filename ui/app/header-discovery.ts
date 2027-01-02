@@ -190,6 +190,12 @@ const headerCallbacks = Object.freeze({
   setMobileDraft: (keyword: string) => {
     if (isMobile()) applyKeyword(keyword, "draft");
   },
+  restoreMobileDraft: (keyword: string) => {
+    // 输入法正在拼字时还没有输入事件，以框里的内容为准。
+    if (!isMobile() || draft?.input.value) return;
+    headerActions().restore(keyword);
+    draft?.write(store().getState().header.query);
+  },
   useKeyword: (value: string) => {
     applyKeyword(value, "select");
     panelInput()?.focus();

@@ -519,7 +519,7 @@ installSyncCompletedCallback(() => {
 });
 updateMusicTabs();
 updateQueueUi();
-const initialSearch = Promise.resolve().then(initializeSearchState);
+const initialSearch = Promise.resolve().then(() => initializeSearchState(headerCallbacks.restoreMobileDraft));
 if (startupIntro) void Promise.all([windowReady, initialHome, initialLibrary, initialSearch, startupIntro.splash]).then(() => {
   window.requestAnimationFrame(() => showStartupIntro(readApplicationStore(), startupIntro));
 });
