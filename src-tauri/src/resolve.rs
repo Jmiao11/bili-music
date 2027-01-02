@@ -267,6 +267,8 @@ impl PrepareDependencies for RealPrepareDependencies {
 // 接口暂时不可用时停在当前歌曲，不能让 yt-dlp 的通用退出码覆盖原因。
 fn api_outage(error: &str) -> bool {
     [
+        "Bilibili homepage returned HTTP ",
+        "Bilibili SPI returned HTTP ",
         "Bilibili view returned HTTP ",
         "Bilibili playurl returned HTTP ",
         "Bilibili rejected the WBI key request with HTTP ",
@@ -290,6 +292,24 @@ fn api_outage(error: &str) -> bool {
 
 // 断网或访问受限，与视频本身无关；前端对应的判断在 playback-policy.ts 的 environmentFailure。
 fn environment_failure(error: &str) -> bool {
+    if api_outage(error) {
+        return true;
+    }
+    if error.starts_with("yt-dlp failed with exit code") {
+        let lower = error.to_ascii_lowercase();
+        return [
+            "getaddrinfo",
+            "name resolution",
+            "failed to resolve",
+            "timed out",
+            "connection refused",
+            "connection reset",
+            "connection aborted",
+            "unreachable",
+        ]
+        .iter()
+        .any(|reason| lower.contains(reason));
+    }
     [
         "v_voucher",
         "HTTP 412",
@@ -358,6 +378,7 @@ async fn cached_response(
         token.clone(),
         StreamEntry {
             source,
+            auth_generation,
             measured_lufs: cached.metadata.measured_lufs,
             expires_at: now + STREAM_SESSION_TTL,
         },
@@ -585,6 +606,7 @@ async fn prepare_audio_with_dependencies(
             token.clone(),
             StreamEntry {
                 source: StreamLocation::Remote(upstream_url),
+                auth_generation: is_authenticated.then_some(auth_generation),
                 measured_lufs: info.measured_lufs,
                 expires_at: now + STREAM_SESSION_TTL,
             },
@@ -652,6 +674,7 @@ pub(crate) async fn debug_register_local_stream(
         token.clone(),
         StreamEntry {
             source: StreamLocation::Local(PathBuf::from(path)),
+            auth_generation: None,
             measured_lufs: None,
             expires_at: Instant::now() + STREAM_SESSION_TTL,
         },
@@ -991,9 +1014,13 @@ mod prepare_tests {
         assert!(!state.resolver.is_current(0));
     }
 
-    #[tokio::test]
-    async fn desktop_playurl_gain_survives_cache_and_restart() {
-        use crate::loudness::lufs_to_gain;
+    async fn cache_server(
+        body: &'static str,
+    ) -> (
+        Arc<AppState>,
+        tokio::task::JoinHandle<()>,
+        std::path::PathBuf,
+    ) {
         let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
         crate::storage::set_test_root(root.clone());
         let dir = audio_cache::cache_dir().unwrap();
@@ -1006,23 +1033,89 @@ mod prepare_tests {
         let mut state = app_state(StreamSource::Guest);
         Arc::get_mut(&mut state).unwrap().proxy_base_url =
             format!("http://{}", listener.local_addr().unwrap());
-        let api =
-            axum::Router::new().route("/audio/{token}", axum::routing::get(|| async { "audio" }));
+        let api = axum::Router::new().route(
+            "/audio/{token}",
+            axum::routing::get(move || async move { body }),
+        );
         let server = tokio::spawn(async move { axum::serve(listener, api).await.unwrap() });
+        (state, server, root)
+    }
+
+    async fn cache_response(state: &AppState, response: AudioResponse) -> Result<String, String> {
+        audio_cache::cache_track_audio(
+            state,
+            response.audio_url,
+            "BV1234567890".into(),
+            Some(29),
+            response.audio_id,
+            AudioCacheMetadata::default(),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn private_stream_cannot_be_cached_by_a_later_login() {
+        for local in [false, true] {
+            let (state, server, root) = cache_server("audio").await;
+            state.account.set_test_authenticated(1).await;
+            let deps = FakeDependencies::new();
+            if local {
+                let mut hit = cached_audio();
+                hit.audio_id = 30251;
+                hit.path = root.join("playing.m4a");
+                std::fs::write(&hit.path, b"audio").unwrap();
+                *deps.cached.lock().unwrap() = Some(Ok(Some(hit)));
+            } else {
+                *deps.guest_result.lock().unwrap() = Some(Ok(StreamAudioInfo {
+                    audio_id: Some(30251),
+                    ..stream_info()
+                }));
+            }
+            let old = prepare(&state, &deps).await.unwrap();
+            state.account.logout().await.unwrap();
+            state.account.set_test_authenticated(2).await;
+            let result = cache_response(&state, old).await.unwrap();
+            assert_eq!(result, "skipped");
+            assert!(!audio_cache::cache_dir()
+                .unwrap()
+                .join(audio_cache::cache_file_name("BV1234567890:29:30251"))
+                .exists());
+            let deps = FakeDependencies::new();
+            *deps.guest_result.lock().unwrap() = Some(Ok(StreamAudioInfo {
+                audio_id: Some(30251),
+                ..stream_info()
+            }));
+            let fresh = prepare(&state, &deps).await.unwrap();
+            assert_eq!(cache_response(&state, fresh).await.unwrap(), "cached");
+            server.abort();
+            drop(state);
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn cache_rejects_empty_html_and_json_downloads() {
+        for body in ["", "  <html>error</html>", r#"{"code":-352}"#] {
+            let (state, server, root) = cache_server(body).await;
+            let response = prepare(&state, &FakeDependencies::new()).await.unwrap();
+            let result = cache_response(&state, response).await;
+            server.abort();
+            assert!(result.is_err());
+            let dir = audio_cache::cache_dir().unwrap();
+            assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn desktop_playurl_gain_survives_cache_and_restart() {
+        use crate::loudness::lufs_to_gain;
+        let (state, server, root) = cache_server("audio").await;
         let first = prepare(&state, &FakeDependencies::new()).await.unwrap();
         let gain = lufs_to_gain(first.measured_lufs);
         assert!(gain < 1.0);
         let key = "BV1234567890:29:30280";
-        let cached = audio_cache::cache_track_audio(
-            &state,
-            first.audio_url,
-            "BV1234567890".into(),
-            Some(29),
-            first.audio_id,
-            AudioCacheMetadata::default(),
-        )
-        .await
-        .unwrap();
+        let cached = cache_response(&state, first).await.unwrap();
         assert_eq!(cached, "cached");
         server.abort();
         // 模拟较早的本地补测迟到。
@@ -1162,6 +1255,12 @@ mod prepare_tests {
         let state = app_state(StreamSource::Guest);
         for (error, served) in [
             ("Bilibili playurl request failed: offline", true),
+            ("Bilibili view returned HTTP 503 Service Unavailable", true),
+            ("Bilibili playurl returned HTTP 429 Too Many Requests", true),
+            ("invalid Bilibili playurl response", true),
+            ("Bilibili rejected the refreshed WBI signature", true),
+            ("audio URL probe returned HTTP 503", false),
+            (AUDIO_RESOLUTION_CANCELLED, false),
             ("Bilibili view failed with code -404: gone", false),
         ] {
             let dependencies = FakeDependencies::new();
@@ -1177,6 +1276,27 @@ mod prepare_tests {
                 }
                 Err(message) => assert_eq!((served, message.as_str()), (false, error)),
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn offline_cache_recognizes_ytdlp_network_errors_only() {
+        let state = app_state(StreamSource::Auto);
+        for (details, hit) in [
+            ("Network is unreachable", true),
+            ("video unavailable", false),
+        ] {
+            let deps = FakeDependencies::new();
+            *deps.guest_result.lock().unwrap() =
+                Some(Err("Bilibili view request failed: offline".into()));
+            *deps.ytdlp_result.lock().unwrap() = Some(Err(AudioError::YtDlpFailed {
+                code: Some(1),
+                details: details.into(),
+            }
+            .to_string()));
+            *deps.offline.lock().unwrap() = Some(cached_audio());
+            assert_eq!(prepare(&state, &deps).await.is_ok(), hit);
+            assert_eq!(deps.calls(), ["cache", "guest", "yt-dlp"]);
         }
     }
 
@@ -1248,6 +1368,8 @@ mod prepare_tests {
     fn api_outages_do_not_turn_into_ytdlp_business_errors() {
         tauri::async_runtime::block_on(async {
             for reason in [
+                "Bilibili homepage returned HTTP 412 while issuing guest buvid",
+                "Bilibili SPI returned HTTP 412 while issuing buvid",
                 "Bilibili view returned HTTP 503 Service Unavailable",
                 "Bilibili playurl returned HTTP 429 Too Many Requests",
                 "invalid WBI key response: empty",

@@ -150,7 +150,7 @@ ZIP 的导出和导入共用一份文件白名单，保护备份、写入残留�
 
 | 文件 | 函数 | 原因 |
 | --- | --- | --- |
-| `audio_cache.rs` | `finish_download_at` | 音频缓存文件落盘，使用缓存索引锁 |
+| `audio_cache.rs` | `finish_download_at` | 桌面端拒收空音频、HTML 和 JSON。持索引锁复核缓存开关和单文件上限，首次登记失败时撤回新文件 |
 | `audio_cache.rs` | `delete_items_at` | 缓存淘汰 |
 | `audio_cache.rs` | `remove_part_file` | 缓存下载残留清理 |
 | `audio_cache.rs` | `cache_track_audio` | 联网写入缓存子目录 |

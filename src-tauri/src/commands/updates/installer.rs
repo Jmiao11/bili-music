@@ -62,7 +62,8 @@ fn message(error: Error) -> &'static str {
         }
         Error::Reqwest(error) if error.is_decode() => "无法读取更新清单，请稍后重试。",
         Error::Reqwest(_) | Error::Network(_) => NETWORK,
-        Error::ReleaseNotFound | Error::TargetsNotFound(_) | Error::TargetNotFound(_) => NO_VERSION,
+        Error::ReleaseNotFound => "暂时无法获取更新清单。可以换个网络，或打开代理后重试。",
+        Error::TargetsNotFound(_) | Error::TargetNotFound(_) => NO_VERSION,
         Error::Io(_) | Error::TempDirNotFound => "无法写入或启动安装包，请检查磁盘空间和权限。",
         Error::InvalidUpdaterFormat => "安装包格式不正确，请打开下载页。",
         _ => "更新配置或清单无效，请打开下载页。",

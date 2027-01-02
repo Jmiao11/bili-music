@@ -365,6 +365,9 @@ impl Scheduler {
             return Ok((None, Some(deadline)));
         }
         let direct = schedule.dirty_at.is_some_and(|dirty| dirty <= now);
+        if direct && schedule.syncing {
+            return Ok((None, None));
+        }
         if direct {
             schedule.dirty_at = None;
         }
@@ -554,8 +557,8 @@ impl Scheduler {
         if result.is_ok() && schedule.generation == generation {
             schedule.reset_failure();
         }
-        // 手动成功由前端主动刷新。安卓失败时日志或下载的数据可能已提交。
-        let refresh = schedule.foreground.is_some() && updated && result.is_err();
+        // 手动成功由前端主动刷新，上传失败时本地合并也可能已提交。
+        let refresh = updated && result.is_err();
         self.publish_current(root, credentials, &mut schedule, refresh, emit);
         drop(lock);
         self.changed.notify_one();

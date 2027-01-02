@@ -50,7 +50,7 @@ static LOG: Mutex<Repeats> = Mutex::new(Repeats {
 });
 
 pub(crate) fn record(message: &str) {
-    eprintln!("{message}");
+    eprintln!("{}", redact(message));
     let mut repeats = LOG.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     write_to_library(&mut repeats, message);
 }
@@ -125,7 +125,13 @@ pub(crate) fn redact(message: &str) -> String {
     let mut output = String::new();
     let mut word = String::new();
     let mut hide_next = false;
-    for character in text.chars().chain([' ']) {
+    text.push(' ');
+    let mut chars = text.chars();
+    while let Some(character) = chars.next() {
+        if hide_next && word.is_empty() && matches!(character, ':' | '=') {
+            output.push(character);
+            continue;
+        }
         // 非 ASCII 字符也作分隔，避免地址后紧跟的中文说明被一并抹掉。
         if character.is_ascii()
             && !character.is_whitespace()
@@ -135,8 +141,30 @@ pub(crate) fn redact(message: &str) -> String {
             continue;
         }
         if !word.is_empty() {
-            output.push_str(&redact_word(&word, &mut hide_next));
+            let masked = redact_word(&word, &mut hide_next);
+            output.push_str(&masked);
             word.clear();
+            // 旧日志可能只遮住了 JSON 字段名，导出时仍要遮住对应的值。
+            if masked == "[redacted]"
+                && matches!(character, '"' | '\'')
+                && chars.as_str().trim_start().starts_with([':', '='])
+            {
+                hide_next = true;
+                output.push(character);
+                continue;
+            }
+        }
+        if hide_next && matches!(character, '"' | '\'') {
+            output.push_str("[redacted]");
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    chars.next();
+                } else if c == character {
+                    break;
+                }
+            }
+            hide_next = false;
+            continue;
         }
         output.push(if character.is_control() {
             ' '
@@ -266,7 +294,10 @@ fn report_at(root: &Path, summary: &str) -> String {
     let append = |report: &mut String, dir: &Path| {
         for name in [OLD_LOG_FILE, LOG_FILE] {
             if let Ok(bytes) = fs::read(dir.join(name)) {
-                report.push_str(&String::from_utf8_lossy(&bytes));
+                for line in String::from_utf8_lossy(&bytes).lines() {
+                    report.push_str(&redact(line));
+                    report.push('\n');
+                }
             }
         }
     };
@@ -313,6 +344,19 @@ mod tests {
     }
 
     #[test]
+    fn quoted_secrets_are_hidden_without_losing_the_error() {
+        let text = redact(
+            r#"HTTP 503 {"cookie":"sample=one; other=two", "buvid3": "visitor", "api_key" : "short", "password":"abc\"def", "message":"连接超时"} token expired"#,
+        );
+        for secret in ["one", "two", "visitor", "short", "abc", "def"] {
+            assert!(!text.contains(secret));
+        }
+        for reason in ["HTTP 503", "连接超时", "expired"] {
+            assert!(text.contains(reason));
+        }
+    }
+
+    #[test]
     fn log_stays_bounded_collapses_repeats_and_is_included_in_the_report() {
         let root = std::env::temp_dir().join(format!("bili-diag-{}", uuid::Uuid::new_v4()));
         let mut repeats = Repeats::default();
@@ -341,6 +385,14 @@ mod tests {
         fs::create_dir(&playback).unwrap();
         fs::write(playback.join(LOG_FILE), b"service failure").unwrap();
         assert!(report_at(&root, "").contains("播放服务日志\nservice failure"));
+        fs::write(
+            playback.join(LOG_FILE),
+            r#""[redacted]":"old-secret" HTTP 429"#,
+        )
+        .unwrap();
+        let report = report_at(&root, "");
+        assert!(report.contains("HTTP 429"));
+        assert!(!report.contains("old-secret"));
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -1195,6 +1195,53 @@ async fn get_and_propfind_reject_both_advertised_and_streamed_oversize_bodies() 
 }
 
 #[tokio::test]
+async fn failed_config_commit_preserves_previous_and_missing_credentials() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let before = device.read_bytes(SYNC_CONFIG_FILE);
+    std::fs::create_dir(device.root.join(".staged-commit.manifest.tmp")).unwrap();
+    for user in [USER, "other-user"] {
+        let target = SyncTarget::loopback(&server.url, "new-directory", user).unwrap();
+        let key = target.keyring_account();
+        let original = device.credentials.get_password(&key).unwrap();
+        assert!(device.save(target, Some("replacement")).is_err());
+        assert_eq!(device.read_bytes(SYNC_CONFIG_FILE), before);
+        assert!(device.credentials.get_password(&key).unwrap() == original);
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn password_follows_rollback_or_pending_config_when_the_file_is_busy() {
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let path = device.root.join(SYNC_CONFIG_FILE);
+    let permissions = std::fs::metadata(&path).unwrap().permissions();
+    let mut readonly = permissions.clone();
+    readonly.set_readonly(true);
+    std::fs::set_permissions(&path, readonly).unwrap();
+    let key = server.target().keyring_account();
+    let save = || {
+        device
+            .save(
+                SyncTarget::loopback(&server.url, "different", USER).unwrap(),
+                Some("replacement"),
+            )
+            .unwrap_err()
+    };
+    assert!(save().contains("已回滚"));
+    assert!(device.credentials.get_password(&key).unwrap().as_deref() == Some(PASSWORD));
+    let blocked = device.root.join(".staged-rollback.tmp");
+    std::fs::create_dir(&blocked).unwrap();
+    assert!(save().contains("稍后会自动完成"));
+    std::fs::set_permissions(path, permissions).unwrap();
+    std::fs::remove_dir(blocked).unwrap();
+    crate::storage::recover_staged_commit(&lock_storage().unwrap(), &device.root).unwrap();
+    assert_eq!(device.view()["remoteDir"], "different");
+    assert!(device.credentials.get_password(&key).unwrap().as_deref() == Some("replacement"));
+}
+
+#[tokio::test]
 async fn changing_address_or_username_requires_password_and_switch_resets_cursor() {
     let server = DavServer::start().await;
     let new_server = DavServer::start().await;
@@ -1441,6 +1488,39 @@ async fn test_connection_creates_missing_remote_directory() {
         server.state.lock().await.mkcols,
         vec![format!("/{DIRECTORY}")]
     );
+}
+
+#[tokio::test]
+async fn new_password_can_be_saved_when_the_old_one_is_unreadable() {
+    struct WriteOnly<'a>(&'a MemoryCredentialStore);
+    impl CredentialStore for WriteOnly<'_> {
+        fn get_password(&self, _: &str) -> Result<Option<String>, String> {
+            Err("密码暂时无法读取".into())
+        }
+        fn set_password(&self, account: &str, password: &str) -> Result<(), String> {
+            self.0.set_password(account, password)
+        }
+        fn delete_password(&self, _: &str) -> Result<(), String> {
+            panic!("旧值未知，不能删除凭据")
+        }
+    }
+    let server = DavServer::start().await;
+    let device = Device::new(&server);
+    let save = |password| {
+        config::save_config(
+            &device.root,
+            &WriteOnly(&device.credentials),
+            server.target(),
+            Some(password),
+            None,
+            None,
+        )
+    };
+    assert!(save("replacement").unwrap().configured);
+    let key = server.target().keyring_account();
+    assert!(device.credentials.get_password(&key).unwrap().as_deref() == Some("replacement"));
+    std::fs::create_dir(device.root.join(".staged-commit.manifest.tmp")).unwrap();
+    assert!(save("another").err().unwrap().contains("请重新输入密码"));
 }
 
 #[tokio::test]
